@@ -1665,6 +1665,8 @@ namespace GameDevTV.RTS.MainGame
             RefillEnergy();
 
             // 7) Research progresses each End Week (independent of crew work).
+            // Curious researchers (item 13) can take a shift off the project.
+            Research?.AddCuriosityProgress(CuriosityResearchBonus());
             Research?.TickWeek(log);
 
             // 8) Advance week
@@ -1716,6 +1718,8 @@ namespace GameDevTV.RTS.MainGame
             bool bedsCovered = !ShuttleLanded || TotalBeds() >= Colonists;
             if (!airCritical && bedsCovered)
                 delta += MainGameData.NeedsMetSatisfactionGain;
+            // Temperament and Sociability (item 13) adjust each colonist's own pending morale.
+            ApplyAttributeMoods();
             // Satisfaction = average colonist morale (each clamped 0–100).
             ApplyMoraleAndRecompute(delta);
         }

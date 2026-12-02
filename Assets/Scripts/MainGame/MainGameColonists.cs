@@ -32,6 +32,20 @@ namespace GameDevTV.RTS.MainGame
     }
 
     /// <summary>
+    /// Colonist attributes (PK item 13). <see cref="Skill"/> is the existing skill level 1–4;
+    /// the other five run 1–5 with 3 as neutral (no effect).
+    /// </summary>
+    public enum ColonistAttribute
+    {
+        Skill,
+        Endurance,
+        Temperament,
+        Sociability,
+        Resilience,
+        Curiosity
+    }
+
+    /// <summary>
     /// One named colonist on the roster: who they are (traits, morale, fatigue, needs)
     /// and what they are doing (<see cref="State"/>).
     /// Spec: docs/specs/2026-11-30-autonomous-colonists-design.md
@@ -64,6 +78,47 @@ namespace GameDevTV.RTS.MainGame
         public int HungryDaysThisWeek;
         /// <summary>Personal morale change waiting for the End Week satisfaction pass.</summary>
         public int PendingMorale;
+
+        // Attributes (PK item 13). Rolled at arrival with type leanings; raised with Upgrade Points. 3 = neutral.
+        /// <summary>Fatigue from each worked shift.</summary>
+        public int Endurance = MainGameData.AttributeNeutral;
+        /// <summary>How hard a bad shift hits their morale.</summary>
+        public int Temperament = MainGameData.AttributeNeutral;
+        /// <summary>Commons day off (high) and full shared domes (low).</summary>
+        public int Sociability = MainGameData.AttributeNeutral;
+        /// <summary>Who falls sick when waste piles up.</summary>
+        public int Resilience = MainGameData.AttributeNeutral;
+        /// <summary>Research speed while researching.</summary>
+        public int Curiosity = MainGameData.AttributeNeutral;
+
+        public int GetAttribute(ColonistAttribute a) => a switch
+        {
+            ColonistAttribute.Skill => Skill,
+            ColonistAttribute.Endurance => Endurance,
+            ColonistAttribute.Temperament => Temperament,
+            ColonistAttribute.Sociability => Sociability,
+            ColonistAttribute.Resilience => Resilience,
+            ColonistAttribute.Curiosity => Curiosity,
+            _ => MainGameData.AttributeNeutral
+        };
+
+        public void SetAttribute(ColonistAttribute a, int value)
+        {
+            if (a == ColonistAttribute.Skill)
+            {
+                Skill = Math.Clamp(value, MainGameData.ColonistSkillRookie, MainGameData.ColonistSkillExpert);
+                return;
+            }
+            int v = Math.Clamp(value, MainGameData.AttributeMin, MainGameData.AttributeMax);
+            switch (a)
+            {
+                case ColonistAttribute.Endurance: Endurance = v; break;
+                case ColonistAttribute.Temperament: Temperament = v; break;
+                case ColonistAttribute.Sociability: Sociability = v; break;
+                case ColonistAttribute.Resilience: Resilience = v; break;
+                case ColonistAttribute.Curiosity: Curiosity = v; break;
+            }
+        }
 
         public string FirstName
         {
@@ -242,6 +297,7 @@ namespace GameDevTV.RTS.MainGame
                     Morale = MainGameData.SatisfactionStart,
                     Skill = MainGameData.ColonistSkillTrained
                 });
+                RollAttributes(list[list.Count - 1]);
             }
             return list;
         }
@@ -297,6 +353,7 @@ namespace GameDevTV.RTS.MainGame
                     IdleSinceWeek = Week,
                     Skill = MainGameData.ColonistSkillTrained
                 });
+                RollAttributes(Roster[Roster.Count - 1]);
             }
         }
 
@@ -1000,7 +1057,9 @@ namespace GameDevTV.RTS.MainGame
                         || c.State == ColonistState.SuitingUp)
                         continue;
                     if (pick == null) { pick = c; continue; }
-                    int cm = c.Morale + c.PendingMorale, pm = pick.Morale + pick.PendingMorale;
+                    // Resilience (item 13): sturdier colonists are less likely to be the one who falls sick.
+                    int cm = c.Morale + c.PendingMorale + ResilienceSickBias(c),
+                        pm = pick.Morale + pick.PendingMorale + ResilienceSickBias(pick);
                     if (cm != pm) { if (cm < pm) pick = c; continue; }
                     if (c.Fatigue != pick.Fatigue) { if (c.Fatigue > pick.Fatigue) pick = c; continue; }
                 }
@@ -1794,10 +1853,13 @@ namespace GameDevTV.RTS.MainGame
         public static int ShiftFatigueFor(MainGameColonist c)
         {
             if (c == null) return MainGameData.WorkFatiguePerWeek;
+            // Endurance (item 13): ±1 fatigue per point away from neutral 3 (TBD). Neutral colonists are unchanged.
+            int endurance = (MainGameData.AttributeNeutral - ClampedAttribute(c.Endurance)) * MainGameData.EnduranceFatigueStep;
             if (c.State != ColonistState.Operating && c.State != ColonistState.Researching)
-                return MainGameData.WorkFatiguePerWeek;
-            return MainGameData.WorkFatiguePerWeek
-                - (ClampedSkill(c) - MainGameData.ColonistSkillTrained) * MainGameData.SkillFatigueStep;
+                return Math.Max(1, MainGameData.WorkFatiguePerWeek + endurance);
+            return Math.Max(1, MainGameData.WorkFatiguePerWeek
+                - (ClampedSkill(c) - MainGameData.ColonistSkillTrained) * MainGameData.SkillFatigueStep
+                + endurance);
         }
 
         /// <summary>
@@ -1981,6 +2043,7 @@ namespace GameDevTV.RTS.MainGame
                 IdleSinceWeek = Week,
                 Skill = MainGameData.ColonistSkillVeteran
             };
+            RollAttributes(who);
             Roster.Add(who);
             extraCrewTotal++;
             extraCrewByType.TryGetValue(crewRequestTrait, out int n);

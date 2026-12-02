@@ -119,6 +119,31 @@ namespace GameDevTV.RTS.MainGame
         public const int BuildingUpgradeMaterialsTier2 = 10;
         public const int BuildingUpgradeXpTier1 = 4;
         public const int BuildingUpgradeXpTier2 = 8;
+
+        // ── Upgrade Points and colonist attributes (PK item 13, APPROVED Brian t643u, 2026-12-02). ──
+        // Every number here is a starting value, TBD after Play.
+        /// <summary>Upgrade Points awarded for reaching a prologue Upgrade screen.</summary>
+        public const int UpgradePointsPrologueScreen = 2;
+        /// <summary>Upgrade Points awarded for reaching a terraform-round Upgrade screen.</summary>
+        public const int UpgradePointsTerraformScreen = 3;
+        /// <summary>Points taken off a training step when the colonist has the old on-the-job XP threshold (5 / 8 / 14).</summary>
+        public const int SkillTrainXpDiscount = 1;
+        public const int BuildingUpgradePointsTier1 = 2;
+        public const int BuildingUpgradePointsTier2 = 3;
+        public const int AttributeMin = 1;
+        public const int AttributeMax = 5;
+        /// <summary>Attribute value with no effect at all.</summary>
+        public const int AttributeNeutral = 3;
+        /// <summary>Work fatigue per shift: −1 per Endurance point above 3, +1 per point below (TBD).</summary>
+        public const int EnduranceFatigueStep = 1;
+        /// <summary>A shift's morale loss is softened (or sharpened) by 1 per Temperament point away from 3 (TBD).</summary>
+        public const int TemperamentMoraleStep = 1;
+        /// <summary>Morale per Sociability point away from 3: high gets more from a Commons day off, low dislikes full domes (TBD).</summary>
+        public const int SociabilityMoraleStep = 1;
+        /// <summary>Resilience per point counts as this much morale when the waste-sickness pick is made (TBD).</summary>
+        public const int ResilienceSickBias = 5;
+        /// <summary>Research progress per Curiosity point above 3 for each researcher; 100% takes a shift off (TBD).</summary>
+        public const int CuriosityResearchPercent = 25;
         public const int GreenhouseUpgradeMeals = 20;
         public const int HabitatUpgradeBeds = 4;
         public const int CommonsUpgradeSeats = 5;
@@ -256,11 +281,33 @@ namespace GameDevTV.RTS.MainGame
                 : tier == 1 ? BuildingUpgradeMaterialsTier2
                 : 0;
 
-        /// <summary>Personal XP a chosen colonist spends to raise a building from this tier to the next.</summary>
+        /// <summary>Old item-10 building XP cost. No longer charged since item 13 (points + Materials, no colonist payer).</summary>
         public static int BuildingUpgradeXpCost(int tier) =>
             tier <= 0 ? BuildingUpgradeXpTier1
                 : tier == 1 ? BuildingUpgradeXpTier2
                 : 0;
+
+        /// <summary>Upgrade Points to raise a skill one step before any XP discount, or 0 at Expert (TBD).</summary>
+        public static int SkillTrainPointCost(int skill)
+        {
+            if (skill >= ColonistSkillExpert) return 0;
+            if (skill <= ColonistSkillRookie) return 2;
+            if (skill == ColonistSkillTrained) return 3;
+            return 4;
+        }
+
+        /// <summary>Upgrade Points to raise a building from this tier to the next, or 0 at the cap.</summary>
+        public static int BuildingUpgradePointCost(int tier) =>
+            tier <= 0 ? BuildingUpgradePointsTier1
+                : tier == 1 ? BuildingUpgradePointsTier2
+                : 0;
+
+        /// <summary>Upgrade Points to raise an attribute one step from this value: 1, or 2 for the last step to 5; 0 at the cap.</summary>
+        public static int AttributeRaisePointCost(int value)
+        {
+            if (value >= AttributeMax) return 0;
+            return value >= AttributeMax - 1 ? 2 : 1;
+        }
 
         public static bool IsUpgradableBuilding(MainGameBuildingId id) =>
             id == MainGameBuildingId.Oxygen

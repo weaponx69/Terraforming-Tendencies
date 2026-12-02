@@ -7,8 +7,9 @@ using UnityEngine.UI;
 namespace GameDevTV.RTS.UI
 {
     /// <summary>
-    /// Paused upgrade screen after a story step. Spend personal XP on skills, or Materials
-    /// plus one colonist's XP on a finished building.
+    /// Paused upgrade screen after a story step or terraform goal (PK items 10 and 13).
+    /// Reaching it awards Upgrade Points; spend them on any colonist's training or attributes,
+    /// or (after 20 beds) on buildings together with Materials. Unspent points bank. Done closes it.
     /// </summary>
     public class MainGameUpgradePanel : MonoBehaviour
     {
@@ -17,10 +18,13 @@ namespace GameDevTV.RTS.UI
         RectTransform panelRt;
         TextMeshProUGUI titleText;
         TextMeshProUGUI hintText;
+        TextMeshProUGUI pointsText;
         Transform colonistList;
         Transform buildingList;
         GameObject buildingsBlock;
-        MainGameColonist selected;
+        // Which attribute each colonist row's + button raises (key = colonist id).
+        readonly Dictionary<int, ColonistAttribute> attributePick = new Dictionary<int, ColonistAttribute>();
+        int buildingRowCount;
         bool open;
 
         public bool IsOpen => open && root != null && root.activeSelf;
@@ -60,7 +64,7 @@ namespace GameDevTV.RTS.UI
             panelRt = panel.GetComponent<RectTransform>();
             panelRt.anchorMin = panelRt.anchorMax = new Vector2(0.5f, 0.5f);
             panelRt.pivot = new Vector2(0.5f, 0.5f);
-            panelRt.sizeDelta = new Vector2(820f, 720f);
+            panelRt.sizeDelta = new Vector2(1120f, 820f);
             panelRt.anchoredPosition = Vector2.zero;
             panel.GetComponent<Image>().color = new Color(0.05f, 0.07f, 0.11f, 0.97f);
             panel.GetComponent<Image>().raycastTarget = true;
@@ -74,10 +78,16 @@ namespace GameDevTV.RTS.UI
             vlg.childForceExpandHeight = false;
 
             titleText = MakeLabel(panel.transform, "Title", "Upgrade", 24f, FontStyles.Bold);
+            pointsText = MakeLabel(panel.transform, "Points", "", 20f, FontStyles.Bold);
+            pointsText.color = new Color(1f, 0.86f, 0.42f, 1f);
             hintText = MakeLabel(panel.transform, "Hint", "", 16f, FontStyles.Italic);
             hintText.color = new Color(0.78f, 0.84f, 0.92f, 1f);
+            // Room for a two-line hint so it never runs into the Colonists header.
+            var hintLe = hintText.GetComponent<LayoutElement>();
+            hintLe.minHeight = 44f;
+            hintLe.preferredHeight = 46f;
 
-            colonistList = MakeScroll("Colonists", panel.transform, 260f);
+            colonistList = MakeScroll("Colonists", panel.transform, 330f);
             buildingsBlock = new GameObject("BuildingsBlock", typeof(RectTransform), typeof(VerticalLayoutGroup), typeof(LayoutElement));
             buildingsBlock.transform.SetParent(panel.transform, false);
             var bbV = buildingsBlock.GetComponent<VerticalLayoutGroup>();
@@ -89,10 +99,13 @@ namespace GameDevTV.RTS.UI
             var bbLe = buildingsBlock.GetComponent<LayoutElement>();
             bbLe.minHeight = 180f;
             bbLe.preferredHeight = 220f;
-            var bHead = MakeLabel(buildingsBlock.transform, "BHead", "Buildings (Materials + one colonist's XP)", 16f, FontStyles.Bold);
+            var bHead = MakeLabel(buildingsBlock.transform, "BHead", "Buildings (Upgrade Points + Materials)", 16f, FontStyles.Bold);
             buildingList = MakeScroll("Buildings", buildingsBlock.transform, 180f);
+            // The block already has its own header (BHead); hide the scroll's duplicate title.
+            var dupHead = buildingsBlock.transform.Find("BuildingsHold/BuildingsH");
+            if (dupHead != null) dupHead.gameObject.SetActive(false);
 
-            var skip = MakeButton(panel.transform, "Skip", new Color(0.16f, 0.38f, 0.55f, 1f), 48f, Skip);
+            var skip = MakeButton(panel.transform, "Done", new Color(0.16f, 0.38f, 0.55f, 1f), 48f, Skip);
 
             root.SetActive(false);
         }
@@ -101,7 +114,6 @@ namespace GameDevTV.RTS.UI
         {
             EnsureBuilt();
             if (colony == null || !colony.HasPendingUpgradeJuncture) return;
-            selected = null;
             titleText.text = MainGameUiText.SanitizeForTmp(MainGameColony.JunctureTitle(colony.PeekPendingUpgradeJuncture()));
             Rebuild(colony);
             root.SetActive(true);
@@ -125,35 +137,23 @@ namespace GameDevTV.RTS.UI
             if (colony == null) return;
 
             bool buildingsOn = colony.BuildingUpgradesUnlocked;
-            if (buildingsBlock != null) buildingsBlock.SetActive(buildingsOn);
+            buildingRowCount = 0;
+            // The Buildings section only shows once there is a building row to upgrade.
+            if (buildingsBlock != null) buildingsBlock.SetActive(false);
 
-            int mats = colony.GetStock(MainGameResourceId.Minerals);
+            int pts = colony.UpgradePoints;
+            int earned = colony.UpgradePointsAwardedFor(colony.PeekPendingUpgradeJuncture());
+            pointsText.text = MainGameUiText.SanitizeForTmp(
+                $"Upgrade Points: {pts}" + (earned > 0 ? $"   (+{earned} for reaching this goal)" : ""));
+
+            const string spend = "You earned Upgrade Points for this goal. Train or raise any colonists you like; on-the-job XP makes training 1 point cheaper. Unspent points carry over.";
             hintText.text = MainGameUiText.SanitizeForTmp(
                 buildingsOn
-                    ? $"Each colonist spends their own experience. Pick someone, then train them or spend their XP with Materials on a building. Materials on hand: {mats}. Skip if you want to wait."
-                    : "Each colonist spends their own experience. Building upgrades unlock after 20 beds are ready. Skip if you want to wait.");
+                    ? spend + " Press Done when you are finished."
+                    : spend + " Building upgrades unlock after 20 beds are ready. Press Done when you are finished.");
 
             foreach (var c in colony.Roster)
-            {
-                bool can = MainGameData.SkillUpgradeXpCost(c.Skill) > 0
-                    && c.Experience >= MainGameData.SkillUpgradeXpCost(c.Skill);
-                int cost = MainGameData.SkillUpgradeXpCost(c.Skill);
-                string line = $"{c.FirstName} · {MainGameColony.SkillTitle(c.Skill)} {RoleOf(c)} · {c.Experience} XP"
-                    + (cost > 0 ? $"  (train: {cost} XP)" : "  (Expert)");
-                bool isSel = selected == c;
-                var captured = c;
-                MakeRow(colonistList, line, isSel ? "Selected" : "Select", () =>
-                {
-                    selected = captured;
-                    Rebuild(MainGameController.Instance?.Colony ?? colony);
-                }, isSel, can ? "Train" : null, () =>
-                {
-                    selected = captured;
-                    if (colony.TryUpgradeSkill(captured, out string note))
-                        MainGameHUD.Instance?.PrependNote(note);
-                    Rebuild(MainGameController.Instance?.Colony ?? colony);
-                });
-            }
+                AddColonistRow(colony, c, pts);
 
             if (!buildingsOn) return;
 
@@ -165,47 +165,116 @@ namespace GameDevTV.RTS.UI
                 foreach (var s in colony.Board.Sites)
                     if (s.Tile == t.Index) { busy = true; break; }
                 if (busy) continue;
-                AddBuildingRow(colony, t.Index, MainGameData.Get(t.Building).DisplayName,
-                    colony.BuildingEffectLine(t), t.UpgradeTier, investor =>
+                AddBuildingRow(colony, MainGameData.Get(t.Building).DisplayName,
+                    colony.BuildingEffectLine(t), t.UpgradeTier, () =>
                     {
-                        if (colony.TryUpgradeBuilding(t.Index, investor, out string note))
+                        if (colony.TryUpgradeBuilding(t.Index, out string note))
                             MainGameHUD.Instance?.PrependNote(note);
                     });
             }
 
             if (colony.HasFinishedMaterialsMine())
             {
-                AddBuildingRow(colony, -1, "Deep-Core Mining Laser",
-                    $"{colony.MineHarvestFor()} Materials a shift", colony.DeepCoreUpgradeTier, investor =>
+                AddBuildingRow(colony, "Deep-Core Mining Laser",
+                    $"{colony.MineHarvestFor()} Materials a shift", colony.DeepCoreUpgradeTier, () =>
                     {
-                        if (colony.TryUpgradeDeepCore(investor, out string note))
+                        if (colony.TryUpgradeDeepCore(out string note))
                             MainGameHUD.Instance?.PrependNote(note);
                     });
             }
+
+            if (buildingRowCount > 0)
+            {
+                if (buildingsBlock != null) buildingsBlock.SetActive(true);
+                hintText.text = MainGameUiText.SanitizeForTmp(
+                    spend + $" Buildings also use Materials (on hand: {colony.GetStock(MainGameResourceId.Minerals)}). Press Done when you are finished.");
+            }
         }
 
-        void AddBuildingRow(MainGameColony colony, int tile, string name, string effect, int tier,
-            System.Action<MainGameColonist> apply)
+        void AddColonistRow(MainGameColony colony, MainGameColonist c, int pts)
         {
+            var captured = c;
+            int skillPrice = MainGameColony.SkillTrainPrice(c, out bool discount);
+            bool maxed = MainGameData.SkillTrainPointCost(c.Skill) <= 0;
+            string next = maxed ? "" : MainGameColony.SkillTitle(c.Skill + 1);
+
+            var attrs = new System.Text.StringBuilder();
+            foreach (var a in MainGameColony.RolledAttributes)
+            {
+                if (attrs.Length > 0) attrs.Append("  ");
+                attrs.Append(MainGameColony.AttributeShort(a)).Append(' ')
+                    .Append(MainGameColony.ClampedAttribute(c.GetAttribute(a)));
+            }
+            string nextBit = maxed ? "" : $" · next: {next}" + (discount ? " (XP saves 1 pt)" : "");
+            string line = $"{c.FirstName} · {MainGameColony.SkillTitle(c.Skill)} {RoleOf(c)} · {c.Experience} XP{nextBit}\n<size=12>{attrs}</size>";
+
+            RowButton train;
+            if (maxed)
+                train = new RowButton("Expert (maxed)", false, 200f, null);
+            else if (pts >= skillPrice)
+                train = new RowButton($"Train · {skillPrice} pt{(skillPrice == 1 ? "" : "s")}", true, 200f, () =>
+                {
+                    if (colony.TryUpgradeSkill(captured, out string note))
+                        MainGameHUD.Instance?.PrependNote(note);
+                    Rebuild(MainGameController.Instance?.Colony ?? colony);
+                });
+            else
+                train = new RowButton($"Train needs {skillPrice} pt{(skillPrice == 1 ? "" : "s")}", false, 200f, null);
+
+            if (!attributePick.TryGetValue(c.Id, out var pick)) pick = ColonistAttribute.Endurance;
+            int pickVal = MainGameColony.ClampedAttribute(c.GetAttribute(pick));
+            var cycle = new RowButton($"{MainGameColony.AttributeShort(pick)} {pickVal} >", true, 96f, () =>
+            {
+                var list = MainGameColony.RolledAttributes;
+                int i = System.Array.IndexOf(list, pick);
+                attributePick[captured.Id] = list[(i + 1) % list.Length];
+                Rebuild(MainGameController.Instance?.Colony ?? colony);
+            });
+
+            int aPrice = MainGameColony.AttributeRaisePrice(c, pick);
+            RowButton raise;
+            if (aPrice <= 0)
+                raise = new RowButton("Max", false, 104f, null);
+            else if (pts >= aPrice)
+                raise = new RowButton($"+1 · {aPrice} pt{(aPrice == 1 ? "" : "s")}", true, 104f, () =>
+                {
+                    if (colony.TryRaiseAttribute(captured, pick, out string note))
+                        MainGameHUD.Instance?.PrependNote(note);
+                    Rebuild(MainGameController.Instance?.Colony ?? colony);
+                });
+            else
+                raise = new RowButton($"+1 needs {aPrice}", false, 104f, null);
+
+            MakeRow(colonistList, line, !maxed && pts >= skillPrice, train, cycle, raise);
+        }
+
+        void AddBuildingRow(MainGameColony colony, string name, string effect, int tier, System.Action apply)
+        {
+            buildingRowCount++;
             int mats = MainGameData.BuildingUpgradeMaterialsCost(tier);
-            int xp = MainGameData.BuildingUpgradeXpCost(tier);
+            int pts = MainGameData.BuildingUpgradePointCost(tier);
             string label = tier >= MainGameData.BuildingUpgradeTierCap
                 ? $"{name} · tier II · {effect}"
-                : $"{name} · tier {Roman(tier)} · {effect}  (next: {mats} Materials + {xp} XP)";
-            bool canPay = mats > 0 && xp > 0;
-            MakeRow(buildingList, label, canPay ? "Upgrade" : "Max", () =>
+                : $"{name} · tier {Roman(tier)} · {effect}";
+            if (mats <= 0 || pts <= 0)
             {
-                if (!canPay) return;
-                var investor = selected ?? colony.DefaultUpgradeInvestor(tile, xp);
-                if (investor == null)
+                MakeRow(buildingList, label, false, new RowButton("Max", false, 230f, null));
+                return;
+            }
+            int havePts = colony.UpgradePoints;
+            int haveMats = colony.GetStock(MainGameResourceId.Minerals);
+            RowButton btn;
+            if (havePts < pts)
+                btn = new RowButton($"Needs {pts} pts (have {havePts})", false, 230f, null);
+            else if (haveMats < mats)
+                btn = new RowButton($"Needs {mats} Materials (have {haveMats})", false, 230f, null);
+            else
+                btn = new RowButton($"Upgrade · {pts} pts + {mats} Materials", true, 230f, () =>
                 {
-                    MainGameHUD.Instance?.PrependNote("Pick a colonist with enough experience, or skip.");
-                    return;
-                }
-                selected = investor;
-                apply(investor);
-                Rebuild(colony);
-            }, false);
+                    apply();
+                    Rebuild(MainGameController.Instance?.Colony ?? colony);
+                });
+            MakeRow(buildingList, label, false, btn);
         }
 
         void Skip()
@@ -289,13 +358,28 @@ namespace GameDevTV.RTS.UI
             return content.transform;
         }
 
-        void MakeRow(Transform parent, string label, string action, UnityEngine.Events.UnityAction onClick, bool selectedRow,
-            string extraAction = null, UnityEngine.Events.UnityAction extraClick = null)
+        sealed class RowButton
+        {
+            public readonly string Text;
+            public readonly bool Enabled;
+            public readonly float Width;
+            public readonly UnityEngine.Events.UnityAction Click;
+
+            public RowButton(string text, bool enabled, float width, UnityEngine.Events.UnityAction click)
+            {
+                Text = text;
+                Enabled = enabled;
+                Width = width;
+                Click = click;
+            }
+        }
+
+        void MakeRow(Transform parent, string label, bool highlight, params RowButton[] buttons)
         {
             var row = new GameObject("Row", typeof(RectTransform), typeof(Image), typeof(HorizontalLayoutGroup), typeof(LayoutElement));
             row.transform.SetParent(parent, false);
-            row.GetComponent<Image>().color = selectedRow
-                ? new Color(0.16f, 0.32f, 0.42f, 1f)
+            row.GetComponent<Image>().color = highlight
+                ? new Color(0.12f, 0.24f, 0.2f, 1f)
                 : new Color(0.08f, 0.11f, 0.16f, 1f);
             var h = row.GetComponent<HorizontalLayoutGroup>();
             h.padding = new RectOffset(8, 8, 4, 4);
@@ -304,15 +388,26 @@ namespace GameDevTV.RTS.UI
             h.childForceExpandWidth = false;
             h.childControlWidth = true;
             h.childControlHeight = true;
-            row.GetComponent<LayoutElement>().minHeight = 36f;
-            row.GetComponent<LayoutElement>().preferredHeight = 40f;
-            var text = MakeLabel(row.transform, "L", label, 15f, FontStyles.Normal);
+            row.GetComponent<LayoutElement>().minHeight = 44f;
+            row.GetComponent<LayoutElement>().preferredHeight = 48f;
+            var text = MakeLabel(row.transform, "L", label, 14f, FontStyles.Normal);
+            text.richText = true;
             text.alignment = TextAlignmentOptions.MidlineLeft;
-            var textLe = text.gameObject.AddComponent<LayoutElement>();
-            textLe.flexibleWidth = 1f;
-            if (!string.IsNullOrEmpty(extraAction) && extraClick != null)
-                MakeButton(row.transform, extraAction, new Color(0.15f, 0.45f, 0.28f, 1f), 36f, extraClick, 110f);
-            MakeButton(row.transform, action, new Color(0.18f, 0.36f, 0.52f, 1f), 36f, onClick, 110f);
+            text.GetComponent<LayoutElement>().flexibleWidth = 1f;
+            foreach (var b in buttons)
+            {
+                if (b == null) continue;
+                var btn = MakeButton(row.transform, b.Text,
+                    b.Enabled ? new Color(0.15f, 0.45f, 0.28f, 1f) : new Color(0.14f, 0.16f, 0.2f, 1f),
+                    36f, b.Click ?? (() => { }), b.Width);
+                btn.interactable = b.Enabled;
+                var lbl = btn.GetComponentInChildren<TextMeshProUGUI>();
+                if (lbl != null)
+                {
+                    lbl.fontSize = 14f;
+                    lbl.color = b.Enabled ? Color.white : new Color(0.62f, 0.67f, 0.74f, 1f);
+                }
+            }
         }
 
         static Button MakeButton(Transform parent, string label, Color color, float height, UnityEngine.Events.UnityAction onClick, float width = 0f)

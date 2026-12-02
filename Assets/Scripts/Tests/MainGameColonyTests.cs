@@ -1990,27 +1990,138 @@ namespace GameDevTV.RTS.Tests
         }
 
         [Test]
-        public void Upgrade_SkillTrainedToVeteranCosts8_CapIsExpert()
+        public void Upgrade_TrainingSpendsPoints_XpDiscountsOne_CapIsExpert()
         {
             var c = MainGameColony.CreateLanding();
             var who = c.Roster[0];
             who.Skill = MainGameData.ColonistSkillTrained;
             who.Experience = 7;
-            Assert.IsFalse(c.TryUpgradeSkill(who, out string shortXp));
-            StringAssert.Contains("needs 8 XP", shortXp);
-            who.Experience = 8;
+            c.DebugSetUpgradePoints(2);
+            Assert.IsFalse(c.TryUpgradeSkill(who, out string shortPts));
+            StringAssert.Contains("needs 3 Upgrade Points", shortPts);
+            c.DebugSetUpgradePoints(3);
             Assert.IsTrue(c.TryUpgradeSkill(who, out string note));
             Assert.AreEqual(MainGameData.ColonistSkillVeteran, who.Skill);
-            Assert.AreEqual(0, who.Experience);
+            Assert.AreEqual(0, c.UpgradePoints);
+            Assert.AreEqual(7, who.Experience, "no discount below the old 8 XP line, so XP is kept");
             StringAssert.Contains("is now a Veteran", note);
+            // Veteran -> Expert is 4 points, 3 with 14 XP on the job (that XP is used up).
             who.Experience = 14;
+            c.DebugSetUpgradePoints(3);
+            Assert.AreEqual(3, MainGameColony.SkillTrainPrice(who, out bool discount));
+            Assert.IsTrue(discount);
             Assert.IsTrue(c.TryUpgradeSkill(who, out string expert));
             Assert.AreEqual(MainGameData.ColonistSkillExpert, who.Skill);
+            Assert.AreEqual(0, who.Experience);
             StringAssert.Contains("is now an Expert", expert);
-            who.Experience = 20;
+            c.DebugSetUpgradePoints(10);
             Assert.IsFalse(c.TryUpgradeSkill(who, out string cap));
             StringAssert.Contains("already an Expert", cap);
-            Assert.AreEqual(20, who.Experience);
+            Assert.AreEqual(10, c.UpgradePoints);
+        }
+
+        [Test]
+        public void Upgrade_EachColonistCanTrainOnTheSameScreen()
+        {
+            var c = MainGameColony.CreateLanding();
+            c.DebugSetUpgradePoints(9);
+            for (int i = 0; i < 3; i++)
+            {
+                c.Roster[i].Skill = MainGameData.ColonistSkillTrained;
+                c.Roster[i].Experience = 0;
+                Assert.IsTrue(c.TryUpgradeSkill(c.Roster[i], out _));
+                Assert.AreEqual(MainGameData.ColonistSkillVeteran, c.Roster[i].Skill);
+            }
+            Assert.AreEqual(0, c.UpgradePoints);
+        }
+
+        [Test]
+        public void Upgrade_PointsAwardedPerScreen_PrologueTwo_TerraformThree_Bank()
+        {
+            var c = MainGameColony.CreateLanding();
+            Assert.AreEqual(0, c.UpgradePoints);
+            c.EnqueueUpgradeJuncture("prologue:2");
+            Assert.AreEqual(2, c.UpgradePoints);
+            Assert.AreEqual(2, c.UpgradePointsAwardedFor("prologue:2"));
+            c.AcknowledgeUpgradeJuncture();
+            Assert.AreEqual(2, c.UpgradePoints, "unspent points carry over after Done");
+            c.EnqueueUpgradeJuncture("prologue:2");
+            Assert.AreEqual(2, c.UpgradePoints, "a screen already offered awards nothing again");
+            c.EnqueueUpgradeJuncture("terraform:air");
+            Assert.AreEqual(5, c.UpgradePoints);
+            Assert.AreEqual(3, c.UpgradePointsAwardedFor("terraform:air"));
+        }
+
+        [Test]
+        public void Attribute_RaiseCostsPoints_CapsAtFive()
+        {
+            var c = MainGameColony.CreateLanding();
+            var who = c.Roster[0];
+            who.Endurance = 3;
+            c.DebugSetUpgradePoints(0);
+            Assert.IsFalse(c.TryRaiseAttribute(who, ColonistAttribute.Endurance, out string none));
+            StringAssert.Contains("needs 1 Upgrade Point", none);
+            c.DebugSetUpgradePoints(3);
+            Assert.IsTrue(c.TryRaiseAttribute(who, ColonistAttribute.Endurance, out string note));
+            Assert.AreEqual(4, who.Endurance);
+            StringAssert.Contains("Endurance is now 4", note);
+            Assert.IsTrue(c.TryRaiseAttribute(who, ColonistAttribute.Endurance, out _));
+            Assert.AreEqual(5, who.Endurance);
+            Assert.AreEqual(0, c.UpgradePoints, "3 -> 4 costs 1, 4 -> 5 costs 2");
+            c.DebugSetUpgradePoints(5);
+            Assert.IsFalse(c.TryRaiseAttribute(who, ColonistAttribute.Endurance, out string cap));
+            StringAssert.Contains("already 5", cap);
+        }
+
+        [Test]
+        public void Attribute_RollsAreDeterministicAndLeanByType()
+        {
+            var a = MainGameColony.CreateLanding();
+            var b = MainGameColony.CreateLanding();
+            for (int i = 0; i < a.Roster.Count; i++)
+            {
+                foreach (var attr in MainGameColony.RolledAttributes)
+                {
+                    int v = a.Roster[i].GetAttribute(attr);
+                    Assert.AreEqual(v, b.Roster[i].GetAttribute(attr));
+                    Assert.That(v, Is.InRange(MainGameData.AttributeMin, MainGameData.AttributeMax));
+                }
+                var lean = MainGameColony.LeaningFor(a.Roster[i].Traits);
+                if (lean != ColonistAttribute.Skill)
+                    Assert.GreaterOrEqual(a.Roster[i].GetAttribute(lean), MainGameData.AttributeNeutral, a.Roster[i].Name);
+            }
+            Assert.AreEqual(ColonistAttribute.Endurance, MainGameColony.LeaningFor(ColonistTrait.Builder));
+            Assert.AreEqual(ColonistAttribute.Curiosity, MainGameColony.LeaningFor(ColonistTrait.Scientist));
+            Assert.AreEqual(ColonistAttribute.Temperament, MainGameColony.LeaningFor(ColonistTrait.Grower));
+        }
+
+        [Test]
+        public void Attribute_EnduranceShiftsWorkFatigue_NeutralUnchanged()
+        {
+            var w = new MainGameColonist { Skill = MainGameData.ColonistSkillTrained };
+            w.TrySetState(ColonistState.Operating, 0, 0);
+            Assert.AreEqual(15, MainGameColony.ShiftFatigueFor(w));
+            w.Endurance = 5;
+            Assert.AreEqual(13, MainGameColony.ShiftFatigueFor(w));
+            w.Endurance = 1;
+            Assert.AreEqual(17, MainGameColony.ShiftFatigueFor(w));
+        }
+
+        [Test]
+        public void Attribute_NextGenerationKeepsSkill_HalfwayAttributes()
+        {
+            var parent = new MainGameColonist
+            {
+                Id = 0, Name = "Mara Voss", Traits = ColonistTrait.Engineer,
+                Skill = MainGameData.ColonistSkillExpert, Endurance = 5, Curiosity = 1
+            };
+            var child = MainGameColony.NextGenerationOf(parent, 0, "Ines Voss");
+            Assert.AreEqual(MainGameData.ColonistSkillExpert, child.Skill);
+            Assert.AreEqual(ColonistTrait.Engineer, child.Traits);
+            var fresh = new MainGameColonist { Id = 0, Name = "Ines Voss", Traits = ColonistTrait.Engineer };
+            MainGameColony.RollAttributes(fresh);
+            int expectEnd = (int)System.Math.Round((fresh.Endurance + 5) / 2.0, System.MidpointRounding.AwayFromZero);
+            Assert.AreEqual(expectEnd, child.Endurance);
         }
 
         [Test]
@@ -2044,7 +2155,7 @@ namespace GameDevTV.RTS.Tests
         }
 
         [Test]
-        public void Upgrade_BuildingBlockedBeforeStep3_ThenCostsMaterialsAndXp()
+        public void Upgrade_BuildingBlockedBeforeStep3_ThenCostsMaterialsAndPoints()
         {
             var c = MainGameColony.CreateLanding();
             c.DebugSetProgress(3, 8);
@@ -2054,15 +2165,21 @@ namespace GameDevTV.RTS.Tests
                 if (c.Board.At(i).Building == MainGameBuildingId.Habitat) { hab = i; break; }
             var who = c.Roster[0];
             who.Experience = 10;
-            Assert.IsFalse(c.TryUpgradeBuilding(hab, who, out string early));
+            c.DebugSetUpgradePoints(5);
+            Assert.IsFalse(c.TryUpgradeBuilding(hab, out string early));
             StringAssert.Contains("unlock after 20 beds", early);
             c.DebugSetProgress(4, 8);
+            c.DebugSetUpgradePoints(1);
+            Assert.IsFalse(c.TryUpgradeBuilding(hab, out string fewPts));
+            StringAssert.Contains("Need 2 Upgrade Points", fewPts);
+            c.DebugSetUpgradePoints(5);
             int mats = c.GetStock(MainGameResourceId.Minerals);
-            Assert.IsTrue(c.TryUpgradeBuilding(hab, who, out string note));
+            Assert.IsTrue(c.TryUpgradeBuilding(hab, out string note));
             Assert.AreEqual(1, c.Board.At(hab).UpgradeTier);
             Assert.AreEqual(14, c.BedsFor(c.Board.At(hab)));
             Assert.AreEqual(mats - MainGameData.BuildingUpgradeMaterialsTier1, c.GetStock(MainGameResourceId.Minerals));
-            Assert.AreEqual(10 - MainGameData.BuildingUpgradeXpTier1, who.Experience);
+            Assert.AreEqual(3, c.UpgradePoints);
+            Assert.AreEqual(10, who.Experience, "no colonist pays XP for a building any more");
             StringAssert.Contains("10 beds → 14 beds", note);
         }
 
@@ -2103,11 +2220,10 @@ namespace GameDevTV.RTS.Tests
             }
             c.DebugPlaceComplete(tile, MainGameBuildingId.Oxygen);
             var t = c.Board.At(tile);
-            var who = c.Roster[0];
-            who.Experience = 20;
+            c.DebugSetUpgradePoints(5);
             Assert.AreEqual(4, c.IceConsumedFor(t));
             Assert.AreEqual(12, c.OxygenProducedFor(t));
-            Assert.IsTrue(c.TryUpgradeBuilding(tile, who, out string note));
+            Assert.IsTrue(c.TryUpgradeBuilding(tile, out string note));
             Assert.AreEqual(4, c.IceConsumedFor(t));
             Assert.AreEqual(16, c.OxygenProducedFor(t));
             StringAssert.Contains("12 air a shift (ice use stays 4) → 16 air a shift (ice use stays 4)", note);
@@ -2120,30 +2236,28 @@ namespace GameDevTV.RTS.Tests
         {
             var c = MainGameColony.CreateLanding();
             c.DebugSetProgress(4, 8);
-            var who = c.Roster[0];
-            who.Experience = 20;
+            c.DebugSetUpgradePoints(10);
             c.DebugPlaceComplete(2, MainGameBuildingId.Aquifer);
-            Assert.IsFalse(c.TryUpgradeBuilding(2, who, out string aq));
+            Assert.IsFalse(c.TryUpgradeBuilding(2, out string aq));
             StringAssert.Contains("Ice Aquifer harvest is not upgraded", aq);
-            Assert.IsFalse(c.TryUpgradeBuilding(0, who, out string cp));
+            Assert.IsFalse(c.TryUpgradeBuilding(0, out string cp));
             StringAssert.Contains("Command Post seats are not upgraded", cp);
         }
 
         [Test]
-        public void Upgrade_DeepCoreCostsMaterialsAndXp()
+        public void Upgrade_DeepCoreCostsMaterialsAndPoints()
         {
             var c = MainGameColony.CreateLanding();
             c.DebugSetProgress(4, 8);
             c.RegisterMineSource(MainGameResourceId.Minerals, want => want);
-            var who = c.Roster[0];
-            who.Experience = 10;
+            c.DebugSetUpgradePoints(2);
             int mats = c.GetStock(MainGameResourceId.Minerals);
             Assert.AreEqual(MainGameData.MineHarvestPerWeek, c.MineHarvestFor());
-            Assert.IsTrue(c.TryUpgradeDeepCore(who, out string note));
+            Assert.IsTrue(c.TryUpgradeDeepCore(out string note));
             Assert.AreEqual(1, c.DeepCoreUpgradeTier);
             Assert.AreEqual(12, c.MineHarvestFor());
             Assert.AreEqual(mats - 6, c.GetStock(MainGameResourceId.Minerals));
-            Assert.AreEqual(6, who.Experience);
+            Assert.AreEqual(0, c.UpgradePoints);
             StringAssert.Contains("8 → 12 Materials", note);
         }
 

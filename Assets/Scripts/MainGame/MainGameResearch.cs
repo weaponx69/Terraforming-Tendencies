@@ -43,6 +43,7 @@ namespace GameDevTV.RTS.MainGame
             if (Active != MainGameResearchId.None) { reason = "Research already underway"; return false; }
             Active = id;
             WeeksRemaining = MainGameData.ResearchWeeks(id);
+            curiosityProgress = 0;
             return true;
         }
 
@@ -55,6 +56,23 @@ namespace GameDevTV.RTS.MainGame
             MainGameResearchId.ExtendedSurvey => "Extended Survey",
             _ => id.ToString()
         };
+
+        int curiosityProgress;
+
+        /// <summary>
+        /// Item 13 Curiosity bonus (percent). Each 100% takes one shift off the active project,
+        /// but never the last shift, so completion still happens in <see cref="TickWeek"/>.
+        /// </summary>
+        public void AddCuriosityProgress(int percent)
+        {
+            if (Active == MainGameResearchId.None || percent <= 0) return;
+            curiosityProgress += percent;
+            while (curiosityProgress >= 100 && WeeksRemaining > 1)
+            {
+                curiosityProgress -= 100;
+                WeeksRemaining--;
+            }
+        }
 
         public void TickWeek(List<string> log)
         {
