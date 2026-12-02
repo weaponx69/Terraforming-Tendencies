@@ -18,6 +18,9 @@ namespace GameDevTV.RTS.MainGame
     {
         public const int MaxSteps = 400;
 
+        /// <summary>When true, hand / End Week choices use <see cref="MainGameBlindBot"/> (banner + map), not MainGameStep.</summary>
+        public static bool BlindBoardOnly { get; set; }
+
         static int stepIndex;
         static int paintStreak;
         static string lastPhase = "";
@@ -94,6 +97,9 @@ namespace GameDevTV.RTS.MainGame
             var scan = MainGameDroneScan.Instance;
             var mission = MainGameSurveyMission.Instance;
 
+            if (scan != null && scan.AwaitingMarkPick && scan.TryPlaytestPickNearestIceMark())
+                return Json("wait", "pick_mark", 0, 0, 300, "select yellow ice ?");
+
             if (scan != null && scan.ScanMode && !scan.IsFlying)
             {
                 if (scan.PaintCount == 0 && scan.TryPlaytestRouteToNearestIceMark())
@@ -137,6 +143,10 @@ namespace GameDevTV.RTS.MainGame
                     $"day={mission.DaysElapsed:0.0}/{mission.DaysRequired}");
             }
 
+            if (BlindBoardOnly && MainGameBlindBot.ShouldRunClock(colony)
+                && MainGameTimeLapse.Instance != null && MainGameTimeLapse.Instance.IsPaused)
+                return Click("time_1x", GetSpeedNormalScreen(), false, "unpause clock for build/survey days");
+
             if (HasActiveConstruction(colony))
             {
                 if (MainGameHUD.Instance != null)
@@ -144,7 +154,7 @@ namespace GameDevTV.RTS.MainGame
                 return Json("wait", "constructing", 0, 0, 1200, "sites building");
             }
 
-            string wantCard = CardForStep(colony);
+            string wantCard = BlindBoardOnly ? MainGameBlindBot.ChooseHandCard(colony) : CardForStep(colony);
 
             if (PlayerInput.PlacementGhostActive)
             {
@@ -164,10 +174,16 @@ namespace GameDevTV.RTS.MainGame
                 && BottomBarActionsUI.TryGetHandCardScreenPoint(wantCard, out Vector2 card))
                 return Click($"card_{wantCard}", card, true, $"play {wantCard}");
 
-            if (TryMineralHarvestEndWeek(colony))
+            if (BlindBoardOnly && MainGameBlindBot.ShouldEndWeekForMinerals(colony))
+                return Click("end_week_minerals", GetEndWeekScreen(), true, "End Week — gather minerals for banner build");
+            if (!BlindBoardOnly && TryMineralHarvestEndWeek(colony))
                 return Click("end_week_minerals", GetEndWeekScreen(), true, "End Week — gather minerals for next build");
 
-            if (colony.MainGameStep == 4 && !colony.SecondIceDrill() && !HasActiveConstruction(colony)
+            if (BlindBoardOnly && string.IsNullOrEmpty(wantCard) && MainGameHUD.Instance != null
+                && MainGameBoardObservation.Capture(colony).SecondAquiferUnderConstruction)
+                return Click("end_week_second_drill", GetEndWeekScreen(), true, "End Week — second aquifer building");
+
+            if (!BlindBoardOnly && colony.MainGameStep == 4 && !colony.SecondIceDrill() && !HasActiveConstruction(colony)
                 && string.IsNullOrEmpty(CardForStep(colony)) && MainGameHUD.Instance != null)
                 return Click("end_week_second_drill", GetEndWeekScreen(), true,
                     "End Week — wait for second aquifer / ice");
@@ -180,6 +196,11 @@ namespace GameDevTV.RTS.MainGame
                     return Click("storm_end_week", GetEndWeekScreen(), true,
                         "End Week — storm prep / survival");
             }
+
+            if (BlindBoardOnly && MainGameHUD.Instance != null
+                && MainGameBoardObservation.Capture(colony).HasWindmillOnMap
+                && colony.ObjectiveText(out _, out _).IndexOf("storm", System.StringComparison.OrdinalIgnoreCase) >= 0)
+                return Click("storm_end_week", GetEndWeekScreen(), true, "End Week — storm objective");
 
             return Json("wait", "thinking", 0, 0, 600,
                 $"step={colony.MainGameStep} week={colony.Week}");
@@ -207,12 +228,20 @@ namespace GameDevTV.RTS.MainGame
             }
             if (colony.MainGameStep == 2 && !HasCompleteBuilding(colony, MainGameBuildingId.Oxygen))
                 return CanAfford(colony, MainGameBuildingId.Oxygen) ? "Atmosphere" : "";
+            if (colony.AsksForMaterialsMine())
+            {
+                if (!colony.HasSurveyedMineralsDeposit()) return "Survey";
+                if (colony.MaterialsMineUnderConstruction) return "";
+                return colony.GetStock(MainGameResourceId.Minerals) >= MainGameData.MineMineralCost
+                    ? "Deep-Core"
+                    : "";
+            }
             if (colony.MainGameStep == 3 && colony.TotalBeds() < 20)
                 return CanAfford(colony, MainGameBuildingId.Habitat) ? "Habitat" : "";
             if (colony.MainGameStep == 4)
             {
                 if (colony.SecondIceDrill()) return "";
-                if (!colony.AnyRevealedNonFirstIce()) return "Survey";
+                if (!colony.SecondIceObjectiveFound) return "Survey";
                 return CanAfford(colony, MainGameBuildingId.Aquifer) ? "Aquifer" : "";
             }
             if (colony.MainGameStep == 5 && !HasCompleteBuilding(colony, MainGameBuildingId.WindTurbine))
@@ -230,6 +259,11 @@ namespace GameDevTV.RTS.MainGame
         {
             if (colony == null || colony.ContractCancelled || MainGameHUD.Instance == null) return false;
             if (HasActiveConstruction(colony) || PlayerInput.PlacementGhostActive) return false;
+            if (colony.AsksForMaterialsMine()
+                && colony.HasSurveyedMineralsDeposit()
+                && !colony.MaterialsMineUnderConstruction
+                && colony.GetStock(MainGameResourceId.Minerals) < MainGameData.MineMineralCost)
+                return true;
             MainGameBuildingId? need = colony.MainGameStep switch
             {
                 1 when !HasCompleteBuilding(colony, MainGameBuildingId.Aquifer) => MainGameBuildingId.Aquifer,
@@ -436,6 +470,13 @@ namespace GameDevTV.RTS.MainGame
             return true;
         }
 #endif
+
+        static Vector2 GetSpeedNormalScreen()
+        {
+            if (MainGameHUD.Instance != null && MainGameHUD.Instance.TryGetSpeedButtonScreenPoint("1x", out Vector2 p))
+                return p;
+            return new Vector2(Screen.width * 0.15f, Screen.height * 0.92f);
+        }
 
         static Vector2 GetEndWeekScreen()
         {

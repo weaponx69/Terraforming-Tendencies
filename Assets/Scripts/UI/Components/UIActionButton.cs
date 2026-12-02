@@ -275,6 +275,12 @@ namespace GameDevTV.RTS.UI.Components
             costLabel.richText = true;
             costLabel.raycastTarget = false;
             costLabel.margin = new Vector4(10f, 8f, 4f, 2f);
+            // "16 materials" used to break mid-word ("material / s") in the narrow chip.
+            costLabel.textWrappingMode = TextWrappingModes.Normal;
+            costLabel.enableAutoSizing = true;
+            costLabel.fontSizeMin = 12f;
+            costLabel.fontSizeMax = 20f;
+            costLabel.overflowMode = TextOverflowModes.Overflow;
             if (label != null && label.font != null) costLabel.font = label.font;
             RectTransform costRt = costLabel.rectTransform;
             costRt.anchorMin = new Vector2(0.04f, 0.70f);
@@ -390,6 +396,8 @@ namespace GameDevTV.RTS.UI.Components
 
         private static string FormatWeekCost(int weeks)
         {
+            if (GameDevTV.RTS.MainGame.MainGameController.IsActive)
+                return GameDevTV.RTS.MainGame.MainGameColonyTime.FormatBuildWeeks(weeks);
             if (weeks <= 0) return "0 Weeks";
             if (weeks == 1) return "1 Week";
             return $"{weeks} Weeks";
@@ -446,7 +454,7 @@ namespace GameDevTV.RTS.UI.Components
             if (costLabel != null)
             {
                 costLabel.gameObject.SetActive(true);
-                costLabel.text = shortStock ? $"Need {cost}\nhave {have}" : $"{cost} materials";
+                costLabel.text = shortStock ? $"Need {cost}\nhave {have}" : $"{cost}\nmaterials";
                 costLabel.color = shortStock ? new Color(1f, 0.62f, 0.55f, 1f) : costLabel.color;
             }
             if (!shortStock)
@@ -476,7 +484,21 @@ namespace GameDevTV.RTS.UI.Components
                 goalOutline.effectColor = new Color(0.3f, 0.3f, 0.32f, 0.5f);
             RefreshCardTextContrast();
             if (tooltip != null)
-                tooltip.SetText($"Need {cost} materials to build this. You have {have}. End Week while a mineral mine works, or place a cheaper Solar Array first.");
+                tooltip.SetText($"Need {cost} materials to build this. You have {have}. End Shift while a mineral mine works, or place a cheaper Solar Array first.");
+        }
+
+        /// <summary>MainGame: minerals OK but placement rules block the card (e.g. second ice pad).</summary>
+        public void SetMainGameHandHint(string message)
+        {
+            if (string.IsNullOrEmpty(message) || !isActive) return;
+            if (tooltip != null)
+                tooltip.SetText(message);
+            if (button != null)
+                button.interactable = true;
+            if (buttonImage != null)
+                buttonImage.color = new Color(0.52f, 0.44f, 0.32f, 0.92f);
+            if (icon != null)
+                icon.color = new Color(0.95f, 0.9f, 0.78f, 0.95f);
         }
 
         private void ApplyGoalAccent(string goal)

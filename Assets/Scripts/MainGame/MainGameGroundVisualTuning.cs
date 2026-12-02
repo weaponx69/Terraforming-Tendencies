@@ -11,11 +11,15 @@ namespace GameDevTV.RTS.MainGame
     /// </summary>
     public static class MainGameGroundVisualTuning
     {
+        /// <summary>Close zoom always keeps full mips + aniso — no emergency blur on the camp pad.</summary>
+        public const bool LockCloseupGroundQuality = true;
+
         const int FpsHigh = 46;
         const int FpsMid = 34;
         const int FpsLow = 24;
         const int FpsEmergency = 20;
         const int EmergencyStreakRequired = 3;
+        const float CloseupZoomFactor = 1.25f;
 
         static int level = -1;
         static int emergencyStreak;
@@ -53,7 +57,7 @@ namespace GameDevTV.RTS.MainGame
             nextReview = Time.unscaledTime + 2.5f;
 
             int fps = MainGameFpsMonitor.LastSecondFps;
-            if (level == -2 && fps >= FpsMid)
+            if (level == -2 && (fps >= FpsMid || (LockCloseupGroundQuality && IsCloseupCamera())))
             {
                 emergencyStreak = 0;
                 ApplyLevel(fps >= FpsHigh ? 2 : 1);
@@ -67,6 +71,12 @@ namespace GameDevTV.RTS.MainGame
 
             if (fps < FpsEmergency || want < 0)
             {
+                if (LockCloseupGroundQuality && IsCloseupCamera())
+                {
+                    emergencyStreak = 0;
+                    ApplyLevel(Mathf.Max(want, 1));
+                    return;
+                }
                 emergencyStreak++;
                 if (emergencyStreak >= EmergencyStreakRequired && level != -2)
                     ApplyEmergencySoftening();
@@ -79,14 +89,25 @@ namespace GameDevTV.RTS.MainGame
         }
 
         /// <summary>Close or far zoom needs aniso even when FPS is only "mid".</summary>
+        static bool IsCloseupCamera()
+        {
+            if (PlayerInput.Instance == null) return false;
+            float zoom = PlayerInput.Instance.PlaytestZoomDistance;
+            if (zoom <= 0f) return false;
+            return zoom <= PlayerInput.Instance.PlaytestMinZoom * CloseupZoomFactor;
+        }
+
         static int BoostForCameraZoom(int want, int fps)
         {
             float zoom = PlayerInput.Instance != null ? PlayerInput.Instance.PlaytestZoomDistance : 0f;
             if (zoom <= 0f) return want;
             float min = PlayerInput.Instance.PlaytestMinZoom;
             float max = PlayerInput.Instance.PlaytestMaxZoom;
-            bool extreme = zoom <= min * 1.25f || zoom >= max * 0.85f;
-            if (!extreme || fps < FpsLow) return want;
+            bool close = zoom <= min * CloseupZoomFactor;
+            bool far = zoom >= max * 0.85f;
+            if (LockCloseupGroundQuality && close)
+                return Mathf.Max(want, fps >= FpsMid ? 2 : 1);
+            if (!close && !far || fps < FpsLow) return want;
             return Mathf.Max(want, fps >= FpsMid ? 2 : 1);
         }
 
@@ -131,6 +152,11 @@ namespace GameDevTV.RTS.MainGame
 
         static void ApplyEmergencySoftening()
         {
+            if (LockCloseupGroundQuality && IsCloseupCamera())
+            {
+                ApplyLevel(1);
+                return;
+            }
             level = -2;
             QualitySettings.globalTextureMipmapLimit = 1;
             QualitySettings.anisotropicFiltering = AnisotropicFiltering.Disable;

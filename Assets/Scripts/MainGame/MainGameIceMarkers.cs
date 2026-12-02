@@ -16,17 +16,16 @@ namespace GameDevTV.RTS.MainGame
         readonly Dictionary<int, GameObject> markers = new();
         readonly Dictionary<int, float> markerGroundY = new();
         const float MarkerHeight = 7f;
-        const float BobAmp = 0.55f;
-        const float BobSpeed = 2.2f;
         /// <summary>Readable from camp without dominating the view.</summary>
         public const float MarkerScale = 2.45f;
-        /// <summary>Deposit "?" height — tall enough to read over dunes (ice markers bob higher).</summary>
+        /// <summary>Deposit "?" height — tall enough to read over dunes.</summary>
         public const float DepositFloatHeight = 4.5f;
         public const float MarkerFontSize = 14f;
         const float PingSeconds = 20f;
         float pingUntil;
         int pingTile = -1;
         Transform pingDeposit;
+        bool pulseAllUnrevealedMarks;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         static void Ensure()
@@ -58,15 +57,22 @@ namespace GameDevTV.RTS.MainGame
             if (Time.unscaledTime < nextBillboard) return;
             nextBillboard = Time.unscaledTime + 0.05f;
 
-            // Keep markers facing the camera and gently bobbing (20 Hz — not every frame).
+            // Keep markers facing the camera (20 Hz — not every frame). Do not bounce.
             Camera cam = PlayerInput.Instance != null ? PlayerInput.Instance.GameplayCamera : null;
             if (cam == null) cam = Camera.main;
             float t = Time.unscaledTime;
             bool pinging = Time.unscaledTime < pingUntil;
-            if (pinging && pingDeposit != null)
+            if (!pinging)
+                pulseAllUnrevealedMarks = false;
+            // All "?" glyphs use the same root scale as deposit marks (Vector3.one).
+            // Ice used to be MarkerScale (2.45) and pings used to enlarge some marks.
+            if (SectorManager.Instance?.Sectors != null && SectorManager.Instance.Sectors.Count > 0)
             {
-                float pulse = MarkerScale * (1.45f + Mathf.Sin(t * 8f) * 0.4f);
-                pingDeposit.localScale = Vector3.one * pulse;
+                foreach (var node in SectorManager.Instance.Sectors[0].Nodes)
+                {
+                    if (node?.questionMarkGO == null || !node.questionMarkGO.activeInHierarchy) continue;
+                    node.questionMarkGO.transform.localScale = Vector3.one;
+                }
             }
 
             foreach (var kv in markers)
@@ -79,16 +85,10 @@ namespace GameDevTV.RTS.MainGame
                     groundY = ColonyTileGrid.SampleGroundY(p);
                     markerGroundY[kv.Key] = groundY;
                 }
-                float height = MarkerHeight + Mathf.Sin(t * BobSpeed + kv.Key) * BobAmp;
-                float scale = MarkerScale;
-                if (pinging && kv.Key == pingTile)
-                {
-                    height += 4f + Mathf.Sin(t * 8f) * 1.2f;
-                    scale = MarkerScale * 1.55f;
-                }
-                p.y = groundY + height;
+                // Owner 2026-11-30: no question-mark bounce, including idle bob and ping extra height.
+                p.y = groundY + MarkerHeight;
                 tr.position = p;
-                tr.localScale = Vector3.one * scale;
+                tr.localScale = Vector3.one;
                 tr.rotation = Quaternion.identity;
             }
         }
@@ -123,30 +123,27 @@ namespace GameDevTV.RTS.MainGame
             return "Satellites found no unsurveyed targets near camp.";
         }
 
+        /// <summary>Survey Team card armed — pulse every active unrevealed ? briefly (no camera move).</summary>
+        public void PulseActiveSurveyObjectives(float pulseSeconds = 16f)
+        {
+            EnsureMarkersForActiveObjectives();
+            pingDeposit = null;
+            pingTile = -1;
+            pingUntil = 0f;
+            pulseAllUnrevealedMarks = false;
+            HideSurveySnapGround();
+        }
+
         /// <summary>Pulse one chosen ? after Survey Team picks a target (no camera move).</summary>
         public void PulseTileForSurvey(int tileIndex)
         {
+            pulseAllUnrevealedMarks = false;
             var ctrl = MainGameController.Instance;
             var colony = ctrl?.Colony;
             if (colony == null || tileIndex < 0 || tileIndex >= colony.Board.Tiles.Count)
                 return;
-
-            var tile = colony.Board.At(tileIndex);
-            if (tile.Feature == MainGameFeature.Ice || tile.Feature == MainGameFeature.Glacier)
-            {
-                BeginIcePing(tileIndex, 16f);
-                return;
-            }
-
-            if (SectorManager.Instance?.Sectors == null || SectorManager.Instance.Sectors.Count == 0)
-                return;
-            foreach (var node in SectorManager.Instance.Sectors[0].Nodes)
-            {
-                if (node == null || node.isExplored) continue;
-                if (!ctrl.TryGetTileIndex(node.position, out int t) || t != tileIndex) continue;
-                BeginDepositPing(node, 16f);
-                return;
-            }
+            // Survey Team snap highlights the ground under the snapped ?, not the ? glyph.
+            ShowSurveySnapGround(tileIndex);
         }
 
         /// <summary>Pan camera to the same target Orbital Scan pings. Not used by Survey Team card.</summary>
@@ -281,7 +278,9 @@ namespace GameDevTV.RTS.MainGame
 
             if (deposit == null) return false;
             MainGameDepositVisuals.SeatNode(deposit);
-            if (deposit.questionMarkGO != null)
+            if (deposit.questionMarkGO != null
+                && !deposit.isExplored
+                && MainGameResourceFog.IsActiveMysteryTarget(ctrl, deposit))
                 deposit.questionMarkGO.SetActive(true);
             Vector3 ground = deposit.position;
             ground.y = ColonyTileGrid.SampleGroundY(ground);
@@ -296,6 +295,170 @@ namespace GameDevTV.RTS.MainGame
             else
                 world = ground;
             return true;
+        }
+
+        /// <summary>
+        /// Next still-unrevealed survey ? after <paramref name="afterTile"/>, in stable tile-index order.
+        /// Same ice + deposit set as EnsureMarkersForActiveObjectives / IsActiveMysteryTarget.
+        /// When afterTile is unset, prefers the current nearest objective if it is in that set.
+        /// </summary>
+        public bool TryGetNextSurveyBoardTile(int afterTile, out int tileIndex, out Vector3 world)
+        {
+            tileIndex = -1;
+            world = default;
+            var tiles = new List<int>();
+            CollectUnrevealedSurveyTiles(tiles);
+            if (tiles.Count == 0) return false;
+            tiles.Sort();
+
+            int pick;
+            if (tiles.Count == 1)
+            {
+                pick = tiles[0];
+            }
+            else if (afterTile < 0)
+            {
+                if (TryGetNearestSurveyBoardTile(out int nearest, out _) && tiles.Contains(nearest))
+                    pick = nearest;
+                else
+                    pick = tiles[0];
+            }
+            else
+            {
+                pick = tiles[0];
+                for (int i = 0; i < tiles.Count; i++)
+                {
+                    if (tiles[i] > afterTile)
+                    {
+                        pick = tiles[i];
+                        break;
+                    }
+                }
+            }
+
+            tileIndex = pick;
+            return TryGetSurveyMarkWorld(pick, out world);
+        }
+
+        /// <summary>Live ? world position for a survey tile (ice marker or deposit ?).</summary>
+        public bool TryGetSurveyMarkWorld(int tileIndex, out Vector3 world)
+        {
+            world = default;
+            if (tileIndex < 0) return false;
+
+            if (markers.TryGetValue(tileIndex, out GameObject iceMark) && iceMark != null)
+            {
+                world = iceMark.transform.position;
+                return true;
+            }
+
+            var ctrl = MainGameController.Instance;
+            if (ctrl != null && SectorManager.Instance?.Sectors != null && SectorManager.Instance.Sectors.Count > 0)
+            {
+                foreach (var node in SectorManager.Instance.Sectors[0].Nodes)
+                {
+                    if (node == null) continue;
+                    if (node.isExplored || !MainGameResourceFog.IsActiveMysteryTarget(ctrl, node)) continue;
+                    Vector3 ground = node.position;
+                    ground.y = ColonyTileGrid.SampleGroundY(ground);
+                    if (!ctrl.TryGetTileIndex(ground, out int t))
+                    {
+                        Vector2Int cellProbe = ColonyTileGrid.WorldToCell(ground);
+                        if (!ctrl.TryGetTileIndex(ColonyTileGrid.CellToWorldOnHighestGround(cellProbe), out t))
+                            continue;
+                    }
+                    if (t != tileIndex) continue;
+                    if (node.questionMarkGO != null)
+                    {
+                        world = node.questionMarkGO.transform.position;
+                        return true;
+                    }
+                    ground.y += DepositFloatHeight;
+                    world = ground;
+                    return true;
+                }
+            }
+
+            if (ctrl != null && ctrl.TryGetCell(tileIndex, out Vector2Int cell))
+            {
+                world = ColonyTileGrid.CellToWorldOnHighestGround(cell);
+                world.y += MarkerHeight;
+                return true;
+            }
+
+            return false;
+        }
+
+        public int PulseAllUnrevealedSurveyMarks()
+        {
+            var tiles = new List<int>();
+            CollectUnrevealedSurveyTiles(tiles);
+            for (int i = 0; i < tiles.Count; i++)
+                PulseTileForSurvey(tiles[i]);
+            return tiles.Count;
+        }
+
+        public bool TryGetNearestUnrevealedSurveyTileToScreen(Vector2 screenPx, Camera cam, out int tileIndex)
+        {
+            tileIndex = -1;
+            if (cam == null) return false;
+            var tiles = new List<int>();
+            CollectUnrevealedSurveyTiles(tiles);
+            float best = float.MaxValue;
+            for (int i = 0; i < tiles.Count; i++)
+            {
+                int tile = tiles[i];
+                if (!TryGetSurveyMarkWorld(tile, out Vector3 world)) continue;
+                Vector3 screen = cam.WorldToScreenPoint(world);
+                if (screen.z < 0.01f) continue;
+                float px = Vector2.Distance(new Vector2(screen.x, screen.y), screenPx);
+                if (px >= best) continue;
+                best = px;
+                tileIndex = tile;
+            }
+            return tileIndex >= 0;
+        }
+
+        void CollectUnrevealedSurveyTiles(List<int> tiles)
+        {
+            tiles.Clear();
+            var ctrl = MainGameController.Instance;
+            var colony = ctrl?.Colony;
+            if (colony == null) return;
+
+            bool secondIce = colony.MainGameStep >= 4 && !colony.SecondIceDrill();
+            if (secondIce)
+                colony.RefreshSecondIceTiles();
+
+            for (int i = 0; i < colony.Board.Tiles.Count; i++)
+            {
+                var tile = colony.Board.At(i);
+                if (tile.DepositLeft <= 0) continue;
+                if (tile.Feature != MainGameFeature.Ice && tile.Feature != MainGameFeature.Glacier) continue;
+                if (secondIce && colony.Board.FirstIceTiles.Contains(i)) continue;
+                if (tile.Revealed) continue;
+                tiles.Add(i);
+            }
+
+            if (ctrl == null || SectorManager.Instance?.Sectors == null || SectorManager.Instance.Sectors.Count == 0)
+                return;
+
+            foreach (var node in SectorManager.Instance.Sectors[0].Nodes)
+            {
+                if (node == null) continue;
+                if (node.isExplored) continue;
+                if (!MainGameResourceFog.IsActiveMysteryTarget(ctrl, node)) continue;
+                Vector3 ground = node.position;
+                ground.y = ColonyTileGrid.SampleGroundY(ground);
+                if (!ctrl.TryGetTileIndex(ground, out int tileIndex))
+                {
+                    Vector2Int cell = ColonyTileGrid.WorldToCell(ground);
+                    if (!ctrl.TryGetTileIndex(ColonyTileGrid.CellToWorldOnHighestGround(cell), out tileIndex))
+                        continue;
+                }
+                if (!tiles.Contains(tileIndex))
+                    tiles.Add(tileIndex);
+            }
         }
 
         bool TryResolveNearestSurveyTarget(out int iceTile, out SectorNode deposit)
@@ -456,8 +619,8 @@ namespace GameDevTV.RTS.MainGame
 
             foreach (var node in SectorManager.Instance.Sectors[0].Nodes)
             {
-                if (node == null || node.isExplored) continue;
-                if (node.type == SectorNode.NodeType.Nexus) continue;
+                if (node == null) continue;
+                if (!MainGameResourceFog.IsActiveMysteryTarget(ctrl, node)) continue;
                 if (wantGeothermal)
                 {
                     string lbl = node.labelOverride ?? string.Empty;
@@ -570,9 +733,34 @@ namespace GameDevTV.RTS.MainGame
                     RemoveMarker(tileIndex);
             }
 
+            MainGameResourceFog.OnSurveyBoardTileRevealed(ctrl, tileIndex);
             MainGameDepositVisuals.SeatNodesForBoardTile(ctrl, tileIndex);
-
+            ClearDepositPingIfSurveyed(tileIndex);
             MainGameRevealGhosts.OnTileSurveyRevealed(tileIndex);
+        }
+
+        void ClearDepositPingIfSurveyed(int tileIndex)
+        {
+            if (pingDeposit == null) return;
+            var ctrl = MainGameController.Instance;
+            if (ctrl == null || SectorManager.Instance?.Sectors == null) return;
+            foreach (var sector in SectorManager.Instance.Sectors)
+            {
+                if (sector?.Nodes == null) continue;
+                foreach (var node in sector.Nodes)
+                {
+                    if (node?.questionMarkGO == null) continue;
+                    if (node.questionMarkGO.transform != pingDeposit && node.questionMarkGO.transform != pingDeposit.parent)
+                        continue;
+                    if (!ctrl.TryGetTileIndex(node.position, out int t) || t != tileIndex) continue;
+                    if (node.isExplored || !MainGameResourceFog.IsActiveMysteryTarget(ctrl, node))
+                    {
+                        pingDeposit = null;
+                        pingUntil = 0f;
+                    }
+                    return;
+                }
+            }
         }
 
         public void EnsureMarker(int tileIndex)
@@ -603,7 +791,7 @@ namespace GameDevTV.RTS.MainGame
             var root = new GameObject($"IceMarker_?_{tileIndex}");
             root.transform.SetParent(transform, false);
             root.transform.position = world;
-            root.transform.localScale = Vector3.one * MarkerScale;
+            root.transform.localScale = Vector3.one;
 
             // Bright pedestal so it reads against Mars red even from far away.
             var pedestal = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
@@ -625,7 +813,7 @@ namespace GameDevTV.RTS.MainGame
             clickGo.transform.localPosition = Vector3.zero;
             clickGo.transform.localScale = Vector3.one; // world hit size via radius below
             var sphere = clickGo.AddComponent<SphereCollider>();
-            sphere.radius = 0.7f; // local; root scale makes a large world click target
+            sphere.radius = 0.7f * MarkerScale; // world click size, independent of the "?" visual scale
             sphere.isTrigger = false;
             var click = clickGo.AddComponent<MainGameIceMarkerClick>();
             click.Setup(tileIndex);
@@ -651,6 +839,53 @@ namespace GameDevTV.RTS.MainGame
         /// <summary>Drop stale marker visuals (e.g. after script/hierarchy changes).</summary>
         public void ClearAllMarkers() => ClearAll();
 
+
+        GameObject surveySnapGround;
+        Material surveySnapGroundMat;
+        int surveySnapGroundTile = -1;
+
+        /// <summary>Yellow disc on the hex the Survey Team line is snapped to. No collider, so a click still commits the snapped ?.</summary>
+        public void ShowSurveySnapGround(int tileIndex)
+        {
+            var ctrl = MainGameController.Instance;
+            if (ctrl == null || tileIndex < 0 || !ctrl.TryGetCell(tileIndex, out Vector2Int cell))
+            {
+                HideSurveySnapGround();
+                return;
+            }
+
+            if (surveySnapGround == null)
+            {
+                surveySnapGround = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+                surveySnapGround.name = "SurveySnapGround";
+                surveySnapGround.transform.SetParent(transform, false);
+                Object.Destroy(surveySnapGround.GetComponent<Collider>());
+                Color c = new Color(0.18f, 0.52f, 1f, 1f);
+                surveySnapGroundMat = MakeMat(c);
+                surveySnapGround.GetComponent<MeshRenderer>().sharedMaterial = surveySnapGroundMat;
+            }
+
+            Vector3 pos = ColonyTileGrid.CellToWorldOnHighestGround(cell);
+            pos.y += 0.08f;
+            surveySnapGround.transform.position = pos;
+            surveySnapGround.transform.localScale = new Vector3(4f, 0.08f, 4f);
+            if (surveySnapGroundMat != null)
+            {
+                Color disc = new Color(0.18f, 0.52f, 1f, 1f);
+                if (surveySnapGroundMat.HasProperty("_BaseColor")) surveySnapGroundMat.SetColor("_BaseColor", disc);
+                if (surveySnapGroundMat.HasProperty("_Color")) surveySnapGroundMat.SetColor("_Color", disc);
+            }
+            surveySnapGround.SetActive(true);
+            surveySnapGroundTile = tileIndex;
+        }
+
+        public void HideSurveySnapGround()
+        {
+            surveySnapGroundTile = -1;
+            if (surveySnapGround != null)
+                surveySnapGround.SetActive(false);
+        }
+
         void ClearAll()
         {
             foreach (var kv in markers)
@@ -659,6 +894,13 @@ namespace GameDevTV.RTS.MainGame
             }
             markers.Clear();
             markerGroundY.Clear();
+            HideSurveySnapGround();
+            if (surveySnapGround != null)
+            {
+                Destroy(surveySnapGround);
+                surveySnapGround = null;
+                surveySnapGroundMat = null;
+            }
         }
     }
 }

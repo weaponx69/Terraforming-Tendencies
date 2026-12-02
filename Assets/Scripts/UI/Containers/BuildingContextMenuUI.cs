@@ -1,3 +1,4 @@
+using GameDevTV.RTS.Environment;
 using GameDevTV.RTS.Player;
 using GameDevTV.RTS.MainGame;
 using GameDevTV.RTS.Units;
@@ -24,6 +25,10 @@ namespace GameDevTV.RTS.UI.Containers
         private TextMeshProUGUI repairLabel;
         private Button demolishButton;
         private TextMeshProUGUI demolishLabel;
+        private Button requestButton;
+        private TextMeshProUGUI requestLabel;
+        private readonly System.Collections.Generic.List<Button> crewTypeButtons = new();
+        private bool pickingCrew;
         private Canvas rootCanvas;
         private bool built;
 
@@ -99,6 +104,9 @@ namespace GameDevTV.RTS.UI.Containers
                     : $"Demolish (+{refund} Mat)"
                 : "Demolish";
 
+            pickingCrew = false;
+            RefreshCrewRequestButtons();
+
             panelRt.gameObject.SetActive(true);
             PositionNear(screenPosition);
             LayoutRebuilder.ForceRebuildLayoutImmediate(panelRt);
@@ -107,6 +115,7 @@ namespace GameDevTV.RTS.UI.Containers
         public void Hide()
         {
             target = null;
+            pickingCrew = false;
             if (panelRt != null)
                 panelRt.gameObject.SetActive(false);
         }
@@ -123,6 +132,95 @@ namespace GameDevTV.RTS.UI.Containers
             var b = target;
             Hide();
             b?.TryDemolish(refund: true);
+        }
+
+        bool IsMainGameCommandPost()
+        {
+            if (!MainGameController.IsActive || target == null) return false;
+            return BuildingSiteRegistry.IsCommandPostBuilding(target.ResolvedBuildingSO)
+                || (target.name != null && target.name.IndexOf("Command Post", System.StringComparison.OrdinalIgnoreCase) >= 0);
+        }
+
+        void RefreshCrewRequestButtons()
+        {
+            bool cp = IsMainGameCommandPost();
+            if (repairButton != null && pickingCrew) repairButton.gameObject.SetActive(false);
+            if (demolishButton != null && pickingCrew) demolishButton.gameObject.SetActive(false);
+            if (requestButton != null)
+                requestButton.gameObject.SetActive(cp && !pickingCrew);
+            for (int i = 0; i < crewTypeButtons.Count; i++)
+            {
+                if (crewTypeButtons[i] != null)
+                    crewTypeButtons[i].gameObject.SetActive(cp && pickingCrew);
+            }
+            if (!cp || requestLabel == null) return;
+
+            var col = MainGameController.Instance != null ? MainGameController.Instance.Colony : null;
+            if (col == null)
+            {
+                requestButton.interactable = false;
+                requestLabel.text = "Request crew";
+                return;
+            }
+            if (!col.ShuttleLanded)
+            {
+                requestButton.interactable = false;
+                requestLabel.text = "Request crew (after the shuttle lands)";
+                return;
+            }
+            if (col.CrewRequestPending)
+            {
+                int w = col.CrewRequestWeeksLeft;
+                string when = w <= 0 ? "this shift" : $"in {w} shift{(w == 1 ? "" : "s")}";
+                requestButton.interactable = false;
+                requestLabel.text = $"{col.CrewRequestName} arriving {when}";
+                return;
+            }
+            requestButton.interactable = true;
+            requestLabel.text = $"Request crew ({MainGameData.CrewRequestMaterialsCost} materials)";
+            if (pickingCrew) RefreshCrewTypeLabels(col);
+        }
+
+        void RefreshCrewTypeLabels(MainGameColony col)
+        {
+            var types = new[]
+            {
+                ColonistTrait.Builder, ColonistTrait.Engineer, ColonistTrait.Surveyor,
+                ColonistTrait.Scientist, ColonistTrait.Grower, ColonistTrait.Hauler, ColonistTrait.Generalist
+            };
+            for (int i = 0; i < crewTypeButtons.Count && i < types.Length; i++)
+            {
+                var label = crewTypeButtons[i].GetComponentInChildren<TextMeshProUGUI>();
+                if (label == null) continue;
+                var t = types[i];
+                string reason = col.CrewRequestRefusal(t);
+                string typeName = t.ToString();
+                int have = col.ExtraCrewOf(t);
+                if (string.IsNullOrEmpty(reason))
+                    label.text = $"{typeName} — {MainGameData.CrewRequestMaterialsCost} materials ({have}/{MainGameData.CrewRequestMaxPerType})";
+                else
+                    label.text = $"{typeName} — {reason}";
+                crewTypeButtons[i].interactable = string.IsNullOrEmpty(reason);
+            }
+        }
+
+        void OnRequestCrewClicked()
+        {
+            if (!IsMainGameCommandPost()) return;
+            pickingCrew = true;
+            if (titleText != null) titleText.text = "Request crew — pick a type";
+            RefreshCrewRequestButtons();
+            if (panelRt != null) LayoutRebuilder.ForceRebuildLayoutImmediate(panelRt);
+        }
+
+        void OnCrewTypeClicked(ColonistTrait trait)
+        {
+            var col = MainGameController.Instance != null ? MainGameController.Instance.Colony : null;
+            if (col == null) { Hide(); return; }
+            bool ok = col.TryRequestCrew(trait, out string message);
+            GameDevTV.RTS.UI.MainGameHUD.Instance?.PrependNote(message);
+            Hide();
+            if (!ok) return;
         }
 
         static int EstimateActsRefund(BaseBuilding building)
@@ -181,29 +279,24 @@ namespace GameDevTV.RTS.UI.Containers
             if (built && panelRt != null) return;
             built = true;
 
-            Canvas mainCanvas = null;
+            // Dedicated overlay — never parent to a world-space mark canvas or another UI root.
+            rootCanvas = null;
             foreach (var c in Object.FindObjectsByType<Canvas>(FindObjectsInactive.Include))
             {
-                if (c != null && c.gameObject.name == "Runtime UI UGUI")
+                if (c != null && c.gameObject.name == "Building Context Menu Canvas"
+                    && c.renderMode == RenderMode.ScreenSpaceOverlay)
                 {
-                    mainCanvas = c;
+                    rootCanvas = c;
                     break;
                 }
             }
-            if (mainCanvas == null)
-                mainCanvas = Object.FindAnyObjectByType<Canvas>();
-
-            if (mainCanvas == null)
+            if (rootCanvas == null)
             {
                 var canvasGo = new GameObject("Building Context Menu Canvas", typeof(RectTransform), typeof(Canvas), typeof(CanvasScaler), typeof(GraphicRaycaster));
                 rootCanvas = canvasGo.GetComponent<Canvas>();
                 rootCanvas.renderMode = RenderMode.ScreenSpaceOverlay;
                 rootCanvas.sortingOrder = 1200;
                 DontDestroyOnLoad(canvasGo);
-            }
-            else
-            {
-                rootCanvas = mainCanvas;
             }
 
             TMP_FontAsset font = null;
@@ -250,6 +343,28 @@ namespace GameDevTV.RTS.UI.Containers
             demolishButton.onClick.AddListener(OnDemolishClicked);
             demolishLabel.color = new Color(1f, 0.55f, 0.45f, 1f);
 
+            requestButton = CreateMenuButton(panelGo.transform, "Request Crew Button", out requestLabel, font);
+            requestButton.onClick.AddListener(OnRequestCrewClicked);
+            requestLabel.text = "Request crew";
+            requestButton.gameObject.SetActive(false);
+
+            var types = new[]
+            {
+                ColonistTrait.Builder, ColonistTrait.Engineer, ColonistTrait.Surveyor,
+                ColonistTrait.Scientist, ColonistTrait.Grower, ColonistTrait.Hauler, ColonistTrait.Generalist
+            };
+            crewTypeButtons.Clear();
+            foreach (var t in types)
+            {
+                var type = t;
+                var btn = CreateMenuButton(panelGo.transform, "Request " + t, out var lbl, font);
+                lbl.text = t.ToString();
+                btn.onClick.AddListener(() => OnCrewTypeClicked(type));
+                btn.gameObject.SetActive(false);
+                crewTypeButtons.Add(btn);
+            }
+
+            panelRt.sizeDelta = new Vector2(280f, 0f);
             panelGo.SetActive(false);
         }
 

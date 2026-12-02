@@ -8,6 +8,8 @@ namespace GameDevTV.RTS.MainGame
     /// <summary>
     /// Frostpunk-style MainGame time-lapse. Speed buttons drive <see cref="Time.timeScale"/>
     /// so animations, building, movement, and week ticks all share one clock.
+    /// Each colony week is <see cref="MainGameColonyTime.DaysPerWeek"/> colony days on the bar
+    /// (survey overage + build progress); End Week still closes whole weeks for economy.
     /// Default: <b>paused</b> (timeScale 0). Space toggles pause.
     /// </summary>
     public class MainGameTimeLapse : MonoBehaviour
@@ -96,6 +98,30 @@ namespace GameDevTV.RTS.MainGame
             GameDevTV.RTS.UI.MainGameHUD.Instance?.RefreshTimeControls();
         }
 
+        /// <summary>After the contract victory overlay is dismissed, the terraform chapter can run.</summary>
+        public void ResumeAfterContractVictory()
+        {
+            runEnded = false;
+            briefingHold = false;
+            CurrentSpeed = Speed.Normal;
+            ApplyTimeScale();
+            GameDevTV.RTS.UI.MainGameHUD.Instance?.RefreshTimeControls();
+        }
+
+        /// <summary>New run in the same Play session: clear the ended-run lock.</summary>
+        public void ResetForNewRun()
+        {
+            runEnded = false;
+            briefingHold = false;
+            weekAccum = 0f;
+            WeekProgress01 = 0f;
+            CurrentSpeed = Speed.Pause;
+            speedBeforePause = Speed.Normal;
+            speedBeforeBriefing = Speed.Pause;
+            ApplyTimeScale();
+            GameDevTV.RTS.UI.MainGameHUD.Instance?.RefreshTimeControls();
+        }
+
         void Awake()
         {
             Instance = this;
@@ -121,6 +147,10 @@ namespace GameDevTV.RTS.MainGame
         void Update()
         {
             if (!MainGameController.IsActive) return;
+
+            // Week report dismissed but latch stuck — otherwise 1x/2x and the week bar never move.
+            if (briefingHold && !runEnded && !BriefingStillVisible())
+                ReleaseBriefingHold();
 
             HandleSpaceToggle();
 
@@ -179,6 +209,7 @@ namespace GameDevTV.RTS.MainGame
         public void TogglePause()
         {
             if (runEnded) return;
+            if (briefingHold && BriefingStillVisible()) return;
             if (CurrentSpeed == Speed.Pause)
                 SetSpeed(speedBeforePause == Speed.Pause ? Speed.Normal : speedBeforePause);
             else
@@ -193,14 +224,33 @@ namespace GameDevTV.RTS.MainGame
         {
             if (runEnded) return;
             if (speed != Speed.Pause)
+            {
                 speedBeforePause = speed;
+                // Week report latched pause without a visible card — don't block 1x / 2x.
+                if (briefingHold && !BriefingStillVisible())
+                    ReleaseBriefingHold();
+            }
             CurrentSpeed = speed;
             ApplyTimeScale();
             GameDevTV.RTS.UI.MainGameHUD.Instance?.RefreshTimeControls();
         }
 
+        static bool BriefingStillVisible() =>
+            GameDevTV.RTS.UI.MainGameHUD.Instance != null
+            && GameDevTV.RTS.UI.MainGameHUD.Instance.BriefingBlocksClicks;
+
         /// <summary>After Survey ✓ — days should tick without an extra 1x click.</summary>
         public void ResumeAfterSurveyConfirm()
+        {
+            if (runEnded || briefingHold) return;
+            if (CurrentSpeed != Speed.Pause) return;
+            SetSpeed(speedBeforePause == Speed.Pause ? Speed.Normal : speedBeforePause);
+        }
+
+        /// <summary>
+        /// Hand building cards need construction weeks to advance with the clock — do not leave the run frozen after play.
+        /// </summary>
+        public void ResumeForHandPlayUnlessBriefing()
         {
             if (runEnded || briefingHold) return;
             if (CurrentSpeed != Speed.Pause) return;
@@ -224,7 +274,7 @@ namespace GameDevTV.RTS.MainGame
         public void AdvanceColonyDays(float days, int maxEndWeeksThisCall = 24)
         {
             if (runEnded || !MainGameController.IsActive || days <= 0.0001f) return;
-            float daySec = SecondsPerWeekNormal / 7f;
+            float daySec = SecondsPerWeekNormal / MainGameColonyTime.DaysPerWeek;
             weekAccum += daySec * days;
             int safety = 0;
             int cap = Mathf.Clamp(maxEndWeeksThisCall, 1, 24);
@@ -242,7 +292,13 @@ namespace GameDevTV.RTS.MainGame
 
         public string SpeedLabel()
         {
-            if (runEnded) return "CONTRACT CANCELLED";
+            if (runEnded)
+            {
+                var c = MainGameController.Instance?.Colony;
+                bool won = c != null && !c.ContractCancelled && c.MainGameStep >= MainGameData.MainGameSteps;
+                if (c != null && c.TerraformChapterActive) return "TERRAFORMING";
+                return won ? "CONTRACT COMPLETE" : "CONTRACT CANCELLED";
+            }
             return CurrentSpeed switch
             {
                 Speed.Pause => "PAUSED (Space to resume)",

@@ -171,6 +171,54 @@ namespace GameDevTV.RTS.Tests
         }
 
         [Test]
+        public void SecondIceDrill_TwoAquifersOnFirstPadOnly_IsFalse()
+        {
+            var c = MainGameColony.CreateLanding();
+            c.StartMainGame();
+            c.DebugSetProgress(4, 8);
+            c.Board.At(2).Feature = MainGameFeature.Ice;
+            c.Board.At(2).DepositLeft = 40;
+            c.Board.At(2).Revealed = true;
+            c.Board.FirstIceTiles.Add(2);
+            c.Board.At(20).Feature = MainGameFeature.Ice;
+            c.Board.At(20).DepositLeft = 40;
+            c.Board.At(20).Revealed = true;
+            c.DebugPlaceComplete(3, MainGameBuildingId.Aquifer);
+            c.DebugPlaceComplete(4, MainGameBuildingId.Aquifer);
+            c.SetDistanceFn((a, b) =>
+            {
+                if (a == b) return 0;
+                if ((a == 3 && b == 2) || (a == 2 && b == 3)) return 1;
+                if ((a == 4 && b == 2) || (a == 2 && b == 4)) return 1;
+                return 99;
+            });
+            Assert.IsFalse(c.SecondIceDrill());
+        }
+
+        [Test]
+        public void SecondIceDrill_AquiferBesideSecondaryIce_IsTrue()
+        {
+            var c = MainGameColony.CreateLanding();
+            c.StartMainGame();
+            c.DebugSetProgress(4, 8);
+            c.Board.At(2).Feature = MainGameFeature.Ice;
+            c.Board.At(2).DepositLeft = 40;
+            c.Board.At(2).Revealed = true;
+            c.Board.FirstIceTiles.Add(2);
+            c.Board.At(20).Feature = MainGameFeature.Ice;
+            c.Board.At(20).DepositLeft = 40;
+            c.Board.At(20).Revealed = true;
+            c.DebugPlaceComplete(21, MainGameBuildingId.Aquifer);
+            c.SetDistanceFn((a, b) =>
+            {
+                if (a == b) return 0;
+                if ((a == 21 && b == 20) || (a == 20 && b == 21)) return 1;
+                return 99;
+            });
+            Assert.IsTrue(c.SecondIceDrill());
+        }
+
+        [Test]
         public void DustStorm_DarkensSolar_WindKeepsOxygenPowered()
         {
             // During storm solar arrays stop conducting; wind within reach keeps oxygen up.
@@ -273,6 +321,19 @@ namespace GameDevTV.RTS.Tests
             c.MarkResourceKnown(MainGameResourceId.Iron);
             Assert.IsTrue(c.KnowsResource(MainGameResourceId.Iron));
             Assert.IsTrue(c.KnownResources.Contains(MainGameResourceId.Iron));
+        }
+
+        [Test]
+        public void MainGameCardMap_AquiferUnlock_IsWaterIce_NotIronMine()
+        {
+            var aquifer = Resources.Load<GameDevTV.RTS.Player.UnlockBuildingCardSO>("Cards/WaterIceAquiferCard");
+            var iron = Resources.Load<GameDevTV.RTS.Player.UnlockBuildingCardSO>("Cards/IronOreExtractorCard");
+            Assume.That(aquifer != null && iron != null);
+
+            Assert.IsTrue(MainGameCardMap.TryGetMainGameId(aquifer, out var id) && id == MainGameBuildingId.Aquifer);
+            Assert.IsFalse(MainGameCardMap.TryGetMainGameId(iron, out var bad) && bad == MainGameBuildingId.Aquifer);
+            StringAssert.Contains("Aquifer", aquifer.buildingToUnlock.Name);
+            StringAssert.Contains("Iron", iron.buildingToUnlock.Name);
         }
 
         [Test]
@@ -497,7 +558,7 @@ namespace GameDevTV.RTS.Tests
             StringAssert.Contains("12 people · working", stats);
             StringAssert.Contains("→ Find ice", stats);
             StringAssert.Contains("Beds 0/20", stats);
-            StringAssert.Contains("Air 50 · need 6/wk", stats);
+            StringAssert.Contains("Air 50 · need 6/shift", stats);
             StringAssert.Contains("No build on the board.", stats);
         }
 
@@ -584,6 +645,42 @@ namespace GameDevTV.RTS.Tests
         }
 
         [Test]
+        public void WeekBriefing_StormArrivesWithWindmill_AcknowledgesCoverage_NotCampDark()
+        {
+            var c = MainGameColony.CreateLanding();
+            c.DebugPlaceComplete(3, MainGameBuildingId.Oxygen);
+            c.DebugPlaceComplete(2, MainGameBuildingId.WindTurbine);
+            c.SetDistanceFn((a, b) =>
+            {
+                if (a == b) return 0;
+                if ((a == 3 && b == 2) || (a == 2 && b == 3)) return 1;
+                return 99;
+            });
+            c.DebugForceStorm(true);
+            var log = new List<string> { "+12 air. Colonists ran the Atmosphere Processor." };
+            var before = new MainGameWeekMemory { Satisfaction = 80, Faith = 80, Oxygen = 40, Step = 5, Storm = false };
+            var briefing = MainGameWeekBriefing.Compose(c, log, before);
+            Assert.AreNotEqual(MainGameBriefingTone.Crisis, briefing.Tone);
+            StringAssert.DoesNotContain("Camp power is dark", briefing.Speech);
+            StringAssert.DoesNotContain("Auditor Kline", briefing.Speaker);
+            StringAssert.Contains("Windmill", briefing.Speech);
+            StringAssert.Contains("Atmosphere Processor", briefing.Speech);
+        }
+
+        [Test]
+        public void WeekBriefing_StormArrivesWithoutPower_CorporateCampDark()
+        {
+            var c = MainGameColony.CreateLanding();
+            c.DebugPlaceComplete(3, MainGameBuildingId.Oxygen);
+            c.DebugForceStorm(true);
+            var before = new MainGameWeekMemory { Satisfaction = 80, Faith = 80, Oxygen = 40, Step = 5, Storm = false };
+            var briefing = MainGameWeekBriefing.Compose(c, new List<string>(), before);
+            Assert.AreEqual(MainGameBriefingTone.Crisis, briefing.Tone);
+            StringAssert.Contains("Auditor Kline", briefing.Speaker);
+            StringAssert.Contains("Camp power is dark", briefing.Speech);
+        }
+
+        [Test]
         public void CancelledContract_StopsTheClock()
         {
             var go = new GameObject("MainGameTimeLapseTest");
@@ -645,6 +742,1546 @@ namespace GameDevTV.RTS.Tests
             Assert.AreEqual(
                 LandingSiteResourceLayout.ActiveLandingCell,
                 fromActive.CommandCell);
+        }
+
+        [Test]
+        public void RevealIceTilesForSurvey_Step4_RevealsHiddenIce()
+        {
+            var c = MainGameColony.CreateLanding();
+            c.DebugSetProgress(4, 10);
+            int ice = -1;
+            for (int i = 0; i < c.Board.Tiles.Count; i++)
+            {
+                var t = c.Board.At(i);
+                if (t.Feature != MainGameFeature.Ice || t.DepositLeft <= 0 || t.Revealed)
+                    continue;
+                if (c.Board.FirstIceTiles.Contains(i)) continue;
+                ice = i;
+                break;
+            }
+            if (ice < 0) Assert.Inconclusive("No hidden secondary ice on board.");
+            c.RevealIceTilesForSurvey(new List<int> { ice });
+            Assert.IsTrue(c.Board.At(ice).Revealed, "Survey ice reveal must work at step 4.");
+        }
+
+        static void SeedFirstAndSecondIce(MainGameColony c, int first = 2, int second = 10)
+        {
+            c.Board.At(first).Feature = MainGameFeature.Ice;
+            c.Board.At(first).DepositLeft = 40;
+            c.Board.At(first).Revealed = true;
+            c.Board.FirstIceTiles.Clear();
+            c.Board.FirstIceTiles.Add(first);
+            c.Board.At(second).Feature = MainGameFeature.Ice;
+            c.Board.At(second).DepositLeft = 40;
+            c.Board.At(second).Revealed = false;
+            c.RefreshSecondIceTiles();
+        }
+
+        [Test]
+        public void RevealIceTilesForSurvey_BeforeStep4_HoldsSecondIce()
+        {
+            var c = MainGameColony.CreateLanding();
+            c.StartMainGame();
+            c.DebugSetProgress(2, 5);
+            SeedFirstAndSecondIce(c);
+            Assert.IsTrue(c.ShouldHoldSecondaryIce(10));
+            c.RevealIceTilesForSurvey(new List<int> { 2, 10 });
+            Assert.IsFalse(c.Board.At(10).Revealed, "Survey must not uncover second ice before step 4.");
+            Assert.IsFalse(c.Board.At(10).Lit, "Held second ice must stay unlit so fog can keep the mark.");
+            Assert.IsTrue(c.Board.At(2).Revealed);
+            Assert.IsFalse(c.SecondIceObjectiveFound);
+            Assert.IsFalse(c.ShouldShowAquiferGhost(10));
+            Assert.IsTrue(c.ShouldShowAquiferGhost(2));
+            Assert.IsFalse(c.HasUnrevealedIce(), "Held second ice must not count as a scan target yet.");
+        }
+
+        [Test]
+        public void RevealIceTilesForSurvey_Step4_FindsSecondIceAndAsksBuild()
+        {
+            var c = MainGameColony.CreateLanding();
+            c.StartMainGame();
+            c.Unlocked.Add(MainGameBuildingId.Aquifer);
+            c.DebugSetProgress(4, 12);
+            SeedFirstAndSecondIce(c);
+            Assert.IsFalse(c.ShouldHoldSecondaryIce(10));
+
+            string before = c.ObjectiveText(out var suggestBefore, out bool wantSurvey);
+            Assert.IsTrue(wantSurvey, before);
+            Assert.AreEqual(MainGameBuildingId.None, suggestBefore);
+            StringAssert.Contains("Survey Team", before);
+            Assert.IsFalse(c.ShouldShowAquiferGhost(10));
+
+            c.RevealIceTilesForSurvey(new List<int> { 10 });
+            Assert.IsTrue(c.Board.At(10).Revealed);
+            Assert.IsTrue(c.SecondIceObjectiveFound);
+            Assert.IsTrue(c.ShouldShowAquiferGhost(10));
+
+            string after = c.ObjectiveText(out var suggestAfter, out bool wantSurveyAfter);
+            Assert.IsFalse(wantSurveyAfter, after);
+            Assert.AreEqual(MainGameBuildingId.Aquifer, suggestAfter);
+            StringAssert.Contains("second Ice Aquifer", after);
+        }
+
+        [Test]
+        public void Step4_EarlyRevealedSecondIce_StillAsksSurveyAndHidesGhost()
+        {
+            var c = MainGameColony.CreateLanding();
+            c.StartMainGame();
+            c.DebugSetProgress(4, 12);
+            SeedFirstAndSecondIce(c);
+            c.Board.At(10).Revealed = true; // leaked before the step-4 survey
+            Assert.IsTrue(c.AnyRevealedNonFirstIce());
+            Assert.IsFalse(c.SecondIceObjectiveFound);
+            Assert.IsFalse(c.ShouldShowAquiferGhost(10), "No aquifer ghost until the step-4 survey finds it.");
+            string text = c.ObjectiveText(out var suggest, out bool wantSurvey);
+            Assert.IsTrue(wantSurvey, text);
+            Assert.AreEqual(MainGameBuildingId.None, suggest);
+            StringAssert.Contains("Survey Team", text);
+
+            c.RevealIceTilesForSurvey(new List<int> { 10 });
+            Assert.IsTrue(c.SecondIceObjectiveFound);
+            Assert.IsTrue(c.ShouldShowAquiferGhost(10));
+            string after = c.ObjectiveText(out var suggestAfter, out bool wantSurveyAfter);
+            Assert.IsFalse(wantSurveyAfter, after);
+            Assert.AreEqual(MainGameBuildingId.Aquifer, suggestAfter);
+        }
+
+        [Test]
+        public void Step4_HiddenSecondIce_AsksSurveyNotBuild()
+        {
+            var c = MainGameColony.CreateLanding();
+            c.StartMainGame();
+            c.DebugSetProgress(4, 12);
+            SeedFirstAndSecondIce(c);
+            Assert.GreaterOrEqual(c.NewIceTile(), 0);
+            string text = c.ObjectiveText(out var suggest, out bool wantSurvey);
+            Assert.IsTrue(wantSurvey, "NewIceTile >= 0 must not skip to BUILD.");
+            Assert.AreEqual(MainGameBuildingId.None, suggest);
+            StringAssert.Contains("Survey Team", text);
+        }
+
+        [Test]
+        public void SecondIceDrill_StillCountsAquiferAlreadyBesideSecondIce()
+        {
+            var c = MainGameColony.CreateLanding();
+            c.StartMainGame();
+            c.DebugSetProgress(4, 12);
+            SeedFirstAndSecondIce(c);
+            c.Board.At(10).Revealed = true;
+            c.RevealIceTilesForSurvey(new List<int> { 10 });
+            c.DebugPlaceComplete(11, MainGameBuildingId.Aquifer);
+            c.SetDistanceFn((a, b) =>
+            {
+                if (a == b) return 0;
+                if ((a == 11 && b == 10) || (a == 10 && b == 11)) return 1;
+                return 99;
+            });
+            Assert.IsTrue(c.SecondIceDrill());
+        }
+
+        [Test]
+        public void PrepareSecondIceForSurvey_RehidesLeakedPadWhenInReach()
+        {
+            var c = MainGameColony.CreateLanding();
+            c.StartMainGame();
+            c.DebugSetProgress(4, 12);
+            SeedFirstAndSecondIce(c);
+            c.Board.At(10).Revealed = true;
+            c.Board.At(10).Lit = true;
+            c.SetDistanceFn((a, b) =>
+            {
+                if (a == b) return 0;
+                return 5;
+            });
+            Assert.IsFalse(c.PrepareSecondIceForSurvey(), "Hidden pad in reach must not request a new seed.");
+            Assert.IsFalse(c.Board.At(10).Revealed, "Leaked second ice must hide again so a ? can spawn.");
+            Assert.IsFalse(c.Board.At(10).Lit);
+            Assert.AreEqual(10, c.NewIceTile());
+            Assert.IsFalse(c.SecondIceObjectiveFound);
+            Assert.IsFalse(c.ShouldShowAquiferGhost(10));
+        }
+
+        [Test]
+        public void PrepareSecondIceForSurvey_ReportsSeedNeededWhenNoSecondPad()
+        {
+            var c = MainGameColony.CreateLanding();
+            c.StartMainGame();
+            c.DebugSetProgress(4, 12);
+            c.Board.At(2).Feature = MainGameFeature.Ice;
+            c.Board.At(2).DepositLeft = 40;
+            c.Board.At(2).Revealed = true;
+            c.Board.FirstIceTiles.Clear();
+            c.Board.FirstIceTiles.Add(2);
+            c.RefreshSecondIceTiles();
+            c.SetDistanceFn((a, b) => a == b ? 0 : 5);
+            Assert.IsTrue(c.PrepareSecondIceForSurvey(), "No hidden non-first ice must request a reachable seed.");
+            Assert.IsTrue(c.NewIceTile() < 0);
+        }
+
+        [Test]
+        public void PrepareSecondIceForSurvey_ReportsSeedNeededWhenOnlyPadIsTooFar()
+        {
+            var c = MainGameColony.CreateLanding();
+            c.StartMainGame();
+            c.DebugSetProgress(4, 12);
+            SeedFirstAndSecondIce(c);
+            c.SetDistanceFn((a, b) =>
+            {
+                if (a == b) return 0;
+                if (a == 10 || b == 10) return MainGameColony.SecondIceSurveyReachHex + 2;
+                return 5;
+            });
+            Assert.IsTrue(c.PrepareSecondIceForSurvey(), "A pad beyond survey reach from camp must request a closer seed.");
+            Assert.AreEqual(10, c.NewIceTile());
+        }
+
+        [Test]
+        public void RevealTiles_BeforeStep4_StillRevealsFirstIce()
+        {
+            var c = MainGameColony.CreateLanding();
+            c.StartMainGame();
+            c.Board.At(3).Feature = MainGameFeature.Ice;
+            c.Board.At(3).DepositLeft = 30;
+            c.RevealTiles(new[] { 1, 2, 3 });
+            Assert.IsTrue(c.Board.At(3).Revealed);
+            Assert.AreEqual(1, c.MainGameStep);
+        }
+
+        [Test]
+        public void RevealTiles_BeforeStep4_DoesNotLitHeldSecondIce()
+        {
+            var c = MainGameColony.CreateLanding();
+            c.StartMainGame();
+            c.DebugSetProgress(2, 5);
+            SeedFirstAndSecondIce(c);
+            c.RevealTiles(new[] { 2, 9, 10 });
+            Assert.IsFalse(c.Board.At(10).Revealed);
+            Assert.IsFalse(c.Board.At(10).Lit);
+            Assert.IsTrue(c.Board.At(9).Revealed);
+            Assert.IsTrue(c.Board.At(9).Lit);
+        }
+
+        // ── Colonist autonomy (docs/specs/2026-11-30-autonomous-colonists-design.md) ──
+
+        [Test]
+        public void Roster_Landing_IsTwelveNamedIdleColonists()
+        {
+            var c = MainGameColony.CreateLanding();
+            Assert.AreEqual(MainGameData.StartColonists, c.Roster.Count);
+            Assert.AreEqual(MainGameData.StartColonists, c.Colonists);
+            Assert.AreEqual("Mara Voss", c.Roster[0].Name);
+            foreach (var p in c.Roster)
+            {
+                Assert.AreEqual(ColonistState.Idle, p.State);
+                Assert.AreNotEqual(ColonistTrait.None, p.Traits);
+            }
+        }
+
+        [Test]
+        public void Shuttle_AddsSixNamedColonists()
+        {
+            var c = MainGameColony.CreateLanding();
+            c.DebugScheduleShuttle(0);
+            c.EndWeek();
+            Assert.AreEqual(MainGameData.StartColonists + MainGameData.MainGameShuttleSize, c.Colonists);
+            Assert.AreEqual("Iris Moreau", c.Roster[MainGameData.StartColonists].Name);
+        }
+
+        [Test]
+        public void SurveyTeam_SurveyorsVolunteerFirst_AndPackRations()
+        {
+            var c = MainGameColony.CreateLanding();
+            c.StartMainGame();
+            Assert.IsTrue(c.TryReserveSurveyTeam(3, out string why), why);
+            var team = c.SurveyTeam();
+            Assert.AreEqual(MainGameData.SurveyTeamSize, team.Count);
+            Assert.IsTrue(team.Exists(p => p.Name == "Ava Reyes"));
+            Assert.IsTrue(team.Exists(p => p.Name == "Malik Haddad"));
+            Assert.AreEqual(6, c.ReservedRations);
+            foreach (var p in team) Assert.AreEqual(ColonistState.SuitingUp, p.State);
+
+            c.ReleaseSurveyTeam();
+            Assert.AreEqual(0, c.ReservedRations);
+            Assert.AreEqual(0, c.SurveyTeam().Count);
+            Assert.IsFalse(c.HasSurveyReservation);
+        }
+
+        [Test]
+        public void SurveyTeam_StartSpendsRations_CompleteFreesTheTeam()
+        {
+            var c = MainGameColony.CreateLanding();
+            c.StartMainGame();
+            int before = c.Rations;
+            Assert.IsTrue(c.TryReserveSurveyTeam(3, out _));
+            c.BeginReservedSurvey(3);
+            Assert.AreEqual(before - 6, c.Rations);
+            Assert.AreEqual(2, c.CountState(ColonistState.Surveying));
+            c.ReleaseSurveyTeam();
+            Assert.AreEqual(0, c.CountState(ColonistState.Surveying));
+        }
+
+        [Test]
+        public void SurveyTeam_ShortOnRations_RefusesWithReason()
+        {
+            var c = MainGameColony.CreateLanding();
+            c.DebugSetRations(4);
+            Assert.IsFalse(c.TryReserveSurveyTeam(3, out string why));
+            StringAssert.Contains("needs 6 rations", why);
+            Assert.AreEqual(0, c.SurveyTeam().Count);
+        }
+
+        [Test]
+        public void SurveyTeam_HungryCannotVolunteer()
+        {
+            var c = MainGameColony.CreateLanding();
+            c.DebugSetRoster(new[] { ("Ava Reyes", ColonistTrait.Surveyor), ("Malik Haddad", ColonistTrait.Surveyor) });
+            foreach (var p in c.Roster) p.Hungry = true;
+            Assert.IsFalse(c.TryReserveSurveyTeam(3, out string why));
+            StringAssert.Contains("hungry", why);
+        }
+
+        [Test]
+        public void SurveyTeam_OnlyOneFree_SaysWho()
+        {
+            var c = MainGameColony.CreateLanding();
+            c.DebugSetRoster(new[] { ("Ava Reyes", ColonistTrait.Surveyor) });
+            Assert.IsFalse(c.TryReserveSurveyTeam(3, out string why));
+            StringAssert.Contains("only Ava is free", why);
+        }
+
+        [Test]
+        public void Preview_ProcessorWithNoEngineerInColony_Refuses()
+        {
+            var c = MainGameColony.CreateLanding();
+            c.DebugSetRoster(new[] { ("Tomas Okafor", ColonistTrait.Builder), ("Lena Petrova", ColonistTrait.Builder) });
+            c.Unlocked.Add(MainGameBuildingId.Oxygen);
+            Assert.IsFalse(c.Preview(3, MainGameBuildingId.Oxygen, out string reason));
+            StringAssert.Contains("needs an Engineer", reason);
+        }
+
+        [Test]
+        public void Build_NoFreeBuilders_SecondPadWaitsThenStarts()
+        {
+            var c = MainGameColony.CreateLanding();
+            c.DebugSetRoster(new[] { ("Tomas Okafor", ColonistTrait.Builder), ("Lena Petrova", ColonistTrait.Builder) });
+            c.Unlocked.Add(MainGameBuildingId.Habitat);
+            c.SetSupplyDistanceFn(_ => 0);
+            c.DebugSetOxygen(100);
+            Assert.IsTrue(c.TryPlace(5, MainGameBuildingId.Habitat, out _));
+            StringAssert.Contains("started the Habitat Domes", c.LastPlacementNote);
+            Assert.IsTrue(c.TryPlace(6, MainGameBuildingId.Habitat, out _));
+            StringAssert.Contains("waiting for 2 free builders", c.LastPlacementNote);
+
+            var log = c.EndWeek();
+            Assert.AreEqual(MainGameBuildingId.Habitat, c.Board.At(5).Building);
+            Assert.AreEqual(MainGameBuildingId.None, c.Board.At(6).Building);
+            Assert.IsTrue(log.Exists(l => l.Contains("Habitat Domes waited")));
+
+            c.EndWeek();
+            Assert.AreEqual(MainGameBuildingId.Habitat, c.Board.At(6).Building);
+        }
+
+        [Test]
+        public void Hunger_LowersMorale_SatisfactionIsAverageMorale()
+        {
+            var c = MainGameColony.CreateLanding();
+            c.DebugSetRations(0);
+            c.EndWeek();
+            int expected = MainGameData.SatisfactionStart
+                - MainGameData.HungryMoraleLossPerDay * 7
+                + MainGameData.NeedsMetSatisfactionGain;
+            Assert.AreEqual(expected, c.Satisfaction);
+            foreach (var p in c.Roster) Assert.IsTrue(p.Hungry);
+        }
+
+        [Test]
+        public void RestSeats_Overflow_SkipsDayOffForTheExtraColonists()
+        {
+            var c = MainGameColony.CreateLanding();
+            var people = new List<(string, ColonistTrait)>();
+            for (int i = 0; i < 14; i++) people.Add(("Crew " + i, ColonistTrait.Generalist));
+            c.DebugSetRoster(people);
+            var log = c.EndWeek();
+            Assert.IsTrue(log.Exists(l => l.Contains("No rest space — 2 colonists")));
+            Assert.AreEqual(87, c.Satisfaction); // (12 × 88 + 2 × 78) / 14
+        }
+
+        [Test]
+        public void Waste_OverStorage_LowersMorale_ThenSomeoneFallsSick()
+        {
+            var c = MainGameColony.CreateLanding();
+            c.DebugSetWasteBacklog(100);
+            var log = c.EndWeek();
+            Assert.IsTrue(log.Exists(l => l.Contains("Waste backlog")));
+            Assert.AreEqual(MainGameData.SatisfactionStart - MainGameData.WasteMoraleLossPerDay * 7
+                + MainGameData.NeedsMetSatisfactionGain, c.Satisfaction);
+            c.EndWeek();
+            Assert.AreEqual(1, c.CountState(ColonistState.Sick));
+        }
+
+        [Test]
+        public void Stats_ShowsNeedsAndCrewLines()
+        {
+            var c = MainGameColony.CreateLanding();
+            c.StartMainGame();
+            string stats = c.StatsText();
+            StringAssert.Contains("NEEDS · Food", stats);
+            StringAssert.Contains("· Water 20", stats);
+            StringAssert.Contains("CREW · 12 idle", stats);
+        }
+
+        static MainGameColony ThirstyCrowd(int people)
+        {
+            var c = MainGameColony.CreateLanding();
+            var crew = new List<(string, ColonistTrait)>();
+            for (int i = 0; i < people; i++) crew.Add(("Crew " + i, ColonistTrait.Generalist));
+            c.DebugSetRoster(crew);
+            c.DebugSetWater(0);
+            return c;
+        }
+
+        static void AddPoweredProcessor(MainGameColony c)
+        {
+            c.DebugPlaceComplete(2, MainGameBuildingId.Aquifer);
+            c.DebugPlaceComplete(3, MainGameBuildingId.Oxygen);
+            c.DebugPlaceComplete(4, MainGameBuildingId.Solar);
+            c.SetDistanceFn((a, b) =>
+            {
+                if ((a == 2 && b == 1) || (a == 1 && b == 2)) return 1;
+                if ((a == 3 && b == 4) || (a == 4 && b == 3)) return 1;
+                return 99;
+            });
+            c.Board.At(1).Feature = MainGameFeature.Ice;
+            c.Board.At(1).DepositLeft = 100;
+            c.Board.At(1).Revealed = true;
+        }
+
+        [Test]
+        public void Water_LandingCrew_CoveredByCommandPost_NoIceUsed()
+        {
+            var c = MainGameColony.CreateLanding();
+            c.DebugSetIce(20);
+            c.EndWeek();
+            Assert.AreEqual(0, c.IceToWaterLastWeek);
+            Assert.AreEqual(20, c.IceStock);
+            Assert.GreaterOrEqual(c.Water, MainGameData.LandingWater);
+            foreach (var p in c.Roster) Assert.IsFalse(p.Thirsty);
+        }
+
+        [Test]
+        public void Water_Short_RefinesOnlyIceAboveProcessorReserve()
+        {
+            var c = ThirstyCrowd(30);
+            c.DebugSetIce(6);
+            var log = c.EndWeek();
+            int reserve = MainGameData.Get(MainGameBuildingId.Oxygen).IceConsumedPerWeek;
+            Assert.AreEqual(reserve, c.IceStock);
+            Assert.AreEqual(6 - reserve, c.IceToWaterLastWeek);
+            Assert.IsTrue(log.Exists(l => l.Contains("leftover ice")));
+            Assert.IsTrue(log.Exists(l => l.Contains("Water short — 10 colonists went thirsty")));
+            int thirsty = 0;
+            foreach (var p in c.Roster) if (p.Thirsty) thirsty++;
+            Assert.AreEqual(10, thirsty);
+        }
+
+        [Test]
+        public void Water_ProcessorTakesItsIceFirst_AirUnchanged()
+        {
+            var info = MainGameData.Get(MainGameBuildingId.Oxygen);
+
+            var dry = ThirstyCrowd(30);
+            AddPoweredProcessor(dry);
+            var dryLog = dry.EndWeek();
+            Assert.IsTrue(dryLog.Exists(l => l.Contains($"+{info.OxygenProducedPerWeek} air")));
+            Assert.AreEqual(0, dry.IceToWaterLastWeek);
+            Assert.GreaterOrEqual(dry.IceStock, info.IceConsumedPerWeek);
+
+            var wet = ThirstyCrowd(30);
+            AddPoweredProcessor(wet);
+            wet.DebugSetIce(10);
+            int air = wet.Oxygen;
+            var wetLog = wet.EndWeek();
+            Assert.IsTrue(wetLog.Exists(l => l.Contains($"+{info.OxygenProducedPerWeek} air")));
+            Assert.Greater(wet.IceToWaterLastWeek, 0);
+            Assert.GreaterOrEqual(wet.IceStock, info.IceConsumedPerWeek);
+            Assert.AreEqual(air + info.OxygenProducedPerWeek - wet.O2Need(), wet.Oxygen);
+        }
+
+        static MainGameColony Crowd(int people)
+        {
+            var c = MainGameColony.CreateLanding();
+            var crew = new List<(string, ColonistTrait)>();
+            for (int i = 0; i < people; i++) crew.Add(("Crew " + i, ColonistTrait.Generalist));
+            c.DebugSetRoster(crew);
+            return c;
+        }
+
+        static bool HasAlert(MainGameColony c, string text) =>
+            c.ForecastAlerts().Exists(a => a.Text.Contains(text));
+
+        [Test]
+        public void Alerts_Landing_IsQuiet()
+        {
+            var c = MainGameColony.CreateLanding();
+            c.StartMainGame();
+            Assert.AreEqual(0, c.ForecastAlerts().Count);
+        }
+
+        [Test]
+        public void Alerts_RestSeatsShort_WarnsBeforeTheWeek()
+        {
+            var c = Crowd(14);
+            Assert.IsTrue(HasAlert(c, "Rest space for 12 of 14 this shift — 2 will skip their day off."));
+        }
+
+        [Test]
+        public void Alerts_FoodRunsOutThisWeek_SaysHowManyMealsShort()
+        {
+            var c = MainGameColony.CreateLanding();
+            c.DebugSetRations(80);
+            Assert.IsTrue(HasAlert(c, "Food runs out this shift — 4 meals short."));
+            c.DebugSetRations(200);
+            Assert.IsTrue(HasAlert(c, "Rations run out in about 2.4 shifts"));
+        }
+
+        [Test]
+        public void Alerts_WasteAndShuttle_WarnAhead()
+        {
+            var c = Crowd(20);
+            Assert.IsTrue(HasAlert(c, "Waste passes 40 this shift"));
+            var s = MainGameColony.CreateLanding();
+            s.DebugScheduleShuttle(s.Week + 1);
+            Assert.IsTrue(HasAlert(s, "Shuttle lands in 1 shift with 6 more — rest seats 12/18, waste 12/18 a day"));
+        }
+
+        static MainGameColony.ColonistComplaint Complaint(MainGameColony c, string key) =>
+            c.ForecastComplaints().Find(x => x.Key == key);
+
+        [Test]
+        public void Complaints_Landing_IsQuiet()
+        {
+            var c = MainGameColony.CreateLanding();
+            c.StartMainGame();
+            Assert.AreEqual(0, c.ForecastComplaints().Count);
+        }
+
+        [Test]
+        public void Complaints_FoodLow_NamedColonistGivesRealNumbers()
+        {
+            var c = MainGameColony.CreateLanding();
+            c.DebugSetRations(200);
+            var food = Complaint(c, "food");
+            Assert.IsNotNull(food);
+            Assert.AreEqual(1, food.Level);
+            StringAssert.Contains("about 2.4 shifts of food left (200 rations, we eat 84 a shift)", food.Text);
+            Assert.IsFalse(string.IsNullOrEmpty(food.Speaker));
+            StringAssert.StartsWith(food.Speaker + " (", food.Line);
+        }
+
+        [Test]
+        public void Complaints_FoodOut_SaysMealsShort()
+        {
+            var c = MainGameColony.CreateLanding();
+            c.DebugSetRations(80);
+            var food = Complaint(c, "food");
+            Assert.IsNotNull(food);
+            Assert.AreEqual(2, food.Level);
+            StringAssert.Contains("we're 4 meals short", food.Text);
+        }
+
+        [Test]
+        public void Complaints_ShuttleComing_NotEnoughBeds()
+        {
+            var c = MainGameColony.CreateLanding();
+            c.DebugScheduleShuttle(c.Week + 2);
+            var beds = Complaint(c, "beds");
+            Assert.IsNotNull(beds);
+            Assert.AreEqual(1, beds.Level);
+            StringAssert.Contains("The shuttle lands in 2 shifts with 6 more people. We only have 0 beds for 18.", beds.Text);
+        }
+
+        [Test]
+        public void Complaints_ShuttleLanded_PeopleWithoutBeds()
+        {
+            var c = MainGameColony.CreateLanding();
+            c.DebugLandShuttle();
+            var beds = Complaint(c, "beds");
+            Assert.IsNotNull(beds);
+            Assert.AreEqual(2, beds.Level);
+            StringAssert.Contains("12 of us have no bed. There are 0 beds for 12 people.", beds.Text);
+        }
+
+        static MainGameColonist PutOnShift(MainGameColony c, MainGameBuildingId id, ColonistTrait trait, int fatigue)
+        {
+            int tile = -1;
+            for (int i = 0; i < c.Board.Tiles.Count; i++)
+            {
+                if (c.Board.At(i).Building == MainGameBuildingId.None) { tile = i; break; }
+            }
+            Assert.GreaterOrEqual(tile, 0);
+            c.DebugPlaceComplete(tile, id);
+            var worker = c.Roster.Find(x => x.Has(trait));
+            Assert.IsNotNull(worker);
+            worker.TrySetState(ColonistState.Operating, c.Week, tile);
+            worker.Fatigue = fatigue;
+            return worker;
+        }
+
+        [Test]
+        public void Complaints_Overtime_NoReliefForShift_NamesJobAndTrait()
+        {
+            var c = MainGameColony.CreateLanding();
+            var w = PutOnShift(c, MainGameBuildingId.Oxygen, ColonistTrait.Engineer, 70);
+            foreach (var o in c.Roster)
+                if (o != w && o.Has(ColonistTrait.Engineer)) o.Fatigue = 90; // no fresh Engineer free
+            var ot = Complaint(c, "overtime");
+            Assert.IsNotNull(ot);
+            Assert.AreEqual(1, ot.Level);
+            Assert.AreEqual(w.Name, ot.Speaker);
+            StringAssert.Contains("After this shift I'll be into overtime on the Atmosphere Processor shift (fatigue 70, we rest at 80), and there's no free Engineer to take over my shift.", ot.Text);
+        }
+
+        [Test]
+        public void Complaints_Overtime_ReliefAvailable_IsQuiet()
+        {
+            var c = MainGameColony.CreateLanding();
+            var w = PutOnShift(c, MainGameBuildingId.Oxygen, ColonistTrait.Engineer, 70);
+            bool other = c.Roster.Exists(o => o != w && o.Has(ColonistTrait.Engineer));
+            if (!other) Assert.Inconclusive("Landing crew has a single Engineer.");
+            Assert.IsNull(Complaint(c, "overtime"));
+        }
+
+        [Test]
+        public void Complaints_Overtime_PastRestLine_SaysOvertimeWithNumbers()
+        {
+            var c = MainGameColony.CreateLanding();
+            var w = PutOnShift(c, MainGameBuildingId.Oxygen, ColonistTrait.Engineer, 85);
+            int n = 0;
+            foreach (var o in c.Roster)
+            {
+                if (o == w || n >= MainGameData.CommandPostRestBunks) continue;
+                if (o.TrySetState(ColonistState.Resting, c.Week)) n++; // every bunk taken
+            }
+            var ot = Complaint(c, "overtime");
+            Assert.IsNotNull(ot);
+            Assert.AreEqual(2, ot.Level);
+            Assert.AreEqual(w.Name, ot.Speaker);
+            StringAssert.Contains("I'm working overtime on the Atmosphere Processor shift: fatigue 85, we rest at 80, but there's nowhere to rest: 4 of us fill all 4 beds and bunks.", ot.Text);
+            w.Fatigue = 20; // rested
+            Assert.IsNull(Complaint(c, "overtime"));
+        }
+
+        static void GiveTwoHabitats(MainGameColony c)
+        {
+            int n = 0;
+            for (int i = 0; i < c.Board.Tiles.Count && n < 2; i++)
+            {
+                if (c.Board.At(i).Building != MainGameBuildingId.None) continue;
+                c.DebugPlaceComplete(i, MainGameBuildingId.Habitat);
+                n++;
+            }
+            Assert.AreEqual(2, n);
+        }
+
+        [Test]
+        public void Rotation_TiredEngineerHandsOffToFresherHigherSkill()
+        {
+            var c = MainGameColony.CreateLanding();
+            var w = PutOnShift(c, MainGameBuildingId.Oxygen, ColonistTrait.Engineer, 70);
+            var relief = c.Roster.Find(o => o != w && o.Has(ColonistTrait.Engineer) && o.State == ColonistState.Idle);
+            Assert.IsNotNull(relief);
+            relief.Skill = MainGameData.ColonistSkillVeteran;
+            relief.Fatigue = 0;
+            c.EndWeek();
+            Assert.AreEqual(ColonistState.Operating, relief.State);
+            Assert.AreNotEqual(ColonistState.Operating, w.State);
+            StringAssert.Contains("took over the Atmosphere Processor shift", c.LastRotationNote);
+            StringAssert.Contains("Veteran Engineer, skill 3", c.LastRotationNote);
+            StringAssert.Contains("tire more slowly (10 fatigue a shift)", c.LastRotationNote);
+        }
+
+        [Test]
+        public void Rotation_NoFreshRelief_StaysOnShift_OvertimeSpeaks()
+        {
+            var c = MainGameColony.CreateLanding();
+            var w = PutOnShift(c, MainGameBuildingId.Oxygen, ColonistTrait.Engineer, 70);
+            foreach (var o in c.Roster)
+                if (o != w && o.Has(ColonistTrait.Engineer)) o.Fatigue = 90;
+            Assert.IsNotNull(Complaint(c, "overtime"));
+            int tile = w.JobTile;
+            c.EndWeek();
+            // No hand-off: the other Engineers were too tired. After this week's fatigue they may rest (existing rule at 80).
+            Assert.IsTrue(string.IsNullOrEmpty(c.LastRotationNote));
+            Assert.IsFalse(c.Roster.Exists(o => o != w && o.Has(ColonistTrait.Engineer) && o.State == ColonistState.Operating && o.JobTile == tile));
+        }
+
+        [Test]
+        public void Rotation_GeneralistCoversGreenhouseAtHalfYield()
+        {
+            var c = MainGameColony.CreateLanding();
+            var w = PutOnShift(c, MainGameBuildingId.Greenhouse, ColonistTrait.Grower, 70);
+            foreach (var o in c.Roster)
+            {
+                if (o == w) continue;
+                if (o.Has(ColonistTrait.Grower)) o.Fatigue = 90;
+            }
+            var cover = c.Roster.Find(o => !o.Has(ColonistTrait.Grower) && o.Has(ColonistTrait.Generalist) && o.State == ColonistState.Idle && o.Fatigue < 50);
+            Assert.IsNotNull(cover);
+            c.EndWeek();
+            Assert.AreEqual(ColonistState.Operating, cover.State);
+            StringAssert.Contains("Generalist covers at half a Grower's output", c.LastRotationNote);
+            StringAssert.Contains("Yield is 35 meals a shift", c.LastRotationNote);
+        }
+
+        [Test]
+        public void Skill_VeteranGrowerYields105_TrainedStays70()
+        {
+            Assert.AreEqual(70, MainGameColony.GreenhouseYieldForTrait(ColonistTrait.Grower, 2));
+            Assert.AreEqual(105, MainGameColony.GreenhouseYieldForTrait(ColonistTrait.Grower, 3));
+            Assert.AreEqual(35, MainGameColony.GreenhouseYieldForTrait(ColonistTrait.Generalist, 2));
+            Assert.AreEqual(52, MainGameColony.GreenhouseYieldForTrait(ColonistTrait.Generalist, 3));
+            var trained = new MainGameColonist { Skill = 2 };
+            trained.TrySetState(ColonistState.Operating, 0, 0);
+            var veteran = new MainGameColonist { Skill = 3 };
+            veteran.TrySetState(ColonistState.Operating, 0, 0);
+            Assert.AreEqual(15, MainGameColony.ShiftFatigueFor(trained));
+            Assert.AreEqual(10, MainGameColony.ShiftFatigueFor(veteran));
+        }
+
+        [Test]
+        public void CrewRequest_BlockedUntilShuttleLands()
+        {
+            var c = MainGameColony.CreateLanding();
+            Assert.IsFalse(c.TryRequestCrew(ColonistTrait.Engineer, out string why));
+            StringAssert.Contains("Unlocks after the shuttle lands", why);
+        }
+
+        [Test]
+        public void CrewRequest_BlockedWithoutBeds()
+        {
+            var c = MainGameColony.CreateLanding();
+            c.DebugLandShuttle();
+            Assert.IsFalse(c.TryRequestCrew(ColonistTrait.Engineer, out string why));
+            StringAssert.Contains("Not enough beds", why);
+        }
+
+        [Test]
+        public void CrewRequest_ArrivesInTwoWeeksAsVeteran_FoodComplaintCountsThem()
+        {
+            var c = MainGameColony.CreateLanding();
+            GiveTwoHabitats(c);
+            c.DebugScheduleShuttle(c.Week);
+            c.EndWeek();
+            Assert.AreEqual(12 + MainGameData.MainGameShuttleSize, c.Roster.Count);
+            c.DebugSetRations(400);
+            Assert.IsTrue(c.TryRequestCrew(ColonistTrait.Engineer, out string booked));
+            StringAssert.Contains("Veteran Engineer", booked);
+            StringAssert.Contains("lands in 2 shifts", booked);
+            Assert.AreEqual(c.GetStock(MainGameResourceId.Minerals), MainGameData.StartingMinerals - MainGameData.CrewRequestMaterialsCost);
+            int before = c.Roster.Count;
+            c.EndWeek();
+            Assert.AreEqual(before, c.Roster.Count);
+            c.EndWeek();
+            Assert.AreEqual(before + 1, c.Roster.Count);
+            var who = c.Roster[c.Roster.Count - 1];
+            Assert.AreEqual(MainGameData.ColonistSkillVeteran, who.Skill);
+            Assert.IsTrue(who.Has(ColonistTrait.Engineer));
+            StringAssert.Contains("landed and is ready for the rotation", c.LastCrewRequestNote);
+            var food = Complaint(c, "food");
+            Assert.IsNotNull(food);
+            StringAssert.Contains("we eat 133 a shift", food.Text);
+        }
+
+        [Test]
+        public void CrewRequest_CapPerTypeAndTotal()
+        {
+            var c = MainGameColony.CreateLanding();
+            c.DebugLandShuttle();
+            GiveTwoHabitats(c);
+            Assert.IsTrue(c.TryRequestCrew(ColonistTrait.Hauler, out _));
+            c.EndWeek(); c.EndWeek();
+            Assert.IsTrue(c.TryRequestCrew(ColonistTrait.Hauler, out _));
+            c.EndWeek(); c.EndWeek();
+            Assert.IsFalse(c.TryRequestCrew(ColonistTrait.Hauler, out string cap));
+            StringAssert.Contains("extra Haulers (max 2)", cap);
+        }
+
+        [Test]
+        public void Complaints_SpeakOnce_ClearWhenSolved_SpeakAgainLater()
+        {
+            var c = MainGameColony.CreateLanding();
+            c.DebugSetRations(200);
+            Assert.IsTrue(c.TakeNewComplaints().Exists(x => x.Key == "food"));
+            Assert.IsFalse(c.TakeNewComplaints().Exists(x => x.Key == "food"));
+            c.DebugSetRations(80); // worse: speaks again the same week
+            Assert.IsTrue(c.TakeNewComplaints().Exists(x => x.Key == "food" && x.Level == 2));
+            c.DebugSetRations(1000); // solved
+            Assert.AreEqual(0, c.TakeNewComplaints().Count);
+            Assert.IsFalse(c.ComplaintStillActive("food"));
+            c.DebugSetRations(200);
+            Assert.IsTrue(c.TakeNewComplaints().Exists(x => x.Key == "food"));
+        }
+
+        [Test]
+        public void Alerts_ShownOncePerWeek_ThenInTheWeekLog()
+        {
+            var c = Crowd(14);
+            var first = c.TakeNewAlerts(5);
+            Assert.IsTrue(first.Exists(t => t.Contains("Rest space")));
+            Assert.IsFalse(c.TakeNewAlerts(5).Exists(t => t.Contains("Rest space")));
+            var log = c.EndWeek();
+            Assert.IsTrue(log.Exists(l => l.StartsWith("Heads up: Rest space")));
+        }
+
+        [Test]
+        public void CrewWait_NamesWhoRefuses()
+        {
+            var c = MainGameColony.CreateLanding();
+            c.DebugSetRoster(new[] { ("Tomas Okafor", ColonistTrait.Builder), ("Lena Petrova", ColonistTrait.Builder) });
+            foreach (var p in c.Roster) p.Morale = 30;
+            c.Unlocked.Add(MainGameBuildingId.Habitat);
+            c.SetSupplyDistanceFn(_ => 0);
+            c.DebugSetOxygen(100);
+            Assert.IsTrue(c.TryPlace(5, MainGameBuildingId.Habitat, out _));
+            StringAssert.Contains("Tomas and Lena refuse (morale under 40)", c.LastPlacementNote);
+            Assert.IsTrue(HasAlert(c, "Tomas and Lena refuse new jobs"));
+        }
+
+        [Test]
+        public void Stats_NeedsAndJobsShowAboveTheGuide()
+        {
+            var c = MainGameColony.CreateLanding();
+            c.StartMainGame();
+            string stats = c.StatsText();
+            Assert.Less(stats.IndexOf("NEEDS ·"), stats.IndexOf("COLONISTS"));
+            StringAssert.Contains("JOBS", stats);
+            StringAssert.Contains("Idle: Mara", stats);
+        }
+
+        [Test]
+        public void WeekBriefing_CarriesCrewNewsAndHeadsUp()
+        {
+            var c = MainGameColony.CreateLanding();
+            var log = new List<string>
+            {
+                "Tomas and Lena started the Habitat Domes.",
+                "Heads up: Water runs low in about 1.5 shifts — ice above 8 can be refined into water."
+            };
+            var before = new MainGameWeekMemory { Satisfaction = 80, Faith = 80, Oxygen = 40, Step = 0, Storm = false };
+            var briefing = MainGameWeekBriefing.Compose(c, log, before);
+            StringAssert.Contains("Crew: Tomas and Lena started the Habitat Domes.", briefing.Speech);
+            StringAssert.Contains("Heads up: Water runs low", briefing.Speech);
+        }
+
+        [Test]
+        public void Dots_FollowEachColonistsJobTile()
+        {
+            var c = MainGameColony.CreateLanding();
+            c.DebugSetRoster(new[] { ("Tomas Okafor", ColonistTrait.Builder), ("Lena Petrova", ColonistTrait.Builder),
+                ("Ava Reyes", ColonistTrait.Surveyor), ("Malik Haddad", ColonistTrait.Surveyor) });
+            c.Unlocked.Add(MainGameBuildingId.Habitat);
+            c.SetSupplyDistanceFn(_ => 0);
+            c.DebugSetOxygen(100);
+            int home = c.DotHomeTile();
+            Assert.AreEqual(-1, c.DotRestTile());
+            foreach (var p in c.Roster) Assert.AreEqual(home, c.ColonistDotTile(p, home, -1, -1));
+
+            Assert.IsTrue(c.TryPlace(5, MainGameBuildingId.Habitat, out _));
+            Assert.AreEqual(5, c.ColonistDotTile(c.Roster[0], home, -1, -1));
+            Assert.AreEqual(5, c.ColonistDotTile(c.Roster[1], home, -1, -1));
+
+            Assert.IsTrue(c.TryReserveSurveyTeam(3, out _));
+            Assert.AreEqual(home, c.ColonistDotTile(c.Roster[2], home, -1, 9)); // suiting up at camp
+            c.BeginReservedSurvey(3);
+            Assert.AreEqual(9, c.ColonistDotTile(c.Roster[2], home, -1, 9)); // out on the trail
+            Assert.AreEqual(home, c.ColonistDotTile(c.Roster[3], home, -1, -1)); // trail unknown: camp
+
+            c.EndWeek();
+            Assert.AreEqual(5, c.DotRestTile());
+        }
+
+        [Test]
+        public void SurveyTeam_ThirstyCannotVolunteer()
+        {
+            var c = MainGameColony.CreateLanding();
+            c.DebugSetRoster(new[] { ("Ava Reyes", ColonistTrait.Surveyor), ("Malik Haddad", ColonistTrait.Surveyor) });
+            foreach (var p in c.Roster) p.Thirsty = true;
+            Assert.IsFalse(c.TryReserveSurveyTeam(3, out string why));
+            StringAssert.Contains("thirsty", why);
+        }
+
+        [Test]
+        public void Dots_IdleHomeIsFinishedHabitat_SpreadsAcrossDomes()
+        {
+            var c = MainGameColony.CreateLanding();
+            c.Unlocked.Add(MainGameBuildingId.Habitat);
+            c.SetSupplyDistanceFn(_ => 0);
+            c.DebugSetOxygen(100);
+            int camp = c.DotHomeTile();
+            foreach (var p in c.Roster)
+                Assert.AreEqual(camp, c.DotHomeTile(p));
+
+            Assert.IsTrue(c.TryPlace(5, MainGameBuildingId.Habitat, out _));
+            Assert.IsTrue(c.TryPlace(6, MainGameBuildingId.Habitat, out _));
+            c.EndWeek();
+            c.EndWeek();
+            Assert.AreEqual(MainGameBuildingId.Habitat, c.Board.At(5).Building);
+            Assert.AreEqual(MainGameBuildingId.Habitat, c.Board.At(6).Building);
+
+            var used = new HashSet<int>();
+            foreach (var p in c.Roster)
+            {
+                int home = c.DotHomeTile(p);
+                Assert.IsTrue(home == 5 || home == 6, "colonist {0} home {1}", p.Name, home);
+                used.Add(home);
+                if (p.State == ColonistState.Idle || p.State == ColonistState.Researching
+                    || p.State == ColonistState.Sick || p.State == ColonistState.SuitingUp)
+                    Assert.AreEqual(home, c.ColonistDotTile(p, camp, c.DotRestTile(), -1));
+            }
+            Assert.AreEqual(2, used.Count);
+        }
+
+        [Test]
+        public void SurveyTeam_HungryWithOneGreenhouse_ExplainsItIsNotEnough()
+        {
+            var c = MainGameColony.CreateLanding();
+            c.Unlocked.Add(MainGameBuildingId.Greenhouse);
+            c.SetSupplyDistanceFn(_ => 0);
+            c.DebugSetOxygen(100);
+            c.DebugSetRations(0);
+            Assert.IsTrue(c.TryPlace(5, MainGameBuildingId.Greenhouse, out _));
+            var log = c.EndWeek();
+            Assert.IsTrue(log.Exists(l => l.Contains("+70 rations from the Greenhouse.")), string.Join(" | ", log));
+            Assert.IsTrue(log.Exists(l => l.Contains("Food short")), string.Join(" | ", log));
+            foreach (var p in c.Roster) Assert.IsTrue(p.Hungry);
+            Assert.IsFalse(c.TryReserveSurveyTeam(3, out string why));
+            StringAssert.Contains("hungry", why);
+            StringAssert.Contains("grows 70 meals a shift", why);
+            StringAssert.Contains("needs 84", why);
+            StringAssert.Contains("Build another", why);
+            Assert.IsTrue(HasAlert(c, "grows 70 meals a shift"));
+        }
+
+        [Test]
+        public void MainGameCardMap_GreenhouseAndCommons_MapToNeedsBuildings()
+        {
+            var greenhouse = Resources.Load<GameDevTV.RTS.Player.UnlockBuildingCardSO>("Cards/SolarGreenhouseCard");
+            var commons = Resources.Load<GameDevTV.RTS.Player.UnlockBuildingCardSO>("Cards/UrbanGreenCommonsCard");
+            Assume.That(greenhouse != null && commons != null);
+            Assert.IsTrue(MainGameCardMap.TryGetMainGameId(greenhouse, out var g) && g == MainGameBuildingId.Greenhouse);
+            Assert.IsTrue(MainGameCardMap.TryGetMainGameId(commons, out var m) && m == MainGameBuildingId.Commons);
+        }
+
+        [Test]
+        public void StartingMinerals_CoversIntendedPathOnceMineIsRequired()
+        {
+            const int aquifer = 16, processor = 14, mine = 12, twoHabitats = 24;
+            const int twoGreenhouses = 20, commons = 12, secondAquifer = 16, windmill = 18;
+            int gross = aquifer + processor + mine + twoHabitats + twoGreenhouses
+                + commons + secondAquifer + windmill;
+            Assert.AreEqual(132, gross);
+            Assert.AreEqual(108, MainGameData.StartingMinerals);
+            Assert.AreEqual(8, MainGameData.MineHarvestPerWeek);
+            int onHandAtFoodUnlock = MainGameData.StartingMinerals - aquifer - processor - mine - twoHabitats
+                + MainGameData.MineHarvestPerWeek * 2;
+            Assert.AreEqual(58, onHandAtFoodUnlock);
+            Assert.GreaterOrEqual(onHandAtFoodUnlock, twoGreenhouses + commons + secondAquifer);
+        }
+
+        static MainGameColony ProcessorOnlineNoMine()
+        {
+            var c = MainGameColony.CreateLanding();
+            c.StartMainGame();
+            c.Board.At(2).Feature = MainGameFeature.Ice;
+            c.Board.At(2).DepositLeft = 40;
+            c.Board.At(2).Revealed = true;
+            c.Board.FirstIceTiles.Add(2);
+            c.StoryCheck(new System.Collections.Generic.List<string>());
+            c.SetDistanceFn((a, b) =>
+            {
+                if (a == b) return 0;
+                if ((a == 3 && b == 2) || (a == 2 && b == 3)) return 1;
+                return 99;
+            });
+            Assert.IsTrue(c.TryPlaceImmediate(3, MainGameBuildingId.Aquifer, out _));
+            Assert.AreEqual(2, c.MainGameStep);
+            Assert.IsTrue(c.TryPlaceImmediate(4, MainGameBuildingId.Oxygen, out _));
+            return c;
+        }
+
+        static void DrainMaterialsTo(MainGameColony c, int amount)
+        {
+            int have = c.GetStock(MainGameResourceId.Minerals);
+            if (have > amount)
+                Assert.IsTrue(c.TrySpendStock(MainGameResourceId.Minerals, have - amount));
+        }
+
+        [Test]
+        public void StoryCheck_OxygenWithoutMine_StaysOnStep2AndAsksForDeepCore()
+        {
+            var c = ProcessorOnlineNoMine();
+            Assert.AreEqual(2, c.MainGameStep);
+            Assert.IsTrue(c.AsksForMaterialsMine());
+            Assert.IsFalse(c.Unlocked.Contains(MainGameBuildingId.Habitat));
+            string obj = c.ObjectiveText(out _, out bool wantDrone);
+            StringAssert.Contains("Deep-Core Mining Laser", obj);
+            StringAssert.Contains("Minerals", obj);
+            Assert.IsTrue(wantDrone);
+            c.MarkResourceKnown(MainGameResourceId.Minerals);
+            obj = c.ObjectiveText(out _, out wantDrone);
+            StringAssert.Contains("Build a Deep-Core Mining Laser", obj);
+            Assert.IsFalse(wantDrone);
+        }
+
+        [Test]
+        public void StoryCheck_OxygenPlusMaterialsMine_AdvancesToStep3()
+        {
+            var c = ProcessorOnlineNoMine();
+            c.RegisterMineSource(MainGameResourceId.Minerals, want => want);
+            c.StoryCheck(new System.Collections.Generic.List<string>());
+            Assert.AreEqual(3, c.MainGameStep);
+            Assert.IsTrue(c.Unlocked.Contains(MainGameBuildingId.Habitat));
+            Assert.Greater(c.ShuttleLandWeek, 0);
+            Assert.IsFalse(c.AsksForMaterialsMine());
+        }
+
+        [Test]
+        public void ShouldHoldSecondaryIce_StillHoldsWhileWaitingForDeepCore()
+        {
+            var c = ProcessorOnlineNoMine();
+            Assert.AreEqual(2, c.MainGameStep);
+            c.Board.At(10).Feature = MainGameFeature.Ice;
+            c.Board.At(10).DepositLeft = 40;
+            c.Board.At(10).Revealed = false;
+            Assert.IsTrue(c.ShouldHoldSecondaryIce(10));
+            Assert.IsFalse(c.ShouldShowAquiferGhost(10));
+        }
+
+        [Test]
+        public void Alerts_MaterialsForTwoBuildings_EngineersWarn()
+        {
+            var c = MainGameColony.CreateLanding();
+            c.StartMainGame();
+            Assert.AreEqual(0, c.ForecastAlerts().Count);
+            DrainMaterialsTo(c, 30);
+            Assert.AreEqual(2, c.AffordableNeededBuildingCount());
+            Assert.IsTrue(HasAlert(c, "Engineers: we only have materials for about 2 more buildings"));
+            Assert.IsTrue(HasAlert(c, "Deep-Core Mining Laser"));
+        }
+
+        [Test]
+        public void Alerts_MaterialsWarn_OnlyOnDrop()
+        {
+            var c = MainGameColony.CreateLanding();
+            c.StartMainGame();
+            DrainMaterialsTo(c, 30);
+            var first = c.TakeNewAlerts(5);
+            Assert.IsTrue(first.Exists(t => t.Contains("Engineers:")));
+            Assert.IsFalse(c.TakeNewAlerts(5).Exists(t => t.Contains("Engineers:")));
+            DrainMaterialsTo(c, 16);
+            var second = c.TakeNewAlerts(5);
+            Assert.IsTrue(second.Exists(t => t.Contains("Engineers:")));
+        }
+
+        [Test]
+        public void TryPlace_SpendingLastMineReserve_FlagsEngineers()
+        {
+            var c = MainGameColony.CreateLanding();
+            c.StartMainGame();
+            c.Unlocked.Add(MainGameBuildingId.Habitat);
+            c.SetSupplyDistanceFn(_ => 0);
+            DrainMaterialsTo(c, 20);
+            Assert.IsTrue(c.TryPlace(5, MainGameBuildingId.Habitat, out _));
+            StringAssert.Contains("Engineers: that would leave us", c.LastPlacementNote);
+            StringAssert.Contains("Deep-Core Mining Laser", c.LastPlacementNote);
+        }
+
+        [Test]
+        public void ResourceId_MineralsPadName_MatchesMaterialsHudName()
+        {
+            Assert.IsTrue(MainGameResourceIdUtil.TryParse("Minerals", out var fromPad)
+                && fromPad == MainGameResourceId.Minerals);
+            Assert.IsTrue(MainGameResourceIdUtil.TryParse("Materials", out var fromHud)
+                && fromHud == MainGameResourceId.Minerals);
+            Assert.IsTrue(MainGameResourceIdUtil.NamesMatch(MainGameResourceId.Minerals, "Minerals"));
+            Assert.IsTrue(MainGameResourceIdUtil.NamesMatch(MainGameResourceId.Minerals, "Materials"));
+            Assert.IsFalse(MainGameResourceIdUtil.NamesMatch(MainGameResourceId.Minerals, "Iron"));
+        }
+
+        [Test]
+        public void Guidance_Step3_TellsPlayerToBuildHabitatsAndThatSecondIceIsHeld()
+        {
+            var c = ProcessorOnlineNoMine();
+            c.RegisterMineSource(MainGameResourceId.Minerals, want => want);
+            var log = new System.Collections.Generic.List<string>();
+            c.StoryCheck(log);
+            Assert.AreEqual(3, c.MainGameStep);
+            StringAssert.Contains("Habitat", string.Join(" ", log));
+            StringAssert.Contains("Second ice stays hidden", string.Join(" ", log));
+
+            string hint = MainGameGuidance.ActionHint(c, out var suggest, out bool wantDrone);
+            Assert.AreEqual(MainGameBuildingId.Habitat, suggest);
+            Assert.IsFalse(wantDrone);
+            StringAssert.Contains("Habitat", hint);
+            StringAssert.Contains("20", hint);
+            StringAssert.Contains("Second ice stays hidden", hint);
+
+            string obj = c.ObjectiveText(out suggest, out wantDrone);
+            Assert.AreEqual(MainGameBuildingId.Habitat, suggest);
+            StringAssert.Contains("Habitat", obj);
+            StringAssert.Contains("Second ice stays hidden", obj);
+
+            StringAssert.Contains("Habitat Domes", MainGameGuidance.StepAdvancedNarration(3));
+            StringAssert.Contains("Second ice stays hidden", MainGameGuidance.StepAdvancedNarration(3));
+            StringAssert.Contains("Habitat Domes", MainGameGuidance.StepWinLine(c));
+        }
+
+        [Test]
+        public void ShouldHoldSecondaryIce_StillHoldsOnStep3UntilBedsReady()
+        {
+            var c = ProcessorOnlineNoMine();
+            c.RegisterMineSource(MainGameResourceId.Minerals, want => want);
+            c.StoryCheck(new System.Collections.Generic.List<string>());
+            Assert.AreEqual(3, c.MainGameStep);
+            c.Board.At(10).Feature = MainGameFeature.Ice;
+            c.Board.At(10).DepositLeft = 40;
+            c.Board.At(10).Revealed = false;
+            Assert.IsTrue(c.ShouldHoldSecondaryIce(10));
+            Assert.IsFalse(c.ShouldShowAquiferGhost(10));
+        }
+
+        [Test]
+        public void SurveyCompleteHint_WhileHabitatsNeeded_TellsPlayerToBuildDomes()
+        {
+            var c = ProcessorOnlineNoMine();
+            c.RegisterMineSource(MainGameResourceId.Minerals, want => want);
+            c.StoryCheck(new System.Collections.Generic.List<string>());
+            Assert.AreEqual(3, c.MainGameStep);
+
+            string msg = MainGameGuidance.SurveyCompleteHint(c, wantMoreSurvey: true);
+            StringAssert.Contains("second ice stays locked", msg);
+            StringAssert.Contains("Habitat", msg);
+            StringAssert.Contains("20 beds", msg);
+            StringAssert.DoesNotContain("play another Survey Team card to keep exploring", msg);
+            StringAssert.DoesNotContain("ice found", msg);
+
+            string warn = MainGameGuidance.SurveyTeamHoldWarning(c);
+            Assert.IsFalse(string.IsNullOrEmpty(warn));
+            StringAssert.Contains("Habitat", warn);
+            StringAssert.Contains("will not uncover it yet", warn);
+        }
+
+        [Test]
+        public void SurveyCompleteHint_WhileDeepCoreNeeded_TellsPlayerTheGate()
+        {
+            var c = ProcessorOnlineNoMine();
+            Assert.AreEqual(2, c.MainGameStep);
+            Assert.IsTrue(c.HasSurveyedIce());
+            string msg = MainGameGuidance.SurveyCompleteHint(c, wantMoreSurvey: true);
+            StringAssert.Contains("Deep-Core", msg);
+            StringAssert.Contains("Habitat", msg);
+            StringAssert.Contains("second ice stays locked", msg);
+        }
+
+        [Test]
+        public void SurveyCompleteHint_AfterStep4_DoesNotClaimHold()
+        {
+            var c = ProcessorOnlineNoMine();
+            c.RegisterMineSource(MainGameResourceId.Minerals, want => want);
+            c.StoryCheck(new System.Collections.Generic.List<string>());
+            c.DebugSetProgress(4, 10);
+            Assert.AreEqual(4, c.MainGameStep);
+            Assert.IsTrue(c.HasSurveyedIce());
+
+            string msg = MainGameGuidance.SurveyCompleteHint(c, wantMoreSurvey: true);
+            StringAssert.Contains("play another Survey Team card to keep exploring", msg);
+            Assert.IsNull(MainGameGuidance.SurveyTeamHoldWarning(c));
+        }
+
+        [Test]
+        public void SurveyCompleteHint_OpeningIceHunt_DoesNotClaimSecondIceHold()
+        {
+            var c = MainGameColony.CreateLanding();
+            c.StartMainGame();
+            Assert.AreEqual(0, c.MainGameStep);
+            Assert.IsFalse(c.HasSurveyedIce());
+            string msg = MainGameGuidance.SurveyCompleteHint(c, wantMoreSurvey: true);
+            StringAssert.Contains("play another Survey Team card to keep exploring", msg);
+            Assert.IsNull(MainGameGuidance.SurveyTeamHoldWarning(c));
+        }
+
+        [Test]
+        public void LandingLayout_NoDepositStacksOnIceOrAnotherDeposit()
+        {
+            int gap = LandingSiteResourceLayout.MinDepositGapHex;
+            int clashes = 0;
+            string first = null;
+            for (int x = 300; x < 340; x++)
+            for (int y = 100; y < 140; y++)
+            {
+                var L = LandingSiteResourceLayout.Create(new Vector2Int(x, y));
+                var ice = new[] { L.IcePrimary, L.IceSecondary };
+                var others = new List<Vector2Int>(L.MineralVein) { L.IronBody, L.GasFissure, L.RegolithField };
+                foreach (var o in others)
+                foreach (var i in ice)
+                {
+                    if (GameDevTV.RTS.Player.ColonyTileGrid.HexDistance(o, i) >= gap) continue;
+                    clashes++;
+                    first ??= $"cmd ({x},{y}) deposit {o} next to ice {i}";
+                }
+                var spread = new[] { L.GasFissure, L.RegolithField };
+                foreach (var g in spread)
+                foreach (var o in others)
+                {
+                    if (o == g) continue;
+                    if (GameDevTV.RTS.Player.ColonyTileGrid.HexDistance(o, g) >= gap) continue;
+                    clashes++;
+                    first ??= $"cmd ({x},{y}) {g} next to deposit {o}";
+                }
+            }
+            Assert.AreEqual(0, clashes, first);
+        }
+
+        [Test]
+        public void Upgrade_IdleAwardsNoXp_ShiftAwardsTwo_LaborAwardsOne()
+        {
+            var c = MainGameColony.CreateLanding();
+            var eng = PutOnShift(c, MainGameBuildingId.Oxygen, ColonistTrait.Engineer, 0);
+            int tile = -1;
+            for (int i = 0; i < c.Board.Tiles.Count; i++)
+            {
+                if (c.Board.At(i).Building == MainGameBuildingId.None) { tile = i; break; }
+            }
+            c.Board.Sites.Add(new MainGameSite
+            {
+                Tile = tile,
+                Id = MainGameBuildingId.Habitat,
+                WeeksDone = 0,
+                WeeksTotal = 2
+            });
+            // A Surveyor who stays idle is more reliable than a Generalist (who may cover a shift).
+            var idle = c.Roster.Find(o => o != eng && o.Has(ColonistTrait.Surveyor) && !o.Has(ColonistTrait.Builder));
+            Assert.IsNotNull(idle);
+            int idleXp = idle.Experience;
+            int engXp = eng.Experience;
+            c.EndWeek();
+            Assert.AreEqual(engXp + MainGameData.ExperienceShiftWeek, eng.Experience);
+            Assert.AreEqual(ColonistState.Idle, idle.State);
+            Assert.AreEqual(idleXp, idle.Experience);
+            Assert.IsTrue(c.Roster.Exists(o => o != eng && o.Has(ColonistTrait.Builder) && o.Experience >= MainGameData.ExperienceLaborWeek));
+        }
+
+        [Test]
+        public void Upgrade_GeneralistCoverAwardsOneXp()
+        {
+            var c = MainGameColony.CreateLanding();
+            var cover = c.Roster.Find(o => o.Has(ColonistTrait.Generalist) && !o.Has(ColonistTrait.Grower));
+            Assert.IsNotNull(cover);
+            int tile = -1;
+            for (int i = 0; i < c.Board.Tiles.Count; i++)
+            {
+                if (c.Board.At(i).Building == MainGameBuildingId.None) { tile = i; break; }
+            }
+            c.DebugPlaceComplete(tile, MainGameBuildingId.Greenhouse);
+            cover.TrySetState(ColonistState.Operating, c.Week, tile);
+            int xp = cover.Experience;
+            c.EndWeek();
+            Assert.AreEqual(xp + MainGameData.ExperienceLaborWeek, cover.Experience);
+        }
+
+        [Test]
+        public void Upgrade_SkillTrainedToVeteranCosts8_CapIsExpert()
+        {
+            var c = MainGameColony.CreateLanding();
+            var who = c.Roster[0];
+            who.Skill = MainGameData.ColonistSkillTrained;
+            who.Experience = 7;
+            Assert.IsFalse(c.TryUpgradeSkill(who, out string shortXp));
+            StringAssert.Contains("needs 8 XP", shortXp);
+            who.Experience = 8;
+            Assert.IsTrue(c.TryUpgradeSkill(who, out string note));
+            Assert.AreEqual(MainGameData.ColonistSkillVeteran, who.Skill);
+            Assert.AreEqual(0, who.Experience);
+            StringAssert.Contains("is now a Veteran", note);
+            who.Experience = 14;
+            Assert.IsTrue(c.TryUpgradeSkill(who, out string expert));
+            Assert.AreEqual(MainGameData.ColonistSkillExpert, who.Skill);
+            StringAssert.Contains("is now an Expert", expert);
+            who.Experience = 20;
+            Assert.IsFalse(c.TryUpgradeSkill(who, out string cap));
+            StringAssert.Contains("already an Expert", cap);
+            Assert.AreEqual(20, who.Experience);
+        }
+
+        [Test]
+        public void Skill_ExpertGrowerYields140_Fatigue5()
+        {
+            Assert.AreEqual(140, MainGameColony.GreenhouseYieldForTrait(ColonistTrait.Grower, 4));
+            Assert.AreEqual(70, MainGameColony.GreenhouseYieldForTrait(ColonistTrait.Generalist, 4));
+            Assert.AreEqual(90, MainGameColony.GreenhouseYieldForTrait(ColonistTrait.Grower, 2, 1));
+            var expert = new MainGameColonist { Skill = MainGameData.ColonistSkillExpert };
+            expert.TrySetState(ColonistState.Operating, 0, 0);
+            Assert.AreEqual(5, MainGameColony.ShiftFatigueFor(expert));
+        }
+
+        [Test]
+        public void Upgrade_JunctureAfterStep1_NotAfterFindingIce()
+        {
+            var c = MainGameColony.CreateLanding();
+            c.StartMainGame();
+            c.Board.At(2).Feature = MainGameFeature.Ice;
+            c.Board.At(2).DepositLeft = 40;
+            c.Board.At(2).Revealed = true;
+            c.Board.FirstIceTiles.Add(2);
+            c.StoryCheck(new System.Collections.Generic.List<string>());
+            Assert.AreEqual(1, c.MainGameStep);
+            Assert.IsFalse(c.HasPendingUpgradeJuncture);
+            c.DebugPlaceComplete(2, MainGameBuildingId.Aquifer);
+            c.StoryCheck(new System.Collections.Generic.List<string>());
+            Assert.AreEqual(2, c.MainGameStep);
+            Assert.IsTrue(c.HasPendingUpgradeJuncture);
+            Assert.AreEqual("prologue:2", c.PeekPendingUpgradeJuncture());
+        }
+
+        [Test]
+        public void Upgrade_BuildingBlockedBeforeStep3_ThenCostsMaterialsAndXp()
+        {
+            var c = MainGameColony.CreateLanding();
+            c.DebugSetProgress(3, 8);
+            GiveTwoHabitats(c);
+            var hab = -1;
+            for (int i = 0; i < c.Board.Tiles.Count; i++)
+                if (c.Board.At(i).Building == MainGameBuildingId.Habitat) { hab = i; break; }
+            var who = c.Roster[0];
+            who.Experience = 10;
+            Assert.IsFalse(c.TryUpgradeBuilding(hab, who, out string early));
+            StringAssert.Contains("unlock after 20 beds", early);
+            c.DebugSetProgress(4, 8);
+            int mats = c.GetStock(MainGameResourceId.Minerals);
+            Assert.IsTrue(c.TryUpgradeBuilding(hab, who, out string note));
+            Assert.AreEqual(1, c.Board.At(hab).UpgradeTier);
+            Assert.AreEqual(14, c.BedsFor(c.Board.At(hab)));
+            Assert.AreEqual(mats - MainGameData.BuildingUpgradeMaterialsTier1, c.GetStock(MainGameResourceId.Minerals));
+            Assert.AreEqual(10 - MainGameData.BuildingUpgradeXpTier1, who.Experience);
+            StringAssert.Contains("10 beds → 14 beds", note);
+        }
+
+        [Test]
+        public void Upgrade_HabitatBonusDoesNotSatisfyStep3Gate()
+        {
+            var c = MainGameColony.CreateLanding();
+            c.StartMainGame();
+            c.DebugSetProgress(3, 6);
+            int tile = -1;
+            for (int i = 0; i < c.Board.Tiles.Count; i++)
+            {
+                if (c.Board.At(i).Building == MainGameBuildingId.None) { tile = i; break; }
+            }
+            c.DebugPlaceComplete(tile, MainGameBuildingId.Habitat);
+            c.Board.At(tile).UpgradeTier = 2;
+            Assert.AreEqual(18, c.TotalBeds());
+            Assert.AreEqual(10, c.BaseBeds());
+            var log = new System.Collections.Generic.List<string>();
+            c.StoryCheck(log);
+            Assert.AreEqual(3, c.MainGameStep);
+            GiveTwoHabitats(c);
+            // GiveTwoHabitats adds two more, plus the upgraded one: base 30, total 38.
+            Assert.GreaterOrEqual(c.BaseBeds(), 20);
+            c.StoryCheck(log);
+            Assert.AreEqual(4, c.MainGameStep);
+        }
+
+        [Test]
+        public void Upgrade_AtmosphereProcessorAirOnly_IceStays4()
+        {
+            var c = MainGameColony.CreateLanding();
+            c.DebugSetProgress(4, 8);
+            int tile = -1;
+            for (int i = 0; i < c.Board.Tiles.Count; i++)
+            {
+                if (c.Board.At(i).Building == MainGameBuildingId.None) { tile = i; break; }
+            }
+            c.DebugPlaceComplete(tile, MainGameBuildingId.Oxygen);
+            var t = c.Board.At(tile);
+            var who = c.Roster[0];
+            who.Experience = 20;
+            Assert.AreEqual(4, c.IceConsumedFor(t));
+            Assert.AreEqual(12, c.OxygenProducedFor(t));
+            Assert.IsTrue(c.TryUpgradeBuilding(tile, who, out string note));
+            Assert.AreEqual(4, c.IceConsumedFor(t));
+            Assert.AreEqual(16, c.OxygenProducedFor(t));
+            StringAssert.Contains("12 air a shift (ice use stays 4) → 16 air a shift (ice use stays 4)", note);
+            StringAssert.Contains("ice use stays 4", note);
+            Assert.AreEqual(4, MainGameData.Get(MainGameBuildingId.Oxygen).IceConsumedPerWeek);
+        }
+
+        [Test]
+        public void Upgrade_AquiferAndCommandPostRejected()
+        {
+            var c = MainGameColony.CreateLanding();
+            c.DebugSetProgress(4, 8);
+            var who = c.Roster[0];
+            who.Experience = 20;
+            c.DebugPlaceComplete(2, MainGameBuildingId.Aquifer);
+            Assert.IsFalse(c.TryUpgradeBuilding(2, who, out string aq));
+            StringAssert.Contains("Ice Aquifer harvest is not upgraded", aq);
+            Assert.IsFalse(c.TryUpgradeBuilding(0, who, out string cp));
+            StringAssert.Contains("Command Post seats are not upgraded", cp);
+        }
+
+        [Test]
+        public void Upgrade_DeepCoreCostsMaterialsAndXp()
+        {
+            var c = MainGameColony.CreateLanding();
+            c.DebugSetProgress(4, 8);
+            c.RegisterMineSource(MainGameResourceId.Minerals, want => want);
+            var who = c.Roster[0];
+            who.Experience = 10;
+            int mats = c.GetStock(MainGameResourceId.Minerals);
+            Assert.AreEqual(MainGameData.MineHarvestPerWeek, c.MineHarvestFor());
+            Assert.IsTrue(c.TryUpgradeDeepCore(who, out string note));
+            Assert.AreEqual(1, c.DeepCoreUpgradeTier);
+            Assert.AreEqual(12, c.MineHarvestFor());
+            Assert.AreEqual(mats - 6, c.GetStock(MainGameResourceId.Minerals));
+            Assert.AreEqual(6, who.Experience);
+            StringAssert.Contains("8 → 12 Materials", note);
+        }
+
+        [Test]
+        public void Upgrade_EnqueueHookDoesNotDuplicate()
+        {
+            var c = MainGameColony.CreateLanding();
+            c.EnqueueUpgradeJuncture("air-pressure");
+            c.EnqueueUpgradeJuncture("air-pressure");
+            Assert.AreEqual("air-pressure", c.PeekPendingUpgradeJuncture());
+            c.AcknowledgeUpgradeJuncture();
+            Assert.IsFalse(c.HasPendingUpgradeJuncture);
+            c.EnqueueUpgradeJuncture("air-pressure");
+            Assert.IsFalse(c.HasPendingUpgradeJuncture);
+        }
+
+        static MainGameColony TerraformColony()
+        {
+            var c = MainGameColony.CreateLanding();
+            c.SetDistanceFn((a, b) => a == b ? 0 : 1);
+            c.DebugPlaceComplete(1, MainGameBuildingId.Oxygen);
+            c.DebugPlaceComplete(2, MainGameBuildingId.WindTurbine);
+            c.DebugSetIce(40);
+            c.DebugSetProgress(MainGameData.MainGameSteps, 20);
+            c.BeginTerraformChapter();
+            return c;
+        }
+
+        [Test]
+        public void Terraform_DoesNotStartBeforeContract()
+        {
+            var c = MainGameColony.CreateLanding();
+            c.DebugSetProgress(5, 16);
+            c.BeginTerraformChapter();
+            Assert.IsFalse(c.TerraformChapterActive);
+        }
+
+        [Test]
+        public void Terraform_AirRisesFromProcessor_IceUseStays4()
+        {
+            var c = TerraformColony();
+            float air0 = c.PlanetAtmosphere;
+            int ice0 = c.IceStock;
+            c.EndWeek();
+            Assert.Greater(c.AirProducedThisWeek, 0);
+            Assert.AreEqual(air0 + c.AirProducedThisWeek * MainGameData.TerraformAtmospherePerAir, c.PlanetAtmosphere, 0.0001);
+            Assert.AreEqual(4, MainGameData.Get(MainGameBuildingId.Oxygen).IceConsumedPerWeek);
+            Assert.AreEqual(ice0 - 4, c.IceStock);
+            Assert.AreEqual(4, c.IceConsumedFor(c.Board.At(1)));
+        }
+
+        [Test]
+        public void Terraform_HeatFromProcessorAndWindmill()
+        {
+            var c = TerraformColony();
+            float t0 = c.PlanetTemperature;
+            c.EndWeek();
+            Assert.AreEqual(t0 + MainGameData.TerraformHeatPerProcessor + MainGameData.TerraformHeatPerWindmill, c.PlanetTemperature, 0.0001);
+        }
+
+        [Test]
+        public void Terraform_MeltOnlyAtOrAboveZero_GoalIs5Percent_HarvestUnchanged()
+        {
+            var c = TerraformColony();
+            c.Board.At(3).Feature = MainGameFeature.Ice;
+            c.Board.At(3).DepositLeft = 40;
+            c.Board.At(3).Revealed = true;
+            c.DebugPlaceComplete(3, MainGameBuildingId.Aquifer);
+            Assert.AreEqual(8, MainGameData.Get(MainGameBuildingId.Aquifer).IceHarvestPerWeek);
+            c.DebugSetClimate(c.PlanetAtmosphere, -10f, 0f);
+            int ice0 = c.IceStock;
+            c.EndWeek();
+            Assert.AreEqual(8, c.IceHarvestedThisWeek);
+            Assert.AreEqual(0f, c.PlanetWater, 0.0001);
+            Assert.AreEqual(ice0 - 4 + 8, c.IceStock);
+            c.DebugSetClimate(c.PlanetAtmosphere, 0f, 0f);
+            c.EndWeek();
+            Assert.AreEqual(8, c.IceHarvestedThisWeek);
+            Assert.AreEqual(8 * MainGameData.TerraformWaterPerIce, c.PlanetWater, 0.0001);
+            Assert.AreEqual(5f, MainGameData.TerraformWaterGoal);
+        }
+
+        [Test]
+        public void Terraform_MilestonesCompleteInOrder_AndOpenUpgrade()
+        {
+            var c = TerraformColony();
+            Assert.AreEqual(0, c.TerraformMilestone);
+            c.DebugSetClimate(MainGameData.TerraformAtmosphereGoal, -60f, 0f);
+            c.EndWeek();
+            Assert.AreEqual(1, c.TerraformMilestone);
+            Assert.AreEqual("terraform:air", c.PeekPendingUpgradeJuncture());
+            StringAssert.Contains("0.30 atm", c.LastTerraformNote);
+            c.AcknowledgeUpgradeJuncture();
+            c.DebugSetClimate(c.PlanetAtmosphere, MainGameData.TerraformTemperatureGoal, 0f);
+            c.EndWeek();
+            Assert.AreEqual(2, c.TerraformMilestone);
+            Assert.AreEqual("terraform:warmth", c.PeekPendingUpgradeJuncture());
+            c.AcknowledgeUpgradeJuncture();
+            // Keep temperature below the 5°C plant-safe line after this week's heat so water can complete on its own.
+            c.DebugSetClimate(c.PlanetAtmosphere, -10f, MainGameData.TerraformWaterGoal);
+            c.EndWeek();
+            Assert.AreEqual(3, c.TerraformMilestone);
+            Assert.AreEqual("terraform:water", c.PeekPendingUpgradeJuncture());
+            c.AcknowledgeUpgradeJuncture();
+            Assert.IsFalse(c.HasOutdoorPlants);
+            c.DebugSetClimate(MainGameData.TerraformAtmosphereGoal, MainGameData.TerraformPlantTemperature, MainGameData.TerraformWaterGoal);
+            c.EndWeek();
+            Assert.AreEqual(4, c.TerraformMilestone);
+            Assert.IsTrue(c.HasOutdoorPlants);
+            Assert.AreEqual("terraform:plants", c.PeekPendingUpgradeJuncture());
+        }
+
+        [Test]
+        public void Terraform_PlantsNeedAllThreeLines()
+        {
+            var c = TerraformColony();
+            // After this week, heat is +5°C, so −1°C becomes 4°C: warmth and water can complete, plants cannot.
+            c.DebugSetClimate(MainGameData.TerraformAtmosphereGoal, -1f, MainGameData.TerraformWaterGoal);
+            c.EndWeek();
+            Assert.AreEqual(3, c.TerraformMilestone);
+            Assert.IsFalse(c.HasOutdoorPlants);
+            c.EndWeek();
+            Assert.IsTrue(c.HasOutdoorPlants);
+            Assert.AreEqual(4, c.TerraformMilestone);
+        }
+
+        [Test]
+        public void Terraform_GoalsListNamesAllFour()
+        {
+            var c = TerraformColony();
+            string text = c.StatsText();
+            StringAssert.Contains("TERRAFORMING", text);
+            StringAssert.Contains("Air pressure", text);
+            StringAssert.Contains("Temperature", text);
+            StringAssert.Contains("Liquid water", text);
+            StringAssert.Contains("First outdoor plants", text);
+            StringAssert.Contains("0.30", text);
+            StringAssert.Contains("5%", text);
         }
     }
 }

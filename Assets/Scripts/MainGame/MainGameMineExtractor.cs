@@ -87,13 +87,12 @@ namespace GameDevTV.RTS.MainGame
         public static GatherableSupply FindDepositAt(Vector3 world, MainGameResourceId type)
         {
             var cell = ColonyTileGrid.WorldToCell(world);
-            string want = MainGameResourceIdUtil.ToTypeName(type);
             GatherableSupply best = null;
             float bestDist = float.MaxValue;
             foreach (var hr in UnityEngine.Object.FindObjectsByType<HiddenResource>(FindObjectsInactive.Exclude))
             {
                 if (hr == null || !hr.IsDiscovered) continue;
-                if (!string.Equals(hr.ResourceTypeName, want, System.StringComparison.OrdinalIgnoreCase))
+                if (!MainGameResourceIdUtil.NamesMatch(type, hr.ResourceTypeName))
                     continue;
                 if (ColonyTileGrid.WorldToCell(hr.transform.position) != cell) continue;
                 if (!hr.TryGetComponent(out GatherableSupply gs)) continue;
@@ -105,7 +104,7 @@ namespace GameDevTV.RTS.MainGame
             return best;
         }
 
-        public static bool TryAttachToBuilding(BaseBuilding building, BuildingSO so)
+        public static bool TryAttachToBuilding(BaseBuilding building, BuildingSO so, bool refreshHand = true)
         {
             if (!MainGameController.IsActive || building == null || so == null) return false;
             if (!DiscoverySystem.TryGetMineResourceType(so, out string typeName)) return false;
@@ -122,9 +121,53 @@ namespace GameDevTV.RTS.MainGame
             if (colony != null)
             {
                 colony.MarkResourceKnown(id);
-                MainGameController.Instance.RefreshHandUnlocks();
+                if (refreshHand)
+                    MainGameController.Instance.RefreshHandUnlocks();
             }
             return true;
+        }
+
+        /// <summary>
+        /// Re-attach extractors on finished mine buildings. Self-heals a Deep-Core that
+        /// completed before the Minerals/Materials name match was fixed.
+        /// </summary>
+        public static int RebindFinishedMines()
+        {
+            if (!MainGameController.IsActive) return 0;
+            int bound = 0;
+            foreach (var building in UnityEngine.Object.FindObjectsByType<BaseBuilding>(FindObjectsInactive.Exclude))
+            {
+                if (building == null || building.Owner != Owner.Player1) continue;
+                if (building.Progress.State != BuildingProgress.BuildingState.Completed) continue;
+                var so = building.ResolvedBuildingSO != null ? building.ResolvedBuildingSO : building.BuildingSO;
+                if (so == null) continue;
+                var existing = building.GetComponent<MainGameMineExtractor>();
+                if (existing != null && existing.Deposit != null)
+                {
+                    bound++;
+                    continue;
+                }
+                if (TryAttachToBuilding(building, so, refreshHand: false))
+                    bound++;
+            }
+            return bound;
+        }
+
+        /// <summary>A completed Deep-Core (Materials mine) exists in the world, even if it is not bound yet.</summary>
+        public static bool AnyCompletedMaterialsMineBuilding()
+        {
+            if (!MainGameController.IsActive) return false;
+            foreach (var building in UnityEngine.Object.FindObjectsByType<BaseBuilding>(FindObjectsInactive.Exclude))
+            {
+                if (building == null || building.Owner != Owner.Player1) continue;
+                if (building.Progress.State != BuildingProgress.BuildingState.Completed) continue;
+                var so = building.ResolvedBuildingSO != null ? building.ResolvedBuildingSO : building.BuildingSO;
+                if (so == null) continue;
+                if (!DiscoverySystem.TryGetMineResourceType(so, out string typeName)) continue;
+                if (MainGameResourceIdUtil.NamesMatch(MainGameResourceId.Minerals, typeName))
+                    return true;
+            }
+            return false;
         }
     }
 }

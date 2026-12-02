@@ -72,7 +72,7 @@ namespace GameDevTV.RTS.MainGame
                     else if (line.Contains("Colonists stopped"))
                         worry.Add("The crew stopped. Satisfaction is too low to keep terraforming.");
                     else if (line.Contains("AIR CRITICAL"))
-                        worry.Add($"The air ran short. People breathed less than the {colony.O2Need()} the week required.");
+                        worry.Add($"The air ran short. People breathed less than the {colony.O2Need()} the shift required.");
                     else if (line.Contains("unpowered"))
                         worry.Add("The Atmosphere Processor had no power, so it made no air.");
                     else if (line.Contains("starved for ice"))
@@ -92,8 +92,15 @@ namespace GameDevTV.RTS.MainGame
 
             if (colony.DustStormActive && !before.Storm)
             {
-                crisis = true;
-                worry.Add("The dust storm is on the camp. Camp power is dark. A Windmill within 2 tiles of the Atmosphere Processor has to run or the air stops.");
+                if (colony.AnyPoweredOxygen())
+                {
+                    did.Add("The dust storm reached camp and camp power went out, but the Windmill is keeping the Atmosphere Processor running");
+                }
+                else
+                {
+                    crisis = true;
+                    worry.Add("The dust storm is on the camp. Camp power is dark. A Windmill within 2 tiles of the Atmosphere Processor has to run or the air stops.");
+                }
             }
             if (!crisis && colony.Faith < before.Faith)
                 worry.Add($"The corporation's faith fell to {colony.Faith}. " + MainGameGuidance.FaithRecoveryHint(colony));
@@ -123,7 +130,7 @@ namespace GameDevTV.RTS.MainGame
             }
 
             var speech = new StringBuilder();
-            speech.Append("Week ").Append(colony.Week).Append(". ");
+            speech.Append("Shift ").Append(colony.Week).Append(". ");
             if (tone == MainGameBriefingTone.Progress)
             {
                 if (did.Count == 0)
@@ -156,12 +163,58 @@ namespace GameDevTV.RTS.MainGame
                 else if (worry.Count > 0)
                     speech.Append(worry[0]).Append(' ');
                 else
-                    speech.Append("This week the mission slipped. ");
+                    speech.Append("This shift the mission slipped. ");
                 if (!colony.ContractCancelled)
                     speech.Append("What we need next: ").Append(next);
             }
 
+            if (!colony.ContractCancelled)
+                AppendColonyNews(speech, log);
             return new MainGameWeekBriefing(speaker, role, speech.ToString().Trim(), tone);
+        }
+
+        /// <summary>
+        /// Who did what this week (up to 2 crew lines) and up to 2 "Heads up" warnings for the coming week.
+        /// </summary>
+        static void AppendColonyNews(StringBuilder speech, IReadOnlyList<string> log)
+        {
+            if (log == null) return;
+            var crew = new List<string>();
+            var heads = new List<string>();
+            for (int i = 0; i < log.Count; i++)
+            {
+                string line = log[i];
+                if (string.IsNullOrEmpty(line)) continue;
+                if (line.StartsWith("Heads up: "))
+                {
+                    if (heads.Count < 2) heads.Add(line.Substring("Heads up: ".Length));
+                }
+                else if (crew.Count < 2 && (line.Contains(" started the ") || line.Contains(" joined the ")
+                         || line.Contains("resting this shift") || line.Contains(" is sick")
+                         || line.Contains("exhausted —") || line.Contains("went hungry")
+                         || line.Contains("went thirsty") || line.Contains("skipped their day off")))
+                {
+                    crew.Add(line);
+                }
+            }
+            if (crew.Count > 0)
+            {
+                speech.Append("\nCrew: ");
+                for (int i = 0; i < crew.Count; i++)
+                {
+                    if (i > 0) speech.Append(' ');
+                    speech.Append(crew[i]);
+                }
+            }
+            if (heads.Count > 0)
+            {
+                speech.Append("\nHeads up: ");
+                for (int i = 0; i < heads.Count; i++)
+                {
+                    if (i > 0) speech.Append(' ');
+                    speech.Append(heads[i]);
+                }
+            }
         }
     }
 }

@@ -19,7 +19,7 @@ namespace GameDevTV.RTS.UI
         [SerializeField] private float fadeDuration = 1.2f;
 
         public bool IsVisible =>
-            (canvasGroup != null && canvasGroup.alpha > 0.01f && canvasGroup.blocksRaycasts)
+            (canvasGroup != null && canvasGroup.blocksRaycasts)
             || (canvasGroup == null && overlayPanel != null && overlayPanel.activeInHierarchy);
 
         [Header("Text")]
@@ -29,6 +29,7 @@ namespace GameDevTV.RTS.UI
         [Header("Buttons")]
         [SerializeField] private Button restartButton;
         [SerializeField] private Button quitButton;
+        Button continueButton;
 
         public static void EnsureAllSubscribed()
         {
@@ -144,9 +145,12 @@ namespace GameDevTV.RTS.UI
                 string detail = !string.IsNullOrEmpty(GameOverManager.LastOutcomeDetail)
                     ? GameOverManager.LastOutcomeDetail
                     : "All Colony Acts cleared — score and climate goals met before weeks ran out.";
+                if (GameDevTV.RTS.MainGame.MainGameController.IsActive)
+                    detail += "\nContinue to begin terraforming: air, warmth, water, and plants.";
                 reasonText.SetText(detail);
             }
 
+            ShowContinueIfMainGameVictory();
             ShowGameOverUI();
         }
 
@@ -154,11 +158,23 @@ namespace GameDevTV.RTS.UI
         {
             Debug.Log($"[GameOverUI] HandleGameOver called with reason: {reason}");
             if (headlineText != null)
-                headlineText.SetText("YOU LOSE");
+            {
+                headlineText.SetText(
+                    reason == GameOverManager.GameOverReason.MainGameContractCancelled
+                        ? "GAME OVER"
+                        : "YOU LOSE");
+            }
 
             if (reasonText != null)
             {
-                if (!string.IsNullOrEmpty(GameOverManager.LastOutcomeDetail)
+                if (reason == GameOverManager.GameOverReason.MainGameContractCancelled)
+                {
+                    reasonText.SetText(
+                        !string.IsNullOrEmpty(GameOverManager.LastOutcomeDetail)
+                            ? GameOverManager.LastOutcomeDetail
+                            : "The corporation cancelled the contract. The mission is over.");
+                }
+                else if (!string.IsNullOrEmpty(GameOverManager.LastOutcomeDetail)
                     && reason == GameOverManager.GameOverReason.ColonyActFailed)
                 {
                     reasonText.SetText(GameOverManager.LastOutcomeDetail);
@@ -212,6 +228,19 @@ namespace GameDevTV.RTS.UI
                 Debug.LogWarning("[GameOverUI] CanvasGroup is null, no fade will occur.");
         }
 
+        /// <summary>Hide every Game Over / victory overlay for a fresh run in the same Play session.</summary>
+        public static void HideAllForNewRun()
+        {
+            var uis = Resources.FindObjectsOfTypeAll<GameOverUI>();
+            foreach (var ui in uis)
+            {
+                if (ui == null || ui.gameObject.scene.name == null) continue;
+                ui.StopAllCoroutines();
+                ui.ResolveReferences();
+                ui.SetPanelHidden();
+            }
+        }
+
         private void SetPanelHidden()
         {
             if (canvasGroup != null)
@@ -239,6 +268,67 @@ namespace GameDevTV.RTS.UI
             }
 
             canvasGroup.alpha = 1f;
+        }
+
+        void ShowContinueIfMainGameVictory()
+        {
+            bool main = GameDevTV.RTS.MainGame.MainGameController.IsActive;
+            if (!main)
+            {
+                if (continueButton != null)
+                    continueButton.gameObject.SetActive(false);
+                return;
+            }
+            if (continueButton == null)
+                continueButton = MakeContinueButton();
+            if (continueButton != null)
+                continueButton.gameObject.SetActive(true);
+        }
+
+        Button MakeContinueButton()
+        {
+            Transform parent = restartButton != null ? restartButton.transform.parent
+                : (overlayPanel != null ? overlayPanel.transform : transform);
+            var go = new GameObject("Continue", typeof(RectTransform), typeof(Image), typeof(Button));
+            go.transform.SetParent(parent, false);
+            var img = go.GetComponent<Image>();
+            img.color = new Color(0.15f, 0.45f, 0.28f, 1f);
+            var btn = go.GetComponent<Button>();
+            btn.targetGraphic = img;
+            var rt = go.GetComponent<RectTransform>();
+            if (restartButton != null)
+            {
+                var src = restartButton.GetComponent<RectTransform>();
+                rt.anchorMin = src.anchorMin;
+                rt.anchorMax = src.anchorMax;
+                rt.pivot = src.pivot;
+                rt.sizeDelta = src.sizeDelta;
+                rt.anchoredPosition = src.anchoredPosition + new Vector2(0f, src.sizeDelta.y + 12f);
+            }
+            else
+            {
+                rt.anchorMin = rt.anchorMax = new Vector2(0.5f, 0.2f);
+                rt.sizeDelta = new Vector2(260f, 44f);
+            }
+            var labelGo = new GameObject("Label", typeof(RectTransform));
+            labelGo.transform.SetParent(go.transform, false);
+            var tmp = labelGo.AddComponent<TextMeshProUGUI>();
+            tmp.text = "Continue";
+            tmp.alignment = TextAlignmentOptions.Center;
+            tmp.fontSize = 24f;
+            tmp.color = Color.white;
+            var lrt = tmp.rectTransform;
+            lrt.anchorMin = Vector2.zero;
+            lrt.anchorMax = Vector2.one;
+            lrt.offsetMin = Vector2.zero;
+            lrt.offsetMax = Vector2.zero;
+            btn.onClick.AddListener(ContinueTerraform);
+            return btn;
+        }
+
+        void ContinueTerraform()
+        {
+            GameDevTV.RTS.MainGame.MainGameController.Instance?.ContinueTerraformChapter();
         }
 
         private void RestartScene()

@@ -11,6 +11,8 @@ namespace GameDevTV.RTS.MainGame
         public bool Lit; // reachable / power-lit ground for drone start
         public MainGameBuildingId Building;
         public bool Broken;
+        /// <summary>Finished-building upgrade tier (0–2). Ice Aquifer and the Command Post are never upgraded.</summary>
+        public int UpgradeTier;
     }
 
     public sealed class MainGameSite
@@ -19,6 +21,8 @@ namespace GameDevTV.RTS.MainGame
         public MainGameBuildingId Id;
         public int WeeksDone;
         public int WeeksTotal;
+        /// <summary>Placement order (higher = the player's latest order; crews claim it first).</summary>
+        public int Order;
     }
 
     public sealed class MainGameBoardState

@@ -23,6 +23,8 @@ namespace GameDevTV.RTS.MainGame
         {
             id = MainGameBuildingId.None;
             if (building == null) return false;
+            // Typed mine cards (Iron, Gas, …) share the unlock deck but are not story buildings.
+            if (BuildingSiteRegistry.IsMineBuilding(building)) return false;
             return MatchName(building.Name ?? building.name ?? "", out id);
         }
 
@@ -76,6 +78,9 @@ namespace GameDevTV.RTS.MainGame
             if (n.IndexOf("Aquifer", StringComparison.OrdinalIgnoreCase) >= 0
                 || n.IndexOf("Water Ice", StringComparison.OrdinalIgnoreCase) >= 0)
             {
+                if (n.IndexOf("Iron", StringComparison.OrdinalIgnoreCase) >= 0
+                    || n.IndexOf("Ore Extractor", StringComparison.OrdinalIgnoreCase) >= 0)
+                    return false;
                 id = MainGameBuildingId.Aquifer;
                 return true;
             }
@@ -90,6 +95,17 @@ namespace GameDevTV.RTS.MainGame
                 && n.IndexOf("Atmos", StringComparison.OrdinalIgnoreCase) < 0)
             {
                 id = MainGameBuildingId.Oxygen;
+                return true;
+            }
+            // Colonist needs: food and day-off buildings.
+            if (n.IndexOf("Greenhouse", StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                id = MainGameBuildingId.Greenhouse;
+                return true;
+            }
+            if (n.IndexOf("Green Commons", StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                id = MainGameBuildingId.Commons;
                 return true;
             }
             // Solar Panel / Solar Array only — not Solar Greenhouse.

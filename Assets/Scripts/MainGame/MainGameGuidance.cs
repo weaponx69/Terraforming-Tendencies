@@ -11,15 +11,24 @@ namespace GameDevTV.RTS.MainGame
         public static void AppendGuideBlock(StringBuilder sb, MainGameColony colony)
         {
             if (colony == null || sb == null) return;
-            if (colony.ContractCancelled || colony.MainGameStep >= MainGameData.MainGameSteps)
+            if (colony.ContractCancelled) return;
+            if (colony.MainGameStep >= MainGameData.MainGameSteps)
+            {
+                if (!colony.TerraformChapterActive) return;
+                sb.AppendLine("GUIDE");
+                sb.Append("To finish this step: ").AppendLine(colony.TerraformObjectiveText());
+                sb.AppendLine(colony.TerraformMetersLine());
+                sb.AppendLine("Loop: keep the Atmosphere Processor and Windmills running, then End Shift.");
+                sb.AppendLine();
                 return;
+            }
 
             sb.AppendLine("GUIDE");
             sb.Append("To finish this step: ").AppendLine(StepWinLine(colony));
             string watch = WatchLine(colony);
             if (!string.IsNullOrEmpty(watch))
                 sb.AppendLine(watch);
-            sb.AppendLine("Loop: play a card → place on ground → End Week (builds & life-support tick).");
+            sb.AppendLine("Loop: play a card → place on ground → End Shift (builds & life-support tick).");
             sb.AppendLine();
         }
 
@@ -27,7 +36,7 @@ namespace GameDevTV.RTS.MainGame
         {
             suggest = MainGameBuildingId.None;
             wantDrone = false;
-            if (colony == null) return "Play a card from the hand, click the ground, then End Week.";
+            if (colony == null) return "Play a card from the hand, click the ground, then End Shift.";
 
             string objective = colony.ObjectiveText(out suggest, out wantDrone);
             if (wantDrone)
@@ -36,19 +45,39 @@ namespace GameDevTV.RTS.MainGame
                     + "Stuck? Orbital Scan (camp energy) pings the nearest target.";
             }
 
+            if (colony.MainGameStep == 5 && !colony.PowerBesideOxygen())
+            {
+                string storm = colony.ObjectiveText(out suggest, out wantDrone);
+                if (storm.StartsWith("Need ", StringComparison.Ordinal)
+                    || storm.StartsWith("No open tile", StringComparison.Ordinal)
+                    || storm.StartsWith("Second drill", StringComparison.Ordinal))
+                    return "DO THIS: " + storm;
+                return "DO THIS: Windmill or Solar within 2 tiles of Atmosphere Processor (wind works in storm).";
+            }
+
+            if (colony.MainGameStep == 4
+                && colony.IsSecondAquiferUnderConstruction()
+                && colony.TryGetSecondAquiferBuildWeeks(out int aquiferDone, out int aquiferTotal))
+            {
+                float frac = MainGameTimeLapse.Instance != null ? MainGameTimeLapse.Instance.WeekProgress01 : 0f;
+                string left = MainGameColonyTime.FormatSiteProgress(aquiferDone, aquiferTotal, frac);
+                return $"DO THIS: Second aquifer {left} — run 2x/4x so colony days tick (pause freezes progress).";
+            }
+
             return colony.MainGameStep switch
             {
                 0 => objective,
-                1 => "DO THIS: Play Water Ice Aquifer → place within 3 tiles of ice → End Week until built.",
-                2 => "DO THIS: Place Atmosphere Processor → End Week. Camp power runs it until you add Solar later.",
-                3 => "DO THIS: Place Habitat Domes until beds ≥ 20 before shuttle lands (check HUD beds line).",
+                1 => "DO THIS: Play Water Ice Aquifer → place within 3 tiles of ice → End Shift until built.",
+                2 => colony.AsksForMaterialsMine()
+                    ? (colony.HasSurveyedMineralsDeposit()
+                        ? "DO THIS: Play Deep-Core Mining Laser → place on the surveyed Minerals pad → End Shift. It adds 8 materials a shift."
+                        : "DO THIS: Survey Team toward the Minerals yellow ? — then place a Deep-Core Mining Laser on that pad.")
+                    : "DO THIS: Place Atmosphere Processor → End Shift. Camp power runs it until you add Solar later.",
+                3 => "DO THIS: Play Modular Habitat Dome and place until beds reach 20 (HUD beds line). Second ice stays hidden until those beds are ready.",
                 4 => objective.Contains("Survey", StringComparison.OrdinalIgnoreCase)
                     ? "DO THIS: Survey Team toward new ice, then Aquifer beside that deposit."
-                    : "DO THIS: Second Ice Aquifer within 3 tiles of the new ice — End Week to finish.",
-                5 when !colony.HasBuilding(MainGameBuildingId.WindTurbine)
-                    && !HasSolarBesideOxygen(colony)
-                    => "DO THIS: Windmill or Solar within 2 tiles of Atmosphere Processor (wind works in storm).",
-                5 => "DO THIS: End Week each week — processor makes AIR; keep Faith & Satisfaction up through the storm.",
+                    : "DO THIS: Second Ice Aquifer within 3 tiles of the new ice — then run time while it builds.",
+                5 => "DO THIS: End Shift each shift — processor makes AIR; keep Faith & Satisfaction up through the storm.",
                 _ => objective
             };
         }
@@ -60,10 +89,14 @@ namespace GameDevTV.RTS.MainGame
             {
                 0 => "Reveal ice on the map (Survey paint + OK).",
                 1 => "Finish an Ice Aquifer that can reach ice.",
-                2 => "Atmosphere Processor finished and powered.",
-                3 => "20 beds ready before shuttle arrival.",
-                4 => "Second aquifer finished on new ice.",
-                5 => "Storm: keep AIR > 0 for 2 weeks; stockpile helps Faith recover (+6 steady weeks).",
+                2 => colony.AsksForMaterialsMine()
+                    ? "Deep-Core Mining Laser finished on a surveyed Minerals pad."
+                    : "Atmosphere Processor finished and powered.",
+                3 => "20 beds (two Habitat Domes) ready before the shuttle — second ice stays hidden until then.",
+                4 => colony.SecondIceDrill()
+                    ? "Windmill or Solar beside the Atmosphere Processor, then End Shift (need materials saved during the run)."
+                    : "Second aquifer finished on new ice.",
+                5 => "Storm: keep AIR > 0 for 2 shifts; stockpile helps Faith recover (+6 steady shifts).",
                 _ => "Hold the corporation contract."
             };
         }
@@ -78,10 +111,10 @@ namespace GameDevTV.RTS.MainGame
             double runway = colony.O2Runway();
 
             if (colony.Faith < 35)
-                sb.Append("Faith low — steady life-support weeks restore it; at 0, ")
+                sb.Append("Faith low — steady life-support shifts restore it; at 0, ")
                     .Append(reserve).Append("+ AIR may extend the contract. ");
             else if (colony.Faith < 55)
-                sb.Append("Faith falling on quiet weeks — run the processor and avoid deadline penalties. ");
+                sb.Append("Faith falling on quiet shifts — run the processor and avoid deadline penalties. ");
 
             if (colony.Satisfaction < MainGameData.WorkThreshold)
                 sb.Append("Crew STOPPED — Satisfaction under ").Append(MainGameData.WorkThreshold)
@@ -91,7 +124,22 @@ namespace GameDevTV.RTS.MainGame
                     .Append(" so the crew keeps working. ");
 
             if (colony.MainGameStep >= 4 && runway < 2.0 && runway < 1000)
-                sb.Append($"AIR runway under 2 weeks ({runway:0.0} wk) — power processor & ice. ");
+                sb.Append($"AIR runway under 2 shifts ({runway:0.0} shifts) — power processor & ice. ");
+
+            if (colony.IsSecondAquiferUnderConstruction()
+                && colony.TryGetSecondAquiferBuildWeeks(out int aqDone, out int aqTotal))
+            {
+                float frac = MainGameTimeLapse.Instance != null ? MainGameTimeLapse.Instance.WeekProgress01 : 0f;
+                sb.Append("Second aquifer ")
+                    .Append(MainGameColonyTime.FormatSiteProgress(aqDone, aqTotal, frac))
+                    .Append(" — clock runs colony days (2x/4x). ");
+                if (colony.Research != null
+                    && !colony.Research.IsUnlocked(MainGameResearchId.FasterBuild)
+                    && colony.Research.Active != MainGameResearchId.FasterBuild)
+                    sb.Append("Research Faster Build (−1 shift) if you have a research slot. ");
+            }
+            else if (colony.MainGameStep == 4 && !colony.SecondIceDrill() && colony.Faith < 50)
+                sb.Append("Faith falling — finish the second aquifer before the auditor pulls out. ");
 
             if (colony.DustStormActive)
                 sb.Append("STORM: Solar off — Windmill must power the processor. ");
@@ -110,8 +158,8 @@ namespace GameDevTV.RTS.MainGame
             return
                 "The lander is down. I'm Mara Voss, colony foreman. The corporation scores this contract on "
                 + "Faith (trust), colonist Satisfaction (work stops below " + MainGameData.WorkThreshold + "), "
-                + "and AIR stored each week — not just whether you survive one crisis.\n\n"
-                + "Play cards to place buildings, then End Week so construction and life-support advance. "
+                + "and AIR stored each shift — not just whether you survive one crisis.\n\n"
+                + "Play cards to place buildings, then End Shift so construction and life-support advance. "
                 + "Yellow hints under the hand tell you the one job that matters.\n\n"
                 + "First objective: " + next;
         }
@@ -120,7 +168,7 @@ namespace GameDevTV.RTS.MainGame
         {
             if (colony == null) return "";
             int reserve = MainGameData.AirReserveFaithExtensionThreshold(colony.O2Need());
-            return "Steady weeks (+AIR, crew working) raise Faith again. With "
+            return "Steady shifts (+AIR, crew working) raise Faith again. With "
                 + reserve + "+ AIR in reserve, the auditor may extend the contract instead of pulling it.";
         }
 
@@ -129,13 +177,67 @@ namespace GameDevTV.RTS.MainGame
             return newStep switch
             {
                 1 => "Ice found. The corporation unlocked Ice Aquifer cards.",
-                2 => "First drill online. Build and power the Atmosphere Processor.",
-                3 => "Air plant ready. House the shuttle crew — 20 beds total.",
+                2 => "First drill online. Build and power the Atmosphere Processor, then a Deep-Core Mining Laser.",
+                3 => "Deep-Core is online. Place Habitat Domes until you have 20 beds for the shuttle crew. Second ice stays hidden until those beds are ready.",
                 4 => "Shuttle window handled. Survey and drill the second ice field.",
                 5 => "Second drill done. Storm incoming: storm power, stock AIR, protect Faith.",
                 6 => "Storm survived. Contract complete.",
                 _ => "Objective updated."
             };
+        }
+
+        /// <summary>
+        /// After a Survey Team finishes: if second ice is still held, say what to build first
+        /// instead of a silent "keep exploring" or a false "ice found".
+        /// </summary>
+        public static string SurveyCompleteHint(MainGameColony colony, bool wantMoreSurvey)
+        {
+            if (TrySecondIceHoldMessage(colony, finishedSearch: true, out string hold))
+                return hold;
+            if (!wantMoreSurvey)
+                return "Search complete — ice found! Play Water Ice Aquifer and place it within 3 tiles of the ice.";
+            return "Search complete — play another Survey Team card to keep exploring.";
+        }
+
+        /// <summary>
+        /// Shown when a Survey Team is played or starts walking while second ice is still held.
+        /// Null when the hold does not apply (opening ice hunt, or step 4+).
+        /// </summary>
+        public static string SurveyTeamHoldWarning(MainGameColony colony)
+        {
+            if (!TrySecondIceHoldMessage(colony, finishedSearch: false, out string hold))
+                return null;
+            return hold;
+        }
+
+        public static bool TrySecondIceHoldMessage(MainGameColony colony, bool finishedSearch, out string message)
+        {
+            message = null;
+            if (colony == null || colony.MainGameStep >= 4) return false;
+            if (!colony.HasSurveyedIce()) return false;
+            if (colony.MainGameStep <= 1) return false;
+
+            int beds = colony.TotalBeds();
+            bool needMine = colony.MainGameStep == 2 && !colony.HasFinishedMaterialsMine();
+            if (finishedSearch)
+            {
+                if (needMine)
+                {
+                    message = "Search complete — second ice stays locked until you finish a Deep-Core Mining Laser, then Habitat Domes (20 beds). If you're still looking for Minerals, survey another yellow ?.";
+                    return true;
+                }
+                message = "Search complete — second ice stays locked until you build Habitat Domes (need 20 beds, have "
+                    + beds + "). Play Modular Habitat Dome from the hand — more surveys will not uncover it yet.";
+                return true;
+            }
+
+            if (needMine)
+            {
+                message = "This survey can still find Minerals, but second ice stays hidden until a Deep-Core Mining Laser and Habitat Domes (20 beds) are finished.";
+                return true;
+            }
+            message = "Second ice stays hidden until Habitat Domes give you 20 beds. This survey will not uncover it yet.";
+            return true;
         }
 
         static bool HasSolarBesideOxygen(MainGameColony colony)
@@ -151,5 +253,14 @@ namespace GameDevTV.RTS.MainGame
             }
             return false;
         }
+
+        public static string TerraformMilestoneNarration(string id) => id switch
+        {
+            "air" => "Air pressure has reached 0.30 atm. Next: warm the planet to 0°C.",
+            "warmth" => "The ground is at 0°C. Ice can melt. Next: raise liquid water to 5%.",
+            "water" => "Liquid water has reached 5%. Next: grow the first outdoor plants (need 0.30 atm, 5°C, and 5% water).",
+            "plants" => "The first outdoor plants are growing. The terraforming chapter is complete.",
+            _ => "A terraforming milestone is complete."
+        };
     }
 }

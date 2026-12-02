@@ -410,6 +410,161 @@ namespace GameDevTV.RTS.UI.Containers
             if (!Application.isPlaying) return;
             // Keep scroll sticky if any layout pass moved the strip this frame.
             ApplyScrollOffset();
+            TryRevealRequestedCard();
+            UpdateMoreCardIndicators();
+        }
+
+        // ── Scroll the card the current objective asks for into view (UI only) ──
+        private static string requestedRevealKey = "";
+        private string revealedKey = "";
+        private int revealedFingerprint = int.MinValue;
+
+        /// <summary>HUD: the hint/objective now wants this card (substring of the card name). "" = none.</summary>
+        public static void RequestRevealCard(string cardNameContains)
+        {
+            requestedRevealKey = cardNameContains ?? "";
+        }
+
+        void TryRevealRequestedCard()
+        {
+            if (!MainGameController.IsActive || actionButtons == null || cardsRt == null) return;
+            string key = requestedRevealKey;
+            if (string.IsNullOrEmpty(key)) { revealedKey = ""; return; }
+            // Only once per request (or when the hand changes) so the player's own scrolling wins.
+            if (key == revealedKey && revealedFingerprint == lastHandFingerprint) return;
+            if (GameDevTV.RTS.Player.PlayerInput.PickedHandIndex >= 0
+                || GameDevTV.RTS.Player.PlayerInput.PlacementGhostActive)
+                return;
+            var deck = CardDeckController.Instance;
+            if (deck == null) return;
+
+            CardFaceSize(out float width, out _);
+            var hlg = GetComponent<HorizontalLayoutGroup>();
+            int padL = hlg != null ? hlg.padding.left : 6;
+            int padR = hlg != null ? hlg.padding.right : 6;
+            float step = HandCardStep();
+            int order = 0;
+            int found = -1;
+            for (int i = 0; i < actionButtons.Length; i++)
+            {
+                var slot = actionButtons[i];
+                if (slot == null || !slot.IsActive) continue;
+                int handIndex = slot.HandIndexForPlaythrough;
+                if (handIndex >= 0 && handIndex < deck.Hand.Count)
+                {
+                    var card = deck.Hand[handIndex];
+                    if (card != null && card.cardName != null
+                        && card.cardName.IndexOf(key, System.StringComparison.OrdinalIgnoreCase) >= 0)
+                    {
+                        found = order;
+                        break;
+                    }
+                }
+                order++;
+            }
+            if (found < 0) return; // not in the hand yet — try again next frame
+
+            float left = padL + found * step;
+            float right = left + width;
+            float viewLeft = -scrollOffset;
+            float viewRight = viewLeft + viewportWidth;
+            if (left < viewLeft) scrollOffset = -(left - padL);
+            else if (right > viewRight) scrollOffset = -(right + padR - viewportWidth);
+            ClampScroll();
+            ApplyScrollOffset();
+            revealedKey = key;
+            revealedFingerprint = lastHandFingerprint;
+        }
+
+        // ── "More cards" arrows (UI only; hand size rules unchanged) ─────────────
+        private Button moreRightButton;
+        private Button moreLeftButton;
+        private TMPro.TextMeshProUGUI moreRightLabel;
+        private TMPro.TextMeshProUGUI moreLeftLabel;
+
+        float HandCardStep()
+        {
+            CardFaceSize(out float width, out _);
+            return width + HandCardSpacing();
+        }
+
+        void ScrollHandByCards(int cards)
+        {
+            scrollOffset -= cards * HandCardStep();
+            ClampScroll();
+            ApplyScrollOffset();
+        }
+
+        Button MakeMoreButton(Transform parent, string name, int dir, out TMPro.TextMeshProUGUI label)
+        {
+            var go = new GameObject(name, typeof(RectTransform));
+            go.transform.SetParent(parent, false);
+            var img = go.AddComponent<Image>();
+            img.color = new Color(0.95f, 0.78f, 0.18f, 0.95f);
+            img.raycastTarget = true;
+            var btn = go.AddComponent<Button>();
+            btn.targetGraphic = img;
+            btn.onClick.AddListener(() => ScrollHandByCards(dir));
+            var rt = (RectTransform)go.transform;
+            rt.anchorMin = rt.anchorMax = new Vector2(0f, 0f);
+            rt.pivot = new Vector2(0f, 0f);
+            var labelGo = new GameObject("Label", typeof(RectTransform));
+            labelGo.transform.SetParent(go.transform, false);
+            label = labelGo.AddComponent<TMPro.TextMeshProUGUI>();
+            label.alignment = TMPro.TextAlignmentOptions.Center;
+            label.fontSize = 18f;
+            label.fontStyle = TMPro.FontStyles.Bold;
+            label.color = new Color(0.08f, 0.06f, 0.02f, 1f);
+            label.raycastTarget = false;
+            label.textWrappingMode = TMPro.TextWrappingModes.Normal;
+            var lrt = label.rectTransform;
+            lrt.anchorMin = Vector2.zero;
+            lrt.anchorMax = Vector2.one;
+            lrt.offsetMin = new Vector2(2f, 2f);
+            lrt.offsetMax = new Vector2(-2f, -2f);
+            go.SetActive(false);
+            return btn;
+        }
+
+        void UpdateMoreCardIndicators()
+        {
+            if (containerRt == null || cardsRt == null) return;
+            var parent = containerRt.parent;
+            if (parent == null) return;
+            if (moreRightButton == null)
+                moreRightButton = MakeMoreButton(parent, "HandMoreRight", 1, out moreRightLabel);
+            if (moreLeftButton == null)
+                moreLeftButton = MakeMoreButton(parent, "HandMoreLeft", -1, out moreLeftLabel);
+
+            float step = Mathf.Max(1f, HandCardStep());
+            float hiddenRightPx = contentWidth - viewportWidth + scrollOffset;
+            float hiddenLeftPx = -scrollOffset;
+            int right = hiddenRightPx > 4f ? Mathf.CeilToInt((hiddenRightPx - 4f) / step) : 0;
+            int left = hiddenLeftPx > 4f ? Mathf.CeilToInt((hiddenLeftPx - 4f) / step) : 0;
+
+            float x = leftMargin + viewportWidth + 6f;
+            float y = EffectiveBottomMargin();
+            float h = containerRt.rect.height;
+            const float w = 64f;
+            bool both = right > 0 && left > 0;
+            float bh = both ? (h - 6f) * 0.5f : h;
+
+            PlaceMore(moreRightButton, moreRightLabel, right > 0,
+                new Vector2(x, both ? y + bh + 6f : y), new Vector2(w, bh), $"+{right}\nmore\n>>");
+            PlaceMore(moreLeftButton, moreLeftLabel, left > 0,
+                new Vector2(x, y), new Vector2(w, bh), $"<<\n+{left}\nback");
+        }
+
+        static void PlaceMore(Button b, TMPro.TextMeshProUGUI label, bool show, Vector2 pos, Vector2 size, string text)
+        {
+            if (b == null) return;
+            if (b.gameObject.activeSelf != show) b.gameObject.SetActive(show);
+            if (!show) return;
+            var rt = (RectTransform)b.transform;
+            rt.anchoredPosition = pos;
+            rt.sizeDelta = size;
+            rt.SetAsLastSibling();
+            if (label != null && label.text != text) label.text = text;
         }
 
         private void RefreshPickedCards()
@@ -417,8 +572,9 @@ namespace GameDevTV.RTS.UI.Containers
             if (actionButtons == null) return;
             int picked = GameDevTV.RTS.Player.PlayerInput.PickedHandIndex;
             bool surveyLive = MainGameDroneScan.Instance != null
-                && MainGameDroneScan.Instance.ScanMode
-                && !MainGameDroneScan.Instance.IsFlying;
+                && !MainGameDroneScan.Instance.IsFlying
+                && (MainGameDroneScan.Instance.AwaitingMarkPick
+                    || MainGameDroneScan.Instance.ScanMode);
             for (int i = 0; i < actionButtons.Length; i++)
             {
                 var slot = actionButtons[i];
@@ -678,7 +834,24 @@ namespace GameDevTV.RTS.UI.Containers
         {
             if (!GameDevTV.RTS.MainGame.MainGameController.IsActive || button == null) return;
             int cost = GameDevTV.RTS.MainGame.MainGameCardMap.MineralCost(card);
-            button.ApplyMainGameMinerals(cost, MainGameMineralsOnHand());
+            int have = MainGameMineralsOnHand();
+            button.ApplyMainGameMinerals(cost, have);
+
+            var colony = GameDevTV.RTS.MainGame.MainGameController.Instance?.Colony;
+            if (colony == null || cost > 0 && have < cost) return;
+            if (card is not GameDevTV.RTS.Player.UnlockBuildingCardSO unlock) return;
+            if (!GameDevTV.RTS.MainGame.MainGameCardMap.TryGetMainGameId(unlock, out var id)
+                || id != GameDevTV.RTS.MainGame.MainGameBuildingId.Aquifer)
+                return;
+            if (colony.MainGameStep < 4 || colony.SecondIceDrill()) return;
+            if (colony.CanPlaceAnywhere(GameDevTV.RTS.MainGame.MainGameBuildingId.Aquifer)) return;
+            if (!colony.SecondIceObjectiveFound)
+            {
+                button.SetMainGameHandHint("Survey until the new ice deposit is revealed.");
+                return;
+            }
+            button.SetMainGameHandHint(
+                "Place beside the new ice — empty hex within 3 of that deposit, not the first.");
         }
 
 #if UNITY_EDITOR
@@ -741,6 +914,8 @@ namespace GameDevTV.RTS.UI.Containers
 
             // MainGame places via ice-range Preview — skip Acts power / materials / geology click gates.
             bool prologue = GameDevTV.RTS.MainGame.MainGameController.IsActive;
+            if (prologue)
+                GameDevTV.RTS.MainGame.MainGameTimeLapse.Instance?.ResumeForHandPlayUnlessBriefing();
             if (prologue)
             {
                 int cost = GameDevTV.RTS.MainGame.MainGameCardMap.MineralCost(building);

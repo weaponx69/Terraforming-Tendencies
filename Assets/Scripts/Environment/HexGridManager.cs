@@ -783,14 +783,21 @@ namespace GameDevTV.RTS.Environment
         
         private void Start()
         {
-            if (generateShroudOnStart)
+            if (!generateShroudOnStart) return;
+            if (PlanetGenerator.Instance == null || PlanetGenerator.Instance.Config == null) return;
+
+            // MainGame uses a small local disk after planet sync — never spawn planet-wide shroud (200k+ GOs).
+            if (GameDevTV.RTS.MainGame.MainGameController.IsMainGamePlayScene()
+                || UnityEngine.Object.FindAnyObjectByType<GameDevTV.RTS.MainGame.MainGameController>(
+                    UnityEngine.FindObjectsInactive.Include) != null)
             {
-                if (PlanetGenerator.Instance != null && PlanetGenerator.Instance.Config != null)
-                {
-                    GenerateHexGrid();
-                    RevealStartingArea();
-                }
+                Debug.Log("[HexGridManager] MainGame — skipping planet-wide hex spawn; disk comes from MainGame sync.");
+                OnStartingAreaRevealed?.Invoke();
+                return;
             }
+
+            GenerateHexGrid();
+            RevealStartingArea();
         }
 
         private void RevealStartingArea()

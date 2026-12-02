@@ -27,6 +27,8 @@ namespace GameDevTV.RTS.MainGame
         public static bool FrustumCullRevealGhosts;
 
         readonly Dictionary<string, GameObject> ghosts = new();
+
+        public int ActiveGhostCount => ghosts.Count;
         Plane[] frustumScratch = new Plane[6];
         int cullFrame = -1;
         static readonly Dictionary<string, Mesh> MeshCache = new();
@@ -139,6 +141,16 @@ namespace GameDevTV.RTS.MainGame
 
         public static void OnTileSurveyRevealed(int tileIndex) => Instance?.TryEnsureIceAt(tileIndex);
 
+        /// <summary>After survey batch — every revealed ice pad gets an aquifer suggest ghost if missing.</summary>
+        public static void RefreshIceGhostsForRevealedPads()
+        {
+            if (!MainGameController.IsActive || Instance == null) return;
+            var colony = MainGameController.Instance?.Colony;
+            if (colony == null) return;
+            for (int i = 0; i < colony.Board.Tiles.Count; i++)
+                Instance.TryEnsureIceAt(i);
+        }
+
         public static void OnDepositNodeExplored(SectorNode node) => Instance?.TryEnsureAtNode(node);
 
         public static void OnPadBuilt(Vector3 world)
@@ -174,6 +186,7 @@ namespace GameDevTV.RTS.MainGame
             if (tile.DepositLeft <= 0) return;
             if (tile.Feature != MainGameFeature.Ice && tile.Feature != MainGameFeature.Glacier) return;
             if (!tile.Revealed) return;
+            if (!colony.ShouldShowAquiferGhost(tileIndex)) return;
 
             var aquifer = LoadByName("Water Ice Aquifer", "Cards/WaterIceAquiferCard");
             if (aquifer == null) return;
@@ -182,11 +195,11 @@ namespace GameDevTV.RTS.MainGame
             string key = IceKey(cell);
             if (ghosts.TryGetValue(key, out var existing) && existing != null) return;
 
-            if (!colony.TryFindAquiferPadNearIce(tileIndex, out int padTile)
-                || !ctrl.TryGetCell(padTile, out Vector2Int padCell))
+            if (!colony.TryFindAquiferPadNearIceForGhost(tileIndex, out int padTile) || !ctrl.TryGetCell(padTile, out Vector2Int padCell))
             {
-                MainGameDepositVisuals.SeatNodesForBoardTile(ctrl, tileIndex);
-                return;
+                // Hills / ice rings with no regolith neighbor — still show a cue on the ice pad.
+                padTile = tileIndex;
+                padCell = cell;
             }
 
             MainGameDepositVisuals.SeatNodesForBoardTile(ctrl, tileIndex);

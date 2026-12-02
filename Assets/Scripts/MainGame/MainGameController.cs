@@ -34,6 +34,7 @@ namespace GameDevTV.RTS.MainGame
         bool openingBriefingShown;
         bool refreshingHand;
         bool prologueVictoryCelebrated;
+        bool contractGameOverShown;
         GameObject commandPostVisual;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
@@ -76,6 +77,7 @@ namespace GameDevTV.RTS.MainGame
         void Start()
         {
             Colony ??= MainGameColony.CreateLanding();
+            MainGameGameOverBootstrap.EnsurePresent();
             TrySyncWhenReady();
         }
 
@@ -193,6 +195,7 @@ namespace GameDevTV.RTS.MainGame
             MainGameHandStripBootstrap.EnsureExists();
             PlayerInput.EnsureOnMainCameraForSlice();
             PlanetGenerator.Instance?.ApplyAuthoredOrGradientSurface();
+            MainGamePlanetSurfaceBaseline.AssertOnMainGameBoot(PlanetGenerator.Instance);
             PlayerInput.Instance?.RefreshMainGameCameraAfterPlanet();
             SyncBoardFromPlanet();
             var homeCell = ResolveHomeCell();
@@ -216,6 +219,9 @@ namespace GameDevTV.RTS.MainGame
                 new GameObject("MainGameIceMarkers").AddComponent<MainGameIceMarkers>();
             if (MainGameSearchedTiles.Instance == null)
                 new GameObject("MainGameSearchedTiles").AddComponent<MainGameSearchedTiles>();
+            // One dot per colonist, at their job (not walking avatars).
+            if (MainGameColonistDots.Instance == null)
+                new GameObject("MainGameColonistDots").AddComponent<MainGameColonistDots>();
             ApplySliceRenderingPerformanceDefaults();
             PlanetGenerator.Instance?.ApplyAuthoredOrGradientSurface();
             MainGameSearchedTiles.Instance?.Clear();
@@ -680,6 +686,8 @@ namespace GameDevTV.RTS.MainGame
                         minIce = Mathf.Min(minIce, Colony.Dist(ice, i));
                     // First objective ice stays inside the landing survey corridor; second pad spreads out.
                     int score = minIce * 10 - Mathf.Abs(dHome - targetDist);
+                    if (!firstPad && Colony.TryFindAquiferPadNearIceForGhost(i, out _))
+                        score += 80;
                     if (score > bestScore)
                     {
                         bestScore = score;
@@ -712,6 +720,165 @@ namespace GameDevTV.RTS.MainGame
             EnforceOpeningIceInCorridor(homeIndex, iceTiles);
             Colony?.RefreshSecondIceTiles();
             MainGameIceMarkers.Instance?.Refresh();
+        }
+
+        /// <summary>
+        /// After the Atmosphere Processor: make sure a Minerals pad is within survey
+        /// range of camp with a yellow ?. Does not touch ice or the second-ice hold.
+        /// </summary>
+        public void EnsureMaterialsSurveyTarget()
+        {
+            if (Colony == null || !Colony.AsksForMaterialsMine()) return;
+            if (Colony.HasFinishedMaterialsMine()) return;
+            if (DiscoverySystem.HasDiscoveredDepositOfType("Minerals"))
+            {
+                Colony.MarkResourceKnown(MainGameResourceId.Minerals);
+                return;
+            }
+            if (Colony.KnowsResource(MainGameResourceId.Minerals)) return;
+
+            int homeIndex = -1;
+            for (int i = 0; i < Colony.Board.Tiles.Count; i++)
+            {
+                if (Colony.Board.At(i).Building == MainGameBuildingId.CommandPost)
+                {
+                    homeIndex = i;
+                    break;
+                }
+            }
+            if (homeIndex < 0) homeIndex = 0;
+
+            int reach = MainGameColony.SecondIceSurveyReachHex;
+            var sectors = SectorManager.Instance?.Sectors;
+            if (sectors == null || sectors.Count == 0) return;
+
+            SectorNode best = null;
+            int bestDist = int.MaxValue;
+            foreach (var node in sectors[0].Nodes)
+            {
+                if (node == null || node.type != SectorNode.NodeType.Minerals) continue;
+                if (!TryGetTileIndex(node.position, out int tile)) continue;
+                int d = Colony.Dist(homeIndex, tile);
+                if (d < 0 || d > reach) continue;
+                if (d >= bestDist) continue;
+                bestDist = d;
+                best = node;
+            }
+            if (best == null) return;
+            if (best.questionMarkGO != null && !best.questionMarkGO.activeSelf)
+                best.questionMarkGO.SetActive(true);
+        }
+
+        /// <summary>
+        /// Step 4: make sure Survey Team has a hidden, reachable non-first ice pad
+        /// with a yellow ?. Re-hides a pad that leaked Revealed without the find flag.
+        /// </summary>
+        public void EnsureSecondIceSurveyTarget()
+        {
+            if (Colony == null || Colony.MainGameStep < 4 || Colony.SecondIceDrill())
+                return;
+            if (Colony.SecondIceObjectiveFound)
+                return;
+
+            bool needsSeed = Colony.PrepareSecondIceForSurvey();
+            if (needsSeed)
+                PlantReachableSecondIce();
+
+            Colony.RefreshSecondIceTiles();
+            MainGameIceMarkers.Instance?.EnsureMarkersForActiveObjectives();
+            int hidden = Colony.NewIceTile();
+            if (hidden >= 0)
+                MainGameIceMarkers.Instance?.EnsureMarker(hidden);
+        }
+
+        void PlantReachableSecondIce()
+        {
+            if (Colony == null || Colony.Board.Tiles.Count == 0) return;
+
+            int homeIndex = -1;
+            for (int i = 0; i < Colony.Board.Tiles.Count; i++)
+            {
+                if (Colony.Board.At(i).Building == MainGameBuildingId.CommandPost)
+                {
+                    homeIndex = i;
+                    break;
+                }
+            }
+            if (homeIndex < 0) homeIndex = 0;
+
+            int reachCap = MainGameColony.SecondIceSurveyReachHex;
+            int minRing = MainGameSectorDepositBootstrap.MinHexDistFromCamp;
+
+            int best = -1;
+            int bestScore = int.MinValue;
+            for (int i = 0; i < Colony.Board.Tiles.Count; i++)
+            {
+                var t = Colony.Board.At(i);
+                if (t.Building != MainGameBuildingId.None) continue;
+                if (Colony.Board.FirstIceTiles.Contains(i)) continue;
+                if (t.Feature == MainGameFeature.Ice || t.Feature == MainGameFeature.Glacier) continue;
+                int dHome = Colony.Dist(homeIndex, i);
+                if (dHome < minRing || dHome > reachCap) continue;
+
+                int minIce = 99;
+                foreach (int first in Colony.Board.FirstIceTiles)
+                    minIce = Mathf.Min(minIce, Colony.Dist(first, i));
+                int score = minIce * 10 - Mathf.Abs(dHome - 5);
+                if (t.Feature == MainGameFeature.None)
+                    score += 20;
+                if (Colony.TryFindAquiferPadNearIceForGhost(i, out _))
+                    score += 80;
+                if (score > bestScore)
+                {
+                    bestScore = score;
+                    best = i;
+                }
+            }
+
+            if (best < 0)
+            {
+                for (int i = 0; i < Colony.Board.Tiles.Count; i++)
+                {
+                    var t = Colony.Board.At(i);
+                    if (t.Building != MainGameBuildingId.None) continue;
+                    if (Colony.Board.FirstIceTiles.Contains(i)) continue;
+                    if (t.Feature == MainGameFeature.Ice || t.Feature == MainGameFeature.Glacier) continue;
+                    int dHome = Colony.Dist(homeIndex, i);
+                    if (dHome < minRing || dHome > reachCap) continue;
+                    best = i;
+                    break;
+                }
+            }
+
+            if (best < 0 && TryGetCell(homeIndex, out Vector2Int homeCell))
+            {
+                var layout = LandingSiteResourceLayout.ForHomeCell(homeCell);
+                int laid = RegisterBoardCell(layout.IceSecondary, MainGameBuildingId.None);
+                if (laid >= 0
+                    && !Colony.Board.FirstIceTiles.Contains(laid)
+                    && Colony.Board.At(laid).Building == MainGameBuildingId.None)
+                    best = laid;
+            }
+
+            if (best < 0) return;
+
+            int far = Colony.NewIceTile();
+            if (far >= 0 && far != best && Colony.Dist(homeIndex, far) > reachCap)
+            {
+                var old = Colony.Board.At(far);
+                if (!old.Revealed)
+                {
+                    old.Feature = MainGameFeature.None;
+                    old.DepositLeft = 0;
+                }
+            }
+
+            var pad = Colony.Board.At(best);
+            pad.Feature = MainGameFeature.Ice;
+            pad.DepositLeft = 300;
+            pad.Revealed = false;
+            pad.Lit = false;
+            Debug.Log($"[MainGameController] Seeded MainGame ice deposit at tile {best}.");
         }
 
         /// <summary>Step-0 ice must live on the landing hydrology cell, not scatter fallbacks far from camp.</summary>
@@ -754,11 +921,18 @@ namespace GameDevTV.RTS.MainGame
             primaryPad.Revealed = false;
             int secondaryIndex = RegisterBoardCell(layout.IceSecondary, MainGameBuildingId.None);
             var secondaryPad = Colony.Board.At(secondaryIndex);
-            if (secondaryPad.Feature == MainGameFeature.None)
+            if (secondaryPad.Feature != MainGameFeature.Ice
+                && secondaryPad.Feature != MainGameFeature.Glacier)
             {
                 secondaryPad.Feature = MainGameFeature.Ice;
                 secondaryPad.DepositLeft = 300;
                 secondaryPad.Revealed = false;
+            }
+            else if (secondaryPad.DepositLeft <= 0)
+            {
+                secondaryPad.DepositLeft = 300;
+                if (!secondaryPad.Revealed)
+                    secondaryPad.Revealed = false;
             }
 
             int nearestDist = int.MaxValue;
@@ -807,6 +981,7 @@ namespace GameDevTV.RTS.MainGame
             if (Colony.ContractCancelled)
             {
                 MainGameTimeLapse.Instance?.EndRun();
+                TryTriggerMainGameContractGameOver();
                 return;
             }
             bool alreadyComplete = Colony.MainGameStep >= MainGameData.MainGameSteps;
@@ -819,7 +994,7 @@ namespace GameDevTV.RTS.MainGame
             if (Colony.ContractCancelled)
                 MainGameTimeLapse.Instance?.EndRun();
             var hud = GameDevTV.RTS.UI.MainGameHUD.Instance;
-            if (alreadyComplete)
+            if (alreadyComplete && !Colony.TerraformChapterActive)
                 hud?.ShowNote(log);
             else
                 hud?.ShowWeekReport(log);
@@ -827,7 +1002,35 @@ namespace GameDevTV.RTS.MainGame
             RefreshHandUnlocks();
             MainGameIceMarkers.Instance?.Refresh();
 
-            TryCelebrateMainGameVictory();
+            if (Colony.ContractCancelled)
+                TryTriggerMainGameContractGameOver();
+            else
+                TryCelebrateMainGameVictory();
+        }
+
+        /// <summary>Corporation pulled the contract — full-screen game over (same overlay path as Acts defeat).</summary>
+        public void TryTriggerMainGameContractGameOver()
+        {
+            if (contractGameOverShown || Colony == null || !Colony.ContractCancelled)
+                return;
+
+            contractGameOverShown = true;
+            MainGameTimeLapse.Instance?.EndRun();
+            MainGameSurveyMission.Instance?.AbortForPlaytest();
+            MainGameDroneScan.Instance?.CancelPaint();
+            MainGameDroneScan.Instance?.SetScanMode(false);
+
+            GameOverManager.LastOutcomeDetail = string.IsNullOrEmpty(Colony.ContractMessage)
+                ? "The corporation cancelled the contract. The mission is over."
+                : Colony.ContractMessage;
+
+            GameDevTV.RTS.UI.MainGameHUD.Instance?.HideBriefingForGameOver();
+            MainGameGameOverBootstrap.EnsurePresent();
+            GameOverUI.EnsureAllSubscribed();
+            if (GameOverManager.Instance != null)
+                GameOverManager.Instance.TriggerGameOver(GameOverManager.GameOverReason.MainGameContractCancelled);
+            else
+                Debug.LogError("[MainGameController] GameOverManager missing — cannot show contract game over.");
         }
 
         /// <summary>Step 6 reached — show the same victory overlay as Colony Acts (once per run).</summary>
@@ -835,9 +1038,16 @@ namespace GameDevTV.RTS.MainGame
         {
             if (prologueVictoryCelebrated || Colony == null || Colony.ContractCancelled) return;
             if (Colony.MainGameStep < MainGameData.MainGameSteps) return;
+            if (Colony.TerraformChapterActive) return;
+            if (Colony.HasPendingUpgradeJuncture) return;
+            var hud = GameDevTV.RTS.UI.MainGameHUD.Instance;
+            if (hud != null && hud.BriefingBlocksClicks) return;
 
             prologueVictoryCelebrated = true;
             MainGameTimeLapse.Instance?.EndRun();
+            // Same as the contract-cancelled path: no briefing card under the victory overlay.
+            GameDevTV.RTS.UI.MainGameHUD.Instance?.HideBriefingForGameOver();
+            MainGameGameOverBootstrap.EnsurePresent();
             GameOverManager.LastOutcomeDetail =
                 "Corporation contract held — ice, air, housing, and the dust storm. The opening mission is complete.";
             GameOverUI.EnsureAllSubscribed();
@@ -845,6 +1055,36 @@ namespace GameDevTV.RTS.MainGame
                 GameOverManager.Instance.TriggerVictory();
             else
                 Debug.LogError("[MainGameController] GameOverManager missing — cannot show prologue victory.");
+        }
+
+        /// <summary>Dismiss the contract win screen and start the post-contract terraform chapter.</summary>
+        public void ContinueTerraformChapter()
+        {
+            if (Colony == null || Colony.ContractCancelled) return;
+            if (Colony.MainGameStep < MainGameData.MainGameSteps) return;
+            GameDevTV.RTS.UI.GameOverUI.HideAllForNewRun();
+            Time.timeScale = 1f;
+            MainGameTimeLapse.Instance?.ResumeAfterContractVictory();
+            Colony.BeginTerraformChapter();
+            GameDevTV.RTS.UI.MainGameHUD.Instance?.Refresh(Colony);
+            var log = new System.Collections.Generic.List<string>();
+            log.Add(Colony.LastTerraformNote);
+            GameDevTV.RTS.UI.MainGameHUD.Instance?.ShowNote(log);
+        }
+
+        /// <summary>
+        /// Run story checks and show any step-advance narration (Deep-Core finishing used to
+        /// swallow the Habitat Dome instruction because the log was discarded).
+        /// </summary>
+        public void StoryCheckAndAnnounce()
+        {
+            if (Colony == null) return;
+            var log = new List<string>();
+            Colony.StoryCheck(log);
+            if (log.Count > 0)
+                GameDevTV.RTS.UI.MainGameHUD.Instance?.ShowNote(log);
+            else
+                GameDevTV.RTS.UI.MainGameHUD.Instance?.PresentUpgradeIfPending();
         }
 
         public void RefreshHandUnlocks()
@@ -855,6 +1095,15 @@ namespace GameDevTV.RTS.MainGame
             ignoreNextDeckChanged = true;
             try
             {
+                if (Colony != null && Colony.MainGameStep == 2)
+                {
+                    MainGameMineExtractor.RebindFinishedMines();
+                    StoryCheckAndAnnounce();
+                }
+                if (Colony != null && Colony.AsksForMaterialsMine())
+                    EnsureMaterialsSurveyTarget();
+                if (Colony != null && Colony.MainGameStep >= 4 && !Colony.SecondIceDrill())
+                    EnsureSecondIceSurveyTarget();
                 if (!deck.RebuildMainGameHand(Colony))
                     return;
                 GameDevTV.RTS.UI.MainGameHUD.Instance?.Refresh(Colony);
@@ -897,7 +1146,13 @@ namespace GameDevTV.RTS.MainGame
             handSeeded = false;
             openingBriefingShown = false;
             prologueVictoryCelebrated = false;
+            contractGameOverShown = false;
+            // Clear the previous run's Game Over / victory overlay and ended-run clock.
+            GameOverManager.Instance?.ResetForNewRun();
+            GameOverUI.HideAllForNewRun();
+            MainGameTimeLapse.Instance?.ResetForNewRun();
             MainGameUiPlaythrough.ResetSession();
+            MainGameUiPlaythrough.BlindBoardOnly = false;
             MainGameIceMarkers.Instance?.ClearAllMarkers();
             MainGameWorldQuestionLabel.UpgradeAllSectorQuestionMarks();
             if (PlanetGenerator.Instance != null)

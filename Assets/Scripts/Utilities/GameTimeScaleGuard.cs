@@ -34,6 +34,9 @@ namespace GameDevTV.RTS.Utilities
                 return true;
             }
 
+            if (MainGameHUD.Instance != null && MainGameHUD.Instance.BriefingBlocksClicks)
+                return true;
+
             if (GenerationManager.Instance != null && GenerationManager.Instance.IsBetweenRounds)
             {
                 return true;

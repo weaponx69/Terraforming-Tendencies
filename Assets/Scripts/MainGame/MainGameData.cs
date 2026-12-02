@@ -47,9 +47,28 @@ namespace GameDevTV.RTS.MainGame
         /// <summary>Typed mine harvest per week (matches aquifer ice scale).</summary>
         public const int MineHarvestPerWeek = 8;
 
-        /// <summary>Landing stockpile: two Aquifers, Oxygen, two Habitat domes before mines come online.</summary>
-        // Two Aquifers, Oxygen, two Habitats, Geothermal (18) — prologue has no mineral mine income yet.
-        public const int StartingMinerals = 92;
+        /// <summary>
+        /// Landing materials. The old 92-pile covered two Aquifers (16+16), the Atmosphere
+        /// Processor (14), two Habitat Domes (12+12), and a Windmill (18) — leftover 4 —
+        /// and ran out after Solar Greenhouses and the Urban Green Commons were added,
+        /// because no Deep-Core was required and nothing refilled Materials.
+        ///
+        /// The first Deep-Core Mining Laser is now required after the Atmosphere Processor
+        /// and before habitats, then produces +8 Materials a week.
+        ///
+        /// Gross spend: Aquifer 16 + Processor 14 + Deep-Core 12 + two Habitats 24
+        /// + two Greenhouses 20 + Commons 12 + second Aquifer 16 + Windmill 18 = 132.
+        /// Income before the food/rest unlock: +8 the week the Deep-Core finishes,
+        /// +8 the week the two habitats finish = 16.
+        /// On hand at that unlock: StartingMinerals - 16 - 14 - 12 - 24 + 16
+        /// = StartingMinerals - 50. With 108 that is 58, which covers the urgent
+        /// two Greenhouses + Commons (32) and leaves 26 (a Windmill at 18 or a
+        /// second Aquifer at 16, plus a small margin). Further +8 a week pays
+        /// the remaining storm and second-aquifer costs.
+        /// </summary>
+        public const int StartingMinerals = 108;
+        /// <summary>Engineers warn when current Materials only cover this many more needed buildings.</summary>
+        public const int MaterialsWarnBuildingLimit = 2;
         /// <summary>Camp grid fill per End Week while storm has not darkened camp.</summary>
         public const int CampEnergyGeneration = 8;
         /// <summary>Orbital Scan spend from the energy pool (not minerals).</summary>
@@ -73,6 +92,106 @@ namespace GameDevTV.RTS.MainGame
         public const int DeadlinePressureWeeks = 2;
         /// <summary>If Faith hits 0 but AIR ≥ this multiple of weekly need (and crew still works), contract extends here instead of cancelling.</summary>
         public const int FaithRecoveryFloor = 12;
+
+        // ── Colonist autonomy + daily needs (docs/specs/2026-11-30-autonomous-colonists-design.md) ──
+        /// <summary>Survey Team volunteers per card (the two crew capsules).</summary>
+        public const int SurveyTeamSize = 2;
+        /// <summary>At or above this, a colonist off a build or survey rests a week when a bed or bunk is free.</summary>
+        public const int FatigueRestThreshold = 80;
+        public const int WorkFatiguePerWeek = 15;
+        // Shift skill (Brian t614u / t615u). 1 Rookie, 2 Trained (landing and shuttle crew),
+        // 3 Veteran (requested crew), 4 Expert (spent experience at an upgrade juncture).
+        public const int ColonistSkillRookie = 1;
+        public const int ColonistSkillTrained = 2;
+        public const int ColonistSkillVeteran = 3;
+        public const int ColonistSkillExpert = 4;
+        /// <summary>XP for a week on a matching-trait shift (Engineer, Grower, or Scientist).</summary>
+        public const int ExperienceShiftWeek = 2;
+        /// <summary>XP for a week building, surveying, or covering as a Generalist.</summary>
+        public const int ExperienceLaborWeek = 1;
+        public const int SkillXpRookieToTrained = 5;
+        public const int SkillXpTrainedToVeteran = 8;
+        public const int SkillXpVeteranToExpert = 14;
+        /// <summary>Building upgrades first appear after step 3 (when MainGameStep reaches this).</summary>
+        public const int BuildingUpgradeUnlockStep = 4;
+        public const int BuildingUpgradeTierCap = 2;
+        public const int BuildingUpgradeMaterialsTier1 = 6;
+        public const int BuildingUpgradeMaterialsTier2 = 10;
+        public const int BuildingUpgradeXpTier1 = 4;
+        public const int BuildingUpgradeXpTier2 = 8;
+        public const int GreenhouseUpgradeMeals = 20;
+        public const int HabitatUpgradeBeds = 4;
+        public const int CommonsUpgradeSeats = 5;
+        public const int PowerUpgradeOutput = 1;
+        public const int MineUpgradeMaterials = 4;
+        /// <summary>Air added per Atmosphere Processor upgrade tier. IceConsumedPerWeek stays 4.</summary>
+        public const int OxygenUpgradeAir = 4;
+        // Post-contract terraform chapter (item 11). Does not change IceConsumedPerWeek, aquifer harvest, or Command Post seats.
+        public const float TerraformAtmosphereStart = 0.01f;
+        public const float TerraformAtmosphereGoal = 0.30f;
+        /// <summary>atm added per air unit the Atmosphere Processor actually produces (12 air → 0.024 atm a week).</summary>
+        public const float TerraformAtmospherePerAir = 0.002f;
+        public const float TerraformTemperatureStart = -60f;
+        public const float TerraformTemperatureGoal = 0f;
+        public const float TerraformPlantTemperature = 5f;
+        public const float TerraformHeatPerProcessor = 3f;
+        public const float TerraformHeatPerWindmill = 2f;
+        public const float TerraformWaterStart = 0f;
+        public const float TerraformWaterGoal = 5f;
+        /// <summary>Surface-water percent added per ice unit harvested, only at or above 0°C. Does not change how much ice a drill pulls. 8 ice → 0.5% a week.</summary>
+        public const float TerraformWaterPerIce = 0.0625f;
+        /// <summary>A tired shift worker hands off at this fatigue, before they would hit the rest line next week.</summary>
+        public const int RotationHandOffFatigue = 65;
+        /// <summary>Relief must be under this, so two tired workers never trade the shift back and forth.</summary>
+        public const int RotationReliefMaxFatigue = 50;
+        /// <summary>On a shift, fatigue per week is WorkFatiguePerWeek minus this times (skill − Trained): Rookie 20, Trained 15, Veteran 10.</summary>
+        public const int SkillFatigueStep = 5;
+        /// <summary>Starting cost to request one colonist (Brian skipped the number; adjustable after Play).</summary>
+        public const int CrewRequestMaterialsCost = 8;
+        public const int CrewRequestArrivalWeeks = 2;
+        public const int CrewRequestMaxPerType = 2;
+        public const int CrewRequestMaxTotal = 6;
+        public const int IdleFatigueRecoveryPerWeek = 10;
+        public const int RestFatigueRecovery = 60;
+        public const int HungryFatiguePerDay = 2;
+        public const int MissedRestFatigue = 10;
+        /// <summary>Lander bunks for fatigue rest before Habitat Domes exist. Not counted as beds.</summary>
+        public const int CommandPostRestBunks = 4;
+        /// <summary>Landing ration crates. One ration per colonist per colony day.</summary>
+        public const int LandingRations = 1000;
+        public const int RationsPerColonistPerDay = 1;
+        /// <summary>Solar Greenhouse harvest with a Grower on shift (a Generalist grows half).</summary>
+        public const int GreenhouseRationsPerWeek = 70;
+        public const int HungryMoraleLossPerDay = 3;
+        /// <summary>Day-off seats: the Command Post covers the landing crew; each Urban Green Commons adds more.</summary>
+        public const int CommandPostRestSeats = 12;
+        public const int CommonsRestSeats = 15;
+        public const int MissedRestMoraleLoss = 10;
+        public const int WastePerColonistPerDay = 1;
+        /// <summary>Waste the Command Post processes per colony day (the landing crew).</summary>
+        public const int CommandPostWastePerDay = 12;
+        /// <summary>Extra waste each finished Habitat Domes processes per colony day (stand-in for a Recycler).</summary>
+        public const int HabitatWastePerDay = 5;
+        public const int WasteStorage = 40;
+        public const int WasteMoraleLossPerDay = 2;
+        /// <summary>Weeks in a row over waste storage before someone falls sick for a week.</summary>
+        public const int WasteSickWeeks = 2;
+        /// <summary>
+        /// Drinking water is small: 1 unit per colonist per colony WEEK (about a seventh of a unit a day),
+        /// far below the 1 ration a day of food. 12 colonists drink 12 a week; 18 drink 18.
+        /// </summary>
+        public const int WaterPerColonistPerWeek = 1;
+        /// <summary>Landing water tanks.</summary>
+        public const int LandingWater = 20;
+        /// <summary>Command Post water reclaimer per week. Covers the landing 12 with room to spare.</summary>
+        public const int CommandPostWaterPerWeek = 12;
+        /// <summary>Processed waste returns 1 water per this many units (12 colonists ≈ 4 a week, 18 ≈ 6).</summary>
+        public const int WastePerRecycledWater = 20;
+        /// <summary>Water refined from 1 ice — only ice left AFTER the Atmosphere Processor took its weekly ice.</summary>
+        public const int WaterPerIce = 2;
+        /// <summary>A thirsty week: a bit worse than a fully hungry week (7 × 3 = 21).</summary>
+        public const int ThirstyMoraleLoss = 24;
+        public const int ThirstyFatigue = 10;
         public static int AirReserveFaithExtensionThreshold(int weeklyNeed) =>
             Math.Max(weeklyNeed, 1) * OxygenStoreTargetMult;
 
@@ -84,6 +203,8 @@ namespace GameDevTV.RTS.MainGame
             MainGameBuildingId.Habitat => new(id, "Habitat Domes", 1, 10, 0, false, 0, 0, 0),
             MainGameBuildingId.WindTurbine => new(id, "Windmill", 1, 0, 2, false, 0, 0, 0),
             MainGameBuildingId.CommandPost => new(id, "Command Post", 0, 0, 0, false, 0, 0, 0),
+            MainGameBuildingId.Greenhouse => new(id, "Solar Greenhouse", 1, 0, 0, false, 0, 0, 0),
+            MainGameBuildingId.Commons => new(id, "Urban Green Commons", 1, 0, 0, false, 0, 0, 0),
             _ => new(MainGameBuildingId.None, "", 0, 0, 0, false, 0, 0, 0)
         };
 
@@ -105,6 +226,8 @@ namespace GameDevTV.RTS.MainGame
             MainGameBuildingId.Solar => 10,
             MainGameBuildingId.Habitat => 12,
             MainGameBuildingId.WindTurbine => 18,
+            MainGameBuildingId.Greenhouse => 10,
+            MainGameBuildingId.Commons => 12,
             _ => 0
         };
 
@@ -117,5 +240,34 @@ namespace GameDevTV.RTS.MainGame
             MainGameResearchId.ExtendedSurvey => 2,
             _ => 1
         };
+
+        /// <summary>XP to raise this skill one step, or 0 at Expert.</summary>
+        public static int SkillUpgradeXpCost(int skill)
+        {
+            if (skill >= ColonistSkillExpert) return 0;
+            if (skill <= ColonistSkillRookie) return SkillXpRookieToTrained;
+            if (skill == ColonistSkillTrained) return SkillXpTrainedToVeteran;
+            return SkillXpVeteranToExpert;
+        }
+
+        /// <summary>Materials to raise a building from this tier to the next, or 0 at the cap.</summary>
+        public static int BuildingUpgradeMaterialsCost(int tier) =>
+            tier <= 0 ? BuildingUpgradeMaterialsTier1
+                : tier == 1 ? BuildingUpgradeMaterialsTier2
+                : 0;
+
+        /// <summary>Personal XP a chosen colonist spends to raise a building from this tier to the next.</summary>
+        public static int BuildingUpgradeXpCost(int tier) =>
+            tier <= 0 ? BuildingUpgradeXpTier1
+                : tier == 1 ? BuildingUpgradeXpTier2
+                : 0;
+
+        public static bool IsUpgradableBuilding(MainGameBuildingId id) =>
+            id == MainGameBuildingId.Oxygen
+            || id == MainGameBuildingId.Solar
+            || id == MainGameBuildingId.Habitat
+            || id == MainGameBuildingId.WindTurbine
+            || id == MainGameBuildingId.Greenhouse
+            || id == MainGameBuildingId.Commons;
     }
 }

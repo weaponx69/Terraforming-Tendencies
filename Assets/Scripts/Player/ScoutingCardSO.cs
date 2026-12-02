@@ -42,9 +42,8 @@ namespace GameDevTV.RTS.Player
                 if (MainGameController.IsActive && scoutingType == ScoutingType.OrbitalScan)
                 {
                     var colony = MainGameController.Instance?.Colony;
-                    if (colony == null || !colony.HasUnrevealedTargets()) return false;
-                    return colony.HasUnrevealedTargets()
-                           && colony.Energy >= MainGameData.OrbitalScanEnergyCost;
+                    if (colony == null || !colony.WantsOrbitalScanCard()) return false;
+                    return colony.Energy >= MainGameData.OrbitalScanEnergyCost;
                 }
 
                 if (!IsGateMet()) return false;
@@ -94,18 +93,26 @@ namespace GameDevTV.RTS.Player
                     int days = surveyDays > 0 ? surveyDays : MainGameSurveyMission.DefaultDays;
                     var mission = MainGameSurveyMission.Instance
                                   ?? new GameObject("MainGameSurveyMission").AddComponent<MainGameSurveyMission>();
-                    mission.BeginFromCard(tiles, days);
-                    // Survey Team only: no camera fly — .cursor/rules/survey-team-no-camera-fly.mdc
+                    // Markers before arm so cursor snap can see ice clicks on the same frame.
                     MainGameIceMarkers.Instance?.EnsureMarkersForActiveObjectives();
+                    mission.BeginFromCard(tiles, days);
                     Debug.Log($"[MainGame] Survey Team card → pick a ?, paint up to {tiles} tiles / {days} days.");
                     return;
                 }
                 if (MainGameController.IsActive && scoutingType == ScoutingType.OrbitalScan)
                 {
                     var colony = MainGameController.Instance?.Colony;
-                    if (colony == null || !colony.HasUnrevealedTargets()) return;
+                    if (colony == null || !colony.WantsOrbitalScanCard()) return;
                     int cost = MainGameData.OrbitalScanEnergyCost;
-                    if (!colony.TrySpendEnergy(cost)) return;
+                    if (!colony.TrySpendEnergy(cost))
+                    {
+                        MainGameHUD.Instance?.ShowNote(new System.Collections.Generic.List<string>
+                        {
+                            $"Orbital Scan needs {cost} camp energy (you have {colony.Energy}).",
+                            "End Shift refills the camp pool — or use Survey Team: yellow ? marks hide the second ice."
+                        });
+                        return;
+                    }
                     string ping = MainGameIceMarkers.Instance != null
                         ? MainGameIceMarkers.Instance.PingNearestTarget()
                         : "No survey target.";

@@ -494,13 +494,18 @@ namespace GameDevTV.RTS.Player
             bool handCardCenter = mainGameHandCardFrameUntil > Time.unscaledTime
                                     || (PlacementGhostActive && MainGameController.IsActive);
             bool centerOnPad = bootCampCenter || handCardCenter;
-            float eyeLift = centerOnPad
+            // Free camera keeps the same pad-centered framing as the opening / placement view
+            // until the player zooms right in; only then does it ease toward the horizon look.
+            // Before, the pose snapped to the horizon look the moment the boot window or a
+            // placement ended, so the board slid off the bottom of the screen (Brian t607u).
+            float horizon = centerOnPad
                 ? 0f
-                : Mathf.Lerp(0f, 22f, zoomIn01) * Mathf.Clamp01(1f - zoomIn01);
+                : Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(MainGameHorizonLookFromZoomIn01, 1f, zoomIn01));
+            float eyeLift = Mathf.Lerp(0f, 22f, zoomIn01) * Mathf.Clamp01(1f - zoomIn01) * horizon;
             Vector3 camPos = anchor + Vector3.up * (lift + eyeLift) - back * pull;
-            Vector3 lookAt = centerOnPad
-                ? anchor + Vector3.up * (bootCampCenter ? 0.2f : 0.75f)
-                : anchor + back * Mathf.Lerp(6f, 48f, zoomIn01) + Vector3.up * Mathf.Lerp(0.5f, 4f, zoomIn01);
+            Vector3 padLook = anchor + Vector3.up * (bootCampCenter ? 0.2f : 0.75f);
+            Vector3 horizonLook = anchor + back * Mathf.Lerp(6f, 48f, zoomIn01) + Vector3.up * Mathf.Lerp(0.5f, 4f, zoomIn01);
+            Vector3 lookAt = Vector3.Lerp(padLook, horizonLook, horizon);
             Vector3 look = lookAt - camPos;
             if (look.sqrMagnitude < 0.0001f)
                 look = -back + Vector3.down * 0.12f;
@@ -510,6 +515,26 @@ namespace GameDevTV.RTS.Player
 
             if (cinemachineFollow != null)
                 cinemachineFollow.FollowOffset = new Vector3(0f, lift, -pull);
+        }
+
+        /// <summary>
+        /// The player moved the camera: stop the 20 s opening camp framing from pulling the view back
+        /// (it re-centered the camp every frame and fought the first pans of a run).
+        /// </summary>
+        void ReleaseMainGameBootFraming()
+        {
+            if (mainGameBootCampFrameUntil > 0f) mainGameBootCampFrameUntil = 0f;
+        }
+
+        /// <summary>Zoom-in fraction where the free MainGame camera starts easing toward the horizon look.</summary>
+        const float MainGameHorizonLookFromZoomIn01 = 0.9f;
+
+        /// <summary>Opening tactical zoom (same as <see cref="FrameMainGameStartOnCamp"/>).</summary>
+        float MainGameOpeningZoom()
+        {
+            float minZ = MainGameMinZoomDistance();
+            float openZoom = minZ + (ResolveMaxZoomDistance() - minZ) * 0.28f;
+            return Mathf.Clamp(openZoom, minZ, PlaytestMaxZoom);
         }
 
         void RefreshMainGameOrbitHeadingFromCamera()
@@ -537,11 +562,35 @@ namespace GameDevTV.RTS.Player
                     cinemachineFollow.FollowOffset.z);
         }
 
+        /// <summary>Playtest / CLI: frame a map point without fly tweens so UI marks land on-screen.</summary>
+        public void FrameWorldPointForPlaytest(Vector3 world, float zoomDistance = 0f)
+        {
+            if (zoomDistance <= 0f)
+            {
+                float minZ = MainGameMinZoomDistance();
+                zoomDistance = minZ + (ResolveMaxZoomDistance() - minZ) * 0.32f;
+            }
+
+            PlaytestSetZoomDistance(zoomDistance);
+            Vector3 focus = world;
+            focus.y = ColonyTileGrid.SampleGroundY(world);
+            SetCameraFocusWorldPosition(focus);
+            hasCameraBeenFocused = true;
+            if (!MainGameDirectCamera) return;
+            SyncMainGameDirectCameraPose();
+            NudgeWorldPointToScreenCenter(world + Vector3.up * 7f, maxPasses: 8, placementFraming: true);
+            SyncMainGameDirectCameraPose();
+        }
+
         public void ApplyMainGameDefaultZoom()
         {
             if (cinemachineFollow == null) return;
             float factor = MainGameDefaultZoomFactor();
             targetZoomDistance = startingFollowOffset.y * factor;
+            // In a live MainGame that factor lands near the ground (~16 m slant) and reads as a
+            // horizon shot; use the opening camp zoom instead (new-run bootstrap path).
+            if (MainGameController.IsActive)
+                targetZoomDistance = MainGameOpeningZoom();
             smoothedZoomDistance = targetZoomDistance;
             cinemachineFollow.FollowOffset = ComputeMainGameZoomFollowOffset(targetZoomDistance);
         }
@@ -1112,6 +1161,13 @@ namespace GameDevTV.RTS.Player
             ClearGhostVisuals();
             activeCommand = evt.Command;
             commandTargetUnits = new List<ISelectable>(selectedUnits);
+
+            if (MainGameController.IsActive
+                && activeCommand is BuildBuildingCommand handBbc
+                && handBbc.HandIndex >= 0)
+            {
+                MainGameTimeLapse.Instance?.ResumeForHandPlayUnlessBriefing();
+            }
 
             // Legacy: Command Post select used to pan to the nearest empty sector center.
             // That pulled the first CP far from a Solar the player had just placed.
@@ -1771,9 +1827,11 @@ namespace GameDevTV.RTS.Player
                 }
                 int cost = MainGameData.MineralCost(id);
                 int weeks = MainGameData.Get(id).BuildWeeks + MainGameData.HaulWeeks(colony.SupplyDistance(tile));
+                string reserve = colony.MaterialsReserveNote(cost);
                 if (cost <= 0)
-                    return weeks > 0 ? $"Can build · {weeks} wk." : "Can build.";
-                return $"Can build · {cost} materials (have {have}) · {weeks} wk.";
+                    return weeks > 0 ? $"Can build · {weeks} shift{(weeks == 1 ? "" : "s")}." : "Can build.";
+                string line = $"Can build · {cost} materials (have {have}) · {weeks} shift{(weeks == 1 ? "" : "s")}.";
+                return string.IsNullOrEmpty(reserve) ? line : line + " " + reserve;
             }
 
             return legal ? "Can build." : "Can't place here.";
@@ -2942,6 +3000,9 @@ namespace GameDevTV.RTS.Player
                             commandTargetUnits.Clear();
                             return;
                         }
+                        if (DiscoverySystem.TryGetMineResourceType(prologuePlace.Building, out string placedType)
+                            && MainGameResourceIdUtil.TryParse(placedType, out var placedId))
+                            colony.NotifyMineConstructionStarted(placedId);
                     }
                     else if (MainGameCardMap.TryGetMainGameId(prologuePlace.Building, out var placeId)
                              && placeId != MainGameBuildingId.CommandPost
@@ -2959,6 +3020,10 @@ namespace GameDevTV.RTS.Player
                             return;
                         }
                         MainGameController.Instance.RefreshHandUnlocks();
+                        // Who started the build, or why it waits for a crew.
+                        if (!string.IsNullOrEmpty(colony.LastPlacementNote))
+                            GameDevTV.RTS.UI.MainGameHUD.Instance?.ShowNote(
+                                new System.Collections.Generic.List<string> { colony.LastPlacementNote });
                     }
                 }
 
@@ -3034,6 +3099,7 @@ namespace GameDevTV.RTS.Player
                     {
                         float panScale = MiddleMousePanScale();
                         Vector3 move = GlobePanAxes(delta, panScale);
+                        ReleaseMainGameBootFraming();
                         PanCameraFocus(move);
                         Vector3 instant = move / dt;
                         const float maxSpin = 110f;
@@ -3121,7 +3187,7 @@ namespace GameDevTV.RTS.Player
             float config = Mathf.Max(0.05f, cameraConfig != null ? cameraConfig.MousePanSpeed : 5f);
             const float basePerPixel = 0.024f;
             if (GameDevTV.RTS.MainGame.MainGameController.IsActive)
-                return basePerPixel * zoomFactor * 1.08f;
+                return basePerPixel * zoomFactor * 1.55f;
             return basePerPixel * zoomFactor * Mathf.Clamp(config / 5f, 0.5f, 1.25f);
         }
 
@@ -3176,6 +3242,7 @@ namespace GameDevTV.RTS.Player
                 
                 // Invert scroll so scrolling up zooms in. A fixed step of 2.0 units per notch times ZoomSpeed
                 targetZoomDistance -= scrollSign * cameraConfig.ZoomSpeed * 2.0f;
+                ReleaseMainGameBootFraming();
             }
             
             // Keyboard zoom (Page Up/Page Down) for CLI testing
@@ -3293,6 +3360,7 @@ namespace GameDevTV.RTS.Player
 
             float scale = MiddleMousePanScale() * Time.unscaledDeltaTime * 16f;
             Vector3 delta = GlobePanAxes(move, scale);
+            ReleaseMainGameBootFraming();
             PanCameraFocus(delta);
         }
 
@@ -3319,6 +3387,7 @@ namespace GameDevTV.RTS.Player
 
             float scale = MiddleMousePanScale() * 0.42f;
             Vector3 delta = GlobePanAxes(pan, scale);
+            ReleaseMainGameBootFraming();
             PanCameraFocus(delta);
         }
 

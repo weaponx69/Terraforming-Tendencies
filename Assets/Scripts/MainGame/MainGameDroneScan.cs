@@ -1,3 +1,4 @@
+using System.Collections;
 using System.Collections.Generic;
 using GameDevTV.RTS.Player;
 using GameDevTV.RTS.Units;
@@ -59,18 +60,53 @@ namespace GameDevTV.RTS.MainGame
         const int RubberBandSegments = 20;
         const float PreviewRefreshSec = 1f / 15f;
         const float PaintDragIntervalSec = 1f / 20f;
+        /// <summary>Pointer must sit on a ? screen point — not between marks.</summary>
+        const float SurveySnapSettlePx = 2.5f;
+        /// <summary>Min hardware mouse delta before re-picking nearest mark (perf).</summary>
+        const float SurveySnapMoveMinPx = 3f;
+        const float SurveyObjectiveMarkHeight = 7f;
+        const int SurveySnapRetryFrames = 4;
+        int pendingSurveySnapFrames;
+        Coroutine pendingCursorWarp;
+        Vector2 lastSurveySnapPickMouse = new(float.NaN, float.NaN);
         float nextPreviewAt;
         float nextPaintDragAt;
         Vector2 lastPreviewMouse = new(float.NaN, float.NaN);
         float nextBillboardAt;
         int routingMarkTarget = -1;
         int selectedMarkGoal = -1;
+        /// <summary>Last Survey Team card-snap target, so the next card click cycles to another unrevealed ?.</summary>
+        int lastCardSnapMark = -1;
+        /// <summary>Card-initiated route: preview line stays pinned to the chosen ?, not the free mouse.</summary>
+        bool pinSurveyPreviewToSelectedMark;
+        /// <summary>Owner 2026-11-30: a click while snapped selects that ? and locks it. Does not enter paint.</summary>
+        bool surveyMarkLocked;
+        /// <summary>Owner 2026-11-30 7:30 AM: after that click, start the Survey Team once the camp-to-? path is applied.</summary>
+        bool pendingStartSearchOnSelectedMark;
         int paintHitsFrame = -1;
         Vector2Int paintHitCellCache;
         bool paintHitCellValid;
         static readonly RaycastHit[] paintRayHits = new RaycastHit[24];
 
         public bool IsRoutingMark => routingMarkTarget >= 0;
+
+        public int PendingSurveySnapFramesForDiagnostics => pendingSurveySnapFrames;
+
+        public struct SurveySnapProbeData
+        {
+            public bool Attempted;
+            public bool Warped;
+            public float CursorDistToMarkBeforePx;
+            public float CursorDistToMarkAfterPx;
+            public Vector2 MouseBefore;
+            public Vector2 MouseAfter;
+            public Vector2 MarkScreen;
+        }
+
+        public static SurveySnapProbeData LastSnapProbe { get; private set; }
+
+        /// <summary>Unity CLI eval resets hardware mouse between calls; playtest probes set this between steps.</summary>
+        public static Vector2? PlaytestCursorScreenPx { get; set; }
         static readonly Color PreviewOk = new(1f, 0.88f, 0.22f, 0.92f);
         static readonly Color PreviewBad = new(1f, 0.38f, 0.28f, 0.75f);
         static readonly Color PreviewOverBudget = new(1f, 0.45f, 0.12f, 0.9f);
@@ -94,13 +130,16 @@ namespace GameDevTV.RTS.MainGame
                 ScanMode = false;
                 AwaitingMarkPick = false;
                 selectedMarkGoal = -1;
+                pinSurveyPreviewToSelectedMark = false;
+                surveyMarkLocked = false;
+                pendingStartSearchOnSelectedMark = false;
                 SetSurveyPaintVisuals(false);
                 return;
             }
             BeginPaintMission(MainGameSurveyMission.DefaultTileBudget, MainGameSurveyMission.DefaultDays);
         }
 
-        /// <summary>Survey Team card — pick a ? before painting. Orbital Scan may pan the camera.</summary>
+        /// <summary>Survey Team card — fresh route to the next unrevealed ?, or arm for a manual pick if none remain.</summary>
         public void ArmSurveyFromCard(int tileBudget, int days)
         {
             if (MainGameSurveyMission.Instance != null && MainGameSurveyMission.Instance.IsSearching)
@@ -114,9 +153,27 @@ namespace GameDevTV.RTS.MainGame
             AwaitingMarkPick = true;
             selectedMarkGoal = -1;
             ScanMode = false;
+            pinSurveyPreviewToSelectedMark = false;
+            surveyMarkLocked = false;
+            pendingStartSearchOnSelectedMark = false;
             CancelPaint();
 
+            PlaytestCursorScreenPx = null;
             MainGameIceMarkers.Instance?.EnsureMarkersForActiveObjectives();
+            lastSurveySnapPickMouse = new(float.NaN, float.NaN);
+
+            // lastCardSnapMark must not be cleared here or cycling breaks.
+            MainGameIceMarkers.Instance?.PulseAllUnrevealedSurveyMarks();
+            MainGameIceMarkers.Instance?.PulseActiveSurveyObjectives();
+            pendingSurveySnapFrames = 0;
+
+            // Hover preview only. Do not commit a route and do not warp on the card click.
+            if (TryHoverSnapSurveyTile(out int nearest))
+            {
+                selectedMarkGoal = nearest;
+                pinSurveyPreviewToSelectedMark = true;
+                DrawPinnedSurveyTargetLine();
+            }
             var colony = MainGameController.Instance?.Colony;
             float dayCost = colony?.Research?.SurveyOverageDaysPerHex() ?? 1f;
             ShowHint(
@@ -138,6 +195,8 @@ namespace GameDevTV.RTS.MainGame
             missionDays = Mathf.Max(1, days);
             AwaitingMarkPick = false;
             selectedMarkGoal = -1;
+            surveyMarkLocked = false;
+            pendingStartSearchOnSelectedMark = false;
             CancelPaint();
             ScanMode = true;
             SetSurveyPaintVisuals(true);
@@ -160,6 +219,8 @@ namespace GameDevTV.RTS.MainGame
 
             AwaitingMarkPick = false;
             selectedMarkGoal = markTile;
+            pinSurveyPreviewToSelectedMark = true;
+            surveyMarkLocked = true;
 
             CancelPaint();
             ScanMode = true;
@@ -183,6 +244,8 @@ namespace GameDevTV.RTS.MainGame
             ShowHint(
                 $"{change}Routing trail to the ? — {maxPaintTiles} included; +{dayCost:0.##} day/hex over. Drag to adjust, then [OK] (search time scales with trail length).");
             TrySendTeamToMark(markTile);
+            if (pinSurveyPreviewToSelectedMark && selectedMarkGoal >= 0)
+                DrawPinnedSurveyTargetLine();
         }
 
         static void SetSurveyPaintVisuals(bool active)
@@ -196,6 +259,9 @@ namespace GameDevTV.RTS.MainGame
             ScanMode = false;
             AwaitingMarkPick = false;
             selectedMarkGoal = -1;
+            pinSurveyPreviewToSelectedMark = false;
+            surveyMarkLocked = false;
+            pendingStartSearchOnSelectedMark = false;
             SetSurveyPaintVisuals(false);
             CancelPaint();
         }
@@ -221,6 +287,9 @@ namespace GameDevTV.RTS.MainGame
             MainGameSearchedTiles.Instance?.PaintTrailTiles(path, immediateGpu: true);
             AwaitingMarkPick = false;
             selectedMarkGoal = -1;
+            pinSurveyPreviewToSelectedMark = false;
+            surveyMarkLocked = false;
+            pendingStartSearchOnSelectedMark = false;
             SetSurveyPaintVisuals(false);
             CancelPaint();
             ScanMode = false;
@@ -274,13 +343,17 @@ namespace GameDevTV.RTS.MainGame
 
         void LateUpdate()
         {
-            if (!MainGameController.IsActive || !ScanMode || IsFlying || !EnableRubberBandPreview)
+            bool snapLine = pinSurveyPreviewToSelectedMark && selectedMarkGoal >= 0 && !IsFlying
+                            && (ScanMode || AwaitingMarkPick);
+            if (!MainGameController.IsActive || IsFlying || (!snapLine && (!ScanMode || !EnableRubberBandPreview)))
             {
                 HidePaintPreview();
                 return;
             }
 
             bool due = Time.unscaledTime >= nextPreviewAt;
+            if (pinSurveyPreviewToSelectedMark)
+                due = true;
             if (!due && !MouseMovedSinceLastPreview())
                 return;
             nextPreviewAt = Time.unscaledTime + PreviewRefreshSec;
@@ -304,18 +377,68 @@ namespace GameDevTV.RTS.MainGame
 
             if (AwaitingMarkPick)
             {
-                if (PointerBlocksWorldClick()) return;
+                // Hover may retarget only until the player has selected the snapped ?.
+                if (!surveyMarkLocked
+                    && TryHoverSnapSurveyTile(out int hover) && hover != selectedMarkGoal)
+                {
+                    selectedMarkGoal = hover;
+                    pinSurveyPreviewToSelectedMark = true;
+                    MainGameIceMarkers.Instance?.PulseTileForSurvey(hover);
+                }
+
                 if (Mouse.current.leftButton.wasPressedThisFrame)
                 {
-                    if (TryHoverQuestionMarkTile(out int pick)
-                        || TryClickDeposit(out pick)
-                        || TryClickIceMarker(out pick))
-                        BeginPaintTowardMark(pick);
-                    else if (MainGameIceMarkers.Instance != null
-                             && MainGameIceMarkers.Instance.TryGetNearestSurveyBoardTile(out int auto, out _))
-                        BeginPaintTowardMark(auto);
-                    else
-                        ShowHint("Click the yellow ? — or play Orbital Scan to pan to the nearest target.");
+                    int pick = -1;
+                    if (selectedMarkGoal >= 0)
+                        pick = selectedMarkGoal;
+                    else if (!(TryHoverQuestionMarkTile(out pick)
+                          || TryClickDeposit(out pick)
+                          || TryClickIceMarker(out pick)))
+                        pick = selectedMarkGoal;
+
+                    if (pick >= 0)
+                    {
+                        // Owner 2026-11-30 7:30 AM: one click selects the snapped ? and
+                        // starts the Survey Team on the trail to it. Do not enter paint
+                        // mode, do not warp the mouse, and do not let a later click add
+                        // another trail lag.
+                        lastCardSnapMark = pick;
+                        selectedMarkGoal = pick;
+                        pinSurveyPreviewToSelectedMark = true;
+                        surveyMarkLocked = true;
+                        pendingSurveySnapFrames = 0;
+                        pendingStartSearchOnSelectedMark = true;
+                        MainGameIceMarkers.Instance?.PulseTileForSurvey(pick);
+                        DrawPinnedSurveyTargetLine();
+
+                        var ctrl = MainGameController.Instance;
+                        droneTile = ctrl?.Colony != null ? FindHomeLit(ctrl.Colony) : -1;
+                        if (ctrl != null)
+                            MainGameSearchedTiles.Instance?.EnsureOverlayReadyPublic(ctrl);
+
+                        if (!TrySendTeamToMark(pick))
+                        {
+                            pendingStartSearchOnSelectedMark = false;
+                            ShowHint("Can't send the Survey Team to that ?.");
+                        }
+                        else if (pendingStartSearchOnSelectedMark && routingMarkTarget < 0)
+                        {
+                            // Path applied synchronously, but search did not start.
+                            pendingStartSearchOnSelectedMark = false;
+                            if (route.Count >= 1 && route.Contains(pick))
+                                ConfirmPaint(1);
+                            else
+                            {
+                                surveyMarkLocked = false;
+                                ShowHint("Can't reach that ? from camp.");
+                            }
+                        }
+                    }
+
+                    else if (!PointerBlocksWorldClick())
+                    {
+                        ShowHint("Move toward a yellow ? to point the line at it, then click to select that ?.");
+                    }
                 }
                 return;
             }
@@ -629,7 +752,7 @@ namespace GameDevTV.RTS.MainGame
             int last = route[route.Count - 1];
             if (!ctrl.TryGetCell(last, out Vector2Int cell)) return;
             Vector3 pos = ColonyTileGrid.CellToWorldOnGround(cell);
-            pos.y += 6.2f;
+            pos.y += 4.85f;
 
             checkmarkGo = new GameObject("SurveyCheckmark");
             checkmarkGo.transform.position = pos;
@@ -638,8 +761,8 @@ namespace GameDevTV.RTS.MainGame
             var pole = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
             pole.name = "Pole";
             pole.transform.SetParent(checkmarkGo.transform, false);
-            pole.transform.localPosition = new Vector3(0f, -1.1f, 0f);
-            pole.transform.localScale = new Vector3(0.12f, 1.0f, 0.12f);
+            pole.transform.localPosition = new Vector3(0f, -0.75f, 0f);
+            pole.transform.localScale = new Vector3(0.08f, 0.65f, 0.08f);
             Object.Destroy(pole.GetComponent<Collider>());
             pole.GetComponent<MeshRenderer>().sharedMaterial = MarkMaterial(new Color(0.1f, 0.45f, 0.2f, 1f));
 
@@ -647,27 +770,27 @@ namespace GameDevTV.RTS.MainGame
             disc.name = "Disc";
             disc.transform.SetParent(checkmarkGo.transform, false);
             disc.transform.localPosition = Vector3.zero;
-            disc.transform.localScale = new Vector3(1.6f, 0.08f, 1.6f);
+            disc.transform.localScale = new Vector3(0.95f, 0.06f, 0.95f);
             Object.Destroy(disc.GetComponent<Collider>());
             disc.GetComponent<MeshRenderer>().sharedMaterial = MarkMaterial(new Color(0.12f, 0.78f, 0.32f, 1f));
 
             MainGameWorldQuestionLabel.CreateLabel(
                 checkmarkGo.transform,
                 "OK",
-                fontSize: 44f,
+                fontSize: MainGameIceMarkers.MarkerFontSize + 2f,
                 color: Color.white,
                 childName: "CheckLabel",
-                canvasScale: 0.14f,
-                localPosition: new Vector3(0f, 0.55f, 0f));
+                canvasScale: 0.078f,
+                localPosition: new Vector3(0f, 0.32f, 0f));
 
             var clickVol = new GameObject("CheckClick");
             clickVol.transform.SetParent(checkmarkGo.transform, false);
             clickVol.transform.localPosition = Vector3.zero;
             var cap = clickVol.AddComponent<CapsuleCollider>();
             cap.direction = 1;
-            cap.radius = 2.4f;
-            cap.height = 9.5f;
-            cap.center = new Vector3(0f, -3.1f, 0f);
+            cap.radius = 1.15f;
+            cap.height = 5.5f;
+            cap.center = new Vector3(0f, -2.1f, 0f);
 
             // No point light — extra pixel pass per frame on the dense planet mesh.
         }
@@ -696,7 +819,7 @@ namespace GameDevTV.RTS.MainGame
                 if (ctrl.TryGetCell(last, out Vector2Int cell))
                 {
                     Vector3 ground = ColonyTileGrid.CellToWorldOnGround(cell);
-                    checkmarkGo.transform.position = ground + Vector3.up * 6.2f;
+                    checkmarkGo.transform.position = ground + Vector3.up * 4.85f;
                 }
             }
 
@@ -796,6 +919,326 @@ namespace GameDevTV.RTS.MainGame
             var mark = hit.collider.GetComponentInParent<MainGameDepositMark>();
             if (mark == null || !TryTileForSurveyMark(ctrl, mark.GroundPoint, out int tile)) return false;
             tileIndex = tile;
+            return true;
+        }
+
+        static bool IsSurveyMarkOnScreen(Vector3 screen, Camera cam = null)
+        {
+            if (screen.z < 0.01f) return false;
+            Rect r = cam != null ? cam.pixelRect : new Rect(0f, 0f, Screen.width, Screen.height);
+            const float pad = 64f;
+            return screen.x >= r.xMin - pad && screen.x <= r.xMax + pad
+                   && screen.y >= r.yMin - pad && screen.y <= r.yMax + pad;
+        }
+
+        /// <summary>Playtest / CLI probes (hardware mouse often reads 0,0 between eval calls).</summary>
+        public Vector2 GetCursorScreenPxForPlaytest() => SurveyCursorScreenPosition();
+
+        Vector2 SurveyCursorScreenPosition()
+        {
+            if (PlaytestCursorScreenPx.HasValue)
+                return PlaytestCursorScreenPx.Value;
+            if (Mouse.current != null)
+            {
+                Vector2 p = Mouse.current.position.ReadValue();
+                if (p.sqrMagnitude > 4f)
+                    return p;
+            }
+
+            return new Vector2(Screen.width * 0.5f, Screen.height * 0.5f);
+        }
+
+        public bool TryGetActiveSurveyMarkScreen(out Vector2 markScreen)
+        {
+            Vector2 pick = Mouse.current != null
+                ? SurveyCardSnapPickReference(Mouse.current.position.ReadValue())
+                : new Vector2(Screen.width * 0.5f, Screen.height * 0.55f);
+            return TryGetSurveyCardSnapMarkScreen(pick, out markScreen);
+        }
+
+        bool TryGetSurveyCardSnapMarkScreen(Vector2 pickReference, out Vector2 markScreen)
+        {
+            markScreen = default;
+            Camera cam = ViewCamera();
+            if (cam == null) return false;
+
+            if (MainGameIceMarkers.Instance != null
+                && MainGameIceMarkers.Instance.TryGetNearestSurveyBoardTile(out _, out Vector3 world))
+            {
+                Vector3 screen = cam.WorldToScreenPoint(world + Vector3.up * SurveyObjectiveMarkHeight);
+                if (IsSurveyMarkOnScreen(screen, cam))
+                {
+                    markScreen = new Vector2(screen.x, screen.y);
+                    return true;
+                }
+            }
+
+            if (TryFindNearestQuestionMarkScreenPoint(float.MaxValue, pickReference, out markScreen))
+                return true;
+
+            return TryGetPrimaryObjectiveMarkScreen(pickReference, out markScreen);
+        }
+
+        bool TryGetSurveyMarkScreenPoint(int tileIndex, out Vector2 screenPoint)
+        {
+            screenPoint = default;
+            Camera cam = ViewCamera();
+            if (cam == null || MainGameIceMarkers.Instance == null) return false;
+            if (!MainGameIceMarkers.Instance.TryGetSurveyMarkWorld(tileIndex, out Vector3 world)) return false;
+            Vector3 screen = cam.WorldToScreenPoint(world);
+            if (!IsSurveyMarkOnScreen(screen, cam)) return false;
+            screenPoint = new Vector2(screen.x, screen.y);
+            return true;
+        }
+
+        bool TryHoverSnapSurveyTile(out int tile)
+        {
+            tile = -1;
+            if (MainGameIceMarkers.Instance == null || ViewCamera() == null) return false;
+            Vector2 screen = SurveyCursorScreenPosition();
+            if (MainGameIceMarkers.Instance.TryGetNearestUnrevealedSurveyTileToScreen(screen, ViewCamera(), out tile))
+                return true;
+            return MainGameIceMarkers.Instance.TryGetNearestSurveyBoardTile(out tile, out _);
+        }
+
+        void WarpGameplayCursorTo(Vector2 screenPt)
+        {
+            if (Mouse.current != null)
+                Mouse.current.WarpCursorPosition(screenPt);
+            if (pendingCursorWarp != null)
+                StopCoroutine(pendingCursorWarp);
+            pendingCursorWarp = StartCoroutine(ConfirmCursorWarp(screenPt));
+        }
+
+        IEnumerator ConfirmCursorWarp(Vector2 target)
+        {
+            for (int i = 0; i < 3; i++)
+            {
+                yield return null;
+                if (Mouse.current != null)
+                    Mouse.current.WarpCursorPosition(target);
+            }
+
+            pendingCursorWarp = null;
+        }
+
+        /// <summary>While Survey Team is armed: hardware mouse picks the nearest ?, pointer stays on ? pixels only.</summary>
+        /// <summary>CLI / xdotool harness: run snap ticks without waiting on Unity Updates.</summary>
+        public void SnapDiagnosticsFlushFrame(bool force = false)
+        {
+            UnityEngine.InputSystem.InputSystem.Update();
+            TickSurveyMarkPointerSnap(force);
+        }
+
+        void TickSurveyMarkPointerSnap(bool force = false, int preferTile = -1)
+        {
+            UnityEngine.InputSystem.InputSystem.Update();
+            if (Mouse.current == null && !PlaytestCursorScreenPx.HasValue) return;
+
+            Vector2 hardware = SurveyCursorScreenPosition();
+            if (!force && !float.IsNaN(lastSurveySnapPickMouse.x)
+                && Vector2.Distance(hardware, lastSurveySnapPickMouse) < SurveySnapMoveMinPx)
+            {
+                // Mouse has not moved. Do not re-warp just because the last warp did not settle.
+                return;
+            }
+
+            lastSurveySnapPickMouse = hardware;
+            Vector2 pickRef = SurveyCardSnapPickReference(hardware);
+            bool hasMark = preferTile >= 0 && TryGetSurveyMarkScreenPoint(preferTile, out Vector2 markScreen)
+                           || TryGetSurveyCardSnapMarkScreen(pickRef, out markScreen);
+            float distBefore = hasMark ? Vector2.Distance(hardware, markScreen) : float.MaxValue;
+
+            var probe = new SurveySnapProbeData
+            {
+                Attempted = true,
+                Warped = LastSnapProbe.Warped,
+                CursorDistToMarkBeforePx = distBefore,
+                CursorDistToMarkAfterPx = distBefore,
+                MouseBefore = hardware,
+                MouseAfter = hardware,
+                MarkScreen = markScreen
+            };
+
+            if (!hasMark)
+            {
+                LastSnapProbe = probe;
+                return;
+            }
+
+            if (!force && distBefore <= SurveySnapSettlePx)
+            {
+                probe.Warped = true;
+                probe.MouseAfter = markScreen;
+                probe.CursorDistToMarkAfterPx = 0f;
+                LastSnapProbe = probe;
+                return;
+            }
+
+            WarpGameplayCursorTo(markScreen);
+            Vector2 after = Mouse.current != null ? Mouse.current.position.ReadValue() : markScreen;
+            float distAfter = Vector2.Distance(after, markScreen);
+            probe.MouseAfter = after;
+            probe.CursorDistToMarkAfterPx = distAfter;
+            probe.Warped = distAfter <= SurveySnapSettlePx;
+            LastSnapProbe = probe;
+        }
+
+        /// <summary>Diagnostics / eval harness flush.</summary>
+        internal void SnapCursorToQuestionMarkOnCardArm() => TickSurveyMarkPointerSnap(force: true);
+
+        /// <summary>Hand card click leaves the pointer on the bottom bar — pick ? in the play view, not the UI.</summary>
+        static Vector2 SurveyCardSnapPickReference(Vector2 cursor)
+        {
+            if (EventSystem.current != null && EventSystem.current.IsPointerOverGameObject())
+                return new Vector2(Screen.width * 0.5f, Screen.height * 0.55f);
+            if (cursor.y < Screen.height * 0.32f)
+                return new Vector2(Screen.width * 0.5f, Screen.height * 0.55f);
+            return cursor;
+        }
+
+        /// <summary>CLI / QC: on-screen ? for snap probes (nearest objective).</summary>
+        public bool TryGetNearestSurveyMarkScreenPoint(out Vector2 screenPoint)
+        {
+            screenPoint = default;
+            if (TryFindNearestQuestionMarkScreenPoint(float.MaxValue, out Vector2 picked))
+            {
+                screenPoint = picked;
+                return true;
+            }
+
+            return TryGetPrimaryObjectiveMarkScreen(out screenPoint);
+        }
+
+        /// <summary>Eval harness: run deferred snap retries without waiting on Unity Updates.</summary>
+        public void FlushSurveySnapForDiagnostics()
+        {
+            const int maxSnapAttempts = 32;
+            for (int i = 0; i < maxSnapAttempts && pendingSurveySnapFrames > 0; i++)
+            {
+                TickSurveyMarkPointerSnap(force: true);
+                if (LastSnapProbe.Warped)
+                    pendingSurveySnapFrames = 0;
+            }
+        }
+
+        bool TryGetPrimaryObjectiveMarkScreen(out Vector2 screen)
+            => TryGetPrimaryObjectiveMarkScreen(SurveyCursorScreenPosition(), out screen);
+
+        bool TryGetPrimaryObjectiveMarkScreen(Vector2 reference, out Vector2 screen)
+        {
+            screen = default;
+            var cam = ViewCamera();
+            if (cam == null) return false;
+
+            var iceClicks = MainGameInteractableIndex.IceClicks;
+            float bestPx = float.MaxValue;
+            Vector2 best = default;
+            bool found = false;
+            Vector2 mouse = reference;
+            for (int c = 0; c < iceClicks.Count; c++)
+            {
+                var click = iceClicks[c];
+                if (click == null || !click.isActiveAndEnabled) continue;
+                var colony = MainGameController.Instance?.Colony;
+                if (colony != null && !IsUnrevealedQuestionMarkTarget(colony, click.TileIndex)) continue;
+                Vector3 clickWorld = click.transform.position;
+                Vector3 scr = cam.WorldToScreenPoint(clickWorld);
+                if (!IsSurveyMarkOnScreen(scr, cam)) continue;
+                float px = Vector2.Distance(new Vector2(scr.x, scr.y), mouse);
+                if (px >= bestPx) continue;
+                bestPx = px;
+                best = new Vector2(scr.x, scr.y);
+                found = true;
+            }
+
+            if (found)
+            {
+                screen = best;
+                return true;
+            }
+
+            if (MainGameIceMarkers.Instance == null
+                || !MainGameIceMarkers.Instance.TryGetNearestSurveyBoardTile(out _, out Vector3 objectiveWorld))
+                return false;
+
+            objectiveWorld.y += SurveyObjectiveMarkHeight;
+            Vector3 screen3 = cam.WorldToScreenPoint(objectiveWorld);
+            if (!IsSurveyMarkOnScreen(screen3, cam)) return false;
+            screen = new Vector2(screen3.x, screen3.y);
+            return true;
+        }
+
+        bool TryFindNearestQuestionMarkScreenPoint(float maxPx, out Vector2 screenPoint)
+            => TryFindNearestQuestionMarkScreenPoint(maxPx, SurveyCursorScreenPosition(), out screenPoint);
+
+        bool TryFindNearestQuestionMarkScreenPoint(float maxPx, Vector2 referencePoint, out Vector2 screenPoint)
+        {
+            screenPoint = default;
+            var ctrl = MainGameController.Instance;
+            Camera cam = ViewCamera();
+            if (ctrl == null || cam == null) return false;
+            if (Mouse.current == null && !PlaytestCursorScreenPx.HasValue) return false;
+
+            var colony = ctrl.Colony;
+            Vector2 mouse = referencePoint;
+            float bestPx = float.MaxValue;
+            Vector2 bestScreen = default;
+            bool found = false;
+
+            var depositMarks = MainGameInteractableIndex.DepositMarks;
+            for (int m = 0; m < depositMarks.Count; m++)
+            {
+                var mark = depositMarks[m];
+                if (mark == null || !mark.isActiveAndEnabled) continue;
+                if (!TryTileForSurveyMark(ctrl, mark.GroundPoint, out int tile)) continue;
+                if (!IsUnrevealedQuestionMarkTarget(colony, tile)) continue;
+                Vector3 screen = cam.WorldToScreenPoint(mark.transform.position);
+                if (!IsSurveyMarkOnScreen(screen, cam)) continue;
+                float px = Vector2.Distance(new Vector2(screen.x, screen.y), mouse);
+                if (px > maxPx || px >= bestPx) continue;
+                bestPx = px;
+                bestScreen = new Vector2(screen.x, screen.y);
+                found = true;
+            }
+
+            var iceClicks = MainGameInteractableIndex.IceClicks;
+            for (int c = 0; c < iceClicks.Count; c++)
+            {
+                var click = iceClicks[c];
+                if (click == null || !click.isActiveAndEnabled) continue;
+                int tile = click.TileIndex;
+                if (!IsUnrevealedQuestionMarkTarget(colony, tile)) continue;
+                Vector3 screen = cam.WorldToScreenPoint(click.transform.position);
+                if (!IsSurveyMarkOnScreen(screen, cam)) continue;
+                float px = Vector2.Distance(new Vector2(screen.x, screen.y), mouse);
+                if (px > maxPx || px >= bestPx) continue;
+                bestPx = px;
+                bestScreen = new Vector2(screen.x, screen.y);
+                found = true;
+            }
+
+            if (!found && TryGetPrimaryObjectiveMarkScreen(referencePoint, out Vector2 objective))
+            {
+                float px = Vector2.Distance(objective, mouse);
+                if (px <= maxPx)
+                {
+                    bestScreen = objective;
+                    found = true;
+                }
+            }
+
+            if (!found) return false;
+            screenPoint = bestScreen;
+            return true;
+        }
+
+        static bool IsUnrevealedQuestionMarkTarget(MainGameColony colony, int tile)
+        {
+            if (colony == null || tile < 0 || tile >= colony.Board.Tiles.Count) return true;
+            var t = colony.Board.At(tile);
+            if (t.Feature == MainGameFeature.Ice || t.Feature == MainGameFeature.Glacier)
+                return t.DepositLeft > 0 && !t.Revealed;
             return true;
         }
 
@@ -919,7 +1362,16 @@ namespace GameDevTV.RTS.MainGame
 
             if (!ok || path == null || path.Count < 2)
             {
-                ShowHint("Can't reach that ? from camp — paint closer, then click the ? again.");
+                if (pendingStartSearchOnSelectedMark)
+                {
+                    pendingStartSearchOnSelectedMark = false;
+                    surveyMarkLocked = false;
+                    ShowHint("Can't reach that ? from camp — move toward another ?, then click to select it.");
+                }
+                else
+                {
+                    ShowHint("Can't reach that ? from camp — paint closer, then click the ? again.");
+                }
                 return;
             }
 
@@ -947,9 +1399,31 @@ namespace GameDevTV.RTS.MainGame
             }
 
             paintStrokeActive = false;
-            HidePaintPreview();
             RebuildMarks();
+
+            if (pendingStartSearchOnSelectedMark)
+            {
+                pendingStartSearchOnSelectedMark = false;
+                if (ok && path != null && route.Count >= 1 && route.Contains(target))
+                {
+                    ConfirmPaint(1);
+                    return;
+                }
+
+                surveyMarkLocked = false;
+                ShowHint("Can't reach that ? from camp — move toward another ?, then click to select it.");
+                if (pinSurveyPreviewToSelectedMark && selectedMarkGoal >= 0)
+                    DrawPinnedSurveyTargetLine();
+                else
+                    HidePaintPreview();
+                return;
+            }
+
             ShowTrailHint();
+            if (pinSurveyPreviewToSelectedMark && selectedMarkGoal >= 0)
+                DrawPinnedSurveyTargetLine();
+            else
+                HidePaintPreview();
         }
 
         static bool TryTileForSurveyMark(MainGameController ctrl, Vector3 ground, out int tileIndex)
@@ -1150,12 +1624,19 @@ namespace GameDevTV.RTS.MainGame
         {
             if (paintPreviewLine != null)
                 paintPreviewLine.positionCount = 0;
+            MainGameIceMarkers.Instance?.HideSurveySnapGround();
         }
 
         void UpdatePaintPreview()
         {
             if (Mouse.current != null)
                 lastPreviewMouse = Mouse.current.position.ReadValue();
+
+            if (pinSurveyPreviewToSelectedMark && selectedMarkGoal >= 0)
+            {
+                DrawPinnedSurveyTargetLine();
+                return;
+            }
 
             if (PointerBlocksWorldClick())
             {
@@ -1244,6 +1725,45 @@ namespace GameDevTV.RTS.MainGame
         {
             Vector3 p = ColonyTileGrid.CellToWorldOnGround(cell);
             return p + Vector3.up * 0.5f;
+        }
+
+        void DrawPinnedSurveyTargetLine()
+        {
+            var ctrl = MainGameController.Instance;
+            var colony = ctrl?.Colony;
+            if (ctrl == null || colony == null)
+            {
+                HidePaintPreview();
+                return;
+            }
+
+            if (MainGameIceMarkers.Instance == null
+                || !MainGameIceMarkers.Instance.TryGetSurveyMarkWorld(selectedMarkGoal, out Vector3 markWorld))
+            {
+                HidePaintPreview();
+                return;
+            }
+
+            int camp = FindHomeLit(colony);
+            if (camp < 0) camp = droneTile;
+            if (camp < 0 || !ctrl.TryGetCell(camp, out Vector2Int campCell))
+            {
+                HidePaintPreview();
+                return;
+            }
+
+            Vector3 from = TileBandPoint(campCell);
+            Color pinColor = new Color(PreviewOk.r, PreviewOk.g, PreviewOk.b, 1f);
+            EnsurePaintPreviewLine();
+            paintPreviewLine.widthMultiplier = 0.85f;
+            paintPreviewLine.startColor = pinColor;
+            paintPreviewLine.endColor = pinColor;
+            if (paintPreviewLine.material != null)
+                paintPreviewLine.material.color = pinColor;
+            paintPreviewLine.positionCount = 2;
+            paintPreviewLine.SetPosition(0, from);
+            paintPreviewLine.SetPosition(1, markWorld);
+            MainGameIceMarkers.Instance.ShowSurveySnapGround(selectedMarkGoal);
         }
 
         static void AppendRubberBand(List<Vector3> stroke, Vector3 from, Vector3 to)
@@ -1405,6 +1925,18 @@ namespace GameDevTV.RTS.MainGame
 
             if (best < 0) return false;
             tileIndex = best;
+            return true;
+        }
+
+        /// <summary>Playtest / blind bot: after Survey Team card — pick nearest ice ? without a world click.</summary>
+        public bool TryPlaytestPickNearestIceMark()
+        {
+            if (!AwaitingMarkPick || IsFlying) return false;
+            var colony = MainGameController.Instance?.Colony;
+            if (colony == null) return false;
+            int goal = FindNearestIceGoal(colony);
+            if (goal < 0) return false;
+            BeginPaintTowardMark(goal);
             return true;
         }
 

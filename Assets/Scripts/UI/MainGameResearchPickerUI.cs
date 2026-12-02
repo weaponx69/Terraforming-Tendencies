@@ -132,7 +132,7 @@ namespace GameDevTV.RTS.UI
             {
                 hintLabel.text = canStart
                     ? "Tap a project to begin. OK closes this panel — time keeps running."
-                    : $"In progress: {MainGameResearch.DisplayName(research.Active)} — {research.WeeksRemaining} wk left";
+                    : $"In progress: {MainGameResearch.DisplayName(research.Active)} — {research.WeeksRemaining} shift{(research.WeeksRemaining == 1 ? "" : "s")} left";
             }
 
             float overDays = research.SurveyOverageDaysPerHex();
@@ -167,13 +167,13 @@ namespace GameDevTV.RTS.UI
                 }
                 else if (research.Active == id)
                 {
-                    label.text = $"{name} — in progress ({research.WeeksRemaining} wk)";
+                    label.text = $"{name} — in progress ({research.WeeksRemaining} shift{(research.WeeksRemaining == 1 ? "" : "s")})";
                     label.color = new Color(0.95f, 0.85f, 0.4f, 1f);
                     btn.interactable = false;
                 }
                 else
                 {
-                    label.text = $"{name} — {weeks} wk";
+                    label.text = $"{name} — {weeks} shift{(weeks == 1 ? "" : "s")}";
                     label.color = new Color(0.82f, 0.86f, 0.94f, 1f);
                     btn.interactable = canStart;
                 }
@@ -199,7 +199,7 @@ namespace GameDevTV.RTS.UI
             CardDeckController.Instance?.ConsumeResearchCardFromHand();
             MainGameHUD.Instance?.ShowNote(new List<string>
             {
-                $"Research started: {MainGameResearch.DisplayName(id)} ({MainGameData.ResearchWeeks(id)} wk)."
+                $"Research started: {MainGameResearch.DisplayName(id)} ({MainGameData.ResearchWeeks(id)} shift{(MainGameData.ResearchWeeks(id) == 1 ? "" : "s")})."
             });
             Refresh();
         }

@@ -4,6 +4,7 @@ using GameDevTV.RTS.Player;
 using GameDevTV.RTS.Units;
 using GameDevTV.RTS.Utilities;
 using UnityEngine;
+using UnityEngine.Profiling;
 using Debug = UnityEngine.Debug;
 
 namespace GameDevTV.RTS.MainGame
@@ -54,6 +55,30 @@ namespace GameDevTV.RTS.MainGame
                 job.InvalidateSiteCache();
                 if (!job.hasSite)
                     job.localWeeks++;
+            }
+        }
+
+        /// <summary>Colony sim marked the pad finished (End Week) — reveal the building if timelapse had not.</summary>
+        public static void CompleteVisualAtTile(int tile)
+        {
+            for (int i = Active.Count - 1; i >= 0; i--)
+            {
+                var job = Active[i];
+                if (job == null || job.finished || job.tile != tile) continue;
+                job.Finish();
+            }
+        }
+
+        /// <summary>Fix pads the sim already finished while meshes stayed hidden (loads / End Week).</summary>
+        public static void ReconcileActiveJobs()
+        {
+            for (int i = Active.Count - 1; i >= 0; i--)
+            {
+                var job = Active[i];
+                if (job == null || job.finished) continue;
+                job.InvalidateSiteCache();
+                if (job.ColonyMarkedPadComplete())
+                    job.Finish();
             }
         }
 
@@ -157,6 +182,11 @@ namespace GameDevTV.RTS.MainGame
         void TickProgress()
         {
             if (finished) return;
+            if (hasSite && ColonyMarkedPadComplete())
+            {
+                Finish();
+                return;
+            }
             float target = Target01();
             if (hideMeshesUntilComplete)
             {
@@ -181,6 +211,10 @@ namespace GameDevTV.RTS.MainGame
             {
                 var site = GetSite();
                 if (site == null) return 1f;
+                // No full crew on the pad yet: the scaffolding holds where it is.
+                var colony = MainGameController.Instance != null ? MainGameController.Instance.Colony : null;
+                if (colony != null && !colony.SiteCrewed(site))
+                    return Mathf.Clamp01(site.WeeksDone / (float)Mathf.Max(1, site.WeeksTotal));
                 return Mathf.Clamp01((site.WeeksDone + intra) / Mathf.Max(1, site.WeeksTotal));
             }
             return Mathf.Clamp01((localWeeks + intra) / weeks);
@@ -199,8 +233,18 @@ namespace GameDevTV.RTS.MainGame
         bool Ready(float target)
         {
             if (target < 0.995f) return false;
-            if (hasSite) return GetSite() == null;
+            if (hasSite)
+                return GetSite() != null || ColonyMarkedPadComplete();
             return localWeeks >= weeks;
+        }
+
+        bool ColonyMarkedPadComplete()
+        {
+            if (tile < 0) return false;
+            var colony = MainGameController.Instance?.Colony;
+            if (colony == null) return false;
+            if (FindSite() != null) return false;
+            return colony.Board.At(tile).Building != MainGameBuildingId.None;
         }
 
         void InvalidateSiteCache() => siteCached = false;
@@ -403,45 +447,175 @@ namespace GameDevTV.RTS.MainGame
         void Finish()
         {
             if (finished) return;
-            finished = true;
-            Active.Remove(this);
-            ApplyHaul();
-            if (aquiferJob)
-                RunAquiferIceProximityAtCompletion();
-            ClearBuildSite();
-            SetBuildingRenderersVisible(true);
-            foreach (var part in parts)
+            Profiler.BeginSample("Construction Finish");
+            try
             {
-                if (part.Renderer == null) continue;
-                part.Renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
-            }
-
-            foreach (var col in GetComponentsInChildren<Collider>(true))
-            {
-                if (col != null) col.enabled = true;
-            }
-
-            if (building != null)
-            {
-                building.enabled = true;
-                // Keep the drill. Completion used to drop a blue sphere on top of it.
+                finished = true;
+                Active.Remove(this);
+                ApplyHaul();
                 if (aquiferJob)
-                    WaterIceAquiferMeshBuilder.Apply(building.gameObject);
-                else if (WindTurbineMeshBuilder.IsWindBuilding(building.BuildingSO))
-                    WindTurbineMeshBuilder.Apply(building.gameObject);
-                building.CompleteConstruction();
-                SeatWherePlaced(building);
-                // Ensure PowerNode + pressurized tubes after final pad seat
-                // (CompleteConstruction may have skipped AutoConnect if no node yet).
-                building.NotifyMainGamePowerLink();
-                if (building.BuildingSO != null)
-                    MainGameMineExtractor.TryAttachToBuilding(building, building.BuildingSO);
-            }
+                    RunAquiferIceProximityAtCompletion();
+                ClearBuildSite();
 
-            MainGameBuildingRegistry.Invalidate();
-            if (building != null)
-                MainGameRevealGhosts.OnPadBuilt(building.transform.position);
-            Destroy(this);
+                Profiler.BeginSample("Show Renderers and Colliders");
+                try
+                {
+                    SetBuildingRenderersVisible(true);
+                    foreach (var part in parts)
+                    {
+                        if (part.Renderer == null) continue;
+                        part.Renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
+                    }
+
+                    foreach (var col in GetComponentsInChildren<Collider>(true))
+                    {
+                        if (col != null) col.enabled = true;
+                    }
+                }
+                finally
+                {
+                    Profiler.EndSample();
+                }
+
+                if (building != null)
+                {
+                    building.enabled = true;
+                    // Keep the drill. Completion used to drop a blue sphere on top of it.
+                    Profiler.BeginSample("Mesh Swap");
+                    try
+                    {
+                        if (aquiferJob)
+                            WaterIceAquiferMeshBuilder.Apply(building.gameObject);
+                        else if (WindTurbineMeshBuilder.IsWindBuilding(building.BuildingSO))
+                            WindTurbineMeshBuilder.Apply(building.gameObject);
+                    }
+                    finally
+                    {
+                        Profiler.EndSample();
+                    }
+
+                    Profiler.BeginSample("Complete Construction");
+                    try
+                    {
+                        building.CompleteConstruction();
+                    }
+                    finally
+                    {
+                        Profiler.EndSample();
+                    }
+
+                    Profiler.BeginSample("Seat and Ground Building");
+                    try
+                    {
+                        SeatWherePlaced(building);
+                    }
+                    finally
+                    {
+                        Profiler.EndSample();
+                    }
+
+                    // Ensure PowerNode + pressurized tubes after final pad seat
+                    // (CompleteConstruction may have skipped AutoConnect if no node yet).
+                    Profiler.BeginSample("Power Link");
+                    try
+                    {
+                        building.NotifyMainGamePowerLink();
+                    }
+                    finally
+                    {
+                        Profiler.EndSample();
+                    }
+
+                    if (building.BuildingSO != null)
+                    {
+                        Profiler.BeginSample("Mine Attach");
+                        try
+                        {
+                            MainGameMineExtractor.TryAttachToBuilding(building, building.BuildingSO);
+                        }
+                        finally
+                        {
+                            Profiler.EndSample();
+                        }
+                    }
+                }
+
+                Profiler.BeginSample("Invalidate Building Registry");
+                try
+                {
+                    MainGameBuildingRegistry.Invalidate();
+                }
+                finally
+                {
+                    Profiler.EndSample();
+                }
+
+                if (building != null)
+                {
+                    Profiler.BeginSample("Remove Reveal Ghost");
+                    try
+                    {
+                        MainGameRevealGhosts.OnPadBuilt(building.transform.position);
+                    }
+                    finally
+                    {
+                        Profiler.EndSample();
+                    }
+                }
+
+                var colony = MainGameController.Instance?.Colony;
+                if (colony != null && MainGameController.IsActive)
+                {
+                    if (tile >= 0)
+                    {
+                        Profiler.BeginSample("Complete Colony Site");
+                        try
+                        {
+                            colony.TryCompleteSiteFromConstruction(tile);
+                        }
+                        finally
+                        {
+                            Profiler.EndSample();
+                        }
+                    }
+
+                    Profiler.BeginSample("Story Check");
+                    try
+                    {
+                        MainGameController.Instance.StoryCheckAndAnnounce();
+                    }
+                    finally
+                    {
+                        Profiler.EndSample();
+                    }
+
+                    Profiler.BeginSample("Rebuild Hand");
+                    try
+                    {
+                        MainGameController.Instance.RefreshHandUnlocks();
+                    }
+                    finally
+                    {
+                        Profiler.EndSample();
+                    }
+
+                    Profiler.BeginSample("HUD Refresh");
+                    try
+                    {
+                        GameDevTV.RTS.UI.MainGameHUD.Instance?.Refresh(colony);
+                    }
+                    finally
+                    {
+                        Profiler.EndSample();
+                    }
+                }
+
+                Destroy(this);
+            }
+            finally
+            {
+                Profiler.EndSample();
+            }
         }
     }
 }

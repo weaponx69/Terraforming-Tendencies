@@ -77,9 +77,24 @@ namespace GameDevTV.RTS.MainGame
                 return;
             }
 
+            // Colonists decide who goes: 2 volunteers + packed rations, before the (locked) card arm.
+            // On a refusal the card stays in hand and the note says why.
+            var colony = MainGameController.Instance != null ? MainGameController.Instance.Colony : null;
+            if (colony != null && !colony.TryReserveSurveyTeam(Mathf.Max(1, days), out string crewWhy))
+            {
+                ShowHint(crewWhy);
+                GameDevTV.RTS.UI.MainGameHUD.Instance?.Refresh(colony);
+                return;
+            }
             var scan = MainGameDroneScan.Instance
                        ?? new GameObject("MainGameDroneScan").AddComponent<MainGameDroneScan>();
             scan.ArmSurveyFromCard(TileBudget, days);
+            // The locked arm writes its own "Survey Team ready" note; put who volunteered on top of it.
+            if (colony != null && !string.IsNullOrEmpty(colony.LastSurveyNote))
+                GameDevTV.RTS.UI.MainGameHUD.Instance?.PrependNote(colony.LastSurveyNote);
+            string holdWarn = colony != null ? MainGameGuidance.SurveyTeamHoldWarning(colony) : null;
+            if (!string.IsNullOrEmpty(holdWarn))
+                GameDevTV.RTS.UI.MainGameHUD.Instance?.PrependNote(holdWarn);
         }
 
         /// <summary>Paint confirmed — start the day timer + team animation.</summary>
@@ -106,10 +121,16 @@ namespace GameDevTV.RTS.MainGame
             var ctrl = MainGameController.Instance;
             if (ctrl != null)
                 MainGameVisionThrottle.FlushSurveyConfirmImmediate(ctrl, searchPath);
+            // Volunteers head out (never blocks the search).
+            MainGameController.Instance?.Colony?.BeginReservedSurvey(Mathf.CeilToInt(DaysRequired));
             CardDeckController.Instance?.ConsumeMainGameSurveyCard();
             MainGameTimeLapse.Instance?.ResumeAfterSurveyConfirm();
-            ShowHint(
-                $"Survey Team searching ({searchPath.Count} tiles) — {DaysRequired:0.#} colony day{(DaysRequired == 1f ? "" : "s")}.");
+            string searchHint =
+                $"Survey Team searching ({searchPath.Count} tiles) — {DaysRequired:0.#} colony day{(DaysRequired == 1f ? "" : "s")}.";
+            string holdWarn = MainGameGuidance.SurveyTeamHoldWarning(ctrl != null ? ctrl.Colony : null);
+            if (!string.IsNullOrEmpty(holdWarn))
+                searchHint = searchHint + " " + holdWarn;
+            ShowHint(searchHint);
             GameDevTV.RTS.UI.MainGameHUD.Instance?.Refresh(
                 MainGameController.Instance != null ? MainGameController.Instance.Colony : null);
             return true;
@@ -117,6 +138,8 @@ namespace GameDevTV.RTS.MainGame
 
         void Update()
         {
+            if (MainGameController.IsActive && !IsSearching)
+                ReleaseCrewIfPickCancelled();
             if (!MainGameController.IsActive || !IsSearching) return;
 
             if (team.Count > 0)
@@ -125,7 +148,7 @@ namespace GameDevTV.RTS.MainGame
             // Colony days share Time.timeScale with the rest of the game.
             if (Time.timeScale <= 0.01f) return;
 
-            float secondsPerDay = MainGameTimeLapse.SecondsPerWeekNormal / 7f;
+            float secondsPerDay = MainGameTimeLapse.SecondsPerWeekNormal / MainGameColonyTime.DaysPerWeek;
             dayAccum += Time.deltaTime;
             DaysElapsed = dayAccum / secondsPerDay;
 
@@ -142,6 +165,21 @@ namespace GameDevTV.RTS.MainGame
                 CompleteSearch();
         }
 
+        /// <summary>
+        /// Trail tile the Survey Team has reached on the colony-day clock (same pace as the reveal), or -1.
+        /// Read by the colonist map dots.
+        /// </summary>
+        public int CurrentTrailTile
+        {
+            get
+            {
+                if (!IsSearching || searchPath.Count == 0 || DaysRequired <= 0f) return -1;
+                float t = Mathf.Clamp01(DaysElapsed / DaysRequired);
+                int i = Mathf.Clamp(Mathf.CeilToInt(t * searchPath.Count) - 1, 0, searchPath.Count - 1);
+                return searchPath[i];
+            }
+        }
+
         /// <summary>End Week skips remaining colony-day timer — survey finishes immediately.</summary>
         public void FinishOnEndWeek()
         {
@@ -153,6 +191,7 @@ namespace GameDevTV.RTS.MainGame
         public void AbortForPlaytest()
         {
             IsSearching = false;
+            MainGameController.Instance?.Colony?.ReleaseSurveyTeam();
             searchPath.Clear();
             revealedThrough = -1;
             DaysElapsed = 0;
@@ -165,16 +204,26 @@ namespace GameDevTV.RTS.MainGame
         public void AutomationSimulateRevealProgress(int waypointIndex) =>
             RevealPathThrough(waypointIndex);
 
+        /// <summary>Volunteers suited up but the ? pick ended without a search: they go back to the job board.</summary>
+        void ReleaseCrewIfPickCancelled()
+        {
+            var colony = MainGameController.Instance != null ? MainGameController.Instance.Colony : null;
+            if (colony == null || !colony.HasSurveyReservation) return;
+            var scan = MainGameDroneScan.Instance;
+            if (scan != null && (scan.AwaitingMarkPick || scan.ScanMode)) return;
+            colony.ReleaseSurveyTeam();
+        }
+
         void CompleteSearch()
         {
             IsSearching = false;
             var ctrl = MainGameController.Instance;
             ClearTeam();
+            ctrl?.Colony?.ReleaseSurveyTeam();
 
             if (ctrl?.Colony != null && searchPath.Count > 0)
             {
                 ctrl.Colony.RevealTiles(searchPath);
-                RevealIceDepositsNearPath(ctrl, searchPath);
                 MainGameVisionThrottle.QueueSurveyFog(ctrl, searchPath);
 
             EnqueueLitAndTrailVisuals(searchPath, flushAllImmediately: true);
@@ -183,15 +232,19 @@ namespace GameDevTV.RTS.MainGame
                 GameDevTV.RTS.UI.MainGameHUD.Instance?.Refresh(ctrl.Colony);
                 foreach (int tile in searchPath)
                     MainGameIceMarkers.Instance?.OnTileRevealed(tile);
+                MainGameResourceFog.RevealAlongSurveyPath(ctrl, searchPath);
+                MainGameResourceFog.FinishSurveyPathDismissals(ctrl, searchPath);
+                foreach (int tile in RevealIceDepositsNearPath(ctrl, searchPath))
+                    MainGameIceMarkers.Instance?.OnTileRevealed(tile);
+                MainGameRevealGhosts.RefreshIceGhostsForRevealedPads();
+                MainGameIceMarkers.Instance?.EnsureMarkersForActiveObjectives();
+                MainGameVisionThrottle.PumpPendingUntilIdle(64);
 
                 if (ctrl.Colony.HasSurveyedIce())
                     DiscoverySystem.MarkTypeKnownWithoutMassReveal("Ice");
 
                 ctrl.Colony.ObjectiveText(out _, out bool wantMore);
-                if (!wantMore)
-                    ShowHint("Search complete — ice found! Play Water Ice Aquifer and place it within 3 tiles of the ice.");
-                else
-                    ShowHint("Search complete — play another Survey Team card to keep exploring.");
+                ShowHint(MainGameGuidance.SurveyCompleteHint(ctrl.Colony, wantMore));
             }
 
             searchPath.Clear();
@@ -424,23 +477,56 @@ namespace GameDevTV.RTS.MainGame
             return m;
         }
 
-        static void RevealIceDepositsNearPath(MainGameController ctrl, List<int> path)
+        static List<int> RevealIceDepositsNearPath(MainGameController ctrl, List<int> path)
         {
+            var toReveal = new HashSet<int>();
             var colony = ctrl?.Colony;
-            if (colony == null || path == null || path.Count == 0) return;
-            int end = path[path.Count - 1];
-            var toReveal = new List<int>();
-            foreach (var t in colony.Board.Tiles)
+            if (colony == null || path == null || path.Count == 0)
+                return new List<int>();
+
+            foreach (int center in path)
             {
-                if (t.DepositLeft <= 0) continue;
-                if (t.Feature != MainGameFeature.Ice && t.Feature != MainGameFeature.Glacier) continue;
-                if (colony.MainGameStep >= 4 && colony.Board.FirstIceTiles.Contains(t.Index)) continue;
-                if (colony.Dist(end, t.Index) > MainGameData.HarvestRange) continue;
-                if (!t.Revealed)
-                    toReveal.Add(t.Index);
+                foreach (var t in colony.Board.Tiles)
+                {
+                    if (t.DepositLeft <= 0) continue;
+                    if (t.Feature != MainGameFeature.Ice && t.Feature != MainGameFeature.Glacier) continue;
+                    if (colony.MainGameStep >= 4 && colony.Board.FirstIceTiles.Contains(t.Index)) continue;
+                    if (colony.ShouldHoldSecondaryIce(t.Index)) continue;
+                    if (colony.Dist(center, t.Index) > MainGameData.HarvestRange) continue;
+                    // Already-revealed leaked pads still need the step-4 find flag.
+                    if (!t.Revealed
+                        || (colony.MainGameStep >= 4
+                            && !colony.SecondIceObjectiveFound
+                            && !colony.Board.FirstIceTiles.Contains(t.Index)))
+                        toReveal.Add(t.Index);
+                }
             }
-            if (toReveal.Count > 0)
-                colony.RevealTiles(toReveal);
+
+            int markTile = -1;
+            if (MainGameIceMarkers.Instance != null
+                && MainGameIceMarkers.Instance.TryGetNearestSurveyBoardTile(out markTile, out _))
+            {
+                foreach (int center in path)
+                {
+                    if (colony.Dist(center, markTile) <= MainGameData.HarvestRange)
+                    {
+                        var mt = colony.Board.At(markTile);
+                        if (mt.DepositLeft > 0
+                            && (mt.Feature == MainGameFeature.Ice || mt.Feature == MainGameFeature.Glacier)
+                            && !colony.ShouldHoldSecondaryIce(markTile)
+                            && !(colony.MainGameStep >= 4 && colony.Board.FirstIceTiles.Contains(markTile))
+                            && (!mt.Revealed
+                                || (colony.MainGameStep >= 4 && !colony.SecondIceObjectiveFound)))
+                            toReveal.Add(markTile);
+                        break;
+                    }
+                }
+            }
+
+            var list = new List<int>(toReveal);
+            if (list.Count > 0)
+                colony.RevealIceTilesForSurvey(list);
+            return list;
         }
 
         void ClearTeam()

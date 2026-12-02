@@ -92,6 +92,7 @@ namespace GameDevTV.RTS.UI
             name.text = MainGameUiText.SanitizeForTmp($"{briefing.Speaker}\n{briefing.Role}");
             body.text = MainGameUiText.SanitizeForTmp(briefing.Speech);
             ResizeSpeechContent(body, crisis ? crisisBodyScroll : cardBodyScroll);
+            FitPanelToSpeech(crisis ? crisisBodyScroll : cardBodyScroll, crisis);
             gameOver = colony.ContractCancelled;
             transform.SetAsLastSibling();
             string buttonLabel = gameOver ? "New game" : "Continue";
@@ -137,6 +138,13 @@ namespace GameDevTV.RTS.UI
             if (card != null) card.SetActive(false);
             if (cutscene != null) cutscene.SetActive(false);
             MainGameTimeLapse.Instance?.ReleaseBriefingHold();
+            MainGameHUD.Instance?.PresentUpgradeIfPending();
+        }
+
+        public void ForceHideForGameOver()
+        {
+            if (card != null) card.SetActive(false);
+            if (cutscene != null) cutscene.SetActive(false);
         }
 
         void OnContinue()
@@ -389,6 +397,29 @@ namespace GameDevTV.RTS.UI
             body.textWrappingMode = TextWrappingModes.Normal;
             body.overflowMode = TextOverflowModes.Overflow;
             return body;
+        }
+
+        /// <summary>
+        /// Long Mara Voss briefings were cut off at the bottom. Grow the panel (upward —
+        /// it is bottom-pivoted for week cards, centered for crisis) to fit the speech,
+        /// capped below the top banner; anything beyond the cap scrolls. Always start at the top.
+        /// </summary>
+        static void FitPanelToSpeech(ScrollRect scroll, bool crisis)
+        {
+            if (scroll?.content == null) return;
+            var panelRt = scroll.transform.parent as RectTransform;
+            if (panelRt == null) return;
+            float chrome = crisis ? 52f + 78f : 52f + 54f;
+            float minH = crisis ? 360f : 252f;
+            float maxH = crisis
+                ? 1080f - 2f * (MainGameUiLayout.BannerHeight + 12f)
+                : 1080f - WeekBriefingBottomInset - MainGameUiLayout.BannerHeight - 16f;
+            float want = scroll.content.sizeDelta.y + chrome + 6f;
+            float h = Mathf.Clamp(want, minH, Mathf.Max(minH, maxH));
+            panelRt.sizeDelta = new Vector2(panelRt.sizeDelta.x, h);
+            Canvas.ForceUpdateCanvases();
+            scroll.verticalNormalizedPosition = 1f;
+            scroll.content.anchoredPosition = Vector2.zero;
         }
 
         static void ResizeSpeechContent(TextMeshProUGUI body, ScrollRect scroll)

@@ -52,7 +52,7 @@ namespace GameDevTV.RTS.Player
 
             MainGameHUD.Instance?.ShowNote(new List<string>
             {
-                $"Research started: {MainGameResearch.DisplayName(pick)} ({MainGameData.ResearchWeeks(pick)} wk)."
+                $"Research started: {MainGameResearch.DisplayName(pick)} ({MainGameData.ResearchWeeks(pick)} shift{(MainGameData.ResearchWeeks(pick) == 1 ? "" : "s")})."
             });
         }
 

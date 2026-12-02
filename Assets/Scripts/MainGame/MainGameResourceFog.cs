@@ -87,6 +87,12 @@ namespace GameDevTV.RTS.MainGame
                     if (node == null) continue;
                     if (node.type == SectorNode.NodeType.Nexus) continue;
                     if (!MainGameSectorDepositBootstrap.IsMysteryNode(node)) continue;
+                    if (node.isExplored)
+                    {
+                        if (node.questionMarkGO != null)
+                            node.questionMarkGO.SetActive(false);
+                        continue;
+                    }
                     if (NodeRevealedBySurvey(MainGameController.Instance, node))
                         continue;
                     node.isExplored = false;
@@ -115,6 +121,7 @@ namespace GameDevTV.RTS.MainGame
         static bool NodeRevealedBySurvey(MainGameController ctrl, SectorNode node)
         {
             if (node == null) return false;
+            if (node.isExplored) return true;
             if (node.visualGO != null
                 && node.visualGO.TryGetComponent(out HiddenResource hr)
                 && hr.IsDiscovered)
@@ -132,6 +139,113 @@ namespace GameDevTV.RTS.MainGame
             if (ctrl == null || !ctrl.TryGetCell(tileIndex, out Vector2Int cell)) return;
             Vector3 world = ColonyTileGrid.CellToWorld(cell, 0f);
             RevealNearWorld(world);
+        }
+
+        /// <summary>Survey path stepped here — uncover loot in ring, then clear empty "?" marks.</summary>
+        public static void OnSurveyBoardTileRevealed(MainGameController ctrl, int tileIndex)
+        {
+            if (ctrl == null || tileIndex < 0) return;
+            if (!spatialIndexBuilt) BuildSpatialIndex();
+
+            RevealNearTile(ctrl, tileIndex);
+            DismissEmptyMysteriesAfterSurvey(ctrl, tileIndex);
+        }
+
+        /// <summary>Survey finished — clear deposit "?" touched by the trail even when tile mapping was off by one hex.</summary>
+        public static void FinishSurveyPathDismissals(MainGameController ctrl, IList<int> path)
+        {
+            if (ctrl == null || path == null || path.Count == 0) return;
+            if (!spatialIndexBuilt) BuildSpatialIndex();
+
+            var pathCells = new HashSet<Vector2Int>();
+            for (int i = 0; i < path.Count; i++)
+            {
+                if (ctrl.TryGetCell(path[i], out Vector2Int c))
+                    pathCells.Add(c);
+            }
+            if (pathCells.Count == 0) return;
+
+            var sm = SectorManager.Instance;
+            if (sm?.Sectors == null) return;
+
+            for (int s = 0; s < sm.Sectors.Count; s++)
+            {
+                var sector = sm.Sectors[s];
+                if (sector?.Nodes == null) continue;
+                for (int n = 0; n < sector.Nodes.Count; n++)
+                {
+                    var node = sector.Nodes[n];
+                    if (node == null || node.isExplored || node.type == SectorNode.NodeType.Nexus) continue;
+                    if (!MainGameSectorDepositBootstrap.IsMysteryNode(node)) continue;
+
+                    Vector2Int nodeCell = ColonyTileGrid.WorldToCell(node.position);
+                    bool nearPath = false;
+                    foreach (var pc in pathCells)
+                    {
+                        if (ColonyTileGrid.HexDistance(pc, nodeCell) > SurveyRevealHexRadius) continue;
+                        nearPath = true;
+                        break;
+                    }
+                    if (!nearPath) continue;
+
+                    if (node.visualGO != null
+                        && node.visualGO.TryGetComponent(out HiddenResource hr)
+                        && hr.IsDiscovered)
+                        continue;
+
+                    DismissSurveyedMystery(node);
+                }
+            }
+
+            for (int m = MainGameInteractableIndex.DepositMarks.Count - 1; m >= 0; m--)
+            {
+                var mark = MainGameInteractableIndex.DepositMarks[m];
+                if (mark == null || !mark.isActiveAndEnabled) continue;
+                if (!TrySurveyTileForGround(ctrl, mark.GroundPoint, out int markTile)) continue;
+                if (!ctrl.TryGetCell(markTile, out Vector2Int markCell)) continue;
+                bool near = false;
+                foreach (var pc in pathCells)
+                {
+                    if (ColonyTileGrid.HexDistance(pc, markCell) <= SurveyRevealHexRadius)
+                    {
+                        near = true;
+                        break;
+                    }
+                }
+                if (!near) continue;
+                if (IsHeldSecondaryIceTile(ctrl, markTile)) continue;
+                mark.gameObject.SetActive(false);
+            }
+        }
+
+        internal static bool TrySurveyTileForGround(MainGameController ctrl, Vector3 ground, out int tileIndex)
+        {
+            tileIndex = -1;
+            if (ctrl == null) return false;
+            ground.y = ColonyTileGrid.SampleGroundY(ground);
+            if (ctrl.TryGetTileIndex(ground, out tileIndex))
+                return true;
+
+            Vector2Int cell = ColonyTileGrid.WorldToCell(ground);
+            if (ctrl.TryGetTileIndex(ColonyTileGrid.CellToWorldOnGround(cell), out tileIndex))
+                return true;
+
+            var colony = ctrl.Colony;
+            if (colony == null) return false;
+
+            int best = -1;
+            int bestD = int.MaxValue;
+            for (int i = 0; i < colony.Board.Tiles.Count; i++)
+            {
+                if (!ctrl.TryGetCell(i, out Vector2Int c)) continue;
+                int d = ColonyTileGrid.HexDistance(cell, c);
+                if (d >= bestD) continue;
+                bestD = d;
+                best = i;
+            }
+            if (best < 0 || bestD > 2) return false;
+            tileIndex = best;
+            return true;
         }
 
         /// <summary>One pass over hidden pads — not one full-world scan per path tile.</summary>
@@ -239,6 +353,7 @@ namespace GameDevTV.RTS.MainGame
                     spent++;
                     if (hr == null || hr.IsDiscovered) continue;
                     Vector3 p = hr.transform.position;
+                    if (IsHeldSecondaryIceWorld(ctrl, p)) continue;
                     for (int c = 0; c < job.Centers.Count; c++)
                     {
                         Vector3 w = job.Centers[c];
@@ -277,6 +392,7 @@ namespace GameDevTV.RTS.MainGame
                         var node = sector.Nodes[job.NodeIndex++];
                         spent++;
                         if (node == null || node.isExplored) continue;
+                        if (IsHeldSecondaryIceWorld(ctrl, node.position)) continue;
                         float nx = node.position.x;
                         float nz = node.position.z;
                         for (int c = 0; c < job.Centers.Count; c++)
@@ -320,6 +436,40 @@ namespace GameDevTV.RTS.MainGame
             return true;
         }
 
+        /// <summary>
+        /// Map a world point to a board tile (direct, then ground-cell fallback)
+        /// and test whether that pad is held second ice.
+        /// </summary>
+        static bool IsHeldSecondaryIceWorld(MainGameController ctrl, Vector3 world)
+        {
+            if (!TryBoardTileFromWorld(ctrl, world, out int tile)) return false;
+            return IsHeldSecondaryIceTile(ctrl, tile);
+        }
+
+        static bool IsHeldSecondaryIceCell(MainGameController ctrl, Vector2Int cell)
+        {
+            if (ctrl == null) return false;
+            if (ctrl.TryGetTileIndex(ColonyTileGrid.CellToWorldOnGround(cell), out int tile))
+                return IsHeldSecondaryIceTile(ctrl, tile);
+            return false;
+        }
+
+        static bool IsHeldSecondaryIceTile(MainGameController ctrl, int tile)
+        {
+            var colony = ctrl?.Colony;
+            if (colony == null) return false;
+            return colony.ShouldHoldSecondaryIce(tile);
+        }
+
+        static bool TryBoardTileFromWorld(MainGameController ctrl, Vector3 world, out int tile)
+        {
+            tile = -1;
+            if (ctrl == null) return false;
+            if (ctrl.TryGetTileIndex(world, out tile)) return true;
+            Vector2Int cell = ColonyTileGrid.WorldToCell(world);
+            return ctrl.TryGetTileIndex(ColonyTileGrid.CellToWorldOnGround(cell), out tile);
+        }
+
         static void RevealNearSingleCenter(MainGameController ctrl, Vector3 world)
         {
             if (ctrl == null) return;
@@ -359,6 +509,7 @@ namespace GameDevTV.RTS.MainGame
             void ConsiderTile(int tileIndex, bool isCenter)
             {
                 if (tileIndex < 0 || tileIndex >= boardCount) return;
+                if (colony.ShouldHoldSecondaryIce(tileIndex)) return;
                 var t = colony.Board.At(tileIndex);
                 if (t.Revealed) return;
                 if (isCenter
@@ -400,6 +551,7 @@ namespace GameDevTV.RTS.MainGame
                     {
                         var hr = hiddenList[h];
                         if (hr == null || hr.IsDiscovered) continue;
+                        if (IsHeldSecondaryIceCell(MainGameController.Instance, cell)) continue;
                         UncoverHiddenResource(hr, cell, hiddenList, h);
                     }
                 }
@@ -409,6 +561,7 @@ namespace GameDevTV.RTS.MainGame
                 {
                     var node = nodeList[n];
                     if (node == null || node.isExplored) continue;
+                    if (IsHeldSecondaryIceWorld(MainGameController.Instance, node.position)) continue;
                     RevealAndUnregisterNode(node, cell, nodeList, n);
                 }
             }
@@ -421,6 +574,7 @@ namespace GameDevTV.RTS.MainGame
             int indexInBucket)
         {
             if (hr == null || hr.IsDiscovered) return;
+            if (IsHeldSecondaryIceWorld(MainGameController.Instance, hr.transform.position)) return;
             hr.ForceDiscover();
             NotifyMainGameDepositUncovered(hr);
             bucket.RemoveAt(indexInBucket);
@@ -435,6 +589,7 @@ namespace GameDevTV.RTS.MainGame
             int indexInBucket)
         {
             if (node == null || node.isExplored) return;
+            if (IsHeldSecondaryIceWorld(MainGameController.Instance, node.position)) return;
             RevealNode(node);
             bucket.RemoveAt(indexInBucket);
             if (bucket.Count == 0)
@@ -557,8 +712,79 @@ namespace GameDevTV.RTS.MainGame
             }
         }
 
+        static void DismissEmptyMysteriesAfterSurvey(MainGameController ctrl, int centerTile)
+        {
+            if (ctrl == null || ctrl.Colony == null) return;
+            if (!ctrl.TryGetCell(centerTile, out Vector2Int centerCell)) return;
+
+            var sm = SectorManager.Instance;
+            if (sm?.Sectors == null) return;
+
+            for (int s = 0; s < sm.Sectors.Count; s++)
+            {
+                var sector = sm.Sectors[s];
+                if (sector?.Nodes == null) continue;
+                for (int n = 0; n < sector.Nodes.Count; n++)
+                {
+                    var node = sector.Nodes[n];
+                    if (node == null || node.isExplored || node.type == SectorNode.NodeType.Nexus) continue;
+                    if (!MainGameSectorDepositBootstrap.IsMysteryNode(node)) continue;
+
+                    Vector2Int nodeCell = ColonyTileGrid.WorldToCell(node.position);
+                    int hexD = ColonyTileGrid.HexDistance(centerCell, nodeCell);
+                    if (hexD > SurveyRevealHexRadius) continue;
+
+                    if (node.visualGO != null
+                        && node.visualGO.TryGetComponent(out HiddenResource hr)
+                        && hr.IsDiscovered)
+                        continue;
+
+                    DismissSurveyedMystery(node);
+                }
+            }
+        }
+
+        static void DismissSurveyedMystery(SectorNode node)
+        {
+            if (node == null || node.isExplored) return;
+            if (IsHeldSecondaryIceWorld(MainGameController.Instance, node.position)) return;
+            node.isExplored = true;
+            node.isDiscovered = false;
+            node.SetQuestionMarkVisible(false);
+            if (node.questionMarkGO != null)
+                node.questionMarkGO.SetActive(false);
+
+            bool hasLoot = node.visualGO != null
+                && node.visualGO.TryGetComponent(out HiddenResource hr)
+                && hr.IsDiscovered;
+            if (!hasLoot && node.visualGO != null)
+                node.visualGO.SetActive(false);
+
+            Vector2Int cell = ColonyTileGrid.WorldToCell(node.position);
+            if (SectorNodesByCell.TryGetValue(cell, out var bucket))
+            {
+                bucket.Remove(node);
+                if (bucket.Count == 0)
+                    SectorNodesByCell.Remove(cell);
+            }
+        }
+
+        /// <summary>Orbital / HUD: still a live "?" target (not survey-cleared empty).</summary>
+        public static bool IsActiveMysteryTarget(MainGameController ctrl, SectorNode node)
+        {
+            if (node == null || node.isExplored || node.type == SectorNode.NodeType.Nexus) return false;
+            if (!MainGameSectorDepositBootstrap.IsMysteryNode(node)) return false;
+            if (node.questionMarkGO == null || !node.questionMarkGO.activeInHierarchy) return false;
+            if (node.visualGO != null
+                && node.visualGO.TryGetComponent(out HiddenResource hr)
+                && hr.IsDiscovered)
+                return false;
+            return true;
+        }
+
         static void RevealNode(SectorNode node)
         {
+            if (IsHeldSecondaryIceWorld(MainGameController.Instance, node.position)) return;
             node.isExplored = true;
             node.isDiscovered = false;
 

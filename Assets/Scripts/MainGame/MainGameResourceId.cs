@@ -60,5 +60,12 @@ namespace GameDevTV.RTS.MainGame
             MainGameResourceId.Regolith => "Regolith",
             _ => id.ToString()
         };
+
+        /// <summary>
+        /// True when a deposit or card type name refers to <paramref name="id"/>.
+        /// Pads are tagged "Minerals"; the HUD name is "Materials". Both match.
+        /// </summary>
+        public static bool NamesMatch(MainGameResourceId id, string typeName) =>
+            TryParse(typeName, out var parsed) && parsed == id;
     }
 }

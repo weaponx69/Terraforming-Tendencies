@@ -7,19 +7,25 @@ using UnityEngine;
 
 namespace GameDevTV.RTS.MainGame
 {
-    public sealed class MainGameColony
+    public sealed partial class MainGameColony
     {
         public MainGameBoardState Board { get; } = new();
         public int Week { get; private set; }
         public int Oxygen { get; private set; } = MainGameData.LandingOxygen;
         public int IceStock { get; private set; }
-        public int Colonists { get; private set; } = MainGameData.StartColonists;
+        /// <summary>Head count of the named roster (MainGameColonists.cs). O2, beds and contract math read this.</summary>
+        public int Colonists => Roster.Count;
         public int Satisfaction { get; private set; } = MainGameData.SatisfactionStart;
         public int Faith { get; private set; } = MainGameData.FaithStart;
         public bool ContractCancelled { get; private set; }
         public string ContractMessage { get; private set; } = "";
         public bool ColonistsWorking => Satisfaction >= MainGameData.WorkThreshold;
         public int MainGameStep { get; private set; }
+        /// <summary>
+        /// Step 4: the player surveyed and found the second ice (not an early leak).
+        /// Until then the HUD asks for Survey, not a second aquifer.
+        /// </summary>
+        public bool SecondIceObjectiveFound { get; private set; }
         int stepMarked;
         public bool DustStormActive { get; private set; }
         public bool SolarDarkened => DustStormActive;
@@ -45,6 +51,7 @@ namespace GameDevTV.RTS.MainGame
         /// Test/runtime mine sources: take up to <c>want</c> from the linked deposit, return gained.
         /// </summary>
         readonly List<(MainGameResourceId type, Func<int, int> take)> mineSources = new();
+        bool materialsMinePending;
 
         Func<int, int, int> _dist = (a, b) => a == b ? 0 : 99;
         Func<int, int> _supply;
@@ -74,6 +81,8 @@ namespace GameDevTV.RTS.MainGame
         {
             if (takeFromDeposit == null) return;
             mineSources.Add((type, takeFromDeposit));
+            if (type == MainGameResourceId.Minerals)
+                materialsMinePending = false;
         }
 
         public void UnregisterMineSource(Func<int, int> takeFromDeposit)
@@ -81,7 +90,135 @@ namespace GameDevTV.RTS.MainGame
             mineSources.RemoveAll(m => ReferenceEquals(m.take, takeFromDeposit));
         }
 
-        public void ClearMineSources() => mineSources.Clear();
+        public void ClearMineSources()
+        {
+            mineSources.Clear();
+            materialsMinePending = false;
+        }
+
+        /// <summary>A finished Deep-Core Mining Laser is credited as a Materials mine source.</summary>
+        public bool HasFinishedMaterialsMine()
+        {
+            foreach (var (type, take) in mineSources)
+            {
+                if (type == MainGameResourceId.Minerals && take != null)
+                    return true;
+            }
+            return MainGameMineExtractor.AnyCompletedMaterialsMineBuilding();
+        }
+
+        public bool MaterialsMineUnderConstruction =>
+            materialsMinePending && !HasFinishedMaterialsMine();
+
+        public void NotifyMineConstructionStarted(MainGameResourceId type)
+        {
+            if (type == MainGameResourceId.Minerals)
+                materialsMinePending = true;
+        }
+
+        /// <summary>
+        /// Atmosphere Processor is online, but the first Deep-Core is not finished.
+        /// Step 4 (second ice) is unchanged; this gate stays on step 2.
+        /// </summary>
+        public bool AsksForMaterialsMine() =>
+            MainGameStep == 2 && AnyPoweredOxygen() && !HasFinishedMaterialsMine();
+
+        public bool HasSurveyedMineralsDeposit()
+        {
+            if (KnowsResource(MainGameResourceId.Minerals)) return true;
+            return DiscoverySystem.HasDiscoveredDepositOfType("Minerals");
+        }
+
+        /// <summary>How many still-needed prologue buildings current Materials can pay for, cheapest first.</summary>
+        public int AffordableNeededBuildingCount()
+        {
+            int stock = GetStock(MainGameResourceId.Minerals);
+            int n = 0;
+            foreach (int cost in NeededBuildingCosts())
+            {
+                if (cost <= 0 || stock < cost) break;
+                stock -= cost;
+                n++;
+            }
+            return n;
+        }
+
+        public List<int> NeededBuildingCosts()
+        {
+            var costs = new List<int>();
+            bool hasOxygen = HasBuilding(MainGameBuildingId.Oxygen) || AnyPoweredOxygen();
+            int aquifers = 0;
+            int habitats = 0;
+            int greenhouses = 0;
+            bool hasCommons = false;
+            bool hasStormPower = PowerBesideOxygen();
+            foreach (var t in Board.Tiles)
+            {
+                if (t.Broken || t.Building == MainGameBuildingId.None) continue;
+                if (t.Building == MainGameBuildingId.Aquifer) aquifers++;
+                else if (t.Building == MainGameBuildingId.Habitat) habitats++;
+                else if (t.Building == MainGameBuildingId.Greenhouse) greenhouses++;
+                else if (t.Building == MainGameBuildingId.Commons) hasCommons = true;
+            }
+            foreach (var s in Board.Sites)
+            {
+                if (s.Id == MainGameBuildingId.Aquifer) aquifers++;
+                else if (s.Id == MainGameBuildingId.Habitat) habitats++;
+                else if (s.Id == MainGameBuildingId.Greenhouse) greenhouses++;
+                else if (s.Id == MainGameBuildingId.Commons) hasCommons = true;
+            }
+
+            if (aquifers < 1)
+                costs.Add(MainGameData.MineralCost(MainGameBuildingId.Aquifer));
+            if (!hasOxygen)
+                costs.Add(MainGameData.MineralCost(MainGameBuildingId.Oxygen));
+            if (!HasFinishedMaterialsMine() && !materialsMinePending)
+                costs.Add(MainGameData.MineMineralCost);
+            int beds = habitats * MainGameData.Get(MainGameBuildingId.Habitat).Beds;
+            while (beds < 20)
+            {
+                costs.Add(MainGameData.MineralCost(MainGameBuildingId.Habitat));
+                beds += MainGameData.Get(MainGameBuildingId.Habitat).Beds;
+            }
+            while (greenhouses < 2)
+            {
+                costs.Add(MainGameData.MineralCost(MainGameBuildingId.Greenhouse));
+                greenhouses++;
+            }
+            if (!hasCommons)
+                costs.Add(MainGameData.MineralCost(MainGameBuildingId.Commons));
+            if (aquifers < 2)
+                costs.Add(MainGameData.MineralCost(MainGameBuildingId.Aquifer));
+            if (!hasStormPower)
+                costs.Add(MainGameData.MineralCost(MainGameBuildingId.WindTurbine));
+            return costs;
+        }
+
+        public string EngineersMaterialsWarning()
+        {
+            int have = GetStock(MainGameResourceId.Minerals);
+            int afford = AffordableNeededBuildingCount();
+            if (afford > MainGameData.MaterialsWarnBuildingLimit) return "";
+            if (HasFinishedMaterialsMine())
+            {
+                return afford <= 1
+                    ? $"Engineers: we only have materials for {afford} more building (have {have}). The Deep-Core brings in {MainGameData.MineHarvestPerWeek} a shift."
+                    : $"Engineers: we only have materials for about {afford} more buildings (have {have}). The Deep-Core brings in {MainGameData.MineHarvestPerWeek} a shift.";
+            }
+            return afford <= 1
+                ? $"Engineers: we only have materials for {afford} more building (have {have}). Build a Deep-Core Mining Laser on the Minerals pad before we run out."
+                : $"Engineers: we only have materials for about {afford} more buildings (have {have}). Build a Deep-Core Mining Laser on the Minerals pad before we run out.";
+        }
+
+        public string MaterialsReserveNote(int spend)
+        {
+            if (spend <= 0 || HasFinishedMaterialsMine() || materialsMinePending) return "";
+            int have = GetStock(MainGameResourceId.Minerals);
+            int after = have - spend;
+            if (have >= MainGameData.MineMineralCost && after < MainGameData.MineMineralCost)
+                return $"Engineers: that would leave us {after} materials — short of a Deep-Core Mining Laser (need {MainGameData.MineMineralCost}).";
+            return "";
+        }
 
         public static MainGameColony CreateLanding()
         {
@@ -90,7 +227,7 @@ namespace GameDevTV.RTS.MainGame
                 c.Board.Tiles.Add(new MainGameTile { Index = i, Lit = false, Revealed = false });
             c.Board.At(0).Building = MainGameBuildingId.CommandPost;
             c.Oxygen = MainGameData.LandingOxygen;
-            c.Colonists = MainGameData.StartColonists;
+            c.ResetRosterForLanding();
             c.AddStock(MainGameResourceId.Minerals, MainGameData.StartingMinerals);
             c.Research = new MainGameResearch();
             c.RefillEnergy();
@@ -145,12 +282,26 @@ namespace GameDevTV.RTS.MainGame
             stepMarked = 0;
             Board.FirstIceTiles.Clear();
             Board.SecondIceTiles.Clear();
+            SecondIceObjectiveFound = false;
+            ResetNeedsForNewRun();
+            ResetTerraformForNewRun();
+            DeepCoreUpgradeTier = 0;
+            foreach (var t in Board.Tiles)
+                t.UpgradeTier = 0;
             RefillEnergy();
         }
+
+        /// <summary>
+        /// One Survey Team stroke from camp (5 hex) plus harvest reach (3) — a second
+        /// ice pad beyond this is not a reliable step-4 find from the Command Post.
+        /// </summary>
+        public const int SecondIceSurveyReachHex =
+            LandingSiteResourceLayout.FirstObjectiveIceMaxHex + 2;
 
         /// <summary>Track non-first ice so step 4 drill / survey bots aim at the right deposit.</summary>
         public void RefreshSecondIceTiles()
         {
+            EnsureSingleFirstIceAnchor();
             Board.SecondIceTiles.Clear();
             foreach (var t in Board.Tiles)
             {
@@ -159,6 +310,68 @@ namespace GameDevTV.RTS.MainGame
                 if (Board.FirstIceTiles.Contains(t.Index)) continue;
                 Board.SecondIceTiles.Add(t.Index);
             }
+        }
+
+        /// <summary>
+        /// Step 4: if a non-first ice pad leaked Revealed without the find flag,
+        /// hide it again so a yellow ? can spawn and a survey can officially find it.
+        /// Returns true when the board still has no hidden non-first ice within
+        /// <see cref="SecondIceSurveyReachHex"/> of camp (caller should seed one).
+        /// </summary>
+        public bool PrepareSecondIceForSurvey()
+        {
+            if (MainGameStep < 4 || SecondIceObjectiveFound || SecondIceDrill())
+                return false;
+
+            RefreshSecondIceTiles();
+            foreach (var t in Board.Tiles)
+            {
+                if (t.DepositLeft <= 0) continue;
+                if (t.Feature != MainGameFeature.Ice && t.Feature != MainGameFeature.Glacier) continue;
+                if (Board.FirstIceTiles.Contains(t.Index)) continue;
+                if (!t.Revealed) continue;
+                t.Revealed = false;
+                t.Lit = false;
+            }
+
+            RefreshSecondIceTiles();
+            int hidden = NewIceTile();
+            if (hidden < 0) return true;
+            int home = HomeTileIndex();
+            if (home >= 0 && Dist(home, hidden) > SecondIceSurveyReachHex)
+                return true;
+            return false;
+        }
+
+        int HomeTileIndex()
+        {
+            for (int i = 0; i < Board.Tiles.Count; i++)
+            {
+                if (Board.At(i).Building == MainGameBuildingId.CommandPost)
+                    return i;
+            }
+            return Board.Tiles.Count > 0 ? 0 : -1;
+        }
+
+        /// <summary>Step 0 paths can reveal two pads — only the opening aquifer ice stays "first".</summary>
+        void EnsureSingleFirstIceAnchor()
+        {
+            if (Board.FirstIceTiles.Count <= 1) return;
+            int home = HomeTileIndex();
+            int keep = -1;
+            int bestD = int.MaxValue;
+            foreach (int idx in Board.FirstIceTiles)
+            {
+                int d = home >= 0 ? Dist(home, idx) : 0;
+                if (d < bestD)
+                {
+                    bestD = d;
+                    keep = idx;
+                }
+            }
+            if (keep < 0) return;
+            Board.FirstIceTiles.Clear();
+            Board.FirstIceTiles.Add(keep);
         }
 
         public int EnergyGeneration()
@@ -172,7 +385,7 @@ namespace GameDevTV.RTS.MainGame
                 foreach (var s in Board.Sites)
                     if (s.Tile == t.Index) { underConstruction = true; break; }
                 if (underConstruction) continue;
-                int output = MainGameData.Get(t.Building).PowerOutput;
+                int output = PowerFor(t);
                 if (SolarDarkened && t.Building == MainGameBuildingId.Solar)
                     continue;
                 gen += output;
@@ -193,10 +406,19 @@ namespace GameDevTV.RTS.MainGame
             Energy = EnergyGeneration();
         }
 
+        /// <summary>Playtest / CLI probes — corporation pulls the contract without simulating a full week.</summary>
+        public void DebugCancelContract(string message)
+        {
+            CancelContract(string.IsNullOrEmpty(message)
+                ? "The corporation cancelled the contract."
+                : message);
+        }
+
         public void DebugSetCrew(int satisfaction, int faith)
         {
             Satisfaction = satisfaction;
             Faith = faith;
+            SetAllMorale(satisfaction);
         }
 
         public void DebugSetOxygen(int oxygen) => Oxygen = oxygen;
@@ -227,6 +449,12 @@ namespace GameDevTV.RTS.MainGame
                 reason = "Not yet: finish the objective at the top first";
                 return false;
             }
+            // Refuse only when no one in the colony could ever staff this job; busy crews just mean the pad waits.
+            if (!CanEverStaff(id, out string crewReason))
+            {
+                reason = crewReason;
+                return false;
+            }
             if (id == MainGameBuildingId.Aquifer)
             {
                 if (cell.Feature == MainGameFeature.Ice || cell.Feature == MainGameFeature.Glacier)
@@ -239,11 +467,19 @@ namespace GameDevTV.RTS.MainGame
                     reason = $"Ice Aquifer must be within {MainGameData.HarvestRange} tiles of revealed ice";
                     return false;
                 }
-                // Step 4+: the second drill must reach the NEW ice, not the first deposit.
-                if (MainGameStep >= 4 && !SecondIceDrill() && SecondIceTargetTile() >= 0 && !ReachesNewIce(tile))
+                // Step 4+: wait for Survey to find the new ice, then place beside it.
+                if (MainGameStep >= 4 && !SecondIceDrill())
                 {
-                    reason = $"Build this Ice Aquifer within {MainGameData.HarvestRange} tiles of the newly found ice";
-                    return false;
+                    if (!SecondIceObjectiveFound)
+                    {
+                        reason = "Find the new ice with Survey Team first";
+                        return false;
+                    }
+                    if (!ReachesNewIce(tile))
+                    {
+                        reason = $"Build this Ice Aquifer within {MainGameData.HarvestRange} tiles of the newly found ice";
+                        return false;
+                    }
                 }
             }
             if (id == MainGameBuildingId.WindTurbine || id == MainGameBuildingId.Solar)
@@ -274,8 +510,10 @@ namespace GameDevTV.RTS.MainGame
 
         public bool TryPlace(int tile, MainGameBuildingId id, out string reason)
         {
+            LastPlacementNote = "";
             if (!Preview(tile, id, out reason)) return false;
             int mineralCost = MainGameData.MineralCost(id);
+            string reserveNote = MaterialsReserveNote(mineralCost);
             if (mineralCost > 0 && !TrySpendStock(MainGameResourceId.Minerals, mineralCost))
             {
                 reason = $"Need {mineralCost} materials";
@@ -293,10 +531,19 @@ namespace GameDevTV.RTS.MainGame
                     Tile = tile,
                     Id = id,
                     WeeksDone = 0,
-                    WeeksTotal = buildWeeks
+                    WeeksTotal = buildWeeks,
+                    Order = ++siteOrderCounter
                 });
             }
             Board.At(tile).Revealed = true;
+            if (buildWeeks > 0)
+                LastPlacementNote = CrewNoteForNewSite(tile, id);
+            if (!string.IsNullOrEmpty(reserveNote))
+            {
+                LastPlacementNote = string.IsNullOrEmpty(LastPlacementNote)
+                    ? reserveNote
+                    : LastPlacementNote + " " + reserveNote;
+            }
             StoryCheck(new List<string>());
             reason = "";
             return true;
@@ -392,22 +639,176 @@ namespace GameDevTV.RTS.MainGame
             {
                 var t = Board.At(index);
                 bool wasRevealed = t.Revealed;
-                t.Revealed = true;
-                t.Lit = true;
+                bool holdSecondaryIce = ShouldHoldSecondaryIce(index);
+
+                if (!holdSecondaryIce)
+                {
+                    t.Revealed = true;
+                    t.Lit = true;
+                }
                 if (MainGameStep == 0
                     && (t.Feature == MainGameFeature.Ice || t.Feature == MainGameFeature.Glacier)
-                    && t.DepositLeft > 0)
+                    && t.DepositLeft > 0
+                    && Board.FirstIceTiles.Count == 0)
                 {
                     Board.FirstIceTiles.Add(index);
                 }
-                if (!wasRevealed)
+                if (MainGameStep >= 4
+                    && !holdSecondaryIce
+                    && (t.Feature == MainGameFeature.Ice || t.Feature == MainGameFeature.Glacier)
+                    && t.DepositLeft > 0
+                    && !Board.FirstIceTiles.Contains(index))
+                    SecondIceObjectiveFound = true;
+                if (!wasRevealed && !holdSecondaryIce)
                     newlyRevealed.Add(index);
             }
 
             if (newlyRevealed.Count > 0)
                 MainGameSearchedTiles.Instance?.ExtendForTiles(newlyRevealed);
 
+            if (MainGameStep >= 4)
+            {
+                RefreshSecondIceTiles();
+                MainGameController.Instance?.RefreshHandUnlocks();
+            }
+
             StoryCheck(new List<string>());
+        }
+
+        /// <summary>Survey complete — uncover ice, but hold the second pad until step 4 (same as <see cref="RevealTiles"/>).</summary>
+        public void RevealIceTilesForSurvey(IReadOnlyList<int> indices)
+        {
+            if (indices == null || indices.Count == 0) return;
+            var lit = new List<int>(indices.Count);
+            for (int i = 0; i < indices.Count; i++)
+            {
+                int index = indices[i];
+                if (index < 0 || index >= Board.Tiles.Count) continue;
+                var t = Board.At(index);
+                if (t.DepositLeft <= 0) continue;
+                if (t.Feature != MainGameFeature.Ice && t.Feature != MainGameFeature.Glacier) continue;
+                if (MainGameStep >= 4 && Board.FirstIceTiles.Contains(index)) continue;
+
+                bool holdSecondaryIce = ShouldHoldSecondaryIce(index);
+                bool was = t.Revealed;
+                if (!holdSecondaryIce)
+                {
+                    t.Revealed = true;
+                    t.Lit = true;
+                }
+                if (MainGameStep >= 4
+                    && !holdSecondaryIce
+                    && !Board.FirstIceTiles.Contains(index))
+                    SecondIceObjectiveFound = true;
+                if (!was && !holdSecondaryIce)
+                    lit.Add(index);
+            }
+
+            if (lit.Count > 0)
+                MainGameSearchedTiles.Instance?.ExtendForTiles(lit);
+            if (MainGameStep >= 4)
+            {
+                RefreshSecondIceTiles();
+                MainGameController.Instance?.RefreshHandUnlocks();
+            }
+        }
+
+        /// <summary>
+        /// Opening map and Survey Team both hold layout second ice (or any non-first ice pad)
+        /// while the step is still below 4, so the second deposit cannot leak early.
+        /// </summary>
+        public bool ShouldHoldSecondaryIce(int index)
+        {
+            if (MainGameStep >= 4) return false;
+            if (index < 0 || index >= Board.Tiles.Count) return false;
+            var t = Board.At(index);
+            if (t.DepositLeft <= 0) return false;
+            if (t.Feature != MainGameFeature.Ice && t.Feature != MainGameFeature.Glacier) return false;
+            if (Board.FirstIceTiles.Contains(index)) return false;
+            if (TryIsLayoutSecondaryIce(index)) return true;
+            return Board.FirstIceTiles.Count > 0;
+        }
+
+        bool TryIsLayoutSecondaryIce(int index)
+        {
+            int home = HomeTileIndex();
+            var ctrl = MainGameController.Instance;
+            if (home < 0 || ctrl == null || !ctrl.TryGetCell(home, out Vector2Int homeCell))
+                return false;
+            if (!ctrl.TryGetCell(index, out Vector2Int cell))
+                return false;
+            var layout = LandingSiteResourceLayout.ForHomeCell(homeCell);
+            return cell == layout.IceSecondary;
+        }
+
+        /// <summary>
+        /// Aquifer ghost: first ice may show once revealed; the second ice waits until
+        /// step 4 and a survey has found it (even if the pad leaked revealed earlier).
+        /// </summary>
+        public bool ShouldShowAquiferGhost(int tileIndex)
+        {
+            if (tileIndex < 0 || tileIndex >= Board.Tiles.Count) return false;
+            var t = Board.At(tileIndex);
+            if (t.DepositLeft <= 0) return false;
+            if (t.Feature != MainGameFeature.Ice && t.Feature != MainGameFeature.Glacier) return false;
+            if (!t.Revealed) return false;
+            if (Board.FirstIceTiles.Contains(tileIndex) || Board.FirstIceTiles.Count == 0)
+                return true;
+            if (MainGameStep < 4) return false;
+            return SecondIceObjectiveFound || SecondIceDrill();
+        }
+
+        public bool CanPlaceAnywhere(MainGameBuildingId id)
+        {
+            for (int i = 0; i < Board.Tiles.Count; i++)
+            {
+                if (Preview(i, id, out _)) return true;
+            }
+            return false;
+        }
+
+        /// <summary>Empty build hex within power reach of a finished Atmosphere Processor (unlock not required).</summary>
+        public bool HasStormPowerPad()
+        {
+            if (!TryGetOxygenProcessorTile(out int oxygenTile)) return false;
+            int reach = 2;
+            if (Research != null && Research.IsUnlocked(MainGameResearchId.LongerPowerReach))
+                reach = 3;
+            for (int i = 0; i < Board.Tiles.Count; i++)
+            {
+                var cell = Board.At(i);
+                if (cell.Building != MainGameBuildingId.None || SiteOnTile(i)) continue;
+                if (Dist(i, oxygenTile) <= reach) return true;
+            }
+            return false;
+        }
+
+        public bool CanAffordStormPowerOption(out MainGameBuildingId cheapest)
+        {
+            cheapest = MainGameBuildingId.None;
+            int minerals = GetStock(MainGameResourceId.Minerals);
+            int solarCost = MainGameData.MineralCost(MainGameBuildingId.Solar);
+            int windCost = MainGameData.MineralCost(MainGameBuildingId.WindTurbine);
+            bool affordSolar = minerals >= solarCost;
+            bool affordWind = minerals >= windCost;
+            if (affordSolar && (!affordWind || solarCost <= windCost))
+            {
+                cheapest = MainGameBuildingId.Solar;
+                return true;
+            }
+            if (affordWind)
+            {
+                cheapest = MainGameBuildingId.WindTurbine;
+                return true;
+            }
+            return false;
+        }
+
+        /// <summary>Player may finish step 4 and enter the storm chapter (built power or still able to place it).</summary>
+        public bool ReadyForStormChapter()
+        {
+            if (PowerBesideOxygen()) return true;
+            return HasStormPowerPad() && CanAffordStormPowerOption(out _);
         }
 
         public string ObjectiveText(out MainGameBuildingId suggestBuild, out bool wantDrone)
@@ -421,38 +822,109 @@ namespace GameDevTV.RTS.MainGame
                     return "Find ice: play Survey Team, paint a trail toward a yellow ?, then [OK] (3 days)";
                 case 1:
                     suggestBuild = MainGameBuildingId.Aquifer;
-                    return $"Build Ice Aquifer within 3 of ice ({MainGameData.MineralCost(MainGameBuildingId.Aquifer)} materials, {MainGameData.Get(MainGameBuildingId.Aquifer).BuildWeeks} wk)";
+                    return $"Build Ice Aquifer within 3 of ice ({MainGameData.MineralCost(MainGameBuildingId.Aquifer)} materials, {MainGameColonyTime.FormatBuildWeeks(MainGameData.Get(MainGameBuildingId.Aquifer).BuildWeeks)} build)";
                 case 2:
+                    if (AnyPoweredOxygen() && !HasFinishedMaterialsMine())
+                    {
+                        suggestBuild = MainGameBuildingId.None;
+                        if (MaterialsMineUnderConstruction)
+                            return "Deep-Core Mining Laser is building — let colony days run (2x/4x) or End Shift. Then +8 materials a shift.";
+                        if (!HasSurveyedMineralsDeposit())
+                        {
+                            wantDrone = true;
+                            return "Find the Minerals deposit: play Survey Team, paint toward a yellow ?, then [OK]. Then place a Deep-Core Mining Laser on that pad.";
+                        }
+                        return $"Build a Deep-Core Mining Laser on the Minerals pad ({MainGameData.MineMineralCost} materials, then +{MainGameData.MineHarvestPerWeek} materials a shift).";
+                    }
                     suggestBuild = MainGameBuildingId.Oxygen;
-                    return $"Build Atmosphere Processor ({MainGameData.MineralCost(MainGameBuildingId.Oxygen)} materials, {MainGameData.Get(MainGameBuildingId.Oxygen).BuildWeeks} wk)";
+                    return $"Build Atmosphere Processor ({MainGameData.MineralCost(MainGameBuildingId.Oxygen)} materials, {MainGameColonyTime.FormatBuildWeeks(MainGameData.Get(MainGameBuildingId.Oxygen).BuildWeeks)} build)";
                 case 3:
                     suggestBuild = MainGameBuildingId.Habitat;
                     if (ShuttleLandWeek >= 0)
                     {
                         int weeksLeft = Math.Max(0, ShuttleLandWeek - Week);
-                        return $"Build two Habitat Domes before the shuttle lands ({weeksLeft} week{(weeksLeft == 1 ? "" : "s")})";
+                        return $"Build two Habitat Domes before the shuttle lands ({weeksLeft} shift{(weeksLeft == 1 ? "" : "s")}). Second ice stays hidden until beds reach 20.";
                     }
-                    return "Build two Habitat Domes for the shuttle crew";
+                    return "Build two Habitat Domes for the shuttle crew. Second ice stays hidden until beds reach 20.";
                 case 4:
                 {
-                    int newIce = NewIceTile();
-                    if (newIce < 0)
+                    RefreshSecondIceTiles();
+                    if (SecondAquiferConstructionOnNewIce())
+                    {
+                        if (TryGetSecondAquiferBuildWeeks(out int done, out int total))
+                        {
+                            float frac = MainGameTimeLapse.Instance != null
+                                ? MainGameTimeLapse.Instance.WeekProgress01
+                                : 0f;
+                            string left = MainGameColonyTime.FormatSiteProgress(done, total, frac);
+                            string pace = ColonistsWorking
+                                ? "Clock runs colony days; 2x/4x speeds them. PAUSE freezes the bar."
+                                : "Crew stopped — raise Satisfaction so builds advance.";
+                            return $"Second Ice Aquifer — {left}. {pace}";
+                        }
+                        return "Second Ice Aquifer is building — let colony days run (2x/4x) or End Shift.";
+                    }
+                    if (SecondIceDrill())
+                    {
+                        if (!PowerBesideOxygen())
+                        {
+                            if (!ReadyForStormChapter())
+                            {
+                                int need = Mathf.Min(
+                                    MainGameData.MineralCost(MainGameBuildingId.Solar),
+                                    MainGameData.MineralCost(MainGameBuildingId.WindTurbine));
+                                int have = GetStock(MainGameResourceId.Minerals);
+                                if (!HasStormPowerPad())
+                                    return "Second drill online — free a tile within 2 hex of the Atmosphere Processor for storm power, or the contract fails.";
+                                return $"Second drill online — need {need} materials for storm power (have {have}). Survey mines and build before End Shift.";
+                            }
+                            suggestBuild = MainGameBuildingId.WindTurbine;
+                            return "Second drill online. Place Windmill or Solar within 2 hex of the Atmosphere Processor, then End Shift.";
+                        }
+                        if (IsSecondAquiferUnderConstruction())
+                            return "One aquifer is online; the second is still building — run 2x/4x until the pad finishes.";
+                        return "Storm power ready — End Shift to begin the dust storm countdown.";
+                    }
+                    if (!SecondIceObjectiveFound)
                     {
                         wantDrone = true;
                         return "Find more ice: play Survey Team, paint toward a yellow ?, then [OK]";
                     }
                     suggestBuild = MainGameBuildingId.Aquifer;
-                    return "Build a second ice drill (Ice Aquifer) within 3 tiles of the new ice";
+                    return "Build a second Ice Aquifer within 3 tiles of the new ice (not the first deposit).";
                 }
                 case 5:
-                    if (!HasBuilding(MainGameBuildingId.WindTurbine))
+                {
+                    if (PowerBesideOxygen())
+                        return "Store oxygen and ride out the dust storm";
+                    int windCost = MainGameData.MineralCost(MainGameBuildingId.WindTurbine);
+                    int solarCost = MainGameData.MineralCost(MainGameBuildingId.Solar);
+                    int minerals = GetStock(MainGameResourceId.Minerals);
+                    bool affordWind = minerals >= windCost;
+                    bool affordSolar = minerals >= solarCost;
+                    bool padWind = CanPlaceAnywhere(MainGameBuildingId.WindTurbine);
+                    bool padSolar = CanPlaceAnywhere(MainGameBuildingId.Solar);
+                    if (!affordWind && !affordSolar)
                     {
-                        suggestBuild = MainGameBuildingId.WindTurbine;
-                        return "Place a Windmill or Solar Array within 2 tiles of the Atmosphere Processor (wind works in the dust storm)";
+                        suggestBuild = MainGameBuildingId.None;
+                        int need = Mathf.Min(windCost, solarCost);
+                        return $"Need {need} materials for storm power (have {minerals}) — End Shift while a mine works.";
                     }
-                    return "Store oxygen and ride out the dust storm";
+                    if (!padWind && !padSolar)
+                    {
+                        suggestBuild = MainGameBuildingId.None;
+                        return "No open tile within 2 hex of the Atmosphere Processor — clear space, then add Windmill or Solar.";
+                    }
+                    if (affordWind && padWind)
+                        suggestBuild = MainGameBuildingId.WindTurbine;
+                    else if (affordSolar && padSolar)
+                        suggestBuild = MainGameBuildingId.Solar;
+                    else
+                        suggestBuild = affordWind ? MainGameBuildingId.WindTurbine : MainGameBuildingId.Solar;
+                    return "Place a Windmill or Solar Array within 2 tiles of the Atmosphere Processor (wind works in the dust storm)";
+                }
                 default:
-                    return "MainGame complete";
+                    return TerraformChapterActive ? TerraformObjectiveText() : "MainGame complete";
             }
         }
 
@@ -462,7 +934,24 @@ namespace GameDevTV.RTS.MainGame
             {
                 if (t.DepositLeft <= 0) continue;
                 if (t.Feature != MainGameFeature.Ice && t.Feature != MainGameFeature.Glacier) continue;
-                if (!t.Revealed) return true;
+                if (t.Revealed) continue;
+                if (ShouldHoldSecondaryIce(t.Index)) continue;
+                return true;
+            }
+            return false;
+        }
+
+        /// <summary>Seat/play Orbital Scan — unrevealed targets or step-4 second ice still in fog.</summary>
+        public bool WantsOrbitalScanCard()
+        {
+            if (ContractCancelled) return false;
+            if (HasUnrevealedTargets()) return true;
+            if (MainGameStep >= 4 && !SecondIceDrill())
+            {
+                RefreshSecondIceTiles();
+                if (HasUnrevealedIce()) return true;
+                int ice = SecondIceTargetTile();
+                return ice >= 0 && !Board.At(ice).Revealed;
             }
             return false;
         }
@@ -489,8 +978,8 @@ namespace GameDevTV.RTS.MainGame
 
             foreach (var node in SectorManager.Instance.Sectors[0].Nodes)
             {
-                if (node == null || node.isExplored) continue;
-                if (node.type == SectorNode.NodeType.Nexus) continue;
+                if (node == null) continue;
+                if (!MainGameResourceFog.IsActiveMysteryTarget(ctrl, node)) continue;
                 if (!ctrl.TryGetTileIndex(node.position, out int tile)) continue;
                 if (Dist(homeTile, tile) > 8) continue;
                 return true;
@@ -517,20 +1006,30 @@ namespace GameDevTV.RTS.MainGame
 
         public int NewIceTile()
         {
+            int home = HomeTileIndex();
+            int best = -1;
+            int bestDist = int.MaxValue;
+
+            void Consider(int tile)
+            {
+                if (tile < 0 || tile >= Board.Tiles.Count) return;
+                var pad = Board.At(tile);
+                if (pad.Revealed || pad.DepositLeft <= 0) return;
+                if (pad.Feature != MainGameFeature.Ice && pad.Feature != MainGameFeature.Glacier) return;
+                if (Board.FirstIceTiles.Contains(tile)) return;
+                int d = home >= 0 ? Dist(home, tile) : 0;
+                if (d < bestDist)
+                {
+                    bestDist = d;
+                    best = tile;
+                }
+            }
+
             foreach (int idx in Board.SecondIceTiles)
-            {
-                var t = Board.At(idx);
-                if (t.Revealed || t.DepositLeft <= 0) continue;
-                return idx;
-            }
+                Consider(idx);
             foreach (var t in Board.Tiles)
-            {
-                if (t.Revealed || t.DepositLeft <= 0) continue;
-                if (t.Feature != MainGameFeature.Ice && t.Feature != MainGameFeature.Glacier) continue;
-                if (Board.FirstIceTiles.Contains(t.Index)) continue;
-                return t.Index;
-            }
-            return -1;
+                Consider(t.Index);
+            return best;
         }
 
         /// <summary>Step 4 target ice: unrevealed new pad, or already-revealed non-first ice.</summary>
@@ -554,30 +1053,76 @@ namespace GameDevTV.RTS.MainGame
             return -1;
         }
 
+        /// <summary>Geometry only — no <see cref="SecondIceDrill"/> (avoids HUD stack overflow).</summary>
+        bool AquiferTileReachesNonFirstIce(int cell)
+        {
+            RefreshSecondIceTiles();
+            foreach (var t in Board.Tiles)
+            {
+                if (!t.Revealed || t.DepositLeft <= 0) continue;
+                if (t.Feature != MainGameFeature.Ice && t.Feature != MainGameFeature.Glacier) continue;
+                if (Board.FirstIceTiles.Contains(t.Index)) continue;
+                if (Dist(cell, t.Index) <= MainGameData.HarvestRange)
+                    return true;
+            }
+            return false;
+        }
+
         public bool ReachesNewIce(int cell)
         {
-            if (Board.SecondIceTiles.Count > 0)
-            {
-                foreach (int iceIdx in Board.SecondIceTiles)
-                {
-                    if (Board.At(iceIdx).DepositLeft <= 0) continue;
-                    if (Dist(cell, iceIdx) <= MainGameData.HarvestRange) return true;
-                }
+            if (MainGameStep < 4 || SecondIceDrill())
+                return true;
+            if (!AnyRevealedNonFirstIce())
                 return false;
+
+            return AquiferTileReachesNonFirstIce(cell);
+        }
+
+        public int FinishedAquiferCount()
+        {
+            int n = 0;
+            foreach (var t in Board.Tiles)
+            {
+                if (t.Building == MainGameBuildingId.Aquifer && !t.Broken) n++;
             }
-            int ice = SecondIceTargetTile();
-            if (ice < 0) return false;
-            return Dist(cell, ice) <= MainGameData.HarvestRange;
+            return n;
         }
 
         public bool SecondIceDrill()
         {
-            bool firstDepleted = FirstIceDepleted();
+            RefreshSecondIceTiles();
             foreach (var t in Board.Tiles)
             {
                 if (t.Building != MainGameBuildingId.Aquifer || t.Broken) continue;
-                if (ReachesNewIce(t.Index)) return true;
-                if (firstDepleted && AquiferReachesOtherIce(t.Index)) return true;
+                if (AquiferTileReachesNonFirstIce(t.Index) || AquiferReachesOtherIce(t.Index))
+                    return true;
+            }
+            return false;
+        }
+
+        bool SecondAquiferConstructionOnNewIce()
+        {
+            foreach (var s in Board.Sites)
+            {
+                if (s.Id != MainGameBuildingId.Aquifer) continue;
+                if (ReachesNewIce(s.Tile)) return true;
+            }
+            return false;
+        }
+
+        public bool IsSecondAquiferUnderConstruction() =>
+            MainGameStep == 4 && SecondAquiferConstructionOnNewIce();
+
+        public bool TryGetSecondAquiferBuildWeeks(out int weeksDone, out int weeksTotal)
+        {
+            weeksDone = 0;
+            weeksTotal = 0;
+            foreach (var s in Board.Sites)
+            {
+                if (s.Id != MainGameBuildingId.Aquifer || !ReachesNewIce(s.Tile)) continue;
+                weeksDone = s.WeeksDone;
+                weeksTotal = Mathf.Max(1, s.WeeksTotal);
+                return true;
             }
             return false;
         }
@@ -604,9 +1149,17 @@ namespace GameDevTV.RTS.MainGame
             if (ContractCancelled)
                 sb.AppendLine(ContractMessage);
             else if (MainGameStep >= MainGameData.MainGameSteps)
-                sb.AppendLine("MainGame complete. The contract is held.");
+            {
+                sb.AppendLine(TerraformChapterActive
+                    ? "The contract is held. Terraforming is underway."
+                    : "MainGame complete. The contract is held.");
+            }
             else
+            {
+                // Needs, crew, and the most urgent warnings first, so they show without scrolling.
+                AppendColonyAtAGlance(sb);
                 MainGameGuidance.AppendGuideBlock(sb, this);
+            }
 
             sb.AppendLine("COLONISTS");
             sb.Append(Colonists).Append(" people · ");
@@ -615,21 +1168,31 @@ namespace GameDevTV.RTS.MainGame
             if (!ColonistsWorking)
                 sb.Append(" · work resumes at ").Append(MainGameData.WorkThreshold);
             sb.AppendLine();
+            if (ContractCancelled || MainGameStep >= MainGameData.MainGameSteps)
+                AppendNeedsSummary(sb);
+            AppendNeedsAndRoster(sb);
+            AppendCrewSkills(sb);
+            AppendJobs(sb);
             sb.AppendLine();
 
-            sb.AppendLine("THIS WEEK");
+            sb.AppendLine("THIS SHIFT");
             if (!string.IsNullOrEmpty(extraActivity))
                 sb.AppendLine(extraActivity);
             if (Board.Sites.Count == 0 && string.IsNullOrEmpty(extraActivity))
                 sb.AppendLine(ColonistsWorking ? "No build on the board." : "The crew is not working.");
+            float weekFrac = MainGameTimeLapse.Instance != null
+                ? MainGameTimeLapse.Instance.WeekProgress01
+                : 0f;
             foreach (var site in Board.Sites)
             {
                 string name = MainGameData.Get(site.Id).DisplayName;
                 if (string.IsNullOrEmpty(name)) name = site.Id.ToString();
-                string verb = ColonistsWorking ? "Building" : "Waiting on";
+                bool crewed = SiteCrewed(site);
+                string verb = !ColonistsWorking ? "Waiting on" : crewed ? "Building" : "Needs crew:";
+                string left = MainGameColonyTime.FormatSiteProgress(site.WeeksDone, site.WeeksTotal, crewed ? weekFrac : 0f);
                 sb.Append(verb).Append(' ').Append(name)
-                    .Append(" · week ").Append(site.WeeksDone).Append(" of ").Append(site.WeeksTotal)
-                    .AppendLine(" done");
+                    .Append(" · ").Append(left)
+                    .AppendLine();
             }
             AppendOxygenWork(sb);
             sb.AppendLine(CurrentGoalLine());
@@ -641,18 +1204,36 @@ namespace GameDevTV.RTS.MainGame
             sb.AppendLine(GoalMark(2) + " Power the Atmosphere Processor");
             sb.Append(GoalMark(3)).Append(" Beds ").Append(TotalBeds()).Append("/20");
             if (ShuttleLandWeek >= 0 && !ShuttleLanded)
-                sb.Append(" · shuttle in ").Append(Math.Max(0, ShuttleLandWeek - Week)).Append(" wk");
+                sb.Append(" · shuttle in ").Append(Math.Max(0, ShuttleLandWeek - Week)).Append(Math.Max(0, ShuttleLandWeek - Week) == 1 ? " shift" : " shifts");
             else if (ShuttleLanded)
                 sb.Append(" · shuttle landed");
             sb.AppendLine();
             sb.AppendLine(GoalMark(4) + " Second ice drill");
+            int aqDone = FinishedAquiferCount();
+            int aqBuilding = 0;
+            foreach (var site in Board.Sites)
+                if (site.Id == MainGameBuildingId.Aquifer) aqBuilding++;
+            if (aqDone > 0 || aqBuilding > 0)
+            {
+                sb.Append("  ").Append(aqDone).Append(" aquifer");
+                if (aqDone != 1) sb.Append('s');
+                sb.Append(" online");
+                if (aqBuilding > 0)
+                    sb.Append(", ").Append(aqBuilding).Append(" still building on the map");
+                sb.AppendLine();
+            }
             sb.AppendLine(GoalMark(5) + " " + StormGoalLine());
             sb.AppendLine();
+            if (MainGameStep >= MainGameData.MainGameSteps)
+            {
+                AppendTerraformGoals(sb);
+                sb.AppendLine();
+            }
 
             int need = O2Need();
             double runway = O2Runway();
             string runwayStr = runway > 1000 ? "inf" : runway.ToString("0.0");
-            sb.Append("Air ").Append(Oxygen).Append(" · need ").Append(need).Append("/wk · ").Append(runwayStr).AppendLine(" wk left");
+            sb.Append("Air ").Append(Oxygen).Append(" · need ").Append(need).Append("/shift · ").Append(runwayStr).AppendLine(" shifts left");
             sb.Append("Ice ").Append(IceStock)
                 .Append(" · Minerals ").Append(GetStock(MainGameResourceId.Minerals)).Append(" on hand");
             return sb.ToString();
@@ -669,7 +1250,14 @@ namespace GameDevTV.RTS.MainGame
                 if (IsPowered(t.Index)) powered++;
             }
             if (processors == 0) return;
-            var info = MainGameData.Get(MainGameBuildingId.Oxygen);
+            int iceUse = 0, airOut = 0;
+            foreach (var t in Board.Tiles)
+            {
+                if (t.Building != MainGameBuildingId.Oxygen || t.Broken) continue;
+                if (!IsPowered(t.Index)) continue;
+                iceUse += IceConsumedFor(t);
+                airOut += OxygenProducedFor(t);
+            }
             if (powered == 0)
             {
                 sb.AppendLine(SolarDarkened
@@ -682,12 +1270,12 @@ namespace GameDevTV.RTS.MainGame
                 : "Camp power is feeding the Atmosphere Processor.");
             if (!ColonistsWorking)
                 sb.AppendLine("Atmosphere Processor is idle. The crew is not running it.");
-            else if (IceStock < info.IceConsumedPerWeek)
-                sb.Append("Atmosphere Processor needs ").Append(info.IceConsumedPerWeek)
+            else if (IceStock < iceUse)
+                sb.Append("Atmosphere Processor needs ").Append(iceUse)
                     .Append(" ice. Stock is ").Append(IceStock).AppendLine(".");
             else
-                sb.Append("Atmosphere Processor will make ").Append(info.OxygenProducedPerWeek)
-                    .Append(" air from ").Append(info.IceConsumedPerWeek).AppendLine(" ice.");
+                sb.Append("Atmosphere Processor will make ").Append(airOut)
+                    .Append(" air from ").Append(iceUse).AppendLine(" ice.");
         }
 
         string CurrentGoalLine()
@@ -697,12 +1285,12 @@ namespace GameDevTV.RTS.MainGame
                 case 0: return "The crew needs a surveyed ice deposit.";
                 case 1: return "The drill has to sit within 3 tiles of that ice.";
                 case 2: return "The Atmosphere Processor has to be powered and fed ice.";
-                case 3: return "The shuttle needs 20 beds. " + TotalBeds() + " are ready.";
+                case 3: return "The shuttle needs 20 beds. " + TotalBeds() + " are ready. Second ice stays hidden until then.";
                 case 4: return "A second drill has to reach a new ice deposit.";
                 case 5: return Oxygen > 0
                     ? "Keep the air above zero until the storm passes."
                     : "The air is gone.";
-                default: return "The contract is held.";
+                default: return TerraformChapterActive ? TerraformObjectiveText() : "The contract is held.";
             }
         }
 
@@ -711,9 +1299,9 @@ namespace GameDevTV.RTS.MainGame
             if (MainGameStep > 5) return "Held air through the storm";
             if (StormLandWeek < 0) return "Hold air through the storm";
             if (!DustStormActive && Week < StormLandWeek)
-                return "Hold air through the storm · in " + (StormLandWeek - Week) + " wk";
+                return "Hold air through the storm · in " + (StormLandWeek - Week) + ((StormLandWeek - Week) == 1 ? " shift" : " shifts");
             int held = Math.Max(0, Week - StormLandWeek);
-            return "Hold air through the storm · week " + Math.Min(held, MainGameData.MainGameStormWeeks)
+            return "Hold air through the storm · shift " + Math.Min(held, MainGameData.MainGameStormWeeks)
                 + "/" + MainGameData.MainGameStormWeeks + " · air " + Oxygen;
         }
 
@@ -725,6 +1313,18 @@ namespace GameDevTV.RTS.MainGame
         }
 
         public int TotalBeds()
+        {
+            int beds = 0;
+            foreach (var t in Board.Tiles)
+            {
+                if (t.Building == MainGameBuildingId.None || t.Broken) continue;
+                beds += BedsFor(t);
+            }
+            return beds;
+        }
+
+        /// <summary>Beds with no upgrade bonus. Step 3 still uses this so one upgraded dome cannot skip the 20-bed gate.</summary>
+        public int BaseBeds()
         {
             int beds = 0;
             foreach (var t in Board.Tiles)
@@ -823,7 +1423,14 @@ namespace GameDevTV.RTS.MainGame
         }
 
         /// <summary>Empty build hex beside ice (prefer adjacent) where an aquifer may sit (ignores mineral stock).</summary>
-        public bool TryFindAquiferPadNearIce(int iceTile, out int padTile)
+        public bool TryFindAquiferPadNearIce(int iceTile, out int padTile) =>
+            TryFindAquiferPadScored(iceTile, CanPlaceAquiferPad, out padTile);
+
+        /// <summary>Suggest pad for reveal ghost — geometry only (no step-4 reach / unlock gates).</summary>
+        public bool TryFindAquiferPadNearIceForGhost(int iceTile, out int padTile) =>
+            TryFindAquiferPadScored(iceTile, pad => CanSuggestAquiferPadTile(pad, iceTile), out padTile);
+
+        bool TryFindAquiferPadScored(int iceTile, System.Func<int, bool> padOk, out int padTile)
         {
             padTile = -1;
             if (iceTile < 0 || iceTile >= Board.Tiles.Count) return false;
@@ -839,7 +1446,7 @@ namespace GameDevTV.RTS.MainGame
                 for (int i = 0; i < Board.Tiles.Count; i++)
                 {
                     if (Dist(iceTile, i) != ring) continue;
-                    if (!CanPlaceAquiferPad(i)) continue;
+                    if (!padOk(i)) continue;
                     if (!ctrl.TryGetCell(i, out Vector2Int padCell)) continue;
                     float padY = ColonyTileGrid.SampleGroundY(ColonyTileGrid.CellToWorld(padCell, 0f));
                     int iceDelta = Mathf.RoundToInt(Mathf.Abs(padY - iceY) * 25f);
@@ -853,6 +1460,20 @@ namespace GameDevTV.RTS.MainGame
             return padTile >= 0;
         }
 
+        static bool CanSuggestAquiferPadTile(int padTile, int iceTile)
+        {
+            var colony = MainGameController.Instance?.Colony;
+            if (colony == null || padTile < 0 || iceTile < 0) return false;
+            var cell = colony.Board.At(padTile);
+            foreach (var s in colony.Board.Sites)
+            {
+                if (s.Tile == padTile) return false;
+            }
+            if (cell.Building != MainGameBuildingId.None) return false;
+            if (cell.Feature == MainGameFeature.Ice || cell.Feature == MainGameFeature.Glacier) return false;
+            return colony.Dist(padTile, iceTile) <= MainGameData.HarvestRange;
+        }
+
         /// <summary>Tile rules for an aquifer pad (no mineral check — hand UI shows cost).</summary>
         public bool CanPlaceAquiferPad(int tile)
         {
@@ -861,8 +1482,11 @@ namespace GameDevTV.RTS.MainGame
             if (!Unlocked.Contains(MainGameBuildingId.Aquifer)) return false;
             if (cell.Feature == MainGameFeature.Ice || cell.Feature == MainGameFeature.Glacier) return false;
             if (!HasIceInHarvestRange(tile)) return false;
-            if (MainGameStep >= 4 && !SecondIceDrill() && SecondIceTargetTile() >= 0 && !ReachesNewIce(tile))
-                return false;
+            if (MainGameStep >= 4 && !SecondIceDrill())
+            {
+                if (!SecondIceObjectiveFound) return false;
+                if (SecondIceTargetTile() >= 0 && !ReachesNewIce(tile)) return false;
+            }
             return true;
         }
 
@@ -890,12 +1514,50 @@ namespace GameDevTV.RTS.MainGame
                 int want = WeeksForJob(s.Id, s.Tile);
                 if (want < s.WeeksTotal)
                     s.WeeksTotal = Math.Max(want, s.WeeksDone);
+                // A pad advances only with a full crew on it.
+                if (!SiteCrewed(s))
+                {
+                    if (advance)
+                    {
+                        string need = SiteWaitingFor(s.Tile);
+                        log?.Add(string.IsNullOrEmpty(need)
+                            ? $"{MainGameData.Get(s.Id).DisplayName} waited — no crew free."
+                            : $"{MainGameData.Get(s.Id).DisplayName} waited — needs {need}.");
+                    }
+                    continue;
+                }
                 if (advance) s.WeeksDone++;
                 if (s.WeeksDone < s.WeeksTotal) continue;
-                Board.At(s.Tile).Building = s.Id;
-                log.Add($"Completed {MainGameData.Get(s.Id).DisplayName}");
-                Board.Sites.RemoveAt(i);
+                CompleteSite(s, log);
             }
+
+            if (MainGameStep == 4 && SecondIceDrill())
+                StoryCheck(log);
+        }
+
+        void CompleteSite(MainGameSite s, List<string> log)
+        {
+            if (s == null) return;
+            Board.At(s.Tile).Building = s.Id;
+            log?.Add($"Completed {MainGameData.Get(s.Id).DisplayName}");
+            Board.Sites.RemoveAll(x => x.Tile == s.Tile);
+            MainGameConstruction.CompleteVisualAtTile(s.Tile);
+        }
+
+        /// <summary>Time-lapse reached 100% before the next End Week — match board state to the pad.</summary>
+        public bool TryCompleteSiteFromConstruction(int tile)
+        {
+            for (int i = 0; i < Board.Sites.Count; i++)
+            {
+                var s = Board.Sites[i];
+                if (s.Tile != tile) continue;
+                if (!SiteCrewed(s)) return false;
+                CompleteSite(s, null);
+                // Freed builders claim the next waiting pad right away.
+                AssignJobs(null);
+                return true;
+            }
+            return false;
         }
 
         public List<string> EndWeek()
@@ -906,17 +1568,22 @@ namespace GameDevTV.RTS.MainGame
                 log.Add(ContractMessage);
                 return log;
             }
-            if (MainGameStep >= MainGameData.MainGameSteps)
+            if (MainGameStep >= MainGameData.MainGameSteps && !TerraformChapterActive)
             {
                 Week++;
                 log.Add("MainGame complete");
                 return log;
             }
 
+            IceHarvestedThisWeek = 0;
+            AirProducedThisWeek = 0;
             bool crewWorking = ColonistsWorking;
             bool processorProducedThisWeek = false;
             if (!crewWorking)
                 log.Add("Colonists stopped. Satisfaction is too low to work.");
+
+            // 0) Idle colonists claim jobs (life support, latest order, construction, research).
+            AssignJobs(log);
 
             // 1) Advance sites when the crew is working. A closer finished building shortens the haul mid-job.
             SettleSites(log, advance: crewWorking);
@@ -941,13 +1608,14 @@ namespace GameDevTV.RTS.MainGame
                         if (gained >= cap) break;
                     }
                     IceStock += gained;
+                    IceHarvestedThisWeek += gained;
                 }
 
                 // 2b) Typed mines on uncovered deposits (individual stocks, not Materials).
                 foreach (var (type, take) in mineSources)
                 {
                     if (take == null) continue;
-                    int gained = take(MainGameData.MineHarvestPerWeek);
+                    int gained = take(MineHarvestWanted(type));
                     if (gained <= 0) continue;
                     AddStock(type, gained);
                     log.Add($"+{gained} {MainGameResourceIdUtil.ToTypeName(type)} from mine");
@@ -958,12 +1626,14 @@ namespace GameDevTV.RTS.MainGame
                 {
                     if (t.Building != MainGameBuildingId.Oxygen || t.Broken) continue;
                     if (!IsPowered(t.Index)) { log.Add("Atmosphere Processor unpowered"); continue; }
-                    var info = MainGameData.Get(MainGameBuildingId.Oxygen);
-                    if (IceStock < info.IceConsumedPerWeek) { log.Add("Atmosphere Processor starved for ice"); continue; }
-                    IceStock -= info.IceConsumedPerWeek;
-                    Oxygen += info.OxygenProducedPerWeek;
+                    int iceUse = IceConsumedFor(t);
+                    if (IceStock < iceUse) { log.Add("Atmosphere Processor starved for ice"); continue; }
+                    IceStock -= iceUse;
+                    int air = OxygenProducedFor(t);
+                    Oxygen += air;
+                    AirProducedThisWeek += air;
                     processorProducedThisWeek = true;
-                    log.Add($"+{info.OxygenProducedPerWeek} air. Colonists ran the Atmosphere Processor.");
+                    log.Add($"+{air} air. Colonists ran the Atmosphere Processor.");
                 }
             }
 
@@ -974,13 +1644,18 @@ namespace GameDevTV.RTS.MainGame
             bool airCritical = breathed < need;
             if (airCritical) log.Add("AIR CRITICAL: not enough oxygen");
 
+            // 4b) Daily needs: food, a day off, waste (counted per colony day). Fatigue, rest, sickness.
+            SettleNeeds(log, crewWorking);
+
             // 5) Shuttle
             if (!ShuttleLanded && ShuttleLandWeek >= 0 && Week + 1 >= ShuttleLandWeek)
             {
                 ShuttleLanded = true;
-                Colonists += MainGameData.MainGameShuttleSize;
+                AddShuttleColonists(MainGameData.MainGameShuttleSize);
                 log.Add($"{MainGameData.MainGameShuttleSize} colonists landed");
             }
+
+            ArriveRequestedCrew(log);
 
             // 6) Storm start
             if (StormLandWeek >= 0 && Week + 1 >= StormLandWeek)
@@ -997,10 +1672,15 @@ namespace GameDevTV.RTS.MainGame
 
             ApplySatisfaction(airCritical);
             ApplyFaith(airCritical, processorProducedThisWeek);
-            if (Satisfaction <= 0)
-                CancelContract("The corporation cancelled the contract. Colonist satisfaction is too low.");
-            else if (Faith <= 0 && !TryExtendContractForAirReserves(need, log))
-                CancelContract("The corporation lost faith in this mission and cancelled the contract.");
+            // Freed and rested colonists claim jobs for the coming week.
+            AssignJobs(log);
+            if (MainGameStep < MainGameData.MainGameSteps)
+            {
+                if (Satisfaction <= 0)
+                    CancelContract("The corporation cancelled the contract. Colonist satisfaction is too low.");
+                else if (Faith <= 0 && !TryExtendContractForAirReserves(need, log))
+                    CancelContract("The corporation lost faith in this mission and cancelled the contract.");
+            }
 
             if (ContractCancelled)
             {
@@ -1011,25 +1691,33 @@ namespace GameDevTV.RTS.MainGame
 
             StoryCheck(log);
             stepMarked = MainGameStep;
+            if (TerraformChapterActive)
+                TickTerraform(log);
 
-            if (DustStormActive && Oxygen <= 0)
+            if (DustStormActive && Oxygen <= 0 && MainGameStep < MainGameData.MainGameSteps)
             {
                 CancelContract("The corporation cancelled the contract. The mission ran out of air.");
                 log.Add(ContractMessage);
             }
+            // Early warnings for the coming week, while there is still time to act.
+            if (!ContractCancelled)
+                AppendHeadsUp(log);
             return log;
         }
 
         void ApplySatisfaction(bool airCritical)
         {
+            // Colony-wide rules apply to every colonist; personal needs (hunger, day off, waste) were queued in SettleNeeds.
+            int delta = 0;
             if (airCritical)
-                Satisfaction -= MainGameData.AirCriticalSatisfactionLoss;
+                delta -= MainGameData.AirCriticalSatisfactionLoss;
             if (ShuttleLanded && TotalBeds() < Colonists)
-                Satisfaction -= MainGameData.UnhousedSatisfactionLoss;
+                delta -= MainGameData.UnhousedSatisfactionLoss;
             bool bedsCovered = !ShuttleLanded || TotalBeds() >= Colonists;
             if (!airCritical && bedsCovered)
-                Satisfaction += MainGameData.NeedsMetSatisfactionGain;
-            Satisfaction = Math.Clamp(Satisfaction, 0, 100);
+                delta += MainGameData.NeedsMetSatisfactionGain;
+            // Satisfaction = average colonist morale (each clamped 0–100).
+            ApplyMoraleAndRecompute(delta);
         }
 
         void ApplyFaith(bool airCritical, bool processorProducedThisWeek)
@@ -1040,7 +1728,7 @@ namespace GameDevTV.RTS.MainGame
                 Faith += MainGameData.StepAdvancedFaithGain;
             else if (HadSteadyWeek(airCritical, processorProducedThisWeek))
                 Faith += MainGameData.SteadyWeekFaithGain;
-            else
+            else if (!(MainGameStep == 4 && !SecondIceDrill()))
                 Faith -= MainGameData.QuietWeekFaithLoss;
 
             int window = MainGameData.DeadlinePressureWeeks;
@@ -1106,7 +1794,7 @@ namespace GameDevTV.RTS.MainGame
             0 => AnyRevealedIce(),
             1 => AnyCompleteAquiferReachingIce(),
             2 => AnyPoweredOxygen(),
-            3 => TotalBeds() >= 20,
+            3 => BaseBeds() >= 20,
             4 => SecondIceDrill(),
             5 => StormLandWeek >= 0
                 && Week >= StormLandWeek + MainGameData.MainGameStormWeeks
@@ -1117,6 +1805,8 @@ namespace GameDevTV.RTS.MainGame
         public void StoryCheck(List<string> log)
         {
             log ??= new List<string>();
+            if (MainGameStep == 2)
+                MainGameMineExtractor.RebindFinishedMines();
             bool advanced;
             do
             {
@@ -1139,6 +1829,7 @@ namespace GameDevTV.RTS.MainGame
                         {
                             Unlocked.Add(MainGameBuildingId.Oxygen);
                             MainGameStep = 2;
+                            EnqueueUpgradeJuncture("prologue:2");
                             log.Add(MainGameGuidance.StepAdvancedNarration(MainGameStep));
                             advanced = true;
                         }
@@ -1146,10 +1837,16 @@ namespace GameDevTV.RTS.MainGame
                     case 2:
                         if (StepIsComplete(2))
                         {
+                            if (!HasFinishedMaterialsMine())
+                            {
+                                MainGameController.Instance?.EnsureMaterialsSurveyTarget();
+                                break;
+                            }
                             Unlocked.Add(MainGameBuildingId.Habitat);
                             if (ShuttleLandWeek < 0)
                                 ShuttleLandWeek = Week + MainGameData.MainGameShuttleWeeks;
                             MainGameStep = 3;
+                            EnqueueUpgradeJuncture("prologue:3");
                             log.Add(MainGameGuidance.StepAdvancedNarration(MainGameStep));
                             advanced = true;
                         }
@@ -1157,10 +1854,16 @@ namespace GameDevTV.RTS.MainGame
                     case 3:
                         if (StepIsComplete(3))
                         {
+                            Unlocked.Add(MainGameBuildingId.Solar);
+                            Unlocked.Add(MainGameBuildingId.WindTurbine);
+                            // Colonist needs: food and day-off buildings once the shuttle beds are ready.
+                            Unlocked.Add(MainGameBuildingId.Greenhouse);
+                            Unlocked.Add(MainGameBuildingId.Commons);
                             MainGameStep = 4;
+                            EnqueueUpgradeJuncture("prologue:4");
                             log.Add(MainGameGuidance.StepAdvancedNarration(MainGameStep));
                             // Ensure a second hidden ice pad exists for the drone objective.
-                            MainGameController.Instance?.EnsureMinimumIceDeposits(2);
+                            MainGameController.Instance?.EnsureSecondIceSurveyTarget();
                             RefreshSecondIceTiles();
                             advanced = true;
                         }
@@ -1168,16 +1871,19 @@ namespace GameDevTV.RTS.MainGame
                     case 4:
                         if (StepIsComplete(4))
                         {
-                            Unlocked.Add(MainGameBuildingId.Solar);
-                            Unlocked.Add(MainGameBuildingId.WindTurbine);
-                            // Mines are optional but costly — always leave room for storm power.
-                            int windCost = MainGameData.MineralCost(MainGameBuildingId.WindTurbine);
-                            int haveMinerals = GetStock(MainGameResourceId.Minerals);
-                            if (haveMinerals < windCost)
-                                AddStock(MainGameResourceId.Minerals, windCost - haveMinerals);
+                            if (!PowerBesideOxygen())
+                            {
+                                if (!ReadyForStormChapter())
+                                {
+                                    CancelContract(
+                                        "The corporation cancelled the contract. There was no way to storm-proof the Atmosphere Processor.");
+                                }
+                                break;
+                            }
                             if (StormLandWeek < 0)
                                 StormLandWeek = Week + MainGameData.MainGameStormWeeks;
                             MainGameStep = 5;
+                            EnqueueUpgradeJuncture("prologue:5");
                             log.Add(MainGameGuidance.StepAdvancedNarration(MainGameStep));
                             advanced = true;
                         }
@@ -1187,6 +1893,7 @@ namespace GameDevTV.RTS.MainGame
                         {
                             DustStormActive = false;
                             MainGameStep = 6;
+                            EnqueueUpgradeJuncture("prologue:6");
                             log.Add(MainGameGuidance.StepAdvancedNarration(MainGameStep));
                             advanced = true;
                         }
@@ -1230,12 +1937,27 @@ namespace GameDevTV.RTS.MainGame
 
         void PopulateFirstIceTiles()
         {
+            if (Board.FirstIceTiles.Count > 0)
+            {
+                EnsureSingleFirstIceAnchor();
+                return;
+            }
+            int home = HomeTileIndex();
+            int best = -1;
+            int bestD = int.MaxValue;
             foreach (var t in Board.Tiles)
             {
                 if (!t.Revealed || t.DepositLeft <= 0) continue;
                 if (t.Feature != MainGameFeature.Ice && t.Feature != MainGameFeature.Glacier) continue;
-                Board.FirstIceTiles.Add(t.Index);
+                int d = home >= 0 ? Dist(home, t.Index) : 0;
+                if (d < bestD)
+                {
+                    bestD = d;
+                    best = t.Index;
+                }
             }
+            if (best >= 0)
+                Board.FirstIceTiles.Add(best);
         }
 
         bool AnyCompleteAquiferReachingIce()
@@ -1248,7 +1970,7 @@ namespace GameDevTV.RTS.MainGame
             return false;
         }
 
-        bool AnyPoweredOxygen()
+        public bool AnyPoweredOxygen()
         {
             foreach (var t in Board.Tiles)
             {

@@ -33,6 +33,9 @@ namespace GameDevTV.RTS.UI
         private Slider musicSlider;
         private Slider sfxSlider;
 
+        /// <summary>When MainGame runs, Esc only freezes via <see cref="MainGameTimeLapse"/> — not raw timeScale.</summary>
+        bool mainGamePausedForThisMenu;
+
         /// <summary>True when Research card opened pause for a project pick.</summary>
         bool researchPickPending;
         Transform researchLadderRoot;
@@ -101,6 +104,9 @@ namespace GameDevTV.RTS.UI
 
         public void TogglePause()
         {
+            var clock = MainGameTimeLapse.Instance;
+            bool mainGame = MainGameController.IsActive && clock != null && !clock.RunEnded;
+
             isPaused = !isPaused;
 
             // Build sliders when opening — catches late UI / domain reload cases.
@@ -122,7 +128,22 @@ namespace GameDevTV.RTS.UI
             if (!isPaused && slotPanel != null)
                 slotPanel.SetActive(false);
 
-            Time.timeScale = isPaused ? 0f : 1f;
+            if (mainGame)
+            {
+                if (isPaused)
+                {
+                    mainGamePausedForThisMenu = !clock.IsPaused;
+                    if (mainGamePausedForThisMenu)
+                        clock.SetSpeed(MainGameTimeLapse.Speed.Pause);
+                }
+                else if (mainGamePausedForThisMenu)
+                {
+                    clock.TogglePause();
+                    mainGamePausedForThisMenu = false;
+                }
+            }
+            else
+                Time.timeScale = isPaused ? 0f : 1f;
 
             if (isPaused)
                 SyncVolumeSlidersFromAudio();
@@ -310,7 +331,7 @@ namespace GameDevTV.RTS.UI
                     researchHintLabel.text = "Pick a locked project to begin.";
                 else if (!canStart)
                     researchHintLabel.text =
-                        $"In progress: {MainGameResearch.DisplayName(research.Active)} — {research.WeeksRemaining} wk left";
+                        $"In progress: {MainGameResearch.DisplayName(research.Active)} — {research.WeeksRemaining} shift{(research.WeeksRemaining == 1 ? "" : "s")} left";
                 else
                     researchHintLabel.text = "Tap a locked project to begin (no Active).";
             }
@@ -342,13 +363,13 @@ namespace GameDevTV.RTS.UI
                 }
                 else if (research.Active == id)
                 {
-                    label.text = $"{name} — in progress ({research.WeeksRemaining} wk left)";
+                    label.text = $"{name} — in progress ({research.WeeksRemaining} shift{(research.WeeksRemaining == 1 ? "" : "s")} left)";
                     label.color = new Color(0.95f, 0.85f, 0.4f, 1f);
                     btn.interactable = false;
                 }
                 else
                 {
-                    label.text = $"{name} — {weeks} wk (locked)";
+                    label.text = $"{name} — {weeks} shift{(weeks == 1 ? "" : "s")} (locked)";
                     label.color = new Color(0.7f, 0.75f, 0.85f, 1f);
                     btn.interactable = canStart;
                 }
@@ -375,7 +396,7 @@ namespace GameDevTV.RTS.UI
             CardDeckController.Instance?.ConsumeResearchCardFromHand();
             MainGameHUD.Instance?.ShowNote(new List<string>
             {
-                $"Research started: {MainGameResearch.DisplayName(id)} ({MainGameData.ResearchWeeks(id)} wk)."
+                $"Research started: {MainGameResearch.DisplayName(id)} ({MainGameData.ResearchWeeks(id)} shift{(MainGameData.ResearchWeeks(id) == 1 ? "" : "s")})."
             });
             RefreshResearchLadder();
         }

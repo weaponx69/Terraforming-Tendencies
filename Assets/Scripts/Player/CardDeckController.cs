@@ -739,9 +739,11 @@ namespace GameDevTV.RTS.Player
                 if (scan != null) next.Add(scan);
             }
 
-            // Company Orbital Scan: paid ping toward unrevealed ice when the team is free.
-            if (!cancelled && !surveying && colony != null && colony.HasUnrevealedTargets())
+            // Company Orbital Scan: ping hidden ice/deposits (step-4 second ice too — even while Survey is armed).
+            if (!cancelled && colony != null && colony.WantsOrbitalScanCard())
             {
+                if (colony.MainGameStep >= 4 && !colony.SecondIceDrill())
+                    MainGameController.Instance?.EnsureMinimumIceDeposits(2);
                 BlueprintCardSO orbital = null;
                 foreach (var c in masterDeck)
                 {
@@ -794,7 +796,11 @@ namespace GameDevTV.RTS.Player
             }
 
             // Typed mines for Survey-uncovered deposits (individual resources).
-            if (colony != null)
+            // Step 1: keep the hand on the Ice Aquifer — iron/gas mines confuse that beat.
+            bool deferTypedMines = colony != null
+                && colony.MainGameStep == 1
+                && colony.FinishedAquiferCount() < 1;
+            if (colony != null && !deferTypedMines)
             {
                 foreach (var res in colony.KnownResources)
                 {
@@ -842,23 +848,38 @@ namespace GameDevTV.RTS.Player
 
         BlueprintCardSO FindMainGameCard(MainGameBuildingId id)
         {
+            BlueprintCardSO canonical = LoadCanonicalMainGameUnlockCard(id);
+            if (canonical != null) return canonical;
+
             foreach (var c in masterDeck)
             {
-                if (MainGameCardMap.TryGetMainGameId(c, out var mapped) && mapped == id)
-                    return c;
+                if (IsMainGameUnlockCardForBuilding(c, id)) return c;
             }
 
-            // Resource fallbacks by known asset paths
-            return id switch
-            {
-                MainGameBuildingId.Aquifer => EnsureStarterCard<UnlockBuildingCardSO>("Cards/WaterIceAquiferCard"),
-                MainGameBuildingId.Oxygen => EnsureStarterCard<UnlockBuildingCardSO>("Cards/OxygenProcessorCard"),
-                MainGameBuildingId.Solar => EnsureStarterCard<UnlockBuildingCardSO>("Cards/SolarPanelCard"),
-                MainGameBuildingId.Habitat => EnsureStarterCard<UnlockBuildingCardSO>("Cards/HabitatCard"),
-                MainGameBuildingId.WindTurbine => EnsureStarterCard<UnlockBuildingCardSO>("Cards/GeothermalGeneratorCard"),
-                _ => null
-            };
+            return null;
         }
+
+        static bool IsMainGameUnlockCardForBuilding(BlueprintCardSO c, MainGameBuildingId id)
+        {
+            if (!MainGameCardMap.TryGetMainGameId(c, out var mapped) || mapped != id) return false;
+            if (c is UnlockBuildingCardSO unlock
+                && unlock.buildingToUnlock != null
+                && BuildingSiteRegistry.IsMineBuilding(unlock.buildingToUnlock))
+                return false;
+            return true;
+        }
+
+        BlueprintCardSO LoadCanonicalMainGameUnlockCard(MainGameBuildingId id) => id switch
+        {
+            MainGameBuildingId.Aquifer => EnsureStarterCardSafe<UnlockBuildingCardSO>("Cards/WaterIceAquiferCard"),
+            MainGameBuildingId.Oxygen => EnsureStarterCardSafe<UnlockBuildingCardSO>("Cards/OxygenProcessorCard"),
+            MainGameBuildingId.Solar => EnsureStarterCardSafe<UnlockBuildingCardSO>("Cards/SolarPanelCard"),
+            MainGameBuildingId.Habitat => EnsureStarterCardSafe<UnlockBuildingCardSO>("Cards/HabitatCard"),
+            MainGameBuildingId.WindTurbine => EnsureStarterCardSafe<UnlockBuildingCardSO>("Cards/GeothermalGeneratorCard"),
+            MainGameBuildingId.Greenhouse => EnsureStarterCardSafe<UnlockBuildingCardSO>("Cards/SolarGreenhouseCard"),
+            MainGameBuildingId.Commons => EnsureStarterCardSafe<UnlockBuildingCardSO>("Cards/UrbanGreenCommonsCard"),
+            _ => null
+        };
 
         /// <summary>
         /// After a reserved-site build already succeeded, consume the hand card without

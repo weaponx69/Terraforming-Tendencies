@@ -46,6 +46,7 @@ namespace GameDevTV.RTS.UI
         bool chromeRetracted;
         bool statsDetailExpanded = true;
         MainGameBriefingPanel briefing;
+        MainGameUpgradePanel upgradePanel;
         MainGameResearchPickerUI researchPicker;
         float reportClearAt;
         float nextHudRefreshTime;
@@ -56,7 +57,7 @@ namespace GameDevTV.RTS.UI
         static float BannerHeight => MainGameUiLayout.BannerHeight;
         const float StatsHeaderHeight = 92f;
         static float BannerRightReserve => MainGameUiLayout.StatsPanelWidth + MainGameUiLayout.BannerRightReserveExtra;
-        const int HudLayoutVersion = 18;
+        const int HudLayoutVersion = 19;
         const float LeftHudInset = 22f;
         static float AboveCardDockY => MainGameUiLayout.AboveCardDockY;
         static int builtHudLayoutVersion;
@@ -89,6 +90,8 @@ namespace GameDevTV.RTS.UI
         void ClearBuiltUi()
         {
             statsScroll = null;
+            lastStatsScrollSet = -1f;
+            statsUserScrolled = false;
             statsContent = null;
             statsScrollGo = null;
             statsPanelToggleButton = null;
@@ -151,7 +154,259 @@ namespace GameDevTV.RTS.UI
                 weekReportText.text = "";
                 weekReportText.gameObject.SetActive(false);
             }
+            SyncWeekReportBackdrop();
+            TickComplaintBubble();
+            if ((Time.frameCount % 3) == 0)
+                GameDevTV.RTS.UI.Components.BuildingNameHoverLabel.TickMainGameNameplates();
         }
+
+        // ── White notes backdrop ─────────────────────────────────────────────────
+        const float WeekReportWidth = 520f;
+        const float WeekReportHeight = 180f;
+        Image weekReportBg;
+        string weekReportBgText;
+
+        void SyncWeekReportBackdrop()
+        {
+            if (weekReportBg == null || weekReportText == null) return;
+            bool on = weekReportText.gameObject.activeSelf && !string.IsNullOrEmpty(weekReportText.text);
+            if (weekReportBg.gameObject.activeSelf != on) weekReportBg.gameObject.SetActive(on);
+            if (!on || weekReportBgText == weekReportText.text) return;
+            weekReportBgText = weekReportText.text;
+            Vector2 pref = weekReportText.GetPreferredValues(weekReportText.text, WeekReportWidth, 0f);
+            float h = Mathf.Min(WeekReportHeight, pref.y) + 14f;
+            float w = Mathf.Min(WeekReportWidth, pref.x) + 20f;
+            weekReportBg.rectTransform.sizeDelta = new Vector2(w, h);
+        }
+
+        // ── Colonist complaint bubble (food, beds, rest) ─────────────────────────
+        const float ComplaintBubbleSeconds = 14f;
+        GameObject complaintBubble;
+        CanvasGroup complaintBubbleGroup;
+        TextMeshProUGUI complaintNameText;
+        TextMeshProUGUI complaintBodyText;
+        RectTransform complaintBubbleRt;
+        readonly List<string> complaintKeys = new List<string>(3);
+        // Bubbles stay until clicked (Brian t613u). Newest first; a click shows the next ones.
+        readonly List<MainGameColony.ColonistComplaint> complaintQueue = new List<MainGameColony.ColonistComplaint>(6);
+        const int ComplaintQueueMax = 6;
+        int complaintShownCount;
+
+        /// <summary>Speech bubble is up and visible (playtest probe).</summary>
+        public static bool ComplaintBubbleVisible =>
+            Instance != null && Instance.complaintBubble != null && Instance.complaintBubble.activeInHierarchy
+            && (Instance.complaintBubbleGroup == null || Instance.complaintBubbleGroup.alpha > 0.01f);
+
+        /// <summary>Screen center of the speech bubble, origin bottom-left (playtest probe).</summary>
+        public static bool TryGetComplaintBubbleScreenCenter(out Vector2 center)
+        {
+            center = default;
+            if (!ComplaintBubbleVisible) return false;
+            Instance.complaintBubbleRt.GetWorldCorners(overlapCorners);
+            center = (overlapCorners[0] + overlapCorners[2]) * 0.5f;
+            return true;
+        }
+
+        /// <summary>Last complaint lines shown (newest first) — for playtests and probes.</summary>
+        public static string LastComplaintLine { get; private set; } = "";
+
+        static readonly Vector3[] overlapCorners = new Vector3[4];
+
+        /// <summary>
+        /// True when a screen-space box (center + half size, pixels, origin bottom-left) touches the
+        /// colonist speech bubble or the white notes backdrop. OnGUI world labels (deposit names)
+        /// draw above every canvas, so they use this to stay off those boxes (Brian t612u).
+        /// </summary>
+        public static bool OverlapsNotesOrComplaint(Vector2 center, float halfWidth, float halfHeight)
+        {
+            var hud = Instance;
+            if (hud == null) return false;
+            if (hud.complaintBubbleRt != null && hud.complaintBubble.activeInHierarchy
+                && (hud.complaintBubbleGroup == null || hud.complaintBubbleGroup.alpha > 0.01f)
+                && BoxTouches(hud.complaintBubbleRt, center, halfWidth, halfHeight))
+                return true;
+            if (hud.weekReportBg != null && hud.weekReportBg.gameObject.activeInHierarchy
+                && BoxTouches(hud.weekReportBg.rectTransform, center, halfWidth, halfHeight))
+                return true;
+            return false;
+        }
+
+        static bool BoxTouches(RectTransform rt, Vector2 center, float halfWidth, float halfHeight)
+        {
+            // Screen Space Overlay: world corners are screen pixels.
+            rt.GetWorldCorners(overlapCorners);
+            float minX = overlapCorners[0].x, minY = overlapCorners[0].y;
+            float maxX = overlapCorners[2].x, maxY = overlapCorners[2].y;
+            return center.x + halfWidth > minX && center.x - halfWidth < maxX
+                && center.y + halfHeight > minY && center.y - halfHeight < maxY;
+        }
+
+        void BuildComplaintBubble(Transform parent)
+        {
+            complaintBubble = new GameObject("ColonistComplaint", typeof(RectTransform));
+            complaintBubble.transform.SetParent(parent, false);
+            complaintBubbleRt = (RectTransform)complaintBubble.transform;
+            complaintBubbleRt.anchorMin = complaintBubbleRt.anchorMax = new Vector2(0f, 0f);
+            complaintBubbleRt.pivot = new Vector2(0f, 0f);
+            complaintBubbleRt.anchoredPosition = new Vector2(LeftHudInset, AboveCardDockY + 84f + WeekReportHeight + 22f);
+            complaintBubbleRt.sizeDelta = new Vector2(WeekReportWidth, 110f);
+            complaintBubbleGroup = complaintBubble.AddComponent<CanvasGroup>();
+            complaintBubbleGroup.blocksRaycasts = true;
+            complaintBubbleGroup.interactable = true;
+            var bg = complaintBubble.AddComponent<Image>();
+            bg.color = new Color(1f, 0.95f, 0.80f, 0.97f);
+            // Click the bubble to dismiss it. A Button under the pointer also makes
+            // UiPlaythroughUtil.PointerBlocksWorldInteraction true, so the click never selects,
+            // places or surveys anything behind the bubble.
+            bg.raycastTarget = true;
+            var dismiss = complaintBubble.AddComponent<Button>();
+            dismiss.transition = Selectable.Transition.None;
+            var nav = dismiss.navigation;
+            nav.mode = Navigation.Mode.None;
+            dismiss.navigation = nav;
+            dismiss.onClick.AddListener(DismissComplaintBubble);
+            var border = complaintBubble.AddComponent<Outline>();
+            border.effectColor = new Color(0.85f, 0.38f, 0.08f, 1f);
+            border.effectDistance = new Vector2(3f, -3f);
+
+            // Speech tail pointing down toward the colony / notes.
+            var tail = new GameObject("Tail", typeof(RectTransform));
+            tail.transform.SetParent(complaintBubble.transform, false);
+            var tailImg = tail.AddComponent<Image>();
+            tailImg.color = bg.color;
+            tailImg.raycastTarget = false;
+            var tailRt = (RectTransform)tail.transform;
+            tailRt.anchorMin = tailRt.anchorMax = new Vector2(0f, 0f);
+            tailRt.pivot = new Vector2(0.5f, 0.5f);
+            tailRt.anchoredPosition = new Vector2(44f, 0f);
+            tailRt.sizeDelta = new Vector2(22f, 22f);
+            tailRt.localRotation = Quaternion.Euler(0f, 0f, 45f);
+            tail.transform.SetAsFirstSibling();
+
+            complaintNameText = MakeLabel(complaintBubble.transform, "Speaker", 18, TextAlignmentOptions.TopLeft,
+                new Vector2(0f, 1f), new Vector2(1f, 1f), Vector2.zero, Vector2.zero);
+            var nameRt = complaintNameText.rectTransform;
+            nameRt.pivot = new Vector2(0f, 1f);
+            nameRt.offsetMin = new Vector2(14f, -34f);
+            nameRt.offsetMax = new Vector2(-14f, -8f);
+            complaintNameText.fontStyle = FontStyles.Bold;
+            complaintNameText.color = new Color(0.62f, 0.22f, 0.02f, 1f);
+
+            complaintBodyText = MakeLabel(complaintBubble.transform, "Says", 20, TextAlignmentOptions.TopLeft,
+                new Vector2(0f, 0f), new Vector2(1f, 1f), Vector2.zero, Vector2.zero);
+            var bodyRt = complaintBodyText.rectTransform;
+            bodyRt.pivot = new Vector2(0f, 1f);
+            bodyRt.offsetMin = new Vector2(14f, 10f);
+            bodyRt.offsetMax = new Vector2(-14f, -34f);
+            complaintBodyText.color = new Color(0.10f, 0.07f, 0.05f, 1f);
+            complaintBodyText.textWrappingMode = TextWrappingModes.Normal;
+            complaintBubble.SetActive(false);
+        }
+
+        void ShowComplaints(List<MainGameColony.ColonistComplaint> complaints)
+        {
+            if (complaints == null || complaints.Count == 0) return;
+            int noted = Mathf.Min(2, complaints.Count);
+            for (int i = noted - 1; i >= 0; i--)
+                PrependNote(complaints[i].Line);
+            LastComplaintLine = complaints[0].Line;
+
+            // New complaints go to the front; an older line about the same thing is replaced.
+            for (int i = complaints.Count - 1; i >= 0; i--)
+            {
+                var c = complaints[i];
+                complaintQueue.RemoveAll(q => q.Key == c.Key);
+                complaintQueue.Insert(0, c);
+            }
+            if (complaintQueue.Count > ComplaintQueueMax)
+                complaintQueue.RemoveRange(ComplaintQueueMax, complaintQueue.Count - ComplaintQueueMax);
+            RenderComplaintBubble();
+        }
+
+        void RenderComplaintBubble()
+        {
+            if (complaintBubble == null) return;
+            complaintKeys.Clear();
+            complaintShownCount = 0;
+            if (complaintQueue.Count == 0)
+            {
+                complaintBubble.SetActive(false);
+                return;
+            }
+            var top = complaintQueue[0];
+            complaintShownCount = Mathf.Min(2, complaintQueue.Count);
+            complaintKeys.Add(top.Key);
+            complaintNameText.text = MainGameUiText.SanitizeForTmp($"{top.Speaker.ToUpperInvariant()} · {top.Role} says:");
+            string body = $"\"{top.Text}\"";
+            if (complaintShownCount > 1)
+            {
+                var second = complaintQueue[1];
+                complaintKeys.Add(second.Key);
+                body += $"\n<size=17><b>{second.Speaker}:</b> \"{second.Text}\"</size>";
+            }
+            int more = complaintQueue.Count - complaintShownCount;
+            body += more > 0
+                ? $"\n<size=15><i>Click to dismiss · {more} more waiting</i></size>"
+                : "\n<size=15><i>Click to dismiss</i></size>";
+            complaintBodyText.text = MainGameUiText.SanitizeForTmp(body);
+            Vector2 pref = complaintBodyText.GetPreferredValues(complaintBodyText.text, WeekReportWidth - 28f, 0f);
+            complaintBubbleRt.sizeDelta = new Vector2(WeekReportWidth, Mathf.Clamp(pref.y + 50f, 80f, 290f));
+            complaintBubble.SetActive(true);
+            complaintBubble.transform.SetAsLastSibling();
+            if (briefing != null) briefing.transform.SetAsLastSibling();
+        }
+
+        /// <summary>Bubble clicked: drop the lines it showed and show what is still waiting.</summary>
+        public void DismissComplaintBubble()
+        {
+            if (complaintShownCount > 0)
+                complaintQueue.RemoveRange(0, Mathf.Min(complaintShownCount, complaintQueue.Count));
+            RenderComplaintBubble();
+        }
+
+        void TickComplaintBubble()
+        {
+            if (complaintBubble == null || !complaintBubble.activeSelf) return;
+            // No timer: the bubble stays until clicked. Hidden (and click-through) under a briefing.
+            bool hold = BriefingBlocksClicks;
+            complaintBubbleGroup.alpha = hold ? 0f : 1f;
+            complaintBubbleGroup.blocksRaycasts = !hold;
+            complaintBubbleGroup.interactable = !hold;
+        }
+
+        /// <summary>A line whose problem is fixed leaves the bubble (it would be stale advice).</summary>
+        void ClearSolvedComplaintBubble(MainGameColony colony)
+        {
+            if (complaintQueue.Count == 0 || colony == null) return;
+            var live = new HashSet<string>();
+            foreach (var c in colony.ForecastComplaints()) live.Add(c.Key);
+            int before = complaintQueue.Count;
+            complaintQueue.RemoveAll(q => !live.Contains(q.Key));
+            if (complaintQueue.Count != before) RenderComplaintBubble();
+        }
+
+        static string HandCardKeyForObjective(MainGameColony colony, MainGameBuildingId suggest, bool wantDrone)
+        {
+            if (wantDrone) return "Survey";
+            switch (suggest)
+            {
+                case MainGameBuildingId.Aquifer: return "Aquifer";
+                case MainGameBuildingId.Oxygen: return "Atmosphere";
+                case MainGameBuildingId.Habitat: return "Habitat";
+                case MainGameBuildingId.WindTurbine: return "Windmill";
+                case MainGameBuildingId.Solar: return "Solar Array";
+                case MainGameBuildingId.Greenhouse: return "Greenhouse";
+                case MainGameBuildingId.Commons: return "Commons";
+            }
+            if (colony != null && colony.AsksForMaterialsMine() && !colony.HasFinishedMaterialsMine()
+                && !colony.MaterialsMineUnderConstruction)
+                return "Deep-Core";
+            return "";
+        }
+
+        // Stats scroll: stay where the player scrolled; only snap to the top when they are already there.
+        float lastStatsScrollSet = -1f;
+        bool statsUserScrolled;
 
         public void Refresh(MainGameColony colony) => Refresh(colony, force: false);
 
@@ -167,30 +422,40 @@ namespace GameDevTV.RTS.UI
         {
             if (colony == null || objectiveText == null) return;
 
+            MainGameConstruction.ReconcileActiveJobs();
+
             string obj = colony.ObjectiveText(out MainGameBuildingId suggest, out bool wantDrone);
             bool won = !colony.ContractCancelled
                         && colony.MainGameStep >= MainGameData.MainGameSteps;
+            bool chapter = colony.TerraformChapterActive;
             objectiveText.text = MainGameUiText.SanitizeForTmp(colony.ContractCancelled
                 ? "CONTRACT CANCELLED\n" + colony.ContractMessage
-                : won
+                : chapter
+                    ? "TERRAFORMING\n" + MainGameUiText.TrimBannerObjective(obj)
+                    : won
                     ? "PROLOGUE COMPLETE\nContract held. The corporation signs off on the opening mission."
                     : $"PROLOGUE - Step {colony.MainGameStep}\n{MainGameUiText.TrimBannerObjective(obj)}");
             if (endWeekButton != null)
-                endWeekButton.interactable = !colony.ContractCancelled && !won;
-            if (won)
+                endWeekButton.interactable = !colony.ContractCancelled && (!won || chapter);
+            if (won && !chapter)
                 MainGameController.Instance?.TryCelebrateMainGameVictory();
+            if (!colony.ContractCancelled && (!won || chapter))
+                GameDevTV.RTS.UI.Containers.BottomBarActionsUI.RequestRevealCard(
+                    HandCardKeyForObjective(colony, suggest, wantDrone));
 
             var coming = new StringBuilder();
-            if (!colony.ShuttleLanded && colony.ShuttleLandWeek >= 0)
+            if (!won && !colony.ContractCancelled && !colony.ShuttleLanded && colony.ShuttleLandWeek >= 0)
             {
                 int w = Mathf.Max(0, colony.ShuttleLandWeek - colony.Week);
-                coming.Append($"Shuttle in {w} wk");
+                coming.Append(w == 1 ? "Shuttle in 1 shift" : $"Shuttle in {w} shifts");
             }
-            if (colony.StormLandWeek >= 0)
+            // No "coming up" once the run is over, and none for a storm that already passed.
+            bool stormAhead = colony.DustStormActive || colony.StormLandWeek >= colony.Week;
+            if (!won && !colony.ContractCancelled && colony.StormLandWeek >= 0 && stormAhead)
             {
                 if (coming.Length > 0) coming.Append(" · ");
                 int w = Mathf.Max(0, colony.StormLandWeek - colony.Week);
-                coming.Append(colony.DustStormActive ? "DUST STORM" : $"Storm in {w} wk");
+                coming.Append(colony.DustStormActive ? "DUST STORM" : w <= 0 ? "Storm this shift" : (w == 1 ? "Storm in 1 shift" : $"Storm in {w} shifts"));
             }
             string comingLine = coming.Length > 0
                 ? $"Coming up: {coming}"
@@ -205,11 +470,13 @@ namespace GameDevTV.RTS.UI
             var meters = new StringBuilder();
             meters.Append("SAT ").Append(colony.Satisfaction)
                 .Append(" · Faith ").Append(colony.Faith)
-                .Append(" · AIR ").Append(colony.Oxygen).Append('/').Append(need).Append(" wk")
-                .Append(" · ").Append(runwayStr).Append(" wk left")
+                .Append(" · AIR ").Append(colony.Oxygen).Append('/').Append(need).Append(" a shift")
+                .Append(" · ").Append(runwayStr).Append(" shifts left")
                 .Append(" · beds ").Append(colony.TotalBeds()).Append('/').Append(colony.Colonists)
                 .Append(" · ").Append(PowerStatus(colony));
             meters.Append(FormatTypedStocks(colony));
+            if (colony.TerraformChapterActive)
+                meters.Append("\n").Append(colony.TerraformMetersLine());
             if (!string.IsNullOrEmpty(comingLine))
                 meters.Append("\n").Append(comingLine);
             airText.text = MainGameUiText.SanitizeForTmp(meters.ToString());
@@ -223,18 +490,54 @@ namespace GameDevTV.RTS.UI
                 string body = colony.StatsText(activity);
                 if (body != lastStatsSnapshot)
                 {
+                    float scrollNow = statsScroll != null ? statsScroll.verticalNormalizedPosition : 1f;
+                    if (lastStatsScrollSet >= 0f && Mathf.Abs(scrollNow - lastStatsScrollSet) > 0.02f)
+                        statsUserScrolled = scrollNow < 0.98f;
                     lastStatsSnapshot = body;
                     statsText.text = MainGameUiText.SanitizeForTmp(body);
                     statsText.ForceMeshUpdate();
-                    float bodyH = Mathf.Max(160f, statsText.preferredHeight + 8f);
+                    // Measure at the width left once the scrollbar shows (it shrinks the viewport),
+                    // plus a line of slack, so the guide's last lines are never cut off.
+                    float measureW = statsText.rectTransform.rect.width > 40f
+                        ? statsText.rectTransform.rect.width - 18f
+                        : StatsPanelWidth - 46f;
+                    float prefH = statsText.GetPreferredValues(statsText.text, measureW, 0f).y;
+                    float bodyH = Mathf.Max(160f, Mathf.Max(prefH, statsText.preferredHeight) + 30f);
                     var textRt = statsText.rectTransform;
                     if (textRt != null)
                         textRt.sizeDelta = new Vector2(-8f, bodyH);
                     if (statsContent != null)
                         statsContent.sizeDelta = new Vector2(0f, bodyH);
                     if (statsScroll != null)
-                        statsScroll.verticalNormalizedPosition = 1f;
+                    {
+                        float target = statsUserScrolled ? Mathf.Clamp01(scrollNow) : 1f;
+                        statsScroll.verticalNormalizedPosition = target;
+                        lastStatsScrollSet = target;
+                    }
                 }
+            }
+
+            // Colonists speak up about food / beds / rest (once per condition change, at most weekly).
+            if (!won && !colony.ContractCancelled && !BriefingBlocksClicks)
+            {
+                var complaints = colony.TakeNewComplaints();
+                if (complaints.Count > 0)
+                    ShowComplaints(complaints);
+            }
+            if (won && complaintQueue.Count > 0)
+            {
+                complaintQueue.Clear();
+                RenderComplaintBubble();
+            }
+            ClearSolvedComplaintBubble(colony);
+
+            // Colonist early warnings: one new corner note at a time, never over a note already showing.
+            if (weekReportText != null && !weekReportText.gameObject.activeSelf && !BriefingBlocksClicks
+                && !colony.ContractCancelled)
+            {
+                var fresh = colony.TakeNewAlerts(1);
+                if (fresh.Count > 0)
+                    ShowNote(fresh);
             }
 
             if (scanButton != null)
@@ -259,19 +562,28 @@ namespace GameDevTV.RTS.UI
 
         }
 
-        public bool BriefingBlocksClicks => briefing != null && briefing.IsBlocking;
+        public bool BriefingBlocksClicks =>
+            (briefing != null && briefing.IsBlocking)
+            || (upgradePanel != null && upgradePanel.IsOpen);
 
         public bool BriefingPointerBlocksWorldAtPointer() =>
-            briefing != null && briefing.PointerBlocksWorldClicks();
+            (upgradePanel != null && upgradePanel.PointerBlocksWorldClicks())
+            || (briefing != null && briefing.PointerBlocksWorldClicks());
 
         public void RefreshTimeControls()
         {
             var clock = MainGameTimeLapse.Instance;
             if (timeLabel != null)
             {
-                timeLabel.text = MainGameUiText.SanitizeForTmp(clock != null
-                    ? $"TIME  {clock.SpeedLabel()}   week {(MainGameController.Instance?.Colony?.Week ?? 0)}"
-                    : "TIME  —");
+                if (clock != null)
+                {
+                    int w = MainGameController.Instance?.Colony?.Week ?? 0;
+                    int day = MainGameColonyTime.DayOfWeekDisplay(clock.WeekProgress01);
+                    timeLabel.text = MainGameUiText.SanitizeForTmp(
+                        $"TIME  {clock.SpeedLabel()}   shift {w} · day {day}/7");
+                }
+                else
+                    timeLabel.text = MainGameUiText.SanitizeForTmp("TIME  —");
             }
 
             if (fpsText != null)
@@ -430,7 +742,7 @@ namespace GameDevTV.RTS.UI
             if (chipEndWeekButton == null) return;
             var colony = MainGameController.Instance?.Colony;
             bool canEnd = colony != null && !colony.ContractCancelled
-                && colony.MainGameStep < MainGameData.MainGameSteps;
+                && (colony.MainGameStep < MainGameData.MainGameSteps || colony.TerraformChapterActive);
             chipEndWeekButton.gameObject.SetActive(chromeRetracted && canEnd);
             chipEndWeekButton.interactable = canEnd;
         }
@@ -453,7 +765,7 @@ namespace GameDevTV.RTS.UI
                 ToggleChromeRetracted, new Vector2(0f, 0.5f));
             chromeToggleLabel = chromeToggleButton.GetComponentInChildren<TextMeshProUGUI>();
 
-            chipEndWeekButton = MakeSizedButton(chromeChipGo.transform, "End Week",
+            chipEndWeekButton = MakeSizedButton(chromeChipGo.transform, "End Shift",
                 new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(122f, 0f), new Vector2(164f, 34f),
                 () => MainGameController.Instance?.EndWeek(), new Vector2(0f, 0.5f));
             chipEndWeekButton.gameObject.SetActive(false);
@@ -514,6 +826,7 @@ namespace GameDevTV.RTS.UI
             if (weekReportText != null)
                 weekReportText.text = "";
             briefing?.Present(colony, log);
+            // Upgrade screen waits until Continue on the briefing (see PresentUpgradeIfPending).
         }
 
         static bool ShouldDeferBriefingForArmedCard(MainGameColony colony)
@@ -533,8 +846,20 @@ namespace GameDevTV.RTS.UI
         {
             if (weekReportText == null) return;
             weekReportText.text = MainGameUiText.SanitizeForTmp(log == null || log.Count == 0
-                ? "Week ended."
+                ? "Shift ended."
                 : string.Join("\n", log));
+            reportClearAt = Time.unscaledTime + 8f;
+            weekReportText.gameObject.SetActive(true);
+            if (briefing == null || !briefing.IsBlocking)
+                PresentUpgradeIfPending();
+        }
+
+        /// <summary>Put one line above the corner note that is showing (or show it alone).</summary>
+        public void PrependNote(string line)
+        {
+            if (weekReportText == null || string.IsNullOrEmpty(line)) return;
+            string current = weekReportText.gameObject.activeSelf ? weekReportText.text : "";
+            weekReportText.text = MainGameUiText.SanitizeForTmp(string.IsNullOrEmpty(current) ? line : line + "\n" + current);
             reportClearAt = Time.unscaledTime + 8f;
             weekReportText.gameObject.SetActive(true);
         }
@@ -733,7 +1058,7 @@ namespace GameDevTV.RTS.UI
             if (statsPanelToggleLabel != null)
                 statsPanelToggleLabel.fontSize = 17f;
 
-            endWeekButton = MakeCornerButton(statsGo.transform, "End Week", new Vector2(1f, 1f), new Vector2(1f, 1f),
+            endWeekButton = MakeCornerButton(statsGo.transform, "End Shift", new Vector2(1f, 1f), new Vector2(1f, 1f),
                 new Vector2(-10f, -40f), new Vector2(176f, 46f),
                 () => MainGameController.Instance?.EndWeek());
             var endWeekLabel = endWeekButton.GetComponentInChildren<TextMeshProUGUI>();
@@ -797,24 +1122,68 @@ namespace GameDevTV.RTS.UI
                 BeginDroneScanFromUi);
             scanButton.gameObject.SetActive(false);
 
-            // Yellow "DO THIS" — above the card dock (was at y=268 and covered the hand).
-            hintText = MakeLabel(rootPanel.transform, "Hint", 16, TextAlignmentOptions.TopLeft,
-                new Vector2(0f, 0f), new Vector2(1f, 0f), Vector2.zero, Vector2.zero);
-            hintText.color = new Color(1f, 0.92f, 0.55f, 0.95f);
-            hintText.overflowMode = TextOverflowModes.Overflow;
+            // Hint above the card dock. Dark bar + bold yellow + black outline so it stays readable.
+            var hintBarGo = new GameObject("HintBar");
+            hintBarGo.transform.SetParent(rootPanel.transform, false);
+            var hintBarBg = hintBarGo.AddComponent<Image>();
+            hintBarBg.color = new Color(0.02f, 0.04f, 0.08f, 0.88f);
+            hintBarBg.raycastTarget = false;
+            var hintBarRt = hintBarGo.GetComponent<RectTransform>();
+            hintBarRt.anchorMin = new Vector2(0f, 0f);
+            hintBarRt.anchorMax = new Vector2(1f, 0f);
+            hintBarRt.pivot = new Vector2(0.5f, 0f);
+            hintBarRt.offsetMin = new Vector2(LeftHudInset - 10f, AboveCardDockY);
+            hintBarRt.offsetMax = new Vector2(-(StatsPanelWidth + 16f), AboveCardDockY + 76f);
+
+            hintText = MakeLabel(hintBarGo.transform, "Hint", 18, TextAlignmentOptions.TopLeft,
+                new Vector2(0f, 0f), new Vector2(1f, 1f), Vector2.zero, Vector2.zero);
+            hintText.color = new Color(1f, 0.96f, 0.45f, 1f);
+            hintText.fontStyle = FontStyles.Bold;
+            hintText.overflowMode = TextOverflowModes.Ellipsis;
+            hintText.textWrappingMode = TextWrappingModes.Normal;
             hintText.enableAutoSizing = false;
+            hintText.outlineWidth = 0.25f;
+            hintText.outlineColor = new Color(0f, 0f, 0f, 1f);
             var hintRt = hintText.rectTransform;
             hintRt.pivot = new Vector2(0.5f, 0f);
-            hintRt.offsetMin = new Vector2(LeftHudInset, AboveCardDockY);
-            hintRt.offsetMax = new Vector2(-(StatsPanelWidth + 24f), AboveCardDockY + 54f);
+            hintRt.anchorMin = new Vector2(0f, 0f);
+            hintRt.anchorMax = new Vector2(1f, 1f);
+            hintRt.offsetMin = new Vector2(10f, 6f);
+            hintRt.offsetMax = new Vector2(-10f, -6f);
 
-            weekReportText = MakeLabel(rootPanel.transform, "WeekReport", 15, TextAlignmentOptions.BottomLeft,
-                new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(16f, AboveCardDockY + 44f), new Vector2(480f, 40f));
+            // Week notes sit fully ABOVE the yellow hint bar (bar spans AboveCardDockY..+76).
+            // Bottom-aligned so extra lines grow upward, never down into the bar.
+            // Dark backdrop behind the notes so they read on bright sand (sized to the text).
+            var weekReportBgGo = new GameObject("WeekReportBackdrop", typeof(RectTransform));
+            weekReportBgGo.transform.SetParent(rootPanel.transform, false);
+            weekReportBg = weekReportBgGo.AddComponent<Image>();
+            weekReportBg.color = new Color(0.02f, 0.04f, 0.08f, 0.86f);
+            weekReportBg.raycastTarget = false;
+            var weekReportBgRt = weekReportBg.rectTransform;
+            weekReportBgRt.anchorMin = weekReportBgRt.anchorMax = new Vector2(0f, 0f);
+            weekReportBgRt.pivot = new Vector2(0f, 0f);
+            weekReportBgRt.anchoredPosition = new Vector2(16f - 10f, AboveCardDockY + 76f + 8f - 7f);
+            weekReportBgRt.sizeDelta = new Vector2(WeekReportWidth + 20f, 40f);
+            weekReportBgGo.SetActive(false);
+
+            weekReportText = MakeLabel(rootPanel.transform, "WeekReport", 20, TextAlignmentOptions.BottomLeft,
+                new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(16f, AboveCardDockY + 76f + 8f), new Vector2(WeekReportWidth, WeekReportHeight));
+            weekReportText.overflowMode = TextOverflowModes.Overflow;
+            weekReportText.color = new Color(1f, 1f, 1f, 1f);
+            weekReportText.fontStyle = FontStyles.Bold;
+            weekReportText.outlineWidth = 0.18f;
+            weekReportText.outlineColor = new Color(0f, 0f, 0f, 1f);
+            weekReportText.lineSpacing = 2f;
             weekReportText.gameObject.SetActive(false);
+            BuildComplaintBubble(rootPanel.transform);
 
             var briefingGo = new GameObject("Briefing");
             briefingGo.transform.SetParent(rootPanel.transform, false);
             briefing = briefingGo.AddComponent<MainGameBriefingPanel>();
+            var upgradeGo = new GameObject("UpgradePanel");
+            upgradeGo.transform.SetParent(rootPanel.transform, false);
+            upgradePanel = upgradeGo.AddComponent<MainGameUpgradePanel>();
+            upgradePanel.EnsureBuilt();
             briefing.Build(rootPanel.transform);
 
             var researchPickerGo = new GameObject("ResearchPicker");
@@ -944,9 +1313,9 @@ namespace GameDevTV.RTS.UI
             rt.anchorMax = new Vector2(1f, 1f);
             rt.pivot = new Vector2(1f, 0.5f);
             rt.anchoredPosition = new Vector2(-2f, 0f);
-            rt.sizeDelta = new Vector2(10f, 0f);
+            rt.sizeDelta = new Vector2(12f, 0f);
             var bg = go.AddComponent<Image>();
-            bg.color = new Color(0f, 0f, 0f, 0.35f);
+            bg.color = new Color(1f, 1f, 1f, 0.18f);
             var sb = go.AddComponent<Scrollbar>();
             sb.direction = Scrollbar.Direction.BottomToTop;
             var handleGo = new GameObject("Handle");
@@ -1021,6 +1390,22 @@ namespace GameDevTV.RTS.UI
 
 #if UNITY_EDITOR
         public void PlaytestDismissBriefing() => briefing?.Dismiss();
+
+        /// <summary>Contract game over overlay replaces the weekly crisis card.</summary>
+        public void HideBriefingForGameOver()
+        {
+            briefing?.ForceHideForGameOver();
+            upgradePanel?.Hide();
+        }
+
+        /// <summary>Open the upgrade screen if a juncture is waiting and no briefing is in the way.</summary>
+        public void PresentUpgradeIfPending()
+        {
+            var colony = MainGameController.Instance?.Colony;
+            if (colony == null || !colony.HasPendingUpgradeJuncture) return;
+            if (briefing != null && briefing.IsBlocking) return;
+            upgradePanel?.Present(colony);
+        }
 
         public void PlaytestRebuildHud()
         {
