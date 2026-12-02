@@ -109,10 +109,11 @@ namespace GameDevTV.RTS.Player
                         MainGameHUD.Instance?.ShowNote(new System.Collections.Generic.List<string>
                         {
                             $"Orbital Scan needs {cost} camp energy (you have {colony.Energy}).",
-                            "End Shift refills the camp pool — or use Survey Team: yellow ? marks hide the second ice."
+                            "The camp pool refills as shifts pass — or use Survey Team: yellow ? marks hide the second ice."
                         });
                         return;
                     }
+                    MainGameTimeLapse.RecordPlay();
                     string ping = MainGameIceMarkers.Instance != null
                         ? MainGameIceMarkers.Instance.PingNearestTarget()
                         : "No survey target.";

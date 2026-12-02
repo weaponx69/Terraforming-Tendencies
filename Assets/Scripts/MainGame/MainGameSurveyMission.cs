@@ -124,7 +124,9 @@ namespace GameDevTV.RTS.MainGame
             // Volunteers head out (never blocks the search).
             MainGameController.Instance?.Colony?.BeginReservedSurvey(Mathf.CeilToInt(DaysRequired));
             CardDeckController.Instance?.ConsumeMainGameSurveyCard();
-            MainGameTimeLapse.Instance?.ResumeAfterSurveyConfirm();
+            // The Survey ✓ is a normal play (Brian t654u): it never starts the clock. The search days only
+            // move when time does (Space / speed buttons / the third-play day step).
+            MainGameTimeLapse.RecordPlay();
             string searchHint =
                 $"Survey Team searching ({searchPath.Count} tiles) — {DaysRequired:0.#} colony day{(DaysRequired == 1f ? "" : "s")}.";
             string holdWarn = MainGameGuidance.SurveyTeamHoldWarning(ctrl != null ? ctrl.Colony : null);
@@ -198,6 +200,68 @@ namespace GameDevTV.RTS.MainGame
             dayAccum = 0;
             ClearTeam();
             MainGameDroneScan.Instance?.SetScanMode(false);
+        }
+
+        // ── Full save and load, phase 2 (PK item 16) ──────────────────────────────────────────────────────────
+
+        /// <summary>The search in progress, for the save file. False when no team is out.</summary>
+        public bool TryCaptureSearch(out List<int> path, out float daysRequired, out float accum, out int through, out int budget)
+        {
+            path = new List<int>(searchPath);
+            daysRequired = DaysRequired;
+            accum = dayAccum;
+            through = revealedThrough;
+            budget = TileBudget;
+            return IsSearching && searchPath.Count > 0;
+        }
+
+        /// <summary>
+        /// Put a saved search back in the field. The card and the play were spent before the save, so this only sets
+        /// the timer and the path; the crew reservation comes back with the colony.
+        /// </summary>
+        public void RestoreSearchFromSave(List<int> path, float daysRequired, float accum, int through, int budget)
+        {
+            if (path == null || path.Count == 0) return;
+            ClearTeam();
+            litVisualQueue.Clear();
+            searchPath.Clear();
+            searchPath.AddRange(path);
+            DaysRequired = Mathf.Max(1f, daysRequired);
+            dayAccum = Mathf.Max(0f, accum);
+            float secondsPerDay = MainGameTimeLapse.SecondsPerWeekNormal / MainGameColonyTime.DaysPerWeek;
+            DaysElapsed = secondsPerDay > 0f ? dayAccum / secondsPerDay : 0f;
+            revealedThrough = Mathf.Clamp(through, -1, searchPath.Count - 1);
+            if (budget > 0) TileBudget = budget;
+            IsSearching = true;
+            BuildWaypoints();
+        }
+
+        /// <summary>
+        /// After a load: redraw what earlier surveys uncovered (fog, dirt trail, cleared "?" marks, ice markers) from the
+        /// restored board. Visual calls only; nothing here spends or changes colony state the save doesn't put back.
+        /// </summary>
+        public static void RestoreSurveyedVisuals(MainGameController ctrl, List<int> revealed, List<int> trail)
+        {
+            if (ctrl?.Colony == null) return;
+            revealed ??= new List<int>();
+            trail ??= new List<int>();
+            if (revealed.Count > 0)
+                MainGameVisionThrottle.QueueSurveyFog(ctrl, revealed);
+            if (trail.Count > 0)
+            {
+                MainGameSearchedTiles.Instance?.PaintTrailTiles(trail, immediateGpu: true);
+                MainGameSearchedTiles.Instance?.RefreshForTiles(trail);
+            }
+            foreach (int tile in revealed)
+                MainGameIceMarkers.Instance?.OnTileRevealed(tile);
+            if (trail.Count > 0)
+            {
+                MainGameResourceFog.RevealAlongSurveyPath(ctrl, trail);
+                MainGameResourceFog.FinishSurveyPathDismissals(ctrl, trail);
+            }
+            MainGameRevealGhosts.RefreshIceGhostsForRevealedPads();
+            MainGameIceMarkers.Instance?.EnsureMarkersForActiveObjectives();
+            MainGameVisionThrottle.PumpPendingUntilIdle(64);
         }
 
         /// <summary>Diagnostics: simulate crew partway along the painted path (vision / road churn).</summary>
@@ -369,6 +433,8 @@ namespace GameDevTV.RTS.MainGame
         void EnqueueLitAndTrailVisuals(IReadOnlyList<int> tiles, bool flushAllImmediately)
         {
             if (tiles == null || tiles.Count == 0) return;
+            // Remember the walked tiles so a saved game can repaint them (PK item 16, phase 2).
+            MainGameController.Instance?.Colony?.NoteSurveyTrail(tiles);
             if (flushAllImmediately)
             {
                 var ctrl = MainGameController.Instance;

@@ -29,6 +29,14 @@ namespace GameDevTV.RTS.UI
         public Button backButton;
 
         private bool isPaused = false;
+
+        /// <summary>True while the pause menu is open. Space must not resume the clock behind it.</summary>
+        public static bool IsOpen { get; private set; }
+
+        /// <summary>True when the open menu froze a running clock (plays made from it are still free).</summary>
+        public static bool OpenedWhileRunning { get; private set; }
+
+        void OnDisable() { IsOpen = false; OpenedWhileRunning = false; }
         private bool isSaving = false; // Track if we are saving or loading
         private Slider musicSlider;
         private Slider sfxSlider;
@@ -97,7 +105,7 @@ namespace GameDevTV.RTS.UI
         {
             if (UnityEngine.InputSystem.Keyboard.current != null && UnityEngine.InputSystem.Keyboard.current.escapeKey.wasPressedThisFrame)
             {
-                if (PlayerInput.PlacementGhostActive) return;
+                if (PlayerInput.PlacementGhostActive || MainMenuUI.IsOpen) return;
                 TogglePause();
             }
         }
@@ -108,6 +116,7 @@ namespace GameDevTV.RTS.UI
             bool mainGame = MainGameController.IsActive && clock != null && !clock.RunEnded;
 
             isPaused = !isPaused;
+            IsOpen = isPaused;
 
             // Build sliders when opening — catches late UI / domain reload cases.
             if (isPaused)
@@ -132,7 +141,10 @@ namespace GameDevTV.RTS.UI
             {
                 if (isPaused)
                 {
+                    // Autosave on opening the pause menu (PK item 16).
+                    MainGameSaveSlots.SaveNow("pause menu");
                     mainGamePausedForThisMenu = !clock.IsPaused;
+                    OpenedWhileRunning = mainGamePausedForThisMenu;
                     if (mainGamePausedForThisMenu)
                         clock.SetSpeed(MainGameTimeLapse.Speed.Pause);
                 }
@@ -535,7 +547,7 @@ namespace GameDevTV.RTS.UI
         {
             if (host == null) return;
             string[] names = { "Resume Button", "Save Button", "Load Button", "Quit Button" };
-            float[] ys = { 40f, -20f, -80f, -140f };
+            float[] ys = { 28f, -20f, -80f, -140f };
             for (int i = 0; i < names.Length; i++)
             {
                 var t = host.Find(names[i]) as RectTransform;

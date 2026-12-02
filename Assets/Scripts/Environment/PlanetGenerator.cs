@@ -1196,7 +1196,15 @@ namespace GameDevTV.RTS.Environment
                 /// Place resource, feature, and nexus nodes in each sector.
                 /// These are recorded as SectorNode entries and spawned as hidden GatherableSupply objects.
                 /// </summary>
+                /// <summary>Deposits use their own seed so a saved slot gets the same layout back (PK item 16).</summary>
                 private void PlaceSectorResourceNodes()
+                {
+                    var outerRandom = GameDevTV.RTS.MainGame.MainGameDepositSeed.Push(0x51A7);
+                    try { PlaceSectorResourceNodesSeeded(); }
+                    finally { GameDevTV.RTS.MainGame.MainGameDepositSeed.Pop(outerRandom); }
+                }
+
+                private void PlaceSectorResourceNodesSeeded()
                 {
                     if (SectorManager.Instance == null || SectorManager.Instance.Sectors.Count == 0)
                     {

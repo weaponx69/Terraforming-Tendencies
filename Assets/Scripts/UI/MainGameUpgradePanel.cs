@@ -29,6 +29,13 @@ namespace GameDevTV.RTS.UI
 
         public bool IsOpen => open && root != null && root.activeSelf;
 
+        // The canvas is kept across scene loads, so it must go with this panel: a reload (Main Menu, Continue, Restart)
+        // otherwise left an old Upgrade screen on top of the new run (PK item 16, phase 3).
+        void OnDestroy()
+        {
+            if (canvas != null) Destroy(canvas.gameObject);
+        }
+
         public void EnsureBuilt()
         {
             if (canvas != null) return;

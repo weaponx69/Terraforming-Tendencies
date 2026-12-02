@@ -893,6 +893,7 @@ namespace GameDevTV.RTS.Player
             if (played == null) return;
 
             Debug.Log($"[CardDeckController] Consuming card after build: '{played.cardName}' (index {handIndex})");
+            MainGameTimeLapse.RecordPlay();
 
             if (played.HazardEventPrefabs != null)
             {
@@ -1744,6 +1745,7 @@ namespace GameDevTV.RTS.Player
         public bool ConsumeResearchCardFromHand()
         {
             if (!MainGameController.IsActive) return false;
+            MainGameTimeLapse.RecordPlay();
             int idx = -1;
             for (int i = 0; i < hand.Count; i++)
             {

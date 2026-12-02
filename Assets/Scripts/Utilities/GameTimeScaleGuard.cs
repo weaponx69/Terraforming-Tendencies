@@ -18,6 +18,8 @@ namespace GameDevTV.RTS.Utilities
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         private static void Install()
         {
+            // Safe to call again (the main menu replays the startup helpers after a scene reload).
+            if (Object.FindObjectsByType<GameTimeScaleGuardRunner>(FindObjectsInactive.Include, FindObjectsSortMode.None).Length > 0) return;
             var go = new GameObject(nameof(GameTimeScaleGuardRunner));
             Object.DontDestroyOnLoad(go);
             go.hideFlags = HideFlags.HideAndDontSave;

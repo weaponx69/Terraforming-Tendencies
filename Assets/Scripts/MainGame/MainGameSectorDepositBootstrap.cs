@@ -58,7 +58,15 @@ namespace GameDevTV.RTS.MainGame
             }
         }
 
+        /// <summary>Scatter runs on the deposit seed so a saved slot gets the same "?" layout back (PK item 16).</summary>
         public static void BootstrapSectorZero(MainGameController ctrl, MainGameColony colony)
+        {
+            var outerRandom = MainGameDepositSeed.Push(0x2E05);
+            try { BootstrapSectorZeroSeeded(ctrl, colony); }
+            finally { MainGameDepositSeed.Pop(outerRandom); }
+        }
+
+        static void BootstrapSectorZeroSeeded(MainGameController ctrl, MainGameColony colony)
         {
             if (ctrl == null || colony == null) return;
             if (SectorManager.Instance?.Sectors == null || SectorManager.Instance.Sectors.Count == 0) return;

@@ -828,7 +828,7 @@ namespace GameDevTV.RTS.MainGame
                     {
                         suggestBuild = MainGameBuildingId.None;
                         if (MaterialsMineUnderConstruction)
-                            return "Deep-Core Mining Laser is building — let colony days run (2x/4x) or End Shift. Then +8 materials a shift.";
+                            return "Deep-Core Mining Laser is building — let colony days run (Space, 1x or 2x). Then +8 materials a shift.";
                         if (!HasSurveyedMineralsDeposit())
                         {
                             wantDrone = true;
@@ -862,7 +862,7 @@ namespace GameDevTV.RTS.MainGame
                                 : "Crew stopped — raise Satisfaction so builds advance.";
                             return $"Second Ice Aquifer — {left}. {pace}";
                         }
-                        return "Second Ice Aquifer is building — let colony days run (2x/4x) or End Shift.";
+                        return "Second Ice Aquifer is building — let colony days run (Space, 1x or 2x).";
                     }
                     if (SecondIceDrill())
                     {
@@ -876,14 +876,14 @@ namespace GameDevTV.RTS.MainGame
                                 int have = GetStock(MainGameResourceId.Minerals);
                                 if (!HasStormPowerPad())
                                     return "Second drill online — free a tile within 2 hex of the Atmosphere Processor for storm power, or the contract fails.";
-                                return $"Second drill online — need {need} materials for storm power (have {have}). Survey mines and build before End Shift.";
+                                return $"Second drill online — need {need} materials for storm power (have {have}). Survey mines and build before the shift ends.";
                             }
                             suggestBuild = MainGameBuildingId.WindTurbine;
-                            return "Second drill online. Place Windmill or Solar within 2 hex of the Atmosphere Processor, then End Shift.";
+                            return "Second drill online. Place Windmill or Solar within 2 hex of the Atmosphere Processor, then let time run.";
                         }
                         if (IsSecondAquiferUnderConstruction())
                             return "One aquifer is online; the second is still building — run 2x/4x until the pad finishes.";
-                        return "Storm power ready — End Shift to begin the dust storm countdown.";
+                        return "Storm power ready — let time run to begin the dust storm countdown.";
                     }
                     if (!SecondIceObjectiveFound)
                     {
@@ -908,7 +908,7 @@ namespace GameDevTV.RTS.MainGame
                     {
                         suggestBuild = MainGameBuildingId.None;
                         int need = Mathf.Min(windCost, solarCost);
-                        return $"Need {need} materials for storm power (have {minerals}) — End Shift while a mine works.";
+                        return $"Need {need} materials for storm power (have {minerals}) — let time run while a mine works.";
                     }
                     if (!padWind && !padSolar)
                     {
@@ -1744,6 +1744,11 @@ namespace GameDevTV.RTS.MainGame
                 && StormLandWeek - Week <= window
                 && !PowerBesideOxygen())
                 Faith -= MainGameData.DeadlineFaithLoss;
+            if (commonsFaithGain != 0)
+            {
+                Faith += commonsFaithGain;
+                commonsFaithGain = 0;
+            }
             Faith = Math.Clamp(Faith, 0, 100);
         }
 

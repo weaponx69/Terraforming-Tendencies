@@ -437,7 +437,8 @@ namespace GameDevTV.RTS.Tests
             var starved = MainGameColony.CreateLanding();
             starved.DebugSetOxygen(0);
             starved.EndWeek();
-            Assert.AreEqual(MainGameData.SatisfactionStart - MainGameData.AirCriticalSatisfactionLoss, starved.Satisfaction);
+            Assert.AreEqual(MainGameData.SatisfactionStart - MainGameData.AirCriticalSatisfactionLoss
+                + MainGameData.DayOffMoraleGain, starved.Satisfaction);
 
             var covered = MainGameColony.CreateLanding();
             covered.DebugSetCrew(starved.Satisfaction, MainGameData.FaithStart);
@@ -445,7 +446,8 @@ namespace GameDevTV.RTS.Tests
             covered.DebugPlaceComplete(5, MainGameBuildingId.Habitat);
             covered.DebugPlaceComplete(6, MainGameBuildingId.Habitat);
             covered.EndWeek();
-            Assert.AreEqual(starved.Satisfaction + MainGameData.NeedsMetSatisfactionGain, covered.Satisfaction);
+            Assert.AreEqual(starved.Satisfaction + MainGameData.NeedsMetSatisfactionGain
+                + MainGameData.DayOffMoraleGain, covered.Satisfaction);
         }
 
         [Test]
@@ -697,6 +699,310 @@ namespace GameDevTV.RTS.Tests
                 Assert.AreEqual(MainGameTimeLapse.Speed.Pause, clock.CurrentSpeed);
                 Assert.LessOrEqual(Time.timeScale, 0.01f);
                 StringAssert.Contains("CANCELLED", clock.SpeedLabel());
+            }
+            finally
+            {
+                Object.DestroyImmediate(go);
+                Time.timeScale = previousScale;
+            }
+        }
+
+        [Test]
+        public void PlayBudget_SpendsThree_ThenRefills()
+        {
+            var b = new MainGamePlayBudget();
+            Assert.AreEqual(3, b.Left);
+            Assert.IsFalse(b.Spend());
+            Assert.IsFalse(b.Spend());
+            Assert.AreEqual(1, b.Left);
+            Assert.IsTrue(b.Spend());
+            Assert.AreEqual(0, b.Left);
+            b.Refill();
+            Assert.AreEqual(3, b.Left);
+        }
+
+        [Test]
+        public void PlayBudget_ThirdPlayAdvancesOneDay_ThenPausesAndRefills()
+        {
+            var go = new GameObject("MainGamePlayBudgetTest");
+            var previousScale = Time.timeScale;
+            try
+            {
+                var clock = go.AddComponent<MainGameTimeLapse>();
+                clock.SetSpeed(MainGameTimeLapse.Speed.Pause);
+                Assert.AreEqual(3, clock.PlaysLeft);
+                clock.NotePlay();
+                clock.NotePlay();
+                Assert.AreEqual(1, clock.PlaysLeft);
+                Assert.IsFalse(clock.DayStepPending);
+                clock.NotePlay();
+                Assert.AreEqual(0, clock.PlaysLeft);
+                Assert.IsTrue(clock.DayStepPending);
+                Assert.AreEqual(MainGameTimeLapse.Speed.Pause, clock.CurrentSpeed);
+
+                clock.TickPendingDayStep();
+                Assert.IsTrue(clock.DayStepActive);
+                Assert.AreEqual(MainGameTimeLapse.Speed.Normal, clock.CurrentSpeed);
+                clock.NotePlay(); // free while the day runs
+                Assert.AreEqual(0, clock.PlaysLeft);
+
+                float day = MainGameTimeLapse.SecondsPerColonyDay;
+                clock.AdvancePlayClock(day * 0.5f);
+                Assert.IsTrue(clock.DayStepActive);
+                clock.AdvancePlayClock(day * 0.6f);
+                Assert.IsFalse(clock.DayStepActive);
+                Assert.AreEqual(MainGameTimeLapse.Speed.Pause, clock.CurrentSpeed);
+                Assert.LessOrEqual(Time.timeScale, 0.01f);
+                Assert.AreEqual(3, clock.PlaysLeft);
+            }
+            finally
+            {
+                Object.DestroyImmediate(go);
+                Time.timeScale = previousScale;
+            }
+        }
+
+        [Test]
+        public void PlayBudget_FreeWhileRunning_AndRefillsAfterADay()
+        {
+            var go = new GameObject("MainGamePlayBudgetTest");
+            var previousScale = Time.timeScale;
+            try
+            {
+                var clock = go.AddComponent<MainGameTimeLapse>();
+                clock.SetSpeed(MainGameTimeLapse.Speed.Pause);
+                clock.NotePlay();
+                Assert.AreEqual(2, clock.PlaysLeft);
+                clock.SetSpeed(MainGameTimeLapse.Speed.Normal);
+                clock.NotePlay();
+                clock.NotePlay();
+                clock.NotePlay();
+                Assert.AreEqual(2, clock.PlaysLeft, "plays while running are free");
+                Assert.IsFalse(clock.DayStepPending);
+                clock.AdvancePlayClock(MainGameTimeLapse.SecondsPerColonyDay * 1.01f);
+                Assert.AreEqual(3, clock.PlaysLeft, "a full running day refills");
+            }
+            finally
+            {
+                Object.DestroyImmediate(go);
+                Time.timeScale = previousScale;
+            }
+        }
+
+        [Test]
+        public void SaveSlots_NewContinueOverwriteAndProgress()
+        {
+            string tmp = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "tt-slots-" + System.Guid.NewGuid().ToString("N"));
+            var oldRoot = MainGameSaveSlots.RootOverride;
+            int oldActive = MainGameSaveSlots.ActiveSlot;
+            MainGameSaveSlots.RootOverride = tmp;
+            try
+            {
+                Assert.IsFalse(MainGameSaveSlots.AnyUsed());
+                Assert.IsNull(MainGameSaveSlots.Read(1));
+                MainGameSaveSlots.StartNew(1);
+                Assert.IsTrue(MainGameSaveSlots.IsUsed(1));
+                Assert.IsFalse(MainGameSaveSlots.IsUsed(0));
+                Assert.AreEqual(1, MainGameSaveSlots.ActiveSlot);
+                MainGameSaveSlots.RecordProgress(3, 7, false, false);
+                var info = MainGameSaveSlots.Read(1);
+                Assert.AreEqual(3, info.step);
+                Assert.AreEqual(7, info.shift);
+                Assert.AreEqual("Prologue", info.status);
+                MainGameSaveSlots.RecordProgress(MainGameData.MainGameSteps, 19, false, false);
+                Assert.AreEqual("Prologue complete", MainGameSaveSlots.Read(1).status);
+                MainGameSaveSlots.RecordProgress(MainGameData.MainGameSteps, 20, true, false);
+                Assert.AreEqual("Terraforming", MainGameSaveSlots.Read(1).status);
+                // overwrite resets the record
+                MainGameSaveSlots.StartNew(1);
+                Assert.AreEqual(1, MainGameSaveSlots.Read(1).shift);
+                // continue picks the slot and leaves a plain notice instead of pretending to restore state
+                Assert.IsTrue(MainGameSaveSlots.BeginContinue(1));
+                Assert.IsFalse(string.IsNullOrEmpty(MainGameSaveSlots.PendingNotice));
+                Assert.IsFalse(MainGameSaveSlots.BeginContinue(2));
+                // no active slot = nothing is written
+                MainGameSaveSlots.ActiveSlot = -1;
+                MainGameSaveSlots.RecordProgress(1, 1, false, false);
+                Assert.IsFalse(MainGameSaveSlots.IsUsed(0));
+                MainGameSaveSlots.Delete(1);
+                Assert.IsFalse(MainGameSaveSlots.AnyUsed());
+            }
+            finally
+            {
+                MainGameSaveSlots.PendingNotice = null;
+                MainGameSaveSlots.PendingLoad = null;
+                MainGameSaveSlots.ActiveSlot = oldActive;
+                MainGameSaveSlots.RootOverride = oldRoot;
+                try { if (System.IO.Directory.Exists(tmp)) System.IO.Directory.Delete(tmp, true); } catch { }
+            }
+        }
+
+        [Test]
+        public void SaveLoad_GameSnapshotKeepsSurveyDayCountUpgradeQueueAndTerraformMeters()
+        {
+            var c = MainGameColony.CreateLanding();
+            c.DebugSetProgress(MainGameData.MainGameSteps, 3);
+            c.DebugBeginTerraformChapter();
+            c.DebugSetClimate(0.21f, -31f, 14f);
+            var game = new MainGameGameSnapshot { colony = c.CaptureSnapshot(i => new Vector2Int(i, 0)), depositSeed = 4242 };
+            game.world.survey.searching = true;
+            game.world.survey.daysRequired = 3f;
+            game.world.survey.dayAccum = 7.5f;
+            game.world.survey.revealedThrough = 2;
+            game.colony.pendingUpgradeJunctures.Add("prologue");
+
+            var back = JsonUtility.FromJson<MainGameGameSnapshot>(JsonUtility.ToJson(game));
+            Assert.AreEqual(4242, back.depositSeed);
+            Assert.AreEqual(7.5f, back.world.survey.dayAccum, 1e-4f);
+            Assert.AreEqual(2, back.world.survey.revealedThrough);
+
+            var d = MainGameColony.CreateLanding();
+            d.ApplySnapshot(back.colony, t => t.index);
+            Assert.IsTrue(d.TerraformChapterActive);
+            Assert.AreEqual(0.21f, d.PlanetAtmosphere, 1e-4f);
+            Assert.AreEqual(-31f, d.PlanetTemperature, 1e-4f);
+            Assert.AreEqual(14f, d.PlanetWater, 1e-4f);
+            Assert.IsTrue(d.HasPendingUpgradeJuncture);
+        }
+
+        [Test]
+        public void SaveLoad_DepositSeedRepeatsPlacementAndKeepsOuterRandom()
+        {
+            Random.InitState(1234);
+            float outerExpected = Random.value;
+            Random.InitState(1234);
+
+            var a = MainGameDepositSeed.Push(77);
+            float first1 = Random.value, first2 = Random.Range(0f, 100f);
+            MainGameDepositSeed.Pop(a);
+            Assert.AreEqual(outerExpected, Random.value, 1e-6f, "the outer random stream is untouched");
+
+            var b = MainGameDepositSeed.Push(77);
+            Assert.AreEqual(first1, Random.value, 1e-6f);
+            Assert.AreEqual(first2, Random.Range(0f, 100f), 1e-4f);
+            MainGameDepositSeed.Pop(b);
+            Assert.AreNotEqual(0, MainGameDepositSeed.Current);
+        }
+
+        [Test]
+        public void SaveLoad_ColonySnapshotRoundTripsThroughJson()
+        {
+            var c = MainGameColony.CreateLanding();
+            c.Roster[0].Morale = 42;
+            c.Roster[0].Endurance = 5;
+            c.Roster[1].Experience = 9;
+            Assert.IsTrue(c.Roster[1].TrySetState(ColonistState.Building, c.Week, 4));
+            c.Board.At(3).Revealed = true;
+            c.Board.At(4).UpgradeTier = 2;
+            c.Board.Sites.Add(new MainGameSite
+            {
+                Tile = 4, Id = MainGameBuildingId.Habitat, WeeksDone = 1, WeeksTotal = 3, Order = 7
+            });
+            c.Board.FirstIceTiles.Add(5);
+            c.MarkResourceKnown(MainGameResourceId.Iron);
+            c.NoteSurveyTrail(new List<int> { 3 });
+
+            var snap = c.CaptureSnapshot(i => new Vector2Int(i, -i));
+            string json = JsonUtility.ToJson(snap);
+            var back = JsonUtility.FromJson<MainGameColonySnapshot>(json);
+
+            // Same board order.
+            var d = MainGameColony.CreateLanding();
+            d.ApplySnapshot(back, t => t.index);
+            Assert.AreEqual(c.Week, d.Week);
+            Assert.AreEqual(c.Rations, d.Rations);
+            Assert.AreEqual(c.GetStock(MainGameResourceId.Minerals), d.GetStock(MainGameResourceId.Minerals));
+            Assert.AreEqual(c.Roster.Count, d.Roster.Count);
+            Assert.AreEqual(42, d.Roster[0].Morale);
+            Assert.AreEqual(5, d.Roster[0].Endurance);
+            Assert.AreEqual(9, d.Roster[1].Experience);
+            Assert.AreEqual(ColonistState.Building, d.Roster[1].State);
+            Assert.AreEqual(4, d.Roster[1].JobTile);
+            Assert.IsTrue(d.Board.At(3).Revealed);
+            Assert.AreEqual(2, d.Board.At(4).UpgradeTier);
+            Assert.AreEqual(1, d.Board.Sites.Count);
+            Assert.AreEqual(MainGameBuildingId.Habitat, d.Board.Sites[0].Id);
+            Assert.AreEqual(7, d.Board.Sites[0].Order);
+            Assert.IsTrue(d.Board.FirstIceTiles.Contains(5));
+            Assert.IsTrue(d.KnowsResource(MainGameResourceId.Iron));
+            Assert.AreEqual(MainGameBuildingId.CommandPost, d.Board.At(0).Building);
+            Assert.IsTrue(new List<int>(d.SurveyTrailTiles).Contains(3), "survey trail tile survives the save");
+            Assert.AreEqual(1, d.SurveyTrailTiles.Count);
+
+            // A different board order: tiles, sites and jobs follow the map.
+            var e = MainGameColony.CreateLanding();
+            e.ApplySnapshot(back, t => t.index + 1);
+            Assert.AreEqual(MainGameBuildingId.CommandPost, e.Board.At(1).Building);
+            Assert.AreEqual(5, e.Board.Sites[0].Tile);
+            Assert.AreEqual(5, e.Roster[1].JobTile);
+            Assert.IsTrue(e.Board.FirstIceTiles.Contains(6));
+            Assert.IsTrue(e.Board.At(4).Revealed);
+        }
+
+        [Test]
+        public void PlayBudget_SurveyConfirm_IsAPlay_AndNeverStartsTheClock()
+        {
+            var go = new GameObject("MainGamePlayBudgetTest");
+            var previousScale = Time.timeScale;
+            try
+            {
+                var clock = go.AddComponent<MainGameTimeLapse>();
+                clock.SetSpeed(MainGameTimeLapse.Speed.Pause);
+                clock.NotePlay();
+                Assert.AreEqual(2, clock.PlaysLeft);
+                Assert.AreEqual(MainGameTimeLapse.Speed.Pause, clock.CurrentSpeed);
+                clock.NotePlay();
+                clock.NotePlay(); // the survey confirm as the third play: one day, then paused again
+                Assert.IsTrue(clock.DayStepPending);
+                Assert.AreEqual(MainGameTimeLapse.Speed.Pause, clock.CurrentSpeed);
+                clock.TickPendingDayStep();
+                clock.AdvancePlayClock(MainGameTimeLapse.SecondsPerColonyDay * 1.01f);
+                Assert.AreEqual(MainGameTimeLapse.Speed.Pause, clock.CurrentSpeed);
+                Assert.AreEqual(3, clock.PlaysLeft);
+            }
+            finally
+            {
+                Object.DestroyImmediate(go);
+                Time.timeScale = previousScale;
+            }
+        }
+
+        [Test]
+        public void PlayBudget_ShiftEnd_RefillsPlays_AndKeepsPaused()
+        {
+            var go = new GameObject("MainGameShiftEndRefillTest");
+            var previousScale = Time.timeScale;
+            try
+            {
+                var clock = go.AddComponent<MainGameTimeLapse>();
+                clock.SetSpeed(MainGameTimeLapse.Speed.Pause);
+                clock.NotePlay();
+                Assert.AreEqual(2, clock.PlaysLeft);
+                clock.NotifyManualEndWeek();
+                Assert.AreEqual(3, clock.PlaysLeft);
+                Assert.AreEqual(MainGameTimeLapse.Speed.Pause, clock.CurrentSpeed);
+            }
+            finally
+            {
+                Object.DestroyImmediate(go);
+                Time.timeScale = previousScale;
+            }
+        }
+
+        [Test]
+        public void PlayBudget_AutomaticWeekReport_StillResumes()
+        {
+            var go = new GameObject("MainGameAutoWeekResumeTest");
+            var previousScale = Time.timeScale;
+            try
+            {
+                var clock = go.AddComponent<MainGameTimeLapse>();
+                clock.SetSpeed(MainGameTimeLapse.Speed.Normal);
+                clock.NotifyManualEndWeek();
+                clock.HoldForBriefing(true);
+                Assert.AreEqual(MainGameTimeLapse.Speed.Pause, clock.CurrentSpeed);
+                clock.ReleaseBriefingHold();
+                Assert.AreEqual(MainGameTimeLapse.Speed.Normal, clock.CurrentSpeed);
             }
             finally
             {
@@ -1089,21 +1395,91 @@ namespace GameDevTV.RTS.Tests
             c.EndWeek();
             int expected = MainGameData.SatisfactionStart
                 - MainGameData.HungryMoraleLossPerDay * 7
-                + MainGameData.NeedsMetSatisfactionGain;
+                + MainGameData.NeedsMetSatisfactionGain
+                + MainGameData.DayOffMoraleGain;
             Assert.AreEqual(expected, c.Satisfaction);
             foreach (var p in c.Roster) Assert.IsTrue(p.Hungry);
         }
 
         [Test]
-        public void RestSeats_Overflow_SkipsDayOffForTheExtraColonists()
+        public void DayOff_NoCommons_GivesBasicLiftAndNoSkip()
         {
             var c = MainGameColony.CreateLanding();
             var people = new List<(string, ColonistTrait)>();
             for (int i = 0; i < 14; i++) people.Add(("Crew " + i, ColonistTrait.Generalist));
             c.DebugSetRoster(people);
+            foreach (var p in c.Roster) p.Fatigue = 20;
             var log = c.EndWeek();
-            Assert.IsTrue(log.Exists(l => l.Contains("No rest space — 2 colonists")));
-            Assert.AreEqual(87, c.Satisfaction); // (12 × 88 + 2 × 78) / 14
+            Assert.IsFalse(log.Exists(l => l.Contains("skipped their day off") || l.Contains("No rest space")));
+            foreach (var p in c.Roster)
+            {
+                Assert.IsFalse(p.MissedRest);
+                Assert.IsTrue(p.HadDayOff);
+                Assert.IsFalse(p.CommonsDayOff);
+                Assert.AreEqual(20 - MainGameData.DayOffFatigueRecovery, p.Fatigue);
+            }
+            Assert.AreEqual(MainGameData.SatisfactionStart
+                + MainGameData.NeedsMetSatisfactionGain
+                + MainGameData.DayOffMoraleGain, c.Satisfaction);
+        }
+
+        static void NeutralDayOffMoods(MainGameColony c, int fatigue = 0)
+        {
+            foreach (var p in c.Roster)
+            {
+                p.Sociability = MainGameData.AttributeNeutral;
+                p.Temperament = MainGameData.AttributeNeutral;
+                p.Fatigue = fatigue;
+            }
+        }
+
+        [Test]
+        public void DayOff_Commons_BiggerLiftDoubleFatigueAndCappedFaith()
+        {
+            var plain = MainGameColony.CreateLanding();
+            var lush = MainGameColony.CreateLanding();
+            NeutralDayOffMoods(plain, 40);
+            NeutralDayOffMoods(lush, 40);
+            lush.DebugPlaceComplete(5, MainGameBuildingId.Commons);
+            lush.DebugPlaceComplete(6, MainGameBuildingId.Commons);
+            var log = lush.EndWeek();
+            plain.EndWeek();
+            Assert.IsTrue(log.Exists(l => l.Contains("The Commons filled this shift — Faith +1.")));
+            Assert.AreEqual(1, log.FindAll(l => l.Contains("Faith +1")).Count, "Faith gain is capped at +1 even with two Commons");
+            Assert.AreEqual(plain.Faith + MainGameData.CommonsFaithGain, lush.Faith);
+            Assert.AreEqual(plain.Satisfaction + (MainGameData.CommonsDayOffMoraleGain - MainGameData.DayOffMoraleGain),
+                lush.Satisfaction);
+            foreach (var p in lush.Roster)
+            {
+                Assert.IsTrue(p.CommonsDayOff);
+                Assert.AreEqual(40 - MainGameData.DayOffFatigueRecovery * 2, p.Fatigue);
+            }
+            foreach (var p in plain.Roster)
+                Assert.AreEqual(40 - MainGameData.DayOffFatigueRecovery, p.Fatigue);
+        }
+
+        [Test]
+        public void DayOff_SociabilityScalesCommonsDay()
+        {
+            var c = MainGameColony.CreateLanding();
+            var people = new List<(string, ColonistTrait)>
+            {
+                ("High Soc", ColonistTrait.Generalist),
+                ("Low Soc", ColonistTrait.Generalist),
+                ("Mid Soc", ColonistTrait.Generalist)
+            };
+            c.DebugSetRoster(people);
+            c.DebugPlaceComplete(5, MainGameBuildingId.Commons);
+            NeutralDayOffMoods(c);
+            c.Roster[0].Sociability = 5;
+            c.Roster[1].Sociability = 1;
+            c.Roster[2].Sociability = 3;
+            c.EndWeek();
+            int mid = MainGameData.SatisfactionStart + MainGameData.NeedsMetSatisfactionGain
+                + MainGameData.CommonsDayOffMoraleGain;
+            Assert.AreEqual(mid + 2, c.Roster[0].Morale);
+            Assert.AreEqual(mid - 2, c.Roster[1].Morale);
+            Assert.AreEqual(mid, c.Roster[2].Morale);
         }
 
         [Test]
@@ -1114,7 +1490,8 @@ namespace GameDevTV.RTS.Tests
             var log = c.EndWeek();
             Assert.IsTrue(log.Exists(l => l.Contains("Waste backlog")));
             Assert.AreEqual(MainGameData.SatisfactionStart - MainGameData.WasteMoraleLossPerDay * 7
-                + MainGameData.NeedsMetSatisfactionGain, c.Satisfaction);
+                + MainGameData.NeedsMetSatisfactionGain
+                + MainGameData.DayOffMoraleGain, c.Satisfaction);
             c.EndWeek();
             Assert.AreEqual(1, c.CountState(ColonistState.Sick));
         }
@@ -1224,14 +1601,16 @@ namespace GameDevTV.RTS.Tests
         {
             var c = MainGameColony.CreateLanding();
             c.StartMainGame();
-            Assert.AreEqual(0, c.ForecastAlerts().Count);
+            Assert.IsTrue(HasAlert(c, "A Commons would make our days off count."));
+            Assert.AreEqual(1, c.ForecastAlerts().Count);
         }
 
         [Test]
         public void Alerts_RestSeatsShort_WarnsBeforeTheWeek()
         {
             var c = Crowd(14);
-            Assert.IsTrue(HasAlert(c, "Rest space for 12 of 14 this shift — 2 will skip their day off."));
+            Assert.IsTrue(HasAlert(c, "A Commons would make our days off count."));
+            Assert.IsFalse(HasAlert(c, "will skip their day off"));
         }
 
         [Test]
@@ -1251,7 +1630,7 @@ namespace GameDevTV.RTS.Tests
             Assert.IsTrue(HasAlert(c, "Waste passes 40 this shift"));
             var s = MainGameColony.CreateLanding();
             s.DebugScheduleShuttle(s.Week + 1);
-            Assert.IsTrue(HasAlert(s, "Shuttle lands in 1 shift with 6 more — rest seats 12/18, waste 12/18 a day"));
+            Assert.IsTrue(HasAlert(s, "Shuttle lands in 1 shift with 6 more — waste 12/18 a day"));
         }
 
         static MainGameColony.ColonistComplaint Complaint(MainGameColony c, string key) =>
@@ -1262,7 +1641,10 @@ namespace GameDevTV.RTS.Tests
         {
             var c = MainGameColony.CreateLanding();
             c.StartMainGame();
-            Assert.AreEqual(0, c.ForecastComplaints().Count);
+            var rest = Complaint(c, "rest");
+            Assert.IsNotNull(rest);
+            StringAssert.Contains("A Commons would make our days off count", rest.Text);
+            Assert.AreEqual(1, c.ForecastComplaints().Count);
         }
 
         [Test]
@@ -1527,10 +1909,10 @@ namespace GameDevTV.RTS.Tests
         {
             var c = Crowd(14);
             var first = c.TakeNewAlerts(5);
-            Assert.IsTrue(first.Exists(t => t.Contains("Rest space")));
-            Assert.IsFalse(c.TakeNewAlerts(5).Exists(t => t.Contains("Rest space")));
+            Assert.IsTrue(first.Exists(t => t.Contains("A Commons would make our days off count")));
+            Assert.IsFalse(c.TakeNewAlerts(5).Exists(t => t.Contains("A Commons would make our days off count")));
             var log = c.EndWeek();
-            Assert.IsTrue(log.Exists(l => l.StartsWith("Heads up: Rest space")));
+            Assert.IsTrue(log.Exists(l => l.StartsWith("Heads up: A Commons would make our days off count")));
         }
 
         [Test]
@@ -1762,7 +2144,8 @@ namespace GameDevTV.RTS.Tests
         {
             var c = MainGameColony.CreateLanding();
             c.StartMainGame();
-            Assert.AreEqual(0, c.ForecastAlerts().Count);
+            Assert.IsTrue(HasAlert(c, "A Commons would make our days off count."));
+            Assert.AreEqual(1, c.ForecastAlerts().Count);
             DrainMaterialsTo(c, 30);
             Assert.AreEqual(2, c.AffordableNeededBuildingCount());
             Assert.IsTrue(HasAlert(c, "Engineers: we only have materials for about 2 more buildings"));

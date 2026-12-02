@@ -484,7 +484,7 @@ namespace GameDevTV.RTS.UI.Components
                 goalOutline.effectColor = new Color(0.3f, 0.3f, 0.32f, 0.5f);
             RefreshCardTextContrast();
             if (tooltip != null)
-                tooltip.SetText($"Need {cost} materials to build this. You have {have}. End Shift while a mineral mine works, or place a cheaper Solar Array first.");
+                tooltip.SetText($"Need {cost} materials to build this. You have {have}. Let time run while a mineral mine works, or place a cheaper Solar Array first.");
         }
 
         /// <summary>MainGame: minerals OK but placement rules block the card (e.g. second ice pad).</summary>

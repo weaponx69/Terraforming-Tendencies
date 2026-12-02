@@ -1162,12 +1162,7 @@ namespace GameDevTV.RTS.Player
             activeCommand = evt.Command;
             commandTargetUnits = new List<ISelectable>(selectedUnits);
 
-            if (MainGameController.IsActive
-                && activeCommand is BuildBuildingCommand handBbc
-                && handBbc.HandIndex >= 0)
-            {
-                MainGameTimeLapse.Instance?.ResumeForHandPlayUnlessBriefing();
-            }
+            // Arming a hand card never starts or resumes the shift clock. The player runs it (Space / speed buttons).
 
             // Legacy: Command Post select used to pan to the nearest empty sector center.
             // That pulled the first CP far from a Solar the player had just placed.
@@ -3229,7 +3224,8 @@ namespace GameDevTV.RTS.Player
 
             // Hand strip / Colony Acts own the wheel while hovered — don't zoom the camera.
             bool uiOwnsWheel = BottomBarActionsUI.IsPointerOverHandStrip
-                || ActiveObjectivesUI.IsPointerOverActsPanel;
+                || ActiveObjectivesUI.IsPointerOverActsPanel
+                || PointerOverScrollableUi();
 
             // Mouse scroll zoom (vertical only — horizontal / Shift+vertical pan in HandleMainGameScrollPan).
             bool shiftScrollPan = Keyboard.current != null && Keyboard.current.shiftKey.isPressed
@@ -3338,6 +3334,37 @@ namespace GameDevTV.RTS.Player
             if (highlightTrace) Debug.Log($"[HexHighlight] Keyboard moved {direction}: {currentHex.HexCoordinates} at {destinationPosition}");
         }
 
+        static readonly List<RaycastResult> wheelUiHits = new();
+        static int wheelUiFrame = -1;
+        static bool wheelUiOver;
+
+        /// <summary>
+        /// The mouse wheel belongs to a scrolling UI panel (the colony status panel, any ScrollRect) while the pointer is
+        /// over it, so the camera must not zoom or pan (Brian t660u). One UI raycast per frame, only when the wheel moved.
+        /// </summary>
+        static bool PointerOverScrollableUi()
+        {
+            if (Mouse.current == null || EventSystem.current == null) return false;
+            if (Mouse.current.scroll.ReadValue().sqrMagnitude < 0.0001f) return false;
+            if (wheelUiFrame == Time.frameCount) return wheelUiOver;
+            wheelUiFrame = Time.frameCount;
+            wheelUiOver = false;
+            var data = new PointerEventData(EventSystem.current) { position = Mouse.current.position.ReadValue() };
+            wheelUiHits.Clear();
+            EventSystem.current.RaycastAll(data, wheelUiHits);
+            foreach (var hit in wheelUiHits)
+            {
+                if (hit.gameObject == null) continue;
+                if (hit.gameObject.GetComponentInParent<UnityEngine.UI.ScrollRect>() != null)
+                {
+                    wheelUiOver = true;
+                    break;
+                }
+            }
+            wheelUiHits.Clear();
+            return wheelUiOver;
+        }
+
         static bool PointerOverGameplayHud()
         {
             if (BottomBarActionsUI.IsPointerOverHandStrip) return true;
@@ -3376,6 +3403,7 @@ namespace GameDevTV.RTS.Player
 
             Vector2 scroll = Mouse.current.scroll.ReadValue();
             if (scroll.sqrMagnitude < 0.01f) return;
+            if (PointerOverScrollableUi()) return;
 
             Vector2 pan = Vector2.zero;
             if (Mathf.Abs(scroll.x) > 0.01f)

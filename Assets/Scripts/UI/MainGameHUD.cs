@@ -579,8 +579,12 @@ namespace GameDevTV.RTS.UI
                 {
                     int w = MainGameController.Instance?.Colony?.Week ?? 0;
                     int day = MainGameColonyTime.DayOfWeekDisplay(clock.WeekProgress01);
+                    string plays = clock.RunEnded ? ""
+                        : clock.DayStepActive ? "  ·  Plays: one day passes"
+                        : clock.IsPaused ? $"  ·  Plays {clock.PlaysLeft}/{MainGamePlayBudget.Max}"
+                        : "  ·  Plays free";
                     timeLabel.text = MainGameUiText.SanitizeForTmp(
-                        $"TIME  {clock.SpeedLabel()}   shift {w} · day {day}/7");
+                        $"TIME  {clock.SpeedLabel()}   shift {w} · day {day}/7{plays}");
                 }
                 else
                     timeLabel.text = MainGameUiText.SanitizeForTmp("TIME  —");
@@ -743,7 +747,7 @@ namespace GameDevTV.RTS.UI
             var colony = MainGameController.Instance?.Colony;
             bool canEnd = colony != null && !colony.ContractCancelled
                 && (colony.MainGameStep < MainGameData.MainGameSteps || colony.TerraformChapterActive);
-            chipEndWeekButton.gameObject.SetActive(chromeRetracted && canEnd);
+            chipEndWeekButton.gameObject.SetActive(false);
             chipEndWeekButton.interactable = canEnd;
         }
 
@@ -768,6 +772,7 @@ namespace GameDevTV.RTS.UI
             chipEndWeekButton = MakeSizedButton(chromeChipGo.transform, "End Shift",
                 new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(122f, 0f), new Vector2(164f, 34f),
                 () => MainGameController.Instance?.EndWeek(), new Vector2(0f, 0.5f));
+            // End Shift button removed (Brian t654u): shifts end when the week bar completes.
             chipEndWeekButton.gameObject.SetActive(false);
             LayoutChromeChipButtons();
         }
@@ -1061,6 +1066,8 @@ namespace GameDevTV.RTS.UI
             endWeekButton = MakeCornerButton(statsGo.transform, "End Shift", new Vector2(1f, 1f), new Vector2(1f, 1f),
                 new Vector2(-10f, -40f), new Vector2(176f, 46f),
                 () => MainGameController.Instance?.EndWeek());
+            // End Shift button removed (Brian t654u): kept hidden so layout and bot references stay valid.
+            endWeekButton.gameObject.SetActive(false);
             var endWeekLabel = endWeekButton.GetComponentInChildren<TextMeshProUGUI>();
             if (endWeekLabel != null)
                 endWeekLabel.fontSize = 22f;
@@ -1086,6 +1093,11 @@ namespace GameDevTV.RTS.UI
             viewportRt.anchorMax = Vector2.one;
             viewportRt.offsetMin = viewportRt.offsetMax = Vector2.zero;
             viewportGo.AddComponent<RectMask2D>();
+            // Invisible hit area: without a raycast target the wheel never reached the ScrollRect and zoomed the
+            // camera instead (Brian t660u). Now the wheel scrolls the status text while the pointer is over it.
+            var viewportHit = viewportGo.AddComponent<Image>();
+            viewportHit.color = new Color(0f, 0f, 0f, 0f);
+            viewportHit.raycastTarget = true;
             statsScroll.viewport = viewportRt;
 
             var contentGo = new GameObject("Content");
@@ -1388,8 +1400,14 @@ namespace GameDevTV.RTS.UI
             return briefing.TryGetContinueScreenPoint(out screenBottomLeft);
         }
 
-#if UNITY_EDITOR
-        public void PlaytestDismissBriefing() => briefing?.Dismiss();
+        /// <summary>Save load (PK item 16): a loaded colony skips briefings it has already seen.</summary>
+        public void DismissBriefingForLoad()
+        {
+            briefing?.Dismiss();
+        }
+
+        /// <summary>Before a scene reload (PK item 16, phase 3): the Upgrade screen lives on a canvas that outlives the scene, so close it.</summary>
+        public void HideUpgradeForReload() => upgradePanel?.Hide();
 
         /// <summary>Contract game over overlay replaces the weekly crisis card.</summary>
         public void HideBriefingForGameOver()
@@ -1406,6 +1424,9 @@ namespace GameDevTV.RTS.UI
             if (briefing != null && briefing.IsBlocking) return;
             upgradePanel?.Present(colony);
         }
+
+#if UNITY_EDITOR
+        public void PlaytestDismissBriefing() => briefing?.Dismiss();
 
         public void PlaytestRebuildHud()
         {

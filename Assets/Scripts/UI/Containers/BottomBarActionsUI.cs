@@ -913,9 +913,8 @@ namespace GameDevTV.RTS.UI.Containers
             if (building == null) return;
 
             // MainGame places via ice-range Preview — skip Acts power / materials / geology click gates.
+            // Picking a card never starts the shift clock.
             bool prologue = GameDevTV.RTS.MainGame.MainGameController.IsActive;
-            if (prologue)
-                GameDevTV.RTS.MainGame.MainGameTimeLapse.Instance?.ResumeForHandPlayUnlessBriefing();
             if (prologue)
             {
                 int cost = GameDevTV.RTS.MainGame.MainGameCardMap.MineralCost(building);

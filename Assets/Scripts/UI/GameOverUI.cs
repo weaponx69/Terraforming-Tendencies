@@ -30,6 +30,7 @@ namespace GameDevTV.RTS.UI
         [SerializeField] private Button restartButton;
         [SerializeField] private Button quitButton;
         Button continueButton;
+        Button mainMenuButton;
 
         public static void EnsureAllSubscribed()
         {
@@ -137,16 +138,17 @@ namespace GameDevTV.RTS.UI
 
         private void HandleVictory()
         {
+            bool main = GameDevTV.RTS.MainGame.MainGameController.IsActive;
             if (headlineText != null)
-                headlineText.SetText("YOU WIN");
+                headlineText.SetText(main ? "PROLOGUE COMPLETE" : "YOU WIN");
 
             if (reasonText != null)
             {
                 string detail = !string.IsNullOrEmpty(GameOverManager.LastOutcomeDetail)
                     ? GameOverManager.LastOutcomeDetail
                     : "All Colony Acts cleared — score and climate goals met before weeks ran out.";
-                if (GameDevTV.RTS.MainGame.MainGameController.IsActive)
-                    detail += "\nContinue to begin terraforming: air, warmth, water, and plants.";
+                if (main)
+                    detail += "\nKeep playing, or go back to the main menu.";
                 reasonText.SetText(detail);
             }
 
@@ -157,6 +159,7 @@ namespace GameDevTV.RTS.UI
         private void HandleGameOver(GameOverManager.GameOverReason reason)
         {
             Debug.Log($"[GameOverUI] HandleGameOver called with reason: {reason}");
+            RestoreGameOverButtons();
             if (headlineText != null)
             {
                 headlineText.SetText(
@@ -270,29 +273,48 @@ namespace GameDevTV.RTS.UI
             canvasGroup.alpha = 1f;
         }
 
+        /// <summary>
+        /// Prologue complete (Brian t654u): not an end-of-game screen. Two choices, Keep Playing and Main Menu.
+        /// Any other victory or game over keeps the original Restart / Quit buttons.
+        /// </summary>
         void ShowContinueIfMainGameVictory()
         {
             bool main = GameDevTV.RTS.MainGame.MainGameController.IsActive;
+            if (restartButton != null) restartButton.gameObject.SetActive(!main);
+            if (quitButton != null) quitButton.gameObject.SetActive(!main);
             if (!main)
             {
-                if (continueButton != null)
-                    continueButton.gameObject.SetActive(false);
+                if (continueButton != null) continueButton.gameObject.SetActive(false);
+                if (mainMenuButton != null) mainMenuButton.gameObject.SetActive(false);
                 return;
             }
             if (continueButton == null)
-                continueButton = MakeContinueButton();
-            if (continueButton != null)
-                continueButton.gameObject.SetActive(true);
+                continueButton = MakeOverlayButton("Keep Playing", "Keep Playing",
+                    new Color(0.15f, 0.45f, 0.28f, 1f), 1, ContinueTerraform);
+            if (mainMenuButton == null)
+                mainMenuButton = MakeOverlayButton("Main Menu", "Main Menu",
+                    new Color(0.2f, 0.3f, 0.5f, 1f), 0, GoToMainMenu);
+            if (continueButton != null) continueButton.gameObject.SetActive(true);
+            if (mainMenuButton != null) mainMenuButton.gameObject.SetActive(true);
         }
 
-        Button MakeContinueButton()
+        /// <summary>Put Restart and Quit back and hide the prologue-complete buttons (a game over after a victory).</summary>
+        void RestoreGameOverButtons()
+        {
+            if (restartButton != null) restartButton.gameObject.SetActive(true);
+            if (quitButton != null) quitButton.gameObject.SetActive(true);
+            if (continueButton != null) continueButton.gameObject.SetActive(false);
+            if (mainMenuButton != null) mainMenuButton.gameObject.SetActive(false);
+        }
+
+        Button MakeOverlayButton(string objectName, string label, Color color, int row, UnityEngine.Events.UnityAction onClick)
         {
             Transform parent = restartButton != null ? restartButton.transform.parent
                 : (overlayPanel != null ? overlayPanel.transform : transform);
-            var go = new GameObject("Continue", typeof(RectTransform), typeof(Image), typeof(Button));
+            var go = new GameObject(objectName, typeof(RectTransform), typeof(Image), typeof(Button));
             go.transform.SetParent(parent, false);
             var img = go.GetComponent<Image>();
-            img.color = new Color(0.15f, 0.45f, 0.28f, 1f);
+            img.color = color;
             var btn = go.GetComponent<Button>();
             btn.targetGraphic = img;
             var rt = go.GetComponent<RectTransform>();
@@ -302,18 +324,19 @@ namespace GameDevTV.RTS.UI
                 rt.anchorMin = src.anchorMin;
                 rt.anchorMax = src.anchorMax;
                 rt.pivot = src.pivot;
-                rt.sizeDelta = src.sizeDelta;
-                rt.anchoredPosition = src.anchoredPosition + new Vector2(0f, src.sizeDelta.y + 12f);
+                rt.sizeDelta = new Vector2(Mathf.Max(src.sizeDelta.x, 260f), src.sizeDelta.y);
+                rt.anchoredPosition = src.anchoredPosition + new Vector2(0f, row * (src.sizeDelta.y + 12f));
             }
             else
             {
                 rt.anchorMin = rt.anchorMax = new Vector2(0.5f, 0.2f);
                 rt.sizeDelta = new Vector2(260f, 44f);
+                rt.anchoredPosition = new Vector2(0f, row * 56f);
             }
             var labelGo = new GameObject("Label", typeof(RectTransform));
             labelGo.transform.SetParent(go.transform, false);
             var tmp = labelGo.AddComponent<TextMeshProUGUI>();
-            tmp.text = "Continue";
+            tmp.text = label;
             tmp.alignment = TextAlignmentOptions.Center;
             tmp.fontSize = 24f;
             tmp.color = Color.white;
@@ -322,8 +345,14 @@ namespace GameDevTV.RTS.UI
             lrt.anchorMax = Vector2.one;
             lrt.offsetMin = Vector2.zero;
             lrt.offsetMax = Vector2.zero;
-            btn.onClick.AddListener(ContinueTerraform);
+            btn.onClick.AddListener(onClick);
             return btn;
+        }
+
+        void GoToMainMenu()
+        {
+            // Back to the main menu: reload the game scene with the menu over it (the old Main-Menu scene cannot start the game).
+            MainMenuUI.ReloadToMenu();
         }
 
         void ContinueTerraform()
@@ -333,10 +362,8 @@ namespace GameDevTV.RTS.UI
 
         private void RestartScene()
         {
-            Time.timeScale = 1f;
-            UnityEngine.SceneManagement.SceneManager.LoadScene(
-                UnityEngine.SceneManagement.SceneManager.GetActiveScene().buildIndex
-            );
+            // Same cleanup and startup replay as Main Menu, so the reloaded game still has its controller (PK item 16, phase 3).
+            MainMenuUI.ReloadForRestart();
         }
 
         private void QuitGame()

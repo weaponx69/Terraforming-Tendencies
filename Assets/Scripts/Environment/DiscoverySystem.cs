@@ -283,6 +283,23 @@ namespace GameDevTV.RTS.Environment
             return new HashSet<string>(discoveredTypes);
         }
 
+        /// <summary>Discovered sector features, for the save file (PK item 16, phase 2).</summary>
+        public static List<SectorManager.SectorFeature> GetDiscoveredFeatures()
+        {
+            return new List<SectorManager.SectorFeature>(discoveredFeatures);
+        }
+
+        /// <summary>Put saved discoveries back without the mass reveal or the announcements a fresh discovery makes.</summary>
+        public static void RestoreFromSave(IEnumerable<string> types, IEnumerable<int> features)
+        {
+            if (types != null)
+                foreach (var t in types)
+                    if (!string.IsNullOrEmpty(t)) discoveredTypes.Add(t);
+            if (features != null)
+                foreach (int f in features)
+                    discoveredFeatures.Add((SectorManager.SectorFeature)f);
+        }
+
         /// <summary>
         /// Get all resource types that exist in at least one explored sector.
         /// Used for card curation — only show discovery cards for types that exist somewhere.

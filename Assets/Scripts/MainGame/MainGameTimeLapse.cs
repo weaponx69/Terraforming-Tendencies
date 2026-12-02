@@ -39,6 +39,22 @@ namespace GameDevTV.RTS.MainGame
         bool briefingHold;
         bool runEnded;
 
+        // Play budget (item 15): 3 plays while paused, then exactly one colony day, then paused again.
+        readonly MainGamePlayBudget plays = new();
+        bool dayStepPending;
+        bool dayStepActive;
+        float dayStepLeft;
+        float runSinceSpend;
+        bool stayPausedAfterBriefing;
+
+        /// <summary>Plays left before the clock moves one day. Free while the clock runs.</summary>
+        public int PlaysLeft => plays.Left;
+        public bool DayStepPending => dayStepPending;
+        public bool DayStepActive => dayStepActive;
+
+        /// <summary>Scaled seconds in one colony day.</summary>
+        public static float SecondsPerColonyDay => SecondsPerWeekNormal / MainGameColonyTime.DaysPerWeek;
+
         /// <summary>The corporation cancelled the contract. The clock stays stopped.</summary>
         public bool RunEnded => runEnded;
 
@@ -67,7 +83,16 @@ namespace GameDevTV.RTS.MainGame
             if (hold)
             {
                 if (briefingHold) return;
-                speedBeforeBriefing = CurrentSpeed;
+                if (dayStepActive)
+                {
+                    // The day step ran into a shift end: the report shows, and the clock stays paused after it.
+                    dayStepActive = false;
+                    stayPausedAfterBriefing = true;
+                    plays.Refill();
+                    speedBeforeBriefing = Speed.Pause;
+                }
+                else
+                    speedBeforeBriefing = CurrentSpeed;
                 briefingHold = true;
                 CurrentSpeed = Speed.Pause;
                 ApplyTimeScale();
@@ -77,11 +102,19 @@ namespace GameDevTV.RTS.MainGame
             ReleaseBriefingHold();
         }
 
-        /// <summary>Dismiss weekly report / opening briefing — clock runs again (default 1× if it was held on pause).</summary>
+        /// <summary>Dismiss a report or opening briefing. A day-step that crossed a shift stays paused; other briefings resume as before.</summary>
         public void ReleaseBriefingHold()
         {
             if (!briefingHold || runEnded) return;
             briefingHold = false;
+            if (stayPausedAfterBriefing)
+            {
+                stayPausedAfterBriefing = false;
+                CurrentSpeed = Speed.Pause;
+                ApplyTimeScale();
+                GameDevTV.RTS.UI.MainGameHUD.Instance?.RefreshTimeControls();
+                return;
+            }
             Speed resume = speedBeforeBriefing != Speed.Pause
                 ? speedBeforeBriefing
                 : speedBeforePause != Speed.Pause ? speedBeforePause : Speed.Normal;
@@ -92,6 +125,8 @@ namespace GameDevTV.RTS.MainGame
         public void EndRun()
         {
             runEnded = true;
+            dayStepPending = false;
+            dayStepActive = false;
             briefingHold = true;
             CurrentSpeed = Speed.Pause;
             ApplyTimeScale();
@@ -103,7 +138,30 @@ namespace GameDevTV.RTS.MainGame
         {
             runEnded = false;
             briefingHold = false;
-            CurrentSpeed = Speed.Normal;
+            // Keep Playing (Brian t654u): the colony carries on, but the clock stays paused until the player runs it.
+            CurrentSpeed = Speed.Pause;
+            ApplyTimeScale();
+            GameDevTV.RTS.UI.MainGameHUD.Instance?.RefreshTimeControls();
+        }
+
+        /// <summary>Save (PK item 16): how far into the current shift the clock is.</summary>
+        internal float SavedWeekAccum => weekAccum;
+
+        /// <summary>Load (PK item 16): same plays and shift progress, clock paused, no briefing hold.</summary>
+        internal void RestoreFromSave(int playsLeft, float savedWeekAccum, bool ended)
+        {
+            runEnded = ended;
+            briefingHold = false;
+            stayPausedAfterBriefing = false;
+            dayStepPending = false;
+            dayStepActive = false;
+            dayStepLeft = 0f;
+            plays.RestoreFromSave(playsLeft);
+            weekAccum = Mathf.Clamp(savedWeekAccum, 0f, SecondsPerWeekNormal * 0.999f);
+            WeekProgress01 = Mathf.Clamp01(weekAccum / SecondsPerWeekNormal);
+            CurrentSpeed = Speed.Pause;
+            speedBeforePause = Speed.Normal;
+            speedBeforeBriefing = Speed.Pause;
             ApplyTimeScale();
             GameDevTV.RTS.UI.MainGameHUD.Instance?.RefreshTimeControls();
         }
@@ -113,6 +171,7 @@ namespace GameDevTV.RTS.MainGame
         {
             runEnded = false;
             briefingHold = false;
+            ResetPlayBudget();
             weekAccum = 0f;
             WeekProgress01 = 0f;
             CurrentSpeed = Speed.Pause;
@@ -153,6 +212,7 @@ namespace GameDevTV.RTS.MainGame
                 ReleaseBriefingHold();
 
             HandleSpaceToggle();
+            TickPendingDayStep();
 
             float mult = MultiplierFor(CurrentSpeed);
             if (mult <= 0f)
@@ -166,6 +226,7 @@ namespace GameDevTV.RTS.MainGame
             // Time.deltaTime already includes timeScale, so Slow/Fast match animations & builds.
             weekAccum += Time.deltaTime;
             WeekProgress01 = Mathf.Clamp01(weekAccum / SecondsPerWeekNormal);
+            AdvancePlayClock(Time.deltaTime);
 
             int weekSafety = 0;
             var weekSw = Stopwatch.StartNew();
@@ -202,6 +263,7 @@ namespace GameDevTV.RTS.MainGame
                 return;
             }
             if (spaceLatch || briefingHold) return;
+            if (GameDevTV.RTS.UI.PauseMenuUI.IsOpen || GameDevTV.RTS.UI.MainMenuUI.IsOpen) return;
             spaceLatch = true;
             TogglePause();
         }
@@ -223,6 +285,13 @@ namespace GameDevTV.RTS.MainGame
         public void SetSpeed(Speed speed)
         {
             if (runEnded) return;
+            if (dayStepActive)
+            {
+                // The player took the clock back (Space / speed button) before the day finished.
+                dayStepActive = false;
+                plays.Refill();
+            }
+            dayStepPending = false;
             if (speed != Speed.Pause)
             {
                 speedBeforePause = speed;
@@ -239,22 +308,75 @@ namespace GameDevTV.RTS.MainGame
             GameDevTV.RTS.UI.MainGameHUD.Instance != null
             && GameDevTV.RTS.UI.MainGameHUD.Instance.BriefingBlocksClicks;
 
-        /// <summary>After Survey ✓ — days should tick without an extra 1x click.</summary>
-        public void ResumeAfterSurveyConfirm()
+        /// <summary>Call from the places a play succeeds. Free unless MainGame is on and the clock is paused.</summary>
+        public static void RecordPlay()
         {
-            if (runEnded || briefingHold) return;
-            if (CurrentSpeed != Speed.Pause) return;
-            SetSpeed(speedBeforePause == Speed.Pause ? Speed.Normal : speedBeforePause);
+            if (!MainGameController.IsActive) return;
+            Instance?.NotePlay();
         }
 
         /// <summary>
-        /// Hand building cards need construction weeks to advance with the clock — do not leave the run frozen after play.
+        /// One play while paused (building placed, Orbital Scan, research begun, Survey Team out).
+        /// The third empties the budget and queues one colony day. Plays while the clock runs are free.
         /// </summary>
-        public void ResumeForHandPlayUnlessBriefing()
+        public void NotePlay()
         {
-            if (runEnded || briefingHold) return;
-            if (CurrentSpeed != Speed.Pause) return;
-            SetSpeed(speedBeforePause == Speed.Pause ? Speed.Normal : speedBeforePause);
+            if (runEnded || !IsPaused) return;
+            // A menu that froze a running clock does not make the play a paused one.
+            if (GameDevTV.RTS.UI.PauseMenuUI.IsOpen && GameDevTV.RTS.UI.PauseMenuUI.OpenedWhileRunning) return;
+            runSinceSpend = 0f;
+            bool emptied = plays.Spend();
+            if (emptied)
+                dayStepPending = true;
+            GameDevTV.RTS.UI.MainGameHUD.Instance?.RefreshTimeControls();
+        }
+
+        /// <summary>Start the queued day once nothing else holds the clock (report, Upgrade screen, pause menu).</summary>
+        public void TickPendingDayStep()
+        {
+            if (!dayStepPending || runEnded || !IsPaused || briefingHold) return;
+            if (GameDevTV.RTS.UI.PauseMenuUI.IsOpen || GameDevTV.RTS.UI.MainMenuUI.IsOpen) return;
+            dayStepPending = false;
+            dayStepActive = true;
+            dayStepLeft = SecondsPerColonyDay;
+            // Run at 1x without touching the speed the player last chose.
+            CurrentSpeed = Speed.Normal;
+            ApplyTimeScale();
+            GameDevTV.RTS.UI.MainGameHUD.Instance?.RefreshTimeControls();
+        }
+
+        /// <summary>Running time (scaled seconds): ends the day step, and refills the budget after a full day.</summary>
+        public void AdvancePlayClock(float scaledSeconds)
+        {
+            if (dayStepActive)
+            {
+                dayStepLeft -= scaledSeconds;
+                if (dayStepLeft <= 0f)
+                {
+                    dayStepActive = false;
+                    plays.Refill();
+                    CurrentSpeed = Speed.Pause;
+                    ApplyTimeScale();
+                    GameDevTV.RTS.UI.MainGameHUD.Instance?.RefreshTimeControls();
+                }
+                return;
+            }
+            if (plays.IsFull) return;
+            runSinceSpend += scaledSeconds;
+            if (runSinceSpend >= SecondsPerColonyDay)
+            {
+                runSinceSpend = 0f;
+                plays.Refill();
+            }
+        }
+
+        void ResetPlayBudget()
+        {
+            plays.Refill();
+            dayStepPending = false;
+            dayStepActive = false;
+            stayPausedAfterBriefing = false;
+            runSinceSpend = 0f;
         }
 
         void ApplyTimeScale()
@@ -263,9 +385,11 @@ namespace GameDevTV.RTS.MainGame
             appliedScale = true;
         }
 
-        /// <summary>Called when the player presses End Week — reset the auto clock so they don't double-tick.</summary>
+        /// <summary>Called when a shift ends (the week bar completed): time moved, so the play budget refills.</summary>
         public void NotifyManualEndWeek()
         {
+            plays.Refill();
+            dayStepPending = false;
             weekAccum = 0f;
             WeekProgress01 = 0f;
         }

@@ -82,6 +82,18 @@ namespace GameDevTV.RTS.MainGame
             }
         }
 
+        /// <summary>Save (PK item 16).</summary>
+        public bool IsFinished => finished;
+        public int SavedLocalWeeks => localWeeks;
+
+        /// <summary>Load (PK item 16): call after <see cref="Begin"/>. Finished buildings complete right away.</summary>
+        public void RestoreFromSave(bool done, int savedLocalWeeks)
+        {
+            localWeeks = Mathf.Max(0, savedLocalWeeks);
+            firstSlice = false;
+            if (done) Finish();
+        }
+
         public void Begin(Owner owner, int buildWeeks)
         {
             building = GetComponent<BaseBuilding>();

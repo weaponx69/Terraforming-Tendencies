@@ -63,6 +63,7 @@ namespace GameDevTV.RTS.MainGame
             if (Application.isPlaying)
             {
                 MainGameHandStripBootstrap.EnsureExists();
+                MainGamePauseMenuBootstrap.EnsureExists();
                 PlayerInput.EnsureOnMainCameraForSlice();
                 MainGamePerformanceBudget.ApplyIfNeeded();
             }
@@ -84,8 +85,21 @@ namespace GameDevTV.RTS.MainGame
         void Update()
         {
             TrySyncWhenReady();
+            TryApplyPendingLoad();
             TrySeedHand();
             TryOpeningBriefing();
+            TryShowSlotNotice();
+        }
+
+        /// <summary>Continue from the main menu: say plainly that a saved slot does not restore the colony yet.</summary>
+        void TryShowSlotNotice()
+        {
+            if (string.IsNullOrEmpty(MainGameSaveSlots.PendingNotice) || !openingBriefingShown) return;
+            var hud = GameDevTV.RTS.UI.MainGameHUD.Instance;
+            if (hud == null || hud.BriefingBlocksClicks) return;
+            string notice = MainGameSaveSlots.PendingNotice;
+            MainGameSaveSlots.PendingNotice = null;
+            hud.ShowNote(new System.Collections.Generic.List<string> { notice });
         }
 
         void TryOpeningBriefing()
@@ -193,6 +207,7 @@ namespace GameDevTV.RTS.MainGame
             PlanetGenerator.Instance?.EnsureSectorResourceNodesPlaced();
             LandingSiteResourceLayout.EnsureMainGameLandingChosen();
             MainGameHandStripBootstrap.EnsureExists();
+            MainGamePauseMenuBootstrap.EnsureExists();
             PlayerInput.EnsureOnMainCameraForSlice();
             PlanetGenerator.Instance?.ApplyAuthoredOrGradientSurface();
             MainGamePlanetSurfaceBaseline.AssertOnMainGameBoot(PlanetGenerator.Instance);
@@ -964,6 +979,424 @@ namespace GameDevTV.RTS.MainGame
             return true;
         }
 
+        // ── Full save and load, phase 1 (PK item 16, approved Brian t659u) ─────────────────────────────────────
+
+        /// <summary>Snapshot of the colony, the clock and the player's world buildings. False before the board is ready.</summary>
+        public bool TryCaptureSnapshot(out MainGameGameSnapshot snapshot)
+        {
+            snapshot = null;
+            if (Colony == null || !syncedFromPlanet) return false;
+            snapshot = new MainGameGameSnapshot
+            {
+                colony = Colony.CaptureSnapshot(i => TryGetCell(i, out var c) ? c : (Vector2Int?)null),
+                openingBriefingShown = openingBriefingShown,
+                prologueVictoryCelebrated = prologueVictoryCelebrated
+            };
+            var clock = MainGameTimeLapse.Instance;
+            if (clock != null)
+            {
+                snapshot.playsLeft = clock.PlaysLeft;
+                snapshot.weekAccum = clock.SavedWeekAccum;
+            }
+            Vector2Int land = LandingSiteResourceLayout.ActiveLandingCell;
+            snapshot.hasLandingCell = land != default;
+            snapshot.landingCellX = land.x;
+            snapshot.landingCellY = land.y;
+            CaptureWorldBuildings(snapshot.buildings);
+            snapshot.depositSeed = MainGameDepositSeed.Current;
+            CaptureWorld(snapshot.world);
+            return true;
+        }
+
+        // ── Full save and load, phase 2 (PK item 16): deposits, "?" marks, discoveries, a search in progress ─────
+
+        void CaptureWorld(MainGameWorldSnapshot w)
+        {
+            foreach (var gs in Object.FindObjectsByType<GatherableSupply>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+            {
+                if (gs == null) continue;
+                Vector3 p = gs.transform.position;
+                bool hasHidden = gs.TryGetComponent(out HiddenResource hr);
+                w.deposits.Add(new MainGameDepositSave
+                {
+                    supply = gs.Supply != null ? gs.Supply.name : "",
+                    x = p.x, y = p.y, z = p.z,
+                    amount = gs.Amount,
+                    hasHidden = hasHidden,
+                    discovered = hasHidden && hr.IsDiscovered
+                });
+            }
+
+            var sm = SectorManager.Instance;
+            if (sm?.Sectors != null)
+            {
+                for (int s = 0; s < sm.Sectors.Count; s++)
+                {
+                    var sector = sm.Sectors[s];
+                    if (sector == null) continue;
+                    w.sectors.Add(new MainGameSectorSave
+                    {
+                        sector = s,
+                        locked = sector.IsLocked,
+                        explored = sector.IsExplored,
+                        discovered = sector.IsDiscovered
+                    });
+                    if (sector.Nodes == null) continue;
+                    for (int n = 0; n < sector.Nodes.Count; n++)
+                    {
+                        var node = sector.Nodes[n];
+                        if (node == null) continue;
+                        w.nodes.Add(new MainGameNodeSave
+                        {
+                            sector = s,
+                            node = n,
+                            type = (int)node.type,
+                            x = node.position.x,
+                            z = node.position.z,
+                            explored = node.isExplored,
+                            discovered = node.isDiscovered,
+                            hasVisual = node.visualGO != null,
+                            visualActive = node.visualGO != null && node.visualGO.activeSelf
+                        });
+                    }
+                }
+            }
+
+            foreach (var mark in Object.FindObjectsByType<MainGameDepositMark>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+            {
+                if (mark == null || mark.gameObject.activeSelf) continue;
+                w.clearedMarks.Add(new MainGameDepositSave { x = mark.GroundPoint.x, y = mark.GroundPoint.y, z = mark.GroundPoint.z });
+            }
+
+            w.discoveredTypes.AddRange(DiscoverySystem.GetDiscoveredTypes());
+            foreach (var f in DiscoverySystem.GetDiscoveredFeatures())
+                w.discoveredFeatures.Add((int)f);
+
+            var mission = MainGameSurveyMission.Instance;
+            if (mission != null && mission.TryCaptureSearch(out var path, out float days, out float accum, out int through, out int budget))
+            {
+                w.survey.searching = true;
+                foreach (int tile in path)
+                {
+                    if (!TryGetCell(tile, out Vector2Int c)) continue;
+                    w.survey.path.Add(new MainGameCellSave { x = c.x, y = c.y });
+                }
+                w.survey.daysRequired = days;
+                w.survey.dayAccum = accum;
+                w.survey.revealedThrough = through;
+                w.survey.tileBudget = budget;
+            }
+        }
+
+        static float FlatDistSq(Vector3 a, float x, float z)
+        {
+            float dx = a.x - x, dz = a.z - z;
+            return dx * dx + dz * dz;
+        }
+
+        /// <summary>Node flags, pad fog and cleared "?" marks. Positions only match when the deposit seed matched.</summary>
+        void RestoreWorldFog(MainGameWorldSnapshot w)
+        {
+            var sm = SectorManager.Instance;
+            if (sm?.Sectors != null)
+            {
+                foreach (var ss in w.sectors)
+                {
+                    if (ss.sector < 0 || ss.sector >= sm.Sectors.Count || sm.Sectors[ss.sector] == null) continue;
+                    var sector = sm.Sectors[ss.sector];
+                    sector.IsLocked = ss.locked;
+                    sector.IsExplored = ss.explored;
+                    sector.IsDiscovered = ss.discovered;
+                }
+                foreach (var ns in w.nodes)
+                {
+                    if (ns.sector < 0 || ns.sector >= sm.Sectors.Count) continue;
+                    var nodes = sm.Sectors[ns.sector]?.Nodes;
+                    if (nodes == null || ns.node < 0 || ns.node >= nodes.Count) continue;
+                    var node = nodes[ns.node];
+                    if (node == null || (int)node.type != ns.type || FlatDistSq(node.position, ns.x, ns.z) > 1f) continue;
+                    node.isExplored = ns.explored;
+                    node.isDiscovered = ns.discovered;
+                    if (ns.explored)
+                    {
+                        node.SetQuestionMarkVisible(false);
+                        if (node.questionMarkGO != null) node.questionMarkGO.SetActive(false);
+                    }
+                    if (ns.hasVisual && node.visualGO != null && node.visualGO.activeSelf != ns.visualActive)
+                        node.visualGO.SetActive(ns.visualActive);
+                }
+            }
+
+            if (w.deposits.Count > 0)
+            {
+                foreach (var hr in Object.FindObjectsByType<HiddenResource>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+                {
+                    if (hr == null || hr.IsDiscovered) continue;
+                    Vector3 p = hr.transform.position;
+                    foreach (var d in w.deposits)
+                    {
+                        if (!d.discovered || FlatDistSq(p, d.x, d.z) > 1f) continue;
+                        hr.ForceDiscover();
+                        break;
+                    }
+                }
+            }
+
+            if (w.clearedMarks.Count > 0)
+            {
+                foreach (var mark in Object.FindObjectsByType<MainGameDepositMark>(FindObjectsInactive.Exclude, FindObjectsSortMode.None))
+                {
+                    if (mark == null) continue;
+                    foreach (var cm in w.clearedMarks)
+                    {
+                        if (FlatDistSq(mark.GroundPoint, cm.x, cm.z) > 1f) continue;
+                        mark.gameObject.SetActive(false);
+                        break;
+                    }
+                }
+            }
+        }
+
+        /// <summary>Amount left in each pad. Runs after the buildings so a restored mine's attach can't reset it.</summary>
+        static int RestoreDepositAmounts(MainGameWorldSnapshot w)
+        {
+            if (w.deposits.Count == 0) return 0;
+            int restored = 0;
+            var used = new HashSet<int>();
+            foreach (var gs in Object.FindObjectsByType<GatherableSupply>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+            {
+                if (gs == null) continue;
+                string supply = gs.Supply != null ? gs.Supply.name : "";
+                Vector3 p = gs.transform.position;
+                int best = -1;
+                float bestD = 2.25f;
+                for (int i = 0; i < w.deposits.Count; i++)
+                {
+                    if (used.Contains(i) || w.deposits[i].supply != supply) continue;
+                    float d = FlatDistSq(p, w.deposits[i].x, w.deposits[i].z);
+                    if (d > bestD) continue;
+                    bestD = d;
+                    best = i;
+                }
+                if (best < 0) continue;
+                used.Add(best);
+                gs.Amount = w.deposits[best].amount;
+                restored++;
+            }
+            return restored;
+        }
+
+        List<string> loadedDiscoveredTypes;
+        List<int> loadedDiscoveredFeatures;
+
+        /// <summary>The boot fog pass resets discoveries; put the saved ones back after each pass.</summary>
+        void ReapplyLoadedDiscoveries()
+        {
+            if (loadedDiscoveredTypes == null && loadedDiscoveredFeatures == null) return;
+            DiscoverySystem.RestoreFromSave(loadedDiscoveredTypes, loadedDiscoveredFeatures);
+        }
+
+        void RestoreSurveyInProgress(MainGameSurveySave s)
+        {
+            var mission = MainGameSurveyMission.Instance;
+            if (mission == null) return;
+            if (s == null || !s.searching || s.path == null || s.path.Count == 0)
+            {
+                if (mission.IsSearching) mission.AbortForPlaytest();
+                return;
+            }
+            var path = new List<int>(s.path.Count);
+            foreach (var c in s.path)
+            {
+                int tile = RegisterBoardCell(new Vector2Int(c.x, c.y), MainGameBuildingId.None);
+                if (tile >= 0) path.Add(tile);
+            }
+            mission.RestoreSearchFromSave(path, s.daysRequired, s.dayAccum, s.revealedThrough, s.tileBudget);
+        }
+
+        void CaptureWorldBuildings(List<MainGameWorldBuildingSave> list)
+        {
+            foreach (var b in BaseBuilding.ActiveBuildings)
+            {
+                if (b == null || b.Owner != Owner.Player1) continue;
+                if (commandPostVisual != null && b.gameObject == commandPostVisual) continue;
+                BuildingSO def = b.ResolvedBuildingSO;
+                if (def == null) continue;
+                string key = DefinitionKey(def);
+                // The Command Post is re-seated by EnsureCommandPostVisual on every boot.
+                if (key.IndexOf("Command", System.StringComparison.OrdinalIgnoreCase) >= 0) continue;
+                var job = b.GetComponent<MainGameConstruction>();
+                Vector3 p = b.transform.position;
+                list.Add(new MainGameWorldBuildingSave
+                {
+                    definition = key,
+                    x = p.x,
+                    y = p.y,
+                    z = p.z,
+                    rotationY = b.transform.eulerAngles.y,
+                    finished = job == null || job.IsFinished,
+                    localWeeks = job != null ? job.SavedLocalWeeks : 0
+                });
+            }
+        }
+
+        static string DefinitionKey(BuildingSO def)
+        {
+            string key = !string.IsNullOrEmpty(def.Name) ? def.Name : def.name;
+            return (key ?? "").Replace("(Clone)", "").Trim();
+        }
+
+        static Dictionary<string, BuildingSO> CollectBuildingDefinitions()
+        {
+            var defs = new Dictionary<string, BuildingSO>();
+            void Add(BuildingSO d)
+            {
+                if (d == null || d.Prefab == null) return;
+                string key = DefinitionKey(d);
+                if (key.Length > 0 && !defs.ContainsKey(key)) defs[key] = d;
+            }
+            var deck = CardDeckController.Instance;
+            if (deck != null && deck.MasterDeck != null)
+                foreach (var card in deck.MasterDeck)
+                    if (card is UnlockBuildingCardSO unlock) Add(unlock.buildingToUnlock);
+            foreach (var d in Resources.LoadAll<BuildingSO>("Buildings")) Add(d);
+            foreach (var d in Resources.FindObjectsOfTypeAll<BuildingSO>()) Add(d);
+            return defs;
+        }
+
+        void RestoreWorldBuildings(List<MainGameWorldBuildingSave> list)
+        {
+            if (list == null || list.Count == 0) return;
+            var defs = CollectBuildingDefinitions();
+            foreach (var w in list)
+            {
+                if (w == null || string.IsNullOrEmpty(w.definition)) continue;
+                if (!defs.TryGetValue(w.definition, out BuildingSO def))
+                {
+                    Debug.LogWarning($"[MainGameController] Load: no building definition named '{w.definition}'.");
+                    continue;
+                }
+                var pos = new Vector3(w.x, w.y, w.z);
+                if (HasPlayerBuildingNear(w.definition, pos)) continue;
+                var go = Object.Instantiate(def.Prefab, pos, Quaternion.Euler(0f, w.rotationY, 0f));
+                if (!go.TryGetComponent(out BaseBuilding building))
+                {
+                    Destroy(go);
+                    continue;
+                }
+                building.BindBuildingDefinition(def);
+                int weeks = 1;
+                if (MainGameCardMap.TryGetMainGameId(def, out var buildId))
+                    weeks = Mathf.Max(1, MainGameData.Get(buildId).BuildWeeks);
+                var job = go.AddComponent<MainGameConstruction>();
+                job.Begin(Owner.Player1, weeks);
+                job.RestoreFromSave(w.finished, w.localWeeks);
+                BlueprintDraftManager.LockBuilding(def.Name);
+            }
+            MainGameConstruction.ReconcileActiveJobs();
+            MainGameBuildingRegistry.Invalidate();
+        }
+
+        static bool HasPlayerBuildingNear(string key, Vector3 pos)
+        {
+            foreach (var b in BaseBuilding.ActiveBuildings)
+            {
+                if (b == null || b.Owner != Owner.Player1 || b.ResolvedBuildingSO == null) continue;
+                if (DefinitionKey(b.ResolvedBuildingSO) != key) continue;
+                if ((b.transform.position - pos).sqrMagnitude < 4f) return true;
+            }
+            return false;
+        }
+
+        /// <summary>Continue from a slot with a snapshot: restore once the board exists, then leave the clock paused.</summary>
+        void TryApplyPendingLoad()
+        {
+            var snap = MainGameSaveSlots.PendingLoad;
+            if (snap == null || !syncedFromPlanet || Colony == null) return;
+            MainGameSaveSlots.PendingLoad = null;
+            try
+            {
+                ApplyLoadedSnapshot(snap);
+            }
+            catch (System.Exception e)
+            {
+                Debug.LogError($"[MainGameController] Load failed: {e}");
+                MainGameSaveSlots.PendingNotice = "Part of that save couldn't be loaded, so the colony may be missing something. The Console has the details.";
+            }
+        }
+
+        void ApplyLoadedSnapshot(MainGameGameSnapshot snap)
+        {
+            if (snap.colony == null) return;
+            if (snap.hasLandingCell
+                && LandingSiteResourceLayout.ActiveLandingCell != new Vector2Int(snap.landingCellX, snap.landingCellY))
+                Debug.LogWarning("[MainGameController] Load: the landing site differs from the save; tiles map by cell.");
+
+            int TileFor(MainGameTileSave t)
+            {
+                if (t.hasCell) return RegisterBoardCell(new Vector2Int(t.cellX, t.cellY), MainGameBuildingId.None);
+                return t.index >= 0 && t.index < Colony.Board.Tiles.Count ? t.index : -1;
+            }
+
+            var world = snap.world ?? new MainGameWorldSnapshot();
+            bool sameLayout = snap.depositSeed != 0 && snap.depositSeed == MainGameDepositSeed.Current;
+            if (snap.depositSeed != 0 && !sameLayout)
+                Debug.LogWarning("[MainGameController] Load: deposits were placed with a different seed; pads and \"?\" marks keep this scene's layout.");
+
+            Colony.ApplySnapshot(snap.colony, TileFor);
+            if (sameLayout) RestoreWorldFog(world);
+            RestoreWorldBuildings(snap.buildings);
+            int padsRestored = sameLayout ? RestoreDepositAmounts(world) : 0;
+
+            // Redraw earlier surveys from the restored board: fog, dirt trails, cleared "?" marks, ice markers.
+            var revealedTiles = new List<int>();
+            for (int i = 0; i < Colony.Board.Tiles.Count; i++)
+                if (Colony.Board.At(i).Revealed) revealedTiles.Add(i);
+            MainGameSurveyMission.RestoreSurveyedVisuals(this, revealedTiles, new List<int>(Colony.SurveyTrailTiles));
+
+            // Finishing restored buildings can touch colony state (mine discovery, ice checks). Put the save back on top.
+            Colony.ApplySnapshot(snap.colony, TileFor);
+            RestoreSurveyInProgress(world.survey);
+            loadedDiscoveredTypes = new List<string>(world.discoveredTypes ?? new List<string>());
+            loadedDiscoveredFeatures = new List<int>(world.discoveredFeatures ?? new List<int>());
+            ReapplyLoadedDiscoveries();
+
+            // Briefings already seen are skipped; the clock stays paused (Brian t659u defaults).
+            openingBriefingShown = true;
+            // A colony saved on the Prologue Complete screen (not yet continued) gets that choice again.
+            prologueVictoryCelebrated = snap.prologueVictoryCelebrated && Colony.TerraformChapterActive;
+            contractGameOverShown = false;
+            var hud = GameDevTV.RTS.UI.MainGameHUD.Instance;
+            hud?.DismissBriefingForLoad();
+            MainGameTimeLapse.Instance?.RestoreFromSave(snap.playsLeft, snap.weekAccum, Colony.ContractCancelled);
+
+            MainGameConstruction.ReconcileActiveJobs();
+            MainGameBuildingRegistry.Invalidate();
+            RefreshHandUnlocks();
+            handSeeded = true;
+            MainGameIceMarkers.Instance?.RebuildAll();
+            MainGameIceMarkers.Instance?.EnsureMarkersForActiveObjectives();
+            MainGameSearchedTiles.Instance?.RefreshAll();
+            HexGridManager.Instance?.RefreshAllOutlineVisibility();
+            ArmResourceFogReapply(4f);
+            if (sameLayout) RestoreWorldFog(world);
+            Colony.RestoreTerraformWorld();
+            hud?.Refresh(Colony);
+            hud?.RefreshTimeControls();
+            FrameCameraOnCommandPost();
+            // Screens that were up when the game saved come back: defeat, a waiting Upgrade screen, Prologue Complete.
+            if (Colony.ContractCancelled)
+                TryTriggerMainGameContractGameOver();
+            else
+            {
+                hud?.PresentUpgradeIfPending();
+                TryCelebrateMainGameVictory();
+            }
+            Debug.Log($"[MainGameController] Loaded slot {MainGameSaveSlots.ActiveSlot + 1}: shift {Colony.Week}, step {Colony.MainGameStep}, " +
+                      $"crew {Colony.Roster.Count}, buildings {snap.buildings.Count}, seed match {sameLayout}, pads {padsRestored}, " +
+                      $"trail {Colony.SurveyTrailTiles.Count}, survey out {MainGameSurveyMission.Instance != null && MainGameSurveyMission.Instance.IsSearching}.");
+        }
+
         public bool TryGetCell(int index, out Vector2Int cell)
         {
             if (index < 0 || index >= indexToCell.Count)
@@ -1001,6 +1434,9 @@ namespace GameDevTV.RTS.MainGame
             GameDevTV.RTS.UI.MainGameHUD.Instance?.Refresh(Colony);
             RefreshHandUnlocks();
             MainGameIceMarkers.Instance?.Refresh();
+            // Autosave at shift end (PK item 16). Falls back to the metadata line when there is nothing to snapshot.
+            if (!MainGameSaveSlots.SaveNow("shift end"))
+                MainGameSaveSlots.RecordProgress(Colony.MainGameStep, Colony.Week, Colony.TerraformChapterActive, Colony.ContractCancelled);
 
             if (Colony.ContractCancelled)
                 TryTriggerMainGameContractGameOver();
@@ -1125,13 +1561,17 @@ namespace GameDevTV.RTS.MainGame
 
             // Planet gen / Acts bootstrap can re-show deposits after the first fog pass.
             if (Time.unscaledTime < fogReapplyUntil && Time.frameCount % 15 == 0)
+            {
                 MainGameResourceFog.ApplyHiddenState();
+                ReapplyLoadedDiscoveries();
+            }
         }
 
         public void ArmResourceFogReapply(float seconds = 3f)
         {
             fogReapplyUntil = Mathf.Max(fogReapplyUntil, Time.unscaledTime + seconds);
             MainGameResourceFog.ApplyHiddenState();
+            ReapplyLoadedDiscoveries();
         }
 
         /// <summary>
@@ -1139,6 +1579,8 @@ namespace GameDevTV.RTS.MainGame
         /// </summary>
         public void BeginNewMainGameRunForPlaytest()
         {
+            loadedDiscoveredTypes = null;
+            loadedDiscoveredFeatures = null;
             MainGameSurveyMission.Instance?.AbortForPlaytest();
             MainGameDroneScan.Instance?.SetScanMode(false);
             Colony = MainGameColony.CreateLanding();

@@ -18,7 +18,7 @@ namespace GameDevTV.RTS.MainGame
                 sb.AppendLine("GUIDE");
                 sb.Append("To finish this step: ").AppendLine(colony.TerraformObjectiveText());
                 sb.AppendLine(colony.TerraformMetersLine());
-                sb.AppendLine("Loop: keep the Atmosphere Processor and Windmills running, then End Shift.");
+                sb.AppendLine("Loop: keep the Atmosphere Processor and Windmills running, and let time pass (Space or 1x).");
                 sb.AppendLine();
                 return;
             }
@@ -28,7 +28,7 @@ namespace GameDevTV.RTS.MainGame
             string watch = WatchLine(colony);
             if (!string.IsNullOrEmpty(watch))
                 sb.AppendLine(watch);
-            sb.AppendLine("Loop: play a card → place on ground → End Shift (builds & life-support tick).");
+            sb.AppendLine("Loop: play a card → place on ground → let time run (Space or 1x) so builds & life-support tick.");
             sb.AppendLine();
         }
 
@@ -36,7 +36,7 @@ namespace GameDevTV.RTS.MainGame
         {
             suggest = MainGameBuildingId.None;
             wantDrone = false;
-            if (colony == null) return "Play a card from the hand, click the ground, then End Shift.";
+            if (colony == null) return "Play a card from the hand, click the ground, then let time run (Space or 1x).";
 
             string objective = colony.ObjectiveText(out suggest, out wantDrone);
             if (wantDrone)
@@ -67,17 +67,17 @@ namespace GameDevTV.RTS.MainGame
             return colony.MainGameStep switch
             {
                 0 => objective,
-                1 => "DO THIS: Play Water Ice Aquifer → place within 3 tiles of ice → End Shift until built.",
+                1 => "DO THIS: Play Water Ice Aquifer → place within 3 tiles of ice → let time run until built.",
                 2 => colony.AsksForMaterialsMine()
                     ? (colony.HasSurveyedMineralsDeposit()
-                        ? "DO THIS: Play Deep-Core Mining Laser → place on the surveyed Minerals pad → End Shift. It adds 8 materials a shift."
+                        ? "DO THIS: Play Deep-Core Mining Laser → place on the surveyed Minerals pad → let time run. It adds 8 materials a shift."
                         : "DO THIS: Survey Team toward the Minerals yellow ? — then place a Deep-Core Mining Laser on that pad.")
-                    : "DO THIS: Place Atmosphere Processor → End Shift. Camp power runs it until you add Solar later.",
+                    : "DO THIS: Place Atmosphere Processor → let time run. Camp power runs it until you add Solar later.",
                 3 => "DO THIS: Play Modular Habitat Dome and place until beds reach 20 (HUD beds line). Second ice stays hidden until those beds are ready.",
                 4 => objective.Contains("Survey", StringComparison.OrdinalIgnoreCase)
                     ? "DO THIS: Survey Team toward new ice, then Aquifer beside that deposit."
                     : "DO THIS: Second Ice Aquifer within 3 tiles of the new ice — then run time while it builds.",
-                5 => "DO THIS: End Shift each shift — processor makes AIR; keep Faith & Satisfaction up through the storm.",
+                5 => "DO THIS: Keep time running — the processor makes AIR each shift; keep Faith & Satisfaction up through the storm.",
                 _ => objective
             };
         }
@@ -94,7 +94,7 @@ namespace GameDevTV.RTS.MainGame
                     : "Atmosphere Processor finished and powered.",
                 3 => "20 beds (two Habitat Domes) ready before the shuttle — second ice stays hidden until then.",
                 4 => colony.SecondIceDrill()
-                    ? "Windmill or Solar beside the Atmosphere Processor, then End Shift (need materials saved during the run)."
+                    ? "Windmill or Solar beside the Atmosphere Processor, then let time run (need materials saved during the run)."
                     : "Second aquifer finished on new ice.",
                 5 => "Storm: keep AIR > 0 for 2 shifts; stockpile helps Faith recover (+6 steady shifts).",
                 _ => "Hold the corporation contract."
@@ -159,7 +159,7 @@ namespace GameDevTV.RTS.MainGame
                 "The lander is down. I'm Mara Voss, colony foreman. The corporation scores this contract on "
                 + "Faith (trust), colonist Satisfaction (work stops below " + MainGameData.WorkThreshold + "), "
                 + "and AIR stored each shift — not just whether you survive one crisis.\n\n"
-                + "Play cards to place buildings, then End Shift so construction and life-support advance. "
+                + "Play cards to place buildings, then let time run (Space or 1x) so construction and life-support advance. "
                 + "Yellow hints under the hand tell you the one job that matters.\n\n"
                 + "First objective: " + next;
         }

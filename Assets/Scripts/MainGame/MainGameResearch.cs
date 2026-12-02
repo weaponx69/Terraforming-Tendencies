@@ -84,6 +84,26 @@ namespace GameDevTV.RTS.MainGame
             Active = MainGameResearchId.None;
         }
 
+        /// <summary>Save (PK item 16).</summary>
+        internal void CaptureInto(MainGameColonySnapshot s)
+        {
+            s.researchUnlocked.Clear();
+            foreach (var id in unlocked) s.researchUnlocked.Add((int)id);
+            s.researchActive = (int)Active;
+            s.researchWeeksRemaining = WeeksRemaining;
+            s.researchCuriosityProgress = curiosityProgress;
+        }
+
+        /// <summary>Load (PK item 16).</summary>
+        internal void RestoreFrom(MainGameColonySnapshot s)
+        {
+            unlocked.Clear();
+            foreach (int id in s.researchUnlocked) unlocked.Add((MainGameResearchId)id);
+            Active = (MainGameResearchId)s.researchActive;
+            WeeksRemaining = s.researchWeeksRemaining;
+            curiosityProgress = s.researchCuriosityProgress;
+        }
+
         /// <summary>Colony days charged per Survey Team hex beyond the card budget (min 0.25).</summary>
         public float SurveyOverageDaysPerHex()
         {
