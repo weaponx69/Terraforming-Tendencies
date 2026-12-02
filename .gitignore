@@ -106,3 +106,4 @@ crashlytics-build.properties
 .summer/
 Assets/.summer/
 Assets/Playtest/
+/Playtests/
