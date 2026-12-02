@@ -19,4 +19,4 @@ The player does **not** want the camera to move when they play the **Survey Team
 
 ## On Survey Team UX changes
 
-Use `EnsureMarkersForActiveObjectives()`, HUD hints, and player-chosen `?` clicks — not camera fly.
+The card-click / hover-snap / commit-click algorithm is **locked**. See [`survey-team-snap-locked.mdc`](survey-team-snap-locked.mdc). Do not replace it. No camera fly.

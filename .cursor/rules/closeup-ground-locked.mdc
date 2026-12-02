@@ -1,0 +1,39 @@
+---
+description: Locked close-up Mars ground for MainGame — do not regress camp-pad terrain sharpness or Planet 1 Easy authoring.
+alwaysApply: true
+---
+
+# Close-up ground (locked)
+
+The owner approved the **close-zoom camp ground** look. Treat it as baseline for the vertical slice.
+
+## Locked authoring
+
+`Assets/Resources/Planet 1 - Easy.asset`:
+
+- 176² mesh, `HeightAmplitude` **54**, `DetailTiling` **32**
+- `UseAuthoritativeBakedMesh` on, `BakedGeometryRevision` **≥ 1**
+- DEM + albedo + normal maps present
+
+Constants and boot check: `MainGamePlanetSurfaceBaseline.cs`. Spec: `docs/specs/2026-11-28-closeup-ground-baseline.md`.
+
+## Runtime
+
+`MainGameGroundVisualTuning.LockCloseupGroundQuality` must stay **true** for MainGame:
+
+- No emergency mip/aniso blur when camera is in the **close** band (min zoom × 1.25).
+- Do not wire Survey, HUD, or perf shortcuts that bypass this for "FPS wins" at build zoom.
+
+Far-zoom softening is still OK if FPS is bad — not the close-up build camera.
+
+## Do not
+
+- Lower height amplitude, detail tiling, or disable baked mesh "for perf" without owner sign-off.
+- Add MainGame paths that call `ApplyEmergencySoftening`-equivalent settings at close zoom.
+- Replace authored surface with flat Perlin-only fallback on Easy.
+
+## When changing planet visuals
+
+1. Read the spec above.
+2. If you must change locked numbers, update **baseline constants**, spec, and rebake docs in the same change.
+3. Player verify: close zoom on camp after boot (Play or ground QC if available).
