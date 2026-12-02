@@ -75,6 +75,10 @@ namespace GameDevTV.RTS.MainGame
         /// <summary>Went without water this week (water is settled once per week).</summary>
         public bool Thirsty;
         public bool MissedRest;
+        /// <summary>Spent this shift's day off in a Commons seat (item 14).</summary>
+        public bool CommonsDayOff;
+        /// <summary>Got the basic or Commons day off this shift (not resting, sick, or on the survey).</summary>
+        public bool HadDayOff;
         public int HungryDaysThisWeek;
         /// <summary>Personal morale change waiting for the End Week satisfaction pass.</summary>
         public int PendingMorale;
@@ -172,6 +176,13 @@ namespace GameDevTV.RTS.MainGame
             return true;
         }
 
+        /// <summary>Save load (PK item 16): put back the saved state and job as they were, no transition rules.</summary>
+        internal void RestoreStateFromSave(ColonistState state, int jobTile)
+        {
+            State = state;
+            JobTile = state == ColonistState.Building || state == ColonistState.Operating ? jobTile : -1;
+        }
+
         internal void ResetForNewRun(int morale, int week)
         {
             State = ColonistState.Idle;
@@ -184,6 +195,8 @@ namespace GameDevTV.RTS.MainGame
             Hungry = false;
             Thirsty = false;
             MissedRest = false;
+            CommonsDayOff = false;
+            HadDayOff = false;
             HungryDaysThisWeek = 0;
             PendingMorale = 0;
             Experience = 0;
@@ -258,6 +271,7 @@ namespace GameDevTV.RTS.MainGame
         readonly Dictionary<ColonistTrait, int> extraCrewByType = new();
 
         int wasteWeeksOver;
+        int commonsFaithGain;
         int siteOrderCounter;
         int shuttleArrivals;
         bool surveyReserved;
@@ -268,6 +282,21 @@ namespace GameDevTV.RTS.MainGame
             get
             {
                 int seats = MainGameData.CommandPostRestSeats;
+                foreach (var t in Board.Tiles)
+                {
+                    if (t.Building != MainGameBuildingId.Commons || t.Broken) continue;
+                    seats += CommonsSeatsFor(t);
+                }
+                return seats;
+            }
+        }
+
+        /// <summary>Better day-off seats from Urban Green Commons only (item 14). Command Post seats are not included.</summary>
+        public int CommonsDayOffSeats
+        {
+            get
+            {
+                int seats = 0;
                 foreach (var t in Board.Tiles)
                 {
                     if (t.Building != MainGameBuildingId.Commons || t.Broken) continue;
@@ -322,6 +351,7 @@ namespace GameDevTV.RTS.MainGame
             IceToWaterLastWeek = 0;
             WaterMadeLastWeek = 0;
             wasteWeeksOver = 0;
+            commonsFaithGain = 0;
             surveyReserved = false;
             siteWaitReason.Clear();
             LastPlacementNote = "";
@@ -909,6 +939,8 @@ namespace GameDevTV.RTS.MainGame
             {
                 c.HungryDaysThisWeek = 0;
                 c.MissedRest = false;
+                c.CommonsDayOff = false;
+                c.HadDayOff = false;
             }
 
             // Food: Greenhouse harvest (needs someone on shift), then one ration per colonist per day.
@@ -981,8 +1013,9 @@ namespace GameDevTV.RTS.MainGame
 
             SettleWater(log, wasteProcessed);
 
-            // A day off: Command Post seats, plus each Urban Green Commons.
-            int seats = RestSeats;
+            // Item 14: everyone gets a basic day off from shift 1 (no seat limit, no skip penalty).
+            // Urban Green Commons seats (not the locked Command Post 12) are the better day off.
+            commonsFaithGain = 0;
             var needers = new List<MainGameColonist>();
             foreach (var c in Roster)
             {
@@ -990,19 +1023,25 @@ namespace GameDevTV.RTS.MainGame
                     || c.State == ColonistState.Surveying || c.State == ColonistState.SuitingUp)
                     continue;
                 needers.Add(c);
+                c.HadDayOff = true;
+                c.PendingMorale += MainGameData.DayOffMoraleGain;
             }
-            if (needers.Count > seats)
+            int commonsSeats = CommonsDayOffSeats;
+            if (commonsSeats > 0 && needers.Count > 0)
             {
-                // The most tired get the seats first.
                 needers.Sort((a, b) => a.Fatigue != b.Fatigue ? b.Fatigue.CompareTo(a.Fatigue) : a.Id.CompareTo(b.Id));
-                int skipped = 0;
-                for (int i = seats; i < needers.Count; i++)
+                int used = Math.Min(commonsSeats, needers.Count);
+                int extra = MainGameData.CommonsDayOffMoraleGain - MainGameData.DayOffMoraleGain;
+                for (int i = 0; i < used; i++)
                 {
-                    needers[i].MissedRest = true;
-                    needers[i].PendingMorale -= MainGameData.MissedRestMoraleLoss;
-                    skipped++;
+                    needers[i].CommonsDayOff = true;
+                    needers[i].PendingMorale += extra;
                 }
-                log.Add($"No rest space — {skipped} colonist{(skipped == 1 ? "" : "s")} skipped their day off.");
+                if (used > 0)
+                {
+                    commonsFaithGain = MainGameData.CommonsFaithGain;
+                    log.Add("The Commons filled this shift — Faith +1.");
+                }
             }
 
             // Waste over storage hurts everyone, and a long backlog makes someone sick.
@@ -1036,7 +1075,7 @@ namespace GameDevTV.RTS.MainGame
                         if (c.SickWeeksLeft <= 0) c.TrySetState(ColonistState.Idle, Week);
                         break;
                     case ColonistState.Idle:
-                        c.Fatigue -= MainGameData.IdleFatigueRecoveryPerWeek;
+                        if (!c.HadDayOff) c.Fatigue -= MainGameData.IdleFatigueRecoveryPerWeek;
                         break;
                     default:
                         if (crewWorking) c.Fatigue += ShiftFatigueFor(c);
@@ -1044,7 +1083,10 @@ namespace GameDevTV.RTS.MainGame
                 }
                 c.Fatigue += MainGameData.HungryFatiguePerDay * c.HungryDaysThisWeek;
                 if (c.Thirsty) c.Fatigue += MainGameData.ThirstyFatigue;
-                if (c.MissedRest) c.Fatigue += MainGameData.MissedRestFatigue;
+                if (c.HadDayOff)
+                    c.Fatigue -= c.CommonsDayOff
+                        ? MainGameData.DayOffFatigueRecovery * 2
+                        : MainGameData.DayOffFatigueRecovery;
                 c.Fatigue = Math.Clamp(c.Fatigue, 0, 100);
             }
 
@@ -1267,8 +1309,8 @@ namespace GameDevTV.RTS.MainGame
                     continue;
                 needers++;
             }
-            if (needers > RestSeats)
-                Add(list, "rest", 2, $"Rest space for {RestSeats} of {needers} this shift — {needers - RestSeats} will skip their day off. {RestFix()}");
+            if (needers > CommonsDayOffSeats)
+                Add(list, "rest", 1, "A Commons would make our days off count.");
 
             string engineers = EngineersMaterialsWarning();
             if (!string.IsNullOrEmpty(engineers))
@@ -1305,7 +1347,6 @@ namespace GameDevTV.RTS.MainGame
                 {
                     int n2 = n + MainGameData.MainGameShuttleSize;
                     var parts = new List<string>(3);
-                    if (RestSeats < n2) parts.Add($"rest seats {RestSeats}/{n2}");
                     if (cap < n2 * MainGameData.WastePerColonistPerDay) parts.Add($"waste {cap}/{n2 * MainGameData.WastePerColonistPerDay} a day");
                     int waterGap = n2 * MainGameData.WaterPerColonistPerWeek - waterMade;
                     if (waterGap > 0 && Water + spareIce * MainGameData.WaterPerIce < waterGap * 3)
@@ -1441,7 +1482,7 @@ namespace GameDevTV.RTS.MainGame
             if (finished > 0 && ColonistsWorking && grown == 0)
                 return "The Solar Greenhouse needs a Grower or Generalist on shift.";
             if (food + grown >= need && finished > 0)
-                return "Food from the Solar Greenhouse is counted at End Shift.";
+                return "Food from the Solar Greenhouse is counted when the shift ends.";
             if (finished > 0)
                 return $"The Solar Greenhouse grows {grown} meal{(grown == 1 ? "" : "s")} a shift; the colony needs {need}. Build another.";
             bool building = false;
@@ -1469,9 +1510,7 @@ namespace GameDevTV.RTS.MainGame
             return "the Solar Greenhouse card unlocks when the beds goal is done.";
         }
 
-        string RestFix() => Unlocked.Contains(MainGameBuildingId.Commons)
-            ? $"Build an Urban Green Commons (+{MainGameData.CommonsRestSeats} seats)."
-            : "The Urban Green Commons card unlocks when the beds goal is done.";
+        string RestFix() => "A Commons would make our days off count.";
 
         // ── HUD readout ──────────────────────────────────────────────────────────
 
@@ -1485,7 +1524,7 @@ namespace GameDevTV.RTS.MainGame
                 .Append(" · Water ").Append(Water).Append(" (")
                 .Append((Water / (float)Math.Max(1, Roster.Count * MainGameData.WaterPerColonistPerWeek)).ToString("0.#"))
                 .Append(" shifts)")
-                .Append(" · Rest ").Append(Math.Min(RestSeats, Roster.Count)).Append('/').Append(Roster.Count)
+                .Append(" · Rest ").Append(Roster.Count).Append('/').Append(Roster.Count)
                 .Append(" · Waste ").Append(WasteBacklog).Append('/').Append(MainGameData.WasteStorage)
                 .AppendLine();
 
@@ -1736,9 +1775,9 @@ namespace GameDevTV.RTS.MainGame
                     continue;
                 needers++;
             }
-            if (needers > RestSeats)
+            if (needers > CommonsDayOffSeats)
                 list.Add(MakeComplaint("rest", 1, BedSpeaker(),
-                    $"There's only room for {RestSeats} of us to rest and {needers} need a day off. {RestFix()}"));
+                    "A Commons would make our days off count."));
 
             var overtime = OvertimeComplaint();
             if (overtime != null) list.Add(overtime);

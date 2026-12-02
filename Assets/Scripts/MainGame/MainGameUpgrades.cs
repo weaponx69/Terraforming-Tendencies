@@ -306,7 +306,6 @@ namespace GameDevTV.RTS.MainGame
         /// <summary>Temperament and Sociability adjust this shift's pending morale (item 13; rates TBD).</summary>
         void ApplyAttributeMoods()
         {
-            bool commons = CountFinished(MainGameBuildingId.Commons) > 0;
             bool domesFull = CountFinished(MainGameBuildingId.Habitat) > 0 && TotalBeds() <= Colonists;
             foreach (var c in Roster)
             {
@@ -315,10 +314,7 @@ namespace GameDevTV.RTS.MainGame
                     c.PendingMorale = Math.Min(0, c.PendingMorale + tem * MainGameData.TemperamentMoraleStep);
 
                 int soc = ClampedAttribute(c.Sociability) - MainGameData.AttributeNeutral;
-                bool hadDayOff = !c.MissedRest
-                    && c.State != ColonistState.Resting && c.State != ColonistState.Sick
-                    && c.State != ColonistState.Surveying && c.State != ColonistState.SuitingUp;
-                if (soc > 0 && commons && hadDayOff)
+                if (soc != 0 && c.CommonsDayOff)
                     c.PendingMorale += soc * MainGameData.SociabilityMoraleStep;
                 else if (soc < 0 && domesFull)
                     c.PendingMorale += soc * MainGameData.SociabilityMoraleStep;

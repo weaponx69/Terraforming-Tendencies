@@ -188,10 +188,19 @@ namespace GameDevTV.RTS.MainGame
         /// <summary>Solar Greenhouse harvest with a Grower on shift (a Generalist grows half).</summary>
         public const int GreenhouseRationsPerWeek = 70;
         public const int HungryMoraleLossPerDay = 3;
-        /// <summary>Day-off seats: the Command Post covers the landing crew; each Urban Green Commons adds more.</summary>
+        /// <summary>Day-off seats kept for Command Post seating (locked). The basic day off is not limited by these.</summary>
         public const int CommandPostRestSeats = 12;
+        /// <summary>Better day-off seats per finished Urban Green Commons (item 14).</summary>
         public const int CommonsRestSeats = 15;
         public const int MissedRestMoraleLoss = 10;
+        /// <summary>Basic day off (item 14): everyone gets this from shift 1, with no seat limit.</summary>
+        public const int DayOffMoraleGain = 3;
+        /// <summary>Commons day off morale (item 14). Replaces the basic +3 for colonists in a Commons seat.</summary>
+        public const int CommonsDayOffMoraleGain = 8;
+        /// <summary>Fatigue recovered on a basic day off; a Commons day recovers twice this.</summary>
+        public const int DayOffFatigueRecovery = IdleFatigueRecoveryPerWeek;
+        /// <summary>Colony Faith for a fully used Commons shift, capped at this much per shift.</summary>
+        public const int CommonsFaithGain = 1;
         public const int WastePerColonistPerDay = 1;
         /// <summary>Waste the Command Post processes per colony day (the landing crew).</summary>
         public const int CommandPostWastePerDay = 12;
