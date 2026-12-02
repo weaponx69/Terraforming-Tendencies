@@ -233,14 +233,18 @@ elif [[ "${SKIP_RECOMPILE:-0}" == "0" && "$already_playing" == "yes" ]]; then
   unity command eval 'if(UnityEditor.EditorApplication.isPlaying) UnityEditor.EditorApplication.isPlaying=false; return "stopped";' --json --timeout 60 >/dev/null || true
   sleep 2
   unity command recompile --json >/dev/null || true
-  for i in $(seq 1 90); do
+  for i in $(seq 1 120); do
     RS="$(unity command recompile_status --json 2>/dev/null || true)"
     if echo "$RS" | grep -q '"status":"completed"'; then
       if echo "$RS" | grep -q '"failed":true'; then
         echo "Recompile failed: $RS"
         exit 1
       fi
+      echo "recompile completed"
       break
+    fi
+    if [[ $i -eq 120 ]]; then
+      echo "Recompile status poll timed out — continuing (Unity may still be compiling)."
     fi
     sleep 1
   done
@@ -249,29 +253,37 @@ elif [[ "$already_playing" == "yes" && "${FORCE_RECOMPILE:-0}" != "1" ]]; then
 else
   echo "== recompile =="
   unity command recompile --json >/dev/null || true
-  for i in $(seq 1 90); do
+  for i in $(seq 1 120); do
     RS="$(unity command recompile_status --json 2>/dev/null || true)"
     if echo "$RS" | grep -q '"status":"completed"'; then
       if echo "$RS" | grep -q '"failed":true'; then
         echo "Recompile failed: $RS"
         exit 1
       fi
+      echo "recompile completed"
       break
+    fi
+    if [[ $i -eq 120 ]]; then
+      echo "Recompile status poll timed out — continuing (Unity may still be compiling)."
     fi
     sleep 1
   done
 fi
 
 WIN_ID=""
-for pattern in "Terraforming Tendencies" "Unity Editor" "Unity 6" "Unity"; do
-  WIN_ID="$(xdotool search --name "$pattern" 2>/dev/null | head -1 || true)"
-  [[ -n "$WIN_ID" ]] && break
-done
-if [[ -z "$WIN_ID" ]]; then
-  echo "Could not find Unity window (xdotool search)."
-  exit 1
+if [[ "${HEADLESS_UI:-0}" != "1" ]]; then
+  for pattern in "Terraforming Tendencies" "Unity Editor" "Unity 6" "Unity"; do
+    WIN_ID="$(xdotool search --name "$pattern" 2>/dev/null | head -1 || true)"
+    [[ -n "$WIN_ID" ]] && break
+  done
+  if [[ -z "$WIN_ID" ]]; then
+    echo "Could not find Unity window (xdotool search)."
+    exit 1
+  fi
+  echo "Unity window id=$WIN_ID"
+else
+  echo "HEADLESS_UI=1 — skipping xdotool window lookup"
 fi
-echo "Unity window id=$WIN_ID"
 
 echo "== enter Play Mode =="
 ensure_play_mode || exit 1
@@ -296,9 +308,20 @@ else
   eval_json 'var c=GameDevTV.RTS.MainGame.MainGameController.Instance; if(c==null) return "error:no_controller"; c.BeginNewMainGameRunForPlaytest(); return "bootstrapped";' 120 | extract_result_text
 fi
 
+if [[ "${MAIN_GAME_BLIND_BOT:-0}" == "1" ]]; then
+  echo "== blind bot (banner + map only) =="
+  eval_json 'GameDevTV.RTS.MainGame.MainGameUiPlaythrough.BlindBoardOnly = true; return "ok";' 60 | extract_result_text
+fi
+HEADLESS="${HEADLESS_UI:-0}"
+if [[ "$HEADLESS" == "1" ]]; then
+  echo "== headless UI mode: editor-injected clicks only (no xdotool/screenshots) =="
+fi
+
 echo "== UI playthrough -> $OUT_DIR =="
-xdotool windowactivate --sync "$WIN_ID" 2>/dev/null || true
-sleep 0.5
+if [[ "$HEADLESS" != "1" ]]; then
+  xdotool windowactivate --sync "$WIN_ID" 2>/dev/null || true
+  sleep 0.5
+fi
 
 FINAL=""
 METRICS_LOG="$OUT_DIR/metrics.jsonl"
@@ -342,13 +365,13 @@ print(
   FINAL="$RAW"
   echo "  [$i] $STATUS / $PHASE step=$CSTEP week=$WEEK — $MSG"
 
-  if [[ "$SHOT_FLAG" == "true" ]]; then
+  if [[ "$SHOT_FLAG" == "true" && "$HEADLESS" != "1" ]]; then
     SHOT=$((SHOT + 1))
     FMT=$(printf "%03d" "$SHOT")
     grab_window "$WIN_ID" "$OUT_DIR/${FMT}_${PHASE}.jpg" || true
   fi
 
-  if [[ "$STATUS" == "click" && "$CLICK_METHOD" != "editor" ]]; then
+  if [[ "$STATUS" == "click" && "$CLICK_METHOD" != "editor" && "$HEADLESS" != "1" ]]; then
     xdotool windowactivate --sync "$WIN_ID" 2>/dev/null || true
     xdotool mousemove --sync "$X" "$Y"
     xdotool click 1
@@ -359,7 +382,9 @@ print(
   fi
 
   if [[ "$STATUS" == "done" || "$STATUS" == "error" ]]; then
-    grab_window "$WIN_ID" "$OUT_DIR/final.jpg" || true
+    if [[ "$HEADLESS" != "1" ]]; then
+      grab_window "$WIN_ID" "$OUT_DIR/final.jpg" || true
+    fi
     break
   fi
 
