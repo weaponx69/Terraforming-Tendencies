@@ -772,7 +772,7 @@ namespace GameDevTV.RTS.UI.Containers
                             // MainGame Survey Team: play immediately even while time is paused.
                             // PlayerInput.ActivateAction used to swallow PlayCard at timeScale=0.
                             if (GameDevTV.RTS.MainGame.MainGameController.IsActive
-                                && capturedCard is ScoutingCardSO
+                                && (capturedCard is ScoutingCardSO || capturedCard is PlanetProjectCardSO)
                                 && CardDeckController.Instance != null)
                             {
                                 CardDeckController.Instance.PlayCard(capturedIndex);

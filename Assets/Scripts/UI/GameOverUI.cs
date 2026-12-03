@@ -136,11 +136,16 @@ namespace GameDevTV.RTS.UI
             }
         }
 
+        /// <summary>One-shot headline for the next victory (the living-planet win, PK item 18).</summary>
+        public static string NextVictoryHeadline;
+
         private void HandleVictory()
         {
             bool main = GameDevTV.RTS.MainGame.MainGameController.IsActive;
+            string headline = !string.IsNullOrEmpty(NextVictoryHeadline) ? NextVictoryHeadline : (main ? "PROLOGUE COMPLETE" : "YOU WIN");
+            NextVictoryHeadline = null;
             if (headlineText != null)
-                headlineText.SetText(main ? "PROLOGUE COMPLETE" : "YOU WIN");
+                headlineText.SetText(headline);
 
             if (reasonText != null)
             {

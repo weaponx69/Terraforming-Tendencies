@@ -121,6 +121,13 @@ namespace GameDevTV.RTS.MainGame
             SetSpeed(resume);
         }
 
+        /// <summary>Close the Upgrade screen: the clock stays paused so the shift report and the changes can be read.</summary>
+        public void ReleaseBriefingHoldStayPaused()
+        {
+            if (briefingHold && !runEnded) stayPausedAfterBriefing = true;
+            ReleaseBriefingHold();
+        }
+
         /// <summary>Contract cancelled. Pause stays on; speed and Space cannot resume the run.</summary>
         public void EndRun()
         {

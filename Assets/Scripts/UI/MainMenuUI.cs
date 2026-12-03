@@ -38,6 +38,15 @@ namespace GameDevTV.RTS.UI
         Button backButton;
         bool continueMode;
         int pendingOverwrite = -1;
+        // Colony Ledger "Next landing" screen (PK item 12 B-R4, built in the item 18 gaps pass).
+        GameObject ledgerModal;
+        TextMeshProUGUI ledgerText;
+        readonly List<(Button b, TextMeshProUGUI t, MainGameLedgerPerk p)> ledgerPerkButtons = new();
+        Button ledgerCapButton;
+        TextMeshProUGUI ledgerCapText;
+        MainGameLedgerPerk ledgerPick;
+        bool ledgerCap;
+        int ledgerSlot = -1;
         float planetPhase;
 
         /// <summary>True while the menu covers the game. The clock and the pause menu ignore Space / Esc meanwhile.</summary>
@@ -167,7 +176,8 @@ namespace GameDevTV.RTS.UI
             if (UnityEngine.InputSystem.Keyboard.current != null
                 && UnityEngine.InputSystem.Keyboard.current.escapeKey.wasPressedThisFrame)
             {
-                if (confirmModal != null && confirmModal.activeSelf) CloseConfirm();
+                if (ledgerModal != null && ledgerModal.activeSelf) ledgerModal.SetActive(false);
+                else if (confirmModal != null && confirmModal.activeSelf) CloseConfirm();
                 else if (slotModal != null && slotModal.activeSelf) CloseSlots();
             }
         }
@@ -188,8 +198,82 @@ namespace GameDevTV.RTS.UI
 
         void LaunchNew(int slot)
         {
+            // With Ledger Points to spend, the Next landing screen comes first.
+            MainGameLedger.PendingPerk = MainGameLedgerPerk.None;
+            MainGameLedger.PendingCrewCap = false;
+            if (ledgerModal != null && MainGameLedger.Points >= Mathf.Min(MainGameLedger.ExtraMaterialsCost, MainGameLedger.LongerFoodCost))
+            {
+                ShowLedger(slot);
+                return;
+            }
+            LaunchNewNow(slot);
+        }
+
+        void LaunchNewNow(int slot)
+        {
             MainGameSaveSlots.StartNew(slot);
             EnterGame();
+        }
+
+        void BuildLedgerModal()
+        {
+            ledgerModal = MakeModalRoot("Next Landing Modal", 0.82f);
+            var panel = MakePanel(ledgerModal.transform, new Vector2(1100f, 800f));
+            var t = MakeText(panel, "Title", "NEXT LANDING", 66f, MainMenuArt.White, FontStyles.Bold | FontStyles.Italic, TextAlignmentOptions.Center, true);
+            Place(t.rectTransform, new Vector2(0f, 320f), new Vector2(1000f, 84f));
+            ledgerText = MakeText(panel, "Body", "", 28f, MainMenuArt.Cyan, FontStyles.Bold, TextAlignmentOptions.Center, false);
+            ledgerText.enableWordWrapping = true;
+            Place(ledgerText.rectTransform, new Vector2(0f, 230f), new Vector2(1000f, 90f));
+            var perks = new[] { MainGameLedgerPerk.ExtraMaterials, MainGameLedgerPerk.LongerFood, MainGameLedgerPerk.VeteranCrew };
+            for (int i = 0; i < perks.Length; i++)
+            {
+                var p = perks[i];
+                var b = MakeSimpleButton(panel, "Perk " + p, "", new Vector2(0f, 120f - i * 96f), new Vector2(980f, 80f), MainMenuArt.Card, MainMenuArt.White,
+                    () => { ledgerPick = ledgerPick == p ? MainGameLedgerPerk.None : p; RefreshLedger(); });
+                var label = b.GetComponentInChildren<TextMeshProUGUI>(true);
+                label.fontSize = 30f;
+                ledgerPerkButtons.Add((b, label, p));
+            }
+            ledgerCapButton = MakeSimpleButton(panel, "Crew Cap", "", new Vector2(0f, -176f), new Vector2(980f, 80f), MainMenuArt.Card, MainMenuArt.White,
+                () => { ledgerCap = !ledgerCap; RefreshLedger(); });
+            ledgerCapText = ledgerCapButton.GetComponentInChildren<TextMeshProUGUI>(true);
+            ledgerCapText.fontSize = 30f;
+            MakeSimpleButton(panel, "Land", "LAND", new Vector2(-215f, -310f), new Vector2(380f, 80f), MainMenuArt.Orange, MainMenuArt.DeepNavy, () =>
+            {
+                if (!MainGameLedger.TryChoose(ledgerPick, ledgerCap, out string why)) { ledgerText.text = why; return; }
+                int s = ledgerSlot;
+                ledgerModal.SetActive(false);
+                if (s >= 0) LaunchNewNow(s);
+            });
+            MakeSimpleButton(panel, "Ledger Back", "BACK", new Vector2(215f, -310f), new Vector2(380f, 80f), MainMenuArt.Navy, MainMenuArt.White,
+                () => ledgerModal.SetActive(false));
+            ledgerModal.SetActive(false);
+        }
+
+        void ShowLedger(int slot)
+        {
+            ledgerSlot = slot;
+            ledgerPick = MainGameLedgerPerk.None;
+            ledgerCap = false;
+            RefreshLedger();
+            ledgerModal.SetActive(true);
+            ledgerModal.transform.SetAsLastSibling();
+        }
+
+        void RefreshLedger()
+        {
+            int have = MainGameLedger.Points;
+            int cost = MainGameLedger.PerkCost(ledgerPick) + (ledgerCap ? MainGameLedger.CrewCapCost : 0);
+            ledgerText.text = $"Colony Ledger: {have} point{(have == 1 ? "" : "s")} from earlier colonies. Pick one starting perk and, if you like, a bigger Request crew cap. Spending {cost}.";
+            foreach (var (b, t, p) in ledgerPerkButtons)
+            {
+                int c = MainGameLedger.PerkCost(p);
+                bool on = ledgerPick == p;
+                t.text = $"{(on ? "[X]" : "[  ]")}  {MainGameLedger.PerkTitle(p).ToUpperInvariant()}  ·  {c} PTS";
+                b.interactable = on || c + (ledgerCap ? MainGameLedger.CrewCapCost : 0) <= have;
+            }
+            ledgerCapText.text = $"{(ledgerCap ? "[X]" : "[  ]")}  REQUEST CREW CAP +{MainGameLedger.CrewCapBonus}  ·  {MainGameLedger.CrewCapCost} PTS";
+            ledgerCapButton.interactable = ledgerCap || MainGameLedger.PerkCost(ledgerPick) + MainGameLedger.CrewCapCost <= have;
         }
 
         void LaunchContinue(int slot)
@@ -207,6 +291,9 @@ namespace GameDevTV.RTS.UI
             }
             EnterGame();
         }
+
+        /// <summary>Switch camps on the planet map (PK item 18): same reload as Continue, on the other camp's seed.</summary>
+        public static void ReloadForCampSwitch() => ReloadForContinue();
 
         /// <summary>Reload the game scene for a Continue: no autosave and no menu; the controller applies the save once the board is ready.</summary>
         static void ReloadForContinue()
@@ -359,6 +446,7 @@ namespace GameDevTV.RTS.UI
 
             BuildSlotModal();
             BuildConfirmModal();
+            BuildLedgerModal();
         }
 
         void MakeTitleLine(string text, float y, Color color, float size)

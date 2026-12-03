@@ -385,6 +385,10 @@ namespace GameDevTV.RTS.UI.Components
             int weeks = 1;
             if (command is BuildBuildingCommand bbc && bbc.Building != null)
                 weeks = CardDeckController.GetWeekCost(bbc.Building);
+            else if (command is PlayCardCommand pcc && CardDeckController.Instance != null
+                && pcc.HandIndex >= 0 && pcc.HandIndex < CardDeckController.Instance.Hand.Count
+                && CardDeckController.Instance.Hand[pcc.HandIndex] is PlanetProjectCardSO projectCard)
+                weeks = projectCard.Shifts;
 
             string weekPart = FormatWeekCost(weeks);
             if (materialsCost > 0)

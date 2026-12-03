@@ -8,11 +8,17 @@ namespace GameDevTV.RTS.Tests
     public class MainGameColonyTests
     {
         [Test]
-        public void BuildingInfo_HabitatHasTenBedsAndOneBuildWeek()
+        public void BuildingInfo_HabitatHasTenBedsAndTwoBuildWeeks()
         {
             var info = MainGameData.Get(MainGameBuildingId.Habitat);
             Assert.AreEqual(10, info.Beds);
-            Assert.AreEqual(1, info.BuildWeeks);
+            Assert.AreEqual(2, info.BuildWeeks);
+            Assert.AreEqual(2, MainGameData.Get(MainGameBuildingId.Oxygen).BuildWeeks);
+            Assert.AreEqual(2, MainGameData.Get(MainGameBuildingId.WindTurbine).BuildWeeks);
+            Assert.AreEqual(2, MainGameData.Get(MainGameBuildingId.Aquifer).BuildWeeks);
+            Assert.AreEqual(1, MainGameData.Get(MainGameBuildingId.Solar).BuildWeeks);
+            Assert.AreEqual(1, MainGameData.Get(MainGameBuildingId.Greenhouse).BuildWeeks);
+            Assert.AreEqual(1, MainGameData.Get(MainGameBuildingId.Commons).BuildWeeks);
         }
 
         [Test]
@@ -354,10 +360,11 @@ namespace GameDevTV.RTS.Tests
                 return 6;
             });
             Assert.IsTrue(far.TryPlace(5, MainGameBuildingId.Habitat, out _));
-            Assert.AreEqual(1 + MainGameData.HaulWeeks(8), far.Board.Sites[0].WeeksTotal);
+            int habitatWeeks = MainGameData.Get(MainGameBuildingId.Habitat).BuildWeeks;
+            Assert.AreEqual(habitatWeeks + MainGameData.HaulWeeks(8), far.Board.Sites[0].WeeksTotal);
             far.EndWeek();
             Assert.AreEqual(1, far.Board.Sites[0].WeeksDone);
-            Assert.AreEqual(4, far.Board.Sites[0].WeeksTotal);
+            Assert.AreEqual(habitatWeeks + MainGameData.HaulWeeks(8), far.Board.Sites[0].WeeksTotal);
 
             far.DebugPlaceComplete(4, MainGameBuildingId.WindTurbine);
             far.EndWeek();
@@ -375,7 +382,7 @@ namespace GameDevTV.RTS.Tests
                 return 6;
             });
             Assert.IsTrue(near.TryPlace(5, MainGameBuildingId.Habitat, out _));
-            Assert.AreEqual(1, near.Board.Sites[0].WeeksTotal);
+            Assert.AreEqual(MainGameData.Get(MainGameBuildingId.Habitat).BuildWeeks, near.Board.Sites[0].WeeksTotal);
         }
 
         [Test]
@@ -425,10 +432,15 @@ namespace GameDevTV.RTS.Tests
         {
             var c = CrewJobColony(40);
             int air = c.Oxygen;
+            int o2 = MainGameData.Get(MainGameBuildingId.Oxygen).OxygenProducedPerWeek - c.O2Need();
+            c.EndWeek();
+            Assert.AreEqual(1, c.Board.Sites[0].WeeksDone);
+            Assert.AreEqual(MainGameBuildingId.None, c.Board.At(5).Building);
+            Assert.AreEqual(air + o2, c.Oxygen);
             c.EndWeek();
             Assert.AreEqual(0, c.Board.Sites.Count);
             Assert.AreEqual(MainGameBuildingId.Habitat, c.Board.At(5).Building);
-            Assert.AreEqual(air + MainGameData.Get(MainGameBuildingId.Oxygen).OxygenProducedPerWeek - c.O2Need(), c.Oxygen);
+            Assert.AreEqual(air + 2 * o2, c.Oxygen);
         }
 
         [Test]
@@ -1379,10 +1391,17 @@ namespace GameDevTV.RTS.Tests
             StringAssert.Contains("waiting for 2 free builders", c.LastPlacementNote);
 
             var log = c.EndWeek();
-            Assert.AreEqual(MainGameBuildingId.Habitat, c.Board.At(5).Building);
+            Assert.AreEqual(MainGameBuildingId.None, c.Board.At(5).Building);
             Assert.AreEqual(MainGameBuildingId.None, c.Board.At(6).Building);
+            Assert.AreEqual(1, c.Board.Sites[0].WeeksDone);
             Assert.IsTrue(log.Exists(l => l.Contains("Habitat Domes waited")));
 
+            c.EndWeek();
+            Assert.AreEqual(MainGameBuildingId.Habitat, c.Board.At(5).Building);
+            Assert.AreEqual(MainGameBuildingId.None, c.Board.At(6).Building);
+
+            c.EndWeek();
+            Assert.AreEqual(1, c.Board.Sites[0].WeeksDone);
             c.EndWeek();
             Assert.AreEqual(MainGameBuildingId.Habitat, c.Board.At(6).Building);
         }
@@ -1978,6 +1997,7 @@ namespace GameDevTV.RTS.Tests
             Assert.AreEqual(9, c.ColonistDotTile(c.Roster[2], home, -1, 9)); // out on the trail
             Assert.AreEqual(home, c.ColonistDotTile(c.Roster[3], home, -1, -1)); // trail unknown: camp
 
+            c.EndWeek();
             c.EndWeek();
             Assert.AreEqual(5, c.DotRestTile());
         }
@@ -2678,31 +2698,37 @@ namespace GameDevTV.RTS.Tests
             Assert.IsFalse(c.TerraformChapterActive);
         }
 
+        // ---- PK item 18 phases 2–7: the real-life terraform chapter (Brian t680s2531) ----
+
         [Test]
-        public void Terraform_AirRisesFromProcessor_IceUseStays4()
+        public void Terraform_ProcessorAndWindmillNoLongerMovePlanet_IceUseStays4()
         {
             var c = TerraformColony();
-            float air0 = c.PlanetAtmosphere;
+            float air0 = c.PlanetAtmosphere, t0 = c.PlanetTemperature;
             int ice0 = c.IceStock;
             c.EndWeek();
             Assert.Greater(c.AirProducedThisWeek, 0);
-            Assert.AreEqual(air0 + c.AirProducedThisWeek * MainGameData.TerraformAtmospherePerAir, c.PlanetAtmosphere, 0.0001);
+            Assert.AreEqual(air0, c.PlanetAtmosphere, 1e-4f, "item 18: the Processor no longer thickens planet air");
+            Assert.AreEqual(t0, c.PlanetTemperature, 0.2f, "item 18: Processor and Windmill heat no longer warm the planet");
             Assert.AreEqual(4, MainGameData.Get(MainGameBuildingId.Oxygen).IceConsumedPerWeek);
             Assert.AreEqual(ice0 - 4, c.IceStock);
             Assert.AreEqual(4, c.IceConsumedFor(c.Board.At(1)));
         }
 
         [Test]
-        public void Terraform_HeatFromProcessorAndWindmill()
+        public void Terraform_StartsAtRealMars_Year2184()
         {
             var c = TerraformColony();
-            float t0 = c.PlanetTemperature;
-            c.EndWeek();
-            Assert.AreEqual(t0 + MainGameData.TerraformHeatPerProcessor + MainGameData.TerraformHeatPerWindmill, c.PlanetTemperature, 0.0001);
+            Assert.AreEqual(0.006f, c.PlanetAtmosphere, 1e-4f);
+            Assert.AreEqual(-60f, c.PlanetTemperature, 1e-4f);
+            Assert.AreEqual(0.16f, c.PlanetOxygen, 1e-4f);
+            Assert.AreEqual(MainGameWorksData.LandingYear, c.Year);
+            StringAssert.Contains("−50°C", c.TerraformObjectiveText());
+            StringAssert.Contains("Year 2184", c.TerraformMetersLine());
         }
 
         [Test]
-        public void Terraform_MeltOnlyAtOrAboveZero_GoalIs5Percent_HarvestUnchanged()
+        public void Water_StandsOnlyAtZeroAndPastArmstrong_HarvestUnchanged()
         {
             var c = TerraformColony();
             c.Board.At(3).Feature = MainGameFeature.Ice;
@@ -2710,75 +2736,1244 @@ namespace GameDevTV.RTS.Tests
             c.Board.At(3).Revealed = true;
             c.DebugPlaceComplete(3, MainGameBuildingId.Aquifer);
             Assert.AreEqual(8, MainGameData.Get(MainGameBuildingId.Aquifer).IceHarvestPerWeek);
-            c.DebugSetClimate(c.PlanetAtmosphere, -10f, 0f);
-            int ice0 = c.IceStock;
+            c.DebugSetClimate(0.05f, 20f, 0f); // warm but below the Armstrong limit: water flashes off
             c.EndWeek();
             Assert.AreEqual(8, c.IceHarvestedThisWeek);
-            Assert.AreEqual(0f, c.PlanetWater, 0.0001);
-            Assert.AreEqual(ice0 - 4 + 8, c.IceStock);
-            c.DebugSetClimate(c.PlanetAtmosphere, 0f, 0f);
+            Assert.AreEqual(0f, c.PlanetWater, 1e-4f);
+            c.DebugSetClimate(0.2f, -10f, 0f); // thick enough but frozen
             c.EndWeek();
+            Assert.AreEqual(0f, c.PlanetWater, 1e-4f);
+            c.DebugSetClimate(0.2f, 10f, 0f); // ends the shift a little above 0°C
+            c.EndWeek();
+            Assert.Greater(c.PlanetWater, 0f);
             Assert.AreEqual(8, c.IceHarvestedThisWeek);
-            Assert.AreEqual(8 * MainGameData.TerraformWaterPerIce, c.PlanetWater, 0.0001);
-            Assert.AreEqual(5f, MainGameData.TerraformWaterGoal);
+        }
+
+        static MainGameColony WorksColony(int materials = 500)
+        {
+            var c = PlanetReadyColony();
+            c.AddStock(MainGameResourceId.Minerals, materials);
+            return c;
+        }
+
+        static void Finish(MainGameColony c, int shifts, System.Action hold = null)
+        {
+            for (int i = 0; i < shifts; i++)
+            {
+                hold?.Invoke();
+                c.EndWeek();
+                while (c.HasPendingUpgradeJuncture) c.AcknowledgeUpgradeJuncture();
+            }
         }
 
         [Test]
-        public void Terraform_MilestonesCompleteInOrder_AndOpenUpgrade()
+        public void Project_GreenhouseFactoryAndNanorods_RaiseWarmingTarget_TemperatureFollows()
         {
-            var c = TerraformColony();
-            Assert.AreEqual(0, c.TerraformMilestone);
-            c.DebugSetClimate(MainGameData.TerraformAtmosphereGoal, -60f, 0f);
+            var c = WorksColony();
+            float target0 = c.TemperatureTarget;
+            int mats = c.GetStock(MainGameResourceId.Minerals);
+            Assert.IsTrue(c.TryStartProject(MainGamePlanetProject.GreenhouseFactory));
+            Assert.AreEqual(mats - 30, c.GetStock(MainGameResourceId.Minerals));
+            Assert.IsTrue(c.TryStartProject(MainGamePlanetProject.NanorodLoft));
+            Assert.IsFalse(c.TryStartProject(MainGamePlanetProject.NanorodLoft), "one loft");
+            Finish(c, 4);
+            Assert.AreEqual(1, c.Built(MainGamePlanetProject.GreenhouseFactory));
+            Assert.AreEqual(1, c.Built(MainGamePlanetProject.NanorodLoft));
+            Assert.AreEqual(target0 + 36f, c.TemperatureTarget, 0.05f);
+            Assert.Greater(c.PlanetTemperature, -60f);
+            Assert.Less(c.PlanetTemperature, c.TemperatureTarget, "temperature climbs toward the target, not past it");
+        }
+
+        [Test]
+        public void Polar_ReleaseNeedsPolarCamp_AndStopsAtTheCo2Ceiling()
+        {
+            var c = WorksColony();
+            StringAssert.Contains("polar", c.WhyCannotStartProject(MainGamePlanetProject.PolarRelease));
+            Assert.IsTrue(c.TryStartProject(MainGamePlanetProject.NanorodLoft)); // the caps only sublime once warmed past −55°C
+            Assert.IsTrue(c.TryFoundCamp(SectorIndex(MainGameSectorSpecialty.PolarIce, "North Polar Cap")));
+            Assert.IsTrue(c.TryStartProject(MainGamePlanetProject.PolarRelease));
+            Assert.IsTrue(c.TryStartProject(MainGamePlanetProject.PolarRelease));
+            StringAssert.Contains("2 release stations", c.WhyCannotStartProject(MainGamePlanetProject.PolarRelease));
+            for (int i = 0; i < 60; i++)
+            {
+                foreach (var s in c.PlanetSectors) if (!s.IsHome && s.Founded) s.Rations = 200;
+                c.EndWeek();
+                while (c.HasPendingUpgradeJuncture) c.AcknowledgeUpgradeJuncture();
+            }
+            Assert.AreEqual(0f, c.PolarCo2Left, 1e-5f);
+            Assert.LessOrEqual(c.PlanetAtmosphere, MainGameWorksData.StartAtmosphere + MainGameWorksData.PolarCo2Reservoir + 1e-4f, "the caps alone cannot thicken the air past their ceiling");
+            Assert.Greater(c.PlanetAtmosphere, 0.0105f, "about doubled (a little is lost to space)");
+            StringAssert.Contains("used up", c.WhyCannotStartProject(MainGamePlanetProject.PolarRelease));
+        }
+
+        [Test]
+        public void Comet_NeedsPolarGoal_AddsPressureAndFrozenWater()
+        {
+            var c = WorksColony();
+            StringAssert.Contains("polar CO2 first", c.WhyCannotStartProject(MainGamePlanetProject.CometImport));
+            System.Action hold = () => c.DebugSetClimate(0.0125f, -48f, 0f);
+            FinishGoals(c, 2, hold); // first warming, then the polar goal (paced: 4 shifts apart)
+            Assert.AreEqual(2, c.TerraformMilestone);
+            float p0 = c.PlanetAtmosphere;
+            Assert.IsTrue(c.TryStartProject(MainGamePlanetProject.CometImport));
+            StringAssert.Contains("on its way", c.WhyCannotStartProject(MainGamePlanetProject.CometImport));
+            Finish(c, 3);
+            Assert.AreEqual(1, c.Built(MainGamePlanetProject.CometImport));
+            Assert.Greater(c.PlanetAtmosphere, p0 + MainGameWorksData.CometAtmosphere * 0.85f);
+        }
+
+        [Test]
+        public void Loss_MagneticShieldCutsLossTenfold()
+        {
+            var a = WorksColony();
+            var b = WorksColony();
+            a.DebugSetClimate(0.5f, -40f, 0f);
+            b.DebugSetClimate(0.5f, -40f, 0f);
+            float open = a.AtmosphericLossPerShift;
+            Assert.AreEqual(0.5f * MainGameWorksData.LossPerShift, open, 1e-6f);
+            FinishGoals(b, 2, () => b.DebugSetClimate(0.0125f, -48f, 0f));
+            Assert.IsTrue(b.TryStartProject(MainGamePlanetProject.MagneticShield), b.WhyCannotStartProject(MainGamePlanetProject.MagneticShield));
+            Finish(b, 6);
+            Assert.IsTrue(b.MagneticShieldOnline);
+            b.DebugSetClimate(0.5f, -40f, 0f);
+            Assert.AreEqual(open * MainGameWorksData.ShieldLossFactor, b.AtmosphericLossPerShift, 1e-6f);
+        }
+
+        [Test]
+        public void Biology_MicrobesThenLichenThenPlants_RaiseOxygen()
+        {
+            var c = WorksColony();
+            StringAssert.Contains("1% standing water", c.WhyCannotStartProject(MainGamePlanetProject.SeedMicrobes));
+            StringAssert.Contains("microbes first", c.WhyCannotStartProject(MainGamePlanetProject.SeedLichen));
+            c.DebugSetClimate(0.2f, 6f, 6f);
+            Assert.IsTrue(c.TryStartProject(MainGamePlanetProject.SeedMicrobes));
+            StringAssert.Contains("microbes first", c.WhyCannotStartProject(MainGamePlanetProject.SeedLichen));
+            Finish(c, 2);
+            Assert.IsTrue(c.MicrobesSeeded);
+            Assert.Greater(c.PlanetOxygen, 0.16f);
+            Assert.IsTrue(c.TryStartProject(MainGamePlanetProject.SeedLichen));
+            Finish(c, 2);
+            StringAssert.DoesNotContain("lichen first", c.WhyCannotStartProject(MainGamePlanetProject.SeedPlants));
+            c.DebugSetClimate(0.2f, 6f, 6f);
+            Assert.IsTrue(c.TryStartProject(MainGamePlanetProject.SeedPlants));
+            Finish(c, 3);
+            Assert.IsTrue(c.PlantsSeeded);
+            Assert.IsTrue(c.HasOutdoorPlants);
+            float cover = c.PlantCover, o2 = c.PlanetOxygen;
+            Finish(c, 1);
+            Assert.Greater(c.PlantCover, cover);
+            Assert.Greater(c.PlanetOxygen, o2);
+        }
+
+        [Test]
+        public void Goals_PacedFourShiftsApart_QueueUpgradeAndSkip12Years_SkipNeverCompletesAGoal()
+        {
+            var c = WorksColony();
+            System.Action hold = () => c.DebugSetClimate(0.07f, -48f, 0f); // meets warming, polar and Armstrong at once
+            hold();
             c.EndWeek();
-            Assert.AreEqual(1, c.TerraformMilestone);
-            Assert.AreEqual("terraform:air", c.PeekPendingUpgradeJuncture());
-            StringAssert.Contains("0.30 atm", c.LastTerraformNote);
+            Assert.AreEqual(1, c.TerraformMilestone, "one goal per shift");
+            Assert.AreEqual("terraform:warming", c.PeekPendingUpgradeJuncture());
+            Assert.AreEqual(MainGameWorksData.LandingYear + 12, c.Year);
+            StringAssert.Contains("Year 2196", c.JunctureHeading("terraform:warming"));
+            StringAssert.Contains("First warming", MainGameColony.JunctureTitle("terraform:warming"));
             c.AcknowledgeUpgradeJuncture();
-            c.DebugSetClimate(c.PlanetAtmosphere, MainGameData.TerraformTemperatureGoal, 0f);
+            for (int i = 1; i < MainGameWorksData.MinShiftsPerGoal; i++)
+            {
+                hold();
+                c.EndWeek();
+                Assert.AreEqual(1, c.TerraformMilestone, "pacing: the next goal waits " + MainGameWorksData.MinShiftsPerGoal + " shifts");
+                StringAssert.Contains("counts in", c.LastTerraformNote);
+            }
+            hold();
             c.EndWeek();
             Assert.AreEqual(2, c.TerraformMilestone);
-            Assert.AreEqual("terraform:warmth", c.PeekPendingUpgradeJuncture());
+            Assert.AreEqual(MainGameWorksData.LandingYear + 24, c.Year);
             c.AcknowledgeUpgradeJuncture();
-            // Keep temperature below the 5°C plant-safe line after this week's heat so water can complete on its own.
-            c.DebugSetClimate(c.PlanetAtmosphere, -10f, MainGameData.TerraformWaterGoal);
-            c.EndWeek();
+            FinishGoals(c, 3, hold);
             Assert.AreEqual(3, c.TerraformMilestone);
-            Assert.AreEqual("terraform:water", c.PeekPendingUpgradeJuncture());
-            c.AcknowledgeUpgradeJuncture();
-            Assert.IsFalse(c.HasOutdoorPlants);
-            c.DebugSetClimate(MainGameData.TerraformAtmosphereGoal, MainGameData.TerraformPlantTemperature, MainGameData.TerraformWaterGoal);
-            c.EndWeek();
-            Assert.AreEqual(4, c.TerraformMilestone);
-            Assert.IsTrue(c.HasOutdoorPlants);
-            Assert.AreEqual("terraform:plants", c.PeekPendingUpgradeJuncture());
+            Assert.AreEqual(3, c.SkipsTaken);
         }
 
         [Test]
-        public void Terraform_PlantsNeedAllThreeLines()
+        public void Goals_TimeSkipFinishesRunningProjects()
         {
-            var c = TerraformColony();
-            // After this week, heat is +5°C, so −1°C becomes 4°C: warmth and water can complete, plants cannot.
-            c.DebugSetClimate(MainGameData.TerraformAtmosphereGoal, -1f, MainGameData.TerraformWaterGoal);
-            c.EndWeek();
-            Assert.AreEqual(3, c.TerraformMilestone);
-            Assert.IsFalse(c.HasOutdoorPlants);
-            c.EndWeek();
-            Assert.IsTrue(c.HasOutdoorPlants);
-            Assert.AreEqual(4, c.TerraformMilestone);
+            var c = WorksColony();
+            Assert.IsTrue(c.TryStartProject(MainGamePlanetProject.NanorodLoft));
+            c.DebugSetClimate(0.006f, -45f, 0f);
+            c.EndWeek(); // warming goal → 12 years → the loft is finished
+            Assert.AreEqual(1, c.Built(MainGamePlanetProject.NanorodLoft));
+            Assert.AreEqual(0, c.WorksJobs.Count);
         }
 
         [Test]
-        public void Terraform_GoalsListNamesAllFour()
+        public void Goals_PlantsGoalNeedsSeededPlantsAnd5C()
+        {
+            var c = WorksColony();
+            System.Action hold = () => c.DebugSetClimate(0.3f, 15f, 6f); // held each shift; this test is about the goal rule
+            FinishGoals(c, 4, hold);
+            Assert.AreEqual(4, c.TerraformMilestone, "warming, polar, Armstrong, thaw");
+            Finish(c, 2, hold);
+            Assert.AreEqual(4, c.TerraformMilestone, "no plants yet");
+            hold();
+            Assert.IsTrue(c.TryStartProject(MainGamePlanetProject.SeedMicrobes), c.WhyCannotStartProject(MainGamePlanetProject.SeedMicrobes));
+            Finish(c, 2, hold);
+            hold();
+            Assert.IsTrue(c.TryStartProject(MainGamePlanetProject.SeedLichen));
+            Finish(c, 2, hold);
+            hold();
+            Assert.IsTrue(c.TryStartProject(MainGamePlanetProject.SeedPlants), c.WhyCannotStartProject(MainGamePlanetProject.SeedPlants));
+            FinishGoals(c, 5, hold, 12);
+            Assert.GreaterOrEqual(c.TerraformMilestone, 5);
+        }
+
+        [Test]
+        public void Goals_ListShowsYearProgressAndWinLine()
         {
             var c = TerraformColony();
             string text = c.StatsText();
-            StringAssert.Contains("TERRAFORMING", text);
-            StringAssert.Contains("Air pressure", text);
-            StringAssert.Contains("Temperature", text);
-            StringAssert.Contains("Liquid water", text);
-            StringAssert.Contains("First outdoor plants", text);
-            StringAssert.Contains("0.30", text);
-            StringAssert.Contains("5%", text);
+            StringAssert.Contains("TERRAFORMING · Year 2184", text);
+            StringAssert.Contains("First warming", text);
+            StringAssert.Contains("Polar CO2 released", text);
+            StringAssert.Contains("WIN: A living planet", text);
+            StringAssert.Contains("breathable 16% O2", text);
+        }
+
+        [Test]
+        public void Win_NeedsBreathableOxygen()
+        {
+            var c = WorksColony();
+            int living = MainGameWorksData.GoalIndex("living");
+            c.DebugSetClimate(1.05f, 16f, 45f);
+            c.DebugSetPlanetLife(75f, 16f);
+            Assert.IsFalse(c.GoalMet(living), "a living planet needs 48 people (gaps pass)");
+            c.DebugAddSettlers(MainGameWorksData.WinPopulation - c.PopulationTotal);
+            Assert.AreEqual(MainGameWorksData.WinPopulation, c.PopulationTotal);
+            c.DebugSetPlanetLife(75f, 15f);
+            Assert.IsFalse(c.GoalMet(living), "1 atm, 15°C, seas and plants are not enough without breathable oxygen");
+            c.DebugSetPlanetLife(75f, 16f);
+            Assert.IsTrue(c.GoalMet(living));
+            c.DebugSetClimate(0.9f, 16f, 45f);
+            Assert.IsFalse(c.GoalMet(living), "16% of thin air is not breathable");
+        }
+
+        [Test]
+        public void Flood_HellasFloodsAt30PercentWithoutLevee_LeveeHolds()
+        {
+            int hellas = SectorIndex(MainGameSectorSpecialty.LowlandBasin);
+            var c = WorksColony();
+            Assert.IsTrue(c.TryFoundCamp(hellas));
+            c.PlanetSectors[hellas].Rations = 100;
+            c.DebugSetClimate(0.3f, 5f, 20.5f);
+            Finish(c, 1);
+            Assert.IsTrue(c.FloodWarned);
+            Assert.IsFalse(c.Flooded);
+            c.DebugSetClimate(0.3f, 5f, 30.5f);
+            c.PlanetSectors[hellas].Rations = 100;
+            Finish(c, 1);
+            Assert.IsTrue(c.Flooded);
+            Assert.Greater(c.PlanetSectors[hellas].FloodShifts, 0);
+            Assert.Less(c.PlanetSectors[hellas].Rations, 100 - 21);
+
+            var d = WorksColony();
+            Assert.IsTrue(d.TryFoundCamp(hellas));
+            Assert.IsTrue(d.TryStartProject(MainGamePlanetProject.LowlandLevee));
+            Finish(d, 2);
+            d.DebugSetClimate(0.3f, 5f, 30.5f);
+            d.PlanetSectors[hellas].Rations = 100;
+            Finish(d, 1);
+            Assert.IsTrue(d.Flooded);
+            Assert.AreEqual(0, d.PlanetSectors[hellas].FloodShifts, "the levee held");
+        }
+
+        [Test]
+        public void Trade_HighlandsShipsMaterialsHome_RouteCanBeChanged()
+        {
+            int high = SectorIndex(MainGameSectorSpecialty.MineralHighlands);
+            int eq = SectorIndex(MainGameSectorSpecialty.WarmEquator);
+            var c = WorksColony(0);
+            Assert.IsTrue(c.TryFoundCamp(high));
+            Assert.AreEqual(0, c.PlanetSectors[high].RouteTarget, "highlands ship home by default");
+            int mats = c.GetStock(MainGameResourceId.Minerals);
+            c.EndWeek();
+            Assert.AreEqual(mats + MainGameWorksData.HighlandsMaterials, c.GetStock(MainGameResourceId.Minerals));
+            StringAssert.Contains("Tharsis Highlands shipped", c.LastCampReport);
+
+            Assert.IsTrue(c.TryFoundCamp(eq));
+            Assert.AreEqual(-1, c.PlanetSectors[eq].RouteTarget, "the equator keeps its food by default");
+            Assert.IsTrue(c.CycleTradeRoute(high)); // home → equator
+            Assert.AreEqual(eq, c.PlanetSectors[high].RouteTarget);
+            mats = c.GetStock(MainGameResourceId.Minerals);
+            c.EndWeek();
+            Assert.AreEqual(mats, c.GetStock(MainGameResourceId.Minerals));
+            Assert.AreEqual(MainGameWorksData.HighlandsMaterials, c.PlanetSectors[eq].InboxMaterials);
+            Assert.IsTrue(c.CycleTradeRoute(high)); // equator → keep
+            Assert.AreEqual(-1, c.PlanetSectors[high].RouteTarget);
+            Assert.IsTrue(c.CycleTradeRoute(high)); // keep → home
+            Assert.AreEqual(0, c.PlanetSectors[high].RouteTarget);
+        }
+
+        [Test]
+        public void Trade_GoodsWaitingAtACampArriveOnTheVisit()
+        {
+            int high = SectorIndex(MainGameSectorSpecialty.MineralHighlands);
+            int eq = SectorIndex(MainGameSectorSpecialty.WarmEquator);
+            var c = WorksColony(0);
+            Assert.IsTrue(c.TryFoundCamp(high));
+            Assert.IsTrue(c.TryFoundCamp(eq));
+            c.CycleTradeRoute(high);
+            Assert.AreEqual(eq, c.PlanetSectors[high].RouteTarget);
+            c.EndWeek();
+            c.EndWeek();
+            Assert.AreEqual(2 * MainGameWorksData.HighlandsMaterials, c.PlanetSectors[eq].InboxMaterials);
+            var o = Load(c.PrepareCampSwitch(eq, GameOf(c, 4242), out _, out string why));
+            Assert.AreEqual(MainGamePlanetData.CampMaterialsCost + 2 * MainGameWorksData.HighlandsMaterials, o.GetStock(MainGameResourceId.Minerals), why);
+            Assert.AreEqual(0, o.PlanetSectors[eq].InboxMaterials);
+        }
+
+        [Test]
+        public void SaveLoad_WorksStateRoundTrips()
+        {
+            var c = WorksColony();
+            Assert.IsTrue(c.TryFoundCamp(SectorIndex(MainGameSectorSpecialty.MineralHighlands)));
+            Assert.IsTrue(c.TryStartProject(MainGamePlanetProject.GreenhouseFactory));
+            Assert.IsTrue(c.TryStartProject(MainGamePlanetProject.NanorodLoft));
+            c.DebugSetClimate(0.006f, -45f, 0f);
+            c.EndWeek(); // warming → skip finishes both
+            Assert.IsTrue(c.TryStartProject(MainGamePlanetProject.GreenhouseFactory));
+            c.DebugSetPlanetLife(12f, 3.5f);
+            c.CycleTradeRoute(SectorIndex(MainGameSectorSpecialty.MineralHighlands));
+            var d = Load(GameOf(c, 7));
+            Assert.AreEqual(c.Year, d.Year);
+            Assert.AreEqual(c.TerraformMilestone, d.TerraformMilestone);
+            Assert.AreEqual(1, d.Built(MainGamePlanetProject.GreenhouseFactory));
+            Assert.AreEqual(1, d.Built(MainGamePlanetProject.NanorodLoft));
+            Assert.AreEqual(1, d.Queued(MainGamePlanetProject.GreenhouseFactory));
+            Assert.AreEqual(c.WorksJobs[0].ShiftsLeft, d.WorksJobs[0].ShiftsLeft);
+            Assert.AreEqual(12f, d.PlantCover, 1e-4f);
+            Assert.AreEqual(3.5f, d.PlanetOxygen, 1e-4f);
+            Assert.AreEqual(c.PolarCo2Left, d.PolarCo2Left, 1e-6f);
+            Assert.AreEqual(-1, d.PlanetSectors[SectorIndex(MainGameSectorSpecialty.MineralHighlands)].RouteTarget);
+            StringAssert.Contains("Year 2196", d.JunctureHeading("terraform:warming"));
+            Assert.AreEqual(c.LivingPlanetWon, d.LivingPlanetWon);
+        }
+
+        [Test]
+        public void SaveLoad_OlderTerraformSave_RestartsTheNewLadder()
+        {
+            var c = WorksColony();
+            var snap = c.CaptureSnapshot(i => new Vector2Int(i, 0));
+            snap.worksSaved = false;
+            snap.terraformMilestone = 4; // item 11 "all four done"
+            var d = MainGameColony.CreateLanding();
+            d.ApplySnapshot(snap, t => t.index);
+            Assert.AreEqual(0, d.TerraformMilestone);
+            Assert.AreEqual(MainGameWorksData.LandingYear, d.Year);
+        }
+
+        static void StartWanted(MainGameColony c)
+        {
+            bool Want(MainGamePlanetProject p)
+            {
+                int have = c.Built(p) + c.Queued(p);
+                return p switch
+                {
+                    MainGamePlanetProject.GreenhouseFactory => have < (c.Built(MainGamePlanetProject.NanorodLoft) > 0 ? 3 : 1),
+                    MainGamePlanetProject.PolarRelease => have < 2,
+                    MainGamePlanetProject.NanorodLoft => have < 1,
+                    MainGamePlanetProject.SeedMicrobes or MainGamePlanetProject.SeedLichen or MainGamePlanetProject.SeedPlants => have < 1,
+                    MainGamePlanetProject.CometImport => c.PlanetAtmosphere < 1.08f,
+                    MainGamePlanetProject.MagneticShield => have < 1,
+                    MainGamePlanetProject.OrbitalMirror => have < 2 && c.Built(MainGamePlanetProject.MagneticShield) > 0,
+                    _ => false
+                };
+            }
+            var order = new[]
+            {
+                MainGamePlanetProject.GreenhouseFactory, MainGamePlanetProject.PolarRelease, MainGamePlanetProject.NanorodLoft,
+                MainGamePlanetProject.SeedMicrobes, MainGamePlanetProject.SeedLichen, MainGamePlanetProject.SeedPlants,
+                MainGamePlanetProject.CometImport, MainGamePlanetProject.MagneticShield, MainGamePlanetProject.OrbitalMirror
+            };
+            foreach (var p in order)
+            {
+                if (!Want(p)) continue;
+                string why = c.WhyCannotStartProject(p);
+                if (why.Length == 0) { c.TryStartProject(p); continue; }
+                if (why.Contains("Materials")) return; // save up for it
+            }
+        }
+
+        /// <summary>
+        /// Reachability (Brian t680s2531): a whole chapter reaches the living-planet win with the approved 12-year skips.
+        /// Income is the Tharsis Highlands trade route (6 Materials a shift) plus 4 a shift standing in for the home camp's
+        /// mine. Food, air and crew mood are topped up each shift so this test measures only the planet systems; Habitat
+        /// Domes are added as the colony ships need beds. The unassisted run (no top-ups) is Unassisted_FullChapter below.
+        /// </summary>
+        [Test]
+        public void FullChapter_ReachesLivingPlanet_WithTwelveYearSkips()
+        {
+            var c = PlanetReadyColony();
+            Assert.IsTrue(c.TryFoundCamp(SectorIndex(MainGameSectorSpecialty.MineralHighlands)));
+            Assert.IsTrue(c.TryFoundCamp(SectorIndex(MainGameSectorSpecialty.PolarIce, "North Polar Cap")));
+            c.TrySpendStock(MainGameResourceId.Minerals, c.GetStock(MainGameResourceId.Minerals));
+            c.AddStock(MainGameResourceId.Minerals, 60);
+            int shifts = 0;
+            var log = new System.Text.StringBuilder();
+            while (!c.LivingPlanetWon && shifts < 260)
+            {
+                if (c.FreeBeds < MainGamePopulationData.ShipSettlers && c.PopulationTotal < MainGameWorksData.WinPopulation + 3) AddHabitats(c, 1); // beds for the colony ships (population goals)
+                c.DebugSetRations(System.Math.Max(500, c.Roster.Count * 7 * 6)); // enough runway for the colony ships
+                c.DebugSetIce(60);
+                c.DebugSetWater(300);
+                c.DebugSetOxygen(300);
+                c.DebugSetCrew(80, 80);
+                foreach (var s in c.PlanetSectors) if (!s.IsHome && s.Founded) s.Rations = 200;
+                c.AddStock(MainGameResourceId.Minerals, 4);
+                StartWanted(c);
+                int g = c.TerraformMilestone;
+                c.EndWeek();
+                shifts++;
+                if (c.TerraformMilestone > g)
+                    log.AppendLine($"shift {shifts}: {MainGameWorksData.Goals[g].Title} — {c.TerraformMetersLine()}");
+                while (c.HasPendingUpgradeJuncture) c.AcknowledgeUpgradeJuncture();
+                Assert.IsFalse(c.ContractCancelled, c.ContractMessage);
+            }
+            UnityEngine.Debug.Log("[FullChapter] " + shifts + " shifts\n" + log);
+            Assert.IsTrue(c.LivingPlanetWon, $"no win after {shifts} shifts at goal {c.TerraformMilestone}: {c.TerraformMetersLine()}\n{log}");
+            Assert.AreEqual(MainGameWorksData.Goals.Length, c.TerraformMilestone);
+            Assert.AreEqual(MainGameWorksData.LandingYear + 12 * MainGameWorksData.Goals.Length, c.Year);
+            Assert.IsTrue(c.Breathable);
+            Assert.That(shifts, Is.InRange(60, 220), log.ToString());
+            Assert.GreaterOrEqual(c.PopulationTotal, MainGameWorksData.WinPopulation);
+            StringAssert.Contains("living planet", c.LivingPlanetSummary());
+        }
+
+        // ---- PK item 18 phase 1: planet map and outpost camps (Brian t678s2514) ----
+
+        static MainGameColony PlanetReadyColony()
+        {
+            var c = MainGameColony.CreateLanding();
+            c.DebugSetProgress(MainGameData.MainGameSteps, 3);
+            c.DebugBeginTerraformChapter();
+            c.AddStock(MainGameResourceId.Minerals, 50);
+            return c;
+        }
+
+        static int SectorIndex(MainGameSectorSpecialty specialty, string name = null)
+        {
+            for (int i = 0; i < MainGamePlanetData.Sectors.Length; i++)
+                if (MainGamePlanetData.Sectors[i].Specialty == specialty && (name == null || MainGamePlanetData.Sectors[i].Name == name))
+                    return i;
+            return -1;
+        }
+
+        [Test]
+        public void Planet_NewRun_HomeCampOnlyAndOxygenAtRealMarsLevel()
+        {
+            var c = MainGameColony.CreateLanding();
+            Assert.AreEqual(MainGamePlanetData.Sectors.Length, c.PlanetSectors.Count);
+            Assert.AreEqual(1, c.FoundedCampCount);
+            Assert.IsTrue(c.PlanetSectors[0].IsHome && c.PlanetSectors[0].Founded);
+            Assert.AreEqual(0.16f, c.PlanetOxygen, 1e-4f);
+            StringAssert.Contains("O2 0.16%", c.TerraformMetersLine());
+        }
+
+        [Test]
+        public void Planet_FoundCamp_BeforePrologueEnds_IsRefused()
+        {
+            var c = MainGameColony.CreateLanding();
+            c.AddStock(MainGameResourceId.Minerals, 50);
+            int eq = SectorIndex(MainGameSectorSpecialty.WarmEquator);
+            Assert.IsFalse(c.TryFoundCamp(eq));
+            StringAssert.Contains("prologue", c.WhyCannotFoundCamp(eq));
+            Assert.AreEqual(1, c.FoundedCampCount);
+        }
+
+        [Test]
+        public void Planet_FoundCamp_MovesThreeCrewAndSpendsMaterialsAndRations()
+        {
+            var c = PlanetReadyColony();
+            int crewBefore = c.Roster.Count, matsBefore = c.GetStock(MainGameResourceId.Minerals), foodBefore = c.Rations;
+            int eq = SectorIndex(MainGameSectorSpecialty.WarmEquator);
+            Assert.AreEqual("", c.WhyCannotFoundCamp(eq));
+            Assert.IsTrue(c.TryFoundCamp(eq));
+            var s = c.PlanetSectors[eq];
+            Assert.IsTrue(s.Founded);
+            Assert.AreEqual(MainGamePlanetData.CampCrew, s.Crew.Count);
+            Assert.AreEqual(crewBefore - MainGamePlanetData.CampCrew, c.Roster.Count);
+            Assert.AreEqual(matsBefore - MainGamePlanetData.CampMaterialsCost, c.GetStock(MainGameResourceId.Minerals));
+            Assert.AreEqual(foodBefore - MainGamePlanetData.CampRationsPacked, c.Rations);
+            Assert.AreEqual(MainGamePlanetData.CampRationsPacked, s.Rations);
+            foreach (var cr in s.Crew)
+                foreach (var home in c.Roster)
+                    Assert.AreNotEqual(cr.id, home.Id, "a camp colonist must leave the home roster");
+            Assert.AreEqual(2, c.FoundedCampCount);
+        }
+
+        [Test]
+        public void Planet_FoundCamp_FarSectorOrNoMaterials_IsRefused()
+        {
+            var c = PlanetReadyColony();
+            int south = SectorIndex(MainGameSectorSpecialty.PolarIce, "South Polar Cap");
+            StringAssert.Contains("Too far", c.WhyCannotFoundCamp(south));
+            Assert.IsFalse(c.TryFoundCamp(south));
+
+            var poor = MainGameColony.CreateLanding();
+            poor.DebugSetProgress(MainGameData.MainGameSteps, 3);
+            poor.DebugBeginTerraformChapter();
+            poor.TrySpendStock(MainGameResourceId.Minerals, poor.GetStock(MainGameResourceId.Minerals));
+            int eq = SectorIndex(MainGameSectorSpecialty.WarmEquator);
+            StringAssert.Contains("Materials", poor.WhyCannotFoundCamp(eq));
+            Assert.IsFalse(poor.TryFoundCamp(eq));
+            Assert.AreEqual(12, poor.Roster.Count);
+        }
+
+        [Test]
+        public void Planet_EquatorCamp_GrowsSomeOfItsOwnFood()
+        {
+            var b = PlanetReadyColony();
+            int eq = SectorIndex(MainGameSectorSpecialty.WarmEquator);
+            Assert.IsTrue(b.TryFoundCamp(eq));
+            b.EndWeek();
+            Assert.AreEqual(MainGamePlanetData.CampRationsPacked - 21 + MainGameWorksData.EquatorRations, b.PlanetSectors[eq].Rations);
+        }
+
+        [Test]
+        public void Planet_PolarCamp_MeltsWaterOnlyAtZeroDegrees()
+        {
+            int north = SectorIndex(MainGameSectorSpecialty.PolarIce, "North Polar Cap");
+            var cold = PlanetReadyColony();
+            Assert.IsTrue(cold.TryFoundCamp(north));
+            float w0 = cold.PlanetWater;
+            cold.EndWeek();
+            Assert.AreEqual(w0, cold.PlanetWater, 1e-4f, "no meltwater below 0°C");
+
+            var bare = PlanetReadyColony();
+            bare.DebugSetClimate(0.2f, 10f, 0f);
+            bare.EndWeek();
+            var warm = PlanetReadyColony();
+            warm.DebugSetClimate(0.2f, 10f, 0f);
+            Assert.IsTrue(warm.TryFoundCamp(north));
+            warm.EndWeek();
+            Assert.Greater(bare.PlanetWater, 0f, "permafrost melts once water can stand");
+            Assert.Greater(warm.PlanetWater, bare.PlanetWater + MainGameWorksData.MeltPerPolarCamp * 0.99f, "a polar camp melts cap water");
+        }
+
+        [Test]
+        public void Planet_CampOutOfFood_StopsUntilSupplied()
+        {
+            var c = PlanetReadyColony();
+            int eq = SectorIndex(MainGameSectorSpecialty.MineralHighlands); // grows no food of its own
+            Assert.IsTrue(c.TryFoundCamp(eq));
+            int shifts = MainGamePlanetData.CampRationsPacked / (MainGamePlanetData.CampCrew * 7);
+            for (int i = 0; i < shifts; i++) c.EndWeek();
+            Assert.IsFalse(c.PlanetSectors[eq].Stalled);
+            float t = c.PlanetTemperature;
+            c.EndWeek();
+            Assert.IsTrue(c.PlanetSectors[eq].Stalled);
+            Assert.IsTrue(c.TrySendSupplies(eq));
+            Assert.AreEqual(MainGamePlanetData.SupplyRunRations, c.PlanetSectors[eq].Rations);
+            c.EndWeek();
+            Assert.IsFalse(c.PlanetSectors[eq].Stalled);
+        }
+
+        [Test]
+        public void SaveLoad_PlanetMapKeepsSecondCampCrewFoodAndOxygen()
+        {
+            var c = PlanetReadyColony();
+            int eq = SectorIndex(MainGameSectorSpecialty.WarmEquator);
+            Assert.IsTrue(c.TryFoundCamp(eq));
+            var game = new MainGameGameSnapshot { colony = c.CaptureSnapshot(i => new Vector2Int(i, 0)), depositSeed = 7 };
+            var back = JsonUtility.FromJson<MainGameGameSnapshot>(JsonUtility.ToJson(game));
+
+            var d = MainGameColony.CreateLanding();
+            d.ApplySnapshot(back.colony, t => t.index);
+            Assert.AreEqual(2, d.FoundedCampCount);
+            var s = d.PlanetSectors[eq];
+            Assert.IsTrue(s.Founded);
+            Assert.AreEqual(MainGamePlanetData.CampCrew, s.Crew.Count);
+            Assert.AreEqual(c.PlanetSectors[eq].Crew[0].name, s.Crew[0].name);
+            Assert.AreEqual(MainGamePlanetData.CampRationsPacked, s.Rations);
+            Assert.AreEqual(c.Roster.Count, d.Roster.Count);
+            Assert.AreEqual(0.16f, d.PlanetOxygen, 1e-4f);
+        }
+
+        [Test]
+        public void SaveLoad_OlderSaveWithoutPlanet_GetsDefaultMap()
+        {
+            var c = PlanetReadyColony();
+            var snap = c.CaptureSnapshot(i => new Vector2Int(i, 0));
+            snap.planetSaved = false;
+            snap.planetSectors.Clear();
+            var d = PlanetReadyColony();
+            d.TryFoundCamp(SectorIndex(MainGameSectorSpecialty.WarmEquator));
+            d.ApplySnapshot(snap, t => t.index);
+            Assert.AreEqual(1, d.FoundedCampCount);
+            Assert.AreEqual(MainGamePlanetData.OxygenStartPercent, d.PlanetOxygen, 1e-4f);
+        }
+
+        // ---- PK item 18 phase 1: playable outposts and camp switching (Brian t678s2521) ----
+
+        static MainGameGameSnapshot GameOf(MainGameColony c, int seed) =>
+            new MainGameGameSnapshot { colony = c.CaptureSnapshot(i => new Vector2Int(i, 0)), depositSeed = seed, playsLeft = 2, weekAccum = 1.5f };
+
+        static MainGameColony Load(MainGameGameSnapshot snap)
+        {
+            var back = JsonUtility.FromJson<MainGameGameSnapshot>(JsonUtility.ToJson(snap));
+            var d = MainGameColony.CreateLanding();
+            d.ApplySnapshot(back.colony, t => t.index);
+            return d;
+        }
+
+        [Test]
+        public void Outpost_FirstVisit_LoadsCrewOnFreshMapWithPrologueDone()
+        {
+            var home = PlanetReadyColony();
+            int eq = SectorIndex(MainGameSectorSpecialty.WarmEquator);
+            Assert.IsTrue(home.TryFoundCamp(eq));
+            var crewNames = new List<string>();
+            foreach (var cs in home.PlanetSectors[eq].Crew) crewNames.Add(cs.name);
+
+            var next = home.PrepareCampSwitch(eq, GameOf(home, 4242), out int seed, out string why);
+            Assert.IsNotNull(next, why);
+            Assert.AreNotEqual(0, seed);
+            Assert.AreNotEqual(4242, seed);
+            Assert.AreEqual(0, next.colony.tiles.Count, "a fresh outpost keeps the scene's own board");
+            Assert.IsTrue(next.prologueVictoryCelebrated);
+            Assert.IsTrue(next.colony.freshCampPending);
+            Assert.IsTrue(next.colony.secondIceObjectiveFound, "the step-4 ice wait must not block an outpost's first Ice Aquifer");
+
+            var o = Load(next);
+            Assert.AreEqual(eq, o.ActiveCampIndex);
+            Assert.AreEqual(MainGameData.MainGameSteps, o.MainGameStep, "the prologue story must not re-run at an outpost");
+            Assert.IsTrue(o.TerraformChapterActive);
+            Assert.AreEqual(MainGamePlanetData.CampCrew, o.Roster.Count);
+            foreach (var c in o.Roster) Assert.Contains(c.Name, crewNames);
+            Assert.AreEqual(MainGamePlanetData.CampRationsPacked, o.Rations);
+            Assert.AreEqual(MainGamePlanetData.CampMaterialsCost, o.GetStock(MainGameResourceId.Minerals));
+            Assert.AreEqual(home.Week, o.Week);
+            Assert.IsFalse(string.IsNullOrEmpty(o.PlanetSectors[0].SnapshotJson), "the home camp is stored");
+            Assert.AreEqual(4242, o.PlanetSectors[0].Seed);
+            Assert.IsTrue(o.TakeFreshCampPending());
+            Assert.IsFalse(o.TakeFreshCampPending());
+        }
+
+        [Test]
+        public void Outpost_SwitchBackHome_RestoresHomeCrewStockAndMeters()
+        {
+            var home = PlanetReadyColony();
+            int eq = SectorIndex(MainGameSectorSpecialty.WarmEquator);
+            Assert.IsTrue(home.TryFoundCamp(eq));
+            int homeCrew = home.Roster.Count, homeMats = home.GetStock(MainGameResourceId.Minerals);
+            var o = Load(home.PrepareCampSwitch(eq, GameOf(home, 4242), out _, out _));
+
+            o.DebugSetClimate(0.05f, -40f, 0f);
+            o.EndWeek();
+            float tempAtOutpost = o.PlanetTemperature;
+
+            var back = o.PrepareCampSwitch(0, GameOf(o, o.PlanetSectors[eq].Seed != 0 ? o.PlanetSectors[eq].Seed : 77), out int seed, out string why);
+            Assert.IsNotNull(back, why);
+            Assert.AreEqual(4242, seed);
+            var h = Load(back);
+            Assert.AreEqual(0, h.ActiveCampIndex);
+            Assert.AreEqual(homeCrew, h.Roster.Count);
+            Assert.AreEqual(homeMats, h.GetStock(MainGameResourceId.Minerals));
+            Assert.AreEqual(tempAtOutpost, h.PlanetTemperature, 1e-4f, "planet meters travel with the player");
+            Assert.AreEqual(o.Week, h.Week);
+            Assert.AreEqual(MainGamePlanetData.CampCrew, h.PlanetSectors[eq].Crew.Count);
+            Assert.IsFalse(string.IsNullOrEmpty(h.PlanetSectors[eq].SnapshotJson), "the outpost is stored");
+            Assert.IsTrue(string.IsNullOrEmpty(h.PlanetSectors[0].SnapshotJson), "the camp in view is not stored twice");
+            Assert.IsFalse(h.TakeFreshCampPending());
+        }
+
+        [Test]
+        public void Outpost_InView_HomeRunsInBackgroundAndEats()
+        {
+            var home = PlanetReadyColony();
+            int eq = SectorIndex(MainGameSectorSpecialty.WarmEquator);
+            Assert.IsTrue(home.TryFoundCamp(eq));
+            int homeCrew = home.Roster.Count, homeFood = home.Rations;
+            var o = Load(home.PrepareCampSwitch(eq, GameOf(home, 4242), out _, out _));
+            Assert.AreEqual(homeCrew, o.PlanetSectors[0].Crew.Count);
+            float t0 = o.PlanetTemperature;
+            o.EndWeek();
+            Assert.AreEqual(homeFood - homeCrew * 7, o.PlanetSectors[0].Rations, "the home camp eats while you're away");
+            Assert.AreEqual(t0, o.PlanetTemperature, 0.5f, "item 18: outposts no longer carry landing-kit heat; projects warm the planet");
+        }
+
+        [Test]
+        public void Outpost_RecallColonist_FromBackgroundOutpostAndFromOutpostInView()
+        {
+            var home = PlanetReadyColony();
+            int eq = SectorIndex(MainGameSectorSpecialty.WarmEquator);
+            Assert.IsTrue(home.TryFoundCamp(eq));
+            int homeCrew = home.Roster.Count;
+            Assert.IsTrue(home.TryRecallColonist(eq));
+            Assert.AreEqual(homeCrew + 1, home.Roster.Count);
+            Assert.AreEqual(MainGamePlanetData.CampCrew - 1, home.PlanetSectors[eq].Crew.Count);
+            StringAssert.Contains("heading home", home.LastPlanetNote);
+            Assert.IsFalse(home.TryRecallColonist(0), "the home camp is not an outpost");
+
+            var o = Load(home.PrepareCampSwitch(eq, GameOf(home, 4242), out _, out _));
+            int outCrew = o.Roster.Count, homeStored = o.PlanetSectors[0].Crew.Count;
+            Assert.IsTrue(o.TryRecallColonist(eq));
+            Assert.AreEqual(outCrew - 1, o.Roster.Count);
+            Assert.AreEqual(homeStored + 1, o.PlanetSectors[0].Crew.Count);
+        }
+
+        [Test]
+        public void Outpost_SaveAtOutpost_KeepsEveryCampAndWhichOneIsInView()
+        {
+            var home = PlanetReadyColony();
+            int eq = SectorIndex(MainGameSectorSpecialty.WarmEquator);
+            Assert.IsTrue(home.TryFoundCamp(eq));
+            var o = Load(home.PrepareCampSwitch(eq, GameOf(home, 4242), out _, out _));
+            var slot = GameOf(o, 999);
+            Assert.AreEqual(MainGameSectorSpecialty.WarmEquator, MainGameCampFlavor.FromSnapshot(slot));
+            var d = Load(slot);
+            Assert.AreEqual(eq, d.ActiveCampIndex);
+            Assert.AreEqual(2, d.FoundedCampCount);
+            Assert.IsFalse(string.IsNullOrEmpty(d.PlanetSectors[0].SnapshotJson));
+            Assert.AreEqual(home.Roster.Count, d.PlanetSectors[0].Crew.Count);
+            Assert.AreEqual(MainGameSectorSpecialty.HomeCamp, MainGameCampFlavor.FromSnapshot(GameOf(home, 4242)));
+        }
+
+        [Test]
+        public void Outpost_SwitchRefusals()
+        {
+            var home = PlanetReadyColony();
+            int eq = SectorIndex(MainGameSectorSpecialty.WarmEquator);
+            Assert.IsNull(home.PrepareCampSwitch(eq, GameOf(home, 1), out _, out string why));
+            StringAssert.Contains("Found a camp", why);
+            Assert.AreEqual("You are here.", home.WhyCannotSwitchTo(0));
+            var early = MainGameColony.CreateLanding();
+            StringAssert.Contains("prologue", early.WhyCannotSwitchTo(eq));
+        }
+
+        [Test]
+        public void Outpost_MapFlavor_HomeLayoutUnchanged()
+        {
+            var was = MainGameCampFlavor.Current;
+            try
+            {
+                MainGameCampFlavor.Current = MainGameSectorSpecialty.HomeCamp;
+                Assert.AreEqual(6, MainGameCampFlavor.NearCampTarget(6));
+                Assert.AreEqual(12, MainGameCampFlavor.GuardCap(12));
+                Assert.AreEqual(GameDevTV.RTS.Environment.SectorNode.NodeType.Gas,
+                    MainGameCampFlavor.PickExtraType(1, GameDevTV.RTS.Environment.SectorNode.NodeType.Gas));
+                MainGameCampFlavor.Current = MainGameSectorSpecialty.MineralHighlands;
+                Assert.Greater(MainGameCampFlavor.NearCampTarget(6), 6);
+                Assert.AreEqual(GameDevTV.RTS.Environment.SectorNode.NodeType.Iron,
+                    MainGameCampFlavor.PickExtraType(1, GameDevTV.RTS.Environment.SectorNode.NodeType.Gas));
+                Assert.AreEqual(4, MainGameCampFlavor.ExtraIcePads(MainGameSectorSpecialty.PolarIce));
+                Assert.AreEqual(0, MainGameCampFlavor.ExtraIcePads(MainGameSectorSpecialty.HomeCamp));
+                Assert.AreNotEqual(MainGameColony.SeedForSector(4242, 1), MainGameColony.SeedForSector(4242, 3));
+            }
+            finally { MainGameCampFlavor.Current = was; }
+        }
+        // ---- PK item 18 gaps pass (Brian t682u) ----
+
+        static void FinishGoals(MainGameColony c, int goal, System.Action hold = null, int max = 60)
+        {
+            for (int i = 0; i < max && c.TerraformMilestone < goal; i++)
+            {
+                hold?.Invoke();
+                c.EndWeek();
+                while (c.HasPendingUpgradeJuncture) c.AcknowledgeUpgradeJuncture();
+            }
+        }
+
+        static void AddHabitats(MainGameColony c, int domes)
+        {
+            for (int i = 0; i < domes; i++)
+            {
+                int t = c.Board.Tiles.Count;
+                c.Board.Tiles.Add(new MainGameTile { Index = t, Lit = false, Revealed = true });
+                c.DebugPlaceComplete(t, MainGameBuildingId.Habitat);
+            }
+        }
+
+        static MainGameColony RoomyColony()
+        {
+            var c = WorksColony();
+            AddHabitats(c, 4);
+            c.DebugSetRations(3000);
+            return c;
+        }
+
+        [Test]
+        public void Population_ColonyShip_LandsSettlersWhenThereAreBedsAndFood()
+        {
+            var c = RoomyColony();
+            int before = c.Roster.Count;
+            c.DebugScheduleColonyShip(0);
+            c.EndWeek();
+            Assert.AreEqual(before + MainGamePopulationData.ShipSettlers, c.Roster.Count, c.LastPopulationNote);
+            Assert.AreEqual(MainGamePopulationData.ShipSettlers, c.SettlersLanded);
+            StringAssert.Contains("colony ship landed", c.LastPopulationNote);
+            Assert.AreEqual(c.Week + MainGamePopulationData.ShipEveryShifts, c.NextShipWeek);
+            var newest = c.Roster[c.Roster.Count - 1];
+            Assert.AreEqual(MainGameData.ColonistSkillTrained, newest.Skill);
+            Assert.Greater(newest.Age, 0);
+            StringAssert.Contains("People " + c.PopulationTotal, c.TerraformMetersLine());
+        }
+
+        [Test]
+        public void Population_ColonyShip_TurnedAwayWithoutBedsOrFood()
+        {
+            var c = WorksColony();
+            if (c.FreeBeds > 0) c.DebugAddSettlers(c.FreeBeds);
+            int before = c.Roster.Count;
+            c.DebugSetRations(3000);
+            c.DebugScheduleColonyShip(0);
+            c.EndWeek();
+            Assert.AreEqual(before, c.Roster.Count);
+            StringAssert.Contains("no free beds", c.LastPopulationNote);
+
+            var d = WorksColony();
+            AddHabitats(d, 2);
+            d.DebugSetRations(0);
+            int dBefore = d.Roster.Count;
+            d.DebugScheduleColonyShip(0);
+            d.EndWeek();
+            Assert.AreEqual(dBefore, d.Roster.Count, "no food runway, no settlers");
+            StringAssert.Contains("food", d.LastPopulationNote);
+        }
+
+        [Test]
+        public void Population_SkipAgesEveryoneAndChildrenJoinAsRookies()
+        {
+            var c = RoomyColony();
+            var ages = new Dictionary<int, int>();
+            foreach (var p in c.Roster) ages[p.Id] = p.Age > 0 ? p.Age : MainGamePopulationData.DefaultAge(p.Id);
+            int before = c.Roster.Count;
+            c.DebugSetClimate(0.006f, -45f, 0f);
+            c.EndWeek(); // warming goal → 12 years
+            Assert.AreEqual(1, c.TerraformMilestone);
+            foreach (var p in c.Roster)
+                if (ages.TryGetValue(p.Id, out int a)) Assert.AreEqual(a + MainGameWorksData.SkipYears, p.Age, p.Name);
+            Assert.GreaterOrEqual(c.BornOnMars, 1);
+            Assert.AreEqual(before + c.BornOnMars, c.Roster.Count);
+            var child = c.Roster[c.Roster.Count - 1];
+            Assert.AreEqual(MainGameData.ColonistSkillRookie, child.Skill);
+            Assert.AreEqual(MainGamePopulationData.ComeOfAge, child.Age);
+            StringAssert.Contains("born and raised on Mars", c.LastSkipNote);
+        }
+
+        [Test]
+        public void Generation_RetireeHandsTheJobToTheNextGeneration_AndAgeSaves()
+        {
+            var c = RoomyColony();
+            var old = c.Roster[0];
+            old.Age = 60;
+            int id = old.Id;
+            var traits = old.Traits;
+            string name = old.Name;
+            c.Roster[1].Age = 33;
+            c.DebugSetClimate(0.006f, -45f, 0f);
+            c.EndWeek();
+            var heir = c.Roster.Find(p => p.Id == id);
+            Assert.IsNotNull(heir);
+            Assert.AreEqual(traits, heir.Traits, "same job");
+            Assert.AreNotEqual(name, heir.Name);
+            Assert.That(heir.Age, Is.InRange(20, 28));
+            Assert.AreEqual(0, heir.Experience);
+            Assert.AreEqual(1, c.Retirements);
+            StringAssert.Contains("retired", c.LastSkipNote);
+            Assert.AreEqual(45, c.Roster[1].Age);
+            var d = Load(GameOf(c, 4242));
+            Assert.AreEqual(45, d.Roster.Find(p => p.Id == c.Roster[1].Id).Age, "age is saved");
+            Assert.AreEqual(c.Retirements, d.Retirements);
+            Assert.AreEqual(c.BornOnMars, d.BornOnMars);
+            Assert.AreEqual(c.NextShipWeek, d.NextShipWeek);
+        }
+
+        [Test]
+        public void Population_GoalsInTheLadder_SkipBirthsNeverCompleteOne()
+        {
+            int p24 = MainGameWorksData.GoalIndex("pop24"), p36 = MainGameWorksData.GoalIndex("pop36"), p48 = MainGameWorksData.GoalIndex("pop48");
+            Assert.Greater(p24, MainGameWorksData.GoalIndex("water10"));
+            Assert.Greater(p36, MainGameWorksData.GoalIndex("water20"));
+            Assert.Greater(p48, MainGameWorksData.GoalIndex("plants50"));
+            Assert.Less(p48, MainGameWorksData.GoalIndex("living"));
+            Assert.AreEqual(25, MainGameWorksData.Goals.Length);
+            var c = RoomyColony();
+            AddHabitats(c, 2);
+            Assert.IsFalse(c.GoalMet(p24));
+            c.DebugAddSettlers(23 - c.PopulationTotal);
+            Assert.IsFalse(c.GoalMet(p24));
+            c.DebugSetClimate(0.006f, -45f, 0f);
+            c.EndWeek(); // a skip: children would make 24+, but a skip never completes a goal
+            Assert.AreEqual(23, c.PopulationTotal);
+            c.DebugAddSettlers(1);
+            Assert.IsTrue(c.GoalMet(p24));
+            StringAssert.Contains("population 24", c.GoalProgress(p24).ToLowerInvariant());
+        }
+
+        [Test]
+        public void SkipCap_StopsShortOfTheNextGoal()
+        {
+            var c = WorksColony();
+            Assert.AreEqual(0, c.TerraformMilestone);
+            float capped = c.SkipCap('T', -60f, -30f);
+            Assert.Less(capped, -50f, "a skip cannot warm past the warming goal");
+            Assert.Greater(capped, -60f);
+            Assert.AreEqual(-56f, c.SkipCap('T', -55f, -56f), 1e-4f, "falling is never capped");
+            Assert.LessOrEqual(c.SkipCap('N', 20f, 30f), 24f);
+        }
+
+        [Test]
+        public void Camps_UpgradePointsAndResearch_AreSharedAcrossCamps()
+        {
+            var home = PlanetReadyColony();
+            int eq = SectorIndex(MainGameSectorSpecialty.WarmEquator);
+            Assert.IsTrue(home.TryFoundCamp(eq));
+            home.DebugSetUpgradePoints(5);
+            var snap = GameOf(home, 4242);
+            snap.colony.researchUnlocked.Add((int)MainGameResearchId.FasterBuild);
+            home.ApplySnapshot(JsonUtility.FromJson<MainGameColonySnapshot>(JsonUtility.ToJson(snap.colony)), t => t.index);
+            Assert.IsTrue(home.Research.IsUnlocked(MainGameResearchId.FasterBuild));
+            var o = Load(home.PrepareCampSwitch(eq, GameOf(home, 4242), out _, out string why));
+            Assert.AreEqual(eq, o.ActiveCampIndex, why);
+            Assert.AreEqual(5, o.UpgradePoints, "points travel");
+            Assert.IsTrue(o.Research.IsUnlocked(MainGameResearchId.FasterBuild), "finished research travels");
+            Assert.AreEqual(home.LedgerRunId ?? "", o.LedgerRunId ?? "");
+            o.DebugSetUpgradePoints(7);
+            var back = Load(o.PrepareCampSwitch(0, GameOf(o, o.PlanetSectors[eq].Seed != 0 ? o.PlanetSectors[eq].Seed : 77), out _, out _));
+            Assert.AreEqual(0, back.ActiveCampIndex);
+            Assert.AreEqual(7, back.UpgradePoints, "points spent or earned at an outpost come home");
+        }
+
+        [Test]
+        public void SaveLoad_Item11Save_MapsOntoTheNewLadder()
+        {
+            var c = WorksColony();
+            c.DebugSetClimate(0.2f, 5f, 6f);
+            var snap = c.CaptureSnapshot(i => new Vector2Int(i, 0));
+            snap.worksSaved = false;
+            snap.terraformMilestone = 4;
+            var d = MainGameColony.CreateLanding();
+            d.ApplySnapshot(snap, t => t.index);
+            int m = d.TerraformMilestone;
+            Assert.GreaterOrEqual(m, 4, "warming, polar, Armstrong and thaw are already met");
+            for (int i = 0; i < m; i++) Assert.IsTrue(d.GoalMet(i), MainGameWorksData.Goals[i].Key);
+            Assert.IsFalse(d.GoalMet(m));
+            Assert.AreEqual(MainGameWorksData.LandingYear + 12 * m, d.Year);
+            Assert.Greater(d.Built(MainGamePlanetProject.GreenhouseFactory) + d.Built(MainGamePlanetProject.NanorodLoft), 0, "warming works credited so the planet does not refreeze");
+            Assert.GreaterOrEqual(d.TemperatureTarget, 0f);
+            Assert.Less(d.PolarCo2Left, MainGameWorksData.PolarCo2Reservoir);
+        }
+
+        [Test]
+        public void SaveLoad_Phase2To7Save_KeepsItsGoalByKey()
+        {
+            var c = WorksColony();
+            var snap = c.CaptureSnapshot(i => new Vector2Int(i, 0));
+            int old = System.Array.IndexOf(MainGameWorksData.LadderV1Keys, "water20");
+            Assert.Greater(old, 0);
+            snap.ladderVersion = 0;
+            snap.terraformGoalKey = "";
+            snap.terraformMilestone = old;
+            var d = MainGameColony.CreateLanding();
+            d.ApplySnapshot(snap, t => t.index);
+            Assert.AreEqual(MainGameWorksData.GoalIndex("water20"), d.TerraformMilestone);
+
+            var e = WorksColony();
+            FinishGoals(e, 2, () => e.DebugSetClimate(0.0125f, -48f, 0f));
+            var f = Load(GameOf(e, 1));
+            Assert.AreEqual(e.TerraformMilestone, f.TerraformMilestone);
+            Assert.AreEqual(e.ShiftsSinceGoal, f.ShiftsSinceGoal);
+        }
+
+        [Test]
+        public void Ledger_AwardsOncePerRun_PerksSpendPoints()
+        {
+            string was = MainGameSaveSlots.RootOverride;
+            string tmp = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "tt-ledger-test-" + System.Guid.NewGuid().ToString("N"));
+            try
+            {
+                MainGameSaveSlots.RootOverride = tmp;
+                MainGameLedger.ResetCache();
+                Assert.AreEqual(0, MainGameLedger.Points);
+                Assert.AreEqual(1, MainGameLedger.Award("r1", "goal:warming", MainGameLedger.GoalPoints));
+                Assert.AreEqual(0, MainGameLedger.Award("r1", "goal:warming", MainGameLedger.GoalPoints), "once per run");
+                Assert.AreEqual(1, MainGameLedger.Award("r2", "goal:warming", MainGameLedger.GoalPoints), "another run earns again");
+                Assert.AreEqual(5, MainGameLedger.Award("r1", "win", MainGameLedger.WinPoints));
+                Assert.AreEqual(7, MainGameLedger.Points);
+                MainGameLedger.ResetCache();
+                Assert.AreEqual(7, MainGameLedger.Points, "saved to disk");
+
+                Assert.IsFalse(MainGameLedger.TryChoose(MainGameLedgerPerk.VeteranCrew, true, out _) && MainGameLedger.Points < 7);
+                Assert.IsTrue(MainGameLedger.TryChoose(MainGameLedgerPerk.ExtraMaterials, true, out string why), why);
+                var c = MainGameColony.CreateLanding();
+                c.StartMainGame();
+                int mats = c.GetStock(MainGameResourceId.Minerals);
+                StringAssert.Contains("Materials", c.ApplyPendingLedgerPerks());
+                Assert.AreEqual(mats + MainGameLedger.ExtraMaterialsAmount, c.GetStock(MainGameResourceId.Minerals));
+                Assert.AreEqual(MainGameData.CrewRequestMaxTotal + MainGameLedger.CrewCapBonus, c.CrewRequestCap);
+                Assert.AreEqual(1, MainGameLedger.Points);
+                Assert.AreEqual("", c.ApplyPendingLedgerPerks(), "applied once");
+                Assert.IsFalse(MainGameLedger.TryChoose(MainGameLedgerPerk.LongerFood, false, out _), "1 point cannot buy a 2-point perk");
+
+                var g = WorksColony();
+                g.DebugSetClimate(0.006f, -45f, 0f);
+                g.EndWeek();
+                Assert.AreEqual(1 + MainGameLedger.ContractPoints + MainGameLedger.GoalPoints, MainGameLedger.Points, "the terraform contract adds 2, a goal adds 1");
+                StringAssert.Contains("Colony Ledger", g.LastLedgerNote);
+            }
+            finally
+            {
+                MainGameSaveSlots.RootOverride = was;
+                MainGameLedger.ResetCache();
+                MainGameLedger.PendingPerk = MainGameLedgerPerk.None;
+                MainGameLedger.PendingCrewCap = false;
+                try { if (System.IO.Directory.Exists(tmp)) System.IO.Directory.Delete(tmp, true); } catch { }
+            }
+        }
+
+        [Test]
+        public void Ledger_EditModeRunsNeverWriteThePlayersLedger()
+        {
+            string was = MainGameSaveSlots.RootOverride;
+            MainGameSaveSlots.RootOverride = null;
+            try { Assert.IsFalse(MainGameLedger.CanWrite); Assert.AreEqual(0, MainGameLedger.Award("x", "goal:x", 1)); }
+            finally { MainGameSaveSlots.RootOverride = was; MainGameLedger.ResetCache(); }
+        }
+
+        [Test]
+        public void ProjectCards_SuggestedForTheNextGoal()
+        {
+            var c = WorksColony();
+            var s = c.SuggestedProjects(MainGameColony.ProjectCardsInHand);
+            Assert.That(s.Count, Is.InRange(1, MainGameColony.ProjectCardsInHand));
+            Assert.AreEqual(MainGamePlanetProject.GreenhouseFactory, s[0], "warming goal: warming works first");
+            foreach (var p in s)
+            {
+                string why = c.WhyCannotStartProject(p);
+                Assert.IsTrue(why.Length == 0 || why.Contains("Materials"), p + ": " + why);
+            }
+            Assert.IsFalse(s.Contains(MainGamePlanetProject.SeedPlants));
+            Assert.AreEqual(0, MainGameColony.CreateLanding().SuggestedProjects(3).Count, "no project cards in the prologue");
+        }
+
+        [Test]
+        public void Ground_TintGoesDampThenGreen()
+        {
+            var c = WorksColony();
+            Color dry = c.GroundTint();
+            Assert.AreEqual(Color.white, dry);
+            c.DebugSetClimate(0.3f, 10f, 12f);
+            Color damp = c.GroundTint();
+            Assert.Less(damp.r, dry.r);
+            c.DebugSetClimate(0.3f, 10f, 12f);
+            Assert.IsTrue(c.TryStartProject(MainGamePlanetProject.SeedMicrobes), c.WhyCannotStartProject(MainGamePlanetProject.SeedMicrobes));
+            Finish(c, 2, () => c.DebugSetClimate(0.3f, 10f, 12f));
+            Assert.IsTrue(c.TryStartProject(MainGamePlanetProject.SeedLichen));
+            Finish(c, 2, () => c.DebugSetClimate(0.3f, 10f, 12f));
+            c.DebugSetClimate(0.3f, 10f, 12f);
+            Assert.IsTrue(c.TryStartProject(MainGamePlanetProject.SeedPlants), c.WhyCannotStartProject(MainGamePlanetProject.SeedPlants));
+            Finish(c, 3, () => c.DebugSetClimate(0.3f, 10f, 12f));
+            c.DebugSetPlanetLife(60f, 5f);
+            Color green = c.GroundTint();
+            Assert.Greater(green.g / green.r, damp.g / damp.r * 1.3f);
+        }
+        // ---- Gaps pass item 10: unassisted balance (no top-ups) ----
+
+        /// <summary>Policy knobs for the unassisted run (one competent player).</summary>
+        public static int UnassistedGhgTarget = 5;
+        public static int UnassistedIcePads = 8;
+        public static int UnassistedMineDeposit = 1200;
+
+        static int FreeTile(MainGameColony c)
+        {
+            foreach (var t in c.Board.Tiles)
+            {
+                if (t.Building != MainGameBuildingId.None || t.Feature != MainGameFeature.None) continue;
+                bool site = false;
+                foreach (var st in c.Board.Sites) if (st.Tile == t.Index) { site = true; break; }
+                if (!site) return t.Index;
+            }
+            int i = c.Board.Tiles.Count;
+            c.Board.Tiles.Add(new MainGameTile { Index = i, Revealed = true, Lit = true });
+            return i;
+        }
+
+        static int Building(MainGameColony c, MainGameBuildingId id)
+        {
+            int n = c.CountFinished(id);
+            foreach (var st in c.Board.Sites) if (st.Id == id) n++;
+            return n;
+        }
+
+        /// <summary>
+        /// The base a finished prologue leaves (MainGameData.StartingMinerals note): Command Post, 2 Ice Aquifers on a
+        /// 300-ice pad each, an Atmosphere Processor with a Windmill, the Deep-Core Mining Laser (+8 Materials a shift),
+        /// 2 Habitat Domes, 2 Solar Greenhouses and a Commons; 18 crew (the landing 12 and the shuttle 6).
+        /// </summary>
+        static MainGameColony EarnedPrologueBase(out int[] mineLeft)
+        {
+            var c = PlanetReadyColony();
+            c.SetDistanceFn((a, b) => a == b ? 0 : 1);
+            foreach (var id in new[] { MainGameBuildingId.Aquifer, MainGameBuildingId.Oxygen, MainGameBuildingId.Habitat, MainGameBuildingId.WindTurbine,
+                         MainGameBuildingId.Greenhouse, MainGameBuildingId.Commons, MainGameBuildingId.Solar })
+                c.Unlocked.Add(id);
+            while (c.Board.Tiles.Count < 40) c.Board.Tiles.Add(new MainGameTile { Index = c.Board.Tiles.Count, Revealed = true, Lit = true });
+            foreach (var t in c.Board.Tiles) { t.Revealed = true; t.Lit = true; }
+            for (int k = 0; k < UnassistedIcePads; k++)
+            {
+                var t = c.Board.At(39 - k);
+                t.Feature = MainGameFeature.Ice;
+                t.DepositLeft = k < 2 ? 200 : 300; // the first two pads were drawn on in the prologue
+            }
+            c.DebugPlaceComplete(1, MainGameBuildingId.Aquifer);
+            c.DebugPlaceComplete(2, MainGameBuildingId.Aquifer);
+            c.DebugPlaceComplete(3, MainGameBuildingId.Oxygen);
+            c.DebugPlaceComplete(4, MainGameBuildingId.WindTurbine);
+            c.DebugPlaceComplete(5, MainGameBuildingId.Habitat);
+            c.DebugPlaceComplete(6, MainGameBuildingId.Habitat);
+            c.DebugPlaceComplete(7, MainGameBuildingId.Greenhouse);
+            c.DebugPlaceComplete(8, MainGameBuildingId.Greenhouse);
+            c.DebugPlaceComplete(9, MainGameBuildingId.Commons);
+            c.DebugAddSettlers(6);
+            var left = new[] { UnassistedMineDeposit };
+            mineLeft = left;
+            c.RegisterMineSource(MainGameResourceId.Minerals, want => { int take = System.Math.Min(want, left[0]); left[0] -= take; return take; });
+            c.TrySpendStock(MainGameResourceId.Minerals, c.GetStock(MainGameResourceId.Minerals));
+            c.AddStock(MainGameResourceId.Minerals, 40);
+            return c;
+        }
+
+        static bool Place(MainGameColony c, MainGameBuildingId id)
+        {
+            if (c.GetStock(MainGameResourceId.Minerals) < MainGameData.MineralCost(id)) return false;
+            return c.TryPlace(FreeTile(c), id, out _);
+        }
+
+        /// <summary>One shift of the unassisted player: life support first, then camps, then planetary projects.</summary>
+        static void UnassistedShift(MainGameColony c, int highlands, int polar, System.Text.StringBuilder notes, int shift)
+        {
+            int people = c.Roster.Count;
+            int mats() => c.GetStock(MainGameResourceId.Minerals);
+            // Food: greenhouses for everyone here plus the next ship, and the outposts' supply runs.
+            int outpostEat = 0;
+            foreach (var s in c.PlanetSectors) if (s.Founded && !s.IsHome) outpostEat += s.Crew.Count * 7;
+            int foodWant = (people + 3) * 7 + outpostEat;
+            if (Building(c, MainGameBuildingId.Greenhouse) * MainGameData.GreenhouseRationsPerWeek * 9 / 10 < foodWant && Place(c, MainGameBuildingId.Greenhouse))
+                notes.AppendLine($"shift {shift}: Greenhouse #{Building(c, MainGameBuildingId.Greenhouse)} (people {people})");
+            // Air: one processor (and its Windmill) per 24 breathers; ice for them.
+            int procs = Building(c, MainGameBuildingId.Oxygen);
+            if (procs * 12 < (people + 3) * MainGameData.O2PerColonist + 2 && mats() >= 14 + 18)
+            {
+                if (Place(c, MainGameBuildingId.Oxygen)) { Place(c, MainGameBuildingId.WindTurbine); notes.AppendLine($"shift {shift}: Processor #{procs + 1}"); }
+            }
+            int iceNeed = Building(c, MainGameBuildingId.Oxygen) * 4 + System.Math.Max(0, people - 12 - people * 7 / 20) / 2 + 1;
+            int iceLeft = 0;
+            foreach (var t in c.Board.Tiles) if (t.Feature == MainGameFeature.Ice) iceLeft += t.DepositLeft;
+            if (Building(c, MainGameBuildingId.Aquifer) * 8 < iceNeed && iceLeft > 0 && Place(c, MainGameBuildingId.Aquifer))
+                notes.AppendLine($"shift {shift}: Aquifer #{Building(c, MainGameBuildingId.Aquifer)} (ice left on the map {iceLeft})");
+            // Beds and waste: domes for the next ship, until the win population has room.
+            bool wasteShort = c.WasteCapacityPerDay < people + 2;
+            if ((c.FreeBeds < 3 && c.PopulationTotal < MainGameWorksData.WinPopulation + 3 || wasteShort) && Place(c, MainGameBuildingId.Habitat))
+                notes.AppendLine($"shift {shift}: Habitat #{Building(c, MainGameBuildingId.Habitat)} (beds {c.TotalBeds()}, people {people})");
+            if (Building(c, MainGameBuildingId.Commons) * MainGameData.CommonsRestSeats < people - 6 && c.Satisfaction < 70 && Place(c, MainGameBuildingId.Commons))
+                notes.AppendLine($"shift {shift}: Commons #{Building(c, MainGameBuildingId.Commons)}");
+            // Camps: the Highlands trade route for Materials; a polar camp for the release stations.
+            if (!c.PlanetSectors[highlands].Founded && c.WhyCannotFoundCamp(highlands).Length == 0 && c.TryFoundCamp(highlands))
+                notes.AppendLine($"shift {shift}: founded Tharsis Highlands");
+            else if (c.PlanetSectors[highlands].Founded && !c.PlanetSectors[polar].Founded && c.Built(MainGamePlanetProject.NanorodLoft) + c.Queued(MainGamePlanetProject.NanorodLoft) > 0
+                && c.WhyCannotFoundCamp(polar).Length == 0 && c.TryFoundCamp(polar))
+                notes.AppendLine($"shift {shift}: founded the polar camp");
+            foreach (var s in c.PlanetSectors)
+                if (s.Founded && !s.IsHome && s.Crew.Count > 0 && s.Rations < s.Crew.Count * 7 * 2 && c.AvailableRations > foodWant)
+                    c.TrySendSupplies(s.Index);
+            // Planetary projects, keeping 14 Materials for life support.
+            if (mats() < 14) return;
+            bool Want(MainGamePlanetProject p)
+            {
+                int have = c.Built(p) + c.Queued(p);
+                return p switch
+                {
+                    MainGamePlanetProject.GreenhouseFactory => have < (c.Built(MainGamePlanetProject.NanorodLoft) > 0 ? UnassistedGhgTarget : 1),
+                    MainGamePlanetProject.PolarRelease => have < 2,
+                    MainGamePlanetProject.NanorodLoft => have < 1,
+                    MainGamePlanetProject.SeedMicrobes or MainGamePlanetProject.SeedLichen or MainGamePlanetProject.SeedPlants => have < 1,
+                    MainGamePlanetProject.CometImport => c.PlanetAtmosphere < 1.08f,
+                    MainGamePlanetProject.MagneticShield => have < 1,
+                    MainGamePlanetProject.OrbitalMirror => have < 2 && c.Built(MainGamePlanetProject.MagneticShield) > 0,
+                    MainGamePlanetProject.LowlandLevee => false,
+                    _ => false
+                };
+            }
+            var order = new[]
+            {
+                MainGamePlanetProject.GreenhouseFactory, MainGamePlanetProject.NanorodLoft, MainGamePlanetProject.PolarRelease,
+                MainGamePlanetProject.SeedMicrobes, MainGamePlanetProject.SeedLichen, MainGamePlanetProject.SeedPlants,
+                MainGamePlanetProject.CometImport, MainGamePlanetProject.MagneticShield, MainGamePlanetProject.OrbitalMirror
+            };
+            foreach (var pr in order)
+            {
+                if (!Want(pr)) continue;
+                if (mats() - MainGameWorksData.Def(pr).Cost < 0) return;
+                string why = c.WhyCannotStartProject(pr);
+                if (why.Length == 0) { c.TryStartProject(pr); notes.AppendLine($"shift {shift}: started {MainGameWorksData.Def(pr).Name}"); continue; }
+                if (why.Contains("Materials")) return;
+            }
+        }
+
+        public static string LastUnassistedReport = "";
+
+        /// <summary>
+        /// Gaps pass item 10 (t682u): the whole chapter with no top-ups. No added food, air, water, mood or Materials:
+        /// Materials come from the Deep-Core mine (finite) and the Highlands trade route; everything else from buildings.
+        /// </summary>
+        [Test]
+        public void Unassisted_FullChapter_WinsWithoutTopUps()
+        {
+            var c = EarnedPrologueBase(out int[] mineLeft);
+            int highlands = SectorIndex(MainGameSectorSpecialty.MineralHighlands);
+            int polar = SectorIndex(MainGameSectorSpecialty.PolarIce, "North Polar Cap");
+            var notes = new System.Text.StringBuilder();
+            var goals = new System.Text.StringBuilder();
+            var fails = new Dictionary<string, List<int>>();
+            void Fail(string k, int shift) { if (!fails.TryGetValue(k, out var l)) fails[k] = l = new List<int>(); l.Add(shift); }
+            int shifts = 0, minSat = 100, minRations = int.MaxValue, minAir = int.MaxValue;
+            while (!c.LivingPlanetWon && shifts < 320 && !c.ContractCancelled)
+            {
+                UnassistedShift(c, highlands, polar, notes, shifts + 1);
+                int g = c.TerraformMilestone;
+                var log = c.EndWeek();
+                shifts++;
+                foreach (var line in log)
+                {
+                    if (line.StartsWith("AIR CRITICAL")) Fail("air critical", shifts);
+                    else if (line.StartsWith("Food short")) Fail("food short", shifts);
+                    else if (line.Contains("thirsty") || line.Contains("Water short")) Fail("water short", shifts);
+                    else if (line.StartsWith("Colonists stopped")) Fail("crew stopped (mood)", shifts);
+                    else if (line.Contains("starved for ice")) Fail("processor starved for ice", shifts);
+                    else if (line.Contains("out of food and stopped")) Fail("outpost out of food", shifts);
+                    else if (line.Contains("colony ship came")) Fail("colony ship turned away", shifts);
+                }
+                minSat = System.Math.Min(minSat, c.Satisfaction);
+                minRations = System.Math.Min(minRations, c.Rations);
+                minAir = System.Math.Min(minAir, c.Oxygen);
+                if (c.TerraformMilestone > g)
+                    goals.AppendLine($"shift {shifts}: {MainGameWorksData.Goals[g].Title} — {c.TerraformMetersLine()} · Materials {c.GetStock(MainGameResourceId.Minerals)}");
+                while (c.HasPendingUpgradeJuncture) c.AcknowledgeUpgradeJuncture();
+            }
+            int iceLeft = 0;
+            foreach (var t in c.Board.Tiles) if (t.Feature == MainGameFeature.Ice) iceLeft += t.DepositLeft;
+            var report = new System.Text.StringBuilder();
+            report.AppendLine($"{(c.LivingPlanetWon ? "WON" : "NOT WON")} after {shifts} shifts at goal {c.TerraformMilestone}/{MainGameWorksData.Goals.Length}: {c.TerraformMetersLine()}");
+            report.AppendLine($"People {c.PopulationTotal} (settlers {c.SettlersLanded}, born {c.BornOnMars}, retired {c.Retirements}); min satisfaction {minSat}; min rations {minRations}; min air {minAir}; Materials {c.GetStock(MainGameResourceId.Minerals)}; mine left {mineLeft[0]}; ice left {iceLeft}");
+            report.AppendLine($"Buildings: GH {c.CountFinished(MainGameBuildingId.Greenhouse)}, Hab {c.CountFinished(MainGameBuildingId.Habitat)}, Proc {c.CountFinished(MainGameBuildingId.Oxygen)}, Aq {c.CountFinished(MainGameBuildingId.Aquifer)}, Commons {c.CountFinished(MainGameBuildingId.Commons)}");
+            foreach (var kv in fails) report.AppendLine($"FAIL POINT {kv.Key}: {kv.Value.Count} shifts, first at {kv.Value[0]}" + (kv.Value.Count > 1 ? $", last at {kv.Value[kv.Value.Count - 1]}" : ""));
+            report.AppendLine("GOALS\n" + goals);
+            report.AppendLine("BUILDS\n" + notes);
+            LastUnassistedReport = report.ToString();
+            UnityEngine.Debug.Log("[Unassisted] " + LastUnassistedReport);
+            Assert.IsFalse(c.ContractCancelled, c.ContractMessage);
+            Assert.IsTrue(c.LivingPlanetWon, LastUnassistedReport);
+            Assert.That(shifts, Is.InRange(90, 240), LastUnassistedReport);
         }
     }
 }

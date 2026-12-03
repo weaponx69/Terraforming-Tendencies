@@ -787,6 +787,19 @@ namespace GameDevTV.RTS.Player
                     next.Add(research);
             }
 
+            // Planetary projects as cards (PK item 18 gaps pass): up to three useful ones for the next goal.
+            if (!cancelled && colony != null && colony.TerraformChapterActive)
+            {
+                Sprite projectIcon = null;
+                foreach (var c in masterDeck)
+                    if (c is ResearchCardSO && c.icon != null) { projectIcon = c.icon; break; }
+                foreach (var p in colony.SuggestedProjects(MainGameColony.ProjectCardsInHand))
+                {
+                    var card = PlanetProjectCardSO.For(p, projectIcon);
+                    if (!next.Contains(card)) next.Add(card);
+                }
+            }
+
             foreach (MainGameBuildingId id in unlocked)
             {
                 if (id == MainGameBuildingId.None || id == MainGameBuildingId.CommandPost) continue;
@@ -1532,6 +1545,23 @@ namespace GameDevTV.RTS.Player
                 return;
             }
 
+            if (MainGameController.IsActive && played is PlanetProjectCardSO project)
+            {
+                if (!played.CanApply())
+                {
+                    ExplorationManager.NotifyPlacementFailed(project.WhyNot(),
+                        Camera.main != null ? Camera.main.transform.position : Vector3.zero);
+                    return;
+                }
+                played.Apply();
+                hand.RemoveAt(handIndex);
+                discardPile.Add(played);
+                RebuildMainGameHand(MainGameController.Instance?.Colony);
+                Bus<UpgradeResearchedEvent>.Raise(Owner.Player1, new UpgradeResearchedEvent(Owner.Player1, null));
+                OnHandChanged?.Invoke();
+                return;
+            }
+
             if (MainGameController.IsActive && played is ResearchCardSO)
             {
                 if (!played.CanApply())
@@ -2003,6 +2033,7 @@ namespace GameDevTV.RTS.Player
         {
             if (card == null) return 1;
             if (card is ScoutingCardSO || card is ResearchCardSO) return 0;
+            if (card is PlanetProjectCardSO projectCard) return projectCard.Shifts;
 
             if (card is UnlockBuildingCardSO unlock && unlock.buildingToUnlock != null)
                 return GetWeekCost(unlock.buildingToUnlock);

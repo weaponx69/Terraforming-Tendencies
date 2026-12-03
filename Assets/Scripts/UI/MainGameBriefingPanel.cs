@@ -137,8 +137,10 @@ namespace GameDevTV.RTS.UI
             if (gameOver) return;
             if (card != null) card.SetActive(false);
             if (cutscene != null) cutscene.SetActive(false);
-            MainGameTimeLapse.Instance?.ReleaseBriefingHold();
+            // An Upgrade screen that is waiting takes over the hold, so the clock never ticks between the two.
             MainGameHUD.Instance?.PresentUpgradeIfPending();
+            if (MainGameHUD.Instance == null || !MainGameHUD.Instance.BriefingBlocksClicks)
+                MainGameTimeLapse.Instance?.ReleaseBriefingHold();
         }
 
         public void ForceHideForGameOver()

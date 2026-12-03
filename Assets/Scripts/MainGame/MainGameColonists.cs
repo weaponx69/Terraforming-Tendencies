@@ -94,6 +94,8 @@ namespace GameDevTV.RTS.MainGame
         public int Resilience = MainGameData.AttributeNeutral;
         /// <summary>Research speed while researching.</summary>
         public int Curiosity = MainGameData.AttributeNeutral;
+        /// <summary>Years (gaps pass). 0 = not set yet; the landing default is used at the first skip.</summary>
+        public int Age;
 
         public int GetAttribute(ColonistAttribute a) => a switch
         {
@@ -2137,8 +2139,8 @@ namespace GameDevTV.RTS.MainGame
                 string when = w <= 0 ? "this shift" : $"in {w} shift{(w == 1 ? "" : "s")}";
                 return $"{crewRequestName} ({RoleName(crewRequestTrait)}) is already on the way, landing {when}.";
             }
-            if (extraCrewTotal >= MainGameData.CrewRequestMaxTotal)
-                return $"The crew is at the cap ({MainGameData.CrewRequestMaxTotal} extra colonists).";
+            if (extraCrewTotal >= CrewRequestCap)
+                return $"The crew is at the cap ({CrewRequestCap} extra colonists).";
             int haveType = ExtraCrewOf(trait);
             if (haveType >= MainGameData.CrewRequestMaxPerType)
                 return $"You already have {haveType} extra {RoleName(trait)}s (max {MainGameData.CrewRequestMaxPerType}).";

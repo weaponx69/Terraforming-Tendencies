@@ -21,6 +21,7 @@ namespace GameDevTV.RTS.MainGame
         {
             SyncClimateToSupplies();
             if (HasOutdoorPlants) TrySpawnOutdoorPlants();
+            UpdatePlanetLook();
         }
 
         public void NoteSurveyTrail(IReadOnlyList<int> tiles)
@@ -82,6 +83,7 @@ namespace GameDevTV.RTS.MainGame
                 lastTerraformNote = LastTerraformNote ?? ""
             };
 
+            CapturePlanet(s);
             foreach (var id in Unlocked) s.unlocked.Add((int)id);
             foreach (var id in KnownResources) s.knownResources.Add((int)id);
             foreach (var kv in stocks) s.stocks.Add(new MainGameIntPair { key = (int)kv.Key, value = kv.Value });
@@ -151,7 +153,8 @@ namespace GameDevTV.RTS.MainGame
                     temperament = c.Temperament,
                     sociability = c.Sociability,
                     resilience = c.Resilience,
-                    curiosity = c.Curiosity
+                    curiosity = c.Curiosity,
+                    age = c.Age
                 });
             }
 
@@ -268,6 +271,7 @@ namespace GameDevTV.RTS.MainGame
             IceHarvestedThisWeek = s.iceHarvestedThisWeek;
             AirProducedThisWeek = s.airProducedThisWeek;
             LastTerraformNote = s.lastTerraformNote ?? "";
+            RestorePlanet(s);
 
             Roster.Clear();
             foreach (var cs in s.roster)
@@ -296,7 +300,8 @@ namespace GameDevTV.RTS.MainGame
                     Temperament = cs.temperament,
                     Sociability = cs.sociability,
                     Resilience = cs.resilience,
-                    Curiosity = cs.curiosity
+                    Curiosity = cs.curiosity,
+                    Age = cs.age
                 };
                 c.RestoreStateFromSave((ColonistState)cs.state, Map(cs.jobTile));
                 Roster.Add(c);

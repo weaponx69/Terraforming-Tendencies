@@ -6,13 +6,14 @@ using UnityEngine;
 namespace GameDevTV.RTS.MainGame
 {
     /// <summary>
-    /// Post-contract terraforming chapter (Brian t615s2260). Locked prologue steps 0–6 stay as they are.
-    /// Thin-air and cold colonist complaints were skipped and are not in this build.
+    /// Post-contract terraforming chapter (Brian t615s2260), rebuilt on real-life methods by PK item 18 phases 2–7
+    /// (Brian t680s2531). Locked prologue steps 0–6 stay as they are. The Atmosphere Processor and Windmills no longer
+    /// drive the planet meters; planetary projects, imported volatiles and biology do (see MainGamePlanetWorks.cs).
     /// </summary>
     public sealed partial class MainGameColony
     {
         public bool TerraformChapterActive { get; private set; }
-        /// <summary>0 air, 1 warmth, 2 water, 3 plants, 4 all done.</summary>
+        /// <summary>Index into <see cref="MainGameWorksData.Goals"/>: goals finished so far (22 = living planet).</summary>
         public int TerraformMilestone { get; private set; }
         public float PlanetAtmosphere { get; private set; } = MainGameData.TerraformAtmosphereStart;
         public float PlanetTemperature { get; private set; } = MainGameData.TerraformTemperatureStart;
@@ -22,10 +23,7 @@ namespace GameDevTV.RTS.MainGame
         public int AirProducedThisWeek { get; private set; }
         public string LastTerraformNote { get; private set; } = "";
 
-        public bool PlantSafeLineMet =>
-            PlanetAtmosphere + 0.0001f >= MainGameData.TerraformAtmosphereGoal
-            && PlanetTemperature + 0.0001f >= MainGameData.TerraformPlantTemperature
-            && PlanetWater + 0.0001f >= MainGameData.TerraformWaterGoal;
+        public bool PlantSafeLineMet => PlanetTemperature + 0.0001f >= 5f && LiquidWaterPossible && PlanetWater + 0.0001f >= 5f;
 
         public void BeginTerraformChapter()
         {
@@ -33,7 +31,11 @@ namespace GameDevTV.RTS.MainGame
             if (MainGameStep < MainGameData.MainGameSteps) return;
             TerraformChapterActive = true;
             if (TerraformMilestone < 0) TerraformMilestone = 0;
-            LastTerraformNote = "Terraforming begins: raise air pressure to 0.30 atm.";
+            StartPopulationClock();
+            AwardLedger("contract", MainGameLedger.ContractPoints);
+            LastTerraformNote = $"Year {Year}. Terraforming begins: Mars has {PlanetAtmosphere:0.000} atm of thin CO2 with {PlanetOxygen:0.00}% oxygen at {PlanetTemperature:0}°C. "
+                + "Open the Planet Map to found camps and start planetary projects. First goal: warm the planet to −50°C.";
+            UpdatePlanetLook();
         }
 
         public void DebugBeginTerraformChapter()
@@ -61,47 +63,35 @@ namespace GameDevTV.RTS.MainGame
             IceHarvestedThisWeek = 0;
             AirProducedThisWeek = 0;
             LastTerraformNote = "";
+            ResetPlanetForNewRun();
+            UpdatePlanetLook();
         }
 
         void TickTerraform(List<string> log)
         {
             if (!TerraformChapterActive) return;
-
-            float airAdd = AirProducedThisWeek * MainGameData.TerraformAtmospherePerAir;
-            if (airAdd > 0f)
-            {
-                PlanetAtmosphere += airAdd;
-                log?.Add($"+{airAdd:0.000} atm from the Atmosphere Processor (air pressure {PlanetAtmosphere:0.00} / {MainGameData.TerraformAtmosphereGoal:0.00}).");
-            }
-
-            float heat = TerraformHeatThisWeek();
-            if (heat > 0f)
-            {
-                PlanetTemperature += heat;
-                log?.Add($"+{heat:0.0}°C from the Atmosphere Processor and Windmills (temperature {PlanetTemperature:0.0}°C / {MainGameData.TerraformTemperatureGoal:0.0}°C).");
-            }
-
-            if (PlanetTemperature + 0.0001f >= MainGameData.TerraformTemperatureGoal && IceHarvestedThisWeek > 0)
-            {
-                float melt = IceHarvestedThisWeek * MainGameData.TerraformWaterPerIce;
-                PlanetWater += melt;
-                log?.Add($"+{melt:0.00}% liquid water from melted ice ({PlanetWater:0.00} / {MainGameData.TerraformWaterGoal:0.00}%). Ice harvest is unchanged.");
-            }
+            var camps = new List<string>();
+            var planet = new List<string>();
+            AdvancePlanetWorks(log);
+            TickPlanetCamps(log, camps);
+            TickPlanetPhysics(log, planet);
+            TickPopulation(log, planet);
+            LastCampReport = (camps.Count > 0 ? "Planet camps: " + string.Join("; ", camps) + "." : "")
+                + (planet.Count > 0 ? (camps.Count > 0 ? " " : "") + "Planet: " + string.Join(", ", planet) + "." : "");
+            if (planet.Count > 0) log?.Add("Planet this shift: " + string.Join(", ", planet) + ".");
 
             SyncClimateToSupplies();
             CheckTerraformMilestones(log);
+            UpdatePlanetLook();
         }
 
+        /// <summary>Item 11 heat from Processors and Windmills. Kept only as a report figure; it no longer moves the planet (item 18).</summary>
         float TerraformHeatThisWeek()
         {
             float heat = 0f;
             foreach (var t in Board.Tiles)
             {
                 if (t.Broken) continue;
-                bool busy = false;
-                foreach (var s in Board.Sites)
-                    if (s.Tile == t.Index) { busy = true; break; }
-                if (busy) continue;
                 if (t.Building == MainGameBuildingId.Oxygen && IsPowered(t.Index))
                     heat += MainGameData.TerraformHeatPerProcessor;
                 else if (t.Building == MainGameBuildingId.WindTurbine)
@@ -110,95 +100,67 @@ namespace GameDevTV.RTS.MainGame
             return heat;
         }
 
+        /// <summary>
+        /// One goal at most per End Shift (each round is one step). A finished goal queues its Upgrade screen and moves the
+        /// calendar 12 years (section J). The skip runs after the check, so it never completes a goal by itself.
+        /// </summary>
         void CheckTerraformMilestones(List<string> log)
         {
-            bool again = true;
-            while (again)
+            if (TerraformMilestone < 0 || TerraformMilestone >= MainGameWorksData.Goals.Length) return;
+            ShiftsSinceGoal++;
+            if (!GoalMet(TerraformMilestone)) return;
+            var g = MainGameWorksData.Goals[TerraformMilestone];
+            if (ShiftsSinceGoal < MainGameWorksData.MinShiftsPerGoal)
             {
-                again = false;
-                if (TerraformMilestone == 0
-                    && PlanetAtmosphere + 0.0001f >= MainGameData.TerraformAtmosphereGoal)
-                {
-                    TerraformMilestone = 1;
-                    EnqueueUpgradeJuncture("terraform:air");
-                    string line = MainGameGuidance.TerraformMilestoneNarration("air");
-                    LastTerraformNote = line;
-                    log?.Add(line);
-                    again = true;
-                }
-                else if (TerraformMilestone == 1
-                    && PlanetTemperature + 0.0001f >= MainGameData.TerraformTemperatureGoal)
-                {
-                    TerraformMilestone = 2;
-                    EnqueueUpgradeJuncture("terraform:warmth");
-                    string line = MainGameGuidance.TerraformMilestoneNarration("warmth");
-                    LastTerraformNote = line;
-                    log?.Add(line);
-                    again = true;
-                }
-                else if (TerraformMilestone == 2
-                    && PlanetWater + 0.0001f >= MainGameData.TerraformWaterGoal)
-                {
-                    TerraformMilestone = 3;
-                    EnqueueUpgradeJuncture("terraform:water");
-                    string line = MainGameGuidance.TerraformMilestoneNarration("water");
-                    LastTerraformNote = line;
-                    log?.Add(line);
-                    again = true;
-                }
-                else if (TerraformMilestone == 3 && PlantSafeLineMet)
-                {
-                    TerraformMilestone = 4;
-                    HasOutdoorPlants = true;
-                    TrySpawnOutdoorPlants();
-                    EnqueueUpgradeJuncture("terraform:plants");
-                    string line = MainGameGuidance.TerraformMilestoneNarration("plants");
-                    LastTerraformNote = line;
-                    log?.Add(line);
-                }
+                // Pacing (gaps pass): the colony needs a few shifts to settle after a skip before the next goal counts.
+                int wait = MainGameWorksData.MinShiftsPerGoal - ShiftsSinceGoal;
+                LastTerraformNote = $"{g.Title} is met. It counts in {wait} more shift{(wait == 1 ? "" : "s")}, once the colony has settled after the last skip.";
+                return;
             }
+            ShiftsSinceGoal = 0;
+            TerraformMilestone++;
+            AwardLedger("goal:" + g.Key, MainGameLedger.GoalPoints);
+            if (g.Key == "living") AwardLedger("win", MainGameLedger.WinPoints);
+            log?.Add($"Goal reached: {g.Title}. {g.Narration}");
+            ApplyTimeSkip(log);
+            string id = "terraform:" + g.Key;
+            junctureYears[id] = Year;
+            EnqueueUpgradeJuncture(id);
+            if (g.Key == "living") LivingPlanetWon = true;
+            LastTerraformNote = $"{g.Title}. {g.Narration} {LastSkipNote}";
         }
 
         public string TerraformObjectiveText()
         {
             if (!TerraformChapterActive)
                 return "MainGame complete";
-            return TerraformMilestone switch
-            {
-                0 => $"Raise air pressure to {MainGameData.TerraformAtmosphereGoal:0.00} atm (now {PlanetAtmosphere:0.00}).",
-                1 => $"Warm the planet to {MainGameData.TerraformTemperatureGoal:0.0}°C (now {PlanetTemperature:0.0}°C).",
-                2 => $"Melt ice into {MainGameData.TerraformWaterGoal:0.#}% liquid water (now {PlanetWater:0.00}%).",
-                3 => $"Grow the first outdoor plants (need {MainGameData.TerraformAtmosphereGoal:0.00} atm, {MainGameData.TerraformPlantTemperature:0.0}°C, and {MainGameData.TerraformWaterGoal:0.#}% water).",
-                _ => "The first outdoor plants are growing. The terraforming chapter is complete."
-            };
+            if (TerraformMilestone >= MainGameWorksData.Goals.Length)
+                return $"Mars is a living planet (Year {Year}). Keep playing as long as you like.";
+            return GoalProgress(TerraformMilestone);
         }
 
         public string TerraformMetersLine()
         {
-            return $"Air {PlanetAtmosphere:0.00}/{MainGameData.TerraformAtmosphereGoal:0.00} atm"
-                + $" · Temp {PlanetTemperature:0.0}°C/{MainGameData.TerraformTemperatureGoal:0.0}°C"
-                + $" · Water {PlanetWater:0.00}/{MainGameData.TerraformWaterGoal:0.#}%";
+            return $"Year {Year} · Air {PlanetAtmosphere:0.000} atm · O2 {PlanetOxygen:0.00}% · Temp {PlanetTemperature:0.0}°C"
+                + $" · Water {PlanetWater:0.0}% · Plants {PlantCover:0.0}% · People {PopulationTotal}";
         }
 
         public void AppendTerraformGoals(StringBuilder sb)
         {
             if (sb == null) return;
-            sb.AppendLine("TERRAFORMING");
-            AppendTerraformGoal(sb, 0, $"Air pressure {PlanetAtmosphere:0.00} / {MainGameData.TerraformAtmosphereGoal:0.00} atm");
-            AppendTerraformGoal(sb, 1, $"Temperature {PlanetTemperature:0.0}°C / {MainGameData.TerraformTemperatureGoal:0.0}°C");
-            AppendTerraformGoal(sb, 2, $"Liquid water {PlanetWater:0.00} / {MainGameData.TerraformWaterGoal:0.#}%");
-            string plants = HasOutdoorPlants || TerraformMilestone >= 4
-                ? "First outdoor plants"
-                : $"First outdoor plants (need {MainGameData.TerraformAtmosphereGoal:0.00} atm, {MainGameData.TerraformPlantTemperature:0.0}°C, {MainGameData.TerraformWaterGoal:0.#}% water)";
-            AppendTerraformGoal(sb, 3, plants);
-        }
-
-        void AppendTerraformGoal(StringBuilder sb, int milestone, string text)
-        {
-            string mark = TerraformMilestone > milestone || TerraformMilestone >= 4 ? "[OK]"
-                : TerraformChapterActive && TerraformMilestone == milestone ? ">"
-                : "·";
-            sb.Append(mark).Append(' ').AppendLine(text);
+            int n = MainGameWorksData.Goals.Length;
+            sb.AppendLine($"TERRAFORMING · Year {Year} · goal {Math.Min(TerraformMilestone + 1, n)} of {n}");
+            int from = Math.Max(0, TerraformMilestone - 1);
+            int to = Math.Min(n - 1, TerraformMilestone + 3);
+            if (from > 0) sb.AppendLine($"[OK] {from} earlier goals");
+            for (int i = from; i <= to; i++)
+            {
+                string mark = TerraformMilestone > i ? "[OK]" : TerraformChapterActive && TerraformMilestone == i ? ">" : "·";
+                sb.Append(mark).Append(' ').AppendLine(MainGameWorksData.Goals[i].Title);
+            }
+            if (to < n - 1)
+                sb.Append("· WIN: ").AppendLine(MainGameWorksData.Goals[n - 1].Title
+                    + $" — {MainGameWorksData.WinAtmosphere:0.00} atm, breathable {MainGameWorksData.BreathableOxygen:0}% O2, {MainGameWorksData.WinTemperature:0}°C, {MainGameWorksData.WinWater:0}% water, {MainGameWorksData.WinPlantCover:0}% plants, {MainGameWorksData.WinPopulation} people");
         }
 
         void SyncClimateToSupplies()

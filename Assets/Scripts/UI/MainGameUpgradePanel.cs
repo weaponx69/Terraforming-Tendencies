@@ -22,7 +22,7 @@ namespace GameDevTV.RTS.UI
         Transform colonistList;
         Transform buildingList;
         GameObject buildingsBlock;
-        // Which attribute each colonist row's + button raises (key = colonist id).
+        // Which attribute each colonist row's Raise button improves (key = colonist id).
         readonly Dictionary<int, ColonistAttribute> attributePick = new Dictionary<int, ColonistAttribute>();
         int buildingRowCount;
         bool open;
@@ -91,8 +91,8 @@ namespace GameDevTV.RTS.UI
             hintText.color = new Color(0.78f, 0.84f, 0.92f, 1f);
             // Room for a two-line hint so it never runs into the Colonists header.
             var hintLe = hintText.GetComponent<LayoutElement>();
-            hintLe.minHeight = 44f;
-            hintLe.preferredHeight = 46f;
+            hintLe.minHeight = 66f;
+            hintLe.preferredHeight = 70f;
 
             colonistList = MakeScroll("Colonists", panel.transform, 330f);
             buildingsBlock = new GameObject("BuildingsBlock", typeof(RectTransform), typeof(VerticalLayoutGroup), typeof(LayoutElement));
@@ -121,7 +121,7 @@ namespace GameDevTV.RTS.UI
         {
             EnsureBuilt();
             if (colony == null || !colony.HasPendingUpgradeJuncture) return;
-            titleText.text = MainGameUiText.SanitizeForTmp(MainGameColony.JunctureTitle(colony.PeekPendingUpgradeJuncture()));
+            titleText.text = MainGameUiText.SanitizeForTmp(colony.JunctureHeading(colony.PeekPendingUpgradeJuncture()));
             Rebuild(colony);
             root.SetActive(true);
             open = true;
@@ -153,12 +153,13 @@ namespace GameDevTV.RTS.UI
             pointsText.text = MainGameUiText.SanitizeForTmp(
                 $"Upgrade Points: {pts}" + (earned > 0 ? $"   (+{earned} for reaching this goal)" : ""));
 
-            const string spend = "You earned Upgrade Points for this goal. Train or raise any colonists you like; on-the-job XP makes training 1 point cheaper. Unspent points carry over.";
+            const string spend = "Each row is one person. Train raises only that person's skill. The attribute button chooses which trait Raise improves for that person. On-the-job XP can make training 1 point cheaper. Unspent points carry over.";
             hintText.text = MainGameUiText.SanitizeForTmp(
                 buildingsOn
                     ? spend + " Press Done when you are finished."
                     : spend + " Building upgrades unlock after 20 beds are ready. Press Done when you are finished.");
 
+            MakeColumnHeaders(colonistList);
             foreach (var c in colony.Roster)
                 AddColonistRow(colony, c, pts);
 
@@ -217,20 +218,21 @@ namespace GameDevTV.RTS.UI
 
             RowButton train;
             if (maxed)
-                train = new RowButton("Expert (maxed)", false, 200f, null);
+                train = new RowButton("Skill maxed", false, 230f, null);
             else if (pts >= skillPrice)
-                train = new RowButton($"Train · {skillPrice} pt{(skillPrice == 1 ? "" : "s")}", true, 200f, () =>
+                train = new RowButton($"Train to {next} · {skillPrice} pt{(skillPrice == 1 ? "" : "s")}", true, 230f, () =>
                 {
                     if (colony.TryUpgradeSkill(captured, out string note))
                         MainGameHUD.Instance?.PrependNote(note);
                     Rebuild(MainGameController.Instance?.Colony ?? colony);
                 });
             else
-                train = new RowButton($"Train needs {skillPrice} pt{(skillPrice == 1 ? "" : "s")}", false, 200f, null);
+                train = new RowButton($"Train to {next} needs {skillPrice}", false, 230f, null);
 
             if (!attributePick.TryGetValue(c.Id, out var pick)) pick = ColonistAttribute.Endurance;
             int pickVal = MainGameColony.ClampedAttribute(c.GetAttribute(pick));
-            var cycle = new RowButton($"{MainGameColony.AttributeShort(pick)} {pickVal} >", true, 96f, () =>
+            // Full name plus "next" so this is clearly a per-row cycle, not a cryptic "End 3 >".
+            var cycle = new RowButton($"{pick} {pickVal} · next", true, 190f, () =>
             {
                 var list = MainGameColony.RolledAttributes;
                 int i = System.Array.IndexOf(list, pick);
@@ -241,18 +243,19 @@ namespace GameDevTV.RTS.UI
             int aPrice = MainGameColony.AttributeRaisePrice(c, pick);
             RowButton raise;
             if (aPrice <= 0)
-                raise = new RowButton("Max", false, 104f, null);
+                raise = new RowButton($"{pick} maxed", false, 200f, null);
             else if (pts >= aPrice)
-                raise = new RowButton($"+1 · {aPrice} pt{(aPrice == 1 ? "" : "s")}", true, 104f, () =>
+                raise = new RowButton($"Raise {pick} · {aPrice} pt{(aPrice == 1 ? "" : "s")}", true, 200f, () =>
                 {
                     if (colony.TryRaiseAttribute(captured, pick, out string note))
                         MainGameHUD.Instance?.PrependNote(note);
                     Rebuild(MainGameController.Instance?.Colony ?? colony);
                 });
             else
-                raise = new RowButton($"+1 needs {aPrice}", false, 104f, null);
+                raise = new RowButton($"Raise {pick} needs {aPrice}", false, 200f, null);
 
-            MakeRow(colonistList, line, !maxed && pts >= skillPrice, train, cycle, raise);
+            // Do not tint every affordable row: that made every Train/Raise look selected at once.
+            MakeRow(colonistList, line, false, train, cycle, raise);
         }
 
         void AddBuildingRow(MainGameColony colony, string name, string effect, int tier, System.Action apply)
@@ -295,7 +298,8 @@ namespace GameDevTV.RTS.UI
                 Present(colony);
                 return;
             }
-            MainGameTimeLapse.Instance?.ReleaseBriefingHold();
+            // The week report and the upgrades are read with the clock stopped; the player restarts it (Brian t672u).
+            MainGameTimeLapse.Instance?.ReleaseBriefingHoldStayPaused();
             MainGameController.Instance?.TryCelebrateMainGameVictory();
         }
 
@@ -362,6 +366,8 @@ namespace GameDevTV.RTS.UI
             sr.horizontal = false;
             sr.vertical = true;
             sr.movementType = ScrollRect.MovementType.Clamped;
+            // The default (1) moved the list one pixel per wheel notch (Brian t672u). 45 is about three lines.
+            sr.scrollSensitivity = 45f;
             return content.transform;
         }
 
@@ -381,6 +387,40 @@ namespace GameDevTV.RTS.UI
             }
         }
 
+        void MakeColumnHeaders(Transform parent)
+        {
+            var row = new GameObject("ColumnHeaders", typeof(RectTransform), typeof(HorizontalLayoutGroup), typeof(LayoutElement));
+            row.transform.SetParent(parent, false);
+            var h = row.GetComponent<HorizontalLayoutGroup>();
+            h.padding = new RectOffset(8, 8, 2, 2);
+            h.spacing = 8f;
+            h.childAlignment = TextAnchor.MiddleLeft;
+            h.childForceExpandWidth = false;
+            h.childControlWidth = true;
+            h.childControlHeight = true;
+            row.GetComponent<LayoutElement>().minHeight = 22f;
+            row.GetComponent<LayoutElement>().preferredHeight = 24f;
+            void Head(string title, float width, bool flex)
+            {
+                var t = MakeLabel(row.transform, title, title, 13f, FontStyles.Bold);
+                t.color = new Color(0.78f, 0.84f, 0.92f, 1f);
+                t.alignment = flex ? TextAlignmentOptions.MidlineLeft : TextAlignmentOptions.Center;
+                var le = t.GetComponent<LayoutElement>();
+                if (flex)
+                    le.flexibleWidth = 1f;
+                else
+                {
+                    le.minWidth = width;
+                    le.preferredWidth = width;
+                    le.flexibleWidth = 0f;
+                }
+            }
+            Head("Colonist", 0f, true);
+            Head("Train skill", 230f, false);
+            Head("Attribute to raise", 190f, false);
+            Head("Raise that attribute", 200f, false);
+        }
+
         void MakeRow(Transform parent, string label, bool highlight, params RowButton[] buttons)
         {
             var row = new GameObject("Row", typeof(RectTransform), typeof(Image), typeof(HorizontalLayoutGroup), typeof(LayoutElement));
@@ -395,8 +435,8 @@ namespace GameDevTV.RTS.UI
             h.childForceExpandWidth = false;
             h.childControlWidth = true;
             h.childControlHeight = true;
-            row.GetComponent<LayoutElement>().minHeight = 44f;
-            row.GetComponent<LayoutElement>().preferredHeight = 48f;
+            row.GetComponent<LayoutElement>().minHeight = 52f;
+            row.GetComponent<LayoutElement>().preferredHeight = 56f;
             var text = MakeLabel(row.transform, "L", label, 14f, FontStyles.Normal);
             text.richText = true;
             text.alignment = TextAlignmentOptions.MidlineLeft;

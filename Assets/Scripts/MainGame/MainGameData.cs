@@ -152,7 +152,8 @@ namespace GameDevTV.RTS.MainGame
         /// <summary>Air added per Atmosphere Processor upgrade tier. IceConsumedPerWeek stays 4.</summary>
         public const int OxygenUpgradeAir = 4;
         // Post-contract terraform chapter (item 11). Does not change IceConsumedPerWeek, aquifer harvest, or Command Post seats.
-        public const float TerraformAtmosphereStart = 0.01f;
+        /// <summary>Real Mars, about 6.36 mbar (PK item 18). Item 18 replaced the item 11 goals below; they are kept for old reports and tests only.</summary>
+        public const float TerraformAtmosphereStart = 0.006f;
         public const float TerraformAtmosphereGoal = 0.30f;
         /// <summary>atm added per air unit the Atmosphere Processor actually produces (12 air → 0.024 atm a week).</summary>
         public const float TerraformAtmospherePerAir = 0.002f;
@@ -232,10 +233,10 @@ namespace GameDevTV.RTS.MainGame
         public static MainGameBuildingInfo Get(MainGameBuildingId id) => id switch
         {
             MainGameBuildingId.Aquifer => new(id, "Ice Aquifer", 2, 0, 0, false, 8, 0, 0),
-            MainGameBuildingId.Oxygen => new(id, "Atmosphere Processor", 1, 0, 0, true, 0, 4, 12),
+            MainGameBuildingId.Oxygen => new(id, "Atmosphere Processor", 2, 0, 0, true, 0, 4, 12),
             MainGameBuildingId.Solar => new(id, "Solar Array", 1, 0, 1, false, 0, 0, 0),
-            MainGameBuildingId.Habitat => new(id, "Habitat Domes", 1, 10, 0, false, 0, 0, 0),
-            MainGameBuildingId.WindTurbine => new(id, "Windmill", 1, 0, 2, false, 0, 0, 0),
+            MainGameBuildingId.Habitat => new(id, "Habitat Domes", 2, 10, 0, false, 0, 0, 0),
+            MainGameBuildingId.WindTurbine => new(id, "Windmill", 2, 0, 2, false, 0, 0, 0),
             MainGameBuildingId.CommandPost => new(id, "Command Post", 0, 0, 0, false, 0, 0, 0),
             MainGameBuildingId.Greenhouse => new(id, "Solar Greenhouse", 1, 0, 0, false, 0, 0, 0),
             MainGameBuildingId.Commons => new(id, "Urban Green Commons", 1, 0, 0, false, 0, 0, 0),

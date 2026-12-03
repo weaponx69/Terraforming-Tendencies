@@ -264,6 +264,7 @@ namespace GameDevTV.RTS.MainGame
 
         public void StartMainGame()
         {
+            NewLedgerRun();
             MainGameStep = 0;
             Unlocked.Clear();
             KnownResources.Clear();

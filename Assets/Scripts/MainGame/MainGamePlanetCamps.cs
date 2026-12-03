@@ -1,0 +1,323 @@
+using System;
+using System.Collections.Generic;
+using GameDevTV.RTS.Environment;
+using UnityEngine;
+
+namespace GameDevTV.RTS.MainGame
+{
+    /// <summary>
+    /// Which kind of sector the loaded hex map is (PK item 18 phase 1, playable outposts). Set before a camp switch or a
+    /// Continue reloads the scene, so deposit scatter for an outpost gets its flavor. The home camp is
+    /// <see cref="MainGameSectorSpecialty.HomeCamp"/>, which leaves the prologue layout exactly as it was.
+    /// </summary>
+    public static class MainGameCampFlavor
+    {
+        public static MainGameSectorSpecialty Current = MainGameSectorSpecialty.HomeCamp;
+
+        /// <summary>How many "?" deposits to keep near an outpost's camp.</summary>
+        public static int NearCampTarget(int homeTarget) => Current switch
+        {
+            MainGameSectorSpecialty.MineralHighlands => homeTarget + 4,
+            MainGameSectorSpecialty.LowlandBasin => homeTarget + 2,
+            _ => homeTarget
+        };
+
+        public static int GuardCap(int homeCap) => Current == MainGameSectorSpecialty.HomeCamp ? homeCap : homeCap + 6;
+
+        /// <summary>Extra deposit types: highlands are metal-rich, basins hold gas and loose fill, poles mostly regolith.</summary>
+        public static SectorNode.NodeType PickExtraType(int index, SectorNode.NodeType homeType) => Current switch
+        {
+            MainGameSectorSpecialty.MineralHighlands => index % 2 == 0 ? SectorNode.NodeType.Minerals : SectorNode.NodeType.Iron,
+            MainGameSectorSpecialty.LowlandBasin => (index % 3) switch { 0 => SectorNode.NodeType.Gas, 1 => SectorNode.NodeType.Regolith, _ => SectorNode.NodeType.Minerals },
+            MainGameSectorSpecialty.PolarIce => index % 2 == 0 ? SectorNode.NodeType.Regolith : SectorNode.NodeType.Minerals,
+            _ => homeType
+        };
+
+        /// <summary>Extra ice pads laid on a newly founded outpost's map: poles are ice-rich, basins collect a little.</summary>
+        public static int ExtraIcePads(MainGameSectorSpecialty s) => s switch
+        {
+            MainGameSectorSpecialty.PolarIce => 4,
+            MainGameSectorSpecialty.LowlandBasin => 1,
+            _ => 0
+        };
+
+        public static MainGameSectorSpecialty FromSnapshot(MainGameGameSnapshot snap)
+        {
+            var c = snap?.colony;
+            if (c == null || !c.planetSaved) return MainGameSectorSpecialty.HomeCamp;
+            int i = c.activeCamp;
+            if (i < 0 || i >= MainGamePlanetData.Sectors.Length) return MainGameSectorSpecialty.HomeCamp;
+            return MainGamePlanetData.Sectors[i].Specialty;
+        }
+    }
+
+    /// <summary>
+    /// Playable outposts and camp switching (PK item 18 phase 1, Brian t678s2521). Each camp keeps a full game snapshot
+    /// while the player is elsewhere; switching stores the camp in view and loads the other one on its own deposit seed.
+    /// Planet meters and the planet map always travel with the camp in view.
+    /// </summary>
+    public sealed partial class MainGameColony
+    {
+        /// <summary>Index of the sector whose hex map is loaded (0 = home).</summary>
+        public int ActiveCampIndex { get; private set; }
+        /// <summary>Last shift's line for the report card about camps not in view and outpost landing kits.</summary>
+        public string LastCampReport { get; private set; } = "";
+        /// <summary>Set on a newly founded outpost's first load; the controller lays its flavor (extra ice) once.</summary>
+        public bool FreshCampPending { get; private set; }
+
+        public MainGamePlanetSector ActiveCamp => planetSectors[ActiveCampIndex];
+
+        public bool TakeFreshCampPending()
+        {
+            bool v = FreshCampPending;
+            FreshCampPending = false;
+            return v;
+        }
+
+        /// <summary>People at a camp: the roster for the camp in view, the stored crew for the others.</summary>
+        public int CampCrewCount(int index) =>
+            index == ActiveCampIndex ? Roster.Count : planetSectors[index].Crew.Count;
+
+        public string WhyCannotSwitchTo(int index)
+        {
+            if (!TerraformChapterActive) return "Finish the prologue contract first.";
+            if (index < 0 || index >= planetSectors.Count) return "No such sector.";
+            var s = planetSectors[index];
+            if (!s.Founded) return "Found a camp here first.";
+            if (index == ActiveCampIndex) return "You are here.";
+            if (s.Crew.Count == 0) return "Nobody is at that camp.";
+            return "";
+        }
+
+        /// <summary>A deposit seed for a sector's hex map: fixed per sector, never 0, never the home seed.</summary>
+        public static int SeedForSector(int homeSeed, int index)
+        {
+            unchecked
+            {
+                int s = (homeSeed * 31 + 0x5EC7) ^ ((index + 1) * (int)0x9E3779B1 >> 3);
+                if (s == 0 || s == homeSeed) s = index + 1;
+                return s;
+            }
+        }
+
+        /// <summary>
+        /// Store the camp in view (<paramref name="current"/> is its full snapshot) and build the snapshot to load for
+        /// <paramref name="target"/>: its stored state, or a new outpost map for a camp never visited. The result
+        /// carries the planet meters, the map and every other camp. Null with <paramref name="why"/> when refused.
+        /// </summary>
+        public MainGameGameSnapshot PrepareCampSwitch(int target, MainGameGameSnapshot current, out int seed, out string why)
+        {
+            seed = 0;
+            why = WhyCannotSwitchTo(target);
+            if (why.Length > 0) return null;
+            if (current?.colony == null) { why = "The camp isn't ready yet."; return null; }
+
+            // 1. Store the camp being left, with its numbers for the background simulation.
+            var src = planetSectors[ActiveCampIndex];
+            src.Seed = current.depositSeed != 0 ? current.depositSeed : src.Seed;
+            src.Crew.Clear();
+            src.Crew.AddRange(current.colony.roster);
+            src.Rations = current.colony.rations;
+            src.BgHeat = TerraformHeatThisWeek();
+            src.BgAir = AirProducedThisWeek * MainGameData.TerraformAtmospherePerAir;
+            src.BgIce = IceHarvestedThisWeek;
+            src.Stalled = false;
+            var stored = JsonUtility.FromJson<MainGameGameSnapshot>(JsonUtility.ToJson(current));
+            stored.colony.planetSectors.Clear(); // the planet travels with the camp in view, not inside stored camps
+            stored.colony.planetSaved = false;
+            src.SnapshotJson = JsonUtility.ToJson(stored);
+
+            // 2. The camp to load.
+            var tgt = planetSectors[target];
+            int homeSeed = planetSectors[0].Seed != 0 ? planetSectors[0].Seed : (current.depositSeed != 0 ? current.depositSeed : 1);
+            if (tgt.Seed == 0) tgt.Seed = SeedForSector(homeSeed, target);
+            seed = tgt.Seed;
+            MainGameGameSnapshot next;
+            bool fresh = string.IsNullOrEmpty(tgt.SnapshotJson);
+            if (!fresh)
+                next = JsonUtility.FromJson<MainGameGameSnapshot>(tgt.SnapshotJson);
+            else
+                next = NewOutpostSnapshot(current);
+            tgt.SnapshotJson = "";
+
+            // 3. Things that are shared or that changed while away.
+            var c = next.colony;
+            c.week = Week;
+            c.roster.Clear();
+            c.roster.AddRange(tgt.Crew);
+            c.rations = tgt.Rations;
+            c.terraformChapterActive = TerraformChapterActive;
+            c.terraformMilestone = TerraformMilestone;
+            c.planetAtmosphere = PlanetAtmosphere;
+            c.planetTemperature = PlanetTemperature;
+            c.planetWater = PlanetWater;
+            c.hasOutdoorPlants = HasOutdoorPlants;
+            c.lastTerraformNote = LastTerraformNote ?? "";
+            c.faith = Faith;
+            ShareAcrossCamps(current.colony, c);
+            // Trade goods that arrived while away (item 18 phase 7).
+            if (tgt.InboxMaterials > 0)
+            {
+                var pair = c.stocks.Find(x => x.key == (int)MainGameResourceId.Minerals);
+                if (pair != null) pair.value += tgt.InboxMaterials;
+                else c.stocks.Add(new MainGameIntPair { key = (int)MainGameResourceId.Minerals, value = tgt.InboxMaterials });
+            }
+            c.iceStock += tgt.InboxIce;
+            tgt.InboxMaterials = 0;
+            tgt.InboxIce = 0;
+            next.playsLeft = current.playsLeft;
+            next.weekAccum = current.weekAccum;
+            next.openingBriefingShown = true;
+            next.prologueVictoryCelebrated = true;
+
+            int was = ActiveCampIndex;
+            bool wasFresh = FreshCampPending;
+            ActiveCampIndex = target;
+            FreshCampPending = fresh;
+            CapturePlanet(c);
+            ActiveCampIndex = was;
+            FreshCampPending = wasFresh;
+            LastPlanetNote = $"Travelling to {tgt.Def.Name}.";
+            return next;
+        }
+
+        /// <summary>
+        /// Gaps pass (t682u): Upgrade Points and finished research belong to the whole colony, not to the camp that earned
+        /// them. The points pool, finished research, Upgrade screens still waiting and the award bookkeeping go with you.
+        /// A research project still running stays at its camp (its scientists are there); if the same research finished
+        /// elsewhere meanwhile, that camp's project is dropped.
+        /// </summary>
+        static void ShareAcrossCamps(MainGameColonySnapshot from, MainGameColonySnapshot to)
+        {
+            if (from == null || to == null) return;
+            to.upgradePoints = from.upgradePoints;
+            foreach (int r in from.researchUnlocked)
+                if (!to.researchUnlocked.Contains(r)) to.researchUnlocked.Add(r);
+            if (to.researchActive != 0 && to.researchUnlocked.Contains(to.researchActive))
+            {
+                to.researchActive = 0;
+                to.researchWeeksRemaining = 0;
+                to.researchCuriosityProgress = 0;
+            }
+            foreach (string j in from.pendingUpgradeJunctures)
+                if (!to.pendingUpgradeJunctures.Contains(j)) to.pendingUpgradeJunctures.Add(j);
+            foreach (string j in from.offeredUpgradeJunctures)
+                if (!to.offeredUpgradeJunctures.Contains(j)) to.offeredUpgradeJunctures.Add(j);
+            foreach (var kv in from.upgradePointAwards)
+                if (to.upgradePointAwards.Find(x => x.key == kv.key) == null)
+                    to.upgradePointAwards.Add(new MainGameStringIntPair { key = kv.key, value = kv.value });
+            to.ledgerRunId = from.ledgerRunId;
+            to.ledgerCrewCapBonus = from.ledgerCrewCapBonus;
+        }
+
+        /// <summary>A first visit: the outpost crew land on a fresh map with the prologue finished and the home camp's unlocks.</summary>
+        static MainGameGameSnapshot NewOutpostSnapshot(MainGameGameSnapshot home)
+        {
+            var h = home.colony;
+            var fresh = CreateLanding().CaptureSnapshot(null);
+            // Keep the scene's own new board: no saved tiles, sites or story ice.
+            fresh.tiles.Clear();
+            fresh.sites.Clear();
+            fresh.firstIceTiles.Clear();
+            fresh.secondIceTiles.Clear();
+            fresh.mainGameStep = h.mainGameStep;
+            fresh.stepMarked = h.stepMarked;
+            // Outposts are past the prologue: the step-4 "find the new ice first" wait must not block their first Ice Aquifer.
+            fresh.secondIceObjectiveFound = true;
+            fresh.shuttleLanded = true;
+            fresh.shuttleLandWeek = h.shuttleLandWeek;
+            fresh.shuttleArrivals = h.shuttleArrivals;
+            fresh.stormLandWeek = h.stormLandWeek;
+            fresh.dustStormActive = false;
+            fresh.materialsMinePending = false;
+            fresh.contractCancelled = false;
+            fresh.contractMessage = "";
+            fresh.satisfaction = h.satisfaction;
+            fresh.unlocked.Clear(); fresh.unlocked.AddRange(h.unlocked);
+            fresh.knownResources.Clear(); fresh.knownResources.AddRange(h.knownResources);
+            fresh.researchUnlocked.Clear(); fresh.researchUnlocked.AddRange(h.researchUnlocked);
+            fresh.researchActive = 0;
+            fresh.researchWeeksRemaining = 0;
+            fresh.upgradePoints = 0;
+            fresh.pendingUpgradeJunctures.Clear();
+            fresh.offeredUpgradeJunctures.Clear(); fresh.offeredUpgradeJunctures.AddRange(h.offeredUpgradeJunctures);
+            fresh.upgradePointAwards.Clear(); fresh.upgradePointAwards.AddRange(h.upgradePointAwards);
+            fresh.stocks.Clear();
+            fresh.stocks.Add(new MainGameIntPair { key = (int)MainGameResourceId.Minerals, value = MainGamePlanetData.CampMaterialsCost });
+            fresh.extraCrewByType.Clear();
+            fresh.extraCrewTotal = 0;
+            return new MainGameGameSnapshot
+            {
+                colony = fresh,
+                depositSeed = 0, // the scene's layout is the outpost's own; recorded on first save or switch
+                openingBriefingShown = true,
+                prologueVictoryCelebrated = true
+            };
+        }
+
+        static MainGameColonistSave SaveOf(MainGameColonist c) => new MainGameColonistSave
+        {
+            id = c.Id, name = c.Name ?? "", traits = (int)c.Traits, morale = c.Morale, fatigue = c.Fatigue,
+            skill = c.Skill, experience = c.Experience, idleSinceWeek = c.IdleSinceWeek,
+            endurance = c.Endurance, temperament = c.Temperament, sociability = c.Sociability,
+            resilience = c.Resilience, curiosity = c.Curiosity, age = c.Age
+        };
+
+        static MainGameColonist ColonistOf(MainGameColonistSave cs, int week)
+        {
+            var c = new MainGameColonist
+            {
+                Id = cs.id, Name = cs.name ?? "", Traits = (ColonistTrait)cs.traits, Morale = cs.morale, Fatigue = cs.fatigue,
+                Skill = cs.skill, Experience = cs.experience, LastWorkedTile = -1, IdleSinceWeek = week,
+                Endurance = cs.endurance, Temperament = cs.temperament, Sociability = cs.sociability,
+                Resilience = cs.resilience, Curiosity = cs.curiosity, Age = cs.age
+            };
+            c.RestoreStateFromSave(ColonistState.Idle, -1);
+            return c;
+        }
+
+        public string WhyCannotRecall(int outpost)
+        {
+            if (outpost < 0 || outpost >= planetSectors.Count) return "No such sector.";
+            var s = planetSectors[outpost];
+            if (!s.Founded || s.IsHome) return "No outpost here.";
+            if (outpost == ActiveCampIndex)
+            {
+                foreach (var c in Roster) if (c.State == ColonistState.Idle) return "";
+                return Roster.Count == 0 ? "Nobody is here." : "Everyone here is busy. Wait for an idle colonist.";
+            }
+            if (s.Crew.Count == 0) return "Nobody is left at this outpost.";
+            foreach (var cs in s.Crew) if ((ColonistState)cs.state == ColonistState.Idle) return "";
+            return "Everyone there is busy. Wait for an idle colonist.";
+        }
+
+        /// <summary>Bring one idle colonist from an outpost back to the home camp.</summary>
+        public bool TryRecallColonist(int outpost, List<string> log = null)
+        {
+            string why = WhyCannotRecall(outpost);
+            if (why.Length > 0) { LastPlanetNote = why; log?.Add(why); return false; }
+            var s = planetSectors[outpost];
+            var home = planetSectors[0];
+            MainGameColonistSave moving = null;
+            if (outpost == ActiveCampIndex)
+            {
+                foreach (var c in Roster)
+                    if (c.State == ColonistState.Idle) { moving = SaveOf(c); Roster.Remove(c); break; }
+            }
+            else
+            {
+                foreach (var cs in s.Crew)
+                    if ((ColonistState)cs.state == ColonistState.Idle) { moving = cs; break; }
+                s.Crew.Remove(moving);
+            }
+            if (moving == null) return false;
+            moving.state = (int)ColonistState.Idle;
+            moving.jobTile = -1;
+            if (ActiveCampIndex == 0) Roster.Add(ColonistOf(moving, Week));
+            else home.Crew.Add(moving);
+            LastPlanetNote = $"{moving.name} is heading home from {s.Def.Name}.";
+            log?.Add(LastPlanetNote);
+            return true;
+        }
+    }
+}

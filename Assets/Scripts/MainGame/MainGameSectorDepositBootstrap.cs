@@ -111,12 +111,12 @@ namespace GameDevTV.RTS.MainGame
 
             int near = CountUnexploredNearCamp(ctrl, colony, homeTile);
             int guard = 0;
-            while (near < MinMysteryDepositsNearCamp && guard++ < 12)
+            while (near < MainGameCampFlavor.NearCampTarget(MinMysteryDepositsNearCamp) && guard++ < MainGameCampFlavor.GuardCap(12))
             {
                 if (!PickDepositTile(ctrl, colony, homeTile, claimedCells, out int tile, out Vector2Int cell))
                     break;
                 claimedCells.Add(cell);
-                var type = ExtraNodeType(guard);
+                var type = MainGameCampFlavor.PickExtraType(guard, ExtraNodeType(guard)); // outposts only; home unchanged
                 var flavor = type switch
                 {
                     SectorNode.NodeType.Minerals => "A crystalline mineral deposit glistens in the light.",

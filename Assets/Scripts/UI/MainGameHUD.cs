@@ -564,11 +564,13 @@ namespace GameDevTV.RTS.UI
 
         public bool BriefingBlocksClicks =>
             (briefing != null && briefing.IsBlocking)
-            || (upgradePanel != null && upgradePanel.IsOpen);
+            || (upgradePanel != null && upgradePanel.IsOpen)
+            || MainGamePlanetMapUI.IsShowing;
 
         public bool BriefingPointerBlocksWorldAtPointer() =>
             (upgradePanel != null && upgradePanel.PointerBlocksWorldClicks())
-            || (briefing != null && briefing.PointerBlocksWorldClicks());
+            || (briefing != null && briefing.PointerBlocksWorldClicks())
+            || MainGamePlanetMapUI.IsShowing;
 
         public void RefreshTimeControls()
         {
@@ -1079,7 +1081,7 @@ namespace GameDevTV.RTS.UI
             statsScroll.horizontal = false;
             statsScroll.vertical = true;
             statsScroll.movementType = ScrollRect.MovementType.Clamped;
-            statsScroll.scrollSensitivity = 24f;
+            statsScroll.scrollSensitivity = 60f;
             var scrollRt = scrollGo.GetComponent<RectTransform>();
             scrollRt.anchorMin = Vector2.zero;
             scrollRt.anchorMax = Vector2.one;
@@ -1422,6 +1424,7 @@ namespace GameDevTV.RTS.UI
             var colony = MainGameController.Instance?.Colony;
             if (colony == null || !colony.HasPendingUpgradeJuncture) return;
             if (briefing != null && briefing.IsBlocking) return;
+            if (MainGamePlanetMapUI.IsShowing) return; // shown when the planet map closes
             upgradePanel?.Present(colony);
         }
 

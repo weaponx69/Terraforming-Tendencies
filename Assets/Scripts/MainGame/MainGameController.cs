@@ -130,7 +130,7 @@ namespace GameDevTV.RTS.MainGame
             Colony.ObjectiveText(out _, out bool wantSurvey);
             bool hasSurvey = false;
             // Survey + Orbital Scan + Research are seated outside unlock/mine lists.
-            int maxAllowed = Colony.Unlocked.Count + Colony.KnownResources.Count + 3;
+            int maxAllowed = Colony.Unlocked.Count + Colony.KnownResources.Count + 3 + MainGameColony.ProjectCardsInHand;
             if (deck.Hand.Count > maxAllowed) return true;
             if (deck.Hand.Count == 0 && wantSurvey) return true;
 
@@ -149,7 +149,7 @@ namespace GameDevTV.RTS.MainGame
                 if (card is ScoutingCardSO orbital
                     && orbital.scoutingType == ScoutingCardSO.ScoutingType.OrbitalScan)
                     continue;
-                if (card is ResearchCardSO)
+                if (card is ResearchCardSO || card is PlanetProjectCardSO)
                     continue;
                 if (MainGameCardMap.TryGetMainGameId(card, out var id)
                     && (Colony.Unlocked.Contains(id) || id == MainGameBuildingId.CommandPost))
@@ -208,6 +208,8 @@ namespace GameDevTV.RTS.MainGame
             LandingSiteResourceLayout.EnsureMainGameLandingChosen();
             MainGameHandStripBootstrap.EnsureExists();
             MainGamePauseMenuBootstrap.EnsureExists();
+            if (Application.isPlaying && IsMainGamePlayScene())
+                GameDevTV.RTS.UI.MainGamePlanetMapUI.Ensure(); // Planet Map button (PK item 18 phase 1)
             PlayerInput.EnsureOnMainCameraForSlice();
             PlanetGenerator.Instance?.ApplyAuthoredOrGradientSurface();
             MainGamePlanetSurfaceBaseline.AssertOnMainGameBoot(PlanetGenerator.Instance);
@@ -217,6 +219,8 @@ namespace GameDevTV.RTS.MainGame
             int hexRadius = ComputePatchHexRadiusClamped(homeCell, maxVisualRadius: 32, minVisualRadius: 22);
             HexGridManager.Instance?.GenerateLocalHexDisk(homeCell, hexRadius);
             Colony.StartMainGame();
+            string ledgerNote = Colony.ApplyPendingLedgerPerks();
+            if (ledgerNote.Length > 0) MainGameSaveSlots.PendingNotice = ledgerNote;
             syncedFromPlanet = Colony.Board.Tiles.Count > 16;
             handSeeded = false;
             if (MainGameDroneScan.Instance == null)
@@ -1368,6 +1372,7 @@ namespace GameDevTV.RTS.MainGame
             contractGameOverShown = false;
             var hud = GameDevTV.RTS.UI.MainGameHUD.Instance;
             hud?.DismissBriefingForLoad();
+            GameDevTV.RTS.UI.MainGamePlanetMapUI.Instance?.HideForLoad();
             MainGameTimeLapse.Instance?.RestoreFromSave(snap.playsLeft, snap.weekAccum, Colony.ContractCancelled);
 
             MainGameConstruction.ReconcileActiveJobs();
@@ -1381,6 +1386,7 @@ namespace GameDevTV.RTS.MainGame
             ArmResourceFogReapply(4f);
             if (sameLayout) RestoreWorldFog(world);
             Colony.RestoreTerraformWorld();
+            if (Colony.TakeFreshCampPending()) LayCampFlavorIce();
             hud?.Refresh(Colony);
             hud?.RefreshTimeControls();
             FrameCameraOnCommandPost();
@@ -1395,6 +1401,60 @@ namespace GameDevTV.RTS.MainGame
             Debug.Log($"[MainGameController] Loaded slot {MainGameSaveSlots.ActiveSlot + 1}: shift {Colony.Week}, step {Colony.MainGameStep}, " +
                       $"crew {Colony.Roster.Count}, buildings {snap.buildings.Count}, seed match {sameLayout}, pads {padsRestored}, " +
                       $"trail {Colony.SurveyTrailTiles.Count}, survey out {MainGameSurveyMission.Instance != null && MainGameSurveyMission.Instance.IsSearching}.");
+        }
+
+        /// <summary>
+        /// Planet map (PK item 18): store this camp and load another one. Same path as Continue: the scene reloads on the
+        /// other camp's deposit seed and the controller applies its snapshot once the board is ready.
+        /// </summary>
+        public bool SwitchToCamp(int index, out string why)
+        {
+            why = "";
+            if (Colony == null || !TryCaptureSnapshot(out var current)) { why = "The camp isn't ready yet."; return false; }
+            var next = Colony.PrepareCampSwitch(index, current, out int seed, out why);
+            if (next == null) return false;
+            var name = MainGamePlanetData.Sectors[index].Name;
+            MainGameCampFlavor.Current = MainGamePlanetData.Sectors[index].Specialty;
+            MainGameDepositSeed.PendingSeed = seed;
+            MainGameSaveSlots.PendingLoad = next;
+            MainGameSaveSlots.PendingNotice = $"You are at the {name} camp. The clock is paused; the other camps keep working on their own.";
+            Debug.Log($"[MainGameController] Camp switch to {name} (seed {seed}, fresh {next.colony.freshCampPending}).");
+            GameDevTV.RTS.UI.MainMenuUI.ReloadForCampSwitch();
+            return true;
+        }
+
+        /// <summary>A newly founded outpost's flavor: extra ice pads on polar and lowland maps, 3–6 hexes from the camp.</summary>
+        void LayCampFlavorIce()
+        {
+            int want = MainGameCampFlavor.ExtraIcePads(Colony.ActiveCamp.Def.Specialty);
+            if (want <= 0) return;
+            int home = -1;
+            for (int i = 0; i < Colony.Board.Tiles.Count; i++)
+                if (Colony.Board.At(i).Building == MainGameBuildingId.CommandPost) { home = i; break; }
+            if (home < 0 || !TryGetCell(home, out var homeCell)) return;
+            var picks = new List<(int dist, int tile)>();
+            for (int i = 0; i < Colony.Board.Tiles.Count && i < indexToCell.Count; i++)
+            {
+                var t = Colony.Board.At(i);
+                if (t.Building != MainGameBuildingId.None || t.Feature != MainGameFeature.None || Colony.Board.Sites.Exists(s => s.Tile == i)) continue;
+                int d = ColonyTileGrid.HexDistance(homeCell, indexToCell[i]);
+                if (d < 3 || d > 6) continue;
+                picks.Add((d, i));
+            }
+            picks.Sort((a, b) => a.dist != b.dist ? a.dist.CompareTo(b.dist) : a.tile.CompareTo(b.tile));
+            int laid = 0, last = -99;
+            foreach (var p in picks)
+            {
+                if (laid >= want) break;
+                if (laid > 0 && ColonyTileGrid.HexDistance(indexToCell[p.tile], indexToCell[last]) < 2) continue;
+                var t = Colony.Board.At(p.tile);
+                t.Feature = MainGameFeature.Ice;
+                t.DepositLeft = 300;
+                t.Revealed = false;
+                last = p.tile;
+                laid++;
+            }
+            Debug.Log($"[MainGameController] {Colony.ActiveCamp.Def.Name}: laid {laid} extra ice pads.");
         }
 
         public bool TryGetCell(int index, out Vector2Int cell)
@@ -1472,6 +1532,7 @@ namespace GameDevTV.RTS.MainGame
         /// <summary>Step 6 reached — show the same victory overlay as Colony Acts (once per run).</summary>
         public void TryCelebrateMainGameVictory()
         {
+            TryCelebrateLivingPlanet();
             if (prologueVictoryCelebrated || Colony == null || Colony.ContractCancelled) return;
             if (Colony.MainGameStep < MainGameData.MainGameSteps) return;
             if (Colony.TerraformChapterActive) return;
@@ -1493,6 +1554,26 @@ namespace GameDevTV.RTS.MainGame
                 Debug.LogError("[MainGameController] GameOverManager missing — cannot show prologue victory.");
         }
 
+        /// <summary>The living-planet win (PK item 18, breathable-oxygen line approved Brian t680s2531). Shown once per run.</summary>
+        public void TryCelebrateLivingPlanet()
+        {
+            if (Colony == null || Colony.ContractCancelled || !Colony.LivingPlanetWon || Colony.LivingPlanetCelebrated) return;
+            if (Colony.HasPendingUpgradeJuncture) return;
+            var hud = GameDevTV.RTS.UI.MainGameHUD.Instance;
+            if (hud != null && hud.BriefingBlocksClicks) return;
+            Colony.MarkLivingPlanetCelebrated();
+            MainGameTimeLapse.Instance?.EndRun();
+            hud?.HideBriefingForGameOver();
+            MainGameGameOverBootstrap.EnsurePresent();
+            GameOverManager.LastOutcomeDetail = Colony.LivingPlanetSummary();
+            GameDevTV.RTS.UI.GameOverUI.NextVictoryHeadline = "A LIVING PLANET";
+            GameOverUI.EnsureAllSubscribed();
+            if (GameOverManager.Instance != null)
+                GameOverManager.Instance.TriggerVictory();
+            else
+                Debug.LogError("[MainGameController] GameOverManager missing — cannot show the living-planet win.");
+        }
+
         /// <summary>Dismiss the contract win screen and start the post-contract terraform chapter.</summary>
         public void ContinueTerraformChapter()
         {
@@ -1506,6 +1587,8 @@ namespace GameDevTV.RTS.MainGame
             var log = new System.Collections.Generic.List<string>();
             log.Add(Colony.LastTerraformNote);
             GameDevTV.RTS.UI.MainGameHUD.Instance?.ShowNote(log);
+            // PK item 18 phase 1 (Brian t678s2514): the planet map opens so the player can found a second camp.
+            GameDevTV.RTS.UI.MainGamePlanetMapUI.Open();
         }
 
         /// <summary>

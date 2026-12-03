@@ -62,6 +62,8 @@ namespace GameDevTV.RTS.MainGame
         public int sociability;
         public int resilience;
         public int curiosity;
+        /// <summary>Gaps pass: age in years (0 in older saves = the default landing age).</summary>
+        public int age;
     }
 
     [Serializable]
@@ -145,6 +147,43 @@ namespace GameDevTV.RTS.MainGame
         public int iceHarvestedThisWeek;
         public int airProducedThisWeek;
         public string lastTerraformNote = "";
+
+        // Planet map and outpost camps (PK item 18 phase 1). planetSaved is false in older saves.
+        public bool planetSaved;
+        public float planetOxygen;
+        public List<MainGamePlanetSectorSave> planetSectors = new();
+        // Playable outposts: which camp is in view, and whether it was just founded (flavor not applied yet).
+        public int activeCamp;
+        public bool freshCampPending;
+        // Item 18 phases 2–7: planetary projects, biology, 12-year calendar, flood and the win. worksSaved is false in older saves.
+        public bool worksSaved;
+        public int year;
+        public int skipsTaken;
+        public float plantCover;
+        public float polarCo2Left;
+        public float frozenWaterReserve;
+        public bool livingPlanetWon;
+        public bool livingPlanetCelebrated;
+        public bool floodWarned;
+        public bool flooded;
+        public string lastSkipNote = "";
+        public List<int> projectsBuilt = new();
+        public List<MainGameIntPair> worksJobs = new();
+        public List<MainGameStringIntPair> junctureYears = new();
+        // Gaps pass (t682u): ladder version (2 = 25 goals with population), pacing, population, Ledger run id.
+        public int ladderVersion;
+        public string terraformGoalKey = "";
+        public int shiftsSinceGoal;
+        public bool populationSaved;
+        public int nextShipWeek = -1;
+        public int settlersLanded;
+        public int bornOnMars;
+        public int retirements;
+        public int nameCounter;
+        public string lastPopulationNote = "";
+        public string ledgerRunId = "";
+        public List<string> ledgerAwarded = new();
+        public int ledgerCrewCapBonus;
 
         // Research
         public List<int> researchUnlocked = new();

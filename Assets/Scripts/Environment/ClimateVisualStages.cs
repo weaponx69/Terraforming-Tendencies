@@ -23,6 +23,9 @@ namespace GameDevTV.RTS.Environment
 
         public static event Action<Stage, float> OnStageChanged;
 
+        /// <summary>Main-game terraform chapter (PK item 18): planet look 0–1 from temperature, water and plants; −1 = off.</summary>
+        public static float PlanetLookOverride = -1f;
+
         [Header("Smoothing")]
         [SerializeField] private float lerpSpeed = 0.65f;
         [SerializeField] private float applyEpsilon = 0.002f;
@@ -168,7 +171,9 @@ namespace GameDevTV.RTS.Environment
         /// <summary>Look progress from cumulative Habitability (climate-tagged tiles).</summary>
         public void RecalculateTarget()
         {
-            if (ColonyActManager.Instance != null)
+            if (PlanetLookOverride >= 0f)
+                targetLookProgress = Mathf.Clamp01(PlanetLookOverride);
+            else if (ColonyActManager.Instance != null)
                 targetLookProgress = ColonyActManager.Instance.HabitabilityProgress;
             else
                 targetLookProgress = 0f;
@@ -233,9 +238,11 @@ namespace GameDevTV.RTS.Environment
             {
                 RenderSettings.fog = false;
                 RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Trilight;
-                RenderSettings.ambientSkyColor = new Color(0.55f, 0.52f, 0.48f);
-                RenderSettings.ambientEquatorColor = new Color(0.45f, 0.40f, 0.36f);
-                RenderSettings.ambientGroundColor = new Color(0.35f, 0.30f, 0.26f);
+                // PK item 18 phase 6: the terraform chapter shifts the light from dusty red toward blue-green as the planet lives.
+                float live = PlanetLookOverride >= 0f ? Mathf.Clamp01(progress) : 0f;
+                RenderSettings.ambientSkyColor = Color.Lerp(new Color(0.55f, 0.52f, 0.48f), new Color(0.48f, 0.62f, 0.82f), live);
+                RenderSettings.ambientEquatorColor = Color.Lerp(new Color(0.45f, 0.40f, 0.36f), new Color(0.42f, 0.56f, 0.46f), live);
+                RenderSettings.ambientGroundColor = Color.Lerp(new Color(0.35f, 0.30f, 0.26f), new Color(0.24f, 0.38f, 0.20f), live);
                 return;
             }
 

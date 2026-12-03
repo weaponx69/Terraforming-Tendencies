@@ -170,6 +170,9 @@ namespace GameDevTV.RTS.MainGame
 
             if (!colony.ContractCancelled)
                 AppendColonyNews(speech, log);
+            // Outposts and camps not in view (PK item 18): what they added to the planet this shift.
+            if (!colony.ContractCancelled && !string.IsNullOrEmpty(colony.LastCampReport))
+                speech.Append(' ').Append(colony.LastCampReport);
             return new MainGameWeekBriefing(speaker, role, speech.ToString().Trim(), tone);
         }
 

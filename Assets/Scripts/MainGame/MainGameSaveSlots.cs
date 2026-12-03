@@ -50,6 +50,9 @@ namespace GameDevTV.RTS.MainGame
 
         static string PathFor(int slot) => Path.Combine(Root, $"slot_{slot + 1}.json");
 
+        /// <summary>Colony Ledger file (meta points between runs), beside the slots.</summary>
+        public static string LedgerPath => Path.Combine(Root, "ledger.json");
+
         public static bool IsValidSlot(int slot) => slot >= 0 && slot < SlotCount;
 
         public static bool IsUsed(int slot) => IsValidSlot(slot) && File.Exists(PathFor(slot));
@@ -114,6 +117,7 @@ namespace GameDevTV.RTS.MainGame
             };
             Write(slot, info);
             ActiveSlot = slot;
+            MainGameCampFlavor.Current = MainGameSectorSpecialty.HomeCamp;
             PendingNotice = null;
             PendingLoad = null;
             return info;
@@ -131,6 +135,8 @@ namespace GameDevTV.RTS.MainGame
             if (info.hasSnapshot && info.snapshot != null && info.snapshot.colony != null)
             {
                 PendingLoad = info.snapshot;
+                // A slot saved at an outpost reloads that outpost's map flavor (PK item 18).
+                MainGameCampFlavor.Current = MainGameCampFlavor.FromSnapshot(info.snapshot);
                 PendingNotice = $"Welcome back to {info.colonyName}, shift {info.shift}. The clock is paused; press Space or 1x when you're ready.";
             }
             else

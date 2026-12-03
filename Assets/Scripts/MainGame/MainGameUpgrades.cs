@@ -88,8 +88,10 @@ namespace GameDevTV.RTS.MainGame
                 "terraform:air" => "Upgrade — air pressure has reached 0.30 atm",
                 "terraform:warmth" => "Upgrade — the planet has reached 0°C",
                 "terraform:water" => "Upgrade — liquid water has reached 5%",
-                "terraform:plants" => "Upgrade — the first outdoor plants are growing",
-                _ => string.IsNullOrEmpty(id) ? "Upgrade" : "Upgrade — " + id
+                "terraform:plants" => "Upgrade — 5°C and the first outdoor plants",
+                _ => string.IsNullOrEmpty(id) ? "Upgrade"
+                    : TerraformGoalTitle(id) is string goal ? "Upgrade — " + goal
+                    : "Upgrade — " + id
             };
         }
 
