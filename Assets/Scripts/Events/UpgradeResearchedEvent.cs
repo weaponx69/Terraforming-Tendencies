@@ -4,6 +4,7 @@ using GameDevTV.RTS.Units;
 
 namespace GameDevTV.RTS.Events
 {
+    [EventPriority(EventPriority.Low)]
     public struct UpgradeResearchedEvent : IEvent
     {
         public Owner Owner { get; private set; }

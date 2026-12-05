@@ -1,0 +1,334 @@
+using System;
+using System.Collections.Generic;
+
+namespace GameDevTV.RTS.MainGame
+{
+    // Full save and load, phase 1 (PK item 16, approved Brian t659u): the colony itself.
+    // Plain serializable records for JsonUtility (no dictionaries, no sets, no nulls that matter).
+
+    [Serializable]
+    public class MainGameTileSave
+    {
+        public int index;
+        public bool hasCell;
+        public int cellX;
+        public int cellY;
+        public int feature;
+        public int depositLeft;
+        public bool revealed;
+        public bool lit;
+        public int building;
+        public bool broken;
+        public int upgradeTier;
+        // Card hazards: repair shifts left and what broke it.
+        public int repairLeft;
+        public int brokenBy;
+        // Phase 2: the Survey Team walked this tile (dirt trail and "?" dismissals are rebuilt from it).
+        public bool trail;
+    }
+
+    [Serializable]
+    public class MainGameSiteSave
+    {
+        public int tile;
+        public int id;
+        public int weeksDone;
+        public int weeksTotal;
+        public int order;
+    }
+
+    [Serializable]
+    public class MainGameColonistSave
+    {
+        public int id;
+        public string name = "";
+        public int traits;
+        public int morale;
+        public int fatigue;
+        public int skill;
+        public int experience;
+        /// <summary>Per-colonist Upgrade Points (item 19). Older saves have 0 here; their old shared pool became the colony building pool.</summary>
+        public int upgradePoints;
+        public int lastWorkedTile = -1;
+        public int state;
+        public int jobTile = -1;
+        public int idleSinceWeek;
+        public int restWeeksLeft;
+        public int sickWeeksLeft;
+        public bool hungry;
+        public bool thirsty;
+        public bool missedRest;
+        public bool commonsDayOff;
+        public bool hadDayOff;
+        public int hungryDaysThisWeek;
+        public int pendingMorale;
+        public int endurance;
+        public int temperament;
+        public int sociability;
+        public int resilience;
+        public int curiosity;
+        /// <summary>Gaps pass: age in years (0 in older saves = the default landing age).</summary>
+        public int age;
+    }
+
+    [Serializable]
+    public class MainGameImpendingHazardSave
+    {
+        public int kind;
+        public int shiftsLeft;
+        public string source = "";
+    }
+
+    [Serializable]
+    public class MainGameStrainSave
+    {
+        public int key;
+        public int strain;
+        public int quiet;
+    }
+
+    [Serializable]
+    public class MainGameIntPair
+    {
+        public int key;
+        public int value;
+    }
+
+    [Serializable]
+    public class MainGameStringIntPair
+    {
+        public string key = "";
+        public int value;
+    }
+
+    /// <summary>The simulated colony: stocks, crew, board, sites, research, story flags, upgrade points.</summary>
+    [Serializable]
+    public class MainGameColonySnapshot
+    {
+        // Core
+        public int week;
+        public int oxygen;
+        public int iceStock;
+        public int satisfaction;
+        public int faith;
+        public bool contractCancelled;
+        public string contractMessage = "";
+        public int mainGameStep;
+        public int stepMarked;
+        public bool secondIceObjectiveFound;
+        public bool dustStormActive;
+        public int energy;
+        public int shuttleLandWeek = -1;
+        public bool shuttleLanded;
+        public int stormLandWeek = -1;
+        public List<int> unlocked = new();
+        public List<int> knownResources = new();
+        public List<MainGameIntPair> stocks = new();
+        public bool materialsMinePending;
+
+        // Board
+        public List<MainGameTileSave> tiles = new();
+        public List<MainGameSiteSave> sites = new();
+        public List<int> firstIceTiles = new();
+        public List<int> secondIceTiles = new();
+
+        // Crew and needs
+        public List<MainGameColonistSave> roster = new();
+        public int rations;
+        public int reservedRations;
+        public int wasteBacklog;
+        public int water;
+        public int iceToWaterLastWeek;
+        public int waterMadeLastWeek;
+        public int crewRequestTrait;
+        public int crewRequestArriveWeek = -1;
+        public string crewRequestName = "";
+        public int extraCrewTotal;
+        public List<MainGameIntPair> extraCrewByType = new();
+        public int wasteWeeksOver;
+        public int commonsFaithGain;
+        public int siteOrderCounter;
+        public int shuttleArrivals;
+        public bool surveyReserved;
+
+        // Upgrades (item 13). Item 19: this is now the colony BUILDING pool; colonists keep their own points (MainGameColonistSave.upgradePoints).
+        public int upgradePoints;
+        public int deepCoreUpgradeTier;
+        public List<string> pendingUpgradeJunctures = new();
+        public List<string> offeredUpgradeJunctures = new();
+        public List<MainGameStringIntPair> upgradePointAwards = new();
+
+        // Terraforming
+        public bool terraformChapterActive;
+        public int terraformMilestone;
+        public float planetAtmosphere;
+        public float planetTemperature;
+        public float planetWater;
+        public bool hasOutdoorPlants;
+        public int iceHarvestedThisWeek;
+        public int airProducedThisWeek;
+        public string lastTerraformNote = "";
+
+        // Planet map and outpost camps (PK item 18 phase 1). planetSaved is false in older saves.
+        public bool planetSaved;
+        public float planetOxygen;
+        public List<MainGamePlanetSectorSave> planetSectors = new();
+        // Playable outposts: which camp is in view, and whether it was just founded (flavor not applied yet).
+        public int activeCamp;
+        public bool freshCampPending;
+        // PK 26 Mobility: vehicles and fuel burned. mobilitySaved is false in older saves (founded outposts keep their vehicle).
+        public bool mobilitySaved;
+        public bool hasRover;
+        public bool hasHopper;
+        public int fuelMethaneBurned;
+        public int fuelOxygenBurned;
+        // Card hazards (PK Card disasters). hazardsSaved is false in older saves.
+        public bool hazardsSaved;
+        public int hazardPauseShifts;
+        public List<MainGameImpendingHazardSave> impendingHazards = new();
+        public int roverRepairShifts;
+        public int hopperRepairShifts;
+        public List<MainGameIntPair> hazardCounts = new();
+        // Stacking risk (t22s1): per-camp category strain and shared per-route trip strain. Absent in older saves: zero strain.
+        public List<MainGameStrainSave> hazardStrain = new();
+        public List<MainGameStrainSave> tripStrain = new();
+        // Item 18 phases 2–7: planetary projects, biology, 12-year calendar, flood and the win. worksSaved is false in older saves.
+        public bool worksSaved;
+        public int year;
+        public int skipsTaken;
+        public float plantCover;
+        public float polarCo2Left;
+        public float frozenWaterReserve;
+        public bool livingPlanetWon;
+        public bool livingPlanetCelebrated;
+        public bool floodWarned;
+        public bool flooded;
+        public string lastSkipNote = "";
+        public List<int> projectsBuilt = new();
+        public List<MainGameIntPair> worksJobs = new();
+        public List<MainGameStringIntPair> junctureYears = new();
+        // Gaps pass (t682u): ladder version (2 = 25 goals with population), pacing, population, Ledger run id.
+        public int ladderVersion;
+        public string terraformGoalKey = "";
+        public int shiftsSinceGoal;
+        public bool populationSaved;
+        public int nextShipWeek = -1;
+        public int settlersLanded;
+        public int bornOnMars;
+        public int retirements;
+        public int nameCounter;
+        public string lastPopulationNote = "";
+        public string ledgerRunId = "";
+        public List<string> ledgerAwarded = new();
+        public int ledgerCrewCapBonus;
+
+        // Research
+        public List<int> researchUnlocked = new();
+        public int researchActive;
+        public int researchWeeksRemaining;
+        public int researchCuriosityProgress;
+    }
+
+    /// <summary>One world building, so the map shows what the colony owns after a load.</summary>
+    [Serializable]
+    public class MainGameWorldBuildingSave
+    {
+        public string definition = "";
+        public float x;
+        public float y;
+        public float z;
+        public float rotationY;
+        public bool finished;
+        public int localWeeks;
+    }
+
+    // Full save and load, phase 2 (PK item 16): the world around the colony.
+
+    [Serializable]
+    public class MainGameCellSave
+    {
+        public int x;
+        public int y;
+    }
+
+    /// <summary>One resource pad: how much is left and whether the fog has lifted off it.</summary>
+    [Serializable]
+    public class MainGameDepositSave
+    {
+        public string supply = "";
+        public float x;
+        public float y;
+        public float z;
+        public int amount;
+        public bool hasHidden;
+        public bool discovered;
+    }
+
+    /// <summary>One sector node (deposit, feature, nexus) and its "?" state.</summary>
+    [Serializable]
+    public class MainGameNodeSave
+    {
+        public int sector;
+        public int node;
+        public int type;
+        public float x;
+        public float z;
+        public bool explored;
+        public bool discovered;
+        public bool hasVisual;
+        public bool visualActive;
+    }
+
+    [Serializable]
+    public class MainGameSectorSave
+    {
+        public int sector;
+        public bool locked;
+        public bool explored;
+        public bool discovered;
+    }
+
+    /// <summary>A Survey Team search that was still walking its path when the game saved.</summary>
+    [Serializable]
+    public class MainGameSurveySave
+    {
+        public bool searching;
+        public List<MainGameCellSave> path = new();
+        public float daysRequired;
+        public float dayAccum;
+        public int revealedThrough = -1;
+        public int tileBudget;
+    }
+
+    [Serializable]
+    public class MainGameWorldSnapshot
+    {
+        public List<MainGameDepositSave> deposits = new();
+        public List<MainGameNodeSave> nodes = new();
+        public List<MainGameSectorSave> sectors = new();
+        /// <summary>Ground points of deposit "?" marks a survey already cleared.</summary>
+        public List<MainGameDepositSave> clearedMarks = new();
+        public List<string> discoveredTypes = new();
+        public List<int> discoveredFeatures = new();
+        public MainGameSurveySave survey = new();
+    }
+
+    /// <summary>Everything one slot needs to put the player back where they were.</summary>
+    [Serializable]
+    public class MainGameGameSnapshot
+    {
+        public int schemaVersion = 3;
+        public MainGameColonySnapshot colony = new();
+        public List<MainGameWorldBuildingSave> buildings = new();
+        public int playsLeft = MainGamePlayBudget.Max;
+        public float weekAccum;
+        public bool openingBriefingShown = true;
+        public bool prologueVictoryCelebrated;
+        public bool hasLandingCell;
+        public int landingCellX;
+        public int landingCellY;
+        // Phase 2. A save with seed 0 (schema 2) loads on whatever deposit layout the scene has.
+        public int depositSeed;
+        public MainGameWorldSnapshot world = new();
+    }
+}

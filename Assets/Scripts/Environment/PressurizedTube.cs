@@ -15,6 +15,8 @@ namespace GameDevTV.RTS.Environment
         public PowerNode NodeB;
 
         private LineRenderer lr;
+        private MeshRenderer meshR;
+        private MaterialPropertyBlock mpb;
         private CapsuleCollider col;
         private Color baseColor;
 
@@ -39,6 +41,13 @@ namespace GameDevTV.RTS.Environment
             }
 
             SetupCollider();
+        }
+
+        /// <summary>Visual only. Replaces the flat LineRenderer ribbon with a round tube mesh.</summary>
+        public void BuildVisual(Vector3 a, Vector3 b, bool solid)
+        {
+            meshR = PressurizedTubeMesh.Build(transform, a, b, solid);
+            if (meshR != null && lr != null) lr.enabled = false;
         }
 
         private void SetupCollider()
@@ -84,6 +93,17 @@ namespace GameDevTV.RTS.Environment
 
         private void UpdateVisualColor()
         {
+            if (meshR != null)
+            {
+                float hr = (float)CurrentHealth / MaxHealth;
+                mpb ??= new MaterialPropertyBlock();
+                meshR.GetPropertyBlock(mpb, 0);
+                Color baseCol = meshR.sharedMaterials[0] != null && meshR.sharedMaterials[0].HasProperty("_BaseColor")
+                    ? meshR.sharedMaterials[0].GetColor("_BaseColor") : Color.white;
+                mpb.SetColor("_BaseColor", Color.Lerp(new Color(1f, 0.15f, 0.1f, 1f), baseCol, hr));
+                meshR.SetPropertyBlock(mpb, 0);
+                return;
+            }
             if (lr == null || lr.material == null) return;
             float healthRatio = (float)CurrentHealth / MaxHealth;
             

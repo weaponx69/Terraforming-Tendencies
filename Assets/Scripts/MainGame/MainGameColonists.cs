@@ -1,0 +1,2408 @@
+using System;
+using System.Collections.Generic;
+using System.Text;
+
+namespace GameDevTV.RTS.MainGame
+{
+    /// <summary>What a colonist is able to do. A colonist has one or two.</summary>
+    [Flags]
+    public enum ColonistTrait
+    {
+        None = 0,
+        Builder = 1 << 0,
+        Engineer = 1 << 1,
+        Surveyor = 1 << 2,
+        Scientist = 1 << 3,
+        Grower = 1 << 4,
+        Hauler = 1 << 5,
+        Generalist = 1 << 6
+    }
+
+    /// <summary>What a colonist is doing right now (the state machine).</summary>
+    public enum ColonistState
+    {
+        Idle = 0,
+        Building,
+        Operating,
+        Surveying,
+        Researching,
+        Resting,
+        Sick,
+        SuitingUp
+    }
+
+    /// <summary>
+    /// Colonist attributes (PK item 13). <see cref="Skill"/> is the existing skill level 1–4;
+    /// the other five run 1–5 with 3 as neutral (no effect).
+    /// </summary>
+    public enum ColonistAttribute
+    {
+        Skill,
+        Endurance,
+        Temperament,
+        Sociability,
+        Resilience,
+        Curiosity
+    }
+
+    /// <summary>
+    /// One named colonist on the roster: who they are (traits, morale, fatigue, needs)
+    /// and what they are doing (<see cref="State"/>).
+    /// Spec: docs/specs/2026-11-30-autonomous-colonists-design.md
+    /// </summary>
+    public sealed class MainGameColonist
+    {
+        /// <summary>Arrival order (0 = first off the lander). Used to break ties.</summary>
+        public int Id;
+        public string Name = "";
+        public ColonistTrait Traits;
+        public int Morale;
+        public int Fatigue;
+        /// <summary>Shift skill 1–4 (Rookie, Trained, Veteran, Expert). Landing and shuttle crew start Trained.</summary>
+        public int Skill = MainGameData.ColonistSkillTrained;
+        /// <summary>Personal experience earned from work. Spent at upgrade junctures.</summary>
+        public int Experience;
+        /// <summary>Per-colonist Upgrade Points (PK item 19, Brian t695u). Earned at every Upgrade screen, spent only on this person's training and attribute raises, carried over, and travel with them between camps.</summary>
+        public int UpgradePoints;
+        /// <summary>Last pad or building this colonist worked. Used to prefer them when a building is upgraded.</summary>
+        public int LastWorkedTile = -1;
+        public ColonistState State { get; private set; } = ColonistState.Idle;
+        /// <summary>Board tile of the pad or building they work. -1 when none.</summary>
+        public int JobTile = -1;
+        /// <summary>Colony week they last became idle (idle longest volunteers first).</summary>
+        public int IdleSinceWeek;
+        public int RestWeeksLeft;
+        public int SickWeeksLeft;
+        public bool Hungry;
+        /// <summary>Went without water this week (water is settled once per week).</summary>
+        public bool Thirsty;
+        public bool MissedRest;
+        /// <summary>Spent this shift's day off in a Commons seat (item 14).</summary>
+        public bool CommonsDayOff;
+        /// <summary>Got the basic or Commons day off this shift (not resting, sick, or on the survey).</summary>
+        public bool HadDayOff;
+        public int HungryDaysThisWeek;
+        /// <summary>Personal morale change waiting for the End Week satisfaction pass.</summary>
+        public int PendingMorale;
+
+        // Attributes (PK item 13). Rolled at arrival with type leanings; raised with Upgrade Points. 3 = neutral.
+        /// <summary>Fatigue from each worked shift.</summary>
+        public int Endurance = MainGameData.AttributeNeutral;
+        /// <summary>How hard a bad shift hits their morale.</summary>
+        public int Temperament = MainGameData.AttributeNeutral;
+        /// <summary>Commons day off (high) and full shared domes (low).</summary>
+        public int Sociability = MainGameData.AttributeNeutral;
+        /// <summary>Who falls sick when waste piles up.</summary>
+        public int Resilience = MainGameData.AttributeNeutral;
+        /// <summary>Research speed while researching.</summary>
+        public int Curiosity = MainGameData.AttributeNeutral;
+        /// <summary>Years (gaps pass). 0 = not set yet; the landing default is used at the first skip.</summary>
+        public int Age;
+
+        public int GetAttribute(ColonistAttribute a) => a switch
+        {
+            ColonistAttribute.Skill => Skill,
+            ColonistAttribute.Endurance => Endurance,
+            ColonistAttribute.Temperament => Temperament,
+            ColonistAttribute.Sociability => Sociability,
+            ColonistAttribute.Resilience => Resilience,
+            ColonistAttribute.Curiosity => Curiosity,
+            _ => MainGameData.AttributeNeutral
+        };
+
+        public void SetAttribute(ColonistAttribute a, int value)
+        {
+            if (a == ColonistAttribute.Skill)
+            {
+                Skill = Math.Clamp(value, MainGameData.ColonistSkillRookie, MainGameData.ColonistSkillExpert);
+                return;
+            }
+            int v = Math.Clamp(value, MainGameData.AttributeMin, MainGameData.AttributeMax);
+            switch (a)
+            {
+                case ColonistAttribute.Endurance: Endurance = v; break;
+                case ColonistAttribute.Temperament: Temperament = v; break;
+                case ColonistAttribute.Sociability: Sociability = v; break;
+                case ColonistAttribute.Resilience: Resilience = v; break;
+                case ColonistAttribute.Curiosity: Curiosity = v; break;
+            }
+        }
+
+        public string FirstName
+        {
+            get
+            {
+                if (string.IsNullOrEmpty(Name)) return "?";
+                int sp = Name.IndexOf(' ');
+                return sp > 0 ? Name.Substring(0, sp) : Name;
+            }
+        }
+
+        public bool Has(ColonistTrait trait) => (Traits & trait) != 0;
+
+        public bool IsWorking => State == ColonistState.Building
+            || State == ColonistState.Operating
+            || State == ColonistState.Surveying
+            || State == ColonistState.Researching
+            || State == ColonistState.SuitingUp;
+
+        /// <summary>Allowed state changes. Idle can take anything; jobs end back at Idle.</summary>
+        public static bool CanTransition(ColonistState from, ColonistState to)
+        {
+            if (from == to) return true;
+            switch (from)
+            {
+                case ColonistState.Idle:
+                    return true;
+                case ColonistState.SuitingUp:
+                    return to == ColonistState.Surveying || to == ColonistState.Idle;
+                case ColonistState.Surveying:
+                    return to == ColonistState.Idle;
+                case ColonistState.Building:
+                case ColonistState.Operating:
+                case ColonistState.Researching:
+                    return to == ColonistState.Idle || to == ColonistState.Resting || to == ColonistState.Sick;
+                case ColonistState.Resting:
+                    return to == ColonistState.Idle || to == ColonistState.Sick;
+                case ColonistState.Sick:
+                    return to == ColonistState.Idle;
+            }
+            return false;
+        }
+
+        public bool TrySetState(ColonistState next, int week, int jobTile = -1)
+        {
+            if (!CanTransition(State, next)) return false;
+            if (next == ColonistState.Idle && State != ColonistState.Idle)
+                IdleSinceWeek = week;
+            State = next;
+            JobTile = next == ColonistState.Building || next == ColonistState.Operating ? jobTile : -1;
+            return true;
+        }
+
+        /// <summary>Save load (PK item 16): put back the saved state and job as they were, no transition rules.</summary>
+        internal void RestoreStateFromSave(ColonistState state, int jobTile)
+        {
+            State = state;
+            JobTile = state == ColonistState.Building || state == ColonistState.Operating ? jobTile : -1;
+        }
+
+        internal void ResetForNewRun(int morale, int week)
+        {
+            State = ColonistState.Idle;
+            JobTile = -1;
+            IdleSinceWeek = week;
+            Morale = morale;
+            Fatigue = 0;
+            RestWeeksLeft = 0;
+            SickWeeksLeft = 0;
+            Hungry = false;
+            Thirsty = false;
+            MissedRest = false;
+            CommonsDayOff = false;
+            HadDayOff = false;
+            HungryDaysThisWeek = 0;
+            PendingMorale = 0;
+            Experience = 0;
+            LastWorkedTile = -1;
+        }
+    }
+
+    /// <summary>
+    /// Colonist autonomy: named roster, job board, Survey Team volunteers, build crews,
+    /// and daily needs (food, a day off, waste) settled on End Week.
+    /// </summary>
+    public sealed partial class MainGameColony
+    {
+        static readonly (string name, ColonistTrait traits)[] LandingCrew =
+        {
+            ("Mara Voss", ColonistTrait.Builder | ColonistTrait.Engineer),
+            ("Kenji Sato", ColonistTrait.Engineer),
+            ("Ava Reyes", ColonistTrait.Surveyor | ColonistTrait.Generalist),
+            ("Tomas Okafor", ColonistTrait.Builder),
+            ("Lena Petrova", ColonistTrait.Builder),
+            ("Ruiz Delgado", ColonistTrait.Hauler | ColonistTrait.Builder),
+            ("Priya Nair", ColonistTrait.Scientist),
+            ("Jonah Becker", ColonistTrait.Grower),
+            ("Sofia Lindqvist", ColonistTrait.Grower | ColonistTrait.Generalist),
+            ("Malik Haddad", ColonistTrait.Surveyor),
+            ("Hana Kim", ColonistTrait.Generalist),
+            ("Owen Brandt", ColonistTrait.Hauler | ColonistTrait.Generalist),
+        };
+
+        static readonly (string name, ColonistTrait traits)[] ShuttleCrew =
+        {
+            ("Iris Moreau", ColonistTrait.Builder),
+            ("Dev Patel", ColonistTrait.Engineer),
+            ("Nadia Kowalski", ColonistTrait.Grower),
+            ("Leo Santos", ColonistTrait.Surveyor),
+            ("Yuki Tanaka", ColonistTrait.Scientist),
+            ("Ben Adeyemi", ColonistTrait.Hauler | ColonistTrait.Generalist),
+        };
+
+        const ColonistTrait BuilderSlot = ColonistTrait.Builder | ColonistTrait.Generalist;
+        static readonly ColonistTrait[] NoCrew = new ColonistTrait[0];
+        static readonly ColonistTrait[] TwoBuilders = { BuilderSlot, BuilderSlot };
+        static readonly ColonistTrait[] ProcessorCrew = { ColonistTrait.Engineer, BuilderSlot };
+
+        /// <summary>Named colonists. <see cref="Colonists"/> is this list's count.</summary>
+        public List<MainGameColonist> Roster { get; } = CreateLandingRoster();
+        public int Rations { get; private set; } = MainGameData.LandingRations;
+        /// <summary>Rations packed for a Survey Team that has volunteered but not left yet.</summary>
+        public int ReservedRations { get; private set; }
+        public int AvailableRations => Math.Max(0, Rations - ReservedRations);
+        public int WasteBacklog { get; private set; }
+        /// <summary>Drinking water on hand.</summary>
+        public int Water { get; private set; } = MainGameData.LandingWater;
+        /// <summary>Last End Week: ice refined into water (only ice the Atmosphere Processor did not need).</summary>
+        public int IceToWaterLastWeek { get; private set; }
+        public int WaterMadeLastWeek { get; private set; }
+        public bool HasSurveyReservation => surveyReserved;
+        /// <summary>Who started a just-placed build, or why it is waiting. Empty when nothing to say.</summary>
+        public string LastPlacementNote { get; private set; } = "";
+        public string LastSurveyNote { get; private set; } = "";
+        /// <summary>Last automatic shift hand-off line (playtest probe).</summary>
+        public string LastRotationNote { get; private set; } = "";
+        /// <summary>Last crew-request announcement or refusal (playtest probe).</summary>
+        public string LastCrewRequestNote { get; private set; } = "";
+        /// <summary>Last skill or building upgrade line (playtest probe).</summary>
+        public string LastUpgradeNote { get; private set; } = "";
+
+        ColonistTrait crewRequestTrait;
+        int crewRequestArriveWeek = -1;
+        string crewRequestName = "";
+        int extraCrewTotal;
+        readonly Dictionary<ColonistTrait, int> extraCrewByType = new();
+
+        int wasteWeeksOver;
+        int commonsFaithGain;
+        int siteOrderCounter;
+        int shuttleArrivals;
+        bool surveyReserved;
+        readonly Dictionary<int, string> siteWaitReason = new();
+
+        public int RestSeats
+        {
+            get
+            {
+                int seats = MainGameData.CommandPostRestSeats;
+                foreach (var t in Board.Tiles)
+                {
+                    if (t.Building != MainGameBuildingId.Commons || t.Broken) continue;
+                    seats += CommonsSeatsFor(t);
+                }
+                return seats;
+            }
+        }
+
+        /// <summary>Better day-off seats from Urban Green Commons only (item 14). Command Post seats are not included.</summary>
+        public int CommonsDayOffSeats
+        {
+            get
+            {
+                int seats = 0;
+                foreach (var t in Board.Tiles)
+                {
+                    if (t.Building != MainGameBuildingId.Commons || t.Broken) continue;
+                    seats += CommonsSeatsFor(t);
+                }
+                return seats;
+            }
+        }
+
+        public int WasteCapacityPerDay =>
+            MainGameData.CommandPostWastePerDay + CountFinished(MainGameBuildingId.Habitat) * MainGameData.HabitatWastePerDay;
+
+        // ── Roster ───────────────────────────────────────────────────────────────
+
+        static List<MainGameColonist> CreateLandingRoster()
+        {
+            var list = new List<MainGameColonist>(MainGameData.StartColonists + MainGameData.MainGameShuttleSize);
+            for (int i = 0; i < MainGameData.StartColonists; i++)
+            {
+                var (name, traits) = LandingCrew[i % LandingCrew.Length];
+                if (i >= LandingCrew.Length) name += " " + (i / LandingCrew.Length + 1);
+                list.Add(new MainGameColonist
+                {
+                    Id = i,
+                    Name = name,
+                    Traits = traits,
+                    Morale = MainGameData.SatisfactionStart,
+                    Skill = MainGameData.ColonistSkillTrained
+                });
+                RollAttributes(list[list.Count - 1]);
+            }
+            return list;
+        }
+
+        void ResetRosterForLanding()
+        {
+            Roster.Clear();
+            Roster.AddRange(CreateLandingRoster());
+            shuttleArrivals = 0;
+            surveyReserved = false;
+            siteWaitReason.Clear();
+            ClearCrewRequest();
+        }
+
+        void ResetNeedsForNewRun()
+        {
+            Rations = MainGameData.LandingRations;
+            ReservedRations = 0;
+            WasteBacklog = 0;
+            Water = MainGameData.LandingWater;
+            ResetAlerts();
+            IceToWaterLastWeek = 0;
+            WaterMadeLastWeek = 0;
+            wasteWeeksOver = 0;
+            commonsFaithGain = 0;
+            surveyReserved = false;
+            siteWaitReason.Clear();
+            LastPlacementNote = "";
+            LastSurveyNote = "";
+            LastRotationNote = "";
+            LastCrewRequestNote = "";
+            LastUpgradeNote = "";
+            ClearUpgradeJunctures();
+            ClearCrewRequest();
+            foreach (var c in Roster)
+                c.ResetForNewRun(Satisfaction, Week);
+        }
+
+        void AddShuttleColonists(int count)
+        {
+            // Newcomers arrive at the colony's current mood so the average does not jump.
+            int mood = Satisfaction;
+            for (int i = 0; i < count; i++)
+            {
+                var (name, traits) = ShuttleCrew[shuttleArrivals % ShuttleCrew.Length];
+                if (shuttleArrivals >= ShuttleCrew.Length) name += " " + (shuttleArrivals / ShuttleCrew.Length + 1);
+                shuttleArrivals++;
+                Roster.Add(new MainGameColonist
+                {
+                    Id = Roster.Count,
+                    Name = name,
+                    Traits = traits,
+                    Morale = mood,
+                    IdleSinceWeek = Week,
+                    Skill = MainGameData.ColonistSkillTrained
+                });
+                RollAttributes(Roster[Roster.Count - 1]);
+            }
+        }
+
+        void SetAllMorale(int morale)
+        {
+            foreach (var c in Roster)
+            {
+                c.Morale = Math.Clamp(morale, 0, 100);
+                c.PendingMorale = 0;
+            }
+        }
+
+        /// <summary>Colony-wide change for everyone, plus each colonist's own pending change. Satisfaction = average morale.</summary>
+        void ApplyMoraleAndRecompute(int colonyDelta)
+        {
+            if (Roster.Count == 0)
+            {
+                Satisfaction = Math.Clamp(Satisfaction + colonyDelta, 0, 100);
+                return;
+            }
+            long sum = 0;
+            foreach (var c in Roster)
+            {
+                c.Morale = Math.Clamp(c.Morale + colonyDelta + c.PendingMorale, 0, 100);
+                c.PendingMorale = 0;
+                sum += c.Morale;
+            }
+            Satisfaction = (int)Math.Round(sum / (double)Roster.Count, MidpointRounding.AwayFromZero);
+        }
+
+        public int CountFinished(MainGameBuildingId id)
+        {
+            int n = 0;
+            foreach (var t in Board.Tiles)
+                if (t.Building == id && !t.Broken) n++;
+            return n;
+        }
+
+        public int CountState(ColonistState state)
+        {
+            int n = 0;
+            foreach (var c in Roster)
+                if (c.State == state) n++;
+            return n;
+        }
+
+        int CountCrew(int tile, ColonistState state)
+        {
+            int n = 0;
+            foreach (var c in Roster)
+                if (c.State == state && c.JobTile == tile) n++;
+            return n;
+        }
+
+        public List<MainGameColonist> CrewAt(int tile, ColonistState state)
+        {
+            var list = new List<MainGameColonist>();
+            foreach (var c in Roster)
+                if (c.State == state && c.JobTile == tile) list.Add(c);
+            return list;
+        }
+
+        MainGameColonist FirstCrew(int tile, ColonistState state)
+        {
+            foreach (var c in Roster)
+                if (c.State == state && c.JobTile == tile) return c;
+            return null;
+        }
+
+        static string NameList(List<MainGameColonist> people)
+        {
+            if (people == null || people.Count == 0) return "";
+            if (people.Count == 1) return people[0].FirstName;
+            if (people.Count == 2) return people[0].FirstName + " and " + people[1].FirstName;
+            if (people.Count == 3)
+                return people[0].FirstName + ", " + people[1].FirstName + " and " + people[2].FirstName;
+            return people[0].FirstName + ", " + people[1].FirstName + ", " + people[2].FirstName
+                + " and " + (people.Count - 3) + " more";
+        }
+
+        static string IsAre(List<MainGameColonist> people) => people.Count == 1 ? "is" : "are";
+
+        // ── Job board ────────────────────────────────────────────────────────────
+
+        static ColonistTrait[] BuildCrewFor(MainGameBuildingId id) => id switch
+        {
+            MainGameBuildingId.None => NoCrew,
+            MainGameBuildingId.CommandPost => NoCrew,
+            MainGameBuildingId.Oxygen => ProcessorCrew,
+            _ => TwoBuilders
+        };
+
+        /// <summary>Crew size a build needs (0 for instant pads).</summary>
+        public static int BuildCrewSize(MainGameBuildingId id) => BuildCrewFor(id).Length;
+
+        /// <summary>Shift worker a finished building wants. Only the Greenhouse's output depends on it.</summary>
+        public static ColonistTrait OperatorFor(MainGameBuildingId id) => id switch
+        {
+            MainGameBuildingId.Oxygen => ColonistTrait.Engineer,
+            MainGameBuildingId.Greenhouse => ColonistTrait.Grower | ColonistTrait.Generalist,
+            MainGameBuildingId.RegolithProcessor => RegolithOperator,
+            MainGameBuildingId.Co2Collector => Co2Operator,
+            MainGameBuildingId.ScienceLab => LabOperator,
+            MainGameBuildingId.SabatierPlant => SabatierOperator,
+            _ => ColonistTrait.None
+        };
+
+        static int TraitCount(ColonistTrait t)
+        {
+            int v = (int)t, n = 0;
+            while (v != 0) { n += v & 1; v >>= 1; }
+            return n;
+        }
+
+        static ColonistTrait PrimaryTrait(ColonistTrait slot)
+        {
+            int v = (int)slot;
+            return (ColonistTrait)(v & -v);
+        }
+
+        /// <summary>Idle, and willing (morale at the work threshold or above).</summary>
+        static bool CanTakeNewJob(MainGameColonist c) =>
+            c.State == ColonistState.Idle && c.Morale >= MainGameData.WorkThreshold;
+
+        static bool BetterFit(MainGameColonist a, MainGameColonist b, ColonistTrait slot)
+        {
+            var primary = PrimaryTrait(slot);
+            bool ap = a.Has(primary), bp = b.Has(primary);
+            if (ap != bp) return ap;
+            int at = TraitCount(a.Traits), bt = TraitCount(b.Traits);
+            if (at != bt) return at < bt; // keep multi-skilled people free for other jobs
+            if (a.IdleSinceWeek != b.IdleSinceWeek) return a.IdleSinceWeek < b.IdleSinceWeek;
+            return a.Id < b.Id;
+        }
+
+        MainGameColonist PickFor(ColonistTrait slot, List<MainGameColonist> exclude)
+        {
+            MainGameColonist best = null;
+            foreach (var c in Roster)
+            {
+                if (!CanTakeNewJob(c) || (c.Traits & slot) == 0) continue;
+                if (exclude != null && exclude.Contains(c)) continue;
+                if (best == null || BetterFit(c, best, slot)) best = c;
+            }
+            return best;
+        }
+
+        /// <summary>A build pad with a full crew advances. Instant pads need no crew.</summary>
+        public bool SiteCrewed(MainGameSite site)
+        {
+            if (site == null) return false;
+            var slots = BuildCrewFor(site.Id);
+            if (slots.Length == 0) return true;
+            return CountCrew(site.Tile, ColonistState.Building) >= slots.Length;
+        }
+
+        /// <summary>"2 free builders" / "a free Engineer and 1 free builder" for a waiting pad, or "".</summary>
+        public string SiteWaitingFor(int tile) =>
+            siteWaitReason.TryGetValue(tile, out string w) ? w : "";
+
+        static string DescribeOpenSlots(List<ColonistTrait> open)
+        {
+            int eng = 0, other = 0;
+            foreach (var s in open)
+            {
+                if (s == ColonistTrait.Engineer) eng++;
+                else other++;
+            }
+            var parts = new List<string>(2);
+            if (eng > 0) parts.Add(eng == 1 ? "a free Engineer" : eng + " free Engineers");
+            if (other > 0) parts.Add(other == 1 ? "1 free builder" : other + " free builders");
+            return string.Join(" and ", parts);
+        }
+
+        /// <summary>"; Tomas and Lena refuse (morale under 40)" when idle people with the skill won't work.</summary>
+        string RefusersFor(ColonistTrait slot, List<MainGameColonist> exclude)
+        {
+            var refusing = new List<MainGameColonist>();
+            foreach (var c in Roster)
+            {
+                if (c.State != ColonistState.Idle || (c.Traits & slot) == 0) continue;
+                if (exclude != null && exclude.Contains(c)) continue;
+                if (c.Morale < MainGameData.WorkThreshold) refusing.Add(c);
+            }
+            if (refusing.Count == 0) return "";
+            return $"; {NameList(refusing)} refuse{(refusing.Count == 1 ? "s" : "")} (morale under {MainGameData.WorkThreshold})";
+        }
+
+        bool TryCrewSite(MainGameSite site, List<string> log)
+        {
+            var slots = BuildCrewFor(site.Id);
+            if (slots.Length == 0)
+            {
+                siteWaitReason.Remove(site.Tile);
+                return true;
+            }
+
+            // Slots the people already on this pad cover.
+            var open = new List<ColonistTrait>(slots);
+            bool hadCrew = false;
+            foreach (var c in Roster)
+            {
+                if (c.State != ColonistState.Building || c.JobTile != site.Tile) continue;
+                hadCrew = true;
+                int match = -1;
+                for (int i = 0; i < open.Count; i++)
+                {
+                    if ((c.Traits & open[i]) == 0) continue;
+                    if (match < 0 || TraitCount(open[i]) < TraitCount(open[match])) match = i;
+                }
+                if (match >= 0) open.RemoveAt(match);
+                else if (open.Count > 0) open.RemoveAt(open.Count - 1);
+            }
+            if (open.Count == 0)
+            {
+                siteWaitReason.Remove(site.Tile);
+                return true;
+            }
+
+            // Rare skills first (Engineer before builder slots). All or nothing.
+            open.Sort((x, y) => TraitCount(x).CompareTo(TraitCount(y)));
+            var picked = new List<MainGameColonist>(open.Count);
+            foreach (var slot in open)
+            {
+                var c = PickFor(slot, picked);
+                if (c == null)
+                {
+                    siteWaitReason[site.Tile] = DescribeOpenSlots(open) + RefusersFor(slot, picked);
+                    return false;
+                }
+                picked.Add(c);
+            }
+            foreach (var c in picked)
+                c.TrySetState(ColonistState.Building, Week, site.Tile);
+            siteWaitReason.Remove(site.Tile);
+            string name = MainGameData.Get(site.Id).DisplayName;
+            log?.Add(hadCrew
+                ? $"{NameList(picked)} joined the {name} crew."
+                : $"{NameList(picked)} started the {name}.");
+            return true;
+        }
+
+        void StaffOperators(MainGameBuildingId id)
+        {
+            var slot = OperatorFor(id);
+            if (slot == ColonistTrait.None) return;
+            foreach (var t in Board.Tiles)
+            {
+                if (t.Building != id || t.Broken) continue;
+                if (CountCrew(t.Index, ColonistState.Operating) > 0) continue;
+                var c = PickFor(slot, null);
+                if (c == null) continue;
+                c.TrySetState(ColonistState.Operating, Week, t.Index);
+            }
+        }
+
+        int UnstaffedOperatorPosts(MainGameBuildingId id)
+        {
+            int n = 0;
+            foreach (var t in Board.Tiles)
+            {
+                if (t.Building != id || t.Broken) continue;
+                if (CountCrew(t.Index, ColonistState.Operating) == 0) n++;
+            }
+            return n;
+        }
+
+        void ReleaseStaleJobs()
+        {
+            foreach (var c in Roster)
+            {
+                switch (c.State)
+                {
+                    case ColonistState.Building:
+                        if (c.JobTile < 0 || !(SiteOnTile(c.JobTile) || RepairOnTile(c.JobTile)))
+                            c.TrySetState(ColonistState.Idle, Week);
+                        break;
+                    case ColonistState.Operating:
+                        if (c.JobTile < 0 || c.JobTile >= Board.Tiles.Count)
+                        {
+                            c.TrySetState(ColonistState.Idle, Week);
+                            break;
+                        }
+                        var tile = Board.At(c.JobTile);
+                        if (tile.Broken || OperatorFor(tile.Building) == ColonistTrait.None)
+                            c.TrySetState(ColonistState.Idle, Week);
+                        break;
+                    case ColonistState.Researching:
+                        if (Research == null || Research.Active == MainGameResearchId.None)
+                            c.TrySetState(ColonistState.Idle, Week);
+                        break;
+                }
+            }
+        }
+
+        /// <summary>
+        /// Idle colonists claim jobs by priority: life support already running (Atmosphere Processor shift,
+        /// Greenhouse shift), then the player's latest build order, then other construction, then research.
+        /// Working colonists are never pulled off a job.
+        /// </summary>
+        public void AssignJobs(List<string> log)
+        {
+            ReleaseStaleJobs();
+            StaffOperators(MainGameBuildingId.Oxygen);
+            StaffOperators(MainGameBuildingId.Greenhouse);
+            // Card hazards: a broken building gets a free Engineer or Builder before new construction.
+            CrewRepairs();
+
+            if (Board.Sites.Count > 0)
+            {
+                // Latest order first; equal orders keep board order.
+                var order = new List<MainGameSite>(Board.Sites);
+                for (int i = 1; i < order.Count; i++)
+                {
+                    var s = order[i];
+                    int j = i - 1;
+                    while (j >= 0 && order[j].Order < s.Order)
+                    {
+                        order[j + 1] = order[j];
+                        j--;
+                    }
+                    order[j + 1] = s;
+                }
+                foreach (var s in order)
+                    TryCrewSite(s, log);
+            }
+
+            // PK 25 (a): Regolith Processor shifts come after construction crews, so builds are not starved.
+            StaffOperators(MainGameBuildingId.RegolithProcessor);
+            // PK 25 (b): CO2 Collector shifts after the Regolith Processors.
+            StaffOperators(MainGameBuildingId.Co2Collector);
+            // PK 26: the Sabatier Plant, then a Scientist at each lab while a project runs.
+            StaffOperators(MainGameBuildingId.SabatierPlant);
+            if (Research != null && Research.Active != MainGameResearchId.None)
+                StaffOperators(MainGameBuildingId.ScienceLab);
+
+            if (Research != null && Research.Active != MainGameResearchId.None
+                && CountState(ColonistState.Researching) == 0)
+            {
+                var sci = PickFor(ColonistTrait.Scientist, null);
+                sci?.TrySetState(ColonistState.Researching, Week);
+            }
+        }
+
+        /// <summary>Preview gate: refuse only when no one in the colony could ever staff this job.</summary>
+        bool CanEverStaff(MainGameBuildingId id, out string reason)
+        {
+            reason = "";
+            string name = MainGameData.Get(id).DisplayName;
+            var slots = new List<ColonistTrait>(BuildCrewFor(id));
+            if (slots.Count > 0)
+            {
+                slots.Sort((x, y) => TraitCount(x).CompareTo(TraitCount(y)));
+                var used = new List<MainGameColonist>(slots.Count);
+                foreach (var slot in slots)
+                {
+                    MainGameColonist found = null;
+                    foreach (var c in Roster)
+                    {
+                        if ((c.Traits & slot) == 0 || used.Contains(c)) continue;
+                        found = c;
+                        break;
+                    }
+                    if (found != null)
+                    {
+                        used.Add(found);
+                        continue;
+                    }
+                    if (slot == ColonistTrait.Engineer)
+                    {
+                        reason = $"No one in the colony can build the {name} — it needs an Engineer.";
+                    }
+                    else
+                    {
+                        int capable = 0;
+                        foreach (var c in Roster)
+                            if ((c.Traits & BuilderSlot) != 0) capable++;
+                        int builders = 0;
+                        foreach (var s in slots)
+                            if (s != ColonistTrait.Engineer) builders++;
+                        string verb = name.EndsWith("s") ? "need" : "needs";
+                        reason = $"{name} {verb} {builders} builders — the colony has only {capable}.";
+                    }
+                    return false;
+                }
+            }
+
+            var op = OperatorFor(id);
+            if (id == MainGameBuildingId.Greenhouse)
+            {
+                bool any = false;
+                foreach (var c in Roster)
+                    if ((c.Traits & op) != 0) { any = true; break; }
+                if (!any)
+                {
+                    reason = $"No one can run a {name} — it needs a Grower or a Generalist.";
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        string CrewNoteForNewSite(int tile, MainGameBuildingId id)
+        {
+            AssignJobs(null);
+            MainGameSite site = null;
+            foreach (var s in Board.Sites)
+                if (s.Tile == tile) { site = s; break; }
+            if (site == null) return "";
+            string name = MainGameData.Get(id).DisplayName;
+            if (SiteCrewed(site))
+                return $"{NameList(CrewAt(tile, ColonistState.Building))} started the {name}.";
+            if (!ColonistsWorking)
+                return $"{name} placed — the crew is stopped until Satisfaction reaches {MainGameData.WorkThreshold}.";
+            string need = SiteWaitingFor(tile);
+            return string.IsNullOrEmpty(need)
+                ? $"{name} placed — waiting for a crew."
+                : $"{name} placed — waiting for {need}.";
+        }
+
+        // ── Survey Team volunteers ────────────────────────────────────────────────
+
+        static double VolunteerScore(MainGameColonist c)
+        {
+            double s = 0;
+            if (c.Has(ColonistTrait.Surveyor)) s += 3;
+            if (c.Has(ColonistTrait.Generalist)) s += 1;
+            s += c.Morale / 20.0;
+            s -= c.Fatigue / 25.0;
+            if (c.MissedRest) s -= 1;
+            return s;
+        }
+
+        static int CompareVolunteers(MainGameColonist a, MainGameColonist b)
+        {
+            int byScore = VolunteerScore(b).CompareTo(VolunteerScore(a));
+            if (byScore != 0) return byScore;
+            if (a.IdleSinceWeek != b.IdleSinceWeek) return a.IdleSinceWeek.CompareTo(b.IdleSinceWeek);
+            return a.Id.CompareTo(b.Id);
+        }
+
+        /// <summary>
+        /// Survey Team card: pick 2 volunteers and pack their rations before the card arms.
+        /// On failure nothing changes and <paramref name="why"/> says why.
+        /// </summary>
+        public bool TryReserveSurveyTeam(int missionDays, out string why)
+        {
+            ReleaseSurveyTeam();
+            ReleaseStaleJobs();
+            int days = Math.Max(1, missionDays);
+            int team = MainGameData.SurveyTeamSize;
+
+            var eligible = new List<MainGameColonist>();
+            var hungry = new List<MainGameColonist>();
+            var thirsty = new List<MainGameColonist>();
+            var tired = new List<MainGameColonist>();
+            var unhappy = new List<MainGameColonist>();
+            int idle = 0;
+            foreach (var c in Roster)
+            {
+                if (c.State != ColonistState.Idle) continue; // busy, resting, sick
+                idle++;
+                if (c.Thirsty) { thirsty.Add(c); continue; }
+                if (c.Hungry) { hungry.Add(c); continue; }
+                if (c.Fatigue >= MainGameData.FatigueRestThreshold) { tired.Add(c); continue; }
+                if (c.Morale < MainGameData.WorkThreshold) { unhappy.Add(c); continue; }
+                eligible.Add(c);
+            }
+
+            // The last free Engineer stays for an Atmosphere Processor that has no one on shift.
+            var held = new List<MainGameColonist>();
+            int unstaffed = UnstaffedOperatorPosts(MainGameBuildingId.Oxygen);
+            if (unstaffed > 0)
+            {
+                int freeEngineers = 0;
+                foreach (var c in eligible)
+                    if (c.Has(ColonistTrait.Engineer)) freeEngineers++;
+                if (freeEngineers <= unstaffed)
+                {
+                    for (int i = eligible.Count - 1; i >= 0; i--)
+                    {
+                        if (!eligible[i].Has(ColonistTrait.Engineer)) continue;
+                        held.Add(eligible[i]);
+                        eligible.RemoveAt(i);
+                    }
+                }
+            }
+
+            if (eligible.Count < team)
+            {
+                if (held.Count > 0 && eligible.Count + held.Count >= team)
+                    why = $"{held[0].FirstName} is the last free Engineer for the Atmosphere Processor — the survey would leave it unstaffed.";
+                else if (idle == 0)
+                    why = $"No one can volunteer — all {Roster.Count} colonists are busy, resting, or sick.";
+                else if (eligible.Count == 1)
+                    why = $"Survey Team needs {team} volunteers — only {eligible[0].FirstName} is free.";
+                else if (hungry.Count > 0)
+                    why = $"No volunteers — {NameList(hungry)} {IsAre(hungry)} hungry. {HungerFix()}";
+                else if (thirsty.Count > 0)
+                    why = $"No volunteers — {NameList(thirsty)} {IsAre(thirsty)} thirsty. Free up ice for water first.";
+                else if (tired.Count > 0)
+                    why = $"No volunteers — {NameList(tired)} {IsAre(tired)} too tired. They rest when a bed is free.";
+                else if (unhappy.Count > 0)
+                    why = $"No one will go — morale is under {MainGameData.WorkThreshold}. Raise Satisfaction first.";
+                else
+                    why = $"Survey Team needs {team} volunteers — no one is free.";
+                return false;
+            }
+
+            int rations = team * days * MainGameData.RationsPerColonistPerDay;
+            if (AvailableRations < rations)
+            {
+                why = $"Survey Team needs {rations} rations for {team} people × {days} days — you have {AvailableRations}.";
+                return false;
+            }
+
+            eligible.Sort(CompareVolunteers);
+            var chosen = eligible.GetRange(0, team);
+            foreach (var c in chosen)
+                c.TrySetState(ColonistState.SuitingUp, Week);
+            ReservedRations = rations;
+            surveyReserved = true;
+            LastSurveyNote = $"{NameList(chosen)} volunteered for the Survey Team.";
+            why = "";
+            return true;
+        }
+
+        /// <summary>Search started: volunteers head out and their packed rations are spent. Never blocks the search.</summary>
+        public void BeginReservedSurvey(int missionDays)
+        {
+            if (!surveyReserved && !TryReserveSurveyTeam(missionDays, out _))
+                return;
+            foreach (var c in Roster)
+                if (c.State == ColonistState.SuitingUp)
+                    c.TrySetState(ColonistState.Surveying, Week);
+            Rations = Math.Max(0, Rations - ReservedRations);
+            ReservedRations = 0;
+        }
+
+        /// <summary>Search finished or the pick was cancelled: the team is free again (unspent rations return).</summary>
+        public void ReleaseSurveyTeam()
+        {
+            foreach (var c in Roster)
+            {
+                if (c.State == ColonistState.SuitingUp || c.State == ColonistState.Surveying)
+                    c.TrySetState(ColonistState.Idle, Week);
+            }
+            ReservedRations = 0;
+            surveyReserved = false;
+        }
+
+        public List<MainGameColonist> SurveyTeam()
+        {
+            var list = new List<MainGameColonist>(MainGameData.SurveyTeamSize);
+            foreach (var c in Roster)
+                if (c.State == ColonistState.SuitingUp || c.State == ColonistState.Surveying) list.Add(c);
+            return list;
+        }
+
+        // ── Daily needs (counted per colony day, settled on End Week) ─────────────
+
+        void SettleNeeds(List<string> log, bool crewWorking)
+        {
+            if (Roster.Count == 0) return;
+            CreditExperience();
+            int days = (int)MainGameColonyTime.DaysPerWeek;
+            foreach (var c in Roster)
+            {
+                c.HungryDaysThisWeek = 0;
+                c.MissedRest = false;
+                c.CommonsDayOff = false;
+                c.HadDayOff = false;
+            }
+
+            // Food: Greenhouse harvest (needs someone on shift), then one ration per colonist per day.
+            // A Greenhouse finished this week gets a free Grower before the harvest is counted.
+            StaffOperators(MainGameBuildingId.Greenhouse);
+            int made = 0;
+            foreach (var t in Board.Tiles)
+            {
+                if (t.Building != MainGameBuildingId.Greenhouse || t.Broken) continue;
+                var op = FirstCrew(t.Index, ColonistState.Operating);
+                if (op == null)
+                {
+                    log.Add("Solar Greenhouse idle — no Grower on shift.");
+                    continue;
+                }
+                if (!crewWorking) continue;
+                made += GreenhouseYieldFor(op, t.UpgradeTier);
+            }
+            if (made > 0)
+            {
+                Rations += made;
+                log.Add($"+{made} rations from the Greenhouse.");
+            }
+
+            int eatPerDay = MainGameData.RationsPerColonistPerDay;
+            int wasteCap = WasteCapacityPerDay;
+            int daysOverWaste = 0;
+            int wasteProcessed = 0;
+            var order = new List<MainGameColonist>(Roster);
+            for (int d = 0; d < days; d++)
+            {
+                if (AvailableRations < Roster.Count * eatPerDay)
+                {
+                    // Short day: whoever has gone hungriest eats first.
+                    order.Sort((a, b) => a.HungryDaysThisWeek != b.HungryDaysThisWeek
+                        ? b.HungryDaysThisWeek.CompareTo(a.HungryDaysThisWeek)
+                        : a.Id.CompareTo(b.Id));
+                }
+                foreach (var c in order)
+                {
+                    if (AvailableRations >= eatPerDay) Rations -= eatPerDay;
+                    else c.HungryDaysThisWeek++;
+                }
+
+                int wasteToday = WasteBacklog + Roster.Count * MainGameData.WastePerColonistPerDay;
+                wasteProcessed += Math.Min(wasteCap, wasteToday);
+                WasteBacklog = Math.Max(0, wasteToday - wasteCap);
+                if (WasteBacklog > MainGameData.WasteStorage) daysOverWaste++;
+            }
+
+            int hungryPeople = 0, worstDays = 0;
+            foreach (var c in Roster)
+            {
+                c.Hungry = c.HungryDaysThisWeek > 0;
+                if (!c.Hungry) continue;
+                hungryPeople++;
+                worstDays = Math.Max(worstDays, c.HungryDaysThisWeek);
+                c.PendingMorale -= MainGameData.HungryMoraleLossPerDay * c.HungryDaysThisWeek;
+            }
+            int weekNeed = Math.Max(1, Roster.Count * eatPerDay * days);
+            if (hungryPeople > 0)
+            {
+                log.Add($"Food short — {hungryPeople} colonist{(hungryPeople == 1 ? "" : "s")} went hungry up to {worstDays} day{(worstDays == 1 ? "" : "s")}.");
+            }
+            else if (AvailableRations < weekNeed * 2)
+            {
+                float weeks = AvailableRations / (float)weekNeed;
+                log.Add($"Rations low — {AvailableRations} left, about {weeks:0.#} shifts.");
+            }
+
+            SettleWater(log, wasteProcessed);
+
+            // Item 14: everyone gets a basic day off from shift 1 (no seat limit, no skip penalty).
+            // Urban Green Commons seats (not the locked Command Post 12) are the better day off.
+            commonsFaithGain = 0;
+            var needers = new List<MainGameColonist>();
+            foreach (var c in Roster)
+            {
+                if (c.State == ColonistState.Resting || c.State == ColonistState.Sick
+                    || c.State == ColonistState.Surveying || c.State == ColonistState.SuitingUp)
+                    continue;
+                needers.Add(c);
+                c.HadDayOff = true;
+                c.PendingMorale += MainGameData.DayOffMoraleGain;
+            }
+            int commonsSeats = CommonsDayOffSeats;
+            if (commonsSeats > 0 && needers.Count > 0)
+            {
+                needers.Sort((a, b) => a.Fatigue != b.Fatigue ? b.Fatigue.CompareTo(a.Fatigue) : a.Id.CompareTo(b.Id));
+                int used = Math.Min(commonsSeats, needers.Count);
+                int extra = MainGameData.CommonsDayOffMoraleGain - MainGameData.DayOffMoraleGain;
+                for (int i = 0; i < used; i++)
+                {
+                    needers[i].CommonsDayOff = true;
+                    needers[i].PendingMorale += extra;
+                }
+                if (used > 0)
+                {
+                    commonsFaithGain = MainGameData.CommonsFaithGain;
+                    log.Add("The Commons filled this shift — Faith +1.");
+                }
+            }
+
+            // Waste over storage hurts everyone, and a long backlog makes someone sick.
+            if (daysOverWaste > 0)
+            {
+                foreach (var c in Roster)
+                    c.PendingMorale -= MainGameData.WasteMoraleLossPerDay * daysOverWaste;
+                wasteWeeksOver++;
+                log.Add($"Waste backlog {WasteBacklog}/{MainGameData.WasteStorage} — morale falling.");
+            }
+            else
+            {
+                wasteWeeksOver = 0;
+            }
+
+            // Tired shift workers hand off before this week's fatigue is added (Brian t612u / t614u).
+            RotateShifts(log);
+
+            // Fatigue and the end of rest / sick weeks.
+            foreach (var c in Roster)
+            {
+                switch (c.State)
+                {
+                    case ColonistState.Resting:
+                        c.Fatigue -= MainGameData.RestFatigueRecovery;
+                        c.RestWeeksLeft--;
+                        if (c.RestWeeksLeft <= 0) c.TrySetState(ColonistState.Idle, Week);
+                        break;
+                    case ColonistState.Sick:
+                        c.SickWeeksLeft--;
+                        if (c.SickWeeksLeft <= 0) c.TrySetState(ColonistState.Idle, Week);
+                        break;
+                    case ColonistState.Idle:
+                        if (!c.HadDayOff) c.Fatigue -= MainGameData.IdleFatigueRecoveryPerWeek;
+                        break;
+                    default:
+                        if (crewWorking) c.Fatigue += ShiftFatigueFor(c);
+                        break;
+                }
+                c.Fatigue += MainGameData.HungryFatiguePerDay * c.HungryDaysThisWeek;
+                if (c.Thirsty) c.Fatigue += MainGameData.ThirstyFatigue;
+                if (c.HadDayOff)
+                    c.Fatigue -= c.CommonsDayOff
+                        ? MainGameData.DayOffFatigueRecovery * 2
+                        : MainGameData.DayOffFatigueRecovery;
+                c.Fatigue = Math.Clamp(c.Fatigue, 0, 100);
+            }
+
+            if (wasteWeeksOver >= MainGameData.WasteSickWeeks)
+            {
+                MainGameColonist pick = null;
+                foreach (var c in Roster)
+                {
+                    if (c.State == ColonistState.Sick || c.State == ColonistState.Surveying
+                        || c.State == ColonistState.SuitingUp)
+                        continue;
+                    if (pick == null) { pick = c; continue; }
+                    // Resilience (item 13): sturdier colonists are less likely to be the one who falls sick.
+                    int cm = c.Morale + c.PendingMorale + ResilienceSickBias(c),
+                        pm = pick.Morale + pick.PendingMorale + ResilienceSickBias(pick);
+                    if (cm != pm) { if (cm < pm) pick = c; continue; }
+                    if (c.Fatigue != pick.Fatigue) { if (c.Fatigue > pick.Fatigue) pick = c; continue; }
+                }
+                if (pick != null && pick.TrySetState(ColonistState.Sick, Week))
+                {
+                    pick.SickWeeksLeft = 1;
+                    log.Add($"{pick.FirstName} is sick — waste piled up for {wasteWeeksOver} shifts.");
+                }
+            }
+
+            // Worn-out colonists rest a week when a bed or lander bunk is free. Builders and survey crews finish first.
+            int freeBeds = TotalBeds() + MainGameData.CommandPostRestBunks - CountState(ColonistState.Resting);
+            var tiredOut = new List<MainGameColonist>();
+            foreach (var c in Roster)
+            {
+                if (c.Fatigue < MainGameData.FatigueRestThreshold) continue;
+                if (c.State != ColonistState.Idle && c.State != ColonistState.Operating
+                    && c.State != ColonistState.Researching)
+                    continue;
+                tiredOut.Add(c);
+            }
+            if (tiredOut.Count > 0)
+            {
+                tiredOut.Sort((a, b) => a.Fatigue != b.Fatigue ? b.Fatigue.CompareTo(a.Fatigue) : a.Id.CompareTo(b.Id));
+                var resting = new List<MainGameColonist>();
+                var exhausted = new List<MainGameColonist>();
+                foreach (var c in tiredOut)
+                {
+                    if (freeBeds > 0 && c.TrySetState(ColonistState.Resting, Week))
+                    {
+                        c.RestWeeksLeft = 1;
+                        freeBeds--;
+                        resting.Add(c);
+                    }
+                    else
+                    {
+                        exhausted.Add(c);
+                    }
+                }
+                if (resting.Count > 0)
+                    log.Add($"{NameList(resting)} {IsAre(resting)} resting this shift — worked too long.");
+                if (exhausted.Count > 0)
+                    log.Add($"{NameList(exhausted)} {IsAre(exhausted)} exhausted — no free bed to rest in.");
+            }
+        }
+
+        /// <summary>
+        /// Water, once per week, AFTER End Week ran the Atmosphere Processor. Sources in order: stock,
+        /// Command Post reclaimer, recycled waste, then refined ice — only ice above one more week of
+        /// processor ice, so the Atmosphere Processor never loses ice (or air) to drinking water.
+        /// </summary>
+        void SettleWater(List<string> log, int wasteProcessed)
+        {
+            IceToWaterLastWeek = 0;
+            var wasThirsty = new HashSet<int>();
+            foreach (var c in Roster)
+            {
+                if (c.Thirsty) wasThirsty.Add(c.Id);
+                c.Thirsty = false;
+            }
+
+            int recycled = wasteProcessed / Math.Max(1, MainGameData.WastePerRecycledWater);
+            int made = MainGameData.CommandPostWaterPerWeek + recycled;
+            int need = Roster.Count * MainGameData.WaterPerColonistPerWeek;
+            int start = Water;
+            Water += made;
+
+            if (Water < need)
+            {
+                int spareIce = Math.Max(0, IceStock - IceReservedForProcessors());
+                int perIce = Math.Max(1, MainGameData.WaterPerIce);
+                int iceWanted = (need - Water + perIce - 1) / perIce;
+                int ice = Math.Min(iceWanted, spareIce);
+                if (ice > 0)
+                {
+                    IceStock -= ice;
+                    IceToWaterLastWeek = ice;
+                    Water += ice * perIce;
+                    made += ice * perIce;
+                    log.Add($"+{ice * perIce} water from {ice} leftover ice.");
+                }
+            }
+            WaterMadeLastWeek = made;
+
+            int drunk = Math.Min(need, Water);
+            Water -= drunk;
+            int shortUnits = need - drunk;
+            if (shortUnits > 0)
+            {
+                // One unit is one colonist-week. The survey team carries theirs, last week's thirsty drink next.
+                var order = new List<MainGameColonist>(Roster);
+                order.Sort((a, b) =>
+                {
+                    bool aw = a.State == ColonistState.Surveying || a.State == ColonistState.SuitingUp;
+                    bool bw = b.State == ColonistState.Surveying || b.State == ColonistState.SuitingUp;
+                    if (aw != bw) return aw ? -1 : 1;
+                    bool at = wasThirsty.Contains(a.Id), bt = wasThirsty.Contains(b.Id);
+                    if (at != bt) return at ? -1 : 1;
+                    return a.Id.CompareTo(b.Id);
+                });
+                int thirstyPeople = 0;
+                for (int i = order.Count - shortUnits; i < order.Count; i++)
+                {
+                    if (i < 0) continue;
+                    order[i].Thirsty = true;
+                    order[i].PendingMorale -= MainGameData.ThirstyMoraleLoss;
+                    thirstyPeople++;
+                }
+                log.Add($"Water short — {thirstyPeople} colonist{(thirstyPeople == 1 ? "" : "s")} went thirsty. No spare ice after the Atmosphere Processor.");
+            }
+            else if (Water < start && Water < need)
+            {
+                float weeks = Water / (float)Math.Max(1, need);
+                log.Add($"Water low — {Water} left, about {weeks:0.#} shifts.");
+            }
+        }
+
+        /// <summary>Ice kept back for next week's Atmosphere Processors (at least one processor's worth).</summary>
+        int IceReservedForProcessors()
+        {
+            int processors = 0;
+            foreach (var t in Board.Tiles)
+                if (t.Building == MainGameBuildingId.Oxygen && !t.Broken) processors++;
+            return Math.Max(1, processors) * MainGameData.Get(MainGameBuildingId.Oxygen).IceConsumedPerWeek;
+        }
+
+        // ── Early warnings: forecast the coming End Week so the player can act first ──
+
+        /// <summary>One forecast warning. Higher severity re-shows the same warning within a week.</summary>
+        public sealed class ColonyAlert
+        {
+            public string Key;
+            public int Severity;
+            public string Text;
+        }
+
+        readonly Dictionary<string, (int week, int severity)> alertsShown = new();
+        int materialsWarnAffordable = -1;
+
+        void ResetAlerts()
+        {
+            alertsShown.Clear();
+            complaintsShown.Clear();
+            materialsWarnAffordable = -1;
+        }
+
+        /// <summary>
+        /// What will go wrong at the next End Week (or when the shuttle lands) unless the player acts.
+        /// Pure read: nothing in the colony changes.
+        /// </summary>
+        public List<ColonyAlert> ForecastAlerts()
+        {
+            var list = new List<ColonyAlert>();
+            int n = Roster.Count;
+            if (n == 0 || ContractCancelled) return list;
+            int days = (int)MainGameColonyTime.DaysPerWeek;
+
+            // Food: landing crates + what the Greenhouses will grow this week.
+            int foodNeed = n * MainGameData.RationsPerColonistPerDay * days;
+            int yield = ForecastGreenhouseYield();
+            int food = AvailableRations;
+            if (food + yield < foodNeed)
+            {
+                int shortMeals = foodNeed - food - yield;
+                Add(list, "food", 3, $"Food runs out this shift — {shortMeals} meal{(shortMeals == 1 ? "" : "s")} short. {Cap(FoodFix())}");
+            }
+            else if (foodNeed > yield)
+            {
+                float weeks = food / (float)(foodNeed - yield);
+                if (weeks < 3f)
+                    Add(list, "food", weeks < 2f ? 2 : 1, $"Rations run out in about {weeks:0.#} shifts — {FoodFix()}");
+            }
+            if (food + yield >= foodNeed && CountFinished(MainGameBuildingId.Greenhouse) > 0 && yield == 0 && ColonistsWorking)
+                Add(list, "greenhouse", 1, "Solar Greenhouse will sit idle — no free Grower or Generalist.");
+
+            // Water: tanks + Command Post + recycled waste, then only spare ice above the processor's.
+            int waterNeed = n * MainGameData.WaterPerColonistPerWeek;
+            int produced = n * MainGameData.WastePerColonistPerDay * days;
+            int processed = Math.Min(WasteCapacityPerDay * days, WasteBacklog + produced);
+            int waterMade = MainGameData.CommandPostWaterPerWeek + processed / Math.Max(1, MainGameData.WastePerRecycledWater);
+            int keepIce = 2 * IceReservedForProcessors();
+            int spareIce = Math.Max(0, IceStock - keepIce);
+            int waterSupply = Water + waterMade + spareIce * MainGameData.WaterPerIce;
+            string waterFix = processed < WasteBacklog + produced
+                ? "Habitat Domes recycle more waste into water."
+                : $"ice above {keepIce} can be refined into water.";
+            if (waterSupply < waterNeed)
+            {
+                int dry = waterNeed - waterSupply;
+                Add(list, "water", 3, $"Water short this shift — {dry} colonist{(dry == 1 ? "" : "s")} will go thirsty. {Cap(waterFix)}");
+            }
+            else if (waterMade < waterNeed)
+            {
+                float weeks = (Water + spareIce * MainGameData.WaterPerIce) / (float)(waterNeed - waterMade);
+                if (weeks < 3f)
+                    Add(list, "water", weeks < 2f ? 2 : 1, $"Water runs low in about {weeks:0.#} shifts — {waterFix}");
+            }
+
+            // Rest: a day off for everyone not resting, sick, or away on the survey.
+            int needers = 0;
+            foreach (var c in Roster)
+            {
+                if (c.State == ColonistState.Resting || c.State == ColonistState.Sick
+                    || c.State == ColonistState.Surveying || c.State == ColonistState.SuitingUp)
+                    continue;
+                needers++;
+            }
+            if (needers > CommonsDayOffSeats)
+                Add(list, "rest", 1, "A Commons would make our days off count.");
+
+            string engineers = EngineersMaterialsWarning();
+            if (!string.IsNullOrEmpty(engineers))
+            {
+                int afford = AffordableNeededBuildingCount();
+                int sev = afford <= 0 ? 3 : afford <= 1 ? 2 : 1;
+                Add(list, "materials", sev, engineers);
+            }
+
+            // Waste: storage fills, then a second week over makes someone sick.
+            int cap = WasteCapacityPerDay;
+            int netPerDay = n * MainGameData.WastePerColonistPerDay - cap;
+            if (netPerDay > 0)
+            {
+                int endOfWeek = WasteBacklog + netPerDay * days;
+                if (endOfWeek > MainGameData.WasteStorage)
+                {
+                    if (wasteWeeksOver >= MainGameData.WasteSickWeeks - 1)
+                        Add(list, "waste", 3, $"Waste stays over {MainGameData.WasteStorage} again this shift — someone will fall sick. Build Habitat Domes (+{MainGameData.HabitatWastePerDay} a day each).");
+                    else
+                        Add(list, "waste", 2, $"Waste passes {MainGameData.WasteStorage} this shift — morale will fall. Build Habitat Domes (+{MainGameData.HabitatWastePerDay} a day each).");
+                }
+                else if (WasteBacklog + netPerDay * days * 2 > MainGameData.WasteStorage)
+                {
+                    Add(list, "waste", 1, $"Waste reaches {MainGameData.WasteStorage} in about 2 shifts — build Habitat Domes (+{MainGameData.HabitatWastePerDay} a day each).");
+                }
+            }
+
+            // The shuttle: 6 more mouths within 2 weeks.
+            if (!ShuttleLanded && ShuttleLandWeek >= 0)
+            {
+                int w = ShuttleLandWeek - Week;
+                if (w >= 1 && w <= 2)
+                {
+                    int n2 = n + MainGameData.MainGameShuttleSize;
+                    var parts = new List<string>(3);
+                    if (cap < n2 * MainGameData.WastePerColonistPerDay) parts.Add($"waste {cap}/{n2 * MainGameData.WastePerColonistPerDay} a day");
+                    int waterGap = n2 * MainGameData.WaterPerColonistPerWeek - waterMade;
+                    if (waterGap > 0 && Water + spareIce * MainGameData.WaterPerIce < waterGap * 3)
+                        parts.Add($"water {waterMade}/{n2 * MainGameData.WaterPerColonistPerWeek} a shift");
+                    if (parts.Count > 0)
+                        Add(list, "shuttle", w == 1 ? 2 : 1, $"Shuttle lands in {w} shift{(w == 1 ? "" : "s")} with {MainGameData.MainGameShuttleSize} more — {string.Join(", ", parts)}.");
+                }
+            }
+
+            // Pads with no crew, and who would be needed.
+            if (ColonistsWorking)
+            {
+                foreach (var site in Board.Sites)
+                {
+                    if (SiteCrewed(site)) continue;
+                    string need = SiteWaitingFor(site.Tile);
+                    string name = MainGameData.Get(site.Id).DisplayName;
+                    Add(list, "crew:" + site.Tile, 1, string.IsNullOrEmpty(need)
+                        ? $"{name} is waiting for a crew."
+                        : $"{name} is waiting — needs {need}.");
+                }
+            }
+
+            // People, by name: about to be too tired, unwilling, hungry, thirsty, or sick.
+            var tired = new List<MainGameColonist>();
+            var nearRefuse = new List<MainGameColonist>();
+            var refusing = new List<MainGameColonist>();
+            var hungry = new List<MainGameColonist>();
+            var thirsty = new List<MainGameColonist>();
+            var sick = new List<MainGameColonist>();
+            int tiredLine = MainGameData.FatigueRestThreshold - MainGameData.WorkFatiguePerWeek;
+            foreach (var c in Roster)
+            {
+                bool working = c.State == ColonistState.Building || c.State == ColonistState.Operating
+                    || c.State == ColonistState.Researching || c.State == ColonistState.Surveying;
+                if (working && c.Fatigue >= tiredLine && c.Fatigue < MainGameData.FatigueRestThreshold) tired.Add(c);
+                if (c.State == ColonistState.Sick) sick.Add(c);
+                if (c.Thirsty) thirsty.Add(c);
+                else if (c.Hungry) hungry.Add(c);
+                if (c.State == ColonistState.Sick || c.State == ColonistState.Resting) continue;
+                if (c.Morale < MainGameData.WorkThreshold) refusing.Add(c);
+                else if (c.Morale < MainGameData.WorkThreshold + 10) nearRefuse.Add(c);
+            }
+            if (refusing.Count > 0)
+                Add(list, "refuse", Math.Min(3, 1 + refusing.Count / 4), $"{NameList(refusing)} refuse{(refusing.Count == 1 ? "s" : "")} new jobs — morale under {MainGameData.WorkThreshold}.");
+            if (nearRefuse.Count > 0)
+                Add(list, "morale", 1, $"{NameList(nearRefuse)} {IsAre(nearRefuse)} close to refusing work — morale near {MainGameData.WorkThreshold}.");
+            if (tired.Count > 0)
+                Add(list, "tired", Math.Min(3, tired.Count), $"{NameList(tired)} {IsAre(tired)} nearly worn out — {(tired.Count == 1 ? "rests" : "rest")} a shift soon.");
+            if (thirsty.Count > 0)
+                Add(list, "thirsty", Math.Min(3, 1 + thirsty.Count / 4), $"{NameList(thirsty)} {IsAre(thirsty)} thirsty — they won't volunteer.");
+            if (hungry.Count > 0)
+                Add(list, "hungry", Math.Min(3, 1 + hungry.Count / 4), $"{NameList(hungry)} {IsAre(hungry)} hungry — they won't volunteer. {HungerFix()}");
+            if (sick.Count > 0)
+                Add(list, "sick", 1, $"{NameList(sick)} {IsAre(sick)} sick this shift — off all jobs.");
+
+            list.Sort((a, b) => b.Severity.CompareTo(a.Severity));
+            return list;
+        }
+
+        static void Add(List<ColonyAlert> list, string key, int severity, string text) =>
+            list.Add(new ColonyAlert { Key = key, Severity = severity, Text = text });
+
+        static string Cap(string s) => string.IsNullOrEmpty(s) ? s : char.ToUpperInvariant(s[0]) + s.Substring(1);
+
+        /// <summary>
+        /// Warnings not shown yet this week (or worse than when shown), most severe first. Marks them shown.
+        /// </summary>
+        public List<string> TakeNewAlerts(int max)
+        {
+            var fresh = new List<string>();
+            if (max <= 0) return fresh;
+            if (AffordableNeededBuildingCount() > MainGameData.MaterialsWarnBuildingLimit)
+                materialsWarnAffordable = -1;
+            foreach (var a in ForecastAlerts())
+            {
+                if (a.Key == "materials")
+                {
+                    int afford = AffordableNeededBuildingCount();
+                    if (materialsWarnAffordable >= 0 && afford >= materialsWarnAffordable)
+                        continue;
+                    materialsWarnAffordable = afford;
+                }
+                else if (alertsShown.TryGetValue(a.Key, out var seen) && seen.week == Week && a.Severity <= seen.severity)
+                    continue;
+                if (a.Key != "materials")
+                    alertsShown[a.Key] = (Week, a.Severity);
+                fresh.Add(a.Text);
+                if (fresh.Count >= max) break;
+            }
+            return fresh;
+        }
+
+        /// <summary>End Week: the top new warnings go into the week log as "Heads up: …".</summary>
+        void AppendHeadsUp(List<string> log)
+        {
+            foreach (string text in TakeNewAlerts(3))
+                log.Add("Heads up: " + text);
+        }
+
+        int ForecastGreenhouseYield()
+        {
+            if (!ColonistsWorking) return 0;
+            bool growerFree = false, generalistFree = false;
+            foreach (var c in Roster)
+            {
+                if (!CanTakeNewJob(c)) continue;
+                if (c.Has(ColonistTrait.Grower)) growerFree = true;
+                else if (c.Has(ColonistTrait.Generalist)) generalistFree = true;
+            }
+            int yield = 0;
+            foreach (var t in Board.Tiles)
+            {
+                if (t.Building != MainGameBuildingId.Greenhouse || t.Broken) continue;
+                var op = FirstCrew(t.Index, ColonistState.Operating);
+                if (op != null) yield += GreenhouseYieldFor(op, t.UpgradeTier);
+                else if (growerFree) { yield += GreenhouseYieldForTrait(ColonistTrait.Grower, MainGameData.ColonistSkillTrained, t.UpgradeTier); growerFree = false; }
+                else if (generalistFree) { yield += GreenhouseYieldForTrait(ColonistTrait.Generalist, MainGameData.ColonistSkillTrained, t.UpgradeTier); generalistFree = false; }
+            }
+            return yield;
+        }
+
+        /// <summary>
+        /// Why hungry colonists still cannot volunteer, given the current greenhouse and ration state.
+        /// </summary>
+        string HungerFix()
+        {
+            int days = (int)MainGameColonyTime.DaysPerWeek;
+            int need = Math.Max(1, Roster.Count * MainGameData.RationsPerColonistPerDay * days);
+            int grown = ForecastGreenhouseYield();
+            int food = AvailableRations;
+            int finished = CountFinished(MainGameBuildingId.Greenhouse);
+            if (finished > 0 && ColonistsWorking && grown == 0)
+                return "The Solar Greenhouse needs a Grower or Generalist on shift.";
+            if (food + grown >= need && finished > 0)
+                return "Food from the Solar Greenhouse is counted when the shift ends.";
+            if (finished > 0)
+                return $"The Solar Greenhouse grows {grown} meal{(grown == 1 ? "" : "s")} a shift; the colony needs {need}. Build another.";
+            bool building = false;
+            foreach (var s in Board.Sites)
+                if (s.Id == MainGameBuildingId.Greenhouse) { building = true; break; }
+            if (building)
+                return "A Solar Greenhouse is still building — harvest comes when it finishes.";
+            if (Unlocked.Contains(MainGameBuildingId.Greenhouse))
+                return "Build a Solar Greenhouse.";
+            return "The Solar Greenhouse card unlocks when the beds goal is done.";
+        }
+
+        string FoodFix()
+        {
+            int finished = CountFinished(MainGameBuildingId.Greenhouse);
+            bool building = false;
+            foreach (var s in Board.Sites)
+                if (s.Id == MainGameBuildingId.Greenhouse) { building = true; break; }
+            if (finished > 0 && ColonistsWorking && ForecastGreenhouseYield() == 0)
+                return "the Solar Greenhouse needs a Grower or Generalist on shift.";
+            if (building)
+                return "a Solar Greenhouse is still building.";
+            if (Unlocked.Contains(MainGameBuildingId.Greenhouse))
+                return finished > 0 ? "build another Solar Greenhouse." : "build a Solar Greenhouse.";
+            return "the Solar Greenhouse card unlocks when the beds goal is done.";
+        }
+
+        string RestFix() => "A Commons would make our days off count.";
+
+        // ── HUD readout ──────────────────────────────────────────────────────────
+
+        /// <summary>Two short lines for the top of the stats panel: needs and who is doing what.</summary>
+        public void AppendNeedsSummary(StringBuilder sb)
+        {
+            int days = (int)MainGameColonyTime.DaysPerWeek;
+            int weekNeed = Math.Max(1, Roster.Count * MainGameData.RationsPerColonistPerDay * days);
+            float weeks = AvailableRations / (float)weekNeed;
+            sb.Append("NEEDS · Food ").Append(AvailableRations).Append(" (").Append(weeks.ToString("0.#")).Append(" shifts)")
+                .Append(" · Water ").Append(Water).Append(" (")
+                .Append((Water / (float)Math.Max(1, Roster.Count * MainGameData.WaterPerColonistPerWeek)).ToString("0.#"))
+                .Append(" shifts)")
+                .Append(" · Rest ").Append(Roster.Count).Append('/').Append(Roster.Count)
+                .Append(" · Waste ").Append(WasteBacklog).Append('/').Append(MainGameData.WasteStorage)
+                .AppendLine();
+
+            sb.Append("CREW · ").Append(CountState(ColonistState.Idle)).Append(" idle");
+            AppendCount(sb, CountState(ColonistState.Building), "building");
+            AppendCount(sb, CountState(ColonistState.Operating), "on shift");
+            AppendCount(sb, CountState(ColonistState.SuitingUp) + CountState(ColonistState.Surveying), "survey");
+            AppendCount(sb, CountState(ColonistState.Researching), "research");
+            AppendCount(sb, CountState(ColonistState.Resting), "resting");
+            AppendCount(sb, CountState(ColonistState.Sick), "sick");
+            sb.AppendLine();
+        }
+
+        /// <summary>Top of the stats panel: needs, crew, and the two most urgent warnings (read only).</summary>
+        void AppendColonyAtAGlance(StringBuilder sb)
+        {
+            if (Roster.Count == 0) return;
+            AppendNeedsSummary(sb);
+            AppendRegolithSummary(sb);
+            AppendCo2Summary(sb);
+            AppendTechSummary(sb);
+            var alerts = ForecastAlerts();
+            for (int i = 0; i < alerts.Count && i < 2; i++)
+                sb.Append("! ").AppendLine(alerts[i].Text);
+            sb.AppendLine();
+        }
+
+        // ── Map dots (MainGameColonistDots reads these; no Unity calls here) ─────
+
+        /// <summary>
+        /// Tile a colonist's map dot belongs on: the build pad or building they run, the Survey Team's
+        /// current trail tile, a bed when resting, else their home (a finished Habitat Domes, or the
+        /// Command Post if none are finished). Idle, suiting up, research, and sick use home.
+        /// </summary>
+        public int ColonistDotTile(MainGameColonist c, int homeTile, int restTile, int surveyTile)
+        {
+            if (c == null) return homeTile;
+            int home = DotHomeTile(c);
+            switch (c.State)
+            {
+                case ColonistState.Building:
+                case ColonistState.Operating:
+                    return c.JobTile >= 0 ? c.JobTile : home;
+                case ColonistState.Surveying:
+                    return surveyTile >= 0 ? surveyTile : home;
+                case ColonistState.Resting:
+                    return restTile >= 0 ? restTile : home;
+                default:
+                    return home;
+            }
+        }
+
+        /// <summary>The Command Post tile (fallback home when no Habitat Domes are finished).</summary>
+        public int DotHomeTile() => HomeTileIndex();
+
+        /// <summary>
+        /// Home tile for a colonist's map dot: a finished Habitat Domes if any exist (spread across
+        /// all finished habitats by round-robin, stable per colonist id, each dome has 10 beds),
+        /// else the Command Post.
+        /// </summary>
+        public int DotHomeTile(MainGameColonist c)
+        {
+            int camp = HomeTileIndex();
+            if (c == null) return camp;
+            int habitats = 0;
+            for (int i = 0; i < Board.Tiles.Count; i++)
+            {
+                var t = Board.Tiles[i];
+                if (t.Building == MainGameBuildingId.Habitat && !t.Broken) habitats++;
+            }
+            if (habitats == 0) return camp;
+            int pick = c.Id % habitats;
+            int n = 0;
+            for (int i = 0; i < Board.Tiles.Count; i++)
+            {
+                var t = Board.Tiles[i];
+                if (t.Building != MainGameBuildingId.Habitat || t.Broken) continue;
+                if (n == pick) return i;
+                n++;
+            }
+            return camp;
+        }
+
+        /// <summary>First finished Habitat Domes (beds) for resting colonists, or -1 (they rest at the Command Post).</summary>
+        public int DotRestTile()
+        {
+            for (int i = 0; i < Board.Tiles.Count; i++)
+            {
+                var t = Board.Tiles[i];
+                if (t.Building == MainGameBuildingId.Habitat && !t.Broken) return i;
+            }
+            return -1;
+        }
+
+        /// <summary>Item 27: outdoor plants whose operator works in a suit. Greenhouse and Science Lab are pressurized, indoor work.</summary>
+        public static bool IsOutdoorOperatorBuilding(MainGameBuildingId id) =>
+            id == MainGameBuildingId.Oxygen
+            || id == MainGameBuildingId.RegolithProcessor
+            || id == MainGameBuildingId.Co2Collector
+            || id == MainGameBuildingId.SabatierPlant;
+
+        /// <summary>
+        /// Item 27: is this colonist's dot outdoors (EVA) right now? True for a build or repair pad, the Survey
+        /// Team (suiting up and on the trail), and operating an outdoor plant. Everything else (idle, resting,
+        /// sick, researching, a greenhouse or lab shift) is inside a pressurized building, so the dot is hidden.
+        /// </summary>
+        public bool DotIsOutdoors(MainGameColonist c)
+        {
+            if (c == null) return false;
+            switch (c.State)
+            {
+                case ColonistState.Building:
+                case ColonistState.Surveying:
+                case ColonistState.SuitingUp:
+                    return true;
+                case ColonistState.Operating:
+                    return c.JobTile >= 0 && c.JobTile < Board.Tiles.Count
+                        && IsOutdoorOperatorBuilding(Board.At(c.JobTile).Building);
+                default:
+                    return false;
+            }
+        }
+
+        /// <summary>Who is on which job, grouped (one short line per job).</summary>
+        void AppendJobs(StringBuilder sb)
+        {
+            var order = new List<string>();
+            var groups = new Dictionary<string, List<string>>();
+            foreach (var c in Roster)
+            {
+                string label;
+                switch (c.State)
+                {
+                    case ColonistState.Building:
+                    {
+                        string site = "a pad";
+                        foreach (var s in Board.Sites)
+                            if (s.Tile == c.JobTile) { site = MainGameData.Get(s.Id).DisplayName; break; }
+                        label = RepairJobLabel(c.JobTile) ?? "Building " + site;
+                        break;
+                    }
+                    case ColonistState.Operating:
+                    {
+                        var tile = c.JobTile >= 0 && c.JobTile < Board.Tiles.Count ? Board.Tiles[c.JobTile] : null;
+                        label = "On shift · " + (tile != null ? MainGameData.Get(tile.Building).DisplayName : "a building");
+                        break;
+                    }
+                    case ColonistState.Researching: label = "Research"; break;
+                    case ColonistState.SuitingUp:
+                    case ColonistState.Surveying: label = "Survey Team"; break;
+                    case ColonistState.Resting: label = "Resting"; break;
+                    case ColonistState.Sick: label = "Sick"; break;
+                    default: label = "Idle"; break;
+                }
+                if (!groups.TryGetValue(label, out var names))
+                {
+                    names = new List<string>();
+                    groups[label] = names;
+                    order.Add(label);
+                }
+                names.Add(c.FirstName);
+            }
+            order.Sort((a, b) => (a == "Idle" ? 1 : 0).CompareTo(b == "Idle" ? 1 : 0));
+            sb.AppendLine("JOBS");
+            foreach (var label in order)
+                sb.Append(label).Append(": ").AppendLine(string.Join(", ", groups[label]));
+        }
+
+        void AppendNeedsAndRoster(StringBuilder sb)
+        {
+            var team = SurveyTeam();
+            if (team.Count > 0)
+                sb.Append("Survey Team: ").Append(NameList(team)).AppendLine();
+
+            int shown = 0, more = 0;
+            var care = new StringBuilder();
+            foreach (var c in Roster)
+            {
+                string why = c.State == ColonistState.Sick ? "sick"
+                    : c.Thirsty ? "thirsty"
+                    : c.Hungry ? "hungry"
+                    : c.Fatigue >= MainGameData.FatigueRestThreshold && c.State != ColonistState.Resting ? "exhausted"
+                    : c.MissedRest ? "no day off"
+                    : null;
+                if (why == null) continue;
+                if (shown >= 4) { more++; continue; }
+                if (shown > 0) care.Append(", ");
+                care.Append(c.FirstName).Append(" (").Append(why).Append(')');
+                shown++;
+            }
+            if (shown > 0)
+            {
+                sb.Append("Needs care: ").Append(care);
+                if (more > 0) sb.Append(" +").Append(more);
+                sb.AppendLine();
+            }
+        }
+
+        static void AppendCount(StringBuilder sb, int n, string label)
+        {
+            if (n <= 0) return;
+            sb.Append(" · ").Append(n).Append(' ').Append(label);
+        }
+
+        // ── Colonist complaints (food, beds, rest) ───────────────────────────────
+
+        /// <summary>A named colonist speaking up about something the colony is about to run out of.</summary>
+        public sealed class ColonistComplaint
+        {
+            public string Key;
+            /// <summary>1 = running low soon, 2 = out / short now.</summary>
+            public int Level;
+            public string Speaker;
+            public string Role;
+            public string Text;
+            public string Line => $"{Speaker} ({Role}): \"{Text}\"";
+        }
+
+        readonly Dictionary<string, (int level, int week)> complaintsShown = new();
+
+        /// <summary>
+        /// What the crew would complain about right now, with real numbers. Pure read.
+        /// Food: runs out within 3 weeks (level 1) or this week (level 2).
+        /// Beds: the shuttle lands within 3 weeks with more people than beds (level 1),
+        /// or people are already without a bed (level 2). Rest: fewer rest seats than people.
+        /// </summary>
+        public List<ColonistComplaint> ForecastComplaints()
+        {
+            var list = new List<ColonistComplaint>();
+            int n = Roster.Count;
+            if (n == 0 || ContractCancelled) return list;
+            int days = (int)MainGameColonyTime.DaysPerWeek;
+
+            int foodNeed = n * MainGameData.RationsPerColonistPerDay * days;
+            int yield = ForecastGreenhouseYield();
+            int food = AvailableRations;
+            if (food + yield < foodNeed)
+            {
+                int shortMeals = foodNeed - food - yield;
+                string grown = yield > 0 ? $" and the greenhouses grow {yield}" : "";
+                string text = food <= 0
+                    ? $"We're out of food. We eat {foodNeed} meals a shift{(yield > 0 ? $", the greenhouses grow {yield}" : "")} and we're {shortMeals} short. {Cap(FoodFix())}"
+                    : $"Food runs out this shift. We have {food} rations{grown}, we eat {foodNeed} a shift, so we're {shortMeals} meals short. {Cap(FoodFix())}";
+                list.Add(MakeComplaint("food", 2, FoodSpeaker(), text));
+            }
+            else if (foodNeed > yield)
+            {
+                float weeks = food / (float)(foodNeed - yield);
+                if (weeks <= 3f)
+                    list.Add(MakeComplaint("food", 1, FoodSpeaker(),
+                        $"We've got about {weeks:0.#} shifts of food left ({food} rations, we eat {foodNeed} a shift{(yield > 0 ? $", greenhouses grow {yield}" : "")}). {Cap(FoodFix())}"));
+            }
+
+            int beds = TotalBeds();
+            var hab = MainGameData.Get(MainGameBuildingId.Habitat);
+            string bedFix = $"Build another Modular Habitat Dome (+{hab.Beds} beds).";
+            if (ShuttleLanded && beds < n)
+            {
+                int without = n - beds;
+                list.Add(MakeComplaint("beds", 2, BedSpeaker(),
+                    $"{without} of us have no bed. There are {beds} beds for {n} people. {bedFix}"));
+            }
+            else if (!ShuttleLanded && ShuttleLandWeek >= 0)
+            {
+                int w = ShuttleLandWeek - Week;
+                int arriving = n + MainGameData.MainGameShuttleSize;
+                if (w >= 0 && w <= 3 && beds < arriving)
+                {
+                    string when = w <= 0 ? "this shift" : $"in {w} shift{(w == 1 ? "" : "s")}";
+                    list.Add(MakeComplaint("beds", 1, BedSpeaker(),
+                        $"The shuttle lands {when} with {MainGameData.MainGameShuttleSize} more people. We only have {beds} beds for {arriving}. {bedFix}"));
+                }
+            }
+
+            int needers = 0;
+            foreach (var c in Roster)
+            {
+                if (c.State == ColonistState.Resting || c.State == ColonistState.Sick
+                    || c.State == ColonistState.Surveying || c.State == ColonistState.SuitingUp)
+                    continue;
+                needers++;
+            }
+            if (needers > CommonsDayOffSeats)
+                list.Add(MakeComplaint("rest", 1, BedSpeaker(),
+                    "A Commons would make our days off count."));
+
+            var overtime = OvertimeComplaint();
+            if (overtime != null) list.Add(overtime);
+            AddHazardComplaints(list);
+
+            list.Sort((a, b) => b.Level.CompareTo(a.Level));
+            return list;
+        }
+
+        /// <summary>
+        /// Overtime (Brian t611u). There is no overtime rule of its own: working colonists gain
+        /// fatigue each week and rest a week at <see cref="MainGameData.FatigueRestThreshold"/> when a bed
+        /// or lander bunk is free; builders finish the build first. "Overtime" here means:
+        /// level 2, someone is past the rest line and still on the job (no free bed, or a build to finish);
+        /// level 1, a shift worker (Atmosphere Processor, Greenhouse, research) reaches the rest line after
+        /// one more week and no free colonist with the right trait could take the shift over.
+        /// The most tired worker speaks and names the job, the numbers, and who the rotation is missing.
+        /// Pure read; changes no fatigue, rest, or job rules.
+        /// </summary>
+        ColonistComplaint OvertimeComplaint()
+        {
+            int limit = MainGameData.FatigueRestThreshold;
+            int nextWeekLine = limit - MainGameData.WorkFatiguePerWeek;
+            int beds = TotalBeds() + MainGameData.CommandPostRestBunks;
+            int resting = CountState(ColonistState.Resting);
+            bool bedFree = beds - resting > 0;
+            var over = new List<MainGameColonist>();
+            var soon = new List<MainGameColonist>();
+            foreach (var c in Roster)
+            {
+                if (c.State == ColonistState.Surveying || c.State == ColonistState.SuitingUp) continue; // away
+                if (c.State != ColonistState.Operating && c.State != ColonistState.Researching
+                    && c.State != ColonistState.Building)
+                    continue;
+                // Past the line with a bed free: they rest at End Week, so only the shift cover matters.
+                bool pastLine = c.Fatigue >= limit && (c.State == ColonistState.Building || !bedFree);
+                if (pastLine) over.Add(c);
+                else if (c.Fatigue >= nextWeekLine && c.State != ColonistState.Building
+                         && FindShiftRelief(c) == null)
+                    soon.Add(c);
+            }
+            var group = over.Count > 0 ? over : soon;
+            if (group.Count == 0) return null;
+            group.Sort((a, b) => a.Fatigue != b.Fatigue ? b.Fatigue.CompareTo(a.Fatigue) : a.Id.CompareTo(b.Id));
+            var who = group[0];
+            string job = JobPhrase(who);
+            string need = ShiftTraitName(who);
+            string others = "";
+            if (group.Count > 1)
+            {
+                var rest = group.GetRange(1, group.Count - 1);
+                others = over.Count > 0
+                    ? $" {NameList(rest)} {IsAre(rest)} past it too."
+                    : $" {NameList(rest)} {IsAre(rest)} close too.";
+            }
+
+            if (over.Count > 0)
+            {
+                if (who.State == ColonistState.Building)
+                    return MakeComplaint("overtime", 2, who,
+                        $"I'm working overtime {job}: fatigue {who.Fatigue}, we rest at {limit}, but the build has to finish first.{others} Give the next build to someone fresher so I can take a shift off.");
+                var relief = FindShiftRelief(who);
+                string dome = $"another Modular Habitat Dome, +{MainGameData.Get(MainGameBuildingId.Habitat).Beds} beds";
+                string fix = relief != null
+                    ? $"Free up a bed ({dome}) so {relief.FirstName} can take my shift."
+                    : $"We need a free bed ({dome}) and another {need} for {ShiftNoun(who)}.";
+                return MakeComplaint("overtime", 2, who,
+                    $"I'm working overtime {job}: fatigue {who.Fatigue}, we rest at {limit}, but there's nowhere to rest: {resting} of us fill all {beds} beds and bunks.{others} {fix}");
+            }
+
+            return MakeComplaint("overtime", 1, who,
+                $"After this shift I'll be into overtime {job} (fatigue {who.Fatigue}, we rest at {limit}), and there's no free {need} to take over my shift.{others} Keep another {need} free for the rotation.");
+        }
+
+        // ── Shift skill and automatic rotation (Brian t612u / t614u) ─────────────
+
+        public static string SkillTitle(int skill)
+        {
+            if (skill >= MainGameData.ColonistSkillExpert) return "Expert";
+            if (skill >= MainGameData.ColonistSkillVeteran) return "Veteran";
+            if (skill <= MainGameData.ColonistSkillRookie) return "Rookie";
+            return "Trained";
+        }
+
+        static int ClampedSkill(MainGameColonist c) =>
+            c == null ? MainGameData.ColonistSkillTrained
+                : Math.Clamp(c.Skill, MainGameData.ColonistSkillRookie, MainGameData.ColonistSkillExpert);
+
+        /// <summary>
+        /// Greenhouse meals a week. A Trained Grower still grows 70 (unchanged) at tier 0.
+        /// Yield is (base + 20 per building tier) × skill / 2, then half if a Generalist is covering.
+        /// At tier 0: Rookie Grower 35, Trained 70, Veteran 105, Expert 140;
+        /// Generalist cover 17, 35, 52, 70.
+        /// </summary>
+        public static int GreenhouseYieldFor(MainGameColonist op) =>
+            GreenhouseYieldFor(op, 0);
+
+        public static int GreenhouseYieldFor(MainGameColonist op, int upgradeTier) =>
+            op == null ? 0 : GreenhouseYieldForTrait(op.Traits, ClampedSkill(op), upgradeTier);
+
+        public static int GreenhouseYieldForTrait(ColonistTrait traits, int skill) =>
+            GreenhouseYieldForTrait(traits, skill, 0);
+
+        public static int GreenhouseYieldForTrait(ColonistTrait traits, int skill, int upgradeTier)
+        {
+            int s = Math.Clamp(skill, MainGameData.ColonistSkillRookie, MainGameData.ColonistSkillExpert);
+            int tier = Math.Clamp(upgradeTier, 0, MainGameData.BuildingUpgradeTierCap);
+            int grower = (MainGameData.GreenhouseRationsPerWeek + MainGameData.GreenhouseUpgradeMeals * tier) * s / 2;
+            return (traits & ColonistTrait.Grower) != 0 ? grower : grower / 2;
+        }
+
+        /// <summary>Weekly work fatigue. Shifts (operating / research) scale with skill: Rookie 20, Trained 15, Veteran 10, Expert 5. Builds and surveys stay at 15.</summary>
+        public static int ShiftFatigueFor(MainGameColonist c)
+        {
+            if (c == null) return MainGameData.WorkFatiguePerWeek;
+            // Endurance (item 13): ±1 fatigue per point away from neutral 3 (TBD). Neutral colonists are unchanged.
+            int endurance = (MainGameData.AttributeNeutral - ClampedAttribute(c.Endurance)) * MainGameData.EnduranceFatigueStep;
+            if (c.State != ColonistState.Operating && c.State != ColonistState.Researching)
+                return Math.Max(1, MainGameData.WorkFatiguePerWeek + endurance);
+            return Math.Max(1, MainGameData.WorkFatiguePerWeek
+                - (ClampedSkill(c) - MainGameData.ColonistSkillTrained) * MainGameData.SkillFatigueStep
+                + endurance);
+        }
+
+        /// <summary>
+        /// At End Week, after this week's harvest and before fatigue is added: a shift worker at
+        /// fatigue 65 or more hands the post to the best free relief (highest skill, then lowest
+        /// fatigue, specialist before Generalist). Builders mid-build and survey crews are left
+        /// alone. No bed is required to hand off; the tired worker rests if they are past 80 and
+        /// a bunk is free, otherwise they go idle.
+        /// </summary>
+        void RotateShifts(List<string> log)
+        {
+            LastRotationNote = "";
+            var tired = new List<MainGameColonist>();
+            foreach (var c in Roster)
+            {
+                if (c.State != ColonistState.Operating && c.State != ColonistState.Researching) continue;
+                if (c.Fatigue >= MainGameData.RotationHandOffFatigue) tired.Add(c);
+            }
+            if (tired.Count == 0) return;
+            tired.Sort((a, b) => a.Fatigue != b.Fatigue ? b.Fatigue.CompareTo(a.Fatigue) : a.Id.CompareTo(b.Id));
+
+            int freeBeds = TotalBeds() + MainGameData.CommandPostRestBunks - CountState(ColonistState.Resting);
+            var taken = new List<MainGameColonist>();
+            foreach (var who in tired)
+            {
+                var relief = FindShiftRelief(who, taken);
+                if (relief == null) continue;
+                var state = who.State;
+                int tile = who.JobTile;
+                taken.Add(relief);
+                if (who.Fatigue >= MainGameData.FatigueRestThreshold && freeBeds > 0
+                    && who.TrySetState(ColonistState.Resting, Week))
+                {
+                    who.RestWeeksLeft = 1;
+                    freeBeds--;
+                }
+                else
+                    who.TrySetState(ColonistState.Idle, Week);
+                relief.TrySetState(state, Week, tile);
+                string line = RotationNote(who, relief);
+                LastRotationNote = string.IsNullOrEmpty(LastRotationNote) ? line : LastRotationNote + " " + line;
+                log?.Add(line);
+            }
+        }
+
+        string RotationNote(MainGameColonist from, MainGameColonist to)
+        {
+            string job = ShiftNoun(from).Replace("my shift", "the shift");
+            // ShiftNoun uses the worker's current state; the tired one is already idle, so pass the relief once they are on the job.
+            if (to.State == ColonistState.Researching) job = "research";
+            else if (to.State == ColonistState.Operating && to.JobTile >= 0 && to.JobTile < Board.Tiles.Count)
+                job = $"the {MainGameData.Get(Board.At(to.JobTile).Building).DisplayName} shift";
+            bool greenhouse = to.State == ColonistState.Operating && to.JobTile >= 0 && to.JobTile < Board.Tiles.Count
+                && Board.At(to.JobTile).Building == MainGameBuildingId.Greenhouse;
+            string role = greenhouse && !to.Has(ColonistTrait.Grower) ? "Generalist" : RoleName(to.Traits);
+            string who = $"{to.FirstName} ({SkillTitle(ClampedSkill(to))} {role}, skill {ClampedSkill(to)})";
+            string tired = $"{from.FirstName} (fatigue {from.Fatigue})";
+            string result;
+            if (to.State == ColonistState.Operating && to.JobTile >= 0 && to.JobTile < Board.Tiles.Count
+                && Board.At(to.JobTile).Building == MainGameBuildingId.Greenhouse)
+            {
+                int y = GreenhouseYieldFor(to);
+                bool cover = !to.Has(ColonistTrait.Grower);
+                result = cover
+                    ? $"Yield is {y} meals a shift — a Generalist covers at half a Grower's output."
+                    : $"Yield is {y} meals a shift.";
+            }
+            else
+            {
+                int fat = ShiftFatigueFor(to);
+                result = fat < MainGameData.WorkFatiguePerWeek
+                    ? $"They tire more slowly ({fat} fatigue a shift)."
+                    : fat > MainGameData.WorkFatiguePerWeek
+                        ? $"They tire faster ({fat} fatigue a shift)."
+                        : $"They tire at the usual rate ({fat} fatigue a shift).";
+            }
+            return $"{who} took over {job} from {tired}. {result}";
+        }
+
+        /// <summary>Best idle, willing, fresh relief for this shift, or null.</summary>
+        MainGameColonist FindShiftRelief(MainGameColonist worker) => FindShiftRelief(worker, null);
+
+        MainGameColonist FindShiftRelief(MainGameColonist worker, List<MainGameColonist> exclude)
+        {
+            ColonistTrait slot = ShiftTrait(worker);
+            if (slot == ColonistTrait.None) return null;
+            var primary = PrimaryTrait(slot);
+            int holdEngineers = 0;
+            if (primary != ColonistTrait.Engineer)
+                holdEngineers = UnstaffedOperatorPosts(MainGameBuildingId.Oxygen);
+            MainGameColonist best = null;
+            foreach (var c in Roster)
+            {
+                if (c == worker || !CanTakeNewJob(c) || (c.Traits & slot) == 0) continue;
+                if (c.Hungry || c.Thirsty) continue;
+                if (c.Fatigue >= MainGameData.RotationReliefMaxFatigue) continue;
+                if (exclude != null && exclude.Contains(c)) continue;
+                if (holdEngineers > 0 && c.Has(ColonistTrait.Engineer))
+                {
+                    int freeEng = 0;
+                    foreach (var o in Roster)
+                    {
+                        if (o == worker || o == c) continue;
+                        if (!CanTakeNewJob(o) || !o.Has(ColonistTrait.Engineer) || o.Hungry || o.Thirsty) continue;
+                        if (o.Fatigue >= MainGameData.RotationReliefMaxFatigue) continue;
+                        if (exclude != null && exclude.Contains(o)) continue;
+                        freeEng++;
+                    }
+                    if (freeEng < holdEngineers) continue;
+                }
+                if (best == null || BetterRelief(c, best, primary)) best = c;
+            }
+            return best;
+        }
+
+        static bool BetterRelief(MainGameColonist a, MainGameColonist b, ColonistTrait primary)
+        {
+            int as_ = ClampedSkill(a), bs = ClampedSkill(b);
+            if (as_ != bs) return as_ > bs;
+            bool ap = a.Has(primary), bp = b.Has(primary);
+            if (ap != bp) return ap;
+            if (a.Fatigue != b.Fatigue) return a.Fatigue < b.Fatigue;
+            return a.Id < b.Id;
+        }
+
+        // ── Request crew (Brian t612u) ───────────────────────────────────────────
+
+        static readonly ColonistTrait[] RequestableTraits =
+        {
+            ColonistTrait.Builder, ColonistTrait.Engineer, ColonistTrait.Surveyor,
+            ColonistTrait.Scientist, ColonistTrait.Grower, ColonistTrait.Hauler, ColonistTrait.Generalist
+        };
+
+        static readonly (string name, ColonistTrait traits)[] ExtraCrewNames =
+        {
+            ("Rosa Lind", ColonistTrait.Engineer),
+            ("Camille Dubois", ColonistTrait.Grower),
+            ("Hector Alvarez", ColonistTrait.Builder),
+            ("Mei Chen", ColonistTrait.Scientist),
+            ("Samir Khan", ColonistTrait.Surveyor),
+            ("Grace Okonkwo", ColonistTrait.Hauler),
+            ("Nils Bergman", ColonistTrait.Generalist),
+            ("Amara Diallo", ColonistTrait.Engineer),
+            ("Pietro Rossi", ColonistTrait.Grower),
+            ("Asha Mensah", ColonistTrait.Builder),
+            ("Lars Holm", ColonistTrait.Scientist),
+            ("Yuki Iwasaki", ColonistTrait.Surveyor),
+            ("Nora Feldman", ColonistTrait.Hauler),
+            ("Omar Farouk", ColonistTrait.Generalist),
+        };
+
+        public bool CrewRequestPending => crewRequestArriveWeek >= 0;
+        public ColonistTrait CrewRequestTrait => crewRequestTrait;
+        public string CrewRequestName => crewRequestName;
+        public int ExtraCrewTotal => extraCrewTotal;
+        public int CrewRequestWeeksLeft =>
+            !CrewRequestPending ? 0 : Math.Max(0, crewRequestArriveWeek - Week);
+
+        public int ExtraCrewOf(ColonistTrait trait) =>
+            extraCrewByType.TryGetValue(trait, out int n) ? n : 0;
+
+        void ClearCrewRequest()
+        {
+            crewRequestTrait = ColonistTrait.None;
+            crewRequestArriveWeek = -1;
+            crewRequestName = "";
+            extraCrewTotal = 0;
+            extraCrewByType.Clear();
+        }
+
+        void ArriveRequestedCrew(List<string> log)
+        {
+            if (!CrewRequestPending || Week + 1 < crewRequestArriveWeek) return;
+            string name = UniqueCrewName(crewRequestName);
+            var who = new MainGameColonist
+            {
+                Id = Roster.Count,
+                Name = name,
+                Traits = crewRequestTrait,
+                Morale = Satisfaction,
+                IdleSinceWeek = Week,
+                Skill = MainGameData.ColonistSkillVeteran
+            };
+            RollAttributes(who);
+            Roster.Add(who);
+            extraCrewTotal++;
+            extraCrewByType.TryGetValue(crewRequestTrait, out int n);
+            extraCrewByType[crewRequestTrait] = n + 1;
+            string line = $"{who.Name} ({SkillTitle(who.Skill)} {RoleName(who.Traits)}) landed and is ready for the rotation.";
+            LastCrewRequestNote = line;
+            log?.Add(line);
+            crewRequestTrait = ColonistTrait.None;
+            crewRequestArriveWeek = -1;
+            crewRequestName = "";
+        }
+
+        /// <summary>
+        /// Pay for a colonist of this type to arrive in two weeks. Cost is
+        /// <see cref="MainGameData.CrewRequestMaterialsCost"/> (starting value, adjustable).
+        /// Unlocks after the shuttle lands. Needs a free bed and three weeks of food.
+        /// </summary>
+        public bool TryRequestCrew(ColonistTrait trait, out string message)
+        {
+            message = CrewRequestRefusal(trait);
+            if (!string.IsNullOrEmpty(message))
+            {
+                LastCrewRequestNote = message;
+                return false;
+            }
+            string name = NextCrewName(trait);
+            if (!TrySpendStock(MainGameResourceId.Minerals, MainGameData.CrewRequestMaterialsCost))
+            {
+                message = $"Need {MainGameData.CrewRequestMaterialsCost} materials (have {GetStock(MainGameResourceId.Minerals)}).";
+                LastCrewRequestNote = message;
+                return false;
+            }
+            crewRequestTrait = trait;
+            crewRequestName = name;
+            crewRequestArriveWeek = Week + MainGameData.CrewRequestArrivalWeeks;
+            int beds = TotalBeds();
+            int after = Roster.Count + 1;
+            message = $"A new {SkillTitle(MainGameData.ColonistSkillVeteran)} {RoleName(trait)}, {name}, lands in {MainGameData.CrewRequestArrivalWeeks} shifts. Beds {after}/{beds} after.";
+            LastCrewRequestNote = message;
+            return true;
+        }
+
+        public string CrewRequestRefusal(ColonistTrait trait)
+        {
+            if ((int)trait == 0 || Array.IndexOf(RequestableTraits, trait) < 0)
+                return "Pick a colonist type to request.";
+            if (!ShuttleLanded)
+                return "Unlocks after the shuttle lands.";
+            if (CrewRequestPending)
+            {
+                int w = CrewRequestWeeksLeft;
+                string when = w <= 0 ? "this shift" : $"in {w} shift{(w == 1 ? "" : "s")}";
+                return $"{crewRequestName} ({RoleName(crewRequestTrait)}) is already on the way, landing {when}.";
+            }
+            if (extraCrewTotal >= CrewRequestCap)
+                return $"The crew is at the cap ({CrewRequestCap} extra colonists).";
+            int haveType = ExtraCrewOf(trait);
+            if (haveType >= MainGameData.CrewRequestMaxPerType)
+                return $"You already have {haveType} extra {RoleName(trait)}s (max {MainGameData.CrewRequestMaxPerType}).";
+            int beds = TotalBeds();
+            int needBeds = Roster.Count + 1;
+            if (beds < needBeds)
+            {
+                var hab = MainGameData.Get(MainGameBuildingId.Habitat);
+                return $"Not enough beds — {beds} beds for {needBeds} people. Build a Modular Habitat Dome first (+{hab.Beds} beds).";
+            }
+            int days = (int)MainGameColonyTime.DaysPerWeek;
+            int foodNeed = needBeds * MainGameData.RationsPerColonistPerDay * days;
+            int yield = ForecastGreenhouseYield();
+            int food = AvailableRations;
+            if (foodNeed > yield)
+            {
+                float weeks = food / (float)(foodNeed - yield);
+                if (food + yield < foodNeed || weeks < 3f)
+                    return $"Food would last only {(food + yield < foodNeed ? 0 : weeks):0.#} shifts with one more person ({food} rations, the colony would eat {foodNeed} a shift). Build a Solar Greenhouse first.";
+            }
+            int have = GetStock(MainGameResourceId.Minerals);
+            if (have < MainGameData.CrewRequestMaterialsCost)
+                return $"Need {MainGameData.CrewRequestMaterialsCost} materials (have {have}).";
+            return "";
+        }
+
+        string NextCrewName(ColonistTrait trait)
+        {
+            foreach (var (name, t) in ExtraCrewNames)
+            {
+                if (t != trait) continue;
+                if (!RosterHasName(name) && crewRequestName != name) return name;
+            }
+            foreach (var (name, _) in ExtraCrewNames)
+                if (!RosterHasName(name) && crewRequestName != name) return name;
+            return RoleName(trait) + " " + (Roster.Count + 1);
+        }
+
+        string UniqueCrewName(string wanted)
+        {
+            if (!RosterHasName(wanted)) return wanted;
+            for (int n = 2; n < 20; n++)
+            {
+                string alt = wanted + " " + n;
+                if (!RosterHasName(alt)) return alt;
+            }
+            return wanted;
+        }
+
+        bool RosterHasName(string name)
+        {
+            foreach (var c in Roster)
+                if (c.Name == name) return true;
+            return false;
+        }
+
+
+        ColonistTrait ShiftTrait(MainGameColonist worker)
+        {
+            if (worker.State == ColonistState.Researching) return ColonistTrait.Scientist;
+            if (worker.State == ColonistState.Operating && worker.JobTile >= 0 && worker.JobTile < Board.Tiles.Count)
+                return OperatorFor(Board.At(worker.JobTile).Building);
+            return ColonistTrait.None;
+        }
+
+        string ShiftTraitName(MainGameColonist worker)
+        {
+            var t = ShiftTrait(worker);
+            if (t == (ColonistTrait.Grower | ColonistTrait.Generalist)) return "Grower or Generalist";
+            if (t == RegolithOperator) return "Hauler or Generalist";
+            if (t == Co2Operator) return "Engineer or Generalist";
+            return t == ColonistTrait.None ? "worker" : t.ToString();
+        }
+
+        string ShiftNoun(MainGameColonist worker)
+        {
+            if (worker.State == ColonistState.Researching) return "research";
+            if (worker.State == ColonistState.Operating && worker.JobTile >= 0 && worker.JobTile < Board.Tiles.Count)
+                return $"the {MainGameData.Get(Board.At(worker.JobTile).Building).DisplayName} shift";
+            return "my shift";
+        }
+
+        string JobPhrase(MainGameColonist worker)
+        {
+            switch (worker.State)
+            {
+                case ColonistState.Researching:
+                case ColonistState.Operating:
+                    return "on " + ShiftNoun(worker);
+                case ColonistState.Building:
+                    foreach (var site in Board.Sites)
+                        if (site.Tile == worker.JobTile)
+                            return $"building the {MainGameData.Get(site.Id).DisplayName}";
+                    if (RepairOnTile(worker.JobTile))
+                        return $"repairing the {MainGameData.Get(Board.Tiles[worker.JobTile].Building).DisplayName}";
+                    return "on the build";
+            }
+            return "on the job";
+        }
+
+        /// <summary>
+        /// Complaints to show now: new, changed, or worse than last time. Each condition speaks at most
+        /// once per week unless it gets worse, and forgets itself once solved so it can speak again later.
+        /// </summary>
+        public List<ColonistComplaint> TakeNewComplaints()
+        {
+            var fresh = new List<ColonistComplaint>();
+            var now = ForecastComplaints();
+            var live = new HashSet<string>();
+            foreach (var c in now) live.Add(c.Key);
+            var solved = new List<string>();
+            foreach (var key in complaintsShown.Keys)
+                if (!live.Contains(key)) solved.Add(key);
+            foreach (var key in solved) complaintsShown.Remove(key);
+
+            foreach (var c in now)
+            {
+                if (complaintsShown.TryGetValue(c.Key, out var seen))
+                {
+                    if (c.Level == seen.level) continue;
+                    if (c.Level < seen.level && seen.week == Week) continue;
+                }
+                complaintsShown[c.Key] = (c.Level, Week);
+                // The plain corner alert would say the same thing; the colonist already did.
+                alertsShown[c.Key] = (Week, 3);
+                fresh.Add(c);
+            }
+            return fresh;
+        }
+
+        /// <summary>True while this complaint's condition is still unsolved.</summary>
+        public bool ComplaintStillActive(string key)
+        {
+            foreach (var c in ForecastComplaints())
+                if (c.Key == key) return true;
+            return false;
+        }
+
+        ColonistComplaint MakeComplaint(string key, int level, MainGameColonist who, string text) => new ColonistComplaint
+        {
+            Key = key,
+            Level = level,
+            Speaker = who != null && !string.IsNullOrEmpty(who.Name) ? who.Name : "Crew",
+            Role = who != null ? RoleName(who.Traits) : "Colonist",
+            Text = text
+        };
+
+        static string RoleName(ColonistTrait traits)
+        {
+            foreach (ColonistTrait t in new[] { ColonistTrait.Grower, ColonistTrait.Engineer, ColonistTrait.Builder,
+                         ColonistTrait.Scientist, ColonistTrait.Surveyor, ColonistTrait.Hauler, ColonistTrait.Generalist })
+                if ((traits & t) != 0) return t.ToString();
+            return "Colonist";
+        }
+
+        MainGameColonist FoodSpeaker()
+        {
+            foreach (var c in Roster) if (c.Hungry && c.State != ColonistState.Surveying) return c;
+            foreach (var c in Roster) if (c.Has(ColonistTrait.Grower) && c.State != ColonistState.Surveying) return c;
+            return PickSpeaker(0);
+        }
+
+        MainGameColonist BedSpeaker()
+        {
+            foreach (var c in Roster) if (c.MissedRest && c.State != ColonistState.Surveying) return c;
+            return PickSpeaker(3);
+        }
+
+        MainGameColonist PickSpeaker(int salt)
+        {
+            if (Roster.Count == 0) return null;
+            int start = Math.Abs(Week + salt) % Roster.Count;
+            for (int i = 0; i < Roster.Count; i++)
+            {
+                var c = Roster[(start + i) % Roster.Count];
+                if (c.State != ColonistState.Surveying && c.State != ColonistState.SuitingUp) return c;
+            }
+            return Roster[start];
+        }
+
+        // ── Tests / probes ───────────────────────────────────────────────────────
+
+        public void DebugSetRoster(IEnumerable<(string name, ColonistTrait traits)> people)
+        {
+            Roster.Clear();
+            surveyReserved = false;
+            ReservedRations = 0;
+            siteWaitReason.Clear();
+            if (people == null) return;
+            foreach (var (name, traits) in people)
+            {
+                Roster.Add(new MainGameColonist
+                {
+                    Id = Roster.Count,
+                    Name = name,
+                    Traits = traits,
+                    Morale = Satisfaction,
+                    IdleSinceWeek = Week
+                });
+            }
+        }
+
+        public void DebugSetRations(int rations)
+        {
+            Rations = Math.Max(0, rations);
+            ReservedRations = Math.Min(ReservedRations, Rations);
+        }
+
+        public void DebugSetWasteBacklog(int backlog) => WasteBacklog = Math.Max(0, backlog);
+
+        public void DebugSetWater(int water) => Water = Math.Max(0, water);
+
+        public void DebugScheduleShuttle(int landWeek) => ShuttleLandWeek = landWeek;
+    }
+}

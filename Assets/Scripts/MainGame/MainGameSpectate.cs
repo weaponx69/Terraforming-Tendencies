@@ -1,0 +1,790 @@
+using System.Collections.Generic;
+using GameDevTV.RTS.UI;
+using GameDevTV.RTS.Units;
+using TMPro;
+using UnityEngine;
+using UnityEngine.EventSystems;
+using UnityEngine.InputSystem;
+using UnityEngine.UI;
+using PlayerInput = GameDevTV.RTS.Player.PlayerInput;
+
+namespace GameDevTV.RTS.MainGame
+{
+    /// <summary>
+    /// PK item 28 step (a), APPROVED 2026-12-05 (Brian t49u): ride along with a colonist (spectate).
+    /// Tab enters on a colonist at this camp; Tab / Shift+Tab cycles; Esc returns to the tactical camera.
+    /// The camera is a damped third-person follow of that colonist's map dot (<see cref="MainGameColonistDots"/>
+    /// child "ColonistDot_{id}", whatever it renders: sphere or people model). When the dot is hidden inside a
+    /// building the camera holds outside that building ("door cam"). View only: jobs, staffing and the clock
+    /// rules are untouched. Number keys 1–4 set 0.5x / 1x / 2x / 4x in MainGame (also outside the mode).
+    /// Cheap by design: no Find or allocation per frame — the dot, its renderers and the nameplate are cached
+    /// and re-resolved only on enter, cycle, a roster change, or a 0.5 s check; label text rebuilds only on change.
+    /// </summary>
+    [DefaultExecutionOrder(1000)] // after the dots move this frame, before PlayerInput.LateUpdate poses the camera
+    public sealed class MainGameSpectate : MonoBehaviour
+    {
+        public static MainGameSpectate Instance { get; private set; }
+        /// <summary>True while the camera rides along with a colonist.</summary>
+        public static bool IsActive { get; private set; }
+        /// <summary>Roster id of the colonist being followed, or -1.</summary>
+        public static int ColonistId { get; private set; } = -1;
+        /// <summary>Step (d): the player is walking the followed colonist (F). Time runs only while they move.</summary>
+        public static bool IsControlling { get; private set; }
+
+        /// <summary>Orbit slant range while riding along (tactical opening is far wider).</summary>
+        public const float FollowZoom = 9f;
+        /// <summary>Camera focus smoothing (1/s, unscaled so it settles while paused).</summary>
+        const float FollowSharpness = 7f;
+        /// <summary>Door cam: how far in front of the building centre the focus sits, toward the camera.</summary>
+        const float DoorOffset = 2.2f;
+        /// <summary>Dot lift above ground (MainGameColonistDots.DotLift).</summary>
+        const float DotGroundLift = 0.45f;
+        const float ValidateSeconds = 0.5f;
+
+        // Mouselook (Brian t57u): hold right mouse + move to orbit the followed colonist.
+        /// <summary>Lowest camera elevation above the horizon while orbiting (never under the ground).</summary>
+        public const float PitchMinDeg = 4f;
+        /// <summary>Highest elevation (near top-down, never flips over the pole).</summary>
+        public const float PitchMaxDeg = 80f;
+        const float LookDegPerPixel = 0.15f;
+        const float PivotLift = 1.2f;
+        const float MinOrbitRadius = 1.2f;
+        const float MaxOrbitRadius = 200f;
+        const float GroundClearance = 0.6f;
+
+        // Step (d) take control (Brian t59u).
+        /// <summary>Walking pace while controlled (map units per real second).</summary>
+        const float ControlWalkSpeed = 2.5f;
+        /// <summary>A controlled colonist can wander this far (flat) from where control started.</summary>
+        const float ControlRange = 45f;
+        const float CpHullRadiusLocal = 0.95f;
+        const float InsideProbeRadius = 0.25f;
+
+        // Cached state (refreshed on change only).
+        MainGameColony colony;
+        MainGameColonist followed;
+        Transform dotsRoot;
+        Transform dot;
+        readonly List<Renderer> dotRenderers = new(8);
+        Vector3 focus;
+        bool focusPlaced;
+        float nextValidate;
+        float savedZoom = -1f;
+        Vector3 savedFocus;
+        bool hasSavedFocus;
+
+        bool inside;
+        Vector3 insideCenter;
+        Vector3 doorPoint;
+        bool lookEngaged, lookDragging, cursorLocked;
+        ClockGate gate;
+        int controlledId = -1;
+        Vector3 ctlOrigin;
+        float lookYaw, lookPitch, lookRadius, lookZoomRef;
+        string insideName = "";
+        static readonly Collider[] overlapHits = new Collider[16];
+        Transform commandPost;
+
+        // Nameplate.
+        GameObject plateRoot;
+        TextMeshProUGUI plateText;
+        int shownState = -999, shownJob = -999, shownId = -999;
+        bool shownInside, shownControl;
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        static void ResetStatics()
+        {
+            IsActive = false;
+            ColonistId = -1;
+            Instance = null;
+            IsControlling = false;
+            MainGameColonistDots.ControlledId = -1;
+        }
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
+        static void Bootstrap()
+        {
+            if (Instance != null) return;
+            var go = new GameObject("MainGameSpectate");
+            DontDestroyOnLoad(go);
+            go.AddComponent<MainGameSpectate>();
+        }
+
+        void Awake()
+        {
+            if (Instance != null && Instance != this) { Destroy(gameObject); return; }
+            Instance = this;
+        }
+
+        void OnDestroy()
+        {
+            if (Instance == this) Instance = null;
+        }
+
+        // ── Pure helpers (EditMode tests) ─────────────────────────────────────────────
+
+        /// <summary>Next (dir = +1) or previous (dir = -1) roster id after <paramref name="currentId"/>, wrapping. -1 when the roster is empty.</summary>
+        public static int NextColonistId(IReadOnlyList<MainGameColonist> roster, int currentId, int dir)
+        {
+            if (roster == null || roster.Count == 0) return -1;
+            int idx = -1;
+            for (int i = 0; i < roster.Count; i++)
+                if (roster[i] != null && roster[i].Id == currentId) { idx = i; break; }
+            if (idx < 0) return dir < 0 ? roster[roster.Count - 1].Id : roster[0].Id;
+            int n = roster.Count;
+            int next = ((idx + (dir < 0 ? -1 : 1)) % n + n) % n;
+            return roster[next].Id;
+        }
+
+        /// <summary>Number-row speed keys: 1 = 0.5x, 2 = 1x, 3 = 2x, 4 = 4x. Null for any other digit.</summary>
+        public static MainGameTimeLapse.Speed? SpeedForDigit(int digit) => digit switch
+        {
+            1 => MainGameTimeLapse.Speed.Slow,
+            2 => MainGameTimeLapse.Speed.Normal,
+            3 => MainGameTimeLapse.Speed.Fast,
+            4 => MainGameTimeLapse.Speed.Faster,
+            _ => null
+        };
+
+        /// <summary>Apply a speed digit to the clock (same path as the HUD speed buttons). False if nothing changed.</summary>
+        public static bool TryApplySpeedDigit(MainGameTimeLapse clock, int digit)
+        {
+            var speed = SpeedForDigit(digit);
+            if (clock == null || speed == null || clock.RunEnded) return false;
+            clock.SetSpeed(speed.Value);
+            return true;
+        }
+
+        /// <summary>Start riding along with roster id <paramref name="colonistId"/>.</summary>
+        public static void Enter(int colonistId)
+        {
+            if (colonistId < 0) return;
+            bool was = IsActive;
+            IsActive = true;
+            ColonistId = colonistId;
+            if (Instance != null) Instance.OnEntered(!was);
+        }
+
+        /// <summary>Leave ride-along. <paramref name="restoreCamera"/> puts the tactical focus and zoom back.</summary>
+        public static void Exit(bool restoreCamera = true)
+        {
+            if (!IsActive) return;
+            IsActive = false;
+            ColonistId = -1;
+            if (Instance != null) Instance.OnExited(restoreCamera);
+        }
+
+        /// <summary>Esc while riding along (pause menu closed): leave the mode instead of opening the menu.</summary>
+        public static bool ConsumeEscape()
+        {
+            if (!IsActive || PauseMenuUI.IsOpen) return false;
+            if (IsControlling)
+            {
+                // First Esc lets go of the colonist; the next one leaves ride-along.
+                if (Instance != null) Instance.ReleaseControl(true); else IsControlling = false;
+                return true;
+            }
+            Exit();
+            return true;
+        }
+
+        /// <summary>What the nameplate says the colonist is doing.</summary>
+        public static string JobLabel(MainGameColony colony, MainGameColonist c)
+        {
+            if (c == null) return "";
+            switch (c.State)
+            {
+                case ColonistState.Building:
+                    if (colony != null)
+                        foreach (var s in colony.Board.Sites)
+                            if (s.Tile == c.JobTile) return "Building " + MainGameData.Get(s.Id).DisplayName;
+                    return "Building";
+                case ColonistState.Operating:
+                    if (colony != null && c.JobTile >= 0 && c.JobTile < colony.Board.Tiles.Count)
+                        return "On shift · " + MainGameData.Get(colony.Board.Tiles[c.JobTile].Building).DisplayName;
+                    return "On shift";
+                case ColonistState.Researching: return "Research";
+                case ColonistState.SuitingUp: return "Suiting up for the Survey Team";
+                case ColonistState.Surveying: return "Survey Team";
+                case ColonistState.Resting: return "Resting";
+                case ColonistState.Sick: return "Sick";
+                default: return "Idle";
+            }
+        }
+
+        public const string HintLine = "Tab next · Shift+Tab previous · F take control · hold right mouse to look · Esc back to map · Space pause · 1–4 speed";
+        public const string ControlHintLine = "WASD walk · time runs only while you move · Space pause · 1–4 speed · hold right mouse to look · F / Tab / Esc let go";
+
+        public static string NameplateText(MainGameColony colony, MainGameColonist c, bool insideBuilding, string buildingName, bool controlling = false)
+        {
+            if (c == null) return "";
+            string doing = insideBuilding
+                ? $"{c.FirstName} is inside the {(string.IsNullOrEmpty(buildingName) ? "building" : buildingName)}"
+                : JobLabel(colony, c);
+            string head = controlling ? "You control " : "Riding with ";
+            return $"<b>{head}{c.Name}</b>  ·  {doing}\n<size=13><color=#9FB3C8>{(controlling ? ControlHintLine : HintLine)}</color></size>";
+        }
+
+        // ── Runtime ───────────────────────────────────────────────────────────────────
+
+        void Update()
+        {
+            if (!MainGameController.IsActive)
+            {
+                if (IsActive) Exit(false);
+                return;
+            }
+            var kb = Keyboard.current;
+            if (kb != null) HandleKeys(kb);
+            if (!IsActive) return;
+
+            if (MustLeave()) { Exit(restoreCamera: !CardPlacementActive()); return; }
+
+            if (Time.unscaledTime >= nextValidate)
+            {
+                nextValidate = Time.unscaledTime + ValidateSeconds;
+                if (!ValidateFollowed()) return;
+            }
+            if (dot == null && !ResolveDot()) return;
+            if (IsControlling && kb != null) TickControl(kb);
+
+            bool hidden = DotHidden();
+            if (hidden != inside) SetInside(hidden);
+            Vector3 target = inside ? doorPoint : DotGroundPoint();
+            float k = focusPlaced ? 1f - Mathf.Exp(-FollowSharpness * Time.unscaledDeltaTime) : 1f;
+            focus = Vector3.Lerp(focus, target, k);
+            focusPlaced = true;
+            PlayerInput.Instance?.SpectateSetFocus(focus);
+            RefreshPlate(false);
+        }
+
+        // ── Mouselook ─────────────────────────────────────────────────────────────────
+
+        /// <summary>Pitch kept between <see cref="PitchMinDeg"/> and <see cref="PitchMaxDeg"/>.</summary>
+        public static float ClampPitch(float pitchDeg) => Mathf.Clamp(pitchDeg, PitchMinDeg, PitchMaxDeg);
+
+        /// <summary>Camera offset from the pivot for a yaw (around Y, 0 = +Z), elevation and radius.</summary>
+        public static Vector3 OrbitOffset(float yawDeg, float pitchDeg, float radius)
+        {
+            float y = yawDeg * Mathf.Deg2Rad, p = pitchDeg * Mathf.Deg2Rad;
+            float c = Mathf.Cos(p);
+            return new Vector3(Mathf.Sin(y) * c, Mathf.Sin(p), Mathf.Cos(y) * c) * radius;
+        }
+
+        /// <summary>After PlayerInput.LateUpdate (order 0) has posed the camera, re-pose it when the player is looking around.</summary>
+        void LateUpdate()
+        {
+            if (!IsActive || !MainGameController.IsActive) { StopLook(); return; }
+            var pi = PlayerInput.Instance;
+            var cam = pi != null ? pi.GameplayCamera : null;
+            var mouse = Mouse.current;
+            if (cam == null || mouse == null) { SetCursorLock(false); return; }
+
+            if (lookDragging)
+            {
+                if (!mouse.rightButton.isPressed || LookBlocked()) lookDragging = false;
+            }
+            else if (mouse.rightButton.wasPressedThisFrame && !LookBlocked() && !PointerOverUi())
+                lookDragging = true;
+            SetCursorLock(lookDragging);
+
+            if (lookDragging)
+            {
+                if (!lookEngaged) EngageLook(pi, cam);
+                Vector2 d = mouse.delta.ReadValue();
+                lookYaw = Mathf.Repeat(lookYaw + d.x * LookDegPerPixel, 360f);
+                lookPitch = ClampPitch(lookPitch - d.y * LookDegPerPixel);
+            }
+            if (lookEngaged) ApplyLook(pi, cam);
+        }
+
+        static bool LookBlocked()
+        {
+            if (PauseMenuUI.IsOpen || MainMenuUI.IsOpen) return true;
+            var hud = MainGameHUD.Instance;
+            return hud != null && hud.BriefingBlocksClicks;
+        }
+
+        static bool PointerOverUi()
+        {
+            var es = EventSystem.current;
+            return es != null && es.IsPointerOverGameObject();
+        }
+
+        /// <summary>Start from the pose PlayerInput just built, so the view does not jump when the player first looks.</summary>
+        void EngageLook(PlayerInput pi, Camera cam)
+        {
+            Vector3 pivot = PlayerInput.GetCameraFocusPosition() + Vector3.up * PivotLift;
+            Vector3 v = cam.transform.position - pivot;
+            float r = v.magnitude;
+            if (r < MinOrbitRadius) { v = -cam.transform.forward * MinOrbitRadius; r = MinOrbitRadius; }
+            lookYaw = Mathf.Repeat(Mathf.Atan2(v.x, v.z) * Mathf.Rad2Deg, 360f);
+            lookPitch = ClampPitch(Mathf.Asin(Mathf.Clamp(v.y / r, -1f, 1f)) * Mathf.Rad2Deg);
+            lookRadius = r;
+            lookZoomRef = Mathf.Max(0.01f, pi.MainGameSlantZoom);
+            lookEngaged = true;
+        }
+
+        /// <summary>Orbit radius follows the normal scroll zoom (PlayerInput clamps it to the existing limits).</summary>
+        void ApplyLook(PlayerInput pi, Camera cam)
+        {
+            float r = Mathf.Clamp(lookRadius * pi.MainGameSlantZoom / lookZoomRef, MinOrbitRadius, MaxOrbitRadius);
+            Vector3 pivot = PlayerInput.GetCameraFocusPosition() + Vector3.up * PivotLift;
+            Vector3 pos = pivot + OrbitOffset(lookYaw, lookPitch, r);
+            float floor = GameDevTV.RTS.Player.ColonyTileGrid.SampleGroundY(pos) + GroundClearance;
+            if (pos.y < floor) pos.y = floor;
+            Vector3 look = pivot - pos;
+            if (look.sqrMagnitude < 0.0001f) return;
+            cam.transform.SetPositionAndRotation(pos, Quaternion.LookRotation(look, Vector3.up));
+        }
+
+        void SetCursorLock(bool on)
+        {
+            if (cursorLocked == on) return;
+            cursorLocked = on;
+            Cursor.lockState = on ? CursorLockMode.Locked : CursorLockMode.None;
+        }
+
+        void StopLook()
+        {
+            lookDragging = false;
+            lookEngaged = false;
+            SetCursorLock(false);
+        }
+
+        void OnDisable()
+        {
+            StopLook();
+            ReleaseControl(true);
+        }
+
+        // ── Step (d): take control ────────────────────────────────────────────────────
+
+        /// <summary>
+        /// Decides the clock speed while the player walks a colonist. Moving runs the speed the player chose (1–4);
+        /// standing still holds 0. Space or a shift-report pause wins until the clock is resumed. Pure, so it is tested.
+        /// </summary>
+        public struct ClockGate
+        {
+            public MainGameTimeLapse.Speed Chosen, Applied, Entry;
+            public bool UserPaused, Changed;
+
+            public void Begin(MainGameTimeLapse.Speed current)
+            {
+                Entry = current;
+                Applied = current;
+                Chosen = current != MainGameTimeLapse.Speed.Pause ? current : MainGameTimeLapse.Speed.Normal;
+                UserPaused = false;
+                Changed = false;
+            }
+
+            /// <summary><paramref name="current"/> is what the clock says now (someone else may have changed it).</summary>
+            public MainGameTimeLapse.Speed Tick(MainGameTimeLapse.Speed current, bool moving)
+            {
+                if (current != Applied)
+                {
+                    if (current == MainGameTimeLapse.Speed.Pause)
+                    {
+                        if (Applied != MainGameTimeLapse.Speed.Pause) { UserPaused = true; Changed = true; }
+                    }
+                    else { UserPaused = false; Chosen = current; Changed = true; }
+                    Applied = current;
+                }
+                var want = moving && !UserPaused ? Chosen : MainGameTimeLapse.Speed.Pause;
+                Applied = want;
+                return want;
+            }
+
+            /// <summary>Clock speed to leave behind when control ends: untouched = what it was; otherwise what the player chose.</summary>
+            public MainGameTimeLapse.Speed ReleaseSpeed() =>
+                !Changed ? Entry : UserPaused ? MainGameTimeLapse.Speed.Pause : Chosen;
+        }
+
+        void BeginControl()
+        {
+            var dots = MainGameColonistDots.Instance;
+            var clock = MainGameTimeLapse.Instance;
+            if (!IsActive || IsControlling || dots == null || dot == null || followed == null
+                || clock == null || clock.RunEnded || CardPlacementActive() || SurveyArmed()) return;
+            Vector3 p = inside ? doorPoint : dot.position;
+            p.y = GroundY(p, dot.position.y - DotGroundLift) + DotGroundLift;
+            if (commandPost == null)
+            {
+                var cp = GameObject.Find("MainGameCommandPost"); // once, on a key press
+                if (cp != null) commandPost = cp.transform;
+            }
+            if (!dots.BeginControl(ColonistId, p)) return;
+            controlledId = ColonistId;
+            ctlOrigin = p;
+            gate.Begin(clock.CurrentSpeed);
+            IsControlling = true;
+            RefreshPlate(true);
+        }
+
+        void ReleaseControl(bool restoreClock)
+        {
+            if (!IsControlling) return;
+            IsControlling = false;
+            var dots = MainGameColonistDots.Instance;
+            if (dots != null) dots.EndControl(controlledId); else MainGameColonistDots.ControlledId = -1;
+            controlledId = -1;
+            var clock = MainGameTimeLapse.Instance;
+            if (restoreClock && clock != null && !clock.RunEnded && !LookBlocked())
+            {
+                var want = gate.ReleaseSpeed();
+                if (clock.CurrentSpeed != want) clock.SetSpeed(want);
+            }
+            if (IsActive) RefreshPlate(true);
+        }
+
+        /// <summary>Walk the dot, then set the clock: running only while moving.</summary>
+        void TickControl(Keyboard kb)
+        {
+            var clock = MainGameTimeLapse.Instance;
+            var dots = MainGameColonistDots.Instance;
+            if (clock == null || dots == null || clock.RunEnded) { ReleaseControl(true); return; }
+            if (LookBlocked()) return; // pause menu, main menu or a shift report owns the clock
+            bool moving = false;
+            Vector2 input = ReadMove(kb);
+            if (input.sqrMagnitude > 0.01f) moving = StepControlled(input, dots);
+            var want = gate.Tick(clock.CurrentSpeed, moving);
+            if (want != clock.CurrentSpeed) clock.SetSpeed(want);
+        }
+
+        static Vector2 ReadMove(Keyboard kb)
+        {
+            Vector2 m = Vector2.zero;
+            if (kb.wKey.isPressed || kb.upArrowKey.isPressed) m.y += 1f;
+            if (kb.sKey.isPressed || kb.downArrowKey.isPressed) m.y -= 1f;
+            if (kb.aKey.isPressed || kb.leftArrowKey.isPressed) m.x -= 1f;
+            if (kb.dKey.isPressed || kb.rightArrowKey.isPressed) m.x += 1f;
+            return m;
+        }
+
+        static float GroundY(Vector3 p, float fallback)
+        {
+            float g = GameDevTV.RTS.Player.ColonyTileGrid.SampleGroundY(p);
+            return Mathf.Abs(g - fallback) > 1.5f ? fallback : g;
+        }
+
+        bool StepControlled(Vector2 input, MainGameColonistDots dots)
+        {
+            var pi = PlayerInput.Instance;
+            var cam = pi != null ? pi.GameplayCamera : null;
+            if (cam == null) return false;
+            Vector3 f = cam.transform.forward;
+            f.y = 0f;
+            if (f.sqrMagnitude < 0.0001f) f = Vector3.forward; else f.Normalize();
+            Vector3 r = new Vector3(f.z, 0f, -f.x);
+            Vector3 dir = f * input.y + r * input.x;
+            if (dir.sqrMagnitude > 1f) dir.Normalize();
+            Vector3 np = dot.position + dir * (ControlWalkSpeed * Time.unscaledDeltaTime);
+            Vector3 off = np - ctlOrigin;
+            off.y = 0f;
+            if (off.sqrMagnitude > ControlRange * ControlRange)
+            {
+                off = off.normalized * ControlRange;
+                np = new Vector3(ctlOrigin.x + off.x, np.y, ctlOrigin.z + off.z);
+            }
+            np.y = GroundY(np, dot.position.y - DotGroundLift) + DotGroundLift;
+            dots.MoveControlled(controlledId, np, !InsideBuildingAt(np)); // item 27: walking into a building hides them; door cam follows
+            return true;
+        }
+
+        bool InsideBuildingAt(Vector3 p)
+        {
+            if (commandPost != null)
+            {
+                float rr = CpHullRadiusLocal * Mathf.Max(0.05f, commandPost.lossyScale.x) + InsideProbeRadius;
+                float dx = p.x - commandPost.position.x, dz = p.z - commandPost.position.z;
+                if (dx * dx + dz * dz < rr * rr) return true;
+            }
+            int n = Physics.OverlapSphereNonAlloc(p, InsideProbeRadius, overlapHits, ~0, QueryTriggerInteraction.Collide);
+            for (int i = 0; i < n; i++)
+                if (overlapHits[i] != null && overlapHits[i].GetComponentInParent<BaseBuilding>() != null) return true;
+            return false;
+        }
+
+        void HandleKeys(Keyboard kb)
+        {
+            bool tab = kb.tabKey.wasPressedThisFrame;
+            int digit = 0;
+            if (kb.digit1Key.wasPressedThisFrame || kb.numpad1Key.wasPressedThisFrame) digit = 1;
+            else if (kb.digit2Key.wasPressedThisFrame || kb.numpad2Key.wasPressedThisFrame) digit = 2;
+            else if (kb.digit3Key.wasPressedThisFrame || kb.numpad3Key.wasPressedThisFrame) digit = 3;
+            else if (kb.digit4Key.wasPressedThisFrame || kb.numpad4Key.wasPressedThisFrame) digit = 4;
+            bool take = kb.fKey.wasPressedThisFrame;
+            if (!tab && !take && digit == 0) return;
+            if (PauseMenuUI.IsOpen || MainMenuUI.IsOpen || TypingInField()) return;
+            var hud = MainGameHUD.Instance;
+            if (hud != null && hud.BriefingBlocksClicks) return;
+
+            if (digit != 0)
+                TryApplySpeedDigit(MainGameTimeLapse.Instance, digit);
+
+            if (take && IsActive)
+            {
+                if (IsControlling) ReleaseControl(true); else BeginControl();
+            }
+
+            if (tab)
+            {
+                var col = MainGameController.Instance != null ? MainGameController.Instance.Colony : null;
+                if (col == null || col.Roster.Count == 0 || CardPlacementActive() || SurveyArmed()) return;
+                int dir = kb.shiftKey.isPressed ? -1 : 1;
+                int id = IsActive ? NextColonistId(col.Roster, ColonistId, dir) : FirstOutdoorColonistId(col);
+                if (IsControlling) ReleaseControl(true); // Tab lets go, then moves on to the next person
+                Enter(id);
+            }
+        }
+
+        static bool TypingInField()
+        {
+            var es = EventSystem.current;
+            var sel = es != null ? es.currentSelectedGameObject : null;
+            return sel != null && (sel.GetComponent<TMP_InputField>() != null || sel.GetComponent<InputField>() != null);
+        }
+
+        static bool CardPlacementActive() => PlayerInput.PlacementGhostActive || PlayerInput.PickedHandIndex >= 0;
+
+        static bool SurveyArmed()
+        {
+            var scan = MainGameDroneScan.Instance;
+            return scan != null && (scan.AwaitingMarkPick || scan.ScanMode);
+        }
+
+        bool MustLeave()
+        {
+            if (MainMenuUI.IsOpen || CardPlacementActive() || SurveyArmed()) return true;
+            var ctrl = MainGameController.Instance;
+            return ctrl == null || !ReferenceEquals(ctrl.Colony, colony);
+        }
+
+        /// <summary>Prefer someone outside on a job so the first view shows a person, not a hull.</summary>
+        int FirstOutdoorColonistId(MainGameColony col)
+        {
+            CacheDotsRoot();
+            if (dotsRoot != null)
+            {
+                for (int i = 0; i < col.Roster.Count; i++)
+                {
+                    var c = col.Roster[i];
+                    var t = dotsRoot.Find("ColonistDot_" + c.Id); // key press only
+                    if (t != null && t.gameObject.activeInHierarchy && AnyRendererOn(t)) return c.Id;
+                }
+            }
+            return col.Roster[0].Id;
+        }
+
+        static readonly List<Renderer> scratchRenderers = new(8);
+
+        static bool AnyRendererOn(Transform t)
+        {
+            t.GetComponentsInChildren(false, scratchRenderers);
+            for (int i = 0; i < scratchRenderers.Count; i++)
+                if (scratchRenderers[i] != null && scratchRenderers[i].enabled) return true;
+            return false;
+        }
+
+        void OnEntered(bool fresh)
+        {
+            if (IsControlling && controlledId != ColonistId) ReleaseControl(true);
+            var ctrl = MainGameController.Instance;
+            colony = ctrl != null ? ctrl.Colony : null;
+            followed = null;
+            if (colony != null)
+                foreach (var c in colony.Roster)
+                    if (c.Id == ColonistId) { followed = c; break; }
+            dot = null;
+            inside = false;
+            insideName = "";
+            nextValidate = Time.unscaledTime + ValidateSeconds;
+            var pi = PlayerInput.Instance;
+            if (fresh && pi != null)
+            {
+                savedZoom = pi.MainGameSlantZoom;
+                savedFocus = PlayerInput.GetCameraFocusPosition();
+                hasSavedFocus = true;
+                focus = savedFocus;
+                focusPlaced = true; // glide from the tactical focus to the colonist
+                pi.PlaytestSetZoomDistance(FollowZoom);
+            }
+            ResolveDot();
+            if (dot != null && DotHidden()) SetInside(true);
+            ShowPlate(true);
+            RefreshPlate(true);
+        }
+
+        void OnExited(bool restoreCamera)
+        {
+            StopLook(); // the tactical camera pose is rebuilt by PlayerInput next frame
+            ReleaseControl(true);
+            var pi = PlayerInput.Instance;
+            if (pi != null && savedZoom > 0f) pi.PlaytestSetZoomDistance(savedZoom);
+            if (restoreCamera && pi != null && hasSavedFocus) pi.SpectateSetFocus(savedFocus);
+            savedZoom = -1f;
+            hasSavedFocus = false;
+            followed = null;
+            dot = null;
+            colony = null;
+            inside = false;
+            focusPlaced = false;
+            ShowPlate(false);
+        }
+
+        /// <summary>Still on the roster? If not (moved camp), ride along with the next person.</summary>
+        bool ValidateFollowed()
+        {
+            if (colony == null) { Exit(false); return false; }
+            if (followed != null && colony.Roster.Contains(followed)) return true;
+            if (colony.Roster.Count == 0) { Exit(); return false; }
+            Enter(NextColonistId(colony.Roster, ColonistId, 1));
+            return IsActive;
+        }
+
+        void CacheDotsRoot()
+        {
+            if (dotsRoot != null) return;
+            var dots = MainGameColonistDots.Instance;
+            if (dots != null) dotsRoot = dots.transform.Find("Dots");
+        }
+
+        bool ResolveDot()
+        {
+            CacheDotsRoot();
+            dot = dotsRoot != null ? dotsRoot.Find("ColonistDot_" + ColonistId) : null; // enter / cycle / rebuild only
+            dotRenderers.Clear();
+            if (dot == null) return false;
+            dot.GetComponentsInChildren(true, dotRenderers);
+            return true;
+        }
+
+        bool DotHidden()
+        {
+            if (!dot.gameObject.activeInHierarchy) return true;
+            for (int i = 0; i < dotRenderers.Count; i++)
+            {
+                var r = dotRenderers[i];
+                if (r != null && r.enabled && r.gameObject.activeInHierarchy) return false;
+            }
+            // A people model may swap renderers at runtime: re-read once before calling the colonist "inside".
+            int before = dotRenderers.Count;
+            dot.GetComponentsInChildren(true, dotRenderers);
+            if (dotRenderers.Count != before)
+                for (int i = 0; i < dotRenderers.Count; i++)
+                    if (dotRenderers[i] != null && dotRenderers[i].enabled && dotRenderers[i].gameObject.activeInHierarchy) return false;
+            return true;
+        }
+
+        Vector3 DotGroundPoint()
+        {
+            Vector3 p = dot.position;
+            p.y -= DotGroundLift;
+            return p;
+        }
+
+        void SetInside(bool now)
+        {
+            inside = now;
+            if (!now) { insideName = ""; return; }
+            // One overlap query on the transition only (not per frame).
+            Vector3 p = dot.position;
+            insideCenter = p;
+            insideName = "";
+            float best = float.MaxValue;
+            int n = Physics.OverlapSphereNonAlloc(p, 3.5f, overlapHits, ~0, QueryTriggerInteraction.Collide);
+            for (int i = 0; i < n; i++)
+            {
+                var b = overlapHits[i] != null ? overlapHits[i].GetComponentInParent<BaseBuilding>() : null;
+                if (b == null) continue;
+                float d = (b.transform.position - p).sqrMagnitude;
+                if (d >= best) continue;
+                best = d;
+                insideCenter = b.transform.position;
+                insideName = b.BuildingSO != null ? b.BuildingSO.Name : "";
+            }
+            if (insideName.Length == 0)
+            {
+                if (commandPost == null)
+                {
+                    var cp = GameObject.Find("MainGameCommandPost"); // transition only, cached
+                    if (cp != null) commandPost = cp.transform;
+                }
+                if (commandPost != null && (commandPost.position - p).sqrMagnitude < 36f)
+                {
+                    insideCenter = commandPost.position;
+                    insideName = "Command Post";
+                }
+            }
+            doorPoint = DoorFocus(); // fixed for this stay, so mouselook orbits a steady door point
+        }
+
+        Vector3 DoorFocus()
+        {
+            var cam = PlayerInput.Instance != null ? PlayerInput.Instance.GameplayCamera : null;
+            Vector3 fwd = cam != null ? cam.transform.forward : Vector3.forward;
+            fwd.y = 0f;
+            if (fwd.sqrMagnitude < 0.0001f) fwd = Vector3.forward; else fwd.Normalize();
+            Vector3 c = insideCenter;
+            return c - fwd * DoorOffset;
+        }
+
+        // ── Nameplate ─────────────────────────────────────────────────────────────────
+
+        void ShowPlate(bool on)
+        {
+            if (on) EnsurePlate();
+            if (plateRoot != null && plateRoot.activeSelf != on) plateRoot.SetActive(on);
+            if (!on) shownId = -999;
+        }
+
+        void RefreshPlate(bool force)
+        {
+            if (plateText == null || followed == null) return;
+            int st = (int)followed.State, job = followed.JobTile;
+            if (!force && st == shownState && job == shownJob && inside == shownInside && ColonistId == shownId && IsControlling == shownControl) return;
+            shownState = st; shownJob = job; shownInside = inside; shownId = ColonistId; shownControl = IsControlling;
+            plateText.text = NameplateText(colony, followed, inside, insideName, IsControlling);
+        }
+
+        void EnsurePlate()
+        {
+            if (plateRoot != null) return;
+            plateRoot = new GameObject("SpectateNameplate", typeof(RectTransform));
+            DontDestroyOnLoad(plateRoot);
+            var canvas = plateRoot.AddComponent<Canvas>();
+            canvas.renderMode = RenderMode.ScreenSpaceOverlay;
+            canvas.sortingOrder = 40;
+            var scaler = plateRoot.AddComponent<CanvasScaler>();
+            scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+            scaler.referenceResolution = new Vector2(1920f, 1080f);
+            scaler.matchWidthOrHeight = 0.5f;
+
+            var panel = new GameObject("Plate", typeof(RectTransform));
+            panel.transform.SetParent(plateRoot.transform, false);
+            var bg = panel.AddComponent<Image>();
+            bg.color = new Color(0.04f, 0.07f, 0.16f, 0.82f);
+            bg.raycastTarget = false;
+            var rt = bg.rectTransform;
+            rt.anchorMin = rt.anchorMax = new Vector2(0.5f, 1f);
+            rt.pivot = new Vector2(0.5f, 1f);
+            rt.anchoredPosition = new Vector2(0f, -(MainGameUiLayout.BannerHeight + 14f));
+            rt.sizeDelta = new Vector2(960f, 62f);
+
+            var textGo = new GameObject("Text", typeof(RectTransform));
+            textGo.transform.SetParent(panel.transform, false);
+            plateText = textGo.AddComponent<TextMeshProUGUI>();
+            plateText.fontSize = 20f;
+            plateText.alignment = TextAlignmentOptions.Center;
+            plateText.color = Color.white;
+            plateText.raycastTarget = false;
+            plateText.richText = true;
+            var trt = plateText.rectTransform;
+            trt.anchorMin = Vector2.zero;
+            trt.anchorMax = Vector2.one;
+            trt.offsetMin = new Vector2(12f, 4f);
+            trt.offsetMax = new Vector2(-12f, -4f);
+            plateRoot.SetActive(false);
+        }
+    }
+}
