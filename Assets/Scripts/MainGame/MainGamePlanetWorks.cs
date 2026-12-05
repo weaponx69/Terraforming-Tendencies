@@ -120,20 +120,24 @@ namespace GameDevTV.RTS.MainGame
             /// <summary>0 = no limit.</summary>
             public int Max;
             public string Effect;
+            /// <summary>Clarity pass (t690u): the plain effect label shown on the card and in the Projects box.</summary>
+            public string Tag;
+            /// <summary>Meters it moves: P air, T temperature, W water, C plants, O oxygen, X protects something.</summary>
+            public string Meters;
         }
 
         public static readonly ProjectDef[] Projects =
         {
-            new ProjectDef { Name = "Greenhouse-gas factory", Cost = 30, Shifts = 3, Max = GreenhouseFactoryMax, Effect = "+6°C to the planet's warming target (super-greenhouse gases)" },
-            new ProjectDef { Name = "Nanorod loft", Cost = 60, Shifts = 4, Max = 1, Effect = "+30°C to the warming target (engineered dust nanorods)" },
-            new ProjectDef { Name = "Orbital mirror", Cost = 50, Shifts = 4, Max = MirrorMax, Effect = "+5°C, and polar CO2 releases 50% faster" },
-            new ProjectDef { Name = "Polar CO2 release", Cost = 25, Shifts = 2, Max = 4, Effect = "Sublimes cap CO2 (ceiling about 0.012 atm in total)" },
-            new ProjectDef { Name = "Comet / ammonia import", Cost = 50, Shifts = 3, Max = 0, Effect = "+0.09 atm and +1.5% water (as ice) on arrival" },
-            new ProjectDef { Name = "Magnetic shield (L1)", Cost = 120, Shifts = 6, Max = 1, Effect = "Cuts atmospheric loss about 10×" },
-            new ProjectDef { Name = "Seed microbes", Cost = 15, Shifts = 2, Max = 1, Effect = "Oxygen starts to rise" },
-            new ProjectDef { Name = "Seed lichen", Cost = 20, Shifts = 2, Max = 1, Effect = "Oxygen rises faster" },
-            new ProjectDef { Name = "Seed plants", Cost = 30, Shifts = 3, Max = 1, Effect = "Plant cover spreads; oxygen climbs with it" },
-            new ProjectDef { Name = "Lowland levee", Cost = 20, Shifts = 2, Max = 1, Effect = "Protects the Hellas camp when seas form" },
+            new ProjectDef { Name = "Greenhouse-gas factory", Cost = 30, Shifts = 3, Max = GreenhouseFactoryMax, Effect = "+6°C to the planet's warming target (super-greenhouse gases)", Tag = "+heat", Meters = "T" },
+            new ProjectDef { Name = "Nanorod loft", Cost = 60, Shifts = 4, Max = 1, Effect = "+30°C to the warming target (engineered dust nanorods)", Tag = "+heat", Meters = "T" },
+            new ProjectDef { Name = "Orbital mirror", Cost = 50, Shifts = 4, Max = MirrorMax, Effect = "+5°C, and polar CO2 releases 50% faster", Tag = "+heat, speeds CO2", Meters = "TP" },
+            new ProjectDef { Name = "Polar CO2 release", Cost = 25, Shifts = 2, Max = 4, Effect = "Sublimes cap CO2 (ceiling about 0.012 atm in total; thicker air also warms a little)", Tag = "+air", Meters = "P" },
+            new ProjectDef { Name = "Comet / ammonia import", Cost = 50, Shifts = 3, Max = 0, Effect = $"+{CometAtmosphere:0.00} atm and +{CometWater:0.#}% water (as ice) on arrival", Tag = "+air +water", Meters = "PW" },
+            new ProjectDef { Name = "Magnetic shield (L1)", Cost = 120, Shifts = 6, Max = 1, Effect = "Cuts atmospheric loss about 10×", Tag = "keeps air from leaking", Meters = "P" },
+            new ProjectDef { Name = "Seed microbes", Cost = 15, Shifts = 2, Max = 1, Effect = "Oxygen starts to rise", Tag = "+O2", Meters = "O" },
+            new ProjectDef { Name = "Seed lichen", Cost = 20, Shifts = 2, Max = 1, Effect = "Oxygen rises faster", Tag = "+O2", Meters = "O" },
+            new ProjectDef { Name = "Seed plants", Cost = 30, Shifts = 3, Max = 1, Effect = "Plant cover spreads; oxygen climbs with it", Tag = "+plants +O2", Meters = "CO" },
+            new ProjectDef { Name = "Lowland levee", Cost = 20, Shifts = 2, Max = 1, Effect = "Protects the Hellas camp when seas form", Tag = "protects Hellas from flooding", Meters = "X" },
         };
 
         public static ProjectDef Def(MainGamePlanetProject p) => Projects[(int)p];
@@ -214,15 +218,24 @@ namespace GameDevTV.RTS.MainGame
         static readonly List<(Renderer r, Color c0)> farGround = new();
         static MaterialPropertyBlock mpb;
         public static Color LastGroundTint { get; private set; } = Color.white;
+        public static float LastGroundGreen { get; private set; }
+        static Vector4[] layerRemapMin0;
 
         /// <summary>
         /// Gaps pass: the ground's colour follows the terraform stages. The camp terrain's layers (built at runtime by
         /// PlanetTerrainBuilder, not assets) are tinted through their diffuse remap; the distant ground meshes get a
         /// property-block tint. Nothing on disk changes.
         /// </summary>
-        public static void TintGround(Color tint)
+        public static void TintGround(Color tint) => TintGround(tint, Color.white, 0f);
+
+        /// <summary>
+        /// Green-end pass: tint is the old multiplier; green (0..1) then blends the ground toward a lush grass colour
+        /// (the textures are orange sand, so a multiplier alone only ever reached olive).
+        /// </summary>
+        public static void TintGround(Color tint, Color lush, float green)
         {
             LastGroundTint = tint;
+            LastGroundGreen = green;
             if (terrain == null)
             {
                 terrain = UnityEngine.Object.FindAnyObjectByType<Terrain>();
@@ -245,7 +258,12 @@ namespace GameDevTV.RTS.MainGame
                     if (layerRemap0 == null || layerRemap0.Length != layers.Length)
                     {
                         layerRemap0 = new Vector4[layers.Length];
-                        for (int i = 0; i < layers.Length; i++) layerRemap0[i] = layers[i] != null ? layers[i].diffuseRemapMax : Vector4.one;
+                        layerRemapMin0 = new Vector4[layers.Length];
+                        for (int i = 0; i < layers.Length; i++)
+                        {
+                            layerRemap0[i] = layers[i] != null ? layers[i].diffuseRemapMax : Vector4.one;
+                            layerRemapMin0[i] = layers[i] != null ? layers[i].diffuseRemapMin : Vector4.zero;
+                        }
                     }
                     bool changed = false;
                     for (int i = 0; i < layers.Length; i++)
@@ -254,8 +272,18 @@ namespace GameDevTV.RTS.MainGame
                         // Only runtime layers: never touch a TerrainLayer asset.
                         if (!string.IsNullOrEmpty(layers[i].name) && layers[i].hideFlags == HideFlags.None && IsAsset(layers[i])) continue;
                         var v0 = layerRemap0[i];
+                        var m0 = layerRemapMin0[i];
                         var v = new Vector4(v0.x * tint.r, v0.y * tint.g, v0.z * tint.b, v0.w);
-                        if (layers[i].diffuseRemapMax != v) { layers[i].diffuseRemapMax = v; changed = true; }
+                        var m = m0;
+                        if (green > 0.001f)
+                        {
+                            // Remap each channel into a narrow band around the lush colour: the sand's detail stays, its orange goes.
+                            var hi = new Vector4(Mathf.Min(1.1f, lush.r * 1.15f), Mathf.Min(1.1f, lush.g * 1.15f), Mathf.Min(1.1f, lush.b * 1.15f), v0.w);
+                            var lo = new Vector4(lush.r * 0.50f, lush.g * 0.50f, lush.b * 0.50f, m0.w);
+                            v = Vector4.Lerp(v, hi, green);
+                            m = Vector4.Lerp(m0, lo, green);
+                        }
+                        if (layers[i].diffuseRemapMax != v || layers[i].diffuseRemapMin != m) { layers[i].diffuseRemapMax = v; layers[i].diffuseRemapMin = m; changed = true; }
                     }
                     if (changed) terrain.terrainData.terrainLayers = layers;
                 }
@@ -267,7 +295,9 @@ namespace GameDevTV.RTS.MainGame
                 {
                     if (r == null) continue;
                     r.GetPropertyBlock(mpb);
-                    mpb.SetColor("_BaseColor", new Color(c0.r * tint.r, c0.g * tint.g, c0.b * tint.b, c0.a));
+                    var far = new Color(c0.r * tint.r, c0.g * tint.g, c0.b * tint.b, c0.a);
+                    if (green > 0.001f) far = Color.Lerp(far, new Color(lush.r * 1.1f, lush.g * 1.1f, lush.b * 1.1f, c0.a), green);
+                    mpb.SetColor("_BaseColor", far);
                     r.SetPropertyBlock(mpb);
                 }
             }
@@ -302,7 +332,193 @@ namespace GameDevTV.RTS.MainGame
         }
 
         /// <summary>A new scene load: capture the scene's own colors again.</summary>
-        public static void Reset() { captured = false; sun = null; terrain = null; layerRemap0 = null; farGround.Clear(); }
+        public static void Reset() { captured = false; sun = null; terrain = null; layerRemap0 = null; layerRemapMin0 = null; farGround.Clear(); }
+    }
+
+    /// <summary>Green-end pass: runtime outdoor flora and ponds. Scene objects only; nothing on disk changes.</summary>
+    public static class MainGameFlora
+    {
+        public const int MaxPieces = 260;
+        public const int MaxPonds = 12;
+
+        enum Kind { Tuft, Bush, Tree }
+        static Transform floraRoot, pondRoot;
+        static readonly List<(Transform t, Kind kind, float h)> pieces = new();
+        static readonly List<Transform> ponds = new();
+        static Mesh tuftMesh, bushMesh, treeMesh;
+        static Material[] greens, treeMats, bushMats, tuftMats;
+        static Material woodMat, pondMat;
+
+        public static int PieceCount => pieces.Count;
+        public static int PondCount => ponds.Count;
+
+        /// <summary>How many pieces for a plant-cover fraction (0..1 of the win cover).</summary>
+        public static int TargetPieces(float cover01) => Mathf.Clamp(5 + Mathf.RoundToInt(Mathf.Clamp01(cover01) * (MaxPieces - 5)), 5, MaxPieces);
+        public static int TargetPonds(float water01) => water01 <= 0.02f ? 0 : Mathf.Clamp(1 + Mathf.RoundToInt(water01 * (MaxPonds - 1)), 1, MaxPonds);
+
+        static float Hash(int n, int k) { float v = Mathf.Sin(n * 12.9898f + k * 78.233f) * 43758.5453f; return v - Mathf.Floor(v); }
+
+        public static void Sync(Transform root, float cover01, float water01)
+        {
+            if (!Application.isPlaying || root == null) return;
+            cover01 = Mathf.Clamp01(cover01);
+            EnsureAssets();
+            if (floraRoot != root)
+            {
+                // New root (scene reload, or the first sync): drop the earlier handful of capsules and start the pool again.
+                for (int i = root.childCount - 1; i >= 0; i--) UnityEngine.Object.Destroy(root.GetChild(i).gameObject);
+                pieces.Clear();
+                floraRoot = root;
+            }
+            Vector3 home = root.position;
+            int want = TargetPieces(cover01);
+            float size = Mathf.Lerp(0.55f, 1.25f, cover01);
+            for (int n = pieces.Count; n < want; n++)
+            {
+                float t = Hash(n, 1);
+                Kind kind = Kind.Tuft;
+                float treeP = Mathf.Clamp01((cover01 - 0.25f) / 0.6f) * 0.24f;
+                if (n < 14 || t < 0.40f) kind = Kind.Bush;
+                if (n >= 16 && t >= 0.40f && t < 0.40f + treeP * 0.9f) kind = Kind.Tree;   // no trees crowding the camp itself
+                if (n >= 14 && t >= 0.40f + treeP * 0.9f) kind = Kind.Tuft;
+                var go = new GameObject("Outdoor Plant");
+                go.transform.SetParent(root, false);
+                var mf = go.AddComponent<MeshFilter>();
+                var mr = go.AddComponent<MeshRenderer>();
+                int shade = Mathf.Clamp(Mathf.FloorToInt(Hash(n, 3) * greens.Length), 0, greens.Length - 1);
+                switch (kind)
+                {
+                    case Kind.Tree: mf.sharedMesh = treeMesh; mr.sharedMaterials = new[] { woodMat, greens[shade] }; break;
+                    case Kind.Bush: mf.sharedMesh = bushMesh; mr.sharedMaterials = new[] { woodMat, greens[shade] }; break;
+                    default: mf.sharedMesh = tuftMesh; mr.sharedMaterials = new[] { greens[shade] }; break;
+                }
+                mr.shadowCastingMode = kind == Kind.Tree ? UnityEngine.Rendering.ShadowCastingMode.On : UnityEngine.Rendering.ShadowCastingMode.Off;
+                mr.receiveShadows = false;
+                float a = n * 2.39996f + Hash(n, 4) * 0.6f;
+                float r = 4.6f + 1.62f * Mathf.Sqrt(n + 1f) * (0.8f + 0.4f * Hash(n, 5));
+                go.transform.localPosition = new Vector3(Mathf.Cos(a) * r, 0f, Mathf.Sin(a) * r);
+                go.transform.localRotation = Quaternion.Euler(0f, Hash(n, 6) * 360f, 0f);
+                pieces.Add((go.transform, kind, Hash(n, 2)));
+            }
+            for (int n = 0; n < pieces.Count; n++)
+            {
+                var (tr, kind, h) = pieces[n];
+                if (tr == null) continue;
+                tr.gameObject.SetActive(n < want);
+                float k = kind == Kind.Tree ? 0.85f + 0.5f * h : kind == Kind.Bush ? 0.7f + 0.7f * h : 0.8f + 0.9f * h;
+                float baseScale = kind == Kind.Tuft ? Mathf.Lerp(0.9f, 1.9f, cover01) : kind == Kind.Bush ? Mathf.Lerp(0.8f, 1.5f, cover01) : size * 0.8f;
+                tr.localScale = Vector3.one * baseScale * k;
+                var wp = tr.position;
+                tr.position = new Vector3(wp.x, GroundY(wp, home.y), wp.z);
+            }
+
+            SyncPonds(home, water01);
+        }
+
+        static void SyncPonds(Vector3 home, float water01)
+        {
+            int want = TargetPonds(water01);
+            if (want > 0 && (pondRoot == null))
+            {
+                pondRoot = new GameObject("Outdoor Water").transform;
+                pondRoot.position = home;
+                ponds.Clear();
+            }
+            if (pondRoot == null) return;
+            for (int n = ponds.Count; n < want; n++)
+            {
+                var go = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+                go.name = "Outdoor Pond";
+                var col = go.GetComponent<Collider>(); if (col != null) UnityEngine.Object.Destroy(col);
+                go.transform.SetParent(pondRoot, false);
+                var mr = go.GetComponent<MeshRenderer>();
+                mr.sharedMaterial = pondMat;
+                mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                mr.receiveShadows = false;
+                float a = n * 2.39996f + 0.9f;
+                float r = 8f + 2.3f * n + 3f * Hash(n, 7);
+                go.transform.localPosition = new Vector3(Mathf.Cos(a) * r, 0f, Mathf.Sin(a) * r);
+                ponds.Add(go.transform);
+            }
+            for (int n = 0; n < ponds.Count; n++)
+            {
+                var tr = ponds[n];
+                if (tr == null) continue;
+                tr.gameObject.SetActive(n < want);
+                float d = Mathf.Lerp(1.8f, 5.5f, water01) * (0.7f + 0.6f * Hash(n, 8)) * (n == 0 ? 1.3f : 1f);
+                tr.localScale = new Vector3(d, 0.02f, d * (0.7f + 0.3f * Hash(n, 9)));
+                var wp = tr.position;
+                float y = GroundY(wp, home.y);
+                float rad = d * 0.5f;
+                y = Mathf.Max(y, GroundY(wp + new Vector3(rad, 0f, 0f), y), GroundY(wp - new Vector3(rad, 0f, 0f), y), GroundY(wp + new Vector3(0f, 0f, rad), y), GroundY(wp - new Vector3(0f, 0f, rad), y));
+                tr.position = new Vector3(wp.x, y + 0.06f, wp.z);
+            }
+        }
+
+        static float GroundY(Vector3 world, float fallback)
+        {
+            var t = Terrain.activeTerrain;
+            if (t == null || t.terrainData == null) return fallback;
+            return t.SampleHeight(world) + t.GetPosition().y;
+        }
+
+        static void EnsureAssets()
+        {
+            if (greens != null && greens[0] != null && tuftMesh != null && woodMat != null) return;
+            var probe = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+            probe.SetActive(false);
+            var template = probe.GetComponent<MeshRenderer>().sharedMaterial;
+            var sphere = probe.GetComponent<MeshFilter>().sharedMesh;
+            var cyl = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+            cyl.SetActive(false);
+            var cylMesh = cyl.GetComponent<MeshFilter>().sharedMesh;
+            UnityEngine.Object.Destroy(probe); UnityEngine.Object.Destroy(cyl);
+
+            Material Mat(string n, Color c, float smooth)
+            {
+                var m = new Material(template) { name = n, enableInstancing = true };
+                m.color = c;
+                if (m.HasProperty("_Smoothness")) m.SetFloat("_Smoothness", smooth);
+                if (m.HasProperty("_Metallic")) m.SetFloat("_Metallic", 0f);
+                return m;
+            }
+            greens = new[]
+            {
+                Mat("Flora Deep", new Color(0.10f, 0.42f, 0.12f, 1f), 0.08f),
+                Mat("Flora Green", new Color(0.18f, 0.58f, 0.15f, 1f), 0.08f),
+                Mat("Flora Fresh", new Color(0.30f, 0.70f, 0.20f, 1f), 0.08f),
+                Mat("Flora Lime", new Color(0.50f, 0.74f, 0.22f, 1f), 0.08f),
+                Mat("Flora Teal", new Color(0.16f, 0.52f, 0.34f, 1f), 0.08f),
+            };
+            woodMat = Mat("Flora Wood", new Color(0.36f, 0.24f, 0.14f, 1f), 0.05f);
+            pondMat = Mat("Pond Water", new Color(0.16f, 0.42f, 0.66f, 1f), 0.95f);
+
+            CombineInstance P(Mesh m, Vector3 pos, Vector3 scale, Vector3 euler) => new CombineInstance { mesh = m, transform = Matrix4x4.TRS(pos, Quaternion.Euler(euler), scale) };
+            Mesh Merge(params CombineInstance[] parts) { var m = new Mesh(); m.CombineMeshes(parts, true, true); return m; }
+            Mesh Two(CombineInstance[] wood, CombineInstance[] leaf)
+            {
+                var w = Merge(wood); var l = Merge(leaf);
+                var m = new Mesh { name = "Flora" };
+                m.CombineMeshes(new[] { new CombineInstance { mesh = w, transform = Matrix4x4.identity }, new CombineInstance { mesh = l, transform = Matrix4x4.identity } }, false, false);
+                return m;
+            }
+            // Tree: trunk and a two-lobed crown.
+            treeMesh = Two(
+                new[] { P(cylMesh, new Vector3(0f, 0.85f, 0f), new Vector3(0.22f, 0.85f, 0.22f), Vector3.zero) },
+                new[] { P(sphere, new Vector3(0f, 2.3f, 0f), new Vector3(1.7f, 1.4f, 1.7f), Vector3.zero), P(sphere, new Vector3(0.35f, 3.1f, 0.1f), new Vector3(1.2f, 1.0f, 1.2f), Vector3.zero) });
+            // Bush: a stem and three squashed lobes.
+            bushMesh = Two(
+                new[] { P(cylMesh, new Vector3(0f, 0.1f, 0f), new Vector3(0.12f, 0.1f, 0.12f), Vector3.zero) },
+                new[] { P(sphere, new Vector3(0f, 0.38f, 0f), new Vector3(1.0f, 0.75f, 1.0f), Vector3.zero), P(sphere, new Vector3(0.5f, 0.26f, 0.2f), new Vector3(0.7f, 0.55f, 0.7f), Vector3.zero), P(sphere, new Vector3(-0.45f, 0.24f, -0.15f), new Vector3(0.62f, 0.5f, 0.62f), Vector3.zero) });
+            // Grass tuft: a few thin blades leaning out.
+            tuftMesh = Merge(
+                P(cylMesh, new Vector3(0f, 0.22f, 0f), new Vector3(0.06f, 0.24f, 0.06f), new Vector3(0f, 0f, 0f)),
+                P(cylMesh, new Vector3(0.07f, 0.2f, 0f), new Vector3(0.05f, 0.22f, 0.05f), new Vector3(0f, 0f, -18f)),
+                P(cylMesh, new Vector3(-0.07f, 0.2f, 0.02f), new Vector3(0.05f, 0.2f, 0.05f), new Vector3(0f, 0f, 20f)),
+                P(cylMesh, new Vector3(0f, 0.19f, 0.07f), new Vector3(0.05f, 0.2f, 0.05f), new Vector3(18f, 0f, 0f)),
+                P(cylMesh, new Vector3(0.02f, 0.18f, -0.07f), new Vector3(0.05f, 0.18f, 0.05f), new Vector3(-20f, 0f, 0f)));
+            tuftMesh.name = "Flora Tuft";
+        }
     }
 
     public sealed class MainGameWorksJob
@@ -383,6 +599,194 @@ namespace GameDevTV.RTS.MainGame
             if (PlantsSeeded) c = Color.Lerp(c, new Color(0.42f, 0.70f, 0.36f), Mathf.Clamp01(PlantCover / MainGameWorksData.WinPlantCover) * 0.85f);
             return c;
         }
+
+        static string Count(int n, string one, string many) => n == 1 ? $"1 {one}" : $"{n} {many}";
+        static string Join(List<string> bits)
+        {
+            if (bits.Count == 0) return "";
+            if (bits.Count == 1) return bits[0];
+            return string.Join(", ", bits.GetRange(0, bits.Count - 1)) + " and " + bits[bits.Count - 1];
+        }
+        static string Signed(float v, string fmt) => (v >= 0f ? "+" : "−") + Math.Abs(v).ToString(fmt, System.Globalization.CultureInfo.InvariantCulture);
+
+        /// <summary>Plain-words list of what warms the planet right now (for the shift report).</summary>
+        string HeatSourcesText()
+        {
+            var b = new List<string>();
+            int f = Math.Min(Built(MainGamePlanetProject.GreenhouseFactory), MainGameWorksData.GreenhouseFactoryMax);
+            if (f > 0) b.Add(Count(f, "greenhouse-gas factory", "greenhouse-gas factories"));
+            if (Built(MainGamePlanetProject.NanorodLoft) > 0) b.Add("the nanorod loft");
+            int m = Math.Min(Built(MainGamePlanetProject.OrbitalMirror), MainGameWorksData.MirrorMax);
+            if (m > 0) b.Add(m == 1 ? "the orbital mirror" : $"{m} orbital mirrors");
+            float air = MainGameWorksData.AirGreenhousePerAtm * Math.Min(PlanetAtmosphere, MainGameWorksData.AirGreenhouseCapAtm);
+            if (air >= 0.5f) b.Add($"the thicker air ({Signed(air, "0.0")}°C)");
+            return Join(b);
+        }
+
+        /// <summary>
+        /// Clarity pass (t690u): sentences saying what moved each meter this shift and why, built from the numbers the
+        /// physics just used. Shown in the shift report. Nothing here changes a balance number.
+        /// </summary>
+        List<string> PlanetShiftWhy()
+        {
+            var w = new List<string>();
+            // Temperature
+            string heat = HeatSourcesText();
+            if (Math.Abs(whyDT) >= 0.05f)
+            {
+                if (whyDT > 0f)
+                    w.Add($"Temperature {Signed(whyDT, "0.0")}°C to {PlanetTemperature:0.0}°C from {(heat.Length > 0 ? heat : "the thin air")} (warming target {whyTargetT:0}°C).");
+                else
+                    w.Add($"Temperature {Signed(whyDT, "0.0")}°C to {PlanetTemperature:0.0}°C: it is above the warming target of {whyTargetT:0}°C, which {(heat.Length > 0 ? "comes from " + heat : "has no warming project behind it")}.");
+            }
+            else if (heat.Length == 0 && TerraformChapterActive)
+                w.Add($"Temperature is steady at {PlanetTemperature:0}°C: no warming project is running. A greenhouse-gas factory, mirror or the nanorod loft would raise it.");
+            // Air
+            var air = new List<string>();
+            if (whyCometAtm > 0f) air.Add($"+{whyCometAtm:0.00} atm from the comet");
+            if (whyRelease > 0f)
+            {
+                int st = Built(MainGamePlanetProject.PolarRelease);
+                int mir = Math.Min(Built(MainGamePlanetProject.OrbitalMirror), MainGameWorksData.MirrorMax);
+                air.Add($"{Signed(whyRelease, "0.0000")} atm from {Count(st, "polar release station", "polar release stations")}{(mir > 0 ? " (the mirror speeds them up)" : "")}");
+            }
+            if (whyLoss >= 0.00005f)
+                air.Add($"{Signed(-whyLoss, "0.0000")} atm leaking to space{(MagneticShieldOnline ? " (the magnetic shield cuts this 10×)" : "; a magnetic shield would cut this 10×")}");
+            if (whyCapsCold) air.Add("the caps are too cold to release CO2 (they need −55°C)");
+            if (air.Count > 0)
+                w.Add($"Air {PlanetAtmosphere:0.000} atm: {string.Join("; ", air)}.");
+            // Water
+            if (!LiquidWaterPossible)
+            {
+                if (TerraformChapterActive && PlanetWater <= 0.0001f)
+                    w.Add($"Water cannot stand yet: it needs 0°C (now {PlanetTemperature:0}°C) and {MainGameWorksData.ArmstrongAtm:0.000} atm of air (now {PlanetAtmosphere:0.000}).");
+            }
+            else if (whyWaterGain > 0.004f)
+            {
+                var src = new List<string>();
+                int pc = FoundedPolarCamps(true);
+                src.Add(pc > 0 ? $"melting caps ({Count(pc, "polar camp", "polar camps")} helping)" : "melting caps");
+                if (whyHarvest > 0.0005f) src.Add("ice drilled at your camps");
+                if (whyThaw > 0.0005f) src.Add("comet ice thawing");
+                w.Add($"Water {Signed(whyWaterGain, "0.00")}% to {PlanetWater:0.0}% from {Join(src)}.");
+            }
+            // Plants
+            if (PlantsSeeded && whyCoverGain > 0.001f)
+            {
+                string why = "";
+                float wf = Mathf.Clamp(PlanetWater / 20f, 0.3f, 1f), tf = Mathf.Clamp(0.5f + (PlanetTemperature - 5f) / 20f, 0.3f, 1f);
+                if (wf < 1f && wf <= tf) why = $", slowed by low water (full speed at 20%)";
+                else if (tf < 1f) why = $", slowed by cold (full speed at 15°C)";
+                w.Add($"Plants {Signed(whyCoverGain, "0.00")}% to {PlantCover:0.0}% (growing at {whyGrowth * 100f:0}% speed{why}).");
+            }
+            else if (PlantsSeeded && PlantCover >= MainGameWorksData.CoverCap - 0.01f)
+                w.Add($"Plants are at the {MainGameWorksData.CoverCap:0}% cap.");
+            // Oxygen
+            if (whyO2 > 0f)
+            {
+                var o = new List<string>();
+                if (MicrobesSeeded) o.Add("microbes");
+                if (LichenSeeded) o.Add("lichen");
+                if (PlantsSeeded) o.Add("plants");
+                w.Add($"Oxygen {Signed(whyO2, "0.000")}% to {PlanetOxygen:0.00}% from {Join(o)}.");
+            }
+            return w;
+        }
+
+        /// <summary>Events from this shift that are not a meter number (flood, settlers) — the rest of the old Planet line.</summary>
+        static List<string> NonMeterParts(List<string> parts)
+        {
+            var r = new List<string>();
+            foreach (var p in parts)
+            {
+                if (p.Contains("atm CO2 from the caps") || p.Contains("°C (heading for") || p.Contains("atm lost to space")
+                    || p.EndsWith("% water", StringComparison.Ordinal) || p.EndsWith("% plants", StringComparison.Ordinal)
+                    || p.EndsWith("% O2", StringComparison.Ordinal) || p.StartsWith("caps too cold", StringComparison.Ordinal)) continue;
+                r.Add(p);
+            }
+            return r;
+        }
+
+        // ---------------- Win meters (How to win panel) ----------------
+
+        public sealed class WinMeter
+        {
+            public string Name;
+            public string Now;
+            public string Target;
+            public float Progress;
+            public bool Met;
+            /// <summary>The projects and other things that push it, with their state.</summary>
+            public string Pushers;
+        }
+
+        string ProjectState(MainGamePlanetProject p)
+        {
+            var d = MainGameWorksData.Def(p);
+            int built = Built(p), q = Queued(p);
+            string cnt = d.Max > 1 ? $" {built}/{d.Max}" : built > 0 ? " ✓" : q > 0 ? " (building)" : "";
+            return d.Name + cnt;
+        }
+
+        public List<WinMeter> WinMeters()
+        {
+            var L = new List<WinMeter>();
+            float tProg = Mathf.Clamp01((PlanetTemperature - MainGameWorksData.BaseTemperature) / (MainGameWorksData.WinTemperature - MainGameWorksData.BaseTemperature));
+            var P = MainGamePlanetProject.PolarRelease;
+            L.Add(new WinMeter
+            {
+                Name = "Air pressure", Now = $"{PlanetAtmosphere:0.000} atm", Target = $"{MainGameWorksData.WinAtmosphere:0.00} atm",
+                Progress = Mathf.Clamp01(PlanetAtmosphere / MainGameWorksData.WinAtmosphere), Met = PlanetAtmosphere + 0.0001f >= MainGameWorksData.WinAtmosphere,
+                Pushers = $"{ProjectState(P)} (caps hold only about {MainGameWorksData.PolarCo2Ceiling:0.000} atm), {ProjectState(MainGamePlanetProject.CometImport)} (+{MainGameWorksData.CometAtmosphere:0.00} atm each; this is how you reach 1 atm). "
+                    + $"The air leaks away slowly: {ProjectState(MainGamePlanetProject.MagneticShield)} cuts that 10×."
+            });
+            L.Add(new WinMeter
+            {
+                Name = "Temperature", Now = $"{PlanetTemperature:0.0}°C", Target = $"{MainGameWorksData.WinTemperature:0}°C",
+                Progress = tProg, Met = PlanetTemperature + 0.0001f >= MainGameWorksData.WinTemperature,
+                Pushers = $"{ProjectState(MainGamePlanetProject.GreenhouseFactory)} (+{MainGameWorksData.GreenhouseFactoryHeat:0}°C each), {ProjectState(MainGamePlanetProject.NanorodLoft)} (+{MainGameWorksData.NanorodHeat:0}°C), "
+                    + $"{ProjectState(MainGamePlanetProject.OrbitalMirror)} (+{MainGameWorksData.MirrorHeat:0}°C each), and thicker air ({MainGameWorksData.AirGreenhousePerAtm:0}°C per atm). Warming target now {TemperatureTarget:0}°C."
+            });
+            L.Add(new WinMeter
+            {
+                Name = "Liquid water", Now = $"{PlanetWater:0.0}%", Target = $"{MainGameWorksData.WinWater:0}%",
+                Progress = Mathf.Clamp01(PlanetWater / MainGameWorksData.WinWater), Met = PlanetWater + 0.0001f >= MainGameWorksData.WinWater,
+                Pushers = (LiquidWaterPossible ? "Water can stand now. " : $"Needs 0°C and {MainGameWorksData.ArmstrongAtm:0.000} atm first. ")
+                    + $"Melting caps (more with polar camps: {FoundedPolarCamps(true)} working), ice drilled at your camps, {ProjectState(MainGamePlanetProject.CometImport)} (+{MainGameWorksData.CometWater:0.#}% each). "
+                    + $"Above {MainGameWorksData.FloodWater:0}% the Hellas camp floods without the {ProjectState(MainGamePlanetProject.LowlandLevee)}."
+            });
+            L.Add(new WinMeter
+            {
+                Name = "Plant cover", Now = $"{PlantCover:0.0}%", Target = $"{MainGameWorksData.WinPlantCover:0}%",
+                Progress = Mathf.Clamp01(PlantCover / MainGameWorksData.WinPlantCover), Met = PlantCover + 0.0001f >= MainGameWorksData.WinPlantCover,
+                Pushers = $"{ProjectState(MainGamePlanetProject.SeedPlants)} (needs lichen, 5°C and 5% water). Then they spread on their own, faster with more water and warmth (full speed at 20% water and 15°C)."
+            });
+            L.Add(new WinMeter
+            {
+                Name = "Oxygen", Now = $"{PlanetOxygen:0.0}%", Target = $"{MainGameWorksData.BreathableOxygen:0}% (in 1 atm air)",
+                Progress = Mathf.Clamp01(PlanetOxygen / MainGameWorksData.BreathableOxygen), Met = Breathable,
+                Pushers = $"{ProjectState(MainGamePlanetProject.SeedMicrobes)}, {ProjectState(MainGamePlanetProject.SeedLichen)} (faster), {ProjectState(MainGamePlanetProject.SeedPlants)} (more with more cover). Most of it comes across the 12-year skips."
+            });
+            L.Add(new WinMeter
+            {
+                Name = "People", Now = $"{PopulationTotal}", Target = $"{MainGameWorksData.WinPopulation}",
+                Progress = Mathf.Clamp01(PopulationTotal / (float)MainGameWorksData.WinPopulation), Met = PopulationTotal >= MainGameWorksData.WinPopulation,
+                Pushers = $"A colony ship lands every {MainGamePopulationData.ShipEveryShifts} shifts if there are free beds and food (build Habitat Domes and Greenhouses); children are born at each 12-year skip. Growth stops at the next population goal."
+            });
+            return L;
+        }
+
+        /// <summary>Green-end pass: how far (0..1) the ground has been taken over by growth, and the grass colour it moves toward.</summary>
+        public float GroundGreen()
+        {
+            float g = 0f;
+            if (LichenSeeded) g = 0.06f;
+            if (PlantsSeeded) g = Mathf.Max(g, 0.12f + 0.78f * Mathf.Pow(Mathf.Clamp01(PlantCover / MainGameWorksData.WinPlantCover), 0.8f));
+            if (LiquidWaterPossible && PlanetWater > 0f) g *= Mathf.Lerp(0.85f, 1f, Mathf.Clamp01(PlanetWater / MainGameWorksData.WinWater));
+            return Mathf.Clamp01(g);
+        }
+
+        public static readonly Color LushGround = new Color(0.26f, 0.58f, 0.20f, 1f);
 
         /// <summary>0 barren … 1 living, for the sky and ground tint.</summary>
         public float PlanetLook =>
@@ -500,6 +904,8 @@ namespace GameDevTV.RTS.MainGame
             TrySpendStock(MainGameResourceId.Minerals, d.Cost);
             worksJobs.Add(new MainGameWorksJob { Project = p, ShiftsLeft = d.Shifts });
             LastPlanetNote = $"{d.Name} started: {d.Shifts} shifts, {d.Cost} Materials. {d.Effect}.";
+            string projectHazard = RollProjectRisk(p);
+            if (projectHazard.Length > 0) LastPlanetNote += " " + projectHazard;
             log?.Add(LastPlanetNote);
             if (Application.isPlaying) MainGameController.Instance?.RefreshHandUnlocks();
             return true;
@@ -559,6 +965,7 @@ namespace GameDevTV.RTS.MainGame
             string line = $"{d.Name} is finished.";
             if (p == MainGamePlanetProject.CometImport)
             {
+                whyCometAtm += MainGameWorksData.CometAtmosphere;
                 PlanetAtmosphere += MainGameWorksData.CometAtmosphere;
                 FrozenWaterReserve += MainGameWorksData.CometWater;
                 line = $"A comet was steered in: +{MainGameWorksData.CometAtmosphere:0.00} atm and {MainGameWorksData.CometWater:0.#}% water as ice.";
@@ -596,8 +1003,17 @@ namespace GameDevTV.RTS.MainGame
             return g;
         }
 
+        // Clarity pass (t690u): what moved the planet this shift, captured by the physics below (numbers unchanged).
+        float whyRelease, whyLoss, whyDT, whyWaterGain, whyMeltBase, whyHarvest, whyThaw, whyCoverGain, whyGrowth, whyO2, whyCometAtm;
+        float whyTempBefore, whyAirBefore, whyAirAfter, whyTargetT;
+        bool whyCapsCold;
+        public IReadOnlyList<string> LastPlanetWhy { get; private set; } = new List<string>();
+
         void TickPlanetPhysics(List<string> log, List<string> parts)
         {
+            whyRelease = whyLoss = whyDT = whyWaterGain = whyMeltBase = whyHarvest = whyThaw = whyCoverGain = whyGrowth = whyO2 = 0f;
+            whyCapsCold = false;
+            whyTempBefore = PlanetTemperature; whyAirBefore = PlanetAtmosphere;
             int stations = Built(MainGamePlanetProject.PolarRelease);
             if (stations > 0 && PolarCo2Left > 0f && PlanetTemperature >= MainGameWorksData.PolarReleaseMinTemperature)
             {
@@ -605,18 +1021,24 @@ namespace GameDevTV.RTS.MainGame
                 float r = Math.Min(PolarCo2Left, MainGameWorksData.PolarReleasePerStation * stations * boost);
                 PolarCo2Left -= r;
                 PlanetAtmosphere += r;
+                whyRelease = r;
                 parts.Add($"+{r:0.0000} atm CO2 from the caps");
                 if (PolarCo2Left <= 0.00001f) log?.Add("The polar caps' CO2 is used up. Only imported volatiles can thicken the air further.");
             }
             else if (stations > 0 && PolarCo2Left > 0f)
+            {
                 parts.Add("caps too cold to release CO2 (needs −55°C)");
+                whyCapsCold = true;
+            }
 
             float dT = (TemperatureTarget - PlanetTemperature) * MainGameWorksData.TempApproachPerShift;
             PlanetTemperature += dT;
+            whyDT = dT; whyTargetT = TemperatureTarget;
             if (Math.Abs(dT) >= 0.05f) parts.Add($"{(dT >= 0 ? "+" : "")}{dT:0.0}°C (heading for {TemperatureTarget:0}°C)");
 
             float loss = AtmosphericLossPerShift;
             PlanetAtmosphere = Math.Max(0f, PlanetAtmosphere - loss);
+            whyLoss = loss;
             if (loss >= 0.00005f) parts.Add($"−{loss:0.0000} atm lost to space{(MagneticShieldOnline ? " (shielded)" : "")}");
 
             if (LiquidWaterPossible)
@@ -626,21 +1048,29 @@ namespace GameDevTV.RTS.MainGame
                 FrozenWaterReserve -= thaw;
                 float before = PlanetWater;
                 PlanetWater = Math.Min(MainGameWorksData.WaterCap, PlanetWater + melt + thaw);
+                whyWaterGain = PlanetWater - before;
+                whyHarvest = IceHarvestedThisWeek * MainGameWorksData.WaterPerHarvestedIce;
+                whyMeltBase = melt - whyHarvest;
+                whyThaw = thaw;
                 if (PlanetWater > before) parts.Add($"+{PlanetWater - before:0.00}% water");
             }
 
             if (PlantsSeeded)
             {
                 float before = PlantCover;
-                PlantCover = Math.Min(MainGameWorksData.CoverCap, PlantCover + MainGameWorksData.CoverPerShift * PlantGrowthFactor());
+                whyGrowth = PlantGrowthFactor();
+                PlantCover = Math.Min(MainGameWorksData.CoverCap, PlantCover + MainGameWorksData.CoverPerShift * whyGrowth);
+                whyCoverGain = PlantCover - before;
                 if (PlantCover > before) parts.Add($"+{PlantCover - before:0.00}% plants");
             }
             float o2 = OxygenGain(false);
             if (o2 > 0f)
             {
                 PlanetOxygen = Math.Min(MainGameWorksData.OxygenCap, PlanetOxygen + o2);
+                whyO2 = o2;
                 parts.Add($"+{o2:0.000}% O2");
             }
+            whyAirAfter = PlanetAtmosphere;
             CheckFlood(log, parts);
         }
 
@@ -944,31 +1374,22 @@ namespace GameDevTV.RTS.MainGame
             if (!Application.isPlaying) return;
             GameDevTV.RTS.Environment.ClimateVisualStages.Instance?.RecalculateTarget();
             MainGamePlanetLookFx.Apply(TerraformChapterActive ? PlanetLook : 0f, Mathf.Clamp01(PlanetAtmosphere));
-            MainGamePlanetLookFx.TintGround(TerraformChapterActive ? GroundTint() : Color.white);
+            if (TerraformChapterActive) MainGamePlanetLookFx.TintGround(GroundTint(), LushGround, GroundGreen());
+            else MainGamePlanetLookFx.TintGround(Color.white);
             if (HasOutdoorPlants) SyncOutdoorPlants();
         }
 
-        /// <summary>Phase 6: more outdoor plants around the camp as planet plant cover grows (5 at first, up to 45).</summary>
+        /// <summary>
+        /// Phase 6 + green-end pass: outdoor growth around the camp scales with plant cover: from a few small shrubs up to a
+        /// lush mix of grass tufts, bushes and trees (about 260 pieces), plus ponds as water stands. Shared meshes and
+        /// materials, no colliders, no shadows on the small stuff.
+        /// </summary>
         void SyncOutdoorPlants()
         {
             var root = GameObject.Find("Outdoor Plants");
             if (root == null) { TrySpawnOutdoorPlants(); root = GameObject.Find("Outdoor Plants"); }
             if (root == null) return;
-            int want = Mathf.Clamp(5 + Mathf.RoundToInt(PlantCover * 0.5f), 5, 45);
-            for (int n = root.transform.childCount; n < want; n++)
-            {
-                float a = n * 2.39996f; // golden angle spiral
-                float r = 4.5f + 0.42f * n;
-                var plant = GameObject.CreatePrimitive(PrimitiveType.Capsule);
-                plant.name = "Outdoor Plant";
-                plant.transform.SetParent(root.transform, false);
-                plant.transform.localPosition = new Vector3(Mathf.Cos(a) * r, 0.35f, Mathf.Sin(a) * r);
-                plant.transform.localScale = new Vector3(0.28f, 0.45f, 0.28f);
-                var rend = plant.GetComponent<Renderer>();
-                if (rend != null) rend.material.color = new Color(0.22f, 0.62f, 0.18f, 1f);
-                var col = plant.GetComponent<Collider>();
-                if (col != null) col.enabled = false;
-            }
+            MainGameFlora.Sync(root.transform, PlantCover / MainGameWorksData.WinPlantCover, Mathf.Clamp01(LiquidWaterPossible ? PlanetWater / MainGameWorksData.WinWater : 0f));
         }
 
         // ---------------- Save ----------------

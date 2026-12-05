@@ -31,6 +31,10 @@ namespace GameDevTV.RTS.UI
         [SerializeField] private Button quitButton;
         Button continueButton;
         Button mainMenuButton;
+        static GameOverUI shown;
+
+        /// <summary>True while a victory or game-over overlay is on screen (world labels stay off it, GB-46).</summary>
+        public static bool AnyVisible => shown != null && shown.IsVisible;
 
         public static void EnsureAllSubscribed()
         {
@@ -69,7 +73,10 @@ namespace GameDevTV.RTS.UI
                 restartButton.onClick.AddListener(RestartScene);
 
             if (quitButton != null)
+            {
                 quitButton.onClick.AddListener(QuitGame);
+                if (MainMenuUI.IsWebPlatform) quitButton.gameObject.SetActive(false); // no Quit in the browser
+            }
         }
 
         public void ActivateHierarchy()
@@ -221,6 +228,8 @@ namespace GameDevTV.RTS.UI
 
             if (overlayPanel != null && overlayPanel != gameObject)
                 overlayPanel.SetActive(true);
+            EnsureContrastBackdrop();
+            shown = this;
 
             if (canvasGroup != null)
             {
@@ -249,8 +258,30 @@ namespace GameDevTV.RTS.UI
             }
         }
 
+        /// <summary>Dark layer behind the headline and text so they read over the scenery (GB-46).</summary>
+        void EnsureContrastBackdrop()
+        {
+            Transform parent = (overlayPanel != null && overlayPanel != gameObject) ? overlayPanel.transform : transform;
+            if (parent.Find("ContrastBackdrop") != null) return;
+            var go = new GameObject("ContrastBackdrop", typeof(RectTransform), typeof(Image), typeof(LayoutElement));
+            go.transform.SetParent(parent, false);
+            go.transform.SetAsFirstSibling();
+            go.GetComponent<LayoutElement>().ignoreLayout = true;
+            var rt = (RectTransform)go.transform;
+            rt.anchorMin = Vector2.zero;
+            rt.anchorMax = Vector2.one;
+            rt.offsetMin = rt.offsetMax = Vector2.zero;
+            var img = go.GetComponent<Image>();
+            img.color = new Color(0.02f, 0.03f, 0.06f, 0.78f);
+            img.raycastTarget = false;
+        }
+
         private void SetPanelHidden()
         {
+            // The Keep Playing and Main Menu buttons are only for the victory screen: do not leave them active but invisible.
+            if (shown == this) shown = null;
+            if (continueButton != null) continueButton.gameObject.SetActive(false);
+            if (mainMenuButton != null) mainMenuButton.gameObject.SetActive(false);
             if (canvasGroup != null)
             {
                 canvasGroup.alpha = 0f;
@@ -286,7 +317,7 @@ namespace GameDevTV.RTS.UI
         {
             bool main = GameDevTV.RTS.MainGame.MainGameController.IsActive;
             if (restartButton != null) restartButton.gameObject.SetActive(!main);
-            if (quitButton != null) quitButton.gameObject.SetActive(!main);
+            if (quitButton != null) quitButton.gameObject.SetActive(!main && !MainMenuUI.IsWebPlatform);
             if (!main)
             {
                 if (continueButton != null) continueButton.gameObject.SetActive(false);
@@ -307,7 +338,7 @@ namespace GameDevTV.RTS.UI
         void RestoreGameOverButtons()
         {
             if (restartButton != null) restartButton.gameObject.SetActive(true);
-            if (quitButton != null) quitButton.gameObject.SetActive(true);
+            if (quitButton != null) quitButton.gameObject.SetActive(!MainMenuUI.IsWebPlatform);
             if (continueButton != null) continueButton.gameObject.SetActive(false);
             if (mainMenuButton != null) mainMenuButton.gameObject.SetActive(false);
         }

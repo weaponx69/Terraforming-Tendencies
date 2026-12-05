@@ -56,7 +56,7 @@ namespace GameDevTV.RTS.MainGame
             {
                 int n = Roster.Count;
                 foreach (var s in planetSectors)
-                    if (s.Founded && s.Index != ActiveCampIndex) n += s.Crew.Count;
+                    if ((s.Founded || s.TravelShiftsLeft > 0) && s.Index != ActiveCampIndex) n += s.Crew.Count; // PK 26: crews on the way still count
                 return n;
             }
         }
@@ -272,6 +272,8 @@ namespace GameDevTV.RTS.MainGame
             c.Name = child.Name;
             c.Skill = child.Skill;
             c.Experience = 0;
+            // Item 19: the child is a new person and starts with no personal Upgrade Points; the parent's unspent ones are not inherited.
+            c.UpgradePoints = 0;
             foreach (var a in RolledAttributes) c.SetAttribute(a, child.GetAttribute(a));
             c.Age = 20 + (c.Id % 9);
             Retirements++;

@@ -243,6 +243,10 @@ namespace GameDevTV.RTS.Environment
                 
                 lr.SetPosition(i, p);
             }
+
+            // Visual only: draw a clean round tube mesh instead of the flat camera-facing ribbon.
+            // The LineRenderer keeps its 10 points (the tube-transit code reads them) but stops drawing.
+            pt.BuildVisual(transform.position, other.transform.position, solid);
         }
     }
 }

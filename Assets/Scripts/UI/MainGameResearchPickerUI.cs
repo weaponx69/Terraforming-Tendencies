@@ -39,18 +39,23 @@ namespace GameDevTV.RTS.UI
             Instance = this;
             panel = new GameObject("ResearchPickerPanel", typeof(RectTransform), typeof(Image));
             panel.transform.SetParent(parent, false);
+            // Draw above the objective banner and the hand (they sat on top of the tree rows).
+            var sortCanvas = panel.AddComponent<Canvas>();
+            sortCanvas.overrideSorting = true;
+            sortCanvas.sortingOrder = 5000;
+            panel.AddComponent<GraphicRaycaster>();
             var bg = panel.GetComponent<Image>();
-            bg.color = new Color(0.04f, 0.06f, 0.1f, 0.96f);
+            bg.color = new Color(0.04f, 0.06f, 0.1f, 1f);
             bg.raycastTarget = true;
 
             var rt = panel.GetComponent<RectTransform>();
             rt.anchorMin = rt.anchorMax = new Vector2(0.5f, 0.5f);
             rt.pivot = new Vector2(0.5f, 0.5f);
-            rt.sizeDelta = new Vector2(480f, 520f);
+            rt.sizeDelta = new Vector2(900f, 720f);
             rt.anchoredPosition = Vector2.zero;
 
             var vlg = panel.AddComponent<VerticalLayoutGroup>();
-            vlg.spacing = 8f;
+            vlg.spacing = 3f;
             vlg.padding = new RectOffset(20, 20, 18, 18);
             vlg.childAlignment = TextAnchor.UpperLeft;
             vlg.childControlWidth = true;
@@ -62,17 +67,27 @@ namespace GameDevTV.RTS.UI
             hintLabel = MakeLabel(panel.transform, "", 15f, FontStyles.Italic);
             hintLabel.color = new Color(0.78f, 0.84f, 0.92f, 1f);
 
-            AddRow(MainGameResearchId.None, tier1: true);
-            AddRow(MainGameResearchId.FasterBuild, tier1: false);
-            AddRow(MainGameResearchId.LongerPowerReach, tier1: false);
-            AddRow(MainGameResearchId.ExtraScanType, tier1: false);
-            AddRow(MainGameResearchId.ExtendedSurvey, tier1: false);
+            // PK 26: the whole tree, tier by tier. Nodes not built yet are listed as "coming later".
+            foreach (MainGameTechTier tier in System.Enum.GetValues(typeof(MainGameTechTier)))
+            {
+                var th = MakeLabel(panel.transform, MainGameTechTree.TierName(tier), 15f, FontStyles.Bold);
+                th.color = new Color(0.55f, 0.78f, 1f, 1f);
+                if (tier == MainGameTechTier.Survival) AddRow(MainGameResearchId.None, tier1: true);
+                foreach (var node in MainGameTechTree.Nodes)
+                    if (node.Tier == tier) AddRow(node.Id, tier1: false);
+                string later = MainGameTechTree.ComingLater(tier);
+                if (!string.IsNullOrEmpty(later))
+                {
+                    var cl = MakeLabel(panel.transform, "Coming later: " + later, 12f, FontStyles.Italic);
+                    cl.color = new Color(0.55f, 0.6f, 0.68f, 1f);
+                }
+            }
 
             var okGo = new GameObject("OK", typeof(RectTransform), typeof(Image), typeof(Button));
             okGo.transform.SetParent(panel.transform, false);
             var okLe = okGo.AddComponent<LayoutElement>();
-            okLe.minHeight = 48f;
-            okLe.preferredHeight = 52f;
+            okLe.minHeight = 40f;
+            okLe.preferredHeight = 42f;
             var okImg = okGo.GetComponent<Image>();
             okImg.color = new Color(0.15f, 0.45f, 0.28f, 1f);
             var okBtn = okGo.GetComponent<Button>();
@@ -90,16 +105,16 @@ namespace GameDevTV.RTS.UI
             var row = new GameObject(tier1 ? "Tier1" : id.ToString(), typeof(RectTransform));
             row.transform.SetParent(panel.transform, false);
             var le = row.AddComponent<LayoutElement>();
-            le.minHeight = 44f;
-            le.preferredHeight = 48f;
+            le.minHeight = 30f;
+            le.preferredHeight = 32f;
 
             var img = row.AddComponent<Image>();
             img.color = new Color(0.11f, 0.14f, 0.2f, 0.98f);
             var btn = row.AddComponent<Button>();
             btn.targetGraphic = img;
 
-            var label = MakeLabel(row.transform, "", 16f, FontStyles.Normal);
-            Stretch(label.rectTransform, 10f, 6f);
+            var label = MakeLabel(row.transform, "", 14f, FontStyles.Normal);
+            Stretch(label.rectTransform, 10f, 2f);
 
             rowIds.Add(id);
             rowButtons.Add(btn);
@@ -128,16 +143,18 @@ namespace GameDevTV.RTS.UI
             if (research == null) return;
 
             bool canStart = research.Active == MainGameResearchId.None;
+            var colony = MainGameController.Instance?.Colony;
+            int pts = colony != null ? colony.ResearchPointsPerShift() : 1;
             if (hintLabel != null)
             {
                 hintLabel.text = canStart
-                    ? "Tap a project to begin. OK closes this panel — time keeps running."
-                    : $"In progress: {MainGameResearch.DisplayName(research.Active)} — {research.WeeksRemaining} shift{(research.WeeksRemaining == 1 ? "" : "s")} left";
+                    ? $"Tap a project to begin. +{pts} research pts a shift (a Scientist in a Science Lab adds +{MainGameData.ScienceLabPointsWithScientist}). Time keeps running."
+                    : $"In progress: {MainGameResearch.DisplayName(research.Active)} — {research.WeeksRemaining} pts left at +{pts} a shift";
             }
 
             float overDays = research.SurveyOverageDaysPerHex();
             if (headerLabel != null)
-                headerLabel.text = $"Research  (survey overage: {overDays:0.##} day/hex)";
+                headerLabel.text = $"Research tree  (survey overage: {overDays:0.##} day/hex)";
 
             for (int i = 0; i < rowIds.Count; i++)
             {
@@ -148,35 +165,21 @@ namespace GameDevTV.RTS.UI
 
                 if (id == MainGameResearchId.None)
                 {
-                    label.text = "Connected Power (Tier 1) — unlocked";
+                    label.text = "DONE  Connected Power  >  landing kit";
                     label.color = new Color(0.55f, 0.95f, 0.65f, 1f);
                     btn.interactable = false;
                     continue;
                 }
 
-                int weeks = MainGameData.ResearchWeeks(id);
-                string name = MainGameResearch.DisplayName(id);
-                if (id == MainGameResearchId.ExtendedSurvey)
-                    name += " — cheaper survey overage";
-
-                if (research.IsUnlocked(id))
+                label.text = research.NodeLine(id, out int state);
+                label.color = state switch
                 {
-                    label.text = $"{name} — complete";
-                    label.color = new Color(0.55f, 0.95f, 0.65f, 1f);
-                    btn.interactable = false;
-                }
-                else if (research.Active == id)
-                {
-                    label.text = $"{name} — in progress ({research.WeeksRemaining} shift{(research.WeeksRemaining == 1 ? "" : "s")})";
-                    label.color = new Color(0.95f, 0.85f, 0.4f, 1f);
-                    btn.interactable = false;
-                }
-                else
-                {
-                    label.text = $"{name} — {weeks} shift{(weeks == 1 ? "" : "s")}";
-                    label.color = new Color(0.82f, 0.86f, 0.94f, 1f);
-                    btn.interactable = canStart;
-                }
+                    0 => new Color(0.55f, 0.95f, 0.65f, 1f),
+                    1 => new Color(0.95f, 0.85f, 0.4f, 1f),
+                    2 => new Color(0.92f, 0.95f, 1f, 1f),
+                    _ => new Color(0.6f, 0.64f, 0.72f, 1f)
+                };
+                btn.interactable = state == 2;
             }
         }
 
@@ -199,7 +202,7 @@ namespace GameDevTV.RTS.UI
             CardDeckController.Instance?.ConsumeResearchCardFromHand();
             MainGameHUD.Instance?.ShowNote(new List<string>
             {
-                $"Research started: {MainGameResearch.DisplayName(id)} ({MainGameData.ResearchWeeks(id)} shift{(MainGameData.ResearchWeeks(id) == 1 ? "" : "s")})."
+                $"Research started: {MainGameResearch.DisplayName(id)} ({MainGameResearch.PointsFor(id)} research points)."
             });
             Refresh();
         }

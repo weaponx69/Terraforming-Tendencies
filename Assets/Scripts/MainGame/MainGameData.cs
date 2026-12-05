@@ -77,6 +77,38 @@ namespace GameDevTV.RTS.MainGame
         /// <summary>Minerals paid to place a mine on a surveyed deposit.</summary>
         public const int MineMineralCost = 12;
 
+        // ── Regolith Processor (PK item 25 step (a), APPROVED 2026-12-04, Brian t9u). Starting values, TBD after Play. ──
+        /// <summary>Materials paid to build a Regolith Processor.</summary>
+        public const int RegolithProcessorMineralCost = 14;
+        /// <summary>Materials a powered, staffed Regolith Processor makes each shift (PK 25: low, steady, about 3–4).</summary>
+        public const int RegolithProcessorMaterialsPerWeek = 3;
+        /// <summary>Iron trickle from the same regolith (iron oxides) each shift.</summary>
+        public const int RegolithProcessorIronPerWeek = 1;
+
+        // ── CO2 Collector (PK item 25 step (b), APPROVED 2026-12-04, Brian t9u). Starting values, TBD after Play. ──
+        /// <summary>Materials paid to build a CO2 Collector.</summary>
+        public const int Co2CollectorMineralCost = 12;
+        /// <summary>CO2 a powered, staffed collector gathers from the air each shift.</summary>
+        public const int Co2CollectorPerWeek = 4;
+        /// <summary>Extra CO2 a shift at a polar camp (seasonal dry-ice frost).</summary>
+        public const int Co2CollectorPolarBonus = 2;
+
+        // ── PK item 26 research tree (APPROVED 2026-12-04, Brian t9u/t13u/t14u). Starting values, TBD after Play. ──
+        /// <summary>Research points a shift from the landing kit's field bench (keeps the old 1-shift-per-week pace).</summary>
+        public const int ResearchFieldBenchPoints = 1;
+        public const int ScienceLabMineralCost = 16;
+        public const int ScienceLabPointsWithScientist = 3;
+        public const int ScienceLabPointsUnstaffed = 1;
+        public const int SabatierMineralCost = 20;
+        /// <summary>CO2 + 2 H2O → CH4 + 2 O2 (Sabatier plus electrolysis), scaled to shift units.</summary>
+        public const int SabatierCo2PerWeek = 4;
+        public const int SabatierIcePerWeek = 2;
+        public const int SabatierMethanePerWeek = 2;
+        public const int SabatierOxidizerPerWeek = 4;
+        /// <summary>Research-route build cost. Corporate shipping (80–100 Materials) is a later PK 26 step.</summary>
+        public const int SmallReactorMineralCost = 40;
+        public const int SmallReactorPowerOutput = 3;
+
         /// <summary>Colonists work construction and terraforming at or above this.</summary>
         public const int WorkThreshold = 40;
         public const int SatisfactionStart = 80;
@@ -240,6 +272,11 @@ namespace GameDevTV.RTS.MainGame
             MainGameBuildingId.CommandPost => new(id, "Command Post", 0, 0, 0, false, 0, 0, 0),
             MainGameBuildingId.Greenhouse => new(id, "Solar Greenhouse", 1, 0, 0, false, 0, 0, 0),
             MainGameBuildingId.Commons => new(id, "Urban Green Commons", 1, 0, 0, false, 0, 0, 0),
+            MainGameBuildingId.RegolithProcessor => new(id, "Regolith Processor", 2, 0, 0, true, 0, 0, 0),
+            MainGameBuildingId.Co2Collector => new(id, "CO2 Collector", 2, 0, 0, true, 0, 0, 0),
+            MainGameBuildingId.ScienceLab => new(id, "Science Lab", 2, 0, 0, true, 0, 0, 0),
+            MainGameBuildingId.SabatierPlant => new(id, "Sabatier Plant", 3, 0, 0, true, 0, 0, 0),
+            MainGameBuildingId.SmallReactor => new(id, "Small Nuclear Reactor", 3, 0, SmallReactorPowerOutput, false, 0, 0, 0),
             _ => new(MainGameBuildingId.None, "", 0, 0, 0, false, 0, 0, 0)
         };
 
@@ -263,6 +300,11 @@ namespace GameDevTV.RTS.MainGame
             MainGameBuildingId.WindTurbine => 18,
             MainGameBuildingId.Greenhouse => 10,
             MainGameBuildingId.Commons => 12,
+            MainGameBuildingId.RegolithProcessor => RegolithProcessorMineralCost,
+            MainGameBuildingId.Co2Collector => Co2CollectorMineralCost,
+            MainGameBuildingId.ScienceLab => ScienceLabMineralCost,
+            MainGameBuildingId.SabatierPlant => SabatierMineralCost,
+            MainGameBuildingId.SmallReactor => SmallReactorMineralCost,
             _ => 0
         };
 

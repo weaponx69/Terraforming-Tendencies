@@ -338,6 +338,20 @@ namespace GameDevTV.RTS.Player
                 currentHex?.SetHighlighted(true);
         }
 
+        /// <summary>
+        /// PK item 28 ride-along: put the follow focus on a world point every frame.
+        /// No hex lookup, no fly, no allocation; stops the opening / card framing from pulling the view back.
+        /// </summary>
+        public void SpectateSetFocus(Vector3 worldPosition)
+        {
+            var t = GetCameraFollowTransform();
+            if (t == null) return;
+            mainGameBootCampFrameUntil = 0f;
+            mainGameHandCardFrameUntil = 0f;
+            globeSpinVelocity = Vector3.zero;
+            t.position = worldPosition;
+        }
+
         /// <summary>Current camera follow target on the map (XZ focus point).</summary>
         public static Vector3 GetCameraFocusPosition()
         {
@@ -446,7 +460,8 @@ namespace GameDevTV.RTS.Player
 
             cam.nearClipPlane = near;
             cam.farClipPlane = far;
-            cam.backgroundColor = new Color(0.48f, 0.42f, 0.36f, 1f);
+            // Sky pass: keep the fallback clear colour in step with the runtime sky (was a fixed grey 0.48, 0.42, 0.36 every frame).
+            cam.backgroundColor = GameDevTV.RTS.Environment.ClimateVisualStages.LastSkyZenith;
         }
 
         void LateUpdate()
@@ -955,6 +970,8 @@ namespace GameDevTV.RTS.Player
 
         void PanCameraFocus(Vector3 worldDelta)
         {
+            // PK item 28: riding along with a colonist owns the focus (WASD / drag / scroll pan do nothing).
+            if (GameDevTV.RTS.MainGame.MainGameSpectate.IsActive) return;
             var t = GetCameraFollowTransform();
             if (t == null) return;
             Vector3 pos = t.position + worldDelta;
@@ -1409,6 +1426,8 @@ namespace GameDevTV.RTS.Player
         /// </summary>
         public void PageSectors(int direction)
         {
+            // With the Planet Map open, Q/E walk the map's sectors (the ones you can found camps in).
+            if (GameDevTV.RTS.UI.MainGamePlanetMapUI.TryPage(direction)) return;
             var sm = SectorManager.Instance;
             if (sm?.Sectors == null || sm.Sectors.Count == 0) return;
 
@@ -1722,6 +1741,11 @@ namespace GameDevTV.RTS.Player
                     allRestrictionsPass = colony.Preview(prologueTile, prologueId, out _);
                 }
                 placementCaption = MainGamePlacementCaption(prologueBbc, snapTarget, allRestrictionsPass);
+                if (allRestrictionsPass)
+                {
+                    string risk = MainGameRiskCaption(prologueBbc);
+                    if (!string.IsNullOrEmpty(risk)) placementCaption = placementCaption + " " + risk;
+                }
             }
 
             // MainGame copy has to match the click on this frame. Acts overlap can still wait a few frames.
@@ -1786,6 +1810,27 @@ namespace GameDevTV.RTS.Player
             if (Physics.Raycast(cameraRay, out RaycastHit hit, float.MaxValue, interactableLayers | floorLayers))
                 return hit.point;
             return null;
+        }
+
+        /// <summary>Card hazards: the CardRarity of the hand card being placed (0 Common when unknown).</summary>
+        static int MainGameCardRarity(BuildBuildingCommand bbc)
+        {
+            var deck = CardDeckController.Instance;
+            if (deck == null || bbc == null) return 0;
+            var hand = deck.Hand;
+            if (bbc.HandIndex >= 0 && bbc.HandIndex < hand.Count && hand[bbc.HandIndex] != null)
+                return (int)hand[bbc.HandIndex].Rarity;
+            return 0;
+        }
+
+        /// <summary>Card hazards: the risk line shown while aiming a card (empty before the prologue is complete).</summary>
+        public static string MainGameRiskCaption(BuildBuildingCommand bbc)
+        {
+            var colony = MainGameController.Instance != null ? MainGameController.Instance.Colony : null;
+            if (colony == null || bbc == null || bbc.Building == null) return "";
+            int rarity = MainGameCardRarity(bbc);
+            if (BuildingSiteRegistry.IsMineBuilding(bbc.Building)) return colony.MineRiskText(rarity);
+            return MainGameCardMap.TryGetMainGameId(bbc.Building, out var id) ? colony.CardRiskText(id, rarity) : "";
         }
 
         string MainGamePlacementCaption(BuildBuildingCommand bbc, Vector3 snap, bool legal)
@@ -2600,6 +2645,8 @@ namespace GameDevTV.RTS.Player
 
         private void HandleRightClick()
         {
+            // PK item 28: right mouse is mouselook while riding along (no building menu / move order on release).
+            if (GameDevTV.RTS.MainGame.MainGameSpectate.IsActive) return;
             if (MainGameController.IsActive
                 && GameDevTV.RTS.Environment.PlanetHorizonFromZoom.PlanetoidView)
                 return;
@@ -2998,6 +3045,11 @@ namespace GameDevTV.RTS.Player
                         if (DiscoverySystem.TryGetMineResourceType(prologuePlace.Building, out string placedType)
                             && MainGameResourceIdUtil.TryParse(placedType, out var placedId))
                             colony.NotifyMineConstructionStarted(placedId);
+                        // Card hazards (PK Card disasters): a mine card can bring a cave-in.
+                        string mineHazard = colony.RollCardRisk(MainGameBuildingId.None, MainGameCardRarity(prologuePlace),
+                            prologuePlace.Building.Name, mine: true);
+                        if (!string.IsNullOrEmpty(mineHazard))
+                            GameDevTV.RTS.UI.MainGameHUD.Instance?.ShowNote(new System.Collections.Generic.List<string> { mineHazard });
                     }
                     else if (MainGameCardMap.TryGetMainGameId(prologuePlace.Building, out var placeId)
                              && placeId != MainGameBuildingId.CommandPost
@@ -3015,10 +3067,14 @@ namespace GameDevTV.RTS.Player
                             return;
                         }
                         MainGameController.Instance.RefreshHandUnlocks();
+                        // Card hazards (PK Card disasters): roll this card's risk after it is placed.
+                        string placeHazard = colony.RollCardRisk(placeId, MainGameCardRarity(prologuePlace), prologuePlace.Building.Name);
                         // Who started the build, or why it waits for a crew.
-                        if (!string.IsNullOrEmpty(colony.LastPlacementNote))
-                            GameDevTV.RTS.UI.MainGameHUD.Instance?.ShowNote(
-                                new System.Collections.Generic.List<string> { colony.LastPlacementNote });
+                        var placeNotes = new System.Collections.Generic.List<string>();
+                        if (!string.IsNullOrEmpty(colony.LastPlacementNote)) placeNotes.Add(colony.LastPlacementNote);
+                        if (!string.IsNullOrEmpty(placeHazard)) placeNotes.Add(placeHazard);
+                        if (placeNotes.Count > 0)
+                            GameDevTV.RTS.UI.MainGameHUD.Instance?.ShowNote(placeNotes);
                     }
                 }
 
@@ -3576,7 +3632,7 @@ namespace GameDevTV.RTS.Player
                          && ctrl.TryGetTileIndex(world, out int playTile))
                 {
                     displayedRestrictionsPass = colony.Preview(playTile, playId, out string reason);
-                    placementCaption = displayedRestrictionsPass ? "" : reason;
+                    placementCaption = displayedRestrictionsPass ? MainGameRiskCaption(playBbc) : reason;
                 }
                 restrictionAgreeFrames = RestrictionHysteresisFrames;
             }

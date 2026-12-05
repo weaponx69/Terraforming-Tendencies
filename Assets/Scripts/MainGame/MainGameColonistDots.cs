@@ -8,10 +8,13 @@ namespace GameDevTV.RTS.MainGame
     /// <summary>
     /// One small dot per colonist on the roster, placed where that person is working right now:
     /// the build pad, the building they run, along the Survey Team trail, a bed (resting), or their
-    /// home — a finished Habitat Domes, or the Command Post if none are finished (idle, suiting up,
-    /// research, sick). Habitat dots wander a little around their ring slot. Dots at the Command Post
-    /// stay inside the hull at floor level and are hidden while they remain there; they appear at
-    /// the door and walk out to a job, survey, or dome, and disappear again on arrival back inside.
+    /// home — a finished Habitat Domes, or the Command Post if none are finished (idle, research, sick).
+    /// Item 27 (2026-12-05): Mars has no breathable air, so a dot is drawn only while its colonist is on
+    /// EVA (suiting up at the door, a build or repair pad, the Survey Team trail, an outdoor plant:
+    /// <see cref="MainGameColony.DotIsOutdoors"/>). Everyone else is inside a pressurized building (Command
+    /// Post, Habitat Domes, Greenhouse, Commons, Science Lab): the renderer is off but the transform stays
+    /// at that building, so a camera can still follow it. Dots appear at the door, walk out, and disappear
+    /// on arrival back inside; a move between two indoor tiles is not drawn. There is no habitat wander.
     /// Dots glide between tiles on the colony clock (Time.deltaTime, so pause freezes them and 2x/4x
     /// speed them up) and jump on End Week.
     /// Not walking avatars: no NavMesh, no pathfinding, no labels, no colliders, no lights.
@@ -21,6 +24,9 @@ namespace GameDevTV.RTS.MainGame
     {
         public static MainGameColonistDots Instance { get; private set; }
 
+        /// <summary>Item 28 step (d): roster id whose dot the player is walking. The dot code leaves it alone. -1 = none.</summary>
+        public static int ControlledId = -1;
+
         const float DotScale = 0.42f;
         const float DotLift = 0.45f;
         // Tighter rings so a home of ~10 plus a 0.4-0.6 wander stays inside the hex
@@ -28,16 +34,15 @@ namespace GameDevTV.RTS.MainGame
         const float RingRadius = 1.05f;
         const float RingStep = 0.4f;
         const int PerRing = 10;
-        const float WanderMin = 0.4f;
-        const float WanderMax = 0.6f;
-        const float WanderPeriodMin = 8f;
-        const float WanderPeriodMax = 12f;
         const float HexMargin = 0.25f;
         // ColonyGroundMesh.PostMesh hull cylinder radius 0.95, times the seated root scale (1.42).
         // Stay-at-camp dots sit at floor level inside this hull and are not drawn until they walk out.
         const float CpHullRadiusLocal = 0.95f;
         const float CpDefaultRootScale = 1.42f;
         const int CpPackRings = 2;
+        // Item 27: hidden indoor spot inside a Habitat Domes / other pressurized tile (never drawn).
+        const float DomeInteriorR = 0.5f;
+        const int IndoorPackSlots = 12;
         /// <summary>Walking pace: about 2 tiles per colony day; long trips still finish within 1 colony day.</summary>
         const float TilesPerColonyDay = 2f;
         const float TargetRefreshSeconds = 0.25f;
@@ -45,7 +50,14 @@ namespace GameDevTV.RTS.MainGame
         sealed class Dot
         {
             public Transform T;
-            public MeshRenderer R;
+            public Renderer R;
+            // Suited-colonist look (visual only; null when the model is missing and the sphere is used).
+            public Transform Body;
+            public Animator Anim;
+            public Vector3 LastPos;
+            public bool HasLast;
+            public bool Walking;
+            public bool AnimSeeded;
             public Vector3 From;
             public Vector3 To;
             public float Progress = 1f;
@@ -58,7 +70,8 @@ namespace GameDevTV.RTS.MainGame
             public int ColonistId;
             public ColonistState State = (ColonistState)(-1);
             public bool Placed;
-            public bool AtCommandPost;
+            /// <summary>Item 27: target is inside a pressurized building (renderer off, transform kept there).</summary>
+            public bool Indoor;
         }
 
         readonly Dictionary<int, Dot> dots = new();
@@ -68,6 +81,14 @@ namespace GameDevTV.RTS.MainGame
         readonly List<int> removeScratch = new();
         Material[] stateMats;
         Mesh sphereMesh;
+        // Blender colonist (Assets/Models/Colonists/Colonist). Falls back to the sphere dots if missing.
+        public const string ColonistModelPath = "MainGameModels/Colonist Model";
+        const float ModelScale = 0.4f;        // 1.8 m suit model -> 0.72 game units tall
+        const float ModelWalkSpeed = 0.56f;   // game units per second the walk clip covers at speed 1
+        GameObject colonistModel;
+        bool colonistModelLooked;
+        Material[] bandMats;
+        Material[][] modelMatSets;
         Transform dotsRoot;
         int lastWeek = int.MinValue;
         MainGameColony lastColony;
@@ -91,9 +112,45 @@ namespace GameDevTV.RTS.MainGame
 
         void OnApplicationQuit() => quitting = true;
 
+        // ── Item 28 step (d): the player walks one colonist's dot. Visual only; the sim is untouched. ──
+
+        /// <summary>Put the colonist's dot at <paramref name="position"/> (shown) and stop the AI walk.</summary>
+        public bool BeginControl(int id, Vector3 position)
+        {
+            if (!dots.TryGetValue(id, out var d) || d.T == null) return false;
+            ControlledId = id;
+            if (!d.T.gameObject.activeSelf) d.T.gameObject.SetActive(true);
+            d.T.position = position;
+            d.From = d.To = position;
+            d.Progress = 1f;
+            d.Placed = true;
+            SetDotShown(d, true);
+            return true;
+        }
+
+        /// <summary>Move the controlled dot; <paramref name="shown"/> false while it is inside a building.</summary>
+        public void MoveControlled(int id, Vector3 position, bool shown)
+        {
+            if (id != ControlledId || !dots.TryGetValue(id, out var d) || d.T == null) return;
+            d.T.position = position;
+            SetDotShown(d, shown);
+        }
+
+        /// <summary>Hand the colonist back: the next target refresh walks them from here to where the AI says.</summary>
+        public void EndControl(int id)
+        {
+            if (ControlledId == id) ControlledId = -1;
+            if (!dots.TryGetValue(id, out var d) || d.T == null) return;
+            d.From = d.To = d.T.position;
+            d.Progress = 1f;
+            d.Tile = int.MinValue;
+            d.Indoor = false;
+            SetDotShown(d, true);
+        }
+
         void OnDestroy()
         {
-            if (Instance == this) Instance = null;
+            if (Instance == this) { Instance = null; ControlledId = -1; }
             foreach (var d in dots.Values)
                 if (d.T != null) Destroy(d.T.gameObject);
             dots.Clear();
@@ -103,6 +160,11 @@ namespace GameDevTV.RTS.MainGame
             stateMats = null;
             if (sphereMesh != null) Destroy(sphereMesh);
             sphereMesh = null;
+            if (bandMats != null)
+                foreach (var m in bandMats)
+                    if (m != null) Destroy(m);
+            bandMats = null;
+            modelMatSets = null;
         }
 
         /// <summary>Not yellow (the ?) and not the snap-disc blue.</summary>
@@ -149,25 +211,17 @@ namespace GameDevTV.RTS.MainGame
 
             float dt = Time.deltaTime; // scaled: 0 while paused, faster at 2x/4x
             if (dt <= 0f) return;
-            float hexIn = ColonyTileGrid.HexHeight * 0.5f - HexMargin;
+            // Only walking dots need per-frame work; settled dots keep the position and visibility RefreshTargets gave them.
             foreach (var d in dots.Values)
             {
-                if (d.Progress < 1f)
-                {
-                    SetDotShown(d, true);
-                    d.Progress = Mathf.Min(1f, d.Progress + dt / d.Duration);
-                    Vector3 p = Vector3.Lerp(d.From, d.To, d.Progress);
-                    p.y += Mathf.Sin(d.Progress * Mathf.PI) * 0.35f;
-                    d.T.position = p;
-                    if (d.Progress >= 1f)
-                        SetDotShown(d, !d.AtCommandPost);
-                    continue;
-                }
-                SetDotShown(d, !d.AtCommandPost);
-                if (d.AtCommandPost) continue;
-                if (!Wanders(d.State)) continue;
-                float maxR = d.WanderMaxR > 0.01f ? d.WanderMaxR : hexIn;
-                StepWander(d, dt, maxR, maxR * maxR);
+                if (d.Progress >= 1f) continue;
+                SetDotShown(d, true);
+                d.Progress = Mathf.Min(1f, d.Progress + dt / d.Duration);
+                Vector3 p = Vector3.Lerp(d.From, d.To, d.Progress);
+                p.y += Mathf.Sin(d.Progress * Mathf.PI) * 0.35f;
+                d.T.position = p;
+                if (d.Progress >= 1f)
+                    SetDotShown(d, !d.Indoor);
             }
         }
 
@@ -180,6 +234,7 @@ namespace GameDevTV.RTS.MainGame
             float secondsPerDay = MainGameTimeLapse.SecondsPerWeekNormal / MainGameColonyTime.DaysPerWeek;
             float tileStep = ColonyTileGrid.HexHeight;
 
+            int cpTile = colony.DotHomeTile();
             slotCounter.Clear();
             alive.Clear();
             foreach (var c in colony.Roster)
@@ -187,8 +242,15 @@ namespace GameDevTV.RTS.MainGame
                 alive.Add(c.Id);
                 int home = colony.DotHomeTile(c);
                 int tile = colony.ColonistDotTile(c, home, rest, trail);
-                slotCounter.TryGetValue(tile, out int slot);
-                slotCounter[tile] = slot + 1;
+                bool outdoors = colony.DotIsOutdoors(c);
+                bool indoor = !outdoors;
+                // Only visible (EVA) dots take a ring slot; hidden indoor ones use a fixed spot from their id.
+                int slot = c.Id % IndoorPackSlots;
+                if (outdoors)
+                {
+                    slotCounter.TryGetValue(tile, out slot);
+                    slotCounter[tile] = slot + 1;
+                }
 
                 if (!dots.TryGetValue(c.Id, out var d))
                 {
@@ -198,27 +260,38 @@ namespace GameDevTV.RTS.MainGame
                 if (d.State != c.State)
                 {
                     d.State = c.State;
-                    d.R.sharedMaterial = stateMats[StateIndex(c.State)];
+                    ApplyStateLook(d, c.State);
                 }
-                if (d.Tile == tile && d.Slot == slot && d.Placed) continue;
+                if (c.Id == ControlledId) continue; // item 28 (d): the player is walking this one
+                if (d.Placed && d.Tile == tile && d.Indoor == indoor && (indoor || d.Slot == slot)) continue;
                 if (!TryTileWorld(ctrl, tile, out Vector3 center)) continue;
 
-                bool atCp = tile == colony.DotHomeTile();
+                bool isCp = tile == cpTile;
                 Vector3 packOrigin = center;
                 Vector3 target;
-                if (atCp)
+                if (indoor)
                 {
-                    target = CommandPostInterior(center, slot, out packOrigin);
-                    d.AtCommandPost = true;
-                    d.WanderMaxR = 0f;
+                    if (isCp)
+                    {
+                        target = CommandPostInterior(center, slot, out packOrigin);
+                    }
+                    else
+                    {
+                        Vector3 h = PackedDiscOffset(slot, DomeInteriorR);
+                        target = new Vector3(center.x + h.x, center.y + DotLift, center.z + h.z);
+                    }
+                }
+                else if (isCp)
+                {
+                    target = CommandPostDoor(center, slot, out packOrigin);
                 }
                 else
                 {
                     target = center + SlotOffset(slot) + Vector3.up * DotLift;
-                    d.AtCommandPost = false;
-                    d.WanderMaxR = hexInDefault();
                 }
+                bool wasIndoor = d.Indoor;
                 bool tileChanged = d.Tile != tile;
+                d.Indoor = indoor;
                 d.Tile = tile;
                 d.Slot = slot;
                 d.TileCenter = packOrigin;
@@ -229,16 +302,21 @@ namespace GameDevTV.RTS.MainGame
                     d.From = d.To = target;
                     d.Progress = 1f;
                     d.Placed = true;
-                    SetDotShown(d, !atCp);
+                    SetDotShown(d, outdoors);
                     continue;
                 }
-                // Slot reshuffles inside the Command Post stay hidden; no visible hop in the hull.
-                if (atCp && !tileChanged)
+                // Indoor to indoor (a new dome changes who lives where): move unseen, no walk across the dirt.
+                if (indoor && wasIndoor && d.Progress >= 1f)
                 {
                     d.T.position = target;
                     d.From = d.To = target;
-                    d.Progress = 1f;
                     SetDotShown(d, false);
+                    continue;
+                }
+                // Same destination, only the slot moved while walking: keep walking to the new spot.
+                if (d.Progress < 1f && !tileChanged && indoor == wasIndoor)
+                {
+                    d.To = target;
                     continue;
                 }
                 d.From = d.T.position;
@@ -260,8 +338,6 @@ namespace GameDevTV.RTS.MainGame
                 dots.Remove(id);
             }
         }
-
-        static float hexInDefault() => ColonyTileGrid.HexHeight * 0.5f - HexMargin;
 
         void CacheCommandPost()
         {
@@ -293,6 +369,18 @@ namespace GameDevTV.RTS.MainGame
             float packR = Mathf.Max(0.08f, CpHullRadiusLocal * scale * 0.35f);
             Vector3 horiz = PackedDiscOffset(slot, packR);
             return new Vector3(packOrigin.x + horiz.x, packOrigin.y + DotLift, packOrigin.z + horiz.z);
+        }
+
+        /// <summary>Item 27: a standing spot just outside the Command Post hull (suiting up at the door, or a pad when the camp has no dome).</summary>
+        Vector3 CommandPostDoor(Vector3 tileCenter, int slot, out Vector3 packOrigin)
+        {
+            CacheCommandPost();
+            packOrigin = commandPostVisual != null ? commandPostVisual.position : tileCenter;
+            int ring = slot / PerRing;
+            int k = slot % PerRing;
+            float angle = (k + ring * 0.5f) * (Mathf.PI * 2f / PerRing);
+            float r = CpHullRadiusLocal * commandPostScale + 0.5f + ring * RingStep;
+            return new Vector3(packOrigin.x + Mathf.Cos(angle) * r, packOrigin.y + DotLift, packOrigin.z + Mathf.Sin(angle) * r);
         }
 
         static void SetDotShown(Dot d, bool shown)
@@ -345,6 +433,8 @@ namespace GameDevTV.RTS.MainGame
             var go = new GameObject("ColonistDot_" + id);
             go.layer = 2; // Ignore Raycast (there is no collider anyway)
             go.transform.SetParent(dotsRoot, false);
+            if (colonistModel != null && modelMatSets != null)
+                return CreateModelDot(go, id);
             go.transform.localScale = Vector3.one * DotScale;
             go.AddComponent<MeshFilter>().sharedMesh = sphereMesh;
             var r = go.AddComponent<MeshRenderer>();
@@ -363,36 +453,98 @@ namespace GameDevTV.RTS.MainGame
             };
         }
 
-        static bool Wanders(ColonistState s) =>
-            s == ColonistState.Idle
-            || s == ColonistState.Researching
-            || s == ColonistState.Sick
-            || s == ColonistState.SuitingUp
-            || s == ColonistState.Resting;
-
-        static void StepWander(Dot d, float dt, float hexIn, float hexInSq)
+        /// <summary>
+        /// Suited colonist instead of a sphere. Same root transform (moved by the dot code above), no colliders,
+        /// renderer shown/hidden exactly like the sphere. The Body child only changes how it looks.
+        /// </summary>
+        Dot CreateModelDot(GameObject go, int id)
         {
-            int id = d.ColonistId;
-            float u = Frac(id * 0.173f);
-            float v = Frac(id * 0.371f);
-            float period = WanderPeriodMin + (WanderPeriodMax - WanderPeriodMin) * u;
-            float radius = WanderMin + (WanderMax - WanderMin) * v;
-            if (radius > hexIn) radius = hexIn;
-            d.WanderPhase += dt * (Mathf.PI * 2f / period);
-            if (d.WanderPhase > 64f * Mathf.PI) d.WanderPhase -= 64f * Mathf.PI;
-            float a = d.WanderPhase;
-            float ox = Mathf.Cos(a) * radius;
-            float oz = Mathf.Sin(a * 0.85f + u * 2f) * radius;
-            float x = d.To.x + ox - d.TileCenter.x;
-            float z = d.To.z + oz - d.TileCenter.z;
-            float magSq = x * x + z * z;
-            if (magSq > hexInSq && magSq > 0.0001f)
+            var body = Instantiate(colonistModel, go.transform, false);
+            body.name = "Body";
+            body.transform.localPosition = new Vector3(0f, -DotLift, 0f);
+            body.transform.localRotation = Quaternion.Euler(0f, Frac(id * 0.431f) * 360f, 0f);
+            body.transform.localScale = Vector3.one * ModelScale;
+            foreach (var t in body.GetComponentsInChildren<Transform>(true))
+                t.gameObject.layer = 2;
+            foreach (var col in body.GetComponentsInChildren<Collider>(true))
+                Destroy(col);
+            var r = body.GetComponentInChildren<SkinnedMeshRenderer>(true);
+            r.shadowCastingMode = ShadowCastingMode.Off;
+            r.receiveShadows = false;
+            r.lightProbeUsage = LightProbeUsage.Off;
+            r.reflectionProbeUsage = ReflectionProbeUsage.Off;
+            r.sharedMaterials = modelMatSets[0];
+            go.SetActive(false); // shown once it has a tile position
+            return new Dot
             {
-                float inv = hexIn / Mathf.Sqrt(magSq);
-                x *= inv;
-                z *= inv;
+                T = go.transform,
+                R = r,
+                Body = body.transform,
+                Anim = body.GetComponentInChildren<Animator>(true),
+                ColonistId = id,
+                WanderPhase = Frac(id * 0.619f) * (Mathf.PI * 2f)
+            };
+        }
+
+        void ApplyStateLook(Dot d, ColonistState s)
+        {
+            int i = StateIndex(s);
+            if (d.Body != null && modelMatSets != null)
+                d.R.sharedMaterials = modelMatSets[i];
+            else
+                d.R.sharedMaterial = stateMats[i];
+        }
+
+        /// <summary>
+        /// Visual only, after the dot code has moved each root: stand the colonist on the ground (no floating, no
+        /// trip arc), face the way it is moving, and walk or idle. Positions, timing and states are untouched.
+        /// </summary>
+        void LateUpdate()
+        {
+            if (quitting || colonistModel == null) return;
+            float dt = Time.deltaTime; // 0 while paused: animation and facing freeze with the colony clock
+            if (dt <= 0f) return;
+            foreach (var d in dots.Values)
+            {
+                if (d.Body == null || d.T == null) continue;
+                Vector3 pos = d.T.position;
+                if (!d.HasLast)
+                {
+                    d.LastPos = pos;
+                    d.HasLast = true;
+                }
+                Vector3 step = pos - d.LastPos;
+                step.y = 0f;
+                d.LastPos = pos;
+                if (!d.R.enabled || !d.T.gameObject.activeInHierarchy) continue;
+                if (d.Anim != null && !d.AnimSeeded)
+                {
+                    d.Anim.Play("Idle", 0, Frac(d.ColonistId * 0.37f));
+                    d.AnimSeeded = true;
+                }
+                float dist = step.magnitude;
+                bool teleport = dist > 2f;
+                float speed = teleport ? 0f : dist / dt;
+                bool walking = speed > 0.05f;
+                if (walking)
+                {
+                    var face = Quaternion.LookRotation(step / dist, Vector3.up);
+                    d.Body.rotation = Quaternion.Slerp(d.Body.rotation, face, 1f - Mathf.Exp(-12f * dt));
+                }
+                if (d.Anim != null)
+                {
+                    if (walking != d.Walking)
+                    {
+                        d.Anim.CrossFade(walking ? "Walk" : "Idle", 0.15f);
+                        d.Walking = walking;
+                    }
+                    d.Anim.speed = walking ? Mathf.Clamp(speed / ModelWalkSpeed, 0.5f, 2.5f) : 1f;
+                }
+                float fallback = pos.y - DotLift;
+                float ground = ColonyTileGrid.SampleGroundY(pos);
+                if (Mathf.Abs(ground - fallback) > 1.5f) ground = fallback;
+                d.Body.position = new Vector3(pos.x, ground, pos.z);
             }
-            d.T.position = new Vector3(d.TileCenter.x + x, d.To.y, d.TileCenter.z + z);
         }
 
         static float Frac(float x) => x - Mathf.Floor(x);
@@ -405,6 +557,31 @@ namespace GameDevTV.RTS.MainGame
 
         void EnsureAssets()
         {
+            if (!colonistModelLooked)
+            {
+                colonistModelLooked = true;
+                colonistModel = Resources.Load<GameObject>(ColonistModelPath);
+                var smr = colonistModel != null ? colonistModel.GetComponentInChildren<SkinnedMeshRenderer>(true) : null;
+                var mats = smr != null ? smr.sharedMaterials : null;
+                if (mats == null || mats.Length < 2 || mats[0] == null || mats[1] == null)
+                {
+                    colonistModel = null; // fall back to the sphere dots
+                }
+                else
+                {
+                    bandMats = new Material[8];
+                    modelMatSets = new Material[8][];
+                    for (int i = 0; i < bandMats.Length; i++)
+                    {
+                        var c = StateColor((ColonistState)i);
+                        var m = new Material(mats[1]) { name = "ColonistBand_" + (ColonistState)i, enableInstancing = true };
+                        if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", c);
+                        if (m.HasProperty("_EmissionColor")) m.SetColor("_EmissionColor", c * 0.45f);
+                        bandMats[i] = m;
+                        modelMatSets[i] = new[] { mats[0], m };
+                    }
+                }
+            }
             if (sphereMesh == null)
             {
                 var tmp = GameObject.CreatePrimitive(PrimitiveType.Sphere);

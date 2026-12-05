@@ -273,7 +273,7 @@ namespace GameDevTV.RTS.Environment
         /// <summary>
         /// Polar ice: WaterDeposit + Glacier prefer extreme Z. Other features fill the rest.
         /// </summary>
-        private static List<SectorFeature> BuildPolarBiasedSectorFeatures(
+        public static List<SectorFeature> BuildPolarBiasedSectorFeatures(
             List<(Vector2Int coord, Vector3 center, bool isFirst)> pending)
         {
             var result = new List<SectorFeature>(pending.Count);
@@ -300,6 +300,9 @@ namespace GameDevTV.RTS.Environment
 
             // At least one Glacier and one WaterDeposit when the map has room.
             int iceBudget = Mathf.Clamp(Mathf.CeilToInt(nonStart.Count / 3f), 2, 4);
+            // PK 26: ice only where this camp's latitude has it (none on the equator or Tharsis plains).
+            iceBudget = GameDevTV.RTS.MainGame.MainGameCampFlavor.LocalIceFeatureBudget(
+                GameDevTV.RTS.MainGame.MainGameCampFlavor.Current, iceBudget);
             int cursor = 0;
             bool placeGlacierNext = true;
             for (int w = 0; w < iceBudget && cursor < nonStart.Count; w++, cursor++)
@@ -315,9 +318,9 @@ namespace GameDevTV.RTS.Environment
             {
                 if (result[i] == SectorFeature.Glacier) { hasGlacier = true; break; }
             }
-            if (!hasGlacier && cursor < nonStart.Count)
+            if (iceBudget > 0 && !hasGlacier && cursor < nonStart.Count)
                 result[nonStart[cursor++]] = SectorFeature.Glacier;
-            else if (!hasGlacier && nonStart.Count > 0)
+            else if (iceBudget > 0 && !hasGlacier && nonStart.Count > 0)
                 result[nonStart[0]] = SectorFeature.Glacier;
 
             SectorFeature[] others =

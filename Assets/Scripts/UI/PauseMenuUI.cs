@@ -90,6 +90,7 @@ namespace GameDevTV.RTS.UI
             {
                 quitButton.onClick.RemoveListener(QuitGame);
                 quitButton.onClick.AddListener(QuitGame);
+                if (MainMenuUI.IsWebPlatform) quitButton.gameObject.SetActive(false); // no Quit in the browser
             }
 
             // Slot button setup
@@ -106,6 +107,8 @@ namespace GameDevTV.RTS.UI
             if (UnityEngine.InputSystem.Keyboard.current != null && UnityEngine.InputSystem.Keyboard.current.escapeKey.wasPressedThisFrame)
             {
                 if (PlayerInput.PlacementGhostActive || MainMenuUI.IsOpen) return;
+                // PK item 28: Esc while riding along returns to the map instead of opening the menu.
+                if (MainGameSpectate.ConsumeEscape()) return;
                 TogglePause();
             }
         }
@@ -236,7 +239,7 @@ namespace GameDevTV.RTS.UI
             // Sit just right of the Menu Panel (center stack) when Content is the host.
             rootRt.anchorMin = rootRt.anchorMax = new Vector2(0.5f, 0.5f);
             rootRt.pivot = new Vector2(0f, 0.5f);
-            rootRt.sizeDelta = new Vector2(280f, 320f);
+            rootRt.sizeDelta = new Vector2(600f, 440f);
             rootRt.anchoredPosition = new Vector2(170f, 0f);
             rootRt.localScale = Vector3.one;
 
@@ -258,10 +261,9 @@ namespace GameDevTV.RTS.UI
             // Tier-1 baseline (always unlocked in MainGame).
             AddResearchStatusRow(root.transform, font, MainGameResearchId.None, isTier1: true);
 
-            AddResearchStatusRow(root.transform, font, MainGameResearchId.FasterBuild, isTier1: false);
-            AddResearchStatusRow(root.transform, font, MainGameResearchId.LongerPowerReach, isTier1: false);
-            AddResearchStatusRow(root.transform, font, MainGameResearchId.ExtraScanType, isTier1: false);
-            AddResearchStatusRow(root.transform, font, MainGameResearchId.ExtendedSurvey, isTier1: false);
+            // PK 26: every node in the tree, in tier order.
+            foreach (var node in MainGameTechTree.Nodes)
+                AddResearchStatusRow(root.transform, font, node.Id, isTier1: false);
         }
 
         void AddResearchStatusRow(Transform parent, TMP_FontAsset font, MainGameResearchId id, bool isTier1)
@@ -343,7 +345,7 @@ namespace GameDevTV.RTS.UI
                     researchHintLabel.text = "Pick a locked project to begin.";
                 else if (!canStart)
                     researchHintLabel.text =
-                        $"In progress: {MainGameResearch.DisplayName(research.Active)} — {research.WeeksRemaining} shift{(research.WeeksRemaining == 1 ? "" : "s")} left";
+                        $"In progress: {MainGameResearch.DisplayName(research.Active)} — {research.WeeksRemaining} pts left";
                 else
                     researchHintLabel.text = "Tap a locked project to begin (no Active).";
             }
@@ -364,27 +366,15 @@ namespace GameDevTV.RTS.UI
                     continue;
                 }
 
-                int weeks = MainGameData.ResearchWeeks(id);
-                string name = MainGameResearch.DisplayName(id);
-
-                if (research.IsUnlocked(id))
+                label.text = research.NodeLine(id, out int state);
+                label.color = state switch
                 {
-                    label.text = $"{name} — complete";
-                    label.color = new Color(0.55f, 0.95f, 0.65f, 1f);
-                    btn.interactable = false;
-                }
-                else if (research.Active == id)
-                {
-                    label.text = $"{name} — in progress ({research.WeeksRemaining} shift{(research.WeeksRemaining == 1 ? "" : "s")} left)";
-                    label.color = new Color(0.95f, 0.85f, 0.4f, 1f);
-                    btn.interactable = false;
-                }
-                else
-                {
-                    label.text = $"{name} — {weeks} shift{(weeks == 1 ? "" : "s")} (locked)";
-                    label.color = new Color(0.7f, 0.75f, 0.85f, 1f);
-                    btn.interactable = canStart;
-                }
+                    0 => new Color(0.55f, 0.95f, 0.65f, 1f),
+                    1 => new Color(0.95f, 0.85f, 0.4f, 1f),
+                    2 => new Color(0.92f, 0.95f, 1f, 1f),
+                    _ => new Color(0.6f, 0.64f, 0.72f, 1f)
+                };
+                btn.interactable = state == 2;
             }
         }
 
@@ -408,7 +398,7 @@ namespace GameDevTV.RTS.UI
             CardDeckController.Instance?.ConsumeResearchCardFromHand();
             MainGameHUD.Instance?.ShowNote(new List<string>
             {
-                $"Research started: {MainGameResearch.DisplayName(id)} ({MainGameData.ResearchWeeks(id)} shift{(MainGameData.ResearchWeeks(id) == 1 ? "" : "s")})."
+                $"Research started: {MainGameResearch.DisplayName(id)} ({MainGameResearch.PointsFor(id)} research points)."
             });
             RefreshResearchLadder();
         }

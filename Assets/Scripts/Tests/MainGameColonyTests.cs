@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using NUnit.Framework;
+using GameDevTV.RTS.Environment;
 using GameDevTV.RTS.MainGame;
 using UnityEngine;
 
@@ -1015,6 +1016,108 @@ namespace GameDevTV.RTS.Tests
                 Assert.AreEqual(MainGameTimeLapse.Speed.Pause, clock.CurrentSpeed);
                 clock.ReleaseBriefingHold();
                 Assert.AreEqual(MainGameTimeLapse.Speed.Normal, clock.CurrentSpeed);
+            }
+            finally
+            {
+                Object.DestroyImmediate(go);
+                Time.timeScale = previousScale;
+            }
+        }
+
+        // ---------------- Pause-choice (t691u): start paused; report Pause vs Next shift ----------------
+
+        [Test]
+        public void PauseChoice_NewRunAndLoad_StartPaused()
+        {
+            var go = new GameObject("PauseChoiceStartTest");
+            var previousScale = Time.timeScale;
+            try
+            {
+                var clock = go.AddComponent<MainGameTimeLapse>();
+                clock.SetSpeed(MainGameTimeLapse.Speed.Fast);
+                clock.ResetForNewRun();
+                Assert.AreEqual(MainGameTimeLapse.Speed.Pause, clock.CurrentSpeed);
+                Assert.AreEqual(0f, Time.timeScale);
+                clock.SetSpeed(MainGameTimeLapse.Speed.Fast);
+                clock.ResetForNewRun();
+                Assert.AreEqual(MainGameTimeLapse.Speed.Pause, clock.CurrentSpeed);
+                Assert.AreEqual(0f, Time.timeScale);
+            }
+            finally
+            {
+                Object.DestroyImmediate(go);
+                Time.timeScale = previousScale;
+            }
+        }
+
+        [Test]
+        public void PauseChoice_ShiftReport_PauseStaysPaused_NextShiftRuns()
+        {
+            var go = new GameObject("PauseChoiceReportTest");
+            var previousScale = Time.timeScale;
+            try
+            {
+                var clock = go.AddComponent<MainGameTimeLapse>();
+                clock.SetSpeed(MainGameTimeLapse.Speed.Fast);
+                clock.NotifyManualEndWeek();
+                clock.HoldForBriefing(true);
+                Assert.AreEqual(MainGameTimeLapse.Speed.Pause, clock.CurrentSpeed);
+                clock.ReleaseBriefingHoldPaused();
+                Assert.AreEqual(MainGameTimeLapse.Speed.Pause, clock.CurrentSpeed);
+                Assert.AreEqual(0f, Time.timeScale);
+
+                clock.SetSpeed(MainGameTimeLapse.Speed.Fast);
+                clock.HoldForBriefing(true);
+                Assert.AreEqual(MainGameTimeLapse.Speed.Pause, clock.CurrentSpeed);
+                clock.ReleaseBriefingHoldAndRun();
+                Assert.AreEqual(MainGameTimeLapse.Speed.Fast, clock.CurrentSpeed);
+                Assert.Greater(Time.timeScale, 1f);
+            }
+            finally
+            {
+                Object.DestroyImmediate(go);
+                Time.timeScale = previousScale;
+            }
+        }
+
+        [Test]
+        public void PauseChoice_NextShift_RunsEvenAfterADayStepReport()
+        {
+            var go = new GameObject("PauseChoiceDayStepReportTest");
+            var previousScale = Time.timeScale;
+            try
+            {
+                var clock = go.AddComponent<MainGameTimeLapse>();
+                clock.SetSpeed(MainGameTimeLapse.Speed.Pause);
+                clock.HoldForBriefing(true);
+                // A day-step that crossed a shift end used to stay paused after Continue.
+                clock.ReleaseBriefingHoldAndRun();
+                Assert.AreEqual(MainGameTimeLapse.Speed.Normal, clock.CurrentSpeed);
+            }
+            finally
+            {
+                Object.DestroyImmediate(go);
+                Time.timeScale = previousScale;
+            }
+        }
+
+        [Test]
+        public void PauseChoice_UpgradeDone_HonorsNextShift()
+        {
+            var go = new GameObject("PauseChoiceUpgradeTest");
+            var previousScale = Time.timeScale;
+            try
+            {
+                var clock = go.AddComponent<MainGameTimeLapse>();
+                clock.SetSpeed(MainGameTimeLapse.Speed.Normal);
+                clock.HoldForBriefing(true);
+                clock.ArmRunWhenHoldReleases();
+                clock.ReleaseBriefingHoldHonoringChoice();
+                Assert.AreEqual(MainGameTimeLapse.Speed.Normal, clock.CurrentSpeed);
+
+                clock.HoldForBriefing(true);
+                clock.ReleaseBriefingHoldHonoringChoice();
+                Assert.AreEqual(MainGameTimeLapse.Speed.Pause, clock.CurrentSpeed);
             }
             finally
             {
@@ -2044,6 +2147,76 @@ namespace GameDevTV.RTS.Tests
         }
 
         [Test]
+        public void Dots_Item27_IdleRestingAndHomeAreIndoors_EvaStatesAreOutdoors()
+        {
+            var c = MainGameColony.CreateLanding();
+            c.DebugSetRoster(new[] { ("Tomas Okafor", ColonistTrait.Builder), ("Lena Petrova", ColonistTrait.Builder),
+                ("Ava Reyes", ColonistTrait.Surveyor), ("Malik Haddad", ColonistTrait.Surveyor) });
+            c.Unlocked.Add(MainGameBuildingId.Habitat);
+            c.SetSupplyDistanceFn(_ => 0);
+            c.DebugSetOxygen(100);
+            foreach (var p in c.Roster) Assert.IsFalse(c.DotIsOutdoors(p), "idle at the Command Post is inside: " + p.Name);
+
+            // A build pad is EVA for its crew; the people who stay idle stay inside.
+            Assert.IsTrue(c.TryPlace(5, MainGameBuildingId.Habitat, out _));
+            Assert.AreEqual(ColonistState.Building, c.Roster[0].State);
+            Assert.IsTrue(c.DotIsOutdoors(c.Roster[0]));
+            Assert.IsTrue(c.DotIsOutdoors(c.Roster[1]));
+            Assert.IsFalse(c.DotIsOutdoors(c.Roster[2]));
+
+            // Suiting up and the trail are EVA.
+            Assert.IsTrue(c.TryReserveSurveyTeam(3, out _));
+            Assert.AreEqual(ColonistState.SuitingUp, c.Roster[2].State);
+            Assert.IsTrue(c.DotIsOutdoors(c.Roster[2]));
+            c.BeginReservedSurvey(3);
+            Assert.AreEqual(ColonistState.Surveying, c.Roster[2].State);
+            Assert.IsTrue(c.DotIsOutdoors(c.Roster[2]));
+
+            // The dome finishes: its builders go home and are indoors again; resting is indoors too.
+            c.EndWeek();
+            c.EndWeek();
+            Assert.AreEqual(MainGameBuildingId.Habitat, c.Board.At(5).Building);
+            foreach (var p in c.Roster)
+            {
+                if (p.State == ColonistState.Surveying || p.State == ColonistState.SuitingUp) continue;
+                if (p.State == ColonistState.Building || p.State == ColonistState.Operating) continue;
+                Assert.IsFalse(c.DotIsOutdoors(p), p.Name + " in state " + p.State + " is inside");
+            }
+        }
+
+        [Test]
+        public void Dots_Item27_OperatorsAreOutdoorsOnlyAtOutdoorPlants()
+        {
+            Assert.IsTrue(MainGameColony.IsOutdoorOperatorBuilding(MainGameBuildingId.Oxygen));
+            Assert.IsTrue(MainGameColony.IsOutdoorOperatorBuilding(MainGameBuildingId.RegolithProcessor));
+            Assert.IsTrue(MainGameColony.IsOutdoorOperatorBuilding(MainGameBuildingId.Co2Collector));
+            Assert.IsTrue(MainGameColony.IsOutdoorOperatorBuilding(MainGameBuildingId.SabatierPlant));
+            foreach (var id in new[] { MainGameBuildingId.Greenhouse, MainGameBuildingId.ScienceLab, MainGameBuildingId.Habitat,
+                MainGameBuildingId.Commons, MainGameBuildingId.CommandPost, MainGameBuildingId.Solar, MainGameBuildingId.WindTurbine })
+                Assert.IsFalse(MainGameColony.IsOutdoorOperatorBuilding(id), id.ToString());
+
+            var c = MainGameColony.CreateLanding();
+            c.DebugSetRoster(new[] { ("Kenji Sato", ColonistTrait.Engineer), ("Jonah Becker", ColonistTrait.Grower),
+                ("Tomas Okafor", ColonistTrait.Builder) });
+            c.SetSupplyDistanceFn(_ => 0);
+            c.DebugSetOxygen(100);
+            c.DebugPlaceComplete(3, MainGameBuildingId.Oxygen);
+            c.DebugPlaceComplete(5, MainGameBuildingId.Greenhouse);
+            c.AssignJobs(null);
+            MainGameColonist atPlant = null, atGreenhouse = null;
+            foreach (var p in c.Roster)
+            {
+                if (p.State != ColonistState.Operating) continue;
+                if (p.JobTile == 3) atPlant = p;
+                if (p.JobTile == 5) atGreenhouse = p;
+            }
+            Assert.IsNotNull(atPlant, "an Engineer runs the Atmosphere Processor");
+            Assert.IsNotNull(atGreenhouse, "a Grower runs the Greenhouse");
+            Assert.IsTrue(c.DotIsOutdoors(atPlant), "Atmosphere Processor shift is EVA");
+            Assert.IsFalse(c.DotIsOutdoors(atGreenhouse), "Greenhouse shift is indoors");
+        }
+
+        [Test]
         public void SurveyTeam_HungryWithOneGreenhouse_ExplainsItIsNotEnough()
         {
             var c = MainGameColony.CreateLanding();
@@ -2399,43 +2572,44 @@ namespace GameDevTV.RTS.Tests
             var who = c.Roster[0];
             who.Skill = MainGameData.ColonistSkillTrained;
             who.Experience = 7;
-            c.DebugSetUpgradePoints(2);
+            c.DebugSetColonistPoints(who, 2);
             Assert.IsFalse(c.TryUpgradeSkill(who, out string shortPts));
             StringAssert.Contains("needs 3 Upgrade Points", shortPts);
-            c.DebugSetUpgradePoints(3);
+            c.DebugSetColonistPoints(who, 3);
             Assert.IsTrue(c.TryUpgradeSkill(who, out string note));
             Assert.AreEqual(MainGameData.ColonistSkillVeteran, who.Skill);
-            Assert.AreEqual(0, c.UpgradePoints);
+            Assert.AreEqual(0, who.UpgradePoints);
             Assert.AreEqual(7, who.Experience, "no discount below the old 8 XP line, so XP is kept");
             StringAssert.Contains("is now a Veteran", note);
             // Veteran -> Expert is 4 points, 3 with 14 XP on the job (that XP is used up).
             who.Experience = 14;
-            c.DebugSetUpgradePoints(3);
+            c.DebugSetColonistPoints(who, 3);
             Assert.AreEqual(3, MainGameColony.SkillTrainPrice(who, out bool discount));
             Assert.IsTrue(discount);
             Assert.IsTrue(c.TryUpgradeSkill(who, out string expert));
             Assert.AreEqual(MainGameData.ColonistSkillExpert, who.Skill);
             Assert.AreEqual(0, who.Experience);
             StringAssert.Contains("is now an Expert", expert);
-            c.DebugSetUpgradePoints(10);
+            c.DebugSetColonistPoints(who, 10);
             Assert.IsFalse(c.TryUpgradeSkill(who, out string cap));
             StringAssert.Contains("already an Expert", cap);
-            Assert.AreEqual(10, c.UpgradePoints);
+            Assert.AreEqual(10, who.UpgradePoints);
         }
 
         [Test]
         public void Upgrade_EachColonistCanTrainOnTheSameScreen()
         {
             var c = MainGameColony.CreateLanding();
-            c.DebugSetUpgradePoints(9);
+            c.DebugSetCrewUpgradePoints(3);
             for (int i = 0; i < 3; i++)
             {
                 c.Roster[i].Skill = MainGameData.ColonistSkillTrained;
                 c.Roster[i].Experience = 0;
                 Assert.IsTrue(c.TryUpgradeSkill(c.Roster[i], out _));
                 Assert.AreEqual(MainGameData.ColonistSkillVeteran, c.Roster[i].Skill);
+                Assert.AreEqual(0, c.Roster[i].UpgradePoints);
             }
-            Assert.AreEqual(0, c.UpgradePoints);
+            Assert.AreEqual(3, c.Roster[3].UpgradePoints, "the others keep their own points");
         }
 
         [Test]
@@ -2444,15 +2618,116 @@ namespace GameDevTV.RTS.Tests
             var c = MainGameColony.CreateLanding();
             Assert.AreEqual(0, c.UpgradePoints);
             c.EnqueueUpgradeJuncture("prologue:2");
-            Assert.AreEqual(2, c.UpgradePoints);
+            Assert.AreEqual(2, c.UpgradePoints, "colony building pool");
+            foreach (var m in c.Roster) Assert.AreEqual(2, m.UpgradePoints, "every colonist earns the award");
             Assert.AreEqual(2, c.UpgradePointsAwardedFor("prologue:2"));
             c.AcknowledgeUpgradeJuncture();
             Assert.AreEqual(2, c.UpgradePoints, "unspent points carry over after Done");
             c.EnqueueUpgradeJuncture("prologue:2");
             Assert.AreEqual(2, c.UpgradePoints, "a screen already offered awards nothing again");
+            Assert.AreEqual(2, c.Roster[0].UpgradePoints);
             c.EnqueueUpgradeJuncture("terraform:air");
             Assert.AreEqual(5, c.UpgradePoints);
+            foreach (var m in c.Roster) Assert.AreEqual(5, m.UpgradePoints);
             Assert.AreEqual(3, c.UpgradePointsAwardedFor("terraform:air"));
+        }
+
+        // ---------------- Per-colonist Upgrade Points (item 19, Brian t695u) ----------------
+
+        [Test]
+        public void PerColonist_PointsAreOnlySpendableByThatColonist_AndNeverTouchThePool()
+        {
+            var c = MainGameColony.CreateLanding();
+            var a = c.Roster[0];
+            var b = c.Roster[1];
+            a.Skill = MainGameData.ColonistSkillTrained; a.Experience = 0;
+            b.Skill = MainGameData.ColonistSkillTrained; b.Experience = 0;
+            c.DebugSetUpgradePoints(9); // colony building pool
+            c.DebugSetCrewUpgradePoints(0);
+            c.DebugSetColonistPoints(a, 3);
+            Assert.IsFalse(c.TryUpgradeSkill(b, out string noPts), "b has none, even though a has 3 and the pool has 9");
+            StringAssert.Contains("needs 3 Upgrade Points", noPts);
+            Assert.IsTrue(c.TryUpgradeSkill(a, out _));
+            Assert.AreEqual(0, a.UpgradePoints);
+            Assert.AreEqual(9, c.UpgradePoints, "colonist spending leaves the building pool alone");
+            c.DebugSetColonistPoints(b, 3);
+            Assert.IsTrue(c.TryUpgradeSkill(b, out _), "two different colonists each spend their own");
+            b.Endurance = 3;
+            c.DebugSetColonistPoints(b, 1);
+            Assert.IsTrue(c.TryRaiseAttribute(b, ColonistAttribute.Endurance, out _));
+            Assert.AreEqual(0, b.UpgradePoints);
+            Assert.AreEqual(9, c.UpgradePoints);
+        }
+
+        [Test]
+        public void PerColonist_BuildingUpgradesUseOnlyTheColonyPool()
+        {
+            var c = MainGameColony.CreateLanding();
+            c.DebugSetCrewUpgradePoints(10);
+            c.DebugSetUpgradePoints(0);
+            Assert.IsFalse(c.TryUpgradeDeepCore(out _), "building upgrades are not paid from colonist points");
+            Assert.AreEqual(10, c.Roster[0].UpgradePoints);
+        }
+
+        [Test]
+        public void PerColonist_PointsSurviveSaveAndLoad_AndOldSavesMigrateToThePool()
+        {
+            var c = MainGameColony.CreateLanding();
+            c.DebugSetUpgradePoints(4);
+            c.Roster[0].UpgradePoints = 5;
+            c.Roster[1].UpgradePoints = 2;
+            var snap = c.CaptureSnapshot(i => new Vector2Int(i, 0));
+            var json = JsonUtility.FromJson<MainGameColonySnapshot>(JsonUtility.ToJson(snap));
+            var loaded = MainGameColony.CreateLanding();
+            loaded.ApplySnapshot(json, t => t.index);
+            Assert.AreEqual(4, loaded.UpgradePoints, "building pool");
+            Assert.AreEqual(5, loaded.Roster[0].UpgradePoints);
+            Assert.AreEqual(2, loaded.Roster[1].UpgradePoints);
+            // An older save has no per-colonist field (0 in JSON): its shared pool stays as the building pool and nobody loses points.
+            foreach (var cs in json.roster) cs.upgradePoints = 0;
+            var old = MainGameColony.CreateLanding();
+            old.ApplySnapshot(json, t => t.index);
+            Assert.AreEqual(4, old.UpgradePoints, "old shared pool becomes the colony building pool");
+            Assert.AreEqual(0, old.Roster[0].UpgradePoints);
+        }
+
+        [Test]
+        public void PerColonist_NewcomersStartAtZero_AndTheNextGenerationDoesNotInheritPoints()
+        {
+            var parent = new MainGameColonist { Id = 5, Name = "Ana Reyes", Traits = ColonistTrait.Engineer, UpgradePoints = 9 };
+            var child = MainGameColony.NextGenerationOf(parent, 5, "Kai Reyes");
+            Assert.AreEqual(0, child.UpgradePoints);
+            var c = MainGameColony.CreateLanding();
+            c.EnqueueUpgradeJuncture("prologue:2");
+            Assert.AreEqual(2, c.Roster[0].UpgradePoints);
+            var fresh = new MainGameColonist();
+            Assert.AreEqual(0, fresh.UpgradePoints, "a colonist who arrives after a goal got no points for it");
+        }
+
+        [Test]
+        public void PerColonist_PointsTravelWithTheColonistBetweenCamps_AndOutpostCrewEarnTooWhenAway()
+        {
+            var home = PlanetReadyColony();
+            int eq = SectorIndex(MainGameSectorSpecialty.WarmEquator);
+            Assert.IsTrue(home.TryFoundCamp(eq));
+            // The crew who left keep what they held; everyone earns a new goal's award, here and away.
+            home.DebugSetCrewUpgradePoints(1);
+            int away = 0;
+            foreach (var cs in home.PlanetSectors[eq].Crew) { cs.upgradePoints = 4; away++; }
+            Assert.Greater(away, 0);
+            home.EnqueueUpgradeJuncture("terraform:air");
+            foreach (var m in home.Roster) Assert.AreEqual(4, m.UpgradePoints, "home crew: 1 + 3");
+            foreach (var cs in home.PlanetSectors[eq].Crew) Assert.AreEqual(7, cs.upgradePoints, "outpost crew: 4 + 3");
+            var o = Load(home.PrepareCampSwitch(eq, GameOf(home, 4242), out _, out string why));
+            Assert.AreEqual(eq, o.ActiveCampIndex, why);
+            foreach (var m in o.Roster) Assert.AreEqual(7, m.UpgradePoints, "points travel with the colonist");
+            o.Roster[0].UpgradePoints = 1;
+            var back = Load(o.PrepareCampSwitch(0, GameOf(o, o.PlanetSectors[eq].Seed != 0 ? o.PlanetSectors[eq].Seed : 77), out _, out _));
+            Assert.AreEqual(0, back.ActiveCampIndex);
+            foreach (var m in back.Roster) Assert.AreEqual(4, m.UpgradePoints);
+            int ones = 0;
+            foreach (var cs in back.PlanetSectors[eq].Crew) if (cs.upgradePoints == 1) ones++;
+            Assert.AreEqual(1, ones, "what was spent at the outpost stays spent");
         }
 
         [Test]
@@ -2461,17 +2736,17 @@ namespace GameDevTV.RTS.Tests
             var c = MainGameColony.CreateLanding();
             var who = c.Roster[0];
             who.Endurance = 3;
-            c.DebugSetUpgradePoints(0);
+            c.DebugSetColonistPoints(who, 0);
             Assert.IsFalse(c.TryRaiseAttribute(who, ColonistAttribute.Endurance, out string none));
             StringAssert.Contains("needs 1 Upgrade Point", none);
-            c.DebugSetUpgradePoints(3);
+            c.DebugSetColonistPoints(who, 3);
             Assert.IsTrue(c.TryRaiseAttribute(who, ColonistAttribute.Endurance, out string note));
             Assert.AreEqual(4, who.Endurance);
             StringAssert.Contains("Endurance is now 4", note);
             Assert.IsTrue(c.TryRaiseAttribute(who, ColonistAttribute.Endurance, out _));
             Assert.AreEqual(5, who.Endurance);
-            Assert.AreEqual(0, c.UpgradePoints, "3 -> 4 costs 1, 4 -> 5 costs 2");
-            c.DebugSetUpgradePoints(5);
+            Assert.AreEqual(0, who.UpgradePoints, "3 -> 4 costs 1, 4 -> 5 costs 2");
+            c.DebugSetColonistPoints(who, 5);
             Assert.IsFalse(c.TryRaiseAttribute(who, ColonistAttribute.Endurance, out string cap));
             StringAssert.Contains("already 5", cap);
         }
@@ -2573,6 +2848,7 @@ namespace GameDevTV.RTS.Tests
             StringAssert.Contains("unlock after 20 beds", early);
             c.DebugSetProgress(4, 8);
             c.DebugSetUpgradePoints(1);
+            c.DebugSetCrewUpgradePoints(9); // colonist points cannot pay for buildings (item 19)
             Assert.IsFalse(c.TryUpgradeBuilding(hab, out string fewPts));
             StringAssert.Contains("Need 2 Upgrade Points", fewPts);
             c.DebugSetUpgradePoints(5);
@@ -2582,6 +2858,7 @@ namespace GameDevTV.RTS.Tests
             Assert.AreEqual(14, c.BedsFor(c.Board.At(hab)));
             Assert.AreEqual(mats - MainGameData.BuildingUpgradeMaterialsTier1, c.GetStock(MainGameResourceId.Minerals));
             Assert.AreEqual(3, c.UpgradePoints);
+            Assert.AreEqual(9, who.UpgradePoints, "a building upgrade spends the colony pool, not the colonists' points");
             Assert.AreEqual(10, who.Experience, "no colonist pays XP for a building any more");
             StringAssert.Contains("10 beds → 14 beds", note);
         }
@@ -2791,6 +3068,8 @@ namespace GameDevTV.RTS.Tests
             StringAssert.Contains("polar", c.WhyCannotStartProject(MainGamePlanetProject.PolarRelease));
             Assert.IsTrue(c.TryStartProject(MainGamePlanetProject.NanorodLoft)); // the caps only sublime once warmed past −55°C
             Assert.IsTrue(c.TryFoundCamp(SectorIndex(MainGameSectorSpecialty.PolarIce, "North Polar Cap")));
+            c.EndWeek(); // PK 26: the hopper crew lands after a shift
+            while (c.HasPendingUpgradeJuncture) c.AcknowledgeUpgradeJuncture();
             Assert.IsTrue(c.TryStartProject(MainGamePlanetProject.PolarRelease));
             Assert.IsTrue(c.TryStartProject(MainGamePlanetProject.PolarRelease));
             StringAssert.Contains("2 release stations", c.WhyCannotStartProject(MainGamePlanetProject.PolarRelease));
@@ -3152,11 +3431,147 @@ namespace GameDevTV.RTS.Tests
 
         static MainGameColony PlanetReadyColony()
         {
+            var c = NoVehicleColony();
+            // PK 26 travel: these planet tests are about camps, not the trip, so the colony has both vehicles,
+            // fuel, and roads (rover trips arrive at once; a hopper trip still takes a shift).
+            c.DebugGiveVehicles(true, true);
+            c.Research.Grant(MainGameResearchId.SinteredRoads);
+            c.AddStock(MainGameResourceId.Methane, 200);
+            c.AddStock(MainGameResourceId.Oxidizer, 400);
+            return c;
+        }
+
+        static MainGameColony NoVehicleColony()
+        {
             var c = MainGameColony.CreateLanding();
             c.DebugSetProgress(MainGameData.MainGameSteps, 3);
             c.DebugBeginTerraformChapter();
             c.AddStock(MainGameResourceId.Minerals, 50);
             return c;
+        }
+
+        // PK 26 steps (c)-(d): rovers, the hopper and fuel-based travel.
+        [Test]
+        public void Mobility_FoundingNeedsResearchedRoverAndFuel_BurnsItAndTakesAShift()
+        {
+            var c = NoVehicleColony();
+            int high = SectorIndex(MainGameSectorSpecialty.MineralHighlands);
+            StringAssert.Contains("research Pressurized Rover", c.WhyCannotFoundCamp(high));
+            Assert.IsFalse(c.TryFoundCamp(high));
+            StringAssert.Contains("Sabatier Fuel", c.Research.WhyCannotBegin(MainGameResearchId.PressurizedRover));
+            c.Research.Grant(MainGameResearchId.PressurizedRover);
+            StringAssert.Contains("build one", c.WhyCannotFoundCamp(high));
+            Assert.AreEqual(MainGameVehicle.PressurizedRover, c.NextVehicleToBuild());
+            StringAssert.Contains("iron", c.WhyCannotBuildVehicle(MainGameVehicle.PressurizedRover));
+            c.AddStock(MainGameResourceId.Iron, MainGameMobilityData.RoverIronCost);
+            int mats = c.GetStock(MainGameResourceId.Minerals);
+            Assert.IsTrue(c.TryBuildVehicle(MainGameVehicle.PressurizedRover));
+            Assert.IsTrue(c.HasRover);
+            Assert.AreEqual(0, c.GetStock(MainGameResourceId.Iron));
+            Assert.AreEqual(mats - MainGameMobilityData.RoverMaterialsCost, c.GetStock(MainGameResourceId.Minerals));
+            c.AddStock(MainGameResourceId.Minerals, 30);
+            StringAssert.Contains("methane", c.WhyCannotFoundCamp(high), "no fuel, no trip");
+            c.AddStock(MainGameResourceId.Methane, MainGameMobilityData.RoverTripMethane);
+            c.AddStock(MainGameResourceId.Oxidizer, MainGameMobilityData.RoverTripOxygen);
+            int people = c.PopulationTotal;
+            float air = c.PlanetAtmosphere;
+            Assert.AreEqual("", c.WhyCannotFoundCamp(high));
+            Assert.IsTrue(c.TryFoundCamp(high));
+            Assert.AreEqual(0, c.GetStock(MainGameResourceId.Methane));
+            Assert.AreEqual(0, c.GetStock(MainGameResourceId.Oxidizer));
+            Assert.AreEqual(MainGameMobilityData.RoverTripOxygen, c.FuelOxygenBurned);
+            var s = c.PlanetSectors[high];
+            Assert.IsFalse(s.Founded, "the crew is on the way");
+            Assert.AreEqual(MainGameMobilityData.RoverTravelShifts, s.TravelShiftsLeft);
+            Assert.AreEqual(people, c.PopulationTotal, "crews on the way still count");
+            StringAssert.Contains("on the way", c.WhyCannotFoundCamp(high));
+            c.EndWeek();
+            Assert.IsTrue(s.Founded);
+            Assert.AreEqual(0, s.TravelShiftsLeft);
+            Assert.AreEqual(air, c.PlanetAtmosphere, 0.05f, "burned fuel oxygen is not added to the air");
+        }
+
+        [Test]
+        public void Mobility_PolarCapsNeedTheHopper_TwoShiftsAndMoreFuel()
+        {
+            var c = NoVehicleColony();
+            int north = SectorIndex(MainGameSectorSpecialty.PolarIce, "North Polar Cap");
+            Assert.AreEqual(MainGameVehicle.Hopper, MainGameColony.VehicleFor(north));
+            Assert.AreEqual(MainGameVehicle.PressurizedRover, MainGameColony.VehicleFor(SectorIndex(MainGameSectorSpecialty.LowlandBasin)));
+            c.DebugGiveVehicles(true, false);
+            c.AddStock(MainGameResourceId.Methane, 100);
+            c.AddStock(MainGameResourceId.Oxidizer, 200);
+            StringAssert.Contains("hopper", c.WhyCannotFoundCamp(north));
+            StringAssert.Contains("Pressurized Rover", c.Research.WhyCannotBegin(MainGameResearchId.Hopper));
+            c.DebugGiveVehicles(true, true);
+            Assert.IsTrue(c.TryFoundCamp(north));
+            Assert.AreEqual(100 - MainGameMobilityData.HopperTripMethane, c.GetStock(MainGameResourceId.Methane));
+            Assert.AreEqual(200 - MainGameMobilityData.HopperTripOxygen, c.GetStock(MainGameResourceId.Oxidizer));
+            Assert.AreEqual(MainGameMobilityData.HopperTravelShifts, c.PlanetSectors[north].TravelShiftsLeft);
+            c.EndWeek();
+            Assert.IsFalse(c.PlanetSectors[north].Founded);
+            c.EndWeek();
+            Assert.IsTrue(c.PlanetSectors[north].Founded);
+        }
+
+        [Test]
+        public void Mobility_RoadsHalveFuel_AndCutAShift_SupplyRunsBurnFuel()
+        {
+            var c = NoVehicleColony();
+            int eq = SectorIndex(MainGameSectorSpecialty.WarmEquator);
+            int north = SectorIndex(MainGameSectorSpecialty.PolarIce, "North Polar Cap");
+            c.TripFuel(north, false, out int m0, out int o0);
+            Assert.AreEqual(1, c.TravelShifts(eq));
+            c.Research.Grant(MainGameResearchId.SinteredRoads);
+            c.TripFuel(north, false, out int m1, out int o1);
+            Assert.AreEqual((m0 + 1) / 2, m1);
+            Assert.AreEqual((o0 + 1) / 2, o1);
+            Assert.AreEqual(0, c.TravelShifts(eq));
+            Assert.AreEqual(MainGameMobilityData.HopperTravelShifts - 1, c.TravelShifts(north));
+
+            var d = PlanetReadyColony();
+            Assert.IsTrue(d.TryFoundCamp(eq));
+            int ch4 = d.GetStock(MainGameResourceId.Methane);
+            d.TripFuel(eq, true, out int sm, out _);
+            Assert.IsTrue(d.TrySendSupplies(eq));
+            Assert.AreEqual(ch4 - sm, d.GetStock(MainGameResourceId.Methane));
+            d.TrySpendStock(MainGameResourceId.Methane, d.GetStock(MainGameResourceId.Methane));
+            StringAssert.Contains("methane", d.WhyCannotSendSupplies(eq));
+        }
+
+        [Test]
+        public void Mobility_SaveLoad_KeepsVehiclesAndCrewsOnTheWay_OldSavesKeepTheirWay()
+        {
+            var c = PlanetReadyColony();
+            int north = SectorIndex(MainGameSectorSpecialty.PolarIce, "North Polar Cap");
+            Assert.IsTrue(c.TryFoundCamp(north));
+            var snap = c.CaptureSnapshot(i => new Vector2Int(i, 0));
+            var back = JsonUtility.FromJson<MainGameColonySnapshot>(JsonUtility.ToJson(snap));
+            var d = MainGameColony.CreateLanding();
+            d.ApplySnapshot(back, t => t.index);
+            Assert.IsTrue(d.HasRover && d.HasHopper);
+            Assert.AreEqual(c.PlanetSectors[north].TravelShiftsLeft, d.PlanetSectors[north].TravelShiftsLeft);
+            Assert.AreEqual(c.FuelMethaneBurned, d.FuelMethaneBurned);
+
+            // A save from before vehicles, with a polar camp already founded, keeps a hopper to reach it.
+            back.mobilitySaved = false;
+            back.hasRover = back.hasHopper = false;
+            back.planetSectors[north].founded = true;
+            back.planetSectors[north].travelShiftsLeft = 0;
+            var old = MainGameColony.CreateLanding();
+            old.ApplySnapshot(back, t => t.index);
+            Assert.IsTrue(old.HasHopper);
+            Assert.IsFalse(old.HasRover);
+        }
+
+        [Test]
+        public void Mobility_TreeNodes_AppendedAfterTheReactor()
+        {
+            Assert.AreEqual(9, (int)MainGameResearchId.PressurizedRover);
+            Assert.AreEqual(10, (int)MainGameResearchId.Hopper);
+            Assert.AreEqual(11, (int)MainGameResearchId.SinteredRoads);
+            foreach (var id in new[] { MainGameResearchId.PressurizedRover, MainGameResearchId.Hopper, MainGameResearchId.SinteredRoads })
+                Assert.AreEqual(MainGameTechTier.Mobility, MainGameTechTree.Get(id).Tier);
         }
 
         static int SectorIndex(MainGameSectorSpecialty specialty, string name = null)
@@ -3740,6 +4155,89 @@ namespace GameDevTV.RTS.Tests
             finally { MainGameSaveSlots.RootOverride = was; MainGameLedger.ResetCache(); }
         }
 
+        // ---------------- Clarity pass (t690u): effect tags, shift-report why lines, win meters ----------------
+
+        static void PassFirstWarmingGoal(MainGameColony c)
+        {
+            c.DebugSetClimate(c.PlanetAtmosphere, -40f, c.PlanetWater);
+            c.EndWeek();
+            Assert.GreaterOrEqual(c.TerraformMilestone, 1);
+        }
+
+        [Test]
+        public void Clarity_ProjectTagsMatchTheRealEffects()
+        {
+            foreach (MainGamePlanetProject p in System.Enum.GetValues(typeof(MainGamePlanetProject)))
+                Assert.IsFalse(string.IsNullOrEmpty(MainGameWorksData.Def(p).Tag), p + " needs a plain effect label");
+            // heat: every project tagged +heat must raise the warming target, and none other may
+            foreach (MainGamePlanetProject p in System.Enum.GetValues(typeof(MainGamePlanetProject)))
+            {
+                var c = WorksColony(2000);
+                PassFirstWarmingGoal(c);
+                float t0 = c.TemperatureTarget;
+                bool heatTag = MainGameWorksData.Def(p).Tag.Contains("heat");
+                bool started = c.TryStartProject(p);
+                if (heatTag) Assert.IsTrue(started, p + ": " + c.WhyCannotStartProject(p));
+                if (!started) continue;
+                Finish(c, 5);
+                bool raises = c.TemperatureTarget > t0 + 0.01f;
+                if (c.Built(p) > 0)
+                    Assert.AreEqual(MainGameWorksData.Def(p).Tag.Contains("heat"), raises, p + " tag '" + MainGameWorksData.Def(p).Tag + "' vs target " + t0 + " -> " + c.TemperatureTarget);
+            }
+            StringAssert.Contains(MainGameWorksData.CometAtmosphere.ToString("0.00"), MainGameWorksData.Def(MainGamePlanetProject.CometImport).Effect);
+            StringAssert.Contains(MainGameWorksData.CometWater.ToString("0.#"), MainGameWorksData.Def(MainGamePlanetProject.CometImport).Effect);
+            StringAssert.Contains("+air", MainGameWorksData.Def(MainGamePlanetProject.CometImport).Tag);
+            StringAssert.Contains("+water", MainGameWorksData.Def(MainGamePlanetProject.CometImport).Tag);
+            StringAssert.Contains("O2", MainGameWorksData.Def(MainGamePlanetProject.SeedMicrobes).Tag);
+            Assert.IsFalse(MainGameWorksData.Def(MainGamePlanetProject.SeedMicrobes).Tag.Contains("plants"), "microbes make only oxygen");
+        }
+
+        [Test]
+        public void Clarity_ShiftReportNamesTheSourcesOfWarming()
+        {
+            var c = WorksColony(2000);
+            PassFirstWarmingGoal(c);
+            Assert.IsTrue(c.TryStartProject(MainGamePlanetProject.GreenhouseFactory));
+            Assert.IsTrue(c.TryStartProject(MainGamePlanetProject.GreenhouseFactory));
+            Assert.IsTrue(c.TryStartProject(MainGamePlanetProject.OrbitalMirror), c.WhyCannotStartProject(MainGamePlanetProject.OrbitalMirror));
+            Finish(c, 8);
+            c.EndWeek();
+            string all = string.Join(" ", c.LastPlanetWhy);
+            StringAssert.Contains("Temperature +", all);
+            StringAssert.Contains("2 greenhouse-gas factories", all);
+            StringAssert.Contains("orbital mirror", all);
+            StringAssert.Contains("What moved the planet", c.LastCampReport);
+            StringAssert.Contains("Temperature +", c.LastCampReport);
+            // a shift with no warming project says so instead of staying silent
+            var bare = WorksColony();
+            bare.EndWeek();
+            StringAssert.Contains("no warming project", string.Join(" ", bare.LastPlanetWhy));
+        }
+
+        [Test]
+        public void Clarity_WinMetersShowProgressAndPushers()
+        {
+            var c = WorksColony();
+            var m = c.WinMeters();
+            Assert.AreEqual(6, m.Count);
+            foreach (var r in m) { Assert.IsFalse(r.Met, r.Name); Assert.That(r.Pushers.Length, Is.GreaterThan(10), r.Name); }
+            Assert.AreEqual(0f, m[1].Progress, 0.001f, "temperature starts at −60°C = 0 progress");
+            c.DebugSetClimate(0.5f, -22.5f, 20f);
+            c.DebugSetPlanetLife(35f, 8f);
+            m = c.WinMeters();
+            Assert.AreEqual(0.5f, m[0].Progress, 0.001f);
+            Assert.AreEqual(0.5f, m[1].Progress, 0.001f);
+            Assert.AreEqual(0.5f, m[2].Progress, 0.001f);
+            Assert.AreEqual(0.5f, m[3].Progress, 0.001f);
+            Assert.AreEqual(0.5f, m[4].Progress, 0.001f);
+            StringAssert.Contains("Greenhouse", m[1].Pushers);
+            StringAssert.Contains("Comet", m[0].Pushers);
+            c.DebugSetClimate(1.05f, 16f, 45f);
+            c.DebugSetPlanetLife(75f, 16f);
+            c.DebugAddSettlers(MainGameWorksData.WinPopulation - c.PopulationTotal);
+            foreach (var r in c.WinMeters()) Assert.IsTrue(r.Met, r.Name + " " + r.Now);
+        }
+
         [Test]
         public void ProjectCards_SuggestedForTheNextGoal()
         {
@@ -3777,6 +4275,65 @@ namespace GameDevTV.RTS.Tests
             Color green = c.GroundTint();
             Assert.Greater(green.g / green.r, damp.g / damp.r * 1.3f);
         }
+        [Test]
+        public void Sky_GoesFromButterscotchToClearBlue()
+        {
+            // Prologue / barren: warm dusty tan, more red than blue. Win: a clear blue, more blue than red.
+            float barren = ClimateVisualStages.SkyProgress(0f, 0f, 0f);
+            float mid = ClimateVisualStages.SkyProgress(0.5f, 0.5f, 0.5f);
+            float win = ClimateVisualStages.SkyProgress(1f, 1f, 1f);
+            Assert.AreEqual(0f, barren, 0.001f);
+            Assert.Greater(mid, barren);
+            Assert.Less(mid, win);
+            Assert.Greater(win, 0.95f);
+            Color z0 = ClimateVisualStages.SkyZenith(0f);
+            Color zMid = ClimateVisualStages.SkyZenith(0.5f);
+            Color z1 = ClimateVisualStages.SkyZenith(1f);
+            Assert.Greater(z0.r, z0.b, "barren zenith is warm (butterscotch), not grey or blue");
+            Assert.Greater(z0.r, 0.7f);
+            Assert.Greater(z0.g, 0.45f);
+            Assert.Greater(z1.b, z1.r, "living zenith is a clear blue");
+            Assert.Greater(z1.b, 0.7f);
+            Assert.Greater(zMid.b, z0.b, "sky moves toward blue as the planet lives");
+            Assert.Greater(ClimateVisualStages.SkySunset(0f).b, ClimateVisualStages.SkySunset(0f).r, "barren sunsets are faintly blue");
+            Assert.Greater(ClimateVisualStages.SkySunset(1f).r, ClimateVisualStages.SkySunset(1f).b, "living sunsets are warm");
+        }
+
+        [Test]
+        public void GreenEnd_FloraAndGroundScaleWithGrowth()
+        {
+            // Outdoor growth: a handful at the start, about 260 pieces at the win cover; ponds follow the water.
+            int prev = 0;
+            for (float f = 0f; f <= 1.001f; f += 0.1f)
+            {
+                int n = MainGameFlora.TargetPieces(f);
+                Assert.GreaterOrEqual(n, prev, "never fewer pieces as cover grows");
+                prev = n;
+            }
+            Assert.AreEqual(5, MainGameFlora.TargetPieces(0f));
+            Assert.AreEqual(MainGameFlora.MaxPieces, MainGameFlora.TargetPieces(1f));
+            Assert.Greater(MainGameFlora.TargetPieces(0.5f), 100);
+            Assert.AreEqual(0, MainGameFlora.TargetPonds(0f));
+            Assert.AreEqual(MainGameFlora.MaxPonds, MainGameFlora.TargetPonds(1f));
+            // Ground: nothing before plants, most of the way to grass at the win.
+            var c = WorksColony();
+            Assert.AreEqual(0f, c.GroundGreen(), 0.001f);
+            c.DebugSetClimate(0.3f, 10f, 12f);
+            Assert.IsTrue(c.TryStartProject(MainGamePlanetProject.SeedMicrobes), c.WhyCannotStartProject(MainGamePlanetProject.SeedMicrobes));
+            Finish(c, 2, () => c.DebugSetClimate(0.3f, 10f, 12f));
+            Assert.IsTrue(c.TryStartProject(MainGamePlanetProject.SeedLichen));
+            Finish(c, 2, () => c.DebugSetClimate(0.3f, 10f, 12f));
+            c.DebugSetClimate(0.3f, 10f, 12f);
+            Assert.IsTrue(c.TryStartProject(MainGamePlanetProject.SeedPlants), c.WhyCannotStartProject(MainGamePlanetProject.SeedPlants));
+            Finish(c, 3, () => c.DebugSetClimate(0.3f, 10f, 12f));
+            c.DebugSetPlanetLife(10f, 5f);
+            float low = c.GroundGreen();
+            c.DebugSetPlanetLife(MainGameWorksData.WinPlantCover, 16f);
+            float win = c.GroundGreen();
+            Assert.Greater(win, low);
+            Assert.Greater(win, 0.7f, "the ground is mostly green at the win");
+        }
+
         // ---- Gaps pass item 10: unassisted balance (no top-ups) ----
 
         /// <summary>Policy knobs for the unassisted run (one competent player).</summary>
@@ -3974,6 +4531,781 @@ namespace GameDevTV.RTS.Tests
             Assert.IsFalse(c.ContractCancelled, c.ContractMessage);
             Assert.IsTrue(c.LivingPlanetWon, LastUnassistedReport);
             Assert.That(shifts, Is.InRange(90, 240), LastUnassistedReport);
+        }
+
+        // ── PK item 25 step (a): Regolith Processor (APPROVED 2026-12-04, Brian t9u) ──
+
+        [Test]
+        public void RegolithProcessor_Data_CostsFourteenNeedsPowerTwoShifts()
+        {
+            var info = MainGameData.Get(MainGameBuildingId.RegolithProcessor);
+            Assert.AreEqual("Regolith Processor", info.DisplayName);
+            Assert.AreEqual(2, info.BuildWeeks);
+            Assert.IsTrue(info.NeedsPower);
+            Assert.AreEqual(14, MainGameData.MineralCost(MainGameBuildingId.RegolithProcessor));
+            Assert.AreEqual(3, MainGameData.RegolithProcessorMaterialsPerWeek);
+            Assert.AreEqual(1, MainGameData.RegolithProcessorIronPerWeek);
+        }
+
+        [Test]
+        public void RegolithProcessor_StaffedAndPowered_YieldsMaterialsAndIronEachShift()
+        {
+            var c = MainGameColony.CreateLanding();
+            c.DebugPlaceComplete(5, MainGameBuildingId.RegolithProcessor);
+            int mats = c.GetStock(MainGameResourceId.Minerals);
+            int iron = c.GetStock(MainGameResourceId.Iron);
+            c.EndWeek();
+            Assert.AreEqual(mats + MainGameData.RegolithProcessorMaterialsPerWeek, c.GetStock(MainGameResourceId.Minerals));
+            Assert.AreEqual(iron + MainGameData.RegolithProcessorIronPerWeek, c.GetStock(MainGameResourceId.Iron));
+            Assert.AreEqual(MainGameData.RegolithProcessorMaterialsPerWeek, c.RegolithMaterialsThisWeek);
+            Assert.IsTrue(c.Roster.Exists(o => o.State == ColonistState.Operating && o.JobTile == 5
+                && (o.Has(ColonistTrait.Hauler) || o.Has(ColonistTrait.Generalist))));
+            c.EndWeek();
+            Assert.AreEqual(mats + 2 * MainGameData.RegolithProcessorMaterialsPerWeek, c.GetStock(MainGameResourceId.Minerals));
+        }
+
+        [Test]
+        public void RegolithProcessor_NoHaulerOrGeneralist_MakesNothing()
+        {
+            var c = MainGameColony.CreateLanding();
+            c.DebugSetRoster(new[] { ("Builder A", ColonistTrait.Builder), ("Builder B", ColonistTrait.Builder) });
+            c.DebugPlaceComplete(5, MainGameBuildingId.RegolithProcessor);
+            int mats = c.GetStock(MainGameResourceId.Minerals);
+            c.EndWeek();
+            Assert.AreEqual(mats, c.GetStock(MainGameResourceId.Minerals));
+            Assert.AreEqual(0, c.RegolithMaterialsThisWeek);
+        }
+
+        [Test]
+        public void RegolithProcessor_DarkInDustStormWithoutWindmill()
+        {
+            var c = MainGameColony.CreateLanding();
+            c.DebugForceStorm(true);
+            c.DebugPlaceComplete(5, MainGameBuildingId.RegolithProcessor);
+            int mats = c.GetStock(MainGameResourceId.Minerals);
+            c.EndWeek();
+            Assert.AreEqual(mats, c.GetStock(MainGameResourceId.Minerals));
+        }
+
+        [Test]
+        public void RegolithProcessor_ComesFromResearch_NotStepThree_OldSavesWithItKeepIt()
+        {
+            // PK 26: no more step-3 grant.
+            var c = MainGameColony.CreateLanding();
+            Assert.IsFalse(c.Unlocked.Contains(MainGameBuildingId.RegolithProcessor));
+            var snap = c.CaptureSnapshot(null);
+            snap.unlocked.Add((int)MainGameBuildingId.Greenhouse);
+            var loaded = MainGameColony.CreateLanding();
+            loaded.ApplySnapshot(snap, t => t.index);
+            Assert.IsFalse(loaded.Unlocked.Contains(MainGameBuildingId.RegolithProcessor), "step-3 saves research it now");
+            // A PK 25 (a) save that already had the card gets the node (and the Science Lab node before it).
+            var snap2 = MainGameColony.CreateLanding().CaptureSnapshot(null);
+            snap2.unlocked.Add((int)MainGameBuildingId.RegolithProcessor);
+            var old = MainGameColony.CreateLanding();
+            old.ApplySnapshot(snap2, t => t.index);
+            Assert.IsTrue(old.Unlocked.Contains(MainGameBuildingId.RegolithProcessor));
+            Assert.IsTrue(old.Research.IsUnlocked(MainGameResearchId.RegolithProcessing));
+            Assert.IsTrue(old.Research.IsUnlocked(MainGameResearchId.ScienceLab));
+        }
+
+        [Test]
+        public void RegolithProcessor_CardMapsToBuilding_NotAMine()
+        {
+            var card = Resources.Load<GameDevTV.RTS.Player.UnlockBuildingCardSO>("Cards/RegolithProcessorCard");
+            Assert.IsNotNull(card);
+            Assert.IsTrue(MainGameCardMap.TryGetMainGameId(card, out var id) && id == MainGameBuildingId.RegolithProcessor);
+            Assert.IsFalse(GameDevTV.RTS.Environment.BuildingSiteRegistry.IsMineBuilding(card.buildingToUnlock));
+            Assert.AreEqual(14, MainGameCardMap.MineralCost(card));
+        }
+
+        // ── PK 25 step (b): no gas on Mars, CO2 Collector ──
+
+        [Test]
+        public void MarsResources_NoGasDepositTypes_AnyCampFlavorOrExtraIndex()
+        {
+            var was = MainGameCampFlavor.Current;
+            try
+            {
+                var extra = typeof(MainGameSectorDepositBootstrap).GetMethod("ExtraNodeType",
+                    System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static);
+                Assert.IsNotNull(extra);
+                foreach (MainGameSectorSpecialty sp in System.Enum.GetValues(typeof(MainGameSectorSpecialty)))
+                {
+                    MainGameCampFlavor.Current = sp;
+                    for (int i = 0; i < 12; i++)
+                    {
+                        var home = (GameDevTV.RTS.Environment.SectorNode.NodeType)extra.Invoke(null, new object[] { i });
+                        Assert.AreNotEqual(GameDevTV.RTS.Environment.SectorNode.NodeType.Gas, MainGameCampFlavor.PickExtraType(i, home), $"{sp} #{i}");
+                    }
+                }
+                Assert.AreEqual(GameDevTV.RTS.Environment.SectorNode.NodeType.Regolith,
+                    MainGameMarsResources.RealType(GameDevTV.RTS.Environment.SectorNode.NodeType.Gas));
+            }
+            finally { MainGameCampFlavor.Current = was; }
+        }
+
+        [Test]
+        public void MarsResources_GasNeverBecomesKnown_SoNoGasWellCard()
+        {
+            var c = MainGameColony.CreateLanding();
+            c.MarkResourceKnown(MainGameResourceId.Gas);
+            c.MarkResourceKnown(MainGameResourceId.Iron);
+            Assert.IsFalse(c.KnowsResource(MainGameResourceId.Gas));
+            Assert.IsTrue(c.KnowsResource(MainGameResourceId.Iron));
+        }
+
+        [Test]
+        public void Co2Collector_Data_CostsTwelveNeedsPowerTwoShifts_NotFromStepThree()
+        {
+            var info = MainGameData.Get(MainGameBuildingId.Co2Collector);
+            Assert.AreEqual("CO2 Collector", info.DisplayName);
+            Assert.AreEqual(2, info.BuildWeeks);
+            Assert.IsTrue(info.NeedsPower);
+            Assert.AreEqual(12, MainGameData.MineralCost(MainGameBuildingId.Co2Collector));
+            // Brian t14u: no CO2 building until the Sabatier Plant that needs it.
+            var snap = MainGameColony.CreateLanding().CaptureSnapshot(null);
+            snap.unlocked.Add((int)MainGameBuildingId.Greenhouse);
+            var loaded = MainGameColony.CreateLanding();
+            loaded.ApplySnapshot(snap, t => t.index);
+            Assert.IsFalse(loaded.Unlocked.Contains(MainGameBuildingId.Co2Collector));
+        }
+
+        [Test]
+        public void Co2Collector_StaffedAndPowered_GathersCo2_MoreAtPolarCamp()
+        {
+            var was = MainGameCampFlavor.Current;
+            try
+            {
+                MainGameCampFlavor.Current = MainGameSectorSpecialty.HomeCamp;
+                var c = MainGameColony.CreateLanding();
+                c.DebugSetRoster(new[] { ("Eng", ColonistTrait.Engineer), ("Gen", ColonistTrait.Generalist), ("Bld", ColonistTrait.Builder) });
+                c.DebugPlaceComplete(5, MainGameBuildingId.Co2Collector);
+                int mats = c.GetStock(MainGameResourceId.Minerals);
+                c.EndWeek();
+                Assert.AreEqual(MainGameData.Co2CollectorPerWeek, c.GetStock(MainGameResourceId.Co2));
+                Assert.AreEqual(MainGameData.Co2CollectorPerWeek, c.Co2CollectedThisWeek);
+                Assert.AreEqual(mats, c.GetStock(MainGameResourceId.Minerals), "CO2 is its own stock, not Materials");
+                MainGameCampFlavor.Current = MainGameSectorSpecialty.PolarIce;
+                c.EndWeek();
+                Assert.AreEqual(2 * MainGameData.Co2CollectorPerWeek + MainGameData.Co2CollectorPolarBonus, c.GetStock(MainGameResourceId.Co2));
+            }
+            finally { MainGameCampFlavor.Current = was; }
+        }
+
+        // PK 26 ice pass: ice only where Mars really has it.
+        [Test]
+        public void IcePolicy_EquatorAndTharsisHaveNoIce_OthersDo()
+        {
+            Assert.IsFalse(MainGameCampFlavor.HasNearSurfaceIce(MainGameSectorSpecialty.WarmEquator));
+            Assert.IsFalse(MainGameCampFlavor.HasNearSurfaceIce(MainGameSectorSpecialty.MineralHighlands));
+            Assert.IsTrue(MainGameCampFlavor.HasNearSurfaceIce(MainGameSectorSpecialty.HomeCamp), "the landing site keeps buried ice");
+            Assert.IsTrue(MainGameCampFlavor.HasNearSurfaceIce(MainGameSectorSpecialty.PolarIce));
+            Assert.IsTrue(MainGameCampFlavor.HasNearSurfaceIce(MainGameSectorSpecialty.LowlandBasin));
+            Assert.AreEqual(0, MainGameCampFlavor.LocalIceFeatureBudget(MainGameSectorSpecialty.WarmEquator, 3));
+            Assert.AreEqual(0, MainGameCampFlavor.LocalIceFeatureBudget(MainGameSectorSpecialty.MineralHighlands, 4));
+            Assert.AreEqual(3, MainGameCampFlavor.LocalIceFeatureBudget(MainGameSectorSpecialty.HomeCamp, 3));
+            Assert.AreEqual(4, MainGameCampFlavor.LocalIceFeatureBudget(MainGameSectorSpecialty.PolarIce, 4));
+            Assert.AreEqual(2, MainGameCampFlavor.LocalIceFeatureBudget(MainGameSectorSpecialty.LowlandBasin, 4));
+        }
+
+        [Test]
+        public void IcePolicy_LocalGeologyFeatures_FollowCampLatitude()
+        {
+            var was = MainGameCampFlavor.Current;
+            try
+            {
+                var pending = new System.Collections.Generic.List<(Vector2Int coord, Vector3 center, bool isFirst)>();
+                for (int i = 0; i < 16; i++)
+                    pending.Add((new Vector2Int(i % 4, i / 4), new Vector3((i % 4) * 10f, 0f, (i / 4) * 10f), i == 0));
+                int Ice(System.Collections.Generic.List<GameDevTV.RTS.Environment.SectorManager.SectorFeature> f)
+                {
+                    int n = 0;
+                    foreach (var x in f)
+                        if (x == GameDevTV.RTS.Environment.SectorManager.SectorFeature.Glacier
+                            || x == GameDevTV.RTS.Environment.SectorManager.SectorFeature.WaterDeposit) n++;
+                    return n;
+                }
+                foreach (var dry in new[] { MainGameSectorSpecialty.WarmEquator, MainGameSectorSpecialty.MineralHighlands })
+                {
+                    MainGameCampFlavor.Current = dry;
+                    Assert.AreEqual(0, Ice(GameDevTV.RTS.Environment.SectorManager.BuildPolarBiasedSectorFeatures(pending)), $"{dry} has no ice features");
+                }
+                MainGameCampFlavor.Current = MainGameSectorSpecialty.HomeCamp;
+                int home = Ice(GameDevTV.RTS.Environment.SectorManager.BuildPolarBiasedSectorFeatures(pending));
+                Assert.GreaterOrEqual(home, 2, "landing site keeps its ice");
+                MainGameCampFlavor.Current = MainGameSectorSpecialty.PolarIce;
+                Assert.AreEqual(home, Ice(GameDevTV.RTS.Environment.SectorManager.BuildPolarBiasedSectorFeatures(pending)), "poles stay ice-rich");
+                MainGameCampFlavor.Current = MainGameSectorSpecialty.LowlandBasin;
+                Assert.AreEqual(2, Ice(GameDevTV.RTS.Environment.SectorManager.BuildPolarBiasedSectorFeatures(pending)), "Hellas: rim glacier plus buried ice");
+            }
+            finally { MainGameCampFlavor.Current = was; }
+        }
+
+        [Test]
+        public void Co2Collector_NoEngineerOrGeneralist_OrDarkInStorm_GathersNothing()
+        {
+            var c = MainGameColony.CreateLanding();
+            c.DebugSetRoster(new[] { ("Builder A", ColonistTrait.Builder), ("Builder B", ColonistTrait.Builder) });
+            c.DebugPlaceComplete(5, MainGameBuildingId.Co2Collector);
+            c.EndWeek();
+            Assert.AreEqual(0, c.GetStock(MainGameResourceId.Co2));
+            var d = MainGameColony.CreateLanding();
+            d.DebugForceStorm(true);
+            d.DebugPlaceComplete(5, MainGameBuildingId.Co2Collector);
+            d.EndWeek();
+            Assert.AreEqual(0, d.GetStock(MainGameResourceId.Co2));
+        }
+
+        [Test]
+        public void MarsResources_OldSave_GasStockToMaterials_GasWellsRefunded()
+        {
+            var c = MainGameColony.CreateLanding();
+            var snap = c.CaptureSnapshot(null);
+            int mats = c.GetStock(MainGameResourceId.Minerals);
+            snap.stocks.RemoveAll(kv => kv.key == (int)MainGameResourceId.Gas);
+            snap.stocks.Add(new MainGameIntPair { key = (int)MainGameResourceId.Gas, value = 16 });
+            snap.knownResources.Add((int)MainGameResourceId.Gas);
+            var loaded = MainGameColony.CreateLanding();
+            loaded.ApplySnapshot(snap, t => t.index);
+            Assert.AreEqual(0, loaded.GetStock(MainGameResourceId.Gas));
+            Assert.AreEqual(mats + 16, loaded.GetStock(MainGameResourceId.Minerals));
+            Assert.IsFalse(loaded.KnowsResource(MainGameResourceId.Gas));
+
+            var list = new System.Collections.Generic.List<MainGameWorldBuildingSave>
+            {
+                new MainGameWorldBuildingSave { definition = "Gas Well", finished = true },
+                new MainGameWorldBuildingSave { definition = "Gas Well", finished = false },
+                new MainGameWorldBuildingSave { definition = "Solar Array", finished = true },
+            };
+            int refund = MainGameMarsResources.RemoveGasWells(list, out int removed);
+            Assert.AreEqual(2, removed);
+            Assert.AreEqual(6 + 9, refund);
+            Assert.AreEqual(1, list.Count);
+            Assert.AreEqual("Solar Array", list[0].definition);
+        }
+
+        [Test]
+        public void Co2Collector_CardMapsToBuilding_NotAMine()
+        {
+            var card = Resources.Load<GameDevTV.RTS.Player.UnlockBuildingCardSO>("Cards/Co2CollectorCard");
+            Assert.IsNotNull(card);
+            Assert.IsTrue(MainGameCardMap.TryGetMainGameId(card, out var id) && id == MainGameBuildingId.Co2Collector);
+            Assert.IsFalse(GameDevTV.RTS.Environment.BuildingSiteRegistry.IsMineBuilding(card.buildingToUnlock));
+            Assert.AreEqual(12, MainGameCardMap.MineralCost(card));
+        }
+
+
+        // ── PK item 26: research tree (APPROVED 2026-12-04, Brian t9u/t13u/t14u) ──
+
+        static MainGameColony PastPrologue()
+        {
+            var c = MainGameColony.CreateLanding();
+            c.DebugSetProgress(4, 30);
+            c.SetDistanceFn((a, b) => System.Math.Abs(a - b));
+            return c;
+        }
+
+        [Test]
+        public void ResearchTree_ScienceLabNode_OpensAfterTwentyBeds_AndPutsTheLabInTheHand()
+        {
+            var c = MainGameColony.CreateLanding();
+            Assert.IsNotNull(c.Research.WhyCannotBegin(MainGameResearchId.ScienceLab), "landing kit comes first");
+            Assert.IsFalse(c.Research.TryBegin(MainGameResearchId.ScienceLab, out _));
+            var d = PastPrologue();
+            Assert.IsTrue(d.Research.TryBegin(MainGameResearchId.ScienceLab, out var why), why);
+            Assert.AreEqual(2, d.Research.WeeksRemaining, "2 research points");
+            d.EndWeek(); d.EndWeek();
+            Assert.IsTrue(d.Research.IsUnlocked(MainGameResearchId.ScienceLab));
+            Assert.IsTrue(d.Unlocked.Contains(MainGameBuildingId.ScienceLab));
+            Assert.IsFalse(d.Unlocked.Contains(MainGameBuildingId.RegolithProcessor));
+        }
+
+        [Test]
+        public void ResearchTree_IsruAndIndustry_NeedPrerequisiteAndAFinishedLab()
+        {
+            var c = PastPrologue();
+            Assert.IsNotNull(c.Research.WhyCannotBegin(MainGameResearchId.RegolithProcessing), "needs Science Lab node");
+            Assert.IsNotNull(c.Research.WhyCannotBegin(MainGameResearchId.SmallNuclearReactor), "needs an ISRU node");
+            c.Research.Grant(MainGameResearchId.ScienceLab);
+            StringAssert.Contains("Science Lab", c.Research.WhyCannotBegin(MainGameResearchId.RegolithProcessing));
+            c.DebugPlaceComplete(3, MainGameBuildingId.ScienceLab);
+            Assert.IsNull(c.Research.WhyCannotBegin(MainGameResearchId.RegolithProcessing));
+            Assert.IsNull(c.Research.WhyCannotBegin(MainGameResearchId.SabatierFuel));
+            Assert.IsNotNull(c.Research.WhyCannotBegin(MainGameResearchId.SmallNuclearReactor));
+            c.Research.Grant(MainGameResearchId.SabatierFuel);
+            Assert.IsNull(c.Research.WhyCannotBegin(MainGameResearchId.SmallNuclearReactor));
+        }
+
+        [Test]
+        public void ScienceLab_ScientistOnShift_AddsThreeResearchPoints()
+        {
+            var c = PastPrologue();
+            c.DebugSetRoster(new[] { ("Sci", ColonistTrait.Scientist), ("Eng", ColonistTrait.Engineer), ("Gen", ColonistTrait.Generalist) });
+            Assert.AreEqual(MainGameData.ResearchFieldBenchPoints, c.ResearchPointsPerShift());
+            c.Research.Grant(MainGameResearchId.ScienceLab);
+            c.DebugPlaceComplete(3, MainGameBuildingId.ScienceLab);
+            Assert.AreEqual(1 + MainGameData.ScienceLabPointsUnstaffed, c.ResearchPointsPerShift(), "empty lab");
+            Assert.IsTrue(c.Research.TryBegin(MainGameResearchId.RegolithProcessing, out var why), why);
+            c.EndWeek(); // first shift: field bench + empty lab; a Scientist takes the lab for the next shift
+            Assert.IsTrue(c.Roster.Exists(o => o.State == ColonistState.Operating && o.JobTile == 3 && o.Has(ColonistTrait.Scientist)));
+            Assert.AreEqual(1 + MainGameData.ScienceLabPointsWithScientist, c.ResearchPointsPerShift());
+            c.EndWeek(); // 2 + 4 = 6 points = done
+            Assert.IsTrue(c.Research.IsUnlocked(MainGameResearchId.RegolithProcessing));
+            Assert.IsTrue(c.Unlocked.Contains(MainGameBuildingId.RegolithProcessor));
+            Assert.AreEqual(4, c.ResearchPointsLastShift);
+        }
+
+        [Test]
+        public void SabatierFuel_UnlocksTheSabatierPlantAndCo2CollectorTogether()
+        {
+            Assert.AreEqual(MainGameResearchId.SabatierFuel, MainGameTechTree.NodeFor(MainGameBuildingId.SabatierPlant));
+            Assert.AreEqual(MainGameResearchId.SabatierFuel, MainGameTechTree.NodeFor(MainGameBuildingId.Co2Collector));
+            var c = PastPrologue();
+            c.Research.Grant(MainGameResearchId.ScienceLab);
+            c.DebugPlaceComplete(3, MainGameBuildingId.ScienceLab);
+            Assert.IsTrue(c.Research.TryBegin(MainGameResearchId.SabatierFuel, out var why), why);
+            Assert.IsFalse(c.Unlocked.Contains(MainGameBuildingId.Co2Collector));
+            for (int i = 0; i < 8 && !c.Research.IsUnlocked(MainGameResearchId.SabatierFuel); i++) c.EndWeek();
+            Assert.IsTrue(c.Unlocked.Contains(MainGameBuildingId.SabatierPlant));
+            Assert.IsTrue(c.Unlocked.Contains(MainGameBuildingId.Co2Collector));
+        }
+
+        [Test]
+        public void OldSave_WithBuiltCo2Collector_KeepsItWorking_ButNoNewCard()
+        {
+            var c = MainGameColony.CreateLanding();
+            c.DebugSetRoster(new[] { ("Eng", ColonistTrait.Engineer), ("Gen", ColonistTrait.Generalist) });
+            c.DebugPlaceComplete(5, MainGameBuildingId.Co2Collector);
+            var snap = c.CaptureSnapshot(null);
+            snap.unlocked.Add((int)MainGameBuildingId.Co2Collector);
+            var loaded = MainGameColony.CreateLanding();
+            loaded.ApplySnapshot(snap, t => t.index);
+            Assert.IsFalse(loaded.Unlocked.Contains(MainGameBuildingId.Co2Collector), "no new collectors before Sabatier Fuel");
+            Assert.IsFalse(loaded.Research.IsUnlocked(MainGameResearchId.SabatierFuel));
+            Assert.AreEqual(MainGameBuildingId.Co2Collector, loaded.Board.At(5).Building);
+            loaded.EndWeek();
+            Assert.Greater(loaded.GetStock(MainGameResourceId.Co2), 0, "the built collector still runs");
+        }
+
+        [Test]
+        public void SabatierPlant_TurnsCo2AndSpareIceIntoMethaneAndOxygenFuel_LeavesAirIce()
+        {
+            var c = PastPrologue();
+            c.DebugSetRoster(new[] { ("Eng", ColonistTrait.Engineer), ("Gen", ColonistTrait.Generalist), ("Bld", ColonistTrait.Builder) });
+            c.DebugPlaceComplete(5, MainGameBuildingId.SabatierPlant);
+            c.AddStock(MainGameResourceId.Co2, 10);
+            c.DebugSetWater(200);
+            c.DebugSetIce(20);
+            int air = c.Oxygen;
+            c.EndWeek();
+            Assert.AreEqual(10 - MainGameData.SabatierCo2PerWeek, c.GetStock(MainGameResourceId.Co2));
+            Assert.AreEqual(MainGameData.SabatierMethanePerWeek, c.GetStock(MainGameResourceId.Methane));
+            Assert.AreEqual(MainGameData.SabatierOxidizerPerWeek, c.GetStock(MainGameResourceId.Oxidizer));
+            Assert.AreEqual(MainGameData.SabatierMethanePerWeek, c.MethaneMadeThisWeek);
+            Assert.AreEqual(20 - MainGameData.SabatierIcePerWeek, c.IceStock);
+            // No spare ice: it waits instead of taking the air's ice.
+            var d = PastPrologue();
+            d.DebugSetRoster(new[] { ("Eng", ColonistTrait.Engineer), ("Gen", ColonistTrait.Generalist), ("Eng2", ColonistTrait.Engineer) });
+            d.DebugPlaceComplete(4, MainGameBuildingId.Oxygen);
+            d.DebugPlaceComplete(5, MainGameBuildingId.SabatierPlant);
+            d.AddStock(MainGameResourceId.Co2, 10);
+            d.DebugSetWater(200);
+            d.DebugSetIce(9);
+            d.EndWeek();
+            Assert.AreEqual(0, d.GetStock(MainGameResourceId.Methane), "4 ice to the processor this shift, 4 kept for its next");
+            Assert.AreEqual(10, d.GetStock(MainGameResourceId.Co2));
+        }
+
+        [Test]
+        public void SmallNuclearReactor_KeepsAProcessorRunningInADustStorm()
+        {
+            var info = MainGameData.Get(MainGameBuildingId.SmallReactor);
+            Assert.Greater(info.PowerOutput, 0);
+            Assert.IsFalse(info.NeedsPower);
+            var c = PastPrologue();
+            c.DebugForceStorm(true);
+            c.DebugPlaceComplete(6, MainGameBuildingId.SmallReactor);
+            c.DebugPlaceComplete(5, MainGameBuildingId.RegolithProcessor);
+            Assert.IsTrue(c.IsPowered(5));
+            int mats = c.GetStock(MainGameResourceId.Minerals);
+            c.EndWeek();
+            Assert.AreEqual(mats + MainGameData.RegolithProcessorMaterialsPerWeek, c.GetStock(MainGameResourceId.Minerals));
+        }
+
+        [Test]
+        public void ResearchTree_NewBuildingCards_MapToTheirBuildings()
+        {
+            foreach (var (path, id) in new[] { ("Cards/ScienceLabCard", MainGameBuildingId.ScienceLab),
+                ("Cards/SabatierPlantCard", MainGameBuildingId.SabatierPlant), ("Cards/SmallReactorCard", MainGameBuildingId.SmallReactor) })
+            {
+                var card = Resources.Load<GameDevTV.RTS.Player.UnlockBuildingCardSO>(path);
+                Assert.IsNotNull(card, path);
+                Assert.IsTrue(MainGameCardMap.TryGetMainGameId(card, out var got) && got == id, path);
+                Assert.AreEqual(MainGameData.MineralCost(id), MainGameCardMap.MineralCost(card), path);
+            }
+        }
+
+        [Test]
+        public void ResearchTree_OldSave_KeepsSurveyCostAndLegacyProjects()
+        {
+            var r = new MainGameResearch();
+            float before = r.SurveyOverageDaysPerHex();
+            r.Grant(MainGameResearchId.ScienceLab);
+            r.Grant(MainGameResearchId.RegolithProcessing);
+            Assert.AreEqual(before, r.SurveyOverageDaysPerHex(), 1e-5, "new nodes do not change survey costs");
+            Assert.IsNull(r.WhyCannotBegin(MainGameResearchId.FasterBuild), "the four original projects still start anytime");
+        }
+
+        // ── PK Card disasters: per-card hazards (Brian t19u/t20u, built on t21u "Go") ──────────────
+
+        static System.Func<double> Rolls(params double[] values)
+        {
+            int i = 0;
+            return () => i < values.Length ? values[i++] : 0.99;
+        }
+
+        static MainGameColony HazardColony()
+        {
+            var c = NoVehicleColony();
+            c.HazardsEnabled = true;
+            return c;
+        }
+
+        [Test]
+        public void Hazards_Table_MapsEachCardTypeToItsHazard()
+        {
+            var regolith = MainGameHazardData.RiskForBuilding(MainGameBuildingId.RegolithProcessor, 0);
+            Assert.AreEqual(MainGameRiskCategory.Mining, regolith.Category);
+            Assert.AreEqual(MainGameHazard.CaveIn, regolith.Hazard);
+            Assert.AreEqual(0.06f, regolith.Chance, 1e-5f);
+            Assert.IsFalse(regolith.Strong);
+            Assert.AreEqual(MainGameHazard.CaveIn, MainGameHazardData.RiskForMine(0).Hazard);
+            Assert.AreEqual(MainGameHazard.MethaneFire, MainGameHazardData.RiskForBuilding(MainGameBuildingId.SabatierPlant, 0).Hazard);
+            Assert.AreEqual(MainGameHazard.PressureBlowout, MainGameHazardData.RiskForBuilding(MainGameBuildingId.Co2Collector, 0).Hazard);
+            Assert.AreEqual(MainGameHazard.PressureLeak, MainGameHazardData.RiskForBuilding(MainGameBuildingId.Habitat, 0).Hazard);
+            Assert.AreEqual(MainGameHazard.CropWilt, MainGameHazardData.RiskForBuilding(MainGameBuildingId.Greenhouse, 0).Hazard);
+            Assert.AreEqual(MainGameHazard.PowerOutage, MainGameHazardData.RiskForBuilding(MainGameBuildingId.Solar, 0).Hazard);
+            Assert.AreEqual(MainGameHazard.EquipmentBreakdown, MainGameHazardData.RiskForBuilding(MainGameBuildingId.ScienceLab, 0).Hazard);
+            var reactor = MainGameHazardData.RiskForBuilding(MainGameBuildingId.SmallReactor, 0);
+            Assert.AreEqual(MainGameHazard.CoolantFault, reactor.Hazard);
+            Assert.IsTrue(reactor.Strong, "the reactor is a strong card: its fault is announced ahead");
+            var comet = MainGameHazardData.RiskForProject(MainGamePlanetProject.CometImport);
+            Assert.AreEqual(MainGameHazard.MeteoriteImpact, comet.Hazard);
+            Assert.IsTrue(comet.Strong);
+            // Everyday cards stay small.
+            foreach (MainGameBuildingId id in System.Enum.GetValues(typeof(MainGameBuildingId)))
+                if (!MainGameHazardData.BuildingIsStrong(id))
+                    Assert.LessOrEqual(MainGameHazardData.BaseChance(id), 0.06f, id.ToString());
+        }
+
+        [Test]
+        public void Hazards_Rarity_ScalesTheChance_AndRareCardsAreStrong()
+        {
+            Assert.AreEqual(0.06f, MainGameHazardData.RiskForBuilding(MainGameBuildingId.RegolithProcessor, 0).Chance, 1e-5f);
+            Assert.AreEqual(0.072f, MainGameHazardData.RiskForBuilding(MainGameBuildingId.RegolithProcessor, 1).Chance, 1e-5f);
+            var rare = MainGameHazardData.RiskForBuilding(MainGameBuildingId.RegolithProcessor, 2);
+            Assert.AreEqual(0.09f, rare.Chance, 1e-5f);
+            Assert.IsTrue(rare.Strong);
+            Assert.AreEqual(0.105f, MainGameHazardData.RiskForBuilding(MainGameBuildingId.RegolithProcessor, 3).Chance, 1e-5f);
+            Assert.LessOrEqual(MainGameHazardData.RiskForBuilding(MainGameBuildingId.SmallReactor, 3).Chance, MainGameHazardData.MaxChance);
+        }
+
+        [Test]
+        public void Hazards_NoneBeforeThePrologueIsComplete_NorWhenDisabled()
+        {
+            var early = MainGameColony.CreateLanding();
+            early.HazardsEnabled = true;
+            early.DebugSetHazardRoll(() => 0.0);
+            Assert.AreEqual("", early.RollCardRisk(MainGameBuildingId.RegolithProcessor, 0, "Regolith Processor"));
+            Assert.AreEqual("", early.CardRiskText(MainGameBuildingId.RegolithProcessor));
+            var off = NoVehicleColony(); // EditMode default: hazards off so older tests stay deterministic
+            off.DebugSetHazardRoll(() => 0.0);
+            Assert.AreEqual("", off.RollCardRisk(MainGameBuildingId.RegolithProcessor, 0, "Regolith Processor"));
+            Assert.AreEqual(0, off.HazardTotal);
+        }
+
+        [Test]
+        public void Hazards_RiskTextShownBeforePlay()
+        {
+            var c = HazardColony();
+            StringAssert.Contains("6% cave-in", c.CardRiskText(MainGameBuildingId.RegolithProcessor));
+            StringAssert.Contains("natural hazards", c.CardRiskText(MainGameBuildingId.RegolithProcessor));
+            StringAssert.Contains("announced 3 shifts ahead", c.ProjectRiskText(MainGamePlanetProject.CometImport));
+            int high = SectorIndex(MainGameSectorSpecialty.MineralHighlands);
+            StringAssert.Contains("stranded crew", c.TripRiskText(high, false));
+        }
+
+        [Test]
+        public void Hazards_CaveIn_BreaksTheMine_AndAnEngineerOrBuilderRepairsItOverShifts()
+        {
+            var c = HazardColony();
+            int tile = FreeTile(c);
+            c.DebugPlaceComplete(tile, MainGameBuildingId.RegolithProcessor);
+            c.DebugSetHazardRoll(Rolls(0.0, 0.0, 0.99)); // card hits, first target, no natural hazard
+            string note = c.RollCardRisk(MainGameBuildingId.RegolithProcessor, 0, "Regolith Processor");
+            StringAssert.Contains("Cave-in", note);
+            var t = c.Board.At(tile);
+            Assert.IsTrue(t.Broken);
+            Assert.AreEqual(MainGameHazardData.CaveInRepair, t.RepairLeft);
+            Assert.AreEqual(0, c.CountFinished(MainGameBuildingId.RegolithProcessor), "offline until repaired");
+            Assert.AreEqual(1, c.HazardCount(MainGameHazard.CaveIn));
+            var crew = c.CrewAt(tile, ColonistState.Building);
+            Assert.AreEqual(1, crew.Count, "a free Engineer or Builder takes the repair");
+            Assert.IsTrue((crew[0].Traits & (ColonistTrait.Engineer | ColonistTrait.Builder)) != 0);
+            crew[0].Skill = MainGameData.ColonistSkillTrained;
+            StringAssert.Contains("Regolith Processor offline (cave-in)", c.StatsText());
+            c.DebugSetHazardRoll(() => 0.99);
+            c.EndWeek();
+            Assert.AreEqual(MainGameHazardData.CaveInRepair - 1, t.RepairLeft);
+            int shifts = 1;
+            while (t.Broken && shifts < 8) { c.EndWeek(); while (c.HasPendingUpgradeJuncture) c.AcknowledgeUpgradeJuncture(); shifts++; }
+            Assert.IsFalse(t.Broken, "repaired");
+            Assert.LessOrEqual(shifts, MainGameHazardData.CaveInRepair + 1);
+            Assert.AreEqual(MainGameBuildingId.RegolithProcessor, t.Building, "nothing is lost for good");
+            Assert.IsFalse(c.ContractCancelled);
+        }
+
+        [Test]
+        public void Hazards_VeteranRepairCrew_FixesTwiceAsFast()
+        {
+            var c = HazardColony();
+            int tile = FreeTile(c);
+            c.DebugPlaceComplete(tile, MainGameBuildingId.Habitat);
+            c.DebugSetHazardRoll(() => 0.0);
+            c.DebugStrikeHazard(MainGameHazard.PressureLeak);
+            var t = c.Board.At(tile);
+            Assert.IsTrue(t.Broken);
+            Assert.AreEqual(MainGameHazardData.DefaultRepair, t.RepairLeft);
+            var crew = c.CrewAt(tile, ColonistState.Building);
+            Assert.AreEqual(1, crew.Count);
+            crew[0].Skill = MainGameData.ColonistSkillVeteran;
+            c.DebugSetHazardRoll(() => 0.99);
+            c.EndWeek();
+            Assert.IsFalse(t.Broken, "a Veteran repairs 2 shifts of damage in one");
+        }
+
+        [Test]
+        public void Hazards_StrongCard_AnnouncesAnImpendingDisaster_ThenItStrikes()
+        {
+            var c = HazardColony();
+            int tile = FreeTile(c);
+            c.DebugPlaceComplete(tile, MainGameBuildingId.Habitat);
+            c.DebugSetHazardRoll(Rolls(0.0, 0.99)); // the project's risk hits, no natural hazard
+            string note = c.RollProjectRisk(MainGamePlanetProject.CometImport);
+            StringAssert.Contains("Impending meteorite impact", note);
+            Assert.AreEqual(1, c.ImpendingHazards.Count);
+            Assert.AreEqual(MainGameHazardData.ImpendingLeadShifts, c.ImpendingHazards[0].ShiftsLeft);
+            Assert.IsFalse(c.Board.At(tile).Broken, "nothing breaks yet");
+            StringAssert.Contains("Impending meteorite impact in 3 shifts", c.StatsText());
+            bool voiced = false;
+            foreach (var k in c.ForecastComplaints()) if (k.Key.StartsWith("impending")) voiced = true;
+            Assert.IsTrue(voiced, "a colonist voices the coming hazard");
+            c.DebugSetHazardRoll(() => 0.0);
+            c.DebugTickHazards(new List<string>());
+            c.DebugTickHazards(new List<string>());
+            Assert.AreEqual(1, c.ImpendingHazards.Count);
+            var log = new List<string>();
+            c.DebugTickHazards(log);
+            Assert.AreEqual(0, c.ImpendingHazards.Count);
+            Assert.AreEqual(1, c.HazardCount(MainGameHazard.MeteoriteImpact));
+            Assert.IsTrue(c.Board.At(tile).Broken, "the meteorite hit a building");
+            StringAssert.Contains("Meteorite impact", string.Join(" ", log));
+        }
+
+        [Test]
+        public void Hazards_VehicleBreakdown_RoadsHalveIt_AndTheRoverIsOutOfServiceUntilRepaired()
+        {
+            var c = HazardColony();
+            c.DebugGiveVehicles(true, false);
+            int high = SectorIndex(MainGameSectorSpecialty.MineralHighlands);
+            Assert.AreEqual(MainGameHazardData.RoverTripChance, c.TripRisk(high, false).Chance, 1e-5f);
+            c.Research.Grant(MainGameResearchId.SinteredRoads);
+            Assert.AreEqual(MainGameHazardData.RoverTripChance * 0.5f, c.TripRisk(high, false).Chance, 1e-5f, "Sintered Roads halve vehicle breakdowns");
+            c.DebugSetHazardRoll(() => 0.0);
+            StringAssert.Contains("Vehicle breakdown", c.RollTripRisk(high, true));
+            Assert.AreEqual(MainGameHazardData.DefaultRepair, c.RoverRepairShifts);
+            c.AddStock(MainGameResourceId.Methane, 50);
+            c.AddStock(MainGameResourceId.Oxidizer, 50);
+            StringAssert.Contains("under repair", c.WhyNoTrip(high, false));
+            c.DebugTickHazards(null);
+            c.DebugTickHazards(null);
+            Assert.AreEqual(0, c.RoverRepairShifts);
+            Assert.AreEqual("", c.WhyNoTrip(high, false));
+        }
+
+        [Test]
+        public void Hazards_RadiationStorm_PausesConstructionForAShift()
+        {
+            var c = HazardColony();
+            var site = new MainGameSite { Tile = FreeTile(c), Id = MainGameBuildingId.Solar, WeeksDone = 0, WeeksTotal = 3, Order = 99 };
+            c.Board.Sites.Add(site);
+            c.DebugStrikeHazard(MainGameHazard.SolarRadiationStorm);
+            Assert.AreEqual(1, c.HazardPauseShifts);
+            c.DebugSetHazardRoll(() => 0.99);
+            var log = c.EndWeek();
+            Assert.AreEqual(0, site.WeeksDone, "no construction during the storm");
+            StringAssert.Contains("sheltering", string.Join(" ", log));
+            Assert.AreEqual(0, c.HazardPauseShifts, "the storm lifts after one shift");
+        }
+
+        [Test]
+        public void Hazards_SaveLoad_KeepsRepairsImpendingAndVehicleRepairs()
+        {
+            var c = HazardColony();
+            c.DebugGiveVehicles(true, true);
+            int tile = FreeTile(c);
+            c.DebugPlaceComplete(tile, MainGameBuildingId.Greenhouse);
+            c.DebugSetHazardRoll(() => 0.0);
+            c.DebugStrikeHazard(MainGameHazard.CropWilt);
+            c.RollProjectRisk(MainGamePlanetProject.MagneticShield);
+            int high = SectorIndex(MainGameSectorSpecialty.MineralHighlands);
+            c.RollTripRisk(high, true);
+            var snap = JsonUtility.FromJson<MainGameColonySnapshot>(JsonUtility.ToJson(c.CaptureSnapshot(null)));
+            var d = MainGameColony.CreateLanding();
+            d.ApplySnapshot(snap, null);
+            Assert.IsTrue(d.Board.At(tile).Broken);
+            Assert.AreEqual(c.Board.At(tile).RepairLeft, d.Board.At(tile).RepairLeft);
+            Assert.AreEqual((int)MainGameHazard.CropWilt, d.Board.At(tile).BrokenBy);
+            Assert.AreEqual(c.ImpendingHazards.Count, d.ImpendingHazards.Count);
+            Assert.AreEqual(MainGameHazard.EquipmentBreakdown, d.ImpendingHazards[0].Kind);
+            Assert.AreEqual(c.RoverRepairShifts, d.RoverRepairShifts);
+            Assert.AreEqual(c.HazardTotal, d.HazardTotal);
+            Assert.AreEqual(1, d.HazardCount(MainGameHazard.CropWilt));
+        }
+
+        // ── Stacking risk (Brian t22s1) ───────────────────────────────────────────
+
+        [Test]
+        public void Hazards_Stacking_RepeatedPlaysRaiseTheChance_AndOtherCategoriesAreUnaffected()
+        {
+            var c = HazardColony();
+            c.DebugSetHazardRoll(() => 0.99);
+            Assert.AreEqual(MainGameHazardData.MiningChance, c.BuildingRisk(MainGameBuildingId.RegolithProcessor, 0).Chance, 1e-5f);
+            c.RollCardRisk(MainGameBuildingId.RegolithProcessor, 0, "Regolith Processor");
+            Assert.AreEqual(1, c.StrainOf(MainGameRiskCategory.Mining));
+            Assert.AreEqual(MainGameHazardData.MiningChance * 1.5f, c.BuildingRisk(MainGameBuildingId.RegolithProcessor, 0).Chance, 1e-5f, "6% -> 9%");
+            c.RollCardRisk(MainGameBuildingId.RegolithProcessor, 0, "Regolith Processor");
+            Assert.AreEqual(MainGameHazardData.MiningChance * 2f, c.BuildingRisk(MainGameBuildingId.RegolithProcessor, 0).Chance, 1e-5f, "-> 12%");
+            Assert.AreEqual(MainGameHazardData.AquiferChance * 2f, c.BuildingRisk(MainGameBuildingId.Aquifer, 0).Chance, 1e-5f, "Aquifer shares the Mining strain");
+            Assert.AreEqual(MainGameHazardData.HabitatChance, c.BuildingRisk(MainGameBuildingId.Habitat, 0).Chance, 1e-5f, "Habitats keep their own strain");
+            // The raised chance reaches the roll: 0.10 misses at 6% and hits at 12%.
+            c.DebugSetHazardRoll(() => 0.10);
+            StringAssert.Contains("Cave-in", c.RollCardRisk(MainGameBuildingId.RegolithProcessor, 0, "Regolith Processor") + c.LastHazardNote);
+        }
+
+        [Test]
+        public void Hazards_Stacking_RarityStillApplies_CapsAtThreeTimesBase_AndAtMaxChance()
+        {
+            var c = HazardColony();
+            c.DebugSetHazardRoll(() => 0.99);
+            for (int i = 0; i < 9; i++) c.RollCardRisk(MainGameBuildingId.RegolithProcessor, 0, "Regolith Processor");
+            Assert.AreEqual(MainGameHazardData.MaxStrain, c.StrainOf(MainGameRiskCategory.Mining), "strain is capped");
+            Assert.AreEqual(MainGameHazardData.MiningChance * 3f, c.BuildingRisk(MainGameBuildingId.RegolithProcessor, 0).Chance, 1e-5f, "capped at 3x base");
+            Assert.AreEqual(MainGameHazardData.MiningChance * 1.5f * 3f, c.BuildingRisk(MainGameBuildingId.RegolithProcessor, 2).Chance, 1e-5f, "a Rare card still has its 1.5x, then 3x");
+            // The reactor is 15% base: strain 4 would be 45%; Epic 1.75x would pass 50%.
+            for (int i = 0; i < 5; i++) c.RollCardRisk(MainGameBuildingId.SmallReactor, 0, "Small Nuclear Reactor");
+            Assert.AreEqual(0.45f, c.BuildingRisk(MainGameBuildingId.SmallReactor, 0).Chance, 1e-5f);
+            Assert.AreEqual(MainGameHazardData.MaxChance, c.BuildingRisk(MainGameBuildingId.SmallReactor, 3).Chance, 1e-5f, "never above 50%");
+            Assert.AreEqual(0.45f, c.PeakRiskChance, 1e-5f, "peak is the highest chance a play showed");
+        }
+
+        [Test]
+        public void Hazards_Stacking_StrainFadesAfterTwoQuietShifts_OneAShift()
+        {
+            var c = HazardColony();
+            c.DebugSetHazardRoll(() => 0.99);
+            c.RollCardRisk(MainGameBuildingId.Habitat, 0, "Habitat Dome");
+            c.RollCardRisk(MainGameBuildingId.Habitat, 0, "Habitat Dome");
+            c.RollCardRisk(MainGameBuildingId.Habitat, 0, "Habitat Dome");
+            Assert.AreEqual(3, c.StrainOf(MainGameRiskCategory.Habitat));
+            c.DebugTickHazards(null); // the shift of the play
+            c.DebugTickHazards(null); // quiet shift 1: held
+            Assert.AreEqual(3, c.StrainOf(MainGameRiskCategory.Habitat), "held through the first quiet shift");
+            c.DebugTickHazards(null); // quiet shift 2: the first point falls
+            Assert.AreEqual(2, c.StrainOf(MainGameRiskCategory.Habitat), "after 2 quiet shifts one point a shift falls");
+            c.DebugTickHazards(null);
+            Assert.AreEqual(1, c.StrainOf(MainGameRiskCategory.Habitat));
+            // A new play resets the quiet count.
+            c.RollCardRisk(MainGameBuildingId.Habitat, 0, "Habitat Dome");
+            Assert.AreEqual(2, c.StrainOf(MainGameRiskCategory.Habitat));
+            c.DebugTickHazards(null);
+            c.DebugTickHazards(null);
+            Assert.AreEqual(2, c.StrainOf(MainGameRiskCategory.Habitat), "the play reset the quiet count");
+            c.DebugTickHazards(null);
+            Assert.AreEqual(1, c.StrainOf(MainGameRiskCategory.Habitat));
+            c.DebugTickHazards(null);
+            Assert.AreEqual(0, c.StrainOf(MainGameRiskCategory.Habitat));
+            Assert.AreEqual(MainGameHazardData.HabitatChance, c.BuildingRisk(MainGameBuildingId.Habitat, 0).Chance, 1e-5f);
+        }
+
+        [Test]
+        public void Hazards_Stacking_TripsStackPerRouteType_AndRoadsStillHalve()
+        {
+            var c = HazardColony();
+            c.DebugGiveVehicles(true, true);
+            c.DebugSetHazardRoll(() => 0.99);
+            int high = SectorIndex(MainGameSectorSpecialty.MineralHighlands);
+            c.RollTripRisk(high, false);
+            Assert.AreEqual(MainGameHazardData.RoverTripChance * 1.5f, c.TripRisk(high, false).Chance, 1e-5f);
+            Assert.AreEqual(MainGameHazardData.RoverSupplyChance, c.TripRisk(high, true).Chance, 1e-5f, "supply runs are a separate route type");
+            c.Research.Grant(MainGameResearchId.SinteredRoads);
+            Assert.AreEqual(MainGameHazardData.RoverTripChance * 1.5f * 0.5f, c.TripRisk(high, false).Chance, 1e-5f, "roads halve the raised chance");
+            StringAssert.Contains("↑ recent rover trips", c.TripRiskText(high, false));
+        }
+
+        [Test]
+        public void Hazards_Stacking_ShownOnTheCardFace_AndInTheHazardsBlock()
+        {
+            var c = HazardColony();
+            c.DebugSetHazardRoll(() => 0.99);
+            Assert.AreEqual("risk 6% cave-in", MainGameHazardData.ShortRisk(c.BuildingRisk(MainGameBuildingId.RegolithProcessor, 0)));
+            c.RollCardRisk(MainGameBuildingId.RegolithProcessor, 0, "Regolith Processor");
+            Assert.AreEqual("risk 9% cave-in (↑ digging)", MainGameHazardData.ShortRisk(c.BuildingRisk(MainGameBuildingId.RegolithProcessor, 0)));
+            StringAssert.Contains("up from 6% (↑ recent digging", c.CardRiskText(MainGameBuildingId.RegolithProcessor));
+            StringAssert.Contains("Raised risk: cave-in x1.5", c.StatsText());
+            Assert.AreEqual(1, c.RaisedRiskLines().Count);
+            c.RollProjectRisk(MainGamePlanetProject.CometImport);
+            StringAssert.Contains("(↑ projects)", MainGameHazardData.ShortRisk(c.ProjectRisk(MainGamePlanetProject.CometImport)));
+        }
+
+        [Test]
+        public void Hazards_Stacking_NoneBeforeThePrologueIsComplete()
+        {
+            var c = MainGameColony.CreateLanding();
+            c.HazardsEnabled = true;
+            c.RollCardRisk(MainGameBuildingId.RegolithProcessor, 0, "Regolith Processor");
+            Assert.AreEqual(0, c.StrainOf(MainGameRiskCategory.Mining), "no strain before the chapter starts");
+        }
+
+        [Test]
+        public void Hazards_Stacking_SaveLoad_KeepsStrain_AndOlderSavesHaveNone()
+        {
+            var c = HazardColony();
+            c.DebugGiveVehicles(true, true);
+            c.DebugSetHazardRoll(() => 0.99);
+            c.RollCardRisk(MainGameBuildingId.RegolithProcessor, 0, "Regolith Processor");
+            c.RollCardRisk(MainGameBuildingId.RegolithProcessor, 0, "Regolith Processor");
+            c.RollCardRisk(MainGameBuildingId.Greenhouse, 0, "Greenhouse");
+            int high = SectorIndex(MainGameSectorSpecialty.MineralHighlands);
+            c.RollTripRisk(high, true);
+            c.DebugTickHazards(null);
+            var snap = JsonUtility.FromJson<MainGameColonySnapshot>(JsonUtility.ToJson(c.CaptureSnapshot(null)));
+            var d = MainGameColony.CreateLanding();
+            d.ApplySnapshot(snap, null);
+            Assert.AreEqual(2, d.StrainOf(MainGameRiskCategory.Mining));
+            Assert.AreEqual(1, d.StrainOf(MainGameRiskCategory.Greenhouse));
+            Assert.AreEqual(1, d.TripStrainOf(1));
+            Assert.AreEqual(c.BuildingRisk(MainGameBuildingId.RegolithProcessor, 0).Chance, d.BuildingRisk(MainGameBuildingId.RegolithProcessor, 0).Chance, 1e-5f);
+            // The quiet count is saved too: three more ticks fade one point on both.
+            for (int i = 0; i < 3; i++) { c.DebugTickHazards(null); d.DebugTickHazards(null); }
+            Assert.AreEqual(c.StrainOf(MainGameRiskCategory.Mining), d.StrainOf(MainGameRiskCategory.Mining));
+            // An older save has no strain lists at all.
+            snap.hazardStrain = null;
+            snap.tripStrain = null;
+            var e = MainGameColony.CreateLanding();
+            e.ApplySnapshot(snap, null);
+            Assert.AreEqual(0, e.StrainOf(MainGameRiskCategory.Mining));
+            Assert.AreEqual(0, e.TripStrainOf(1));
         }
     }
 }

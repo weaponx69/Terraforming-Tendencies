@@ -830,6 +830,9 @@ namespace GameDevTV.RTS.Player
 
         BlueprintCardSO FindMainGameMineCard(MainGameResourceId resource)
         {
+            // PK 25 (b): Mars has no gas wells, and CO2 comes from the CO2 Collector card, not a mine card.
+            if ((resource == MainGameResourceId.Gas && !MainGameMarsResources.GasOnPlanet) || resource == MainGameResourceId.Co2)
+                return null;
             string want = MainGameResourceIdUtil.ToTypeName(resource);
             foreach (var c in masterDeck)
             {
@@ -891,6 +894,11 @@ namespace GameDevTV.RTS.Player
             MainGameBuildingId.WindTurbine => EnsureStarterCardSafe<UnlockBuildingCardSO>("Cards/GeothermalGeneratorCard"),
             MainGameBuildingId.Greenhouse => EnsureStarterCardSafe<UnlockBuildingCardSO>("Cards/SolarGreenhouseCard"),
             MainGameBuildingId.Commons => EnsureStarterCardSafe<UnlockBuildingCardSO>("Cards/UrbanGreenCommonsCard"),
+            MainGameBuildingId.RegolithProcessor => EnsureStarterCardSafe<UnlockBuildingCardSO>("Cards/RegolithProcessorCard"),
+            MainGameBuildingId.Co2Collector => EnsureStarterCardSafe<UnlockBuildingCardSO>("Cards/Co2CollectorCard"),
+            MainGameBuildingId.ScienceLab => EnsureStarterCardSafe<UnlockBuildingCardSO>("Cards/ScienceLabCard"),
+            MainGameBuildingId.SabatierPlant => EnsureStarterCardSafe<UnlockBuildingCardSO>("Cards/SabatierPlantCard"),
+            MainGameBuildingId.SmallReactor => EnsureStarterCardSafe<UnlockBuildingCardSO>("Cards/SmallReactorCard"),
             _ => null
         };
 

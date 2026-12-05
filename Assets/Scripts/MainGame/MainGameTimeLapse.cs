@@ -46,6 +46,8 @@ namespace GameDevTV.RTS.MainGame
         float dayStepLeft;
         float runSinceSpend;
         bool stayPausedAfterBriefing;
+        /// <summary>Pause-choice (t691u): true when the player picked Next shift on the report (survives a following Upgrade screen).</summary>
+        bool runWhenHoldReleases;
 
         /// <summary>Plays left before the clock moves one day. Free while the clock runs.</summary>
         public int PlaysLeft => plays.Left;
@@ -102,19 +104,22 @@ namespace GameDevTV.RTS.MainGame
             ReleaseBriefingHold();
         }
 
-        /// <summary>Dismiss a report or opening briefing. A day-step that crossed a shift stays paused; other briefings resume as before.</summary>
+        /// <summary>Dismiss a report or opening briefing. A day-step that crossed a shift stays paused; other briefings resume as before. Next shift clears that and runs.</summary>
         public void ReleaseBriefingHold()
         {
             if (!briefingHold || runEnded) return;
             briefingHold = false;
-            if (stayPausedAfterBriefing)
+            if (stayPausedAfterBriefing && !runWhenHoldReleases)
             {
                 stayPausedAfterBriefing = false;
+                runWhenHoldReleases = false;
                 CurrentSpeed = Speed.Pause;
                 ApplyTimeScale();
                 GameDevTV.RTS.UI.MainGameHUD.Instance?.RefreshTimeControls();
                 return;
             }
+            stayPausedAfterBriefing = false;
+            runWhenHoldReleases = false;
             Speed resume = speedBeforeBriefing != Speed.Pause
                 ? speedBeforeBriefing
                 : speedBeforePause != Speed.Pause ? speedBeforePause : Speed.Normal;
@@ -124,8 +129,53 @@ namespace GameDevTV.RTS.MainGame
         /// <summary>Close the Upgrade screen: the clock stays paused so the shift report and the changes can be read.</summary>
         public void ReleaseBriefingHoldStayPaused()
         {
-            if (briefingHold && !runEnded) stayPausedAfterBriefing = true;
+            if (runEnded) return;
+            runWhenHoldReleases = false;
+            if (briefingHold) stayPausedAfterBriefing = true;
             ReleaseBriefingHold();
+            if (!IsPaused && !runEnded)
+            {
+                CurrentSpeed = Speed.Pause;
+                ApplyTimeScale();
+                GameDevTV.RTS.UI.MainGameHUD.Instance?.RefreshTimeControls();
+            }
+        }
+
+        /// <summary>Pause-choice (t691u): the shift report's Pause button. Close the hold and leave the clock stopped.</summary>
+        public void ReleaseBriefingHoldPaused()
+        {
+            runWhenHoldReleases = false;
+            stayPausedAfterBriefing = true;
+            if (briefingHold) ReleaseBriefingHold();
+            else if (!runEnded)
+            {
+                CurrentSpeed = Speed.Pause;
+                ApplyTimeScale();
+                GameDevTV.RTS.UI.MainGameHUD.Instance?.RefreshTimeControls();
+            }
+        }
+
+        /// <summary>Pause-choice (t691u): the shift report's Next shift button. Close the hold and run the clock into the next shift.</summary>
+        public void ReleaseBriefingHoldAndRun()
+        {
+            if (runEnded) return;
+            stayPausedAfterBriefing = false;
+            runWhenHoldReleases = false;
+            briefingHold = false;
+            Speed resume = speedBeforeBriefing != Speed.Pause
+                ? speedBeforeBriefing
+                : speedBeforePause != Speed.Pause ? speedBeforePause : Speed.Normal;
+            SetSpeed(resume);
+        }
+
+        /// <summary>Remember Next shift if an Upgrade screen takes over the hold after the report closes.</summary>
+        public void ArmRunWhenHoldReleases() => runWhenHoldReleases = !runEnded;
+
+        /// <summary>Upgrade Done: run the clock only if the report's Next shift armed it; otherwise stay paused (t672u / t691u).</summary>
+        public void ReleaseBriefingHoldHonoringChoice()
+        {
+            if (runWhenHoldReleases) ReleaseBriefingHoldAndRun();
+            else ReleaseBriefingHoldStayPaused();
         }
 
         /// <summary>Contract cancelled. Pause stays on; speed and Space cannot resume the run.</summary>
@@ -160,6 +210,7 @@ namespace GameDevTV.RTS.MainGame
             runEnded = ended;
             briefingHold = false;
             stayPausedAfterBriefing = false;
+            runWhenHoldReleases = false;
             dayStepPending = false;
             dayStepActive = false;
             dayStepLeft = 0f;
@@ -246,7 +297,7 @@ namespace GameDevTV.RTS.MainGame
 
             weekSw.Stop();
             if (weekSw.Elapsed.TotalMilliseconds > 2.0)
-                Debug.LogError(
+                Debug.LogWarning(
                     $"[MainGameTimeLapse] EndWeek loop exceeded 2ms: {weekSw.Elapsed.TotalMilliseconds:F2}ms " +
                     $"iterations={weekSafety} weekAccum={weekAccum:F3}");
 
@@ -383,6 +434,7 @@ namespace GameDevTV.RTS.MainGame
             dayStepPending = false;
             dayStepActive = false;
             stayPausedAfterBriefing = false;
+            runWhenHoldReleases = false;
             runSinceSpend = 0f;
         }
 

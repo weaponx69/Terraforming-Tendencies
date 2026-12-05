@@ -162,7 +162,7 @@ namespace GameDevTV.RTS.MainGame
         static SectorNode.NodeType ExtraNodeType(int index) => (index % 4) switch
         {
             0 => SectorNode.NodeType.Minerals,
-            1 => SectorNode.NodeType.Gas,
+            1 => MainGameMarsResources.RealType(SectorNode.NodeType.Gas), // PK 25 (b): no gas on Mars; regolith/basalt fill
             2 => SectorNode.NodeType.Iron,
             _ => SectorNode.NodeType.Regolith
         };

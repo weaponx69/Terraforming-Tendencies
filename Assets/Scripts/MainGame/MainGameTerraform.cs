@@ -72,13 +72,19 @@ namespace GameDevTV.RTS.MainGame
             if (!TerraformChapterActive) return;
             var camps = new List<string>();
             var planet = new List<string>();
+            whyCometAtm = 0f;
             AdvancePlanetWorks(log);
             TickPlanetCamps(log, camps);
             TickPlanetPhysics(log, planet);
             TickPopulation(log, planet);
+            // Clarity pass (t690u): the report says what moved the planet and why, in plain sentences.
+            var why = PlanetShiftWhy();
+            LastPlanetWhy = why;
+            var events = NonMeterParts(planet);
+            string whyText = string.Join(" ", why) + (events.Count > 0 ? (why.Count > 0 ? " " : "") + "Also: " + string.Join(", ", events) + "." : "");
             LastCampReport = (camps.Count > 0 ? "Planet camps: " + string.Join("; ", camps) + "." : "")
-                + (planet.Count > 0 ? (camps.Count > 0 ? " " : "") + "Planet: " + string.Join(", ", planet) + "." : "");
-            if (planet.Count > 0) log?.Add("Planet this shift: " + string.Join(", ", planet) + ".");
+                + (whyText.Length > 0 ? (camps.Count > 0 ? " " : "") + "What moved the planet: " + whyText : "");
+            foreach (var line in why) log?.Add(line);
 
             SyncClimateToSupplies();
             CheckTerraformMilestones(log);

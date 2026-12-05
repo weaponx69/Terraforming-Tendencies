@@ -184,7 +184,8 @@ namespace GameDevTV.RTS.MainGame
             sw.Stop();
             if (sw.Elapsed.TotalMilliseconds > 2.0)
             {
-                Debug.LogError(
+                // A warning, not an error: a building finishing (instantiate) is a harmless one-frame spike (GB-46).
+                Debug.LogWarning(
                     $"[MainGameConstruction] TickAllFromTimeLapse exceeded 2ms: " +
                     $"{sw.Elapsed.TotalMilliseconds:F2}ms iterations={iterations} " +
                     $"ticksPending={ticksPending} activeJobs={Active.Count}");

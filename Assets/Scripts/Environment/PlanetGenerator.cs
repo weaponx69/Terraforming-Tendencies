@@ -1346,8 +1346,10 @@ namespace GameDevTV.RTS.Environment
                             }
                         }
 
-                        if (allowGas)
+                        if (allowGas && GameDevTV.RTS.MainGame.MainGameMarsResources.GasOnPlanet)
                             sector.Nodes.Add(new SectorNode(SectorNode.NodeType.Gas, pickDepositPos(), "Vaporous gases seep from fissures in the ground.", "Gas"));
+                        else if (allowGas)
+                            pickDepositPos(); // PK 25 (b): Mars has no gas; keep the random sequence so every other pad stays put.
                         if (allowIron)
                             sector.Nodes.Add(new SectorNode(SectorNode.NodeType.Iron, pickDepositPos(), "A rich iron ore deposit, suitable for smelting.", "Iron"));
                         if (allowRegolith)
@@ -1515,7 +1517,8 @@ namespace GameDevTV.RTS.Environment
 
                     if (allowGas)
                     {
-                        var pos = place(layout.GasFissure);
+                        var pos = place(layout.GasFissure); // PK 25 (b): still claimed so the other landing pads keep their cells
+                        if (GameDevTV.RTS.MainGame.MainGameMarsResources.GasOnPlanet)
                         sector.Nodes.Add(new SectorNode(SectorNode.NodeType.Gas, pos,
                             "Gas seeping from a fissure downwind of the landing zone.", "Gas"));
                     }

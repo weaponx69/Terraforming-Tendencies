@@ -10,6 +10,11 @@ namespace GameDevTV.RTS.MainGame
         WindTurbine,
         CommandPost, // landing pad, pre-placed
         Greenhouse, // Solar Greenhouse: rations (colonist needs)
-        Commons // Urban Green Commons: day-off seats (colonist needs)
+        Commons, // Urban Green Commons: day-off seats (colonist needs)
+        RegolithProcessor, // PK 25 (a): Materials from iron-rich regolith on any hex. Appended: saves store the int.
+        Co2Collector, // PK 25 (b): CO2 from the thin air on any hex (Mars has no gas wells). Appended.
+        ScienceLab, // PK 26: research points from a Scientist on shift. Appended.
+        SabatierPlant, // PK 26: CO2 + ice to methane and oxygen fuel. Appended.
+        SmallReactor // PK 26: storm-proof Small Nuclear Reactor. Appended.
     }
 }

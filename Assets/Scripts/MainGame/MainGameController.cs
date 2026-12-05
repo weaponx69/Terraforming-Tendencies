@@ -580,6 +580,14 @@ namespace GameDevTV.RTS.MainGame
         void SeedIceFromSectors(Vector3 home)
         {
             if (SectorManager.Instance == null) return;
+            // PK 26: no ice pads at all on a map whose latitude has no near-surface ice (Equatorial Belt, Tharsis plains).
+            if (!MainGameCampFlavor.AllowsIce)
+            {
+                Debug.Log($"[MainGameController] {MainGameCampFlavor.Current}: no near-surface water ice here, no ice pads seeded.");
+                MainGameSectorDepositBootstrap.BootstrapSectorZero(this, Colony);
+                MainGameSectorDepositBootstrap.BootstrapDistantSectors(this, Colony);
+                return;
+            }
 
             foreach (var sector in SectorManager.Instance.Sectors)
             {
@@ -651,6 +659,7 @@ namespace GameDevTV.RTS.MainGame
         public void EnsureMinimumIceDeposits(int minCount)
         {
             if (Colony == null || Colony.Board.Tiles.Count == 0) return;
+            if (!MainGameCampFlavor.AllowsIce) return; // PK 26: dry sector, nothing to plant
 
             int homeIndex = -1;
             var iceTiles = new System.Collections.Generic.List<int>();
@@ -798,6 +807,7 @@ namespace GameDevTV.RTS.MainGame
                 return;
             if (Colony.SecondIceObjectiveFound)
                 return;
+            if (!MainGameCampFlavor.AllowsIce) return; // PK 26: no ice to hunt on a dry map
 
             bool needsSeed = Colony.PrepareSecondIceForSurvey();
             if (needsSeed)
@@ -905,6 +915,7 @@ namespace GameDevTV.RTS.MainGame
         {
             if (homeIndex < 0 || Colony == null || !TryGetCell(homeIndex, out Vector2Int homeCell))
                 return;
+            if (!MainGameCampFlavor.AllowsIce) return; // PK 26
             var layout = LandingSiteResourceLayout.ForHomeCell(homeCell);
             layout.RegisterBasinOnBoard(cell => RegisterBoardCell(cell, MainGameBuildingId.None));
 
@@ -1348,6 +1359,13 @@ namespace GameDevTV.RTS.MainGame
                 Debug.LogWarning("[MainGameController] Load: deposits were placed with a different seed; pads and \"?\" marks keep this scene's layout.");
 
             Colony.ApplySnapshot(snap.colony, TileFor);
+            // PK 25 (b): built Gas Wells from older saves are refunded at the demolish rate (Mars has no gas).
+            int gasRefund = MainGameMarsResources.RemoveGasWells(snap.buildings, out int gasWells);
+            if (gasWells > 0)
+            {
+                Colony.AddStock(MainGameResourceId.Minerals, gasRefund);
+                Debug.Log($"[MainGameController] Load: refunded {gasWells} Gas Well(s) for {gasRefund} Materials (PK 25 b).");
+            }
             if (sameLayout) RestoreWorldFog(world);
             RestoreWorldBuildings(snap.buildings);
             int padsRestored = sameLayout ? RestoreDepositAmounts(world) : 0;
@@ -1491,7 +1509,8 @@ namespace GameDevTV.RTS.MainGame
                 hud?.ShowNote(log);
             else
                 hud?.ShowWeekReport(log);
-            GameDevTV.RTS.UI.MainGameHUD.Instance?.Refresh(Colony);
+            // Forced: the throttled refresh could skip it, leaving the banner one shift behind the open report (GB-46).
+            GameDevTV.RTS.UI.MainGameHUD.Instance?.Refresh(Colony, true);
             RefreshHandUnlocks();
             MainGameIceMarkers.Instance?.Refresh();
             // Autosave at shift end (PK item 16). Falls back to the metadata line when there is nothing to snapshot.
@@ -1641,6 +1660,9 @@ namespace GameDevTV.RTS.MainGame
             if (!IsActive || Colony == null) return;
 
             MainGameGroundVisualTuning.Tick();
+
+            // Stacking risk: a play or a quiet shift changed the strain, so hand cards show the new chance.
+            if (Colony.ConsumeStrainDirty()) RefreshHandUnlocks();
 
             // Planet gen / Acts bootstrap can re-show deposits after the first fog pass.
             if (Time.unscaledTime < fogReapplyUntil && Time.frameCount % 15 == 0)

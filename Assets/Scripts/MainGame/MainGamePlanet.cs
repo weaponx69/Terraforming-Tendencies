@@ -40,15 +40,15 @@ namespace GameDevTV.RTS.MainGame
         public static readonly SectorDef[] Sectors =
         {
             new SectorDef { Name = "Landing Basin", Specialty = MainGameSectorSpecialty.HomeCamp, MapPos = new Vector2(0f, 0f),
-                Neighbors = new[] { 1, 2, 3, 4 }, Blurb = "Your prologue camp." },
+                Neighbors = new[] { 1, 2, 3, 4 }, Blurb = "Your prologue camp: a northern mid-latitude plain (about 45°N) chosen as the best place to survive. Buried water ice under the regolith." },
             new SectorDef { Name = "North Polar Cap", Specialty = MainGameSectorSpecialty.PolarIce, MapPos = new Vector2(0f, 128f),
                 Neighbors = new[] { 0, 2, 3 }, Blurb = "Ice and frozen CO2. Hosts Polar CO2 release stations; melts cap water once water can stand; trades ice." },
             new SectorDef { Name = "Tharsis Highlands", Specialty = MainGameSectorSpecialty.MineralHighlands, MapPos = new Vector2(-330f, 0f),
-                Neighbors = new[] { 0, 1, 4 }, Blurb = "Mineral highlands. Trades Materials for planetary projects." },
+                Neighbors = new[] { 0, 1, 4 }, Blurb = "Mineral highlands. Trades Materials for planetary projects. Volcanic and high: no surface water ice on the plains." },
             new SectorDef { Name = "Equatorial Belt", Specialty = MainGameSectorSpecialty.WarmEquator, MapPos = new Vector2(330f, 0f),
-                Neighbors = new[] { 0, 1, 5 }, Blurb = "Warmest band. Grows rations; three times as much once the planet is past 5°C." },
+                Neighbors = new[] { 0, 1, 5 }, Blurb = "Warmest band. Grows rations; three times as much once the planet is past 5°C. No near-surface water ice here: only hydrated minerals." },
             new SectorDef { Name = "Hellas Lowland", Specialty = MainGameSectorSpecialty.LowlandBasin, MapPos = new Vector2(-170f, -128f),
-                Neighbors = new[] { 0, 2, 5 }, Blurb = "Low basin. Trades Materials. Seas form here first: it floods at 30% water unless a levee is built." },
+                Neighbors = new[] { 0, 2, 5 }, Blurb = "Low basin. Trades Materials. Ice only on the rim glaciers and buried mid-latitude ground. Seas form here first: it floods at 30% water unless a levee is built." },
             new SectorDef { Name = "South Polar Cap", Specialty = MainGameSectorSpecialty.PolarIce, MapPos = new Vector2(170f, -128f),
                 Neighbors = new[] { 3, 4 }, Blurb = "Ice and frozen CO2. Hosts Polar CO2 release stations; melts cap water once water can stand; trades ice." },
         };
@@ -83,6 +83,8 @@ namespace GameDevTV.RTS.MainGame
         public float BgHeat;
         public float BgAir;
         public int BgIce;
+        /// <summary>Materials this camp's Regolith Processors made in its last shift in view (PK 25 (a)); they keep working while you are away.</summary>
+        public int BgMaterials;
         /// <summary>Trade route (item 18 phase 7): the camp this outpost ships its goods to, or −1 to keep them.</summary>
         public int RouteTarget = -1;
         /// <summary>Goods delivered while the player is elsewhere; added to this camp's stock on the next visit.</summary>
@@ -90,6 +92,8 @@ namespace GameDevTV.RTS.MainGame
         public int InboxIce;
         /// <summary>Shifts left of a flood stoppage (Hellas, phase 6).</summary>
         public int FloodShifts;
+        /// <summary>PK 26 travel: shifts until the founding crew arrives (the camp is not founded until then).</summary>
+        public int TravelShiftsLeft;
 
         public MainGamePlanetData.SectorDef Def => MainGamePlanetData.Sectors[Index];
         public bool IsHome => Def.Specialty == MainGameSectorSpecialty.HomeCamp;
@@ -109,11 +113,13 @@ namespace GameDevTV.RTS.MainGame
         public float bgHeat;
         public float bgAir;
         public int bgIce;
+        public int bgMaterials;
         /// <summary>RouteTarget + 1, so 0 (the default in older saves) means "keeps its goods".</summary>
         public int route;
         public int inboxMaterials;
         public int inboxIce;
         public int floodShifts;
+        public int travelShiftsLeft;
     }
 
     /// <summary>
@@ -161,6 +167,7 @@ namespace GameDevTV.RTS.MainGame
             LastCampReport = "";
             FreshCampPending = false;
             ResetWorksForNewRun();
+            ResetMobilityForNewRun();
         }
 
         bool IsNextToFoundedSector(int index)
@@ -185,6 +192,7 @@ namespace GameDevTV.RTS.MainGame
             if (index < 0 || index >= planetSectors.Count) return "No such sector.";
             var s = planetSectors[index];
             if (s.Founded) return s.IsHome ? "This is your home camp." : "You already have a camp here.";
+            if (s.TravelShiftsLeft > 0) return $"The crew is on the way: arrives in {s.TravelShiftsLeft} shift{(s.TravelShiftsLeft == 1 ? "" : "s")}.";
             if (!IsNextToFoundedSector(index)) return "Too far: found a camp in a neighboring sector first.";
             int crew = MainGamePlanetData.CampCrew;
             if (Roster.Count - crew < MainGamePlanetData.HomeMinimumCrew)
@@ -196,7 +204,8 @@ namespace GameDevTV.RTS.MainGame
                 return $"Needs {MainGamePlanetData.CampMaterialsCost} Materials (you have {mats}).";
             if (AvailableRations < MainGamePlanetData.CampRationsPacked)
                 return $"Needs {MainGamePlanetData.CampRationsPacked} rations to pack (you have {AvailableRations}).";
-            return "";
+            // PK 26: getting there takes the researched vehicle and Sabatier fuel.
+            return WhyNoTrip(index, supplyRun: false);
         }
 
         public static string CampCostText =>
@@ -223,7 +232,7 @@ namespace GameDevTV.RTS.MainGame
                 s.Crew.Add(new MainGameColonistSave
                 {
                     id = c.Id, name = c.Name ?? "", traits = (int)c.Traits, morale = c.Morale, fatigue = c.Fatigue,
-                    skill = c.Skill, experience = c.Experience,
+                    skill = c.Skill, experience = c.Experience, upgradePoints = c.UpgradePoints,
                     endurance = c.Endurance, temperament = c.Temperament, sociability = c.Sociability,
                     resilience = c.Resilience, curiosity = c.Curiosity, age = c.Age
                 });
@@ -233,11 +242,19 @@ namespace GameDevTV.RTS.MainGame
             TrySpendStock(MainGameResourceId.Minerals, MainGamePlanetData.CampMaterialsCost);
             Rations -= MainGamePlanetData.CampRationsPacked;
             s.Rations = MainGamePlanetData.CampRationsPacked;
-            s.Founded = true;
+            TripFuel(index, false, out int tripCh4, out int tripO2);
+            BurnTripFuel(index, false);
+            int travel = TravelShifts(index);
+            s.TravelShiftsLeft = travel;
+            s.Founded = travel <= 0;
             s.FoundedWeek = Week;
             s.Stalled = false;
             s.RouteTarget = DefaultRouteFor(s.Def.Specialty);
-            LastPlanetNote = $"{string.Join(", ", names)} left to found a camp at {s.Def.Name} ({MainGamePlanetData.SpecialtyName(s.Def.Specialty)}). {TradeRouteText(index)}";
+            string trip = $"By {VehicleName(VehicleFor(index))}: {tripCh4} methane + {tripO2} oxygen fuel"
+                + (travel > 0 ? $", arrives in {travel} shift{(travel == 1 ? "" : "s")}." : ".");
+            LastPlanetNote = $"{string.Join(", ", names)} left to found a camp at {s.Def.Name} ({MainGamePlanetData.SpecialtyName(s.Def.Specialty)}). {trip} {TradeRouteText(index)}";
+            string tripHazard = RollTripRisk(index, supplyRun: false);
+            if (tripHazard.Length > 0) LastPlanetNote += " " + tripHazard;
             log?.Add(LastPlanetNote);
             return true;
         }
@@ -250,7 +267,7 @@ namespace GameDevTV.RTS.MainGame
             if (s.Index == ActiveCampIndex) return "You are at this camp.";
             if (AvailableRations < MainGamePlanetData.SupplyRunRations)
                 return $"Needs {MainGamePlanetData.SupplyRunRations} rations (you have {AvailableRations}).";
-            return "";
+            return WhyNoTrip(index, supplyRun: true);
         }
 
         public bool TrySendSupplies(int index, List<string> log = null)
@@ -258,9 +275,13 @@ namespace GameDevTV.RTS.MainGame
             string why = WhyCannotSendSupplies(index);
             if (why.Length > 0) { LastPlanetNote = why; log?.Add(why); return false; }
             var s = planetSectors[index];
+            TripFuel(index, true, out int runCh4, out int runO2);
+            BurnTripFuel(index, true);
             Rations -= MainGamePlanetData.SupplyRunRations;
             s.Rations += MainGamePlanetData.SupplyRunRations;
-            LastPlanetNote = $"Sent {MainGamePlanetData.SupplyRunRations} rations to {s.Def.Name}.";
+            LastPlanetNote = $"Sent {MainGamePlanetData.SupplyRunRations} rations to {s.Def.Name} by {VehicleName(VehicleFor(index))} ({runCh4} methane + {runO2} oxygen fuel).";
+            string runHazard = RollTripRisk(index, supplyRun: true);
+            if (runHazard.Length > 0) LastPlanetNote += " " + runHazard;
             log?.Add(LastPlanetNote);
             return true;
         }
@@ -272,6 +293,7 @@ namespace GameDevTV.RTS.MainGame
         /// </summary>
         void TickPlanetCamps(List<string> log, List<string> parts)
         {
+            TickTravel(log);
             foreach (var s in planetSectors)
             {
                 if (!s.Founded) continue;
@@ -299,6 +321,8 @@ namespace GameDevTV.RTS.MainGame
                     parts.Add($"{s.Def.Name} is flooded");
                     continue;
                 }
+                // PK 25 (a): the camp's Regolith Processors keep running; the Materials wait for the next visit.
+                if (s.BgMaterials > 0) s.InboxMaterials += s.BgMaterials;
                 if (s.BgIce > 0 && LiquidWaterPossible)
                     PlanetWater = Math.Min(MainGameWorksData.WaterCap, PlanetWater + s.BgIce * MainGameWorksData.WaterPerHarvestedIce);
                 string trade = TickTrade(s);
@@ -324,13 +348,15 @@ namespace GameDevTV.RTS.MainGame
                 var save = new MainGamePlanetSectorSave
                 {
                     index = s.Index, founded = s.Founded, foundedWeek = s.FoundedWeek, rations = s.Rations, stalled = s.Stalled,
-                    seed = s.Seed, snapshotJson = s.SnapshotJson ?? "", bgHeat = s.BgHeat, bgAir = s.BgAir, bgIce = s.BgIce,
-                    route = s.RouteTarget + 1, inboxMaterials = s.InboxMaterials, inboxIce = s.InboxIce, floodShifts = s.FloodShifts
+                    seed = s.Seed, snapshotJson = s.SnapshotJson ?? "", bgHeat = s.BgHeat, bgAir = s.BgAir, bgIce = s.BgIce, bgMaterials = s.BgMaterials,
+                    route = s.RouteTarget + 1, inboxMaterials = s.InboxMaterials, inboxIce = s.InboxIce, floodShifts = s.FloodShifts,
+                    travelShiftsLeft = s.TravelShiftsLeft
                 };
                 save.crew.AddRange(s.Crew);
                 snap.planetSectors.Add(save);
             }
             CaptureWorks(snap);
+            CaptureMobility(snap);
         }
 
         internal void RestorePlanet(MainGameColonySnapshot snap)
@@ -354,13 +380,16 @@ namespace GameDevTV.RTS.MainGame
                 s.BgHeat = save.bgHeat;
                 s.BgAir = save.bgAir;
                 s.BgIce = save.bgIce;
+                s.BgMaterials = save.bgMaterials;
                 s.RouteTarget = save.route - 1;
                 s.InboxMaterials = save.inboxMaterials;
                 s.InboxIce = save.inboxIce;
                 s.FloodShifts = save.floodShifts;
+                s.TravelShiftsLeft = save.travelShiftsLeft;
                 s.Crew.Clear();
                 if (save.crew != null) s.Crew.AddRange(save.crew);
             }
+            RestoreMobility(snap);
         }
     }
 }

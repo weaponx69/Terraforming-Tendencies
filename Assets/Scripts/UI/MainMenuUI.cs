@@ -187,6 +187,9 @@ namespace GameDevTV.RTS.UI
         public void StartGame() => ShowSlots(false);
         public void LoadGame() => ShowSlots(true);
 
+        /// <summary>Browsers cannot close their own tab, so Application.Quit does nothing in a WebGL build: Quit buttons are hidden there.</summary>
+        public static bool IsWebPlatform => Application.platform == RuntimePlatform.WebGLPlayer;
+
         public void QuitGame()
         {
 #if UNITY_EDITOR
@@ -435,6 +438,7 @@ namespace GameDevTV.RTS.UI
             newGameButton = MakeMenuButton("New Game", "NEW GAME", new Vector2(140f, -70f), MainMenuArt.Orange, MainMenuArt.DeepNavy, () => ShowSlots(false), 0f);
             continueButton = MakeMenuButton("Continue", "CONTINUE", new Vector2(140f, -180f), MainMenuArt.Navy, MainMenuArt.White, () => ShowSlots(true), 0.08f);
             menuQuitButton = MakeMenuButton("Quit", "QUIT", new Vector2(140f, -290f), MainMenuArt.Navy, MainMenuArt.White, QuitGame, 0.16f);
+            if (IsWebPlatform && menuQuitButton != null) menuQuitButton.gameObject.SetActive(false);
 
             var credit = MakeText(root, "Studio Credit", "HEAVENLY GAMES WORKSHOP  ·  CRAFTING HEAVENLY FUN", 22f, new Color(1f, 1f, 1f, 0.55f), FontStyles.Bold, TextAlignmentOptions.BottomLeft, true);
             credit.characterSpacing = 4f;

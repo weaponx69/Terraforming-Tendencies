@@ -30,8 +30,20 @@ namespace GameDevTV.RTS.UI
         TextMeshProUGUI cutsceneBody;
         TextMeshProUGUI cardContinueLabel;
         TextMeshProUGUI cutsceneContinueLabel;
+        TextMeshProUGUI cardPauseLabel;
+        TextMeshProUGUI cutscenePauseLabel;
         RectTransform cardContinueButton;
         RectTransform cutsceneContinueButton;
+        RectTransform cardPauseButton;
+        RectTransform cutscenePauseButton;
+        Button cardPanelTap;
+        Button cutscenePanelTap;
+        Button cardPortraitTap;
+        Button cutscenePortraitTap;
+        Button cardViewportTap;
+        Button cutsceneViewportTap;
+        /// <summary>Pause-choice (t691u): the end-of-shift report shows Pause and Next shift.</summary>
+        bool shiftChoiceMode;
         RectTransform weekBriefingPanelRt;
         RectTransform crisisBriefingRootRt;
         MainGameWeekMemory memory;
@@ -43,8 +55,12 @@ namespace GameDevTV.RTS.UI
 
         public void Build(Transform parent)
         {
-            card = MakeCard(parent, false, OnContinue, out portraitSuit, out portraitHead, out portraitVisor, out nameText, out bodyText, out cardContinueLabel, out cardContinueButton);
-            cutscene = MakeCard(parent, true, OnContinue, out cutsceneSuit, out cutsceneHead, out cutsceneVisor, out cutsceneName, out cutsceneBody, out cutsceneContinueLabel, out cutsceneContinueButton);
+            card = MakeCard(parent, false, OnBackgroundTap, out portraitSuit, out portraitHead, out portraitVisor, out nameText, out bodyText, out cardContinueLabel, out cardContinueButton, out cardPauseLabel, out cardPauseButton, out cardPanelTap, out cardPortraitTap, out cardViewportTap);
+            cutscene = MakeCard(parent, true, OnBackgroundTap, out cutsceneSuit, out cutsceneHead, out cutsceneVisor, out cutsceneName, out cutsceneBody, out cutsceneContinueLabel, out cutsceneContinueButton, out cutscenePauseLabel, out cutscenePauseButton, out cutscenePanelTap, out cutscenePortraitTap, out cutsceneViewportTap);
+            WireContinue(cardContinueButton, OnContinue);
+            WireContinue(cutsceneContinueButton, OnContinue);
+            WireContinue(cardPauseButton, OnPause);
+            WireContinue(cutscenePauseButton, OnPause);
             card.SetActive(false);
             cutscene.SetActive(false);
         }
@@ -52,7 +68,7 @@ namespace GameDevTV.RTS.UI
         public void PresentOpening(MainGameColony colony)
         {
             if (colony == null || card == null) return;
-            Show(colony, MainGameWeekBriefing.Opening(colony));
+            Show(colony, MainGameWeekBriefing.Opening(colony), shiftChoices: false);
         }
 
         public void Present(MainGameColony colony, List<string> log)
@@ -68,10 +84,10 @@ namespace GameDevTV.RTS.UI
                     Step = colony.MainGameStep,
                     Storm = colony.DustStormActive
                 };
-            Show(colony, MainGameWeekBriefing.Compose(colony, log, before));
+            Show(colony, MainGameWeekBriefing.Compose(colony, log, before), shiftChoices: true);
         }
 
-        void Show(MainGameColony colony, MainGameWeekBriefing briefing)
+        void Show(MainGameColony colony, MainGameWeekBriefing briefing, bool shiftChoices)
         {
             memory = new MainGameWeekMemory
             {
@@ -94,14 +110,57 @@ namespace GameDevTV.RTS.UI
             ResizeSpeechContent(body, crisis ? crisisBodyScroll : cardBodyScroll);
             FitPanelToSpeech(crisis ? crisisBodyScroll : cardBodyScroll, crisis);
             gameOver = colony.ContractCancelled;
+            shiftChoiceMode = shiftChoices && !gameOver;
             transform.SetAsLastSibling();
-            string buttonLabel = gameOver ? "New game" : "Continue";
-            if (cardContinueLabel != null) cardContinueLabel.text = buttonLabel;
-            if (cutsceneContinueLabel != null) cutsceneContinueLabel.text = buttonLabel;
+            ApplyChoiceButtons();
             if (gameOver)
                 MainGameTimeLapse.Instance?.EndRun();
             else
                 MainGameTimeLapse.Instance?.HoldForBriefing(true);
+        }
+
+        void ApplyChoiceButtons()
+        {
+            bool two = shiftChoiceMode;
+            string primary = gameOver ? "New game" : two ? "Next shift" : "Continue";
+            SetPrimaryButton(cardContinueButton, cardContinueLabel, primary, two ? 168f : 140f);
+            SetPrimaryButton(cutsceneContinueButton, cutsceneContinueLabel, primary, two ? 168f : 140f);
+            SetPauseVisible(cardPauseButton, two);
+            SetPauseVisible(cutscenePauseButton, two);
+            bool taps = !two;
+            if (cardPanelTap != null) cardPanelTap.enabled = taps;
+            if (cutscenePanelTap != null) cutscenePanelTap.enabled = taps;
+            if (cardPortraitTap != null) cardPortraitTap.enabled = taps;
+            if (cutscenePortraitTap != null) cutscenePortraitTap.enabled = taps;
+            if (cardViewportTap != null) cardViewportTap.enabled = taps;
+            if (cutsceneViewportTap != null) cutsceneViewportTap.enabled = taps;
+        }
+
+        static void SetPrimaryButton(RectTransform rt, TextMeshProUGUI label, string text, float width)
+        {
+            if (label != null) label.text = text;
+            if (rt == null) return;
+            rt.sizeDelta = new Vector2(width, 36f);
+            rt.gameObject.SetActive(true);
+        }
+
+        static void SetPauseVisible(RectTransform rt, bool on)
+        {
+            if (rt != null) rt.gameObject.SetActive(on);
+        }
+
+        /// <summary>
+        /// True when a screen-space label box (origin bottom-left) would sit under an open report card.
+        /// OnGUI deposit names draw above every canvas, so they use this to stay off the card (GB-46).
+        /// </summary>
+        public bool OverlapsLabelBox(Vector2 center, float halfWidth, float halfHeight)
+        {
+            if (cutscene != null && cutscene.activeSelf) return true;
+            if (card == null || !card.activeSelf || weekBriefingPanelRt == null) return false;
+            var corners = new Vector3[4];
+            weekBriefingPanelRt.GetWorldCorners(corners);
+            return center.x + halfWidth > corners[0].x && center.x - halfWidth < corners[2].x
+                && center.y + halfHeight > corners[0].y && center.y - halfHeight < corners[2].y;
         }
 
         public bool IsBlocking => (card != null && card.activeSelf) || (cutscene != null && cutscene.activeSelf);
@@ -132,15 +191,34 @@ namespace GameDevTV.RTS.UI
             return UiPlaythroughUtil.TryScreenCenter(rt, out screenBottomLeft);
         }
 
-        public void Dismiss()
+        /// <summary>Hide the card. Default is Pause (stay paused): used by load and by the opening briefing.</summary>
+        public void Dismiss() => CloseReport(runNext: false);
+
+        /// <summary>Pause-choice (t691u): close the report and leave the clock paused.</summary>
+        public void DismissPaused() => CloseReport(runNext: false);
+
+        /// <summary>Pause-choice (t691u): close the report and run the clock into the next shift.</summary>
+        public void DismissAndRunNextShift() => CloseReport(runNext: true);
+
+        void CloseReport(bool runNext)
         {
             if (gameOver) return;
             if (card != null) card.SetActive(false);
             if (cutscene != null) cutscene.SetActive(false);
+            shiftChoiceMode = false;
+            var clock = MainGameTimeLapse.Instance;
+            if (runNext) clock?.ArmRunWhenHoldReleases();
+            else
+            {
+                // Opening / Pause / load: do not resume when an Upgrade screen is not waiting.
+            }
             // An Upgrade screen that is waiting takes over the hold, so the clock never ticks between the two.
             MainGameHUD.Instance?.PresentUpgradeIfPending();
             if (MainGameHUD.Instance == null || !MainGameHUD.Instance.BriefingBlocksClicks)
-                MainGameTimeLapse.Instance?.ReleaseBriefingHold();
+            {
+                if (runNext) clock?.ReleaseBriefingHoldAndRun();
+                else clock?.ReleaseBriefingHoldPaused();
+            }
         }
 
         public void ForceHideForGameOver()
@@ -149,11 +227,24 @@ namespace GameDevTV.RTS.UI
             if (cutscene != null) cutscene.SetActive(false);
         }
 
+        void OnBackgroundTap()
+        {
+            if (shiftChoiceMode) return;
+            OnContinue();
+        }
+
+        void OnPause()
+        {
+            if (gameOver) return;
+            DismissPaused();
+        }
+
         void OnContinue()
         {
             if (!gameOver)
             {
-                Dismiss();
+                if (shiftChoiceMode) DismissAndRunNextShift();
+                else DismissPaused();
                 return;
             }
 
@@ -171,9 +262,19 @@ namespace GameDevTV.RTS.UI
             out TextMeshProUGUI name,
             out TextMeshProUGUI body,
             out TextMeshProUGUI continueLabel,
-            out RectTransform continueButton)
+            out RectTransform continueButton,
+            out TextMeshProUGUI pauseLabel,
+            out RectTransform pauseButton,
+            out Button panelTapBtn,
+            out Button portraitTapBtn,
+            out Button viewportTapBtn)
         {
             continueButton = null;
+            pauseLabel = null;
+            pauseButton = null;
+            panelTapBtn = null;
+            portraitTapBtn = null;
+            viewportTapBtn = null;
             var root = new GameObject(fullScreen ? "CrisisCutscene" : "WeekBriefing");
             root.transform.SetParent(parent, false);
             var rootRt = root.AddComponent<RectTransform>();
@@ -206,6 +307,7 @@ namespace GameDevTV.RTS.UI
             panelTap.transition = Selectable.Transition.None;
             panelTap.targetGraphic = panelImg;
             panelTap.onClick.AddListener(onDismiss);
+            panelTapBtn = panelTap;
             var panelRt = panel.GetComponent<RectTransform>();
             if (fullScreen)
             {
@@ -234,6 +336,7 @@ namespace GameDevTV.RTS.UI
             portraitTap.transition = Selectable.Transition.None;
             portraitTap.targetGraphic = suit;
             portraitTap.onClick.AddListener(onDismiss);
+            portraitTapBtn = portraitTap;
             var portraitRt = portrait.GetComponent<RectTransform>();
             if (fullScreen)
             {
@@ -272,9 +375,9 @@ namespace GameDevTV.RTS.UI
 
             name = MakeAnchoredText(panel.transform, "Name", fullScreen ? 26f : 21f, FontStyles.Bold,
                 fullScreen
-                    ? (new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(190f, -72f), new Vector2(-24f, -10f))
-                    : (new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(112f, -48f), new Vector2(-16f, -8f)));
-            body = MakeSpeechScrollBody(panel.transform, fullScreen, onDismiss, out ScrollRect bodyScroll);
+                    ? (new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(190f, -80f), new Vector2(-24f, -10f))
+                    : (new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(112f, -62f), new Vector2(-16f, -8f)));
+            body = MakeSpeechScrollBody(panel.transform, fullScreen, onDismiss, out ScrollRect bodyScroll, out viewportTapBtn);
             if (fullScreen)
                 crisisBodyScroll = bodyScroll;
             else
@@ -288,7 +391,6 @@ namespace GameDevTV.RTS.UI
             buttonImg.color = new Color(0.16f, 0.38f, 0.55f, 1f);
             var button = buttonGo.AddComponent<Button>();
             button.targetGraphic = buttonImg;
-            button.onClick.AddListener(onDismiss);
             var buttonRt = buttonGo.GetComponent<RectTransform>();
             buttonRt.anchorMin = new Vector2(1f, 0f);
             buttonRt.anchorMax = new Vector2(1f, 0f);
@@ -306,7 +408,37 @@ namespace GameDevTV.RTS.UI
             labelRt.offsetMin = Vector2.zero;
             labelRt.offsetMax = Vector2.zero;
 
+            var pauseGo = new GameObject("Pause");
+            pauseGo.transform.SetParent(panel.transform, false);
+            var pauseImg = pauseGo.AddComponent<Image>();
+            pauseImg.color = new Color(0.32f, 0.28f, 0.2f, 1f);
+            pauseGo.AddComponent<Button>().targetGraphic = pauseImg;
+            var pauseRt = pauseGo.GetComponent<RectTransform>();
+            pauseRt.anchorMin = new Vector2(1f, 0f);
+            pauseRt.anchorMax = new Vector2(1f, 0f);
+            pauseRt.pivot = new Vector2(1f, 0f);
+            pauseRt.anchoredPosition = new Vector2(-194f, 12f);
+            pauseRt.sizeDelta = new Vector2(140f, 36f);
+            pauseButton = pauseRt;
+            var pauseLbl = MakeText(pauseGo.transform, "Label", 20f, FontStyles.Bold, Vector2.zero, new Vector2(140f, 36f));
+            pauseLbl.alignment = TextAlignmentOptions.Center;
+            pauseLbl.text = "Pause";
+            pauseLabel = pauseLbl;
+            var pauseLblRt = pauseLbl.rectTransform;
+            pauseLblRt.anchorMin = Vector2.zero;
+            pauseLblRt.anchorMax = Vector2.one;
+            pauseLblRt.offsetMin = Vector2.zero;
+            pauseLblRt.offsetMax = Vector2.zero;
+            pauseGo.SetActive(false);
+
             return root;
+        }
+
+        static void WireContinue(RectTransform rt, UnityAction action)
+        {
+            if (rt == null) return;
+            var btn = rt.GetComponent<Button>();
+            if (btn != null) btn.onClick.AddListener(action);
         }
 
         static void ApplyPortrait(Image suit, Image head, Image visor, MainGameBriefingTone tone)
@@ -337,7 +469,7 @@ namespace GameDevTV.RTS.UI
             if (visor != null) visor.color = glass;
         }
 
-        static TextMeshProUGUI MakeSpeechScrollBody(Transform panel, bool fullScreen, UnityAction onDismiss, out ScrollRect scroll)
+        static TextMeshProUGUI MakeSpeechScrollBody(Transform panel, bool fullScreen, UnityAction onDismiss, out ScrollRect scroll, out Button viewportTapBtn)
         {
             scroll = null;
             var scrollGo = new GameObject("SpeechScroll");
@@ -353,14 +485,14 @@ namespace GameDevTV.RTS.UI
                 scrollRt.anchorMin = new Vector2(0f, 0f);
                 scrollRt.anchorMax = new Vector2(1f, 1f);
                 scrollRt.offsetMin = new Vector2(190f, 52f);
-                scrollRt.offsetMax = new Vector2(-24f, -78f);
+                scrollRt.offsetMax = new Vector2(-24f - MainGameUiScrollbar.Width - 4f, -86f);
             }
             else
             {
                 scrollRt.anchorMin = new Vector2(0f, 0f);
                 scrollRt.anchorMax = new Vector2(1f, 1f);
                 scrollRt.offsetMin = new Vector2(112f, 52f);
-                scrollRt.offsetMax = new Vector2(-16f, -54f);
+                scrollRt.offsetMax = new Vector2(-16f - MainGameUiScrollbar.Width - 4f, -66f);
             }
 
             var viewportGo = new GameObject("Viewport");
@@ -377,6 +509,7 @@ namespace GameDevTV.RTS.UI
             viewportTap.transition = Selectable.Transition.None;
             viewportTap.targetGraphic = viewportImg;
             viewportTap.onClick.AddListener(onDismiss);
+            viewportTapBtn = viewportTap;
             scroll.viewport = viewportRt;
 
             var contentGo = new GameObject("Content");
@@ -398,6 +531,8 @@ namespace GameDevTV.RTS.UI
             body.rectTransform.offsetMax = Vector2.zero;
             body.textWrappingMode = TextWrappingModes.Normal;
             body.overflowMode = TextOverflowModes.Overflow;
+            // Visible scrollbar for long reports (GB-46); it sits beside the text on the panel and hides when everything fits.
+            MainGameUiScrollbar.Add(panel, scroll, fullScreen ? 24f : 16f, fullScreen ? 86f : 66f, 52f);
             return body;
         }
 
@@ -411,7 +546,7 @@ namespace GameDevTV.RTS.UI
             if (scroll?.content == null) return;
             var panelRt = scroll.transform.parent as RectTransform;
             if (panelRt == null) return;
-            float chrome = crisis ? 52f + 78f : 52f + 54f;
+            float chrome = crisis ? 52f + 86f : 52f + 66f;
             float minH = crisis ? 360f : 252f;
             float maxH = crisis
                 ? 1080f - 2f * (MainGameUiLayout.BannerHeight + 12f)
@@ -452,11 +587,12 @@ namespace GameDevTV.RTS.UI
             tmp.overflowMode = TextOverflowModes.Ellipsis;
             tmp.raycastTarget = false;
             var rt = tmp.rectTransform;
+            // Pivot first: changing it after the offsets moved the box (the speaker name drew over the portrait, GB-46).
+            rt.pivot = new Vector2(0f, 1f);
             rt.anchorMin = layout.anchorMin;
             rt.anchorMax = layout.anchorMax;
             rt.offsetMin = layout.offsetMin;
             rt.offsetMax = layout.offsetMax;
-            rt.pivot = new Vector2(0f, 1f);
             return tmp;
         }
 

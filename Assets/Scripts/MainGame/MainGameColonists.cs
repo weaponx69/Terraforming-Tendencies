@@ -62,6 +62,8 @@ namespace GameDevTV.RTS.MainGame
         public int Skill = MainGameData.ColonistSkillTrained;
         /// <summary>Personal experience earned from work. Spent at upgrade junctures.</summary>
         public int Experience;
+        /// <summary>Per-colonist Upgrade Points (PK item 19, Brian t695u). Earned at every Upgrade screen, spent only on this person's training and attribute raises, carried over, and travel with them between camps.</summary>
+        public int UpgradePoints;
         /// <summary>Last pad or building this colonist worked. Used to prefer them when a building is upgraded.</summary>
         public int LastWorkedTile = -1;
         public ColonistState State { get; private set; } = ColonistState.Idle;
@@ -486,6 +488,10 @@ namespace GameDevTV.RTS.MainGame
         {
             MainGameBuildingId.Oxygen => ColonistTrait.Engineer,
             MainGameBuildingId.Greenhouse => ColonistTrait.Grower | ColonistTrait.Generalist,
+            MainGameBuildingId.RegolithProcessor => RegolithOperator,
+            MainGameBuildingId.Co2Collector => Co2Operator,
+            MainGameBuildingId.ScienceLab => LabOperator,
+            MainGameBuildingId.SabatierPlant => SabatierOperator,
             _ => ColonistTrait.None
         };
 
@@ -656,7 +662,7 @@ namespace GameDevTV.RTS.MainGame
                 switch (c.State)
                 {
                     case ColonistState.Building:
-                        if (c.JobTile < 0 || !SiteOnTile(c.JobTile))
+                        if (c.JobTile < 0 || !(SiteOnTile(c.JobTile) || RepairOnTile(c.JobTile)))
                             c.TrySetState(ColonistState.Idle, Week);
                         break;
                     case ColonistState.Operating:
@@ -687,6 +693,8 @@ namespace GameDevTV.RTS.MainGame
             ReleaseStaleJobs();
             StaffOperators(MainGameBuildingId.Oxygen);
             StaffOperators(MainGameBuildingId.Greenhouse);
+            // Card hazards: a broken building gets a free Engineer or Builder before new construction.
+            CrewRepairs();
 
             if (Board.Sites.Count > 0)
             {
@@ -706,6 +714,15 @@ namespace GameDevTV.RTS.MainGame
                 foreach (var s in order)
                     TryCrewSite(s, log);
             }
+
+            // PK 25 (a): Regolith Processor shifts come after construction crews, so builds are not starved.
+            StaffOperators(MainGameBuildingId.RegolithProcessor);
+            // PK 25 (b): CO2 Collector shifts after the Regolith Processors.
+            StaffOperators(MainGameBuildingId.Co2Collector);
+            // PK 26: the Sabatier Plant, then a Scientist at each lab while a project runs.
+            StaffOperators(MainGameBuildingId.SabatierPlant);
+            if (Research != null && Research.Active != MainGameResearchId.None)
+                StaffOperators(MainGameBuildingId.ScienceLab);
 
             if (Research != null && Research.Active != MainGameResearchId.None
                 && CountState(ColonistState.Researching) == 0)
@@ -1545,6 +1562,9 @@ namespace GameDevTV.RTS.MainGame
         {
             if (Roster.Count == 0) return;
             AppendNeedsSummary(sb);
+            AppendRegolithSummary(sb);
+            AppendCo2Summary(sb);
+            AppendTechSummary(sb);
             var alerts = ForecastAlerts();
             for (int i = 0; i < alerts.Count && i < 2; i++)
                 sb.Append("! ").AppendLine(alerts[i].Text);
@@ -1618,6 +1638,35 @@ namespace GameDevTV.RTS.MainGame
             return -1;
         }
 
+        /// <summary>Item 27: outdoor plants whose operator works in a suit. Greenhouse and Science Lab are pressurized, indoor work.</summary>
+        public static bool IsOutdoorOperatorBuilding(MainGameBuildingId id) =>
+            id == MainGameBuildingId.Oxygen
+            || id == MainGameBuildingId.RegolithProcessor
+            || id == MainGameBuildingId.Co2Collector
+            || id == MainGameBuildingId.SabatierPlant;
+
+        /// <summary>
+        /// Item 27: is this colonist's dot outdoors (EVA) right now? True for a build or repair pad, the Survey
+        /// Team (suiting up and on the trail), and operating an outdoor plant. Everything else (idle, resting,
+        /// sick, researching, a greenhouse or lab shift) is inside a pressurized building, so the dot is hidden.
+        /// </summary>
+        public bool DotIsOutdoors(MainGameColonist c)
+        {
+            if (c == null) return false;
+            switch (c.State)
+            {
+                case ColonistState.Building:
+                case ColonistState.Surveying:
+                case ColonistState.SuitingUp:
+                    return true;
+                case ColonistState.Operating:
+                    return c.JobTile >= 0 && c.JobTile < Board.Tiles.Count
+                        && IsOutdoorOperatorBuilding(Board.At(c.JobTile).Building);
+                default:
+                    return false;
+            }
+        }
+
         /// <summary>Who is on which job, grouped (one short line per job).</summary>
         void AppendJobs(StringBuilder sb)
         {
@@ -1633,7 +1682,7 @@ namespace GameDevTV.RTS.MainGame
                         string site = "a pad";
                         foreach (var s in Board.Sites)
                             if (s.Tile == c.JobTile) { site = MainGameData.Get(s.Id).DisplayName; break; }
-                        label = "Building " + site;
+                        label = RepairJobLabel(c.JobTile) ?? "Building " + site;
                         break;
                     }
                     case ColonistState.Operating:
@@ -1783,6 +1832,7 @@ namespace GameDevTV.RTS.MainGame
 
             var overtime = OvertimeComplaint();
             if (overtime != null) list.Add(overtime);
+            AddHazardComplaints(list);
 
             list.Sort((a, b) => b.Level.CompareTo(a.Level));
             return list;
@@ -2210,6 +2260,8 @@ namespace GameDevTV.RTS.MainGame
         {
             var t = ShiftTrait(worker);
             if (t == (ColonistTrait.Grower | ColonistTrait.Generalist)) return "Grower or Generalist";
+            if (t == RegolithOperator) return "Hauler or Generalist";
+            if (t == Co2Operator) return "Engineer or Generalist";
             return t == ColonistTrait.None ? "worker" : t.ToString();
         }
 
@@ -2232,6 +2284,8 @@ namespace GameDevTV.RTS.MainGame
                     foreach (var site in Board.Sites)
                         if (site.Tile == worker.JobTile)
                             return $"building the {MainGameData.Get(site.Id).DisplayName}";
+                    if (RepairOnTile(worker.JobTile))
+                        return $"repairing the {MainGameData.Get(Board.Tiles[worker.JobTile].Building).DisplayName}";
                     return "on the build";
             }
             return "on the job";

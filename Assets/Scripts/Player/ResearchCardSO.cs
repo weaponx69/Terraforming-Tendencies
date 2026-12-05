@@ -36,13 +36,9 @@ namespace GameDevTV.RTS.Player
             }
 
             // Fallback if HUD picker is missing:
-            var pick = MainGameResearchId.FasterBuild;
-            if (c.Research.IsUnlocked(pick))
-                pick = MainGameResearchId.LongerPowerReach;
-            if (c.Research.IsUnlocked(pick))
-                pick = MainGameResearchId.ExtraScanType;
-            if (c.Research.IsUnlocked(pick))
-                pick = MainGameResearchId.ExtendedSurvey;
+            var pick = MainGameResearchId.None;
+            foreach (var node in MainGameTechTree.Nodes)
+                if (c.Research.WhyCannotBegin(node.Id) == null) { pick = node.Id; break; }
 
             if (!c.Research.TryBegin(pick, out var reason))
             {
@@ -52,7 +48,7 @@ namespace GameDevTV.RTS.Player
 
             MainGameHUD.Instance?.ShowNote(new List<string>
             {
-                $"Research started: {MainGameResearch.DisplayName(pick)} ({MainGameData.ResearchWeeks(pick)} shift{(MainGameData.ResearchWeeks(pick) == 1 ? "" : "s")})."
+                $"Research started: {MainGameResearch.DisplayName(pick)} ({MainGameResearch.PointsFor(pick)} research points)."
             });
         }
 

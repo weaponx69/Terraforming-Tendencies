@@ -44,7 +44,8 @@ namespace GameDevTV.RTS.MainGame
             { MainGameResourceId.Minerals, 0 },
             { MainGameResourceId.Gas, 0 },
             { MainGameResourceId.Iron, 0 },
-            { MainGameResourceId.Regolith, 0 }
+            { MainGameResourceId.Regolith, 0 },
+            { MainGameResourceId.Co2, 0 }
         };
 
         /// <summary>
@@ -73,7 +74,12 @@ namespace GameDevTV.RTS.MainGame
             return true;
         }
 
-        public void MarkResourceKnown(MainGameResourceId id) => KnownResources.Add(id);
+        public void MarkResourceKnown(MainGameResourceId id)
+        {
+            // PK 25 (b): Mars has no gas to drill, so a Gas deposit never becomes known (no Gas Well card).
+            if (id == MainGameResourceId.Gas && !MainGameMarsResources.GasOnPlanet) return;
+            KnownResources.Add(id);
+        }
 
         public bool KnowsResource(MainGameResourceId id) => KnownResources.Contains(id);
 
@@ -230,6 +236,7 @@ namespace GameDevTV.RTS.MainGame
             c.ResetRosterForLanding();
             c.AddStock(MainGameResourceId.Minerals, MainGameData.StartingMinerals);
             c.Research = new MainGameResearch();
+            c.WireResearchGate();
             c.RefillEnergy();
             return c;
         }
@@ -611,6 +618,8 @@ namespace GameDevTV.RTS.MainGame
             var cell = Board.At(tile);
             cell.Building = MainGameBuildingId.None;
             cell.Broken = false;
+            cell.RepairLeft = 0;
+            cell.BrokenBy = 0;
             StoryCheck(new List<string>());
             reason = "";
             return true;
@@ -1162,6 +1171,7 @@ namespace GameDevTV.RTS.MainGame
                 MainGameGuidance.AppendGuideBlock(sb, this);
             }
 
+            AppendHazardSummary(sb);
             sb.AppendLine("COLONISTS");
             sb.Append(Colonists).Append(" people · ");
             sb.AppendLine(ColonistsWorking ? "working" : "stopped");
@@ -1170,7 +1180,12 @@ namespace GameDevTV.RTS.MainGame
                 sb.Append(" · work resumes at ").Append(MainGameData.WorkThreshold);
             sb.AppendLine();
             if (ContractCancelled || MainGameStep >= MainGameData.MainGameSteps)
+            {
                 AppendNeedsSummary(sb);
+                AppendRegolithSummary(sb);
+                AppendCo2Summary(sb);
+                AppendTechSummary(sb);
+            }
             AppendNeedsAndRoster(sb);
             AppendCrewSkills(sb);
             AppendJobs(sb);
@@ -1578,6 +1593,9 @@ namespace GameDevTV.RTS.MainGame
 
             IceHarvestedThisWeek = 0;
             AirProducedThisWeek = 0;
+            ResetRegolithWeek();
+            ResetCo2Week();
+            ResetSabatierWeek();
             bool crewWorking = ColonistsWorking;
             bool processorProducedThisWeek = false;
             if (!crewWorking)
@@ -1587,8 +1605,12 @@ namespace GameDevTV.RTS.MainGame
             AssignJobs(log);
 
             // 1) Advance sites when the crew is working. A closer finished building shortens the haul mid-job.
-            SettleSites(log, advance: crewWorking);
+            // Card hazards: a solar radiation storm keeps crews indoors (no construction, no repairs) this shift.
+            if (crewWorking && HazardPauseShifts > 0 && Board.Sites.Count > 0)
+                log.Add("Construction paused — crews are sheltering from the solar radiation storm.");
+            SettleSites(log, advance: crewWorking && HazardPauseShifts <= 0);
             SettleSites(log, advance: false);
+            SettleRepairs(log, crewWorking);
 
             if (crewWorking)
             {
@@ -1636,6 +1658,12 @@ namespace GameDevTV.RTS.MainGame
                     processorProducedThisWeek = true;
                     log.Add($"+{air} air. Colonists ran the Atmosphere Processor.");
                 }
+
+                // 3b) Regolith Processors (PK 25 (a)): powered and staffed, a small steady Materials and iron yield.
+                SettleRegolithProcessors(log);
+                // 3c) CO2 Collectors (PK 25 (b)): powered and staffed, CO2 from the thin air into the CO2 stock.
+                SettleCo2Collectors(log);
+                SettleSabatierPlants(log);
             }
 
             // 4) Breathe
@@ -1668,7 +1696,8 @@ namespace GameDevTV.RTS.MainGame
             // 7) Research progresses each End Week (independent of crew work).
             // Curious researchers (item 13) can take a shift off the project.
             Research?.AddCuriosityProgress(CuriosityResearchBonus());
-            Research?.TickWeek(log);
+            // PK 26: points from the field bench plus Science Labs; finished nodes put their buildings in the hand.
+            TickResearch(log);
 
             // 8) Advance week
             Week++;
@@ -1695,7 +1724,10 @@ namespace GameDevTV.RTS.MainGame
             StoryCheck(log);
             stepMarked = MainGameStep;
             if (TerraformChapterActive)
+            {
                 TickTerraform(log);
+                TickHazards(log);
+            }
 
             if (DustStormActive && Oxygen <= 0 && MainGameStep < MainGameData.MainGameSteps)
             {
@@ -1869,6 +1901,8 @@ namespace GameDevTV.RTS.MainGame
                             // Colonist needs: food and day-off buildings once the shuttle beds are ready.
                             Unlocked.Add(MainGameBuildingId.Greenhouse);
                             Unlocked.Add(MainGameBuildingId.Commons);
+                            // PK 26: the Regolith Processor and CO2 Collector now come from research (Regolith
+                            // Processing; Sabatier Fuel). The Science Lab node opens here.
                             MainGameStep = 4;
                             EnqueueUpgradeJuncture("prologue:4");
                             log.Add(MainGameGuidance.StepAdvancedNarration(MainGameStep));

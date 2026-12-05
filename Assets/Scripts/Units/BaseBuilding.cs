@@ -382,11 +382,8 @@ namespace GameDevTV.RTS.Units
                 gameObject.AddComponent<GameDevTV.RTS.UI.Components.DamagedIndicator>();
             }
 
-            // Automatically attach unpowered status indicator programmatically
-            if (gameObject.GetComponent<GameDevTV.RTS.UI.Components.UnpoweredIndicator>() == null)
-            {
-                gameObject.AddComponent<GameDevTV.RTS.UI.Components.UnpoweredIndicator>();
-            }
+            // The floating "LOW POWER" tag over buildings was removed (Brian t705u, GB-46): it was a leftover.
+            // Power gameplay is unchanged; the HUD stats and shift report still say when power is short.
 
             // Prefab nameplates stay hidden until the player hovers the building.
             if (gameObject.GetComponent<GameDevTV.RTS.UI.Components.BuildingNameHoverLabel>() == null)

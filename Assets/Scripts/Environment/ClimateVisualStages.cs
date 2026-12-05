@@ -26,6 +26,14 @@ namespace GameDevTV.RTS.Environment
         /// <summary>Main-game terraform chapter (PK item 18): planet look 0–1 from temperature, water and plants; −1 = off.</summary>
         public static float PlanetLookOverride = -1f;
 
+        /// <summary>Sky pass: last zenith colour applied to the runtime skybox (for checks and shots).</summary>
+        public static Color LastSkyZenith { get; private set; } = SkyZenith(0f);
+        public static float LastSkyProgress { get; private set; }
+
+        static Material runtimeSky;
+        static Shader climateSkyShader;
+        static Shader proceduralSkyShader;
+
         [Header("Smoothing")]
         [SerializeField] private float lerpSpeed = 0.65f;
         [SerializeField] private float applyEpsilon = 0.002f;
@@ -236,13 +244,32 @@ namespace GameDevTV.RTS.Environment
             // Tactical MainGame: full-screen dust fog + desaturated volume reads as a white/grey void when zoomed.
             if (GameDevTV.RTS.MainGame.MainGameController.IsActive)
             {
-                RenderSettings.fog = false;
                 RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Trilight;
-                // PK item 18 phase 6: the terraform chapter shifts the light from dusty red toward blue-green as the planet lives.
+                // PK item 18 phase 6 + sky pass: light, fog and a runtime skybox go from dusty Mars to a clear blue sky.
                 float live = PlanetLookOverride >= 0f ? Mathf.Clamp01(progress) : 0f;
-                RenderSettings.ambientSkyColor = Color.Lerp(new Color(0.55f, 0.52f, 0.48f), new Color(0.48f, 0.62f, 0.82f), live);
-                RenderSettings.ambientEquatorColor = Color.Lerp(new Color(0.45f, 0.40f, 0.36f), new Color(0.42f, 0.56f, 0.46f), live);
-                RenderSettings.ambientGroundColor = Color.Lerp(new Color(0.35f, 0.30f, 0.26f), new Color(0.24f, 0.38f, 0.20f), live);
+                float air01 = 0f, water01 = 0f;
+                var colony = GameDevTV.RTS.MainGame.MainGameController.Instance != null
+                    ? GameDevTV.RTS.MainGame.MainGameController.Instance.Colony : null;
+                if (colony != null)
+                {
+                    air01 = Mathf.Clamp01(colony.PlanetAtmosphere);
+                    water01 = Mathf.Clamp01(colony.PlanetWater / GameDevTV.RTS.MainGame.MainGameWorksData.WinWater);
+                }
+                float sky = SkyProgress(live, air01, water01);
+                Color zenith = SkyZenith(sky);
+                Color horizon = SkyHorizon(sky);
+                Color sunset = SkySunset(sky);
+                // Distant haze matches the sky so the horizon isn't a grey cut. Start stays far at low look so a zoomed-out view doesn't become a dust wall.
+                RenderSettings.fog = true;
+                RenderSettings.fogMode = FogMode.Linear;
+                RenderSettings.fogColor = horizon;
+                RenderSettings.fogStartDistance = Mathf.Lerp(280f, 40f, sky);
+                RenderSettings.fogEndDistance = Mathf.Lerp(1100f, 220f, sky);
+                // Warm the barren ambient (the old 0.55/0.52/0.48 read as grey) and carry it to a blue sky at the win.
+                RenderSettings.ambientSkyColor = Color.Lerp(new Color(0.72f, 0.55f, 0.38f), new Color(0.42f, 0.62f, 0.92f), sky);
+                RenderSettings.ambientEquatorColor = Color.Lerp(new Color(0.62f, 0.45f, 0.32f), new Color(0.50f, 0.68f, 0.58f), sky);
+                RenderSettings.ambientGroundColor = Color.Lerp(new Color(0.42f, 0.28f, 0.18f), new Color(0.24f, 0.38f, 0.20f), sky);
+                ApplyRuntimeSkybox(sky, zenith, horizon, sunset);
                 return;
             }
 
@@ -275,6 +302,102 @@ namespace GameDevTV.RTS.Environment
             {
                 RenderSettings.ambientLight = ambient;
             }
+        }
+
+
+        /// <summary>
+        /// Sky pass: 0 dusty Mars … 1 clear blue. Planet look is the main driver; thicker air and standing water pull it along.
+        /// </summary>
+        public static float SkyProgress(float look, float air01, float water01) =>
+            Mathf.Clamp01(Mathf.Clamp01(look) * 0.70f + Mathf.Clamp01(air01) * 0.18f + Mathf.Clamp01(water01) * 0.12f);
+
+        /// <summary>Zenith colour: butterscotch, then hazy pink-tan, pale blue, then a clear Earth blue.</summary>
+        public static Color SkyZenith(float progress)
+        {
+            progress = Mathf.Clamp01(progress);
+            var barren = new Color(0.82f, 0.58f, 0.30f);   // dusty butterscotch
+            var haze = new Color(0.80f, 0.52f, 0.46f);     // hazy pink-tan
+            var pale = new Color(0.58f, 0.74f, 0.90f);     // pale blue
+            var clear = new Color(0.22f, 0.50f, 0.88f);    // clear Earth-like blue
+            if (progress < 0.33f) return Color.Lerp(barren, haze, progress / 0.33f);
+            if (progress < 0.66f) return Color.Lerp(haze, pale, (progress - 0.33f) / 0.33f);
+            return Color.Lerp(pale, clear, (progress - 0.66f) / 0.34f);
+        }
+
+        public static Color SkyHorizon(float progress)
+        {
+            progress = Mathf.Clamp01(progress);
+            // Barren horizon is a little cooler than the zenith so a faint blue can show at sunset; later it goes pale cyan.
+            var barren = new Color(0.78f, 0.62f, 0.48f);
+            var haze = new Color(0.82f, 0.60f, 0.55f);
+            var pale = new Color(0.70f, 0.82f, 0.92f);
+            var clear = new Color(0.62f, 0.80f, 0.96f);
+            if (progress < 0.33f) return Color.Lerp(barren, haze, progress / 0.33f);
+            if (progress < 0.66f) return Color.Lerp(haze, pale, (progress - 0.33f) / 0.33f);
+            return Color.Lerp(pale, clear, (progress - 0.66f) / 0.34f);
+        }
+
+        /// <summary>Bloom around the sun at the horizon: blue on barren Mars, warm on a living world.</summary>
+        public static Color SkySunset(float progress)
+        {
+            progress = Mathf.Clamp01(progress);
+            return Color.Lerp(new Color(0.45f, 0.62f, 0.88f), new Color(1f, 0.62f, 0.32f), progress);
+        }
+
+        /// <summary>
+        /// Installs or updates a play-mode skybox instance (never mutates a material asset) and points cameras at it.
+        /// </summary>
+        public static void ApplyRuntimeSkybox(float progress, Color zenith, Color horizon, Color sunset)
+        {
+            LastSkyProgress = progress;
+            LastSkyZenith = zenith;
+            EnsureSkyMaterial();
+            if (runtimeSky != null)
+            {
+                if (runtimeSky.HasProperty("_ZenithColor")) runtimeSky.SetColor("_ZenithColor", zenith);
+                if (runtimeSky.HasProperty("_HorizonColor")) runtimeSky.SetColor("_HorizonColor", horizon);
+                if (runtimeSky.HasProperty("_GroundColor"))
+                    runtimeSky.SetColor("_GroundColor", Color.Lerp(new Color(0.42f, 0.25f, 0.16f), new Color(0.18f, 0.32f, 0.14f), progress));
+                if (runtimeSky.HasProperty("_SunsetColor")) runtimeSky.SetColor("_SunsetColor", sunset);
+                if (runtimeSky.HasProperty("_SunColor"))
+                    runtimeSky.SetColor("_SunColor", Color.Lerp(new Color(1f, 0.92f, 0.72f), new Color(1f, 0.98f, 0.92f), progress));
+                if (runtimeSky.HasProperty("_SunSize")) runtimeSky.SetFloat("_SunSize", Mathf.Lerp(0.045f, 0.032f, progress));
+                if (runtimeSky.HasProperty("_SunsetSpread")) runtimeSky.SetFloat("_SunsetSpread", Mathf.Lerp(0.55f, 0.30f, progress));
+                if (runtimeSky.HasProperty("_Exposure")) runtimeSky.SetFloat("_Exposure", Mathf.Lerp(1.05f, 1.22f, progress));
+                if (runtimeSky.HasProperty("_SkyTint")) runtimeSky.SetColor("_SkyTint", zenith);
+                if (runtimeSky.HasProperty("_AtmosphereThickness")) runtimeSky.SetFloat("_AtmosphereThickness", Mathf.Lerp(1.6f, 0.95f, progress));
+                var sun = RenderSettings.sun;
+                if (sun == null)
+                {
+                    foreach (var l in UnityEngine.Object.FindObjectsByType<Light>(FindObjectsSortMode.None))
+                        if (l != null && l.type == LightType.Directional) { sun = l; break; }
+                }
+                if (sun != null && runtimeSky.HasProperty("_SunDir"))
+                    runtimeSky.SetVector("_SunDir", -sun.transform.forward);
+                RenderSettings.skybox = runtimeSky;
+            }
+            foreach (var cam in UnityEngine.Object.FindObjectsByType<Camera>(FindObjectsInactive.Include))
+            {
+                if (cam == null) continue;
+                if (cam.clearFlags == CameraClearFlags.Depth || cam.clearFlags == CameraClearFlags.Nothing) continue;
+                cam.clearFlags = CameraClearFlags.Skybox;
+                cam.backgroundColor = zenith;
+            }
+        }
+
+        static void EnsureSkyMaterial()
+        {
+            if (runtimeSky != null) return;
+            if (climateSkyShader == null) climateSkyShader = Shader.Find("Hidden/TT/ClimateSkybox");
+            if (proceduralSkyShader == null) proceduralSkyShader = Shader.Find("Skybox/Procedural");
+            Shader sh = climateSkyShader != null ? climateSkyShader : proceduralSkyShader;
+            if (sh == null)
+            {
+                Debug.LogWarning("[ClimateVisualStages] No skybox shader found; cameras will use a solid sky colour.");
+                return;
+            }
+            runtimeSky = new Material(sh) { name = "TT Climate Sky (runtime)" };
+            runtimeSky.hideFlags = HideFlags.HideAndDontSave;
         }
 
         private static void GetStageAtmosphere(Stage stage, out Color fog, out Color ambient)

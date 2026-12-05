@@ -73,6 +73,23 @@ namespace GameDevTV.RTS.MainGame
                         worry.Add("The crew stopped. Satisfaction is too low to keep terraforming.");
                     else if (line.Contains("AIR CRITICAL"))
                         worry.Add($"The air ran short. People breathed less than the {colony.O2Need()} the shift required.");
+                    // PK 25 (a): Regolith Processor lines before the Atmosphere Processor's "unpowered" check.
+                    else if (line.Contains("from regolith processing"))
+                        did.Add("The regolith crew processed soil. " + line);
+                    else if (line.Contains("Regolith Processor"))
+                        worry.Add(line);
+                    // PK 25 (b): CO2 Collector lines, also before the "unpowered" check.
+                    else if (line.Contains("CO2 collected from the air"))
+                        did.Add("The CO2 crew ran the collectors. " + line);
+                    else if (line.Contains("CO2 Collector"))
+                        worry.Add(line);
+                    // PK 26: Sabatier Plant and research lines, also before the "unpowered" check.
+                    else if (line.Contains("from the Sabatier plant"))
+                        did.Add("The fuel crew ran the Sabatier plant. " + line);
+                    else if (line.Contains("Sabatier Plant"))
+                        worry.Add(line);
+                    else if (line.StartsWith("New card from research"))
+                        did.Add(line);
                     else if (line.Contains("unpowered"))
                         worry.Add("The Atmosphere Processor had no power, so it made no air.");
                     else if (line.Contains("starved for ice"))

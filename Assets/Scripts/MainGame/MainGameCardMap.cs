@@ -75,6 +75,35 @@ namespace GameDevTV.RTS.MainGame
             id = MainGameBuildingId.None;
             if (string.IsNullOrEmpty(n)) return false;
 
+            // PK 26: research-tree buildings before the generic checks below.
+            if (n.IndexOf("Science Lab", StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                id = MainGameBuildingId.ScienceLab;
+                return true;
+            }
+            if (n.IndexOf("Sabatier", StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                id = MainGameBuildingId.SabatierPlant;
+                return true;
+            }
+            if (n.IndexOf("Nuclear Reactor", StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                id = MainGameBuildingId.SmallReactor;
+                return true;
+            }
+            // PK 25 (b): CO2 Collector before any CO2/air name checks below.
+            if (n.IndexOf("CO2 Collector", StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                id = MainGameBuildingId.Co2Collector;
+                return true;
+            }
+            // PK 25 (a): before the generic "Processor"/"Oxygen" checks below.
+            if (n.IndexOf("Regolith Processor", StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                id = MainGameBuildingId.RegolithProcessor;
+                return true;
+            }
+
             if (n.IndexOf("Aquifer", StringComparison.OrdinalIgnoreCase) >= 0
                 || n.IndexOf("Water Ice", StringComparison.OrdinalIgnoreCase) >= 0)
             {

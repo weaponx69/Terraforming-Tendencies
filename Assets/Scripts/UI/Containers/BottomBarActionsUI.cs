@@ -830,12 +830,34 @@ namespace GameDevTV.RTS.UI.Containers
             return colony.GetStock(GameDevTV.RTS.MainGame.MainGameResourceId.Minerals);
         }
 
+        /// <summary>Card hazards (PK Card disasters): short risk line for a hand card, empty before the prologue is complete.</summary>
+        static string MainGameRiskBadge(BlueprintCardSO card)
+        {
+            var colony = GameDevTV.RTS.MainGame.MainGameController.Instance?.Colony;
+            if (colony == null || !colony.TerraformChapterActive || card == null) return "";
+            int rarity = (int)card.Rarity;
+            MainGameCardRisk r;
+            if (card is PlanetProjectCardSO pp)
+                r = colony.ProjectRisk(pp.project);
+            else if (card is UnlockBuildingCardSO ub && ub.buildingToUnlock != null)
+            {
+                if (BuildingSiteRegistry.IsMineBuilding(ub.buildingToUnlock))
+                    r = colony.MineRisk(rarity);
+                else if (MainGameCardMap.TryGetMainGameId(ub, out var id) && id != MainGameBuildingId.CommandPost)
+                    r = colony.BuildingRisk(id, rarity);
+                else return "";
+            }
+            else return "";
+            return MainGameHazardData.ShortRisk(r);
+        }
+
         static void ApplyMainGameMineralLock(UIActionButton button, BlueprintCardSO card)
         {
             if (!GameDevTV.RTS.MainGame.MainGameController.IsActive || button == null) return;
             int cost = GameDevTV.RTS.MainGame.MainGameCardMap.MineralCost(card);
             int have = MainGameMineralsOnHand();
             button.ApplyMainGameMinerals(cost, have);
+            button.ApplyMainGameRisk(MainGameRiskBadge(card));
 
             var colony = GameDevTV.RTS.MainGame.MainGameController.Instance?.Colony;
             if (colony == null || cost > 0 && have < cost) return;

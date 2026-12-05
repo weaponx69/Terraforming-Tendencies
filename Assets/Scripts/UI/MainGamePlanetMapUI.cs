@@ -32,6 +32,9 @@ namespace GameDevTV.RTS.UI
         TextMeshProUGUI goLabel;
         Button recallButton;
         TextMeshProUGUI recallLabel;
+        // PK 26 Mobility: build the researched rover / hopper.
+        Button vehicleButton;
+        TextMeshProUGUI vehicleLabel;
         TextMeshProUGUI openLabel;
         readonly List<(Image bg, TextMeshProUGUI label, Outline ring)> tiles = new();
         // Item 18 phases 2–7: planetary projects, trade routes and the planet's look.
@@ -43,6 +46,13 @@ namespace GameDevTV.RTS.UI
         Image northCap;
         Image southCap;
         Image sea;
+        Image equatorBand;
+        // Clarity pass (t690u): the How to win panel.
+        GameObject winPanel;
+        TextMeshProUGUI winHeader;
+        TextMeshProUGUI winToggleLabel;
+        readonly List<(TextMeshProUGUI name, Image fill, TextMeshProUGUI now, TextMeshProUGUI pushers, Image row)> winRows = new();
+        const float WinBarWidth = 250f;
         int selected = -1;
         bool heldClock;
 
@@ -63,6 +73,16 @@ namespace GameDevTV.RTS.UI
             var ui = Ensure();
             if (ui == null || Colony == null) return;
             ui.Show();
+        }
+
+        /// <summary>Open the map on one sector, optionally with a note (bot playthrough shots).</summary>
+        public static void OpenAt(int index, string note = null)
+        {
+            Open();
+            var ui = Instance;
+            if (ui == null || Colony == null || index < 0 || index >= Colony.PlanetSectors.Count) return;
+            ui.Select(index);
+            if (!string.IsNullOrEmpty(note)) ui.noteText.text = MainGameUiText.SanitizeForTmp(note);
         }
 
         void OnDestroy()
@@ -103,6 +123,7 @@ namespace GameDevTV.RTS.UI
         public void Close()
         {
             if (!IsShowing) return;
+            if (winPanel != null && winPanel.activeSelf) { winPanel.SetActive(false); if (winToggleLabel != null) winToggleLabel.text = "How to win"; }
             panel.SetActive(false);
             if (heldClock)
             {
@@ -120,6 +141,22 @@ namespace GameDevTV.RTS.UI
             heldClock = false;
             selected = -1;
             if (panel != null) panel.SetActive(false);
+        }
+
+        /// <summary>
+        /// Q/E while the Planet Map is open: step the selected sector (founded or not) instead of paging
+        /// the old terrain sector list behind the map. Returns false when the map is closed.
+        /// </summary>
+        public static bool TryPage(int direction)
+        {
+            if (!IsShowing || Colony == null) return false;
+            var ui = Instance;
+            int count = Colony.PlanetSectors.Count;
+            if (count <= 0) return false;
+            int next = ((ui.selected < 0 ? 0 : ui.selected) + (direction >= 0 ? 1 : -1)) % count;
+            if (next < 0) next += count;
+            ui.Select(next);
+            return true;
         }
 
         void Select(int index)
@@ -163,6 +200,16 @@ namespace GameDevTV.RTS.UI
             Refresh();
         }
 
+        void BuildVehicle()
+        {
+            var c = Colony;
+            if (c == null) return;
+            c.TryBuildVehicle(c.NextVehicleToBuild(), new List<string>());
+            noteText.text = MainGameUiText.SanitizeForTmp(c.LastPlanetNote);
+            MainGameHUD.Instance?.Refresh(c);
+            Refresh();
+        }
+
         void SendSupplies()
         {
             var c = Colony;
@@ -188,9 +235,15 @@ namespace GameDevTV.RTS.UI
                 string status = s.IsHome ? $"HOME CAMP · {c.CampCrewCount(i)} crew{where}"
                     : s.Founded ? (s.FloodShifts > 0 ? $"OUTPOST · FLOODED{where}"
                         : s.Stalled && i != c.ActiveCampIndex ? $"OUTPOST · {s.Crew.Count} crew · OUT OF FOOD" : $"OUTPOST · {c.CampCrewCount(i)} crew{where}")
-                    : c.WhyCannotFoundCamp(i).StartsWith("Too far") ? "Unexplored · too far" : "Unclaimed · can found";
+                    : s.TravelShiftsLeft > 0 ? $"ON THE WAY · {s.TravelShiftsLeft} shift{(s.TravelShiftsLeft == 1 ? "" : "s")}"
+                    : c.WhyCannotFoundCamp(i).StartsWith("Too far") ? "Unexplored · too far"
+                    : !c.HasVehicle(MainGameColony.VehicleFor(i)) ? $"Unclaimed · needs {MainGameColony.VehicleName(MainGameColony.VehicleFor(i))}"
+                    : "Unclaimed · can found";
                 tiles[i].label.text = MainGameUiText.SanitizeForTmp($"<b>{def.Name}</b>\n{MainGamePlanetData.SpecialtyName(def.Specialty)}\n<size=80%>{status}</size>");
                 var baseCol = SpecialtyColor(def.Specialty);
+                // Green-end pass: land tiles go green with the planet's look; polar tiles stay icy.
+                if (def.Specialty != MainGameSectorSpecialty.PolarIce && def.Specialty != MainGameSectorSpecialty.HomeCamp)
+                    baseCol = Color.Lerp(baseCol, new Color(0.30f, 0.58f, 0.28f, 1f), Mathf.Clamp01(c.PlanetLook) * 0.8f);
                 tiles[i].bg.color = s.Founded ? baseCol : Color.Lerp(baseCol, new Color(0.2f, 0.12f, 0.1f, 1f), 0.45f);
                 tiles[i].ring.effectColor = i == selected ? new Color(1f, 0.9f, 0.3f, 1f) : i == c.ActiveCampIndex ? new Color(0.4f, 1f, 0.5f, 1f) : new Color(0f, 0f, 0f, 0.6f);
                 tiles[i].ring.effectDistance = i == selected || i == c.ActiveCampIndex ? new Vector2(4f, -4f) : new Vector2(2f, -2f);
@@ -216,7 +269,20 @@ namespace GameDevTV.RTS.UI
                 }
             }
             else
-                info += $"Found a camp here: costs {MainGameColony.CampCostText}, taken from the camp you are at.";
+            {
+                c.TripFuel(selected, false, out int tch4, out int to2);
+                int ts = c.TravelShifts(selected);
+                info += $"Found a camp here: costs {MainGameColony.CampCostText}, taken from the camp you are at. "
+                    + $"Trip by {MainGameColony.VehicleName(MainGameColony.VehicleFor(selected))}: {tch4} methane + {to2} oxygen fuel, {ts} shift{(ts == 1 ? "" : "s")} on the way.";
+                string tripRisk = c.TripRiskText(selected, false);
+                if (tripRisk.Length > 0) info += $" <color=#FF9A5A>{tripRisk}</color>";
+            }
+            if (sel.Founded && !here)
+            {
+                string runRisk = c.TripRiskText(selected, true);
+                if (runRisk.Length > 0) info += $"\n<size=85%><color=#FF9A5A>Supply run {runRisk}</color></size>";
+            }
+            info += $"\n<size=85%>{c.GarageLine()}</size>";
             detailText.text = MainGameUiText.SanitizeForTmp(info);
 
             foundButton.gameObject.SetActive(!sel.Founded);
@@ -249,7 +315,50 @@ namespace GameDevTV.RTS.UI
                 recallButton.interactable = why.Length == 0;
                 recallLabel.text = MainGameUiText.SanitizeForTmp(why.Length == 0 ? "Recall 1 colonist home" : why);
             }
+            var nextVehicle = c.NextVehicleToBuild();
+            vehicleButton.gameObject.SetActive(nextVehicle != MainGameVehicle.None);
+            if (nextVehicle != MainGameVehicle.None)
+            {
+                string why = c.WhyCannotBuildVehicle(nextVehicle);
+                MainGameColony.VehicleCost(nextVehicle, out int vIron, out int vMats);
+                vehicleButton.interactable = why.Length == 0;
+                vehicleLabel.text = MainGameUiText.SanitizeForTmp($"Build {MainGameColony.VehicleName(nextVehicle)} ({vIron} iron, {vMats} Mat)");
+            }
             RefreshProjects(c, sel, outpost);
+            RefreshWin(c);
+        }
+
+        void ToggleWin()
+        {
+            if (winPanel == null) return;
+            winPanel.SetActive(!winPanel.activeSelf);
+            if (winToggleLabel != null) winToggleLabel.text = winPanel.activeSelf ? "Back to map" : "How to win";
+            Refresh();
+        }
+
+        /// <summary>The How to win panel: each win meter, how close it is, and what pushes it.</summary>
+        void RefreshWin(MainGameColony c)
+        {
+            if (winPanel == null || !winPanel.activeSelf) return;
+            int g = c.TerraformMilestone, n = MainGameWorksData.Goals.Length;
+            int metCount = 0;
+            var meters = c.WinMeters();
+            foreach (var m in meters) if (m.Met) metCount++;
+            winHeader.text = MainGameUiText.SanitizeForTmp(
+                (c.LivingPlanetWon ? "<b>Mars is a living planet.</b> " : $"<b>{metCount} of {meters.Count} win meters are met.</b> ")
+                + "You win when ALL six are met at the same time, in any order and by any mix of projects. "
+                + (g < n ? $"Current step ({g + 1} of {n}): {MainGameWorksData.Goals[g].Title}." : ""));
+            for (int i = 0; i < winRows.Count && i < meters.Count; i++)
+            {
+                var m = meters[i]; var row = winRows[i];
+                row.row.color = m.Met ? new Color(0.10f, 0.26f, 0.16f, 1f) : new Color(0.10f, 0.14f, 0.20f, 1f);
+                row.name.text = MainGameUiText.SanitizeForTmp($"<b>{(m.Met ? "✓ " : "")}{m.Name}</b>");
+                row.now.text = MainGameUiText.SanitizeForTmp($"{m.Now} of {m.Target}  ({Mathf.RoundToInt(m.Progress * 100f)}%)");
+                var frt = row.fill.rectTransform;
+                frt.sizeDelta = new Vector2(Mathf.Max(2f, WinBarWidth * m.Progress), frt.sizeDelta.y);
+                row.fill.color = m.Met ? new Color(0.35f, 0.85f, 0.45f, 1f) : Color.Lerp(new Color(0.85f, 0.45f, 0.2f, 1f), new Color(0.35f, 0.7f, 0.9f, 1f), m.Progress);
+                row.pushers.text = MainGameUiText.SanitizeForTmp("<b>Pushed by:</b> " + m.Pushers);
+            }
         }
 
         void RefreshProjects(MainGameColony c, MainGamePlanetSector sel, bool outpost)
@@ -260,7 +369,7 @@ namespace GameDevTV.RTS.UI
             projectsHeader.text = MainGameUiText.SanitizeForTmp(
                 $"<b>Goal {Math.Min(g + 1, n)} of {n}:</b> {next}\n<size=85%>Warming target {c.TemperatureTarget:0}°C · polar CO2 left {c.PolarCo2Left:0.0000} atm · "
                 + $"loss {c.AtmosphericLossPerShift:0.0000} atm/shift{(c.MagneticShieldOnline ? " (shielded)" : "")} · Materials here {c.GetStock(MainGameResourceId.Minerals)}\n"
-                + $"{c.PopulationLine()} · Upgrade Points {c.UpgradePoints} (shared by all camps) · Colony Ledger {MainGameLedger.Points}"
+                + $"{c.PopulationLine()} · Building pool {c.UpgradePoints} pts (shared) · crew points {c.CrewUpgradePointsTotal()} (each colonist keeps their own) · Colony Ledger {MainGameLedger.Points}"
                 + (g < n && c.ShiftsSinceGoal < MainGameWorksData.MinShiftsPerGoal ? $" · next goal can count in {MainGameWorksData.MinShiftsPerGoal - c.ShiftsSinceGoal} shift(s)" : "")
                 + "\nProject cards for the next goal are also in your hand.</size>");
             for (int i = 0; i < projectButtons.Count; i++)
@@ -273,8 +382,12 @@ namespace GameDevTV.RTS.UI
                 string building = "";
                 foreach (var j in c.WorksJobs) if (j.Project == p) { building = $" · building, {j.ShiftsLeft} shift{(j.ShiftsLeft == 1 ? "" : "s")} left"; break; }
                 string state = why.Length == 0 ? $"<color=#9f9>Start: {d.Cost} Materials, {d.Shifts} shifts</color>" : $"<color=#fc9>{why}</color>";
+                // Card hazards: a project is a strong card; its hazard is announced a few shifts ahead.
+                var pr = c.ProjectRisk(p);
+                if (c.TerraformChapterActive)
+                    state += $" <color=#FF9A5A>Risk {pr.Chance * 100f:0}% {MainGameHazardData.HazardName(pr.Hazard)} ({MainGameHazardData.ImpendingLeadShifts} shifts' warning{(pr.Strain > 0 ? ", ↑ " + MainGameHazardData.StrainName(pr.Category) : "")})</color>";
                 projectButtons[i].button.interactable = why.Length == 0;
-                projectButtons[i].label.text = MainGameUiText.SanitizeForTmp($"<b>{d.Name}</b>{count}{building}\n<size=80%>{d.Effect}. {state}</size>");
+                projectButtons[i].label.text = MainGameUiText.SanitizeForTmp($"<b>{d.Name}</b> <color=#8fe3a0><b>[{d.Tag}]</b></color>{count}{building}\n<size=80%>{d.Effect}. {state}</size>");
             }
             tradeButton.gameObject.SetActive(outpost);
             if (outpost)
@@ -305,7 +418,8 @@ namespace GameDevTV.RTS.UI
         {
             if (mapImage == null) return;
             float look = c.PlanetLook;
-            mapImage.color = Color.Lerp(new Color(0.42f, 0.18f, 0.10f, 1f), new Color(0.20f, 0.36f, 0.22f, 1f), look);
+            mapImage.color = Color.Lerp(new Color(0.42f, 0.18f, 0.10f, 1f), new Color(0.22f, 0.55f, 0.22f, 1f), Mathf.Clamp01(look * 1.15f));
+            if (equatorBand != null) equatorBand.color = Color.Lerp(new Color(0.65f, 0.32f, 0.16f, 0.5f), new Color(0.35f, 0.70f, 0.28f, 0.45f), look);
             float capLeft = Mathf.Clamp01(c.PolarCo2Left / MainGameWorksData.PolarCo2Reservoir) * 0.5f + Mathf.Clamp01(1f - c.PlanetWater / MainGameWorksData.WaterCap) * 0.5f;
             var capCol = new Color(0.85f, 0.9f, 0.95f, 0.1f + 0.3f * capLeft);
             northCap.color = capCol;
@@ -313,7 +427,7 @@ namespace GameDevTV.RTS.UI
             var srt = sea.rectTransform;
             float h = Mathf.Lerp(0f, 190f, Mathf.Clamp01(c.PlanetWater / MainGameWorksData.WaterCap));
             srt.sizeDelta = new Vector2(srt.sizeDelta.x, h);
-            sea.color = new Color(0.15f, 0.35f, 0.65f, h > 0.5f ? 0.55f : 0f);
+            sea.color = new Color(0.10f, 0.36f, 0.78f, h > 0.5f ? Mathf.Lerp(0.55f, 0.85f, Mathf.Clamp01(c.PlanetWater / MainGameWorksData.WinWater)) : 0f);
             var cam = Camera.main;
             if (cam != null && cam.clearFlags == CameraClearFlags.SolidColor)
                 cam.backgroundColor = Color.Lerp(new Color(0.55f, 0.36f, 0.28f), new Color(0.45f, 0.62f, 0.82f), look);
@@ -399,7 +513,7 @@ namespace GameDevTV.RTS.UI
             mapImage.color = new Color(0.42f, 0.18f, 0.10f, 1f);
             northCap = Band(map.transform, 190f, new Color(0.85f, 0.9f, 0.95f, 0.35f));
             southCap = Band(map.transform, -190f, new Color(0.85f, 0.9f, 0.95f, 0.35f));
-            Band(map.transform, 0f, new Color(0.65f, 0.32f, 0.16f, 0.5f));
+            equatorBand = Band(map.transform, 0f, new Color(0.65f, 0.32f, 0.16f, 0.5f));
             // The sea rises from the low southern basins as liquid water grows.
             var seaGo = new GameObject("Sea", typeof(RectTransform), typeof(Image));
             seaGo.transform.SetParent(map.transform, false);
@@ -431,10 +545,69 @@ namespace GameDevTV.RTS.UI
                 new Vector2(360f, 50f), new Color(0.2f, 0.36f, 0.5f, 1f), SendSupplies, 18f, out supplyLabel);
             recallButton = MakeButton(box.transform, "Recall Colonist Button", "Recall 1 colonist home", new Vector2(0.5f, 0.5f), new Vector2(370f, -320f),
                 new Vector2(360f, 50f), new Color(0.45f, 0.32f, 0.18f, 1f), Recall, 18f, out recallLabel);
+            vehicleButton = MakeButton(box.transform, "Build Vehicle Button", "Build rover", new Vector2(0.5f, 0.5f), new Vector2(-272f, 395f),
+                new Vector2(190f, 44f), new Color(0.42f, 0.3f, 0.12f, 1f), BuildVehicle, 15f, out vehicleLabel);
+            vehicleLabel.enableAutoSizing = true;
+            vehicleLabel.fontSizeMin = 9f;
+            vehicleLabel.fontSizeMax = 15f;
+            vehicleButton.gameObject.SetActive(false);
             MakeButton(box.transform, "Back To Camp Button", "Close map", new Vector2(0.5f, 0.5f), new Vector2(480f, 395f),
                 new Vector2(180f, 44f), new Color(0.3f, 0.3f, 0.34f, 1f), Close, 18f, out _);
             noteText = Label(box.transform, "Note", "", 18f, FontStyles.Italic, new Vector2(0f, -380f), new Vector2(1100f, 40f), TextAlignmentOptions.Center);
             noteText.color = new Color(1f, 0.92f, 0.55f, 1f);
+
+            // Clarity pass (t690u): "How to win" toggles a panel over the map with the six win meters.
+            MakeButton(box.transform, "How To Win Button", "How to win", new Vector2(0.5f, 0.5f), new Vector2(-480f, 395f),
+                new Vector2(200f, 44f), new Color(0.18f, 0.42f, 0.3f, 1f), ToggleWin, 18f, out winToggleLabel);
+            winPanel = new GameObject("How To Win", typeof(RectTransform), typeof(Image));
+            winPanel.transform.SetParent(box.transform, false);
+            var wrt = winPanel.GetComponent<RectTransform>();
+            wrt.anchorMin = wrt.anchorMax = wrt.pivot = new Vector2(0.5f, 0.5f);
+            wrt.sizeDelta = new Vector2(1180f, 800f);
+            wrt.anchoredPosition = new Vector2(0f, -58f);
+            winPanel.GetComponent<Image>().color = new Color(0.04f, 0.06f, 0.09f, 1f);
+            Label(winPanel.transform, "Win Title", "HOW TO WIN: A LIVING PLANET", 30f, FontStyles.Bold, new Vector2(0f, 365f), new Vector2(1100f, 40f), TextAlignmentOptions.Center);
+            winHeader = Label(winPanel.transform, "Win Header", "", 17f, FontStyles.Normal, new Vector2(0f, 312f), new Vector2(1110f, 56f), TextAlignmentOptions.Center);
+            winHeader.color = new Color(0.8f, 0.95f, 1f, 1f);
+            for (int i = 0; i < 6; i++)
+            {
+                float y = 230f - i * 100f;
+                var rowGo = new GameObject("Win Row " + i, typeof(RectTransform), typeof(Image));
+                rowGo.transform.SetParent(winPanel.transform, false);
+                var rrt = rowGo.GetComponent<RectTransform>();
+                rrt.anchorMin = rrt.anchorMax = rrt.pivot = new Vector2(0.5f, 0.5f);
+                rrt.sizeDelta = new Vector2(1150f, 94f);
+                rrt.anchoredPosition = new Vector2(0f, y);
+                var rowImg = rowGo.GetComponent<Image>();
+                rowImg.raycastTarget = false;
+                var nm = Label(rowGo.transform, "Name", "", 22f, FontStyles.Bold, new Vector2(-440f, 24f), new Vector2(240f, 34f), TextAlignmentOptions.Left);
+                var now = Label(rowGo.transform, "Now", "", 17f, FontStyles.Normal, new Vector2(-300f, -22f), new Vector2(520f, 28f), TextAlignmentOptions.Left);
+                now.color = new Color(0.85f, 0.92f, 1f, 1f);
+                var barBg = new GameObject("Bar", typeof(RectTransform), typeof(Image));
+                barBg.transform.SetParent(rowGo.transform, false);
+                var brt2 = barBg.GetComponent<RectTransform>();
+                brt2.anchorMin = brt2.anchorMax = brt2.pivot = new Vector2(0.5f, 0.5f);
+                brt2.sizeDelta = new Vector2(WinBarWidth, 18f);
+                brt2.anchoredPosition = new Vector2(-300f + 0f, 24f - 0f);
+                brt2.anchoredPosition = new Vector2(-170f, 24f);
+                barBg.GetComponent<Image>().color = new Color(0.02f, 0.03f, 0.05f, 1f);
+                barBg.GetComponent<Image>().raycastTarget = false;
+                var fillGo = new GameObject("Fill", typeof(RectTransform), typeof(Image));
+                fillGo.transform.SetParent(barBg.transform, false);
+                var frt2 = fillGo.GetComponent<RectTransform>();
+                frt2.anchorMin = new Vector2(0f, 0f); frt2.anchorMax = new Vector2(0f, 1f); frt2.pivot = new Vector2(0f, 0.5f);
+                frt2.sizeDelta = new Vector2(2f, 0f);
+                frt2.anchoredPosition = Vector2.zero;
+                var fill = fillGo.GetComponent<Image>();
+                fill.raycastTarget = false;
+                var push = Label(rowGo.transform, "Pushers", "", 14f, FontStyles.Normal, new Vector2(300f, 0f), new Vector2(530f, 92f), TextAlignmentOptions.Left);
+                push.enableAutoSizing = true; push.fontSizeMin = 9f; push.fontSizeMax = 14f;
+                push.color = new Color(0.82f, 0.9f, 0.82f, 1f);
+                winRows.Add((nm, fill, now, push, rowImg));
+            }
+            Label(winPanel.transform, "Win Footer", "Projects are cards in your hand and in the Projects box on the right. Each card is tagged with what it does (+heat, +air, +water, +O2, +plants).", 16f,
+                FontStyles.Italic, new Vector2(0f, -362f), new Vector2(1100f, 40f), TextAlignmentOptions.Center).color = new Color(1f, 0.92f, 0.55f, 1f);
+            winPanel.SetActive(false);
 
             panel.SetActive(false);
         }

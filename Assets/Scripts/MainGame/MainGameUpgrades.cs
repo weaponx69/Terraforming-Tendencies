@@ -8,6 +8,8 @@ namespace GameDevTV.RTS.MainGame
     /// Item 10 (Brian t615u / t615s2250), superseded in part by item 13 (Brian t643u, 2026-12-02):
     /// each Upgrade screen awards Upgrade Points; points pay for training (on-the-job XP gives a discount),
     /// attributes, and building upgrades (points + Materials, no colonist XP payer). Unspent points bank.
+    /// Item 19 (Brian t695u, 2026-12-03): training and attribute raises now use each colonist's OWN points
+    /// (<see cref="MainGameColonist.UpgradePoints"/>); <see cref="UpgradePoints"/> is the colony building pool only.
     /// </summary>
     public sealed partial class MainGameColony
     {
@@ -19,7 +21,10 @@ namespace GameDevTV.RTS.MainGame
 
         public bool HasPendingUpgradeJuncture => pendingUpgradeJunctures.Count > 0;
 
-        /// <summary>Banked Upgrade Points (item 13). Earned per Upgrade screen, carried over until spent, reset on a new landing.</summary>
+        /// <summary>
+        /// The colony BUILDING pool (item 13; item 19 split it from colonist points). Earned per Upgrade screen, carried over
+        /// until spent on building upgrades, reset on a new landing. Shared by all camps.
+        /// </summary>
         public int UpgradePoints { get; private set; }
         readonly Dictionary<string, int> upgradePointAwards = new();
 
@@ -37,6 +42,29 @@ namespace GameDevTV.RTS.MainGame
             id != null && upgradePointAwards.TryGetValue(id, out int n) ? n : 0;
 
         public void DebugSetUpgradePoints(int points) => UpgradePoints = Math.Max(0, points);
+
+        /// <summary>Test and playtest hook: set one colonist's own points.</summary>
+        public void DebugSetColonistPoints(MainGameColonist who, int points)
+        {
+            if (who != null) who.UpgradePoints = Math.Max(0, points);
+        }
+
+        /// <summary>Test and playtest hook: give every colonist in this camp the same personal points.</summary>
+        public void DebugSetCrewUpgradePoints(int points)
+        {
+            foreach (var c in Roster) c.UpgradePoints = Math.Max(0, points);
+        }
+
+        /// <summary>Personal points held by everybody, here and at the other camps (item 19).</summary>
+        public int CrewUpgradePointsTotal()
+        {
+            int n = 0;
+            foreach (var c in Roster) n += c.UpgradePoints;
+            foreach (var s in planetSectors)
+                if (s.Founded && s.Index != ActiveCampIndex)
+                    foreach (var cs in s.Crew) n += Math.Max(0, cs.upgradePoints);
+            return n;
+        }
 
         public string PeekPendingUpgradeJuncture() =>
             pendingUpgradeJunctures.Count > 0 ? pendingUpgradeJunctures[0] : "";
@@ -57,7 +85,15 @@ namespace GameDevTV.RTS.MainGame
             // Item 13: reaching an Upgrade screen is the reward. Points are added once, when the screen is queued.
             int award = UpgradePointsForJuncture(id);
             upgradePointAwards[id] = award;
+            // Item 19: the colony building pool earns the screen's award, and so does every living colonist (their own points).
             UpgradePoints += award;
+            foreach (var c in Roster) c.UpgradePoints += award;
+            // Colonists at the other camps earn it too; they keep it until you visit.
+            foreach (var s in planetSectors)
+            {
+                if (!s.Founded || s.Index == ActiveCampIndex) continue;
+                foreach (var cs in s.Crew) cs.upgradePoints += award;
+            }
         }
 
         public void AcknowledgeUpgradeJuncture()
@@ -74,6 +110,7 @@ namespace GameDevTV.RTS.MainGame
             offeredUpgradeJunctures.Clear();
             upgradePointAwards.Clear();
             UpgradePoints = 0;
+            foreach (var c in Roster) c.UpgradePoints = 0;
         }
 
         public static string JunctureTitle(string id)
@@ -172,12 +209,12 @@ namespace GameDevTV.RTS.MainGame
                 return false;
             }
             int price = SkillTrainPrice(who, out bool discount);
-            if (UpgradePoints < price)
+            if (who.UpgradePoints < price)
             {
-                note = $"Training {who.FirstName} needs {price} Upgrade Point{(price == 1 ? "" : "s")} (have {UpgradePoints}).";
+                note = $"Training {who.FirstName} needs {price} Upgrade Point{(price == 1 ? "" : "s")} ({who.FirstName} has {who.UpgradePoints}).";
                 return false;
             }
-            UpgradePoints -= price;
+            who.UpgradePoints -= price;
             if (discount) who.Experience -= MainGameData.SkillUpgradeXpCost(skill);
             who.Skill = skill + 1;
             string title = SkillTitle(who.Skill);
@@ -231,12 +268,12 @@ namespace GameDevTV.RTS.MainGame
                 note = $"{who.FirstName}'s {a} is already {MainGameData.AttributeMax}.";
                 return false;
             }
-            if (UpgradePoints < price)
+            if (who.UpgradePoints < price)
             {
-                note = $"Raising {who.FirstName}'s {a} needs {price} Upgrade Point{(price == 1 ? "" : "s")} (have {UpgradePoints}).";
+                note = $"Raising {who.FirstName}'s {a} needs {price} Upgrade Point{(price == 1 ? "" : "s")} ({who.FirstName} has {who.UpgradePoints}).";
                 return false;
             }
-            UpgradePoints -= price;
+            who.UpgradePoints -= price;
             who.SetAttribute(a, v + 1);
             note = $"{who.FirstName}'s {a} is now {v + 1}.";
             RememberUpgradeNote(note);
@@ -290,7 +327,8 @@ namespace GameDevTV.RTS.MainGame
                 Name = name,
                 Traits = parent.Traits,
                 Morale = parent.Morale,
-                Skill = ClampedSkill(parent)
+                Skill = ClampedSkill(parent),
+                UpgradePoints = 0 // item 19: a new person starts with none; the parent's unspent points are not inherited
             };
             RollAttributes(child);
             foreach (var a in RolledAttributes)
@@ -427,7 +465,7 @@ namespace GameDevTV.RTS.MainGame
             }
             if (UpgradePoints < pts)
             {
-                note = $"Need {pts} Upgrade Points (have {UpgradePoints}).";
+                note = $"Need {pts} Upgrade Points for buildings (the colony building pool has {UpgradePoints}).";
                 return false;
             }
             int have = GetStock(MainGameResourceId.Minerals);

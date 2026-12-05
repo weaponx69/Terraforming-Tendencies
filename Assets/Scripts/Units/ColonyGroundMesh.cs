@@ -67,7 +67,39 @@ namespace GameDevTV.RTS.Units
             else if (name.IndexOf("Command Post", System.StringComparison.OrdinalIgnoreCase) >= 0)
             {
                 Swap(root, PostMesh(), DirtMat(), HullMat(), AccentMat(), GlassMat());
+                ShowCommandPostModel(root);
             }
+        }
+
+        /// <summary>Resources path of the Blender Command Post model (Assets/Models/Buildings/CommandPost).</summary>
+        public const string CommandPostModelPath = "MainGameModels/CommandPost Model";
+        static Mesh commandPostModelMesh;
+        static Material commandPostModelMat;
+        static bool commandPostModelLooked;
+
+        /// <summary>
+        /// Cosmetic only: draw the Blender Command Post model on the same Site Mesh renderer the procedural habitat used.
+        /// Same object, pivot, scale and colliders (the model has none), so gameplay is unchanged and the fog/visibility
+        /// code that toggles that renderer keeps working. If the model is missing, the procedural mesh stays.
+        /// </summary>
+        static void ShowCommandPostModel(GameObject root)
+        {
+            if (!commandPostModelLooked)
+            {
+                commandPostModelLooked = true;
+                var prefab = Resources.Load<GameObject>(CommandPostModelPath);
+                var mf = prefab != null ? prefab.GetComponentInChildren<MeshFilter>(true) : null;
+                var mr = prefab != null ? prefab.GetComponentInChildren<MeshRenderer>(true) : null;
+                commandPostModelMesh = mf != null ? mf.sharedMesh : null;
+                commandPostModelMat = mr != null ? mr.sharedMaterial : null;
+            }
+            if (commandPostModelMesh == null || commandPostModelMat == null) return;
+            var site = FindVisual(root);
+            if (site == null) return;
+            var filter = site.GetComponent<MeshFilter>();
+            if (filter == null) return;
+            filter.sharedMesh = commandPostModelMesh;
+            site.sharedMaterials = new[] { commandPostModelMat };
         }
 
         static void EnsureFresh()

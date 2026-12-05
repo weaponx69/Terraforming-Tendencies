@@ -20,6 +20,9 @@ namespace GameDevTV.RTS.MainGame
         public int building;
         public bool broken;
         public int upgradeTier;
+        // Card hazards: repair shifts left and what broke it.
+        public int repairLeft;
+        public int brokenBy;
         // Phase 2: the Survey Team walked this tile (dirt trail and "?" dismissals are rebuilt from it).
         public bool trail;
     }
@@ -44,6 +47,8 @@ namespace GameDevTV.RTS.MainGame
         public int fatigue;
         public int skill;
         public int experience;
+        /// <summary>Per-colonist Upgrade Points (item 19). Older saves have 0 here; their old shared pool became the colony building pool.</summary>
+        public int upgradePoints;
         public int lastWorkedTile = -1;
         public int state;
         public int jobTile = -1;
@@ -64,6 +69,22 @@ namespace GameDevTV.RTS.MainGame
         public int curiosity;
         /// <summary>Gaps pass: age in years (0 in older saves = the default landing age).</summary>
         public int age;
+    }
+
+    [Serializable]
+    public class MainGameImpendingHazardSave
+    {
+        public int kind;
+        public int shiftsLeft;
+        public string source = "";
+    }
+
+    [Serializable]
+    public class MainGameStrainSave
+    {
+        public int key;
+        public int strain;
+        public int quiet;
     }
 
     [Serializable]
@@ -130,7 +151,7 @@ namespace GameDevTV.RTS.MainGame
         public int shuttleArrivals;
         public bool surveyReserved;
 
-        // Upgrades (item 13)
+        // Upgrades (item 13). Item 19: this is now the colony BUILDING pool; colonists keep their own points (MainGameColonistSave.upgradePoints).
         public int upgradePoints;
         public int deepCoreUpgradeTier;
         public List<string> pendingUpgradeJunctures = new();
@@ -155,6 +176,22 @@ namespace GameDevTV.RTS.MainGame
         // Playable outposts: which camp is in view, and whether it was just founded (flavor not applied yet).
         public int activeCamp;
         public bool freshCampPending;
+        // PK 26 Mobility: vehicles and fuel burned. mobilitySaved is false in older saves (founded outposts keep their vehicle).
+        public bool mobilitySaved;
+        public bool hasRover;
+        public bool hasHopper;
+        public int fuelMethaneBurned;
+        public int fuelOxygenBurned;
+        // Card hazards (PK Card disasters). hazardsSaved is false in older saves.
+        public bool hazardsSaved;
+        public int hazardPauseShifts;
+        public List<MainGameImpendingHazardSave> impendingHazards = new();
+        public int roverRepairShifts;
+        public int hopperRepairShifts;
+        public List<MainGameIntPair> hazardCounts = new();
+        // Stacking risk (t22s1): per-camp category strain and shared per-route trip strain. Absent in older saves: zero strain.
+        public List<MainGameStrainSave> hazardStrain = new();
+        public List<MainGameStrainSave> tripStrain = new();
         // Item 18 phases 2–7: planetary projects, biology, 12-year calendar, flood and the win. worksSaved is false in older saves.
         public bool worksSaved;
         public int year;

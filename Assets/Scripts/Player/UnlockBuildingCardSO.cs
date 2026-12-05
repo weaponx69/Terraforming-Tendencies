@@ -74,6 +74,11 @@ namespace GameDevTV.RTS.Player
                     : string.Empty;
 
                 if (name.Contains("command post")) return "COMMAND POST";
+                if (name.Contains("regolith processor")) return "MATERIALS";
+                if (name.Contains("co2 collector")) return "CO2";
+                if (name.Contains("science lab")) return "RESEARCH";
+                if (name.Contains("sabatier")) return "FUEL";
+                if (name.Contains("nuclear reactor")) return "POWER";
                 if (name.Contains("algae") || name.Contains("oxygen processor") || name.Contains("atmosphere processor"))
                     return "OXYGEN";
                 if (name.Contains("ghg") || name.Contains("microbe") || name.Contains("geothermal"))

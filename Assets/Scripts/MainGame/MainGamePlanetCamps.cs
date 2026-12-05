@@ -24,11 +24,11 @@ namespace GameDevTV.RTS.MainGame
 
         public static int GuardCap(int homeCap) => Current == MainGameSectorSpecialty.HomeCamp ? homeCap : homeCap + 6;
 
-        /// <summary>Extra deposit types: highlands are metal-rich, basins hold gas and loose fill, poles mostly regolith.</summary>
+        /// <summary>Extra deposit types: highlands are metal-rich, basins hold loose fill (PK 25 (b): no gas on Mars), poles mostly regolith.</summary>
         public static SectorNode.NodeType PickExtraType(int index, SectorNode.NodeType homeType) => Current switch
         {
             MainGameSectorSpecialty.MineralHighlands => index % 2 == 0 ? SectorNode.NodeType.Minerals : SectorNode.NodeType.Iron,
-            MainGameSectorSpecialty.LowlandBasin => (index % 3) switch { 0 => SectorNode.NodeType.Gas, 1 => SectorNode.NodeType.Regolith, _ => SectorNode.NodeType.Minerals },
+            MainGameSectorSpecialty.LowlandBasin => (index % 3) switch { 0 => MainGameMarsResources.RealType(SectorNode.NodeType.Gas), 1 => SectorNode.NodeType.Regolith, _ => SectorNode.NodeType.Minerals },
             MainGameSectorSpecialty.PolarIce => index % 2 == 0 ? SectorNode.NodeType.Regolith : SectorNode.NodeType.Minerals,
             _ => homeType
         };
@@ -39,6 +39,33 @@ namespace GameDevTV.RTS.MainGame
             MainGameSectorSpecialty.PolarIce => 4,
             MainGameSectorSpecialty.LowlandBasin => 1,
             _ => 0
+        };
+
+        /// <summary>
+        /// PK 26 ice pass: where near-surface water ice is real. The landing basin is the northern mid-latitude survival
+        /// site (buried Arcadia/Utopia-style ice), the poles are caps, Hellas has rim glaciers and buried mid-latitude ice.
+        /// Tharsis plains and the Equatorial Belt (about +/-30 deg) have no stable near-surface ice: no aquifers there.
+        /// </summary>
+        public static bool HasNearSurfaceIce(MainGameSectorSpecialty s) => s switch
+        {
+            MainGameSectorSpecialty.WarmEquator => false,
+            MainGameSectorSpecialty.MineralHighlands => false,
+            _ => true
+        };
+
+        /// <summary>True when the loaded camp map may hold ice pads at all.</summary>
+        public static bool AllowsIce => HasNearSurfaceIce(Current);
+
+        /// <summary>
+        /// How many of a camp map's local geology cells may be Glacier / Water Deposit. Home and the poles keep the old
+        /// budget; Hellas keeps two (rim glacier plus buried ice); dry sectors get none.
+        /// </summary>
+        public static int LocalIceFeatureBudget(MainGameSectorSpecialty s, int defaultBudget) => s switch
+        {
+            MainGameSectorSpecialty.WarmEquator => 0,
+            MainGameSectorSpecialty.MineralHighlands => 0,
+            MainGameSectorSpecialty.LowlandBasin => Math.Min(2, defaultBudget),
+            _ => defaultBudget
         };
 
         public static MainGameSectorSpecialty FromSnapshot(MainGameGameSnapshot snap)
@@ -121,6 +148,7 @@ namespace GameDevTV.RTS.MainGame
             src.BgHeat = TerraformHeatThisWeek();
             src.BgAir = AirProducedThisWeek * MainGameData.TerraformAtmospherePerAir;
             src.BgIce = IceHarvestedThisWeek;
+            src.BgMaterials = RegolithMaterialsThisWeek;
             src.Stalled = false;
             var stored = JsonUtility.FromJson<MainGameGameSnapshot>(JsonUtility.ToJson(current));
             stored.colony.planetSectors.Clear(); // the planet travels with the camp in view, not inside stored camps
@@ -182,8 +210,9 @@ namespace GameDevTV.RTS.MainGame
         }
 
         /// <summary>
-        /// Gaps pass (t682u): Upgrade Points and finished research belong to the whole colony, not to the camp that earned
-        /// them. The points pool, finished research, Upgrade screens still waiting and the award bookkeeping go with you.
+        /// Gaps pass (t682u): the colony building pool and finished research belong to the whole colony, not to the camp that earned
+        /// them (item 19: each colonist's own points travel with that colonist instead). The building pool, finished research,
+        /// Upgrade screens still waiting and the award bookkeeping go with you.
         /// A research project still running stays at its camp (its scientists are there); if the same research finished
         /// elsewhere meanwhile, that camp's project is dropped.
         /// </summary>
@@ -258,7 +287,7 @@ namespace GameDevTV.RTS.MainGame
         static MainGameColonistSave SaveOf(MainGameColonist c) => new MainGameColonistSave
         {
             id = c.Id, name = c.Name ?? "", traits = (int)c.Traits, morale = c.Morale, fatigue = c.Fatigue,
-            skill = c.Skill, experience = c.Experience, idleSinceWeek = c.IdleSinceWeek,
+            skill = c.Skill, experience = c.Experience, upgradePoints = c.UpgradePoints, idleSinceWeek = c.IdleSinceWeek,
             endurance = c.Endurance, temperament = c.Temperament, sociability = c.Sociability,
             resilience = c.Resilience, curiosity = c.Curiosity, age = c.Age
         };
@@ -268,7 +297,7 @@ namespace GameDevTV.RTS.MainGame
             var c = new MainGameColonist
             {
                 Id = cs.id, Name = cs.name ?? "", Traits = (ColonistTrait)cs.traits, Morale = cs.morale, Fatigue = cs.fatigue,
-                Skill = cs.skill, Experience = cs.experience, LastWorkedTile = -1, IdleSinceWeek = week,
+                Skill = cs.skill, Experience = cs.experience, UpgradePoints = Math.Max(0, cs.upgradePoints), LastWorkedTile = -1, IdleSinceWeek = week,
                 Endurance = cs.endurance, Temperament = cs.temperament, Sociability = cs.sociability,
                 Resilience = cs.resilience, Curiosity = cs.curiosity, Age = cs.age
             };

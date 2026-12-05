@@ -84,6 +84,7 @@ namespace GameDevTV.RTS.MainGame
             };
 
             CapturePlanet(s);
+            CaptureHazards(s);
             foreach (var id in Unlocked) s.unlocked.Add((int)id);
             foreach (var id in KnownResources) s.knownResources.Add((int)id);
             foreach (var kv in stocks) s.stocks.Add(new MainGameIntPair { key = (int)kv.Key, value = kv.Value });
@@ -108,6 +109,8 @@ namespace GameDevTV.RTS.MainGame
                     building = (int)t.Building,
                     broken = t.Broken,
                     upgradeTier = t.UpgradeTier,
+                    repairLeft = t.RepairLeft,
+                    brokenBy = t.BrokenBy,
                     trail = surveyTrailTiles.Contains(t.Index)
                 });
             }
@@ -136,6 +139,7 @@ namespace GameDevTV.RTS.MainGame
                     fatigue = c.Fatigue,
                     skill = c.Skill,
                     experience = c.Experience,
+                    upgradePoints = c.UpgradePoints,
                     lastWorkedTile = c.LastWorkedTile,
                     state = (int)c.State,
                     jobTile = c.JobTile,
@@ -186,6 +190,8 @@ namespace GameDevTV.RTS.MainGame
                 t.Building = (MainGameBuildingId)ts.building;
                 t.Broken = ts.broken;
                 t.UpgradeTier = ts.upgradeTier;
+                t.RepairLeft = ts.broken ? ts.repairLeft : 0;
+                t.BrokenBy = ts.broken ? ts.brokenBy : 0;
                 if (ts.trail) surveyTrailTiles.Add(index);
                 map[ts.index] = index;
             }
@@ -229,9 +235,20 @@ namespace GameDevTV.RTS.MainGame
 
             Unlocked.Clear();
             foreach (int id in s.unlocked) Unlocked.Add((MainGameBuildingId)id);
+            // PK 26: the Regolith Processor and CO2 Collector moved behind research (no step-3 grant). See MigrateResearchTree.
+            bool hadRegolithCard = Unlocked.Contains(MainGameBuildingId.RegolithProcessor);
+            bool hadCo2Card = Unlocked.Contains(MainGameBuildingId.Co2Collector);
             KnownResources.Clear();
             foreach (int id in s.knownResources) KnownResources.Add((MainGameResourceId)id);
             foreach (var kv in s.stocks) stocks[(MainGameResourceId)kv.key] = kv.value;
+            // PK 25 (b): Mars has no gas. Old Gas stock becomes Materials 1:1 and Gas is forgotten (no Gas Well card).
+            if (!MainGameMarsResources.GasOnPlanet)
+            {
+                int oldGas = GetStock(MainGameResourceId.Gas);
+                stocks[MainGameResourceId.Gas] = 0;
+                AddStock(MainGameResourceId.Minerals, oldGas);
+                KnownResources.Remove(MainGameResourceId.Gas);
+            }
 
             Rations = s.rations;
             ReservedRations = s.reservedRations;
@@ -272,6 +289,7 @@ namespace GameDevTV.RTS.MainGame
             AirProducedThisWeek = s.airProducedThisWeek;
             LastTerraformNote = s.lastTerraformNote ?? "";
             RestorePlanet(s);
+            RestoreHazards(s);
 
             Roster.Clear();
             foreach (var cs in s.roster)
@@ -285,6 +303,7 @@ namespace GameDevTV.RTS.MainGame
                     Fatigue = cs.fatigue,
                     Skill = cs.skill,
                     Experience = cs.experience,
+                    UpgradePoints = Math.Max(0, cs.upgradePoints),
                     LastWorkedTile = Map(cs.lastWorkedTile),
                     IdleSinceWeek = cs.idleSinceWeek,
                     RestWeeksLeft = cs.restWeeksLeft,
@@ -309,6 +328,7 @@ namespace GameDevTV.RTS.MainGame
 
             Research ??= new MainGameResearch();
             Research.RestoreFrom(s);
+            MigrateResearchTree(hadRegolithCard, hadCo2Card);
         }
     }
 }

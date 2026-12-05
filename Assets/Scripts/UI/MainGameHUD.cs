@@ -221,6 +221,11 @@ namespace GameDevTV.RTS.UI
         {
             var hud = Instance;
             if (hud == null) return false;
+            // Full-screen panels (Upgrade, Planet Map) and the report card cover the world: no OnGUI names over them (GB-46).
+            if (hud.upgradePanel != null && hud.upgradePanel.IsOpen) return true;
+            if (MainGamePlanetMapUI.IsShowing) return true;
+            if (GameOverUI.AnyVisible) return true;
+            if (hud.briefing != null && hud.briefing.OverlapsLabelBox(center, halfWidth, halfHeight)) return true;
             if (hud.complaintBubbleRt != null && hud.complaintBubble.activeInHierarchy
                 && (hud.complaintBubbleGroup == null || hud.complaintBubbleGroup.alpha > 0.01f)
                 && BoxTouches(hud.complaintBubbleRt, center, halfWidth, halfHeight))
@@ -1429,7 +1434,7 @@ namespace GameDevTV.RTS.UI
         }
 
 #if UNITY_EDITOR
-        public void PlaytestDismissBriefing() => briefing?.Dismiss();
+        public void PlaytestDismissBriefing() => briefing?.DismissAndRunNextShift();
 
         public void PlaytestRebuildHud()
         {

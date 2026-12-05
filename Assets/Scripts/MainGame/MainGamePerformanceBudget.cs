@@ -151,14 +151,19 @@ namespace GameDevTV.RTS.MainGame
                 RenderSettings.ambientIntensity = 1f;
         }
 
-        /// <summary>Keep ground readable: no grey post stack, no distant dust wall on the slice.</summary>
+        /// <summary>
+        /// Keep ground readable: no post stack (that washed the view grey) and no distant dust wall.
+        /// The sky itself is a runtime skybox driven by ClimateVisualStages (Mars tan in the prologue, blue at the win);
+        /// cameras use Skybox clear flags, never the old fixed grey solid colour (0.48, 0.42, 0.36).
+        /// </summary>
         static void ApplyMainGameCameraPresentation()
         {
             foreach (var cam in Object.FindObjectsByType<Camera>(FindObjectsInactive.Include))
             {
                 if (cam == null) continue;
-                cam.clearFlags = CameraClearFlags.SolidColor;
-                cam.backgroundColor = new Color(0.48f, 0.42f, 0.36f, 1f);
+                if (cam.clearFlags == CameraClearFlags.Depth || cam.clearFlags == CameraClearFlags.Nothing) continue;
+                cam.clearFlags = CameraClearFlags.Skybox;
+                cam.backgroundColor = ClimateVisualStages.SkyZenith(0f);
                 cam.allowHDR = false;
                 if (cam.TryGetComponent<UniversalAdditionalCameraData>(out var urp))
                 {
@@ -171,8 +176,12 @@ namespace GameDevTV.RTS.MainGame
             DisableGlobalPostVolumes();
             SuppressSightVisionMeshes();
 
-            RenderSettings.fog = false;
             RenderSettings.ambientMode = AmbientMode.Trilight;
+            // Install the barren sky immediately so the first frames aren't a grey clear colour.
+            ClimateVisualStages.ApplyRuntimeSkybox(0f,
+                ClimateVisualStages.SkyZenith(0f),
+                ClimateVisualStages.SkyHorizon(0f),
+                ClimateVisualStages.SkySunset(0f));
         }
 
         /// <summary>Acts sight discs are huge white CurvedWorld meshes — hide on the tactical slice.</summary>

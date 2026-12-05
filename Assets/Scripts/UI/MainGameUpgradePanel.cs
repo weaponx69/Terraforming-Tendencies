@@ -87,6 +87,10 @@ namespace GameDevTV.RTS.UI
             titleText = MakeLabel(panel.transform, "Title", "Upgrade", 24f, FontStyles.Bold);
             pointsText = MakeLabel(panel.transform, "Points", "", 20f, FontStyles.Bold);
             pointsText.color = new Color(1f, 0.86f, 0.42f, 1f);
+            // The line wraps to two lines on a wide roster; give it room so it does not run into the hint (GB-46).
+            var pointsLe = pointsText.GetComponent<LayoutElement>();
+            pointsLe.minHeight = 56f;
+            pointsLe.preferredHeight = 58f;
             hintText = MakeLabel(panel.transform, "Hint", "", 16f, FontStyles.Italic);
             hintText.color = new Color(0.78f, 0.84f, 0.92f, 1f);
             // Room for a two-line hint so it never runs into the Colonists header.
@@ -150,10 +154,15 @@ namespace GameDevTV.RTS.UI
 
             int pts = colony.UpgradePoints;
             int earned = colony.UpgradePointsAwardedFor(colony.PeekPendingUpgradeJuncture());
+            bool otherCamps = false;
+            foreach (var s in colony.PlanetSectors)
+                if (s.Founded && s.Index != colony.ActiveCampIndex) { otherCamps = true; break; }
             pointsText.text = MainGameUiText.SanitizeForTmp(
-                $"Upgrade Points: {pts}" + (earned > 0 ? $"   (+{earned} for reaching this goal)" : ""));
+                (earned > 0 ? $"Every colonist earned +{earned} points for this goal.   " : "")
+                + $"Colony building pool: {pts}" + (earned > 0 ? $" (+{earned})" : "")
+                + (otherCamps ? "   Colonists at other camps keep theirs until you visit." : ""));
 
-            const string spend = "Each row is one person. Train raises only that person's skill. The attribute button chooses which trait Raise improves for that person. On-the-job XP can make training 1 point cheaper. Unspent points carry over.";
+            const string spend = "Each row is one person with their own points, which only they can spend. Train raises that person's skill. The attribute button chooses which trait Raise improves for that person. On-the-job XP can make training 1 point cheaper. Unspent points stay with that person. The colony pool pays for building upgrades.";
             hintText.text = MainGameUiText.SanitizeForTmp(
                 buildingsOn
                     ? spend + " Press Done when you are finished."
@@ -161,7 +170,7 @@ namespace GameDevTV.RTS.UI
 
             MakeColumnHeaders(colonistList);
             foreach (var c in colony.Roster)
-                AddColonistRow(colony, c, pts);
+                AddColonistRow(colony, c, c.UpgradePoints);
 
             if (!buildingsOn) return;
 
@@ -214,7 +223,7 @@ namespace GameDevTV.RTS.UI
                     .Append(MainGameColony.ClampedAttribute(c.GetAttribute(a)));
             }
             string nextBit = maxed ? "" : $" · next: {next}" + (discount ? " (XP saves 1 pt)" : "");
-            string line = $"{c.FirstName} · {MainGameColony.SkillTitle(c.Skill)} {RoleOf(c)} · {c.Experience} XP{nextBit}\n<size=12>{attrs}</size>";
+            string line = $"{c.FirstName} · {MainGameColony.SkillTitle(c.Skill)} {RoleOf(c)} · {c.Experience} XP{nextBit}\n<size=12>{attrs}   ·   <b>{pts} point{(pts == 1 ? "" : "s")}</b></size>";
 
             RowButton train;
             if (maxed)
@@ -227,7 +236,7 @@ namespace GameDevTV.RTS.UI
                     Rebuild(MainGameController.Instance?.Colony ?? colony);
                 });
             else
-                train = new RowButton($"Train to {next} needs {skillPrice}", false, 230f, null);
+                train = new RowButton($"Train to {next} needs {skillPrice} (has {pts})", false, 230f, null);
 
             if (!attributePick.TryGetValue(c.Id, out var pick)) pick = ColonistAttribute.Endurance;
             int pickVal = MainGameColony.ClampedAttribute(c.GetAttribute(pick));
@@ -252,7 +261,7 @@ namespace GameDevTV.RTS.UI
                     Rebuild(MainGameController.Instance?.Colony ?? colony);
                 });
             else
-                raise = new RowButton($"Raise {pick} needs {aPrice}", false, 200f, null);
+                raise = new RowButton($"Raise {pick} needs {aPrice} (has {pts})", false, 200f, null);
 
             // Do not tint every affordable row: that made every Train/Raise look selected at once.
             MakeRow(colonistList, line, false, train, cycle, raise);
@@ -275,7 +284,7 @@ namespace GameDevTV.RTS.UI
             int haveMats = colony.GetStock(MainGameResourceId.Minerals);
             RowButton btn;
             if (havePts < pts)
-                btn = new RowButton($"Needs {pts} pts (have {havePts})", false, 230f, null);
+                btn = new RowButton($"Needs {pts} pool pts (have {havePts})", false, 230f, null);
             else if (haveMats < mats)
                 btn = new RowButton($"Needs {mats} Materials (have {haveMats})", false, 230f, null);
             else
@@ -298,8 +307,8 @@ namespace GameDevTV.RTS.UI
                 Present(colony);
                 return;
             }
-            // The week report and the upgrades are read with the clock stopped; the player restarts it (Brian t672u).
-            MainGameTimeLapse.Instance?.ReleaseBriefingHoldStayPaused();
+            // Stay paused unless the shift report's Next shift armed a run (Brian t672u / t691u).
+            MainGameTimeLapse.Instance?.ReleaseBriefingHoldHonoringChoice();
             MainGameController.Instance?.TryCelebrateMainGameVictory();
         }
 
@@ -342,7 +351,7 @@ namespace GameDevTV.RTS.UI
             vpRt.anchorMin = Vector2.zero;
             vpRt.anchorMax = Vector2.one;
             vpRt.offsetMin = new Vector2(4f, 4f);
-            vpRt.offsetMax = new Vector2(-4f, -4f);
+            vpRt.offsetMax = new Vector2(-4f - MainGameUiScrollbar.Width - 2f, -4f);
             viewport.GetComponent<Image>().color = new Color(1f, 1f, 1f, 0.02f);
             viewport.GetComponent<Mask>().showMaskGraphic = false;
             var content = new GameObject("Content", typeof(RectTransform), typeof(VerticalLayoutGroup), typeof(ContentSizeFitter));
@@ -368,6 +377,8 @@ namespace GameDevTV.RTS.UI
             sr.movementType = ScrollRect.MovementType.Clamped;
             // The default (1) moved the list one pixel per wheel notch (Brian t672u). 45 is about three lines.
             sr.scrollSensitivity = 45f;
+            // Visible scrollbar so a big roster scrolls with the wheel or the bar (GB-46).
+            MainGameUiScrollbar.Add(scrollGo.transform, sr, 4f, 4f, 4f);
             return content.transform;
         }
 

@@ -22,19 +22,24 @@ namespace GameDevTV.RTS.Units
             switch (buildingName)
             {
                 case "Deep-Core Mining Laser": Laser(d); break;
-                case "Basalt Strip-Mine": StripMine(d); break;
+                case "Basalt Strip-Mine":
+                case "Regolith Processor": StripMine(d); break;
                 case "Iron Ore Extractor": Iron(d); break;
-                case "Gas Well": GasWell(d); break;
+                case "Gas Well":
+                case "CO2 Collector": GasWell(d); break;
                 case "GHG Factory": Factory(d); break;
                 case "Carbon Dioxide Import Laser": ImportLaser(d); break;
-                case "Atmospheric Condenser": Condenser(d); break;
+                case "Atmospheric Condenser":
+                case "Sabatier Plant": Condenser(d); break;
                 case "Urban Green Commons": Commons(d); break;
                 case "Subterranean Apartment Block": Apartments(d); break;
                 case "Subglacial Water Extractor": Subglacial(d); break;
                 case "Solar Greenhouse": Greenhouse(d); break;
-                case "Sector Command Center": SectorCommand(d); break;
+                case "Sector Command Center":
+                case "Science Lab": SectorCommand(d); break;
                 case "Methanogenic Microbe Spreader": Spreader(d); break;
-                case "Magnetic Shield Generator": Shield(d); break;
+                case "Magnetic Shield Generator":
+                case "Small Nuclear Reactor": Shield(d); break;
                 case "Lichen Nursery": Nursery(d); break;
                 case "Lava Tube Outpost": LavaTube(d); break;
                 case "Habitat": HabitatDomes(d); break;
