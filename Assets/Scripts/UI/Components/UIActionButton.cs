@@ -191,6 +191,9 @@ namespace GameDevTV.RTS.UI.Components
                     GameDevTV.RTS.MainGame.MainGameBuildingId.ScienceLab => GameDevTV.RTS.MainGame.MainGameColony.ScienceLabBadgeText(),
                     GameDevTV.RTS.MainGame.MainGameBuildingId.SabatierPlant => GameDevTV.RTS.MainGame.MainGameColony.SabatierBadgeText(),
                     GameDevTV.RTS.MainGame.MainGameBuildingId.SmallReactor => GameDevTV.RTS.MainGame.MainGameColony.SmallReactorBadgeText(),
+                    GameDevTV.RTS.MainGame.MainGameBuildingId.Kilopower => GameDevTV.RTS.MainGame.MainGameColony.KilopowerBadgeText(),
+                    GameDevTV.RTS.MainGame.MainGameBuildingId.ColonyReactor => GameDevTV.RTS.MainGame.MainGameColony.ColonyReactorBadgeText(),
+                    GameDevTV.RTS.MainGame.MainGameBuildingId.PowerCable => GameDevTV.RTS.MainGame.MainGameColony.PowerCableBadgeText(),
                     _ => null
                 };
                 if (tb != null)
@@ -774,6 +777,9 @@ namespace GameDevTV.RTS.UI.Components
                 if (tTipId == GameDevTV.RTS.MainGame.MainGameBuildingId.ScienceLab) return GameDevTV.RTS.MainGame.MainGameColony.ScienceLabCardText();
                 if (tTipId == GameDevTV.RTS.MainGame.MainGameBuildingId.SabatierPlant) return GameDevTV.RTS.MainGame.MainGameColony.SabatierPlantCardText();
                 if (tTipId == GameDevTV.RTS.MainGame.MainGameBuildingId.SmallReactor) return GameDevTV.RTS.MainGame.MainGameColony.SmallReactorCardText();
+                if (tTipId == GameDevTV.RTS.MainGame.MainGameBuildingId.Kilopower) return GameDevTV.RTS.MainGame.MainGameColony.KilopowerCardText();
+                if (tTipId == GameDevTV.RTS.MainGame.MainGameBuildingId.ColonyReactor) return GameDevTV.RTS.MainGame.MainGameColony.ColonyReactorCardText();
+                if (tTipId == GameDevTV.RTS.MainGame.MainGameBuildingId.PowerCable) return GameDevTV.RTS.MainGame.MainGameColony.PowerCableCardText();
             }
 
             string tooltipText = command.Name + "\n";

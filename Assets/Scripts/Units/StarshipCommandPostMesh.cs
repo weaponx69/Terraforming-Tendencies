@@ -1,0 +1,944 @@
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace GameDevTV.RTS.Units
+{
+    /// <summary>
+    /// Starship Command Post (Brian t70u/t72u/t73u, 2026-12-05). Cosmetic only: a true-scale SpaceX Starship (Ship 2 /
+    /// Mars variant: 9 m across, 50 m long) tipped onto its heat-shield side and cushioned by Pathfinder-style tip-over
+    /// airbags, drawn on the Command Post's existing "Site Mesh" renderer (same object, pivot, root scale 1.42 and
+    /// colliders as the lander model, so seating, bunks, costs, placement and selection are untouched).
+    /// Modelled in metres next to 1.8 m colonists (1 m = 0.4 world units): stainless hull, ogive nose, black heat-shield
+    /// tiles on the windward side, chines, 2 forward + 2 aft flaps, 3 sea-level + 3 vacuum Raptors, a tidy row of
+    /// leeward crew ports in the forward payload cabin, an airlock door with a bridge to a crew lift tower and cage, lamps, and
+    /// squashed off-white Vectran airbag lobes with dust. Ship frame: axis along +X with x = 0 at the airlock, nose
+    /// toward +X, crew side toward -Z; the finished mesh is turned 180 degrees so the crew side faces the colony camera.
+    /// <see cref="Seat"/> tilts the Site Mesh to the ground slope under the hull. Switch back to the lander model: set
+    /// <see cref="UseStarship"/> to false.
+    /// </summary>
+    public static class StarshipCommandPostMesh
+    {
+        /// <summary>true = Starship Command Post (default); false = the previous lander model (kept intact).</summary>
+        public static readonly bool UseStarship = true;
+
+        // ── Scale ──
+        public const float WorldPerMeter = 0.4f;            // colonist 1.8 m = 0.72 world units
+        const float RootScale = 1.42f;                      // MainGameController scales the Command Post root
+        public const float MeterToLocal = WorldPerMeter / RootScale;
+
+        // ── Shape (metres, ship frame) ──
+        public const float Radius = 4.5f;                   // 9 m diameter
+        public const float Length = 50f;
+        public const float DoorFromAft = 29f;               // airlock 29 m up from the engine end
+        public const float AftX = -DoorFromAft;
+        public const float TipX = Length - DoorFromAft;
+        public const float NoseLength = 17f;
+        public const float NoseStartX = TipX - NoseLength;
+        public const float AxisY = Radius + 0.25f;          // hull rests on squashed airbags
+        const float TileCentre = -90f, TileHalfSpan = 85f;  // heat shield faces the ground
+        const float ChineAngle = -5f;                       // chine / flap line (and its mirror at 180 - 5)
+        const float DoorAngle = 8f;                         // airlock just above the tile line
+        const float TowerZ = -5.7f, TowerHalf = 0.9f;       // crew lift tower beside the airlock
+        const float CageHalf = 0.8f, CageHeight = 2.4f;
+        static readonly float Ogive = (Radius * Radius + NoseLength * NoseLength) / (2f * Radius);
+
+        // Materials (submesh order)
+        const int Steel = 0, Tiles = 1, Engine = 2, Glow = 3, Fabric = 4, FabricDust = 5, Solar = 6, White = 7, Dark = 8, Seam = 9, PortGlass = 10, PortFrame = 11;
+        const int SubCount = 12;
+
+        static Mesh mesh;
+        static Material[] mats;
+
+        public static Mesh Mesh { get { if (mesh == null) mesh = Build(); return mesh; } }
+
+        public static Material[] Materials
+        {
+            get
+            {
+                if (mats != null && mats[0] != null) return mats;
+                mats = new[]
+                {
+                    Lit("StarshipSteel", new Color(0.78f, 0.80f, 0.83f), 0.6f, 0.62f, Color.black),
+                    Lit("StarshipTiles", new Color(0.06f, 0.06f, 0.07f), 0f, 0.25f, Color.black),
+                    Lit("StarshipEngine", new Color(0.22f, 0.21f, 0.23f), 0.75f, 0.42f, Color.black),
+                    Lit("StarshipGlow", new Color(0.16f, 0.22f, 0.30f), 0f, 0.85f, new Color(0.70f, 0.88f, 1f) * 1.5f),
+                    Lit("StarshipAirbag", new Color(0.86f, 0.81f, 0.70f), 0f, 0.18f, Color.black),
+                    Lit("StarshipAirbagDust", new Color(0.70f, 0.50f, 0.33f), 0f, 0.08f, Color.black),
+                    Lit("StarshipSolar", new Color(0.06f, 0.10f, 0.22f), 0.35f, 0.8f, Color.black),
+                    Lit("StarshipWhite", new Color(0.88f, 0.88f, 0.86f), 0.1f, 0.5f, Color.black),
+                    Lit("StarshipDark", new Color(0.12f, 0.12f, 0.13f), 0.4f, 0.35f, Color.black),
+                    Lit("StarshipSeam", new Color(0.58f, 0.60f, 0.63f), 0.6f, 0.5f, Color.black),
+                    Lit("StarshipPortGlass", new Color(0.16f, 0.20f, 0.26f), 0.15f, 0.88f, Color.black),
+                    Lit("StarshipPortFrame", new Color(0.74f, 0.75f, 0.78f), 0.35f, 0.55f, Color.black),
+                };
+                return mats;
+            }
+        }
+
+        // ── Shared lookups for the colonist dots and ride-along (all visual) ──
+
+        /// <summary>The Command Post building (renamed "Command Post #1" in play, so it is found by type too).</summary>
+        public static Transform FindCommandPost()
+        {
+            var go = GameObject.Find("MainGameCommandPost");
+            if (go != null) return go.transform;
+            foreach (var bb in Object.FindObjectsByType<BaseBuilding>(FindObjectsInactive.Exclude))
+                if (bb != null && bb.BuildingSO != null
+                    && bb.BuildingSO.Name.IndexOf("Command Post", System.StringComparison.OrdinalIgnoreCase) >= 0)
+                    return bb.transform;
+            return null;
+        }
+
+        static readonly Dictionary<Transform, Transform> frames = new Dictionary<Transform, Transform>();
+
+        /// <summary>The renderer transform carrying the ship (tilted by <see cref="Seat"/>), else the building root.</summary>
+        static Transform Frame(Transform cp)
+        {
+            if (cp == null) return null;
+            if (frames.TryGetValue(cp, out var f) && f != null) return f;
+            if (mesh != null)
+                foreach (var mf in cp.GetComponentsInChildren<MeshFilter>(true))
+                    if (mf != null && mf.sharedMesh == mesh) { frames[cp] = mf.transform; return mf.transform; }
+            return cp;
+        }
+
+        // The colony camera looks toward -Z, so the finished mesh is turned 180 degrees about Y: the crew side
+        // (built toward -Z) faces the camera. Self-inverse.
+        static Vector3 Turn(Vector3 v) => new Vector3(-v.x, v.y, -v.z);
+        static Vector3 ToShip(Transform f, Vector3 world) => Turn(f.InverseTransformPoint(world)) / MeterToLocal;
+        static Vector3 FromShip(Transform f, Vector3 m) => f.TransformPoint(Turn(m * MeterToLocal));
+        static float WorldPerShipMeter(Transform f) => Mathf.Max(0.01f, f.lossyScale.x * MeterToLocal);
+
+        /// <summary>Horizontally inside the hull (plus a margin in world units).</summary>
+        public static bool InsideHull(Transform cp, Vector3 world, float marginWorld)
+        {
+            var f = Frame(cp);
+            if (f == null) return false;
+            Vector3 m = ToShip(f, world);
+            float mg = marginWorld / WorldPerShipMeter(f);
+            return m.x > AftX - 0.6f - mg && m.x < TipX + mg && Mathf.Abs(m.z) < RadiusAt(m.x) + mg;
+        }
+
+        /// <summary>A cell is "under the hull" when its centre is within this many world units of the hull footprint.</summary>
+        public const float HullBlockMarginWorld = 0.3f;
+
+        /// <summary>The hex cells whose centre lies under the seated hull (see <see cref="HullBlockMarginWorld"/>).</summary>
+        public static void CollectHullCells(Transform cp, HashSet<Vector2Int> into)
+        {
+            into.Clear();
+            var f = Frame(cp);
+            if (cp == null || f == null || f == cp) return;
+            Vector2Int c0 = GameDevTV.RTS.Player.ColonyTileGrid.WorldToCell(cp.position);
+            for (int dq = -10; dq <= 10; dq++)
+                for (int dr = -10; dr <= 10; dr++)
+                {
+                    var cell = new Vector2Int(c0.x + dq, c0.y + dr);
+                    Vector3 w = GameDevTV.RTS.Player.ColonyTileGrid.CellToWorld(cell, cp.position.y);
+                    if (InsideHull(cp, w, HullBlockMarginWorld)) into.Add(cell);
+                }
+        }
+
+        /// <summary>
+        /// Half-width in ship metres of the visual footprint at hull station x: the hull, plus flaps, the crew lift
+        /// tower and the airbag lobes (the cells those graze, which stay buildable, must still not sit on a deposit).
+        /// </summary>
+        public static float VisualHalfWidth(float x)
+        {
+            float r = RadiusAt(x);
+            r = Mathf.Max(r, FlapReach(x, AftX + 1.5f, AftX + 12.5f, AftX + 3.5f, AftX + 10.5f, 4.2f));
+            r = Mathf.Max(r, FlapReach(x, NoseStartX + 2f, NoseStartX + 10f, NoseStartX + 4f, NoseStartX + 8.5f, 3.0f));
+            if (x >= AftX + 1.0f && x <= NoseStartX + 5.0f) r = Mathf.Max(r, 6.9f);           // outer airbag lobes
+            if (x >= NoseStartX && x <= TipX + 0.2f) r = Mathf.Max(r, 4.5f);
+            if (Mathf.Abs(x) <= TowerHalf + 0.5f) r = Mathf.Max(r, Mathf.Abs(TowerZ) + TowerHalf); // crew lift
+            return r;
+        }
+
+        static float FlapReach(float x, float rx0, float rx1, float tx0, float tx1, float span)
+        {
+            if (x < rx0 || x > rx1) return 0f;
+            float extra;
+            if (x < tx0) extra = Mathf.Lerp(0.25f, span, Mathf.InverseLerp(rx0, tx0, x));
+            else if (x > tx1) extra = Mathf.Lerp(span, 0.25f, Mathf.InverseLerp(tx1, rx1, x));
+            else extra = span;
+            return RadiusAt(x) + extra;
+        }
+
+        /// <summary>Same margin as hull-tile blocking: a cell centre is "under" the footprint when this close to it.</summary>
+        public const float VisualAvoidMarginWorld = HullBlockMarginWorld;
+
+        /// <summary>
+        /// A deposit tile is treated as under the ship if the visual footprint reaches into its hex (within the hex
+        /// circumradius, <see cref="GameDevTV.RTS.Player.ColonyTileGrid.TileSize"/>). This catches tiles the hull,
+        /// flaps, lift or airbags only graze, whose centres sit just past the footprint.
+        /// </summary>
+        public static float DepositAvoidMarginWorld => GameDevTV.RTS.Player.ColonyTileGrid.TileSize;
+
+        /// <summary>Horizontally inside the visual footprint (hull, flaps, lift, airbags), plus a margin in world units.</summary>
+        public static bool InsideVisualFootprint(Transform cp, Vector3 world, float marginWorld)
+        {
+            var f = Frame(cp);
+            if (f == null) return false;
+            Vector3 m = ToShip(f, world);
+            float mg = marginWorld / WorldPerShipMeter(f);
+            return m.x > AftX - 0.6f - mg && m.x < TipX + mg && Mathf.Abs(m.z) < VisualHalfWidth(m.x) + mg;
+        }
+
+        /// <summary>
+        /// Geometric test with no Transform (untilted, for EditMode tests and the seat picker). World offset is a
+        /// horizontal nudge of the airlock from the Command Post cell centre; the Command Post cell itself is not moved.
+        /// </summary>
+        public static bool InsideVisualFootprint(Vector3 cpWorld, float yaw, Vector3 worldOffset, Vector3 world, float marginWorld)
+        {
+            Vector3 d = world - cpWorld - new Vector3(worldOffset.x, 0f, worldOffset.z);
+            Vector3 p = Quaternion.Euler(0f, -yaw, 0f) * d;
+            Vector3 m = Turn(p) / WorldPerMeter;
+            float mg = marginWorld / WorldPerMeter;
+            return m.x > AftX - 0.6f - mg && m.x < TipX + mg && Mathf.Abs(m.z) < VisualHalfWidth(m.x) + mg;
+        }
+
+        /// <summary>Hex cells whose centre lies under the visual footprint (hull, flaps, lift, airbags).</summary>
+        public static void CollectVisualFootprintCells(Transform cp, HashSet<Vector2Int> into)
+        {
+            into.Clear();
+            var f = Frame(cp);
+            if (cp == null || f == null || f == cp) return;
+            Vector2Int c0 = GameDevTV.RTS.Player.ColonyTileGrid.WorldToCell(cp.position);
+            for (int dq = -12; dq <= 12; dq++)
+                for (int dr = -12; dr <= 12; dr++)
+                {
+                    var cell = new Vector2Int(c0.x + dq, c0.y + dr);
+                    Vector3 w = GameDevTV.RTS.Player.ColonyTileGrid.CellToWorld(cell, cp.position.y);
+                    if (InsideVisualFootprint(cp, w, VisualAvoidMarginWorld)) into.Add(cell);
+                }
+        }
+
+        public static void CollectVisualFootprintCells(Vector3 cpWorld, float yaw, Vector3 worldOffset, HashSet<Vector2Int> into)
+        {
+            into.Clear();
+            Vector2Int c0 = GameDevTV.RTS.Player.ColonyTileGrid.WorldToCell(cpWorld);
+            for (int dq = -12; dq <= 12; dq++)
+                for (int dr = -12; dr <= 12; dr++)
+                {
+                    var cell = new Vector2Int(c0.x + dq, c0.y + dr);
+                    Vector3 w = GameDevTV.RTS.Player.ColonyTileGrid.CellToWorld(cell, cpWorld.y);
+                    if (InsideVisualFootprint(cpWorld, yaw, worldOffset, w, VisualAvoidMarginWorld)) into.Add(cell);
+                }
+        }
+
+        /// <summary>
+        /// Mineable resources and deposits around the Command Post, ice included, whether surveyed or hidden.
+        /// Does not add the Command Post cell itself. Saves and restores the Unity random stream (layout Create seeds it).
+        /// </summary>
+        public static void CollectDepositCells(Vector2Int cpCell, HashSet<Vector2Int> into)
+        {
+            into.Clear();
+            var outer = Random.state;
+            try
+            {
+                var layout = GameDevTV.RTS.MainGame.LandingSiteResourceLayout.ForHomeCell(cpCell);
+                if (layout != null)
+                {
+                    into.Add(layout.IcePrimary);
+                    into.Add(layout.IceSecondary);
+                    if (layout.MineralVein != null)
+                        for (int i = 0; i < layout.MineralVein.Count; i++) into.Add(layout.MineralVein[i]);
+                    into.Add(layout.IronBody);
+                    into.Add(layout.GasFissure);
+                    into.Add(layout.RegolithField);
+                    into.Add(layout.FeatureCell);
+                }
+            }
+            finally { Random.state = outer; }
+            try
+            {
+                var ctrl = GameDevTV.RTS.MainGame.MainGameController.Instance;
+                var board = ctrl != null && ctrl.Colony != null ? ctrl.Colony.Board : null;
+                if (board != null)
+                    for (int i = 0; i < board.Tiles.Count; i++)
+                    {
+                        if (board.Tiles[i].Feature == GameDevTV.RTS.MainGame.MainGameFeature.None) continue;
+                        if (ctrl.TryGetCell(i, out Vector2Int cell)) into.Add(cell);
+                    }
+                var marks = GameDevTV.RTS.MainGame.MainGameInteractableIndex.DepositMarks;
+                if (marks != null)
+                    for (int i = 0; i < marks.Count; i++)
+                    {
+                        if (marks[i] == null) continue;
+                        into.Add(GameDevTV.RTS.Player.ColonyTileGrid.WorldToCell(marks[i].transform.position));
+                    }
+            }
+            catch (System.Exception) { }
+            into.Remove(cpCell);
+        }
+
+        public static int CountDepositOverlaps(Vector3 cpWorld, float yaw, Vector3 worldOffset, HashSet<Vector2Int> deposits)
+        {
+            int n = 0;
+            if (deposits == null) return 0;
+            foreach (var cell in deposits)
+            {
+                Vector3 w = GameDevTV.RTS.Player.ColonyTileGrid.CellToWorld(cell, cpWorld.y);
+                if (InsideVisualFootprint(cpWorld, yaw, worldOffset, w, DepositAvoidMarginWorld)) n++;
+            }
+            return n;
+        }
+
+        public static int CountDepositOverlaps(Transform cp, HashSet<Vector2Int> deposits)
+        {
+            int n = 0;
+            if (cp == null || deposits == null) return 0;
+            foreach (var cell in deposits)
+            {
+                Vector3 w = GameDevTV.RTS.Player.ColonyTileGrid.CellToWorld(cell, cp.position.y);
+                if (InsideVisualFootprint(cp, w, DepositAvoidMarginWorld)) n++;
+            }
+            return n;
+        }
+
+        /// <summary>
+        /// Pick a yaw (and a visual offset inside the Command Post cell if needed) so the visual footprint sits on as
+        /// few deposits as possible. Geometric only: no terrain tilt. Returns false only when there are no candidates.
+        /// </summary>
+        public static bool TryPickClearSeat(Vector3 cpWorld, HashSet<Vector2Int> deposits, out float yaw, out Vector3 offset, out int overlaps)
+        {
+            yaw = Yaws[0]; offset = Vector3.zero; overlaps = int.MaxValue;
+            var candidates = new List<(float yaw, Vector3 off)>();
+            EnumerateSeatCandidates(candidates);
+            float bestOffSq = 0f, bestPref = YawPreference(Yaws[0]);
+            bool any = false;
+            for (int pass = 0; pass < 2; pass++)
+            {
+                for (int i = 0; i < candidates.Count; i++)
+                {
+                    float y = candidates[i].yaw;
+                    Vector3 off = candidates[i].off;
+                    bool nudged = off.sqrMagnitude > 1e-6f;
+                    if (pass == 0 && nudged) continue;
+                    if (pass == 1 && !nudged) continue;
+                    int ov = CountDepositOverlaps(cpWorld, y, off, deposits);
+                    float offSq = off.sqrMagnitude;
+                    float pref = YawPreference(y);
+                    if (!any || ov < overlaps || (ov == overlaps && offSq < bestOffSq - 0.01f)
+                        || (ov == overlaps && Mathf.Abs(offSq - bestOffSq) <= 0.01f && pref < bestPref - 0.01f))
+                    {
+                        any = true; overlaps = ov; yaw = y; offset = off; bestOffSq = offSq; bestPref = pref;
+                    }
+                }
+                if (pass == 0 && overlaps == 0) break;
+            }
+            return any;
+        }
+
+        /// <summary>Standing height near the ship. The ship lies straight on the ground now (no pad), so: the terrain.</summary>
+        public static float PadGroundY(Transform cp, Vector3 world, float terrainY) => terrainY;
+
+        /// <summary>Standing spot <paramref name="slot"/> in front of the crew lift cage (ground level, world).</summary>
+        public static Vector3 DoorSpot(Transform cp, int slot)
+        {
+            const int perRow = 6;
+            int row = slot / perRow, col = slot % perRow;
+            float x = -2.6f + col * 1.05f + (row & 1) * 0.5f;
+            float z = TowerZ - TowerHalf - 1.0f - row * 0.95f;
+            var f = Frame(cp);
+            Vector3 w = FromShip(f, new Vector3(x, 0f, z));
+            float g = GameDevTV.RTS.Player.ColonyTileGrid.SampleGroundY(w);
+            if (!float.IsNaN(g) && !float.IsInfinity(g)) w.y = g;
+            return w;
+        }
+
+        /// <summary>
+        /// Lay the ship along the ground (cosmetic; the building root, colliders and pad are not moved). Tries every
+        /// 30-degree yaw so the visual footprint (hull, flaps, lift tower and airbags) does not sit on a mineable
+        /// resource or deposit, ice included, whether surveyed or hidden. If every yaw still overlaps, a small visual
+        /// nudge inside the Command Post cell is tried. If nothing is clear, the least-bad orientation is used and a
+        /// warning is logged. Among clear (or equally bad) options, the one that covers or hides the fewest board tiles
+        /// wins, preferring 30 / -30 degrees. Then the Site Mesh is tilted / dropped to the terrain under the hull.
+        /// </summary>
+        public static void Seat(Transform site)
+        {
+            if (site == null || site.parent == null) return;
+            Transform root = site.parent;
+            var deposits = new HashSet<Vector2Int>();
+            CollectDepositCells(GameDevTV.RTS.Player.ColonyTileGrid.WorldToCell(root.position), deposits);
+            float bestYaw = Yaws[0], bestScore = float.MaxValue, bestOffSq = 0f;
+            Vector3 bestOff = Vector3.zero;
+            int bestOv = int.MaxValue;
+            bool anySeated = false;
+            var candidates = new List<(float yaw, Vector3 off)>();
+            EnumerateSeatCandidates(candidates);
+            // Pass 1: zero offset. Pass 2: nudges only if every yaw still overlaps a deposit.
+            for (int pass = 0; pass < 2; pass++)
+            {
+                for (int i = 0; i < candidates.Count; i++)
+                {
+                    float yaw = candidates[i].yaw;
+                    Vector3 off = candidates[i].off;
+                    bool nudged = off.sqrMagnitude > 1e-6f;
+                    if (pass == 0 && nudged) continue;
+                    if (pass == 1 && !nudged) continue;
+                    if (!SeatAt(site, root, yaw, off)) continue;
+                    anySeated = true;
+                    int ov = CountDepositOverlaps(root, deposits);
+                    float vis = BoardScore(root, site);
+                    float offSq = off.sqrMagnitude;
+                    if (!BetterSeat(ov, offSq, vis, yaw, bestOv, bestOffSq, bestScore, bestYaw)) continue;
+                    bestOv = ov; bestOffSq = offSq; bestScore = vis; bestYaw = yaw; bestOff = off;
+                }
+                if (pass == 0 && bestOv == 0) break;
+            }
+            if (!anySeated) return;
+            SeatAt(site, root, bestYaw, bestOff);
+            LastYaw = bestYaw;
+            LastScore = bestScore;
+            LastOffset = bestOff;
+            LastOverlaps = bestOv;
+            LastSeatClear = bestOv == 0;
+            if (bestOv > 0)
+                Debug.LogWarning("[StarshipCommandPostMesh] Seat: no orientation keeps the hull (including flaps, lift and airbags) off every deposit; using yaw="
+                    + bestYaw.ToString("0") + " offset=" + bestOff.ToString("F2") + " with " + bestOv + " deposit cell(s) still under the ship.");
+            FitHullCollider(site);
+        }
+
+        /// <summary>
+        /// Click-selection collider fitted to the hull (a capsule along the ship axis, child of the tilted Site Mesh) so
+        /// clicking anywhere on the ship selects the Command Post. It sits on the building's own layer; units, colonists
+        /// and the placement ghost ray ignore building colliders already (colonist dots have no collider at all).
+        /// </summary>
+        static void FitHullCollider(Transform site)
+        {
+            const string nm = "Starship Hull Collider";
+            var child = site.Find(nm);
+            if (child == null)
+            {
+                var go = new GameObject(nm);
+                go.transform.SetParent(site, false);
+                child = go.transform;
+            }
+            child.gameObject.layer = site.parent != null ? site.parent.gameObject.layer : site.gameObject.layer;
+            var cap = child.GetComponent<CapsuleCollider>();
+            if (cap == null) cap = child.gameObject.AddComponent<CapsuleCollider>();
+            cap.direction = 0; // along X
+            cap.radius = Radius * MeterToLocal;
+            cap.height = Length * MeterToLocal;
+            float midX = (AftX + TipX) * 0.5f;
+            cap.center = Turn(new Vector3(midX, AxisY, 0f)) * MeterToLocal;
+        }
+
+        // Every 30 degrees (hex axes and the in-between directions). 30 / -30 are listed first as the preferred look.
+        static readonly float[] Yaws = { 30f, -30f, 90f, -90f, 150f, -150f, 0f, 60f, -60f, 120f, -120f, 180f };
+        /// <summary>Diagnostics: the yaw, visual offset, board score and deposit overlaps <see cref="Seat"/> picked last.</summary>
+        public static float LastYaw, LastScore;
+        public static Vector3 LastOffset;
+        public static int LastOverlaps;
+        public static bool LastSeatClear;
+
+        static void EnumerateSeatCandidates(List<(float yaw, Vector3 off)> into)
+        {
+            into.Clear();
+            for (int i = 0; i < Yaws.Length; i++) into.Add((Yaws[i], Vector3.zero));
+            for (int i = 0; i < Yaws.Length; i++)
+            {
+                float yaw = Yaws[i];
+                Vector3 axis = Quaternion.Euler(0f, yaw, 0f) * new Vector3(-1f, 0f, 0f); // nose, after the mesh Turn
+                Vector3 perp = new Vector3(-axis.z, 0f, axis.x);
+                into.Add((yaw, axis * 1.0f)); into.Add((yaw, axis * -1.0f));
+                into.Add((yaw, axis * 1.6f)); into.Add((yaw, axis * -1.6f));
+                into.Add((yaw, perp * 0.8f)); into.Add((yaw, perp * -0.8f));
+                into.Add((yaw, perp * 1.2f)); into.Add((yaw, perp * -1.2f));
+            }
+        }
+
+        static bool BetterSeat(int ov, float offSq, float vis, float yaw, int bestOv, float bestOffSq, float bestVis, float bestYaw)
+        {
+            if (ov != bestOv) return ov < bestOv;
+            if (offSq < bestOffSq - 0.01f) return true;
+            if (offSq > bestOffSq + 0.01f) return false;
+            if (vis < bestVis - 0.01f) return true;
+            if (vis > bestVis + 0.01f) return false;
+            return YawPreference(yaw) < YawPreference(bestYaw) - 0.01f;
+        }
+
+        static float YawPreference(float yaw)
+        {
+            return Mathf.Min(Mathf.Abs(Mathf.DeltaAngle(yaw, 30f)), Mathf.Abs(Mathf.DeltaAngle(yaw, -30f)));
+        }
+
+        static bool SeatAt(Transform site, Transform root, float yaw, Vector3 worldOffset)
+        {
+            Quaternion yawQ = Quaternion.Euler(0f, yaw, 0f);
+            Vector3 localOff = root.InverseTransformVector(new Vector3(worldOffset.x, 0f, worldOffset.z));
+            site.localPosition = localOff;
+            site.localRotation = yawQ;
+            frames[root] = site;
+            Vector3 pivot = FromShip(site, Vector3.zero);
+            Vector3 axis = FromShip(site, Vector3.right) - pivot;
+            axis.y = 0f;
+            if (axis.sqrMagnitude < 1e-8f) return false;
+            axis.Normalize();
+            const int n = 11;
+            float st = 0f, sy = 0f, stt = 0f, sty = 0f;
+            for (int i = 0; i < n; i++)
+            {
+                float x = Mathf.Lerp(AftX + 2f, NoseStartX + 4f, i / (n - 1f));
+                Vector3 w = FromShip(site, new Vector3(x, 0f, 0f));
+                float g = GameDevTV.RTS.Player.ColonyTileGrid.SampleGroundY(w);
+                if (float.IsNaN(g) || float.IsInfinity(g)) return false;
+                float t = Vector3.Dot(w - pivot, axis);
+                st += t; sy += g; stt += t * t; sty += t * g;
+            }
+            float den = n * stt - st * st;
+            if (Mathf.Abs(den) < 1e-6f) return false;
+            float k = (n * sty - st * sy) / den;
+            float c = (sy - k * st) / n;
+            float angle = Mathf.Clamp(Mathf.Atan(k) * Mathf.Rad2Deg, -12f, 12f);
+            Vector3 axisLocal = root.InverseTransformDirection(axis).normalized;
+            site.localRotation = Quaternion.AngleAxis(angle, Vector3.Cross(axisLocal, Vector3.up).normalized) * yawQ;
+            float drop = Mathf.Clamp(c - 0.02f - root.position.y, -2f, 2f);
+            localOff.y = drop / Mathf.Max(0.01f, root.lossyScale.y);
+            site.localPosition = localOff;
+            return true;
+        }
+
+        // Default colony camera offset from the Command Post (MainGame boot framing), for the "hidden behind the hull" test.
+        static readonly Vector3 CameraOffset = new Vector3(0f, 17.4f, 29.6f);
+
+        /// <summary>Board tiles (other than the Command Post's) under the ship count 10 (ice 30); hidden behind it 4 (ice 12).</summary>
+        static float BoardScore(Transform root, Transform site)
+        {
+            float score = 0f;
+            try
+            {
+                var ctrl = GameDevTV.RTS.MainGame.MainGameController.Instance;
+                var board = ctrl != null && ctrl.Colony != null ? ctrl.Colony.Board : null;
+                if (board == null) return 0f;
+                Vector3 cam = root.position + CameraOffset;
+                for (int i = 0; i < board.Tiles.Count; i++)
+                {
+                    if (!ctrl.TryGetCell(i, out Vector2Int cell)) continue;
+                    Vector3 c = GameDevTV.RTS.Player.ColonyTileGrid.CellToWorldOnGround(cell);
+                    Vector3 d = c - root.position; d.y = 0f;
+                    if (d.sqrMagnitude < 1f || d.sqrMagnitude > 40f * 40f) continue; // its own pad / far away
+                    var tile = board.Tiles[i];
+                    float w = tile.Feature != GameDevTV.RTS.MainGame.MainGameFeature.None ? 3f : 1f;
+                    if (InsideHull(root, c, 1.2f)) { score += 10f * w; continue; }
+                    Vector3 p = c + Vector3.up * 0.6f;
+                    for (float s = 0.5f; s < 16f; s += 0.5f)
+                    {
+                        Vector3 q = Vector3.MoveTowards(p, cam, s);
+                        if (InsideVolume(site, q)) { score += 4f * w; break; }
+                    }
+                }
+            }
+            catch (System.Exception) { return 0f; }
+            return score;
+        }
+
+        static bool InsideVolume(Transform f, Vector3 world)
+        {
+            Vector3 m = ToShip(f, world);
+            float r = RadiusAt(m.x), dy = m.y - AxisY;
+            return r > 0f && dy * dy + m.z * m.z < r * r;
+        }
+
+        // ── Geometry (metres) ──
+
+        static Vector3 Dir(float deg)
+        {
+            float a = deg * Mathf.Deg2Rad;
+            return new Vector3(0f, Mathf.Sin(a), -Mathf.Cos(a)); // 0 = toward -Z (crew side), 90 = up, -90 = ground
+        }
+
+        public static float RadiusAt(float x)
+        {
+            if (x < AftX || x > TipX) return 0f;
+            if (x <= NoseStartX) return Radius;
+            float s = Mathf.Clamp(TipX - x, 0f, NoseLength); // distance from the tip
+            float v = Ogive * Ogive - (NoseLength - s) * (NoseLength - s);
+            return Mathf.Max(0f, Mathf.Sqrt(Mathf.Max(0f, v)) + Radius - Ogive);
+        }
+
+        static float Slope(float x)
+        {
+            const float h = 0.02f;
+            float a = Mathf.Max(AftX, x - h), b = Mathf.Min(TipX - 0.001f, x + h);
+            return (RadiusAt(b) - RadiusAt(a)) / Mathf.Max(1e-4f, b - a);
+        }
+
+        static float Hash(int i)
+        {
+            uint h = (uint)i * 2654435761u;
+            h ^= h >> 13; h *= 1274126177u; h ^= h >> 16;
+            return (h & 0xFFFF) / 65535f;
+        }
+
+        static Mesh Build()
+        {
+            var b = new Builder(SubCount);
+            Vector3 Axis(float x) => new Vector3(x, AxisY, 0f);
+
+            // Hull: barrel + ogive nose, quads split by the heat-shield line.
+            var xs = new List<float>();
+            for (float x = AftX; x < NoseStartX - 0.01f; x += 2.5f) xs.Add(x);
+            xs.Add(NoseStartX);
+            for (int i = 1; i <= 22; i++)
+            {
+                float t = i / 22f;
+                xs.Add(NoseStartX + NoseLength * (1f - (1f - t) * (1f - t)) * 0.992f);
+            }
+            const int seg = 56;
+            for (int i = 0; i < xs.Count - 1; i++)
+            {
+                float x0 = xs[i], x1 = xs[i + 1];
+                float r0 = RadiusAt(x0), r1 = RadiusAt(x1), s0 = Slope(x0), s1 = Slope(x1);
+                for (int j = 0; j < seg; j++)
+                {
+                    float a0 = j * 360f / seg, a1 = (j + 1) * 360f / seg;
+                    float mid = (a0 + a1) * 0.5f;
+                    int sub = Mathf.Abs(Mathf.DeltaAngle(mid, TileCentre)) <= TileHalfSpan ? Tiles : Steel;
+                    Vector3 d0 = Dir(a0), d1 = Dir(a1);
+                    b.Quad(sub,
+                        Axis(x0) + d0 * r0, Axis(x1) + d0 * r1, Axis(x1) + d1 * r1, Axis(x0) + d1 * r0,
+                        (d0 - Vector3.right * s0).normalized, (d0 - Vector3.right * s1).normalized,
+                        (d1 - Vector3.right * s1).normalized, (d1 - Vector3.right * s0).normalized);
+                }
+            }
+            float xl = xs[xs.Count - 1];
+            b.Cone(Steel, Axis(xl), Axis(TipX), RadiusAt(xl), 0.01f, seg, false);
+
+            // Weld seams every 1.8 m on the stainless (leeward) side.
+            for (float x = AftX + 1.8f; x < NoseStartX + 6f; x += 1.8f)
+            {
+                float r = RadiusAt(x) + 0.012f, r2 = RadiusAt(x + 0.06f) + 0.012f;
+                for (int j = 0; j < seg; j++)
+                {
+                    float a0 = j * 360f / seg, a1 = (j + 1) * 360f / seg;
+                    if (Mathf.Abs(Mathf.DeltaAngle((a0 + a1) * 0.5f, TileCentre)) <= TileHalfSpan) continue;
+                    Vector3 d0 = Dir(a0), d1 = Dir(a1);
+                    b.Quad(Seam, Axis(x) + d0 * r, Axis(x + 0.06f) + d0 * r2, Axis(x + 0.06f) + d1 * r2, Axis(x) + d1 * r, d0, d0, d1, d1);
+                }
+            }
+
+            // Aft skirt: recessed thrust puck behind a short open skirt.
+            b.Frustum(Dark, Axis(AftX), Axis(AftX + 1.2f), Radius * 0.985f, Radius * 0.985f, seg, true);
+            b.Disc(Engine, Axis(AftX + 1.2f), Vector3.left, Radius * 0.985f, seg);
+
+            // Raptors: 3 sea-level (1.3 m exit) in the centre, 3 vacuum (2.3 m exit) outboard.
+            for (int k = 0; k < 3; k++)
+            {
+                Vector3 o = Dir(90f + k * 120f) * 1.15f;
+                b.Frustum(Engine, Axis(AftX + 1.2f) + o, Axis(AftX - 0.15f) + o, 0.28f, 0.65f, 20, false);
+                b.Frustum(Dark, Axis(AftX + 1.2f) + o, Axis(AftX - 0.15f) + o, 0.26f, 0.63f, 20, true);
+                Vector3 v = Dir(30f + k * 120f) * 3.0f;
+                b.Frustum(Engine, Axis(AftX + 1.2f) + v, Axis(AftX - 0.05f) + v, 0.36f, 1.15f, 24, false);
+                b.Frustum(Dark, Axis(AftX + 1.2f) + v, Axis(AftX - 0.05f) + v, 0.34f, 1.12f, 24, true);
+            }
+
+            // Chines along both flanks, flap roots on them.
+            for (int side = 0; side < 2; side++)
+            {
+                float ang = side == 0 ? ChineAngle : 180f - ChineAngle;
+                Vector3 d = Dir(ang);
+                for (int i = 0; i < xs.Count - 1; i++)
+                {
+                    float x0 = xs[i], x1 = xs[i + 1];
+                    if (x1 > TipX - 1.5f) break;
+                    Vector3 p0 = Axis(x0) + d * (RadiusAt(x0) - 0.05f), p1 = Axis(x1) + d * (RadiusAt(x1) - 0.05f);
+                    Vector3 q0 = Axis(x0) + d * (RadiusAt(x0) + 0.32f), q1 = Axis(x1) + d * (RadiusAt(x1) + 0.32f);
+                    Vector3 nW = WindwardNormal(d);
+                    b.Slab(Tiles, Steel, new[] { p0, p1, q1, q0 }, -nW, 0.12f);
+                }
+                // Aft flaps (11 m root, 4.2 m span) and forward flaps (8 m root, 3 m span).
+                Flap(b, d, AftX + 1.5f, AftX + 12.5f, AftX + 3.5f, AftX + 10.5f, 4.2f, 0.18f);
+                Flap(b, d, NoseStartX + 2f, NoseStartX + 10f, NoseStartX + 4f, NoseStartX + 8.5f, 3.0f, 0.15f);
+            }
+
+            // Crew ports: one tidy row of six 0.6 m ports on the cylindrical barrel just
+            // aft of the nose taper (constant radius). 1.25 m spacing leaves a gap of at
+            // least one port diameter. Leeward centerline, flush (Brian t101u).
+            for (int i = 0; i < 6; i++)
+                HullPort(b, NoseStartX - 0.40f - i * 1.25f, 90f);
+
+            // Airlock door (1.3 x 2.2 m) with a port and a lamp.
+            HullBox(b, Dark, 0f, DoorAngle, Radius - 0.08f, new Vector3(0.8f, 1.25f, 0.1f));
+            HullBox(b, White, 0f, DoorAngle, Radius - 0.04f, new Vector3(0.65f, 1.1f, 0.08f));
+            HullBox(b, Glow, 0f, DoorAngle + 7f, Radius + 0.03f, new Vector3(0.2f, 0.22f, 0.04f));
+            HullBox(b, Glow, 0f, DoorAngle + 18.5f, Radius + 0.02f, new Vector3(0.3f, 0.07f, 0.05f));
+
+            // Bridge from the sill to the crew lift tower.
+            Vector3 sill = Axis(0f) + Dir(DoorAngle) * Radius - Dir(DoorAngle + 90f) * 1.1f;
+            float deckY = sill.y;
+            float bridgeIn = sill.z + 0.1f, bridgeOut = TowerZ - TowerHalf;
+            b.Box(Dark, new Vector3(0f, deckY - 0.08f, (bridgeIn + bridgeOut) * 0.5f), Quaternion.identity,
+                new Vector3(0.85f, 0.08f, (bridgeIn - bridgeOut) * 0.5f));
+            for (int s = -1; s <= 1; s += 2)
+            {
+                b.Beam(Steel, new Vector3(s * 0.85f, deckY + 1.05f, bridgeIn - 0.2f), new Vector3(s * 0.85f, deckY + 1.05f, bridgeOut), 0.035f);
+                b.Beam(Steel, new Vector3(s * 0.85f, deckY + 0.55f, bridgeIn - 0.2f), new Vector3(s * 0.85f, deckY + 0.55f, bridgeOut), 0.025f);
+                b.Beam(Steel, new Vector3(s * 0.85f, deckY, bridgeIn - 0.3f), new Vector3(s * 0.85f, deckY + 1.05f, bridgeIn - 0.3f), 0.035f);
+            }
+
+            // Lift tower: 4 posts, braced bays, a cage at the bottom, cables and a work lamp.
+            float topY = deckY + 1.15f;
+            for (int sx = -1; sx <= 1; sx += 2)
+                for (int sz = -1; sz <= 1; sz += 2)
+                    b.Beam(Steel, new Vector3(sx * TowerHalf, 0f, TowerZ + sz * TowerHalf), new Vector3(sx * TowerHalf, topY, TowerZ + sz * TowerHalf), 0.08f);
+            float[] levels = { 0.15f, deckY * 0.5f, deckY, topY };
+            for (int li = 0; li < levels.Length; li++)
+            {
+                float y = levels[li];
+                b.Beam(Steel, new Vector3(-TowerHalf, y, TowerZ - TowerHalf), new Vector3(TowerHalf, y, TowerZ - TowerHalf), 0.05f);
+                b.Beam(Steel, new Vector3(-TowerHalf, y, TowerZ + TowerHalf), new Vector3(TowerHalf, y, TowerZ + TowerHalf), 0.05f);
+                b.Beam(Steel, new Vector3(-TowerHalf, y, TowerZ - TowerHalf), new Vector3(-TowerHalf, y, TowerZ + TowerHalf), 0.05f);
+                b.Beam(Steel, new Vector3(TowerHalf, y, TowerZ - TowerHalf), new Vector3(TowerHalf, y, TowerZ + TowerHalf), 0.05f);
+                if (li == 0 || li == levels.Length - 1) continue;
+                float y0 = levels[li - 1];
+                for (int sx = -1; sx <= 1; sx += 2) // side X-braces (the front stays open for the cage)
+                    b.Beam(Steel, new Vector3(sx * TowerHalf, y0, TowerZ - TowerHalf), new Vector3(sx * TowerHalf, y, TowerZ + TowerHalf), 0.03f);
+                b.Beam(Steel, new Vector3(-TowerHalf, y0, TowerZ + TowerHalf), new Vector3(TowerHalf, y, TowerZ + TowerHalf), 0.03f);
+            }
+            b.Box(Dark, new Vector3(0f, deckY - 0.08f, TowerZ), Quaternion.identity, new Vector3(TowerHalf, 0.06f, TowerHalf));
+            b.Box(Dark, new Vector3(0f, 0.05f, TowerZ), Quaternion.identity, new Vector3(CageHalf + 0.3f, 0.05f, CageHalf + 0.3f));
+            for (int sx = -1; sx <= 1; sx += 2)
+                for (int sz = -1; sz <= 1; sz += 2)
+                    b.Beam(White, new Vector3(sx * CageHalf, 0.1f, TowerZ + sz * CageHalf), new Vector3(sx * CageHalf, CageHeight, TowerZ + sz * CageHalf), 0.045f);
+            b.Box(White, new Vector3(0f, CageHeight, TowerZ), Quaternion.identity, new Vector3(CageHalf + 0.05f, 0.06f, CageHalf + 0.05f));
+            b.Box(Glow, new Vector3(0f, CageHeight - 0.08f, TowerZ), Quaternion.identity, new Vector3(0.35f, 0.03f, 0.35f));
+            b.Beam(White, new Vector3(-CageHalf, 1.1f, TowerZ + CageHalf), new Vector3(CageHalf, 1.1f, TowerZ + CageHalf), 0.03f);
+            for (int s = -1; s <= 1; s += 2)
+                b.Beam(Dark, new Vector3(s * 0.35f, CageHeight + 0.06f, TowerZ), new Vector3(s * 0.35f, topY, TowerZ), 0.015f);
+            b.Box(Glow, new Vector3(0f, topY + 0.15f, TowerZ - TowerHalf), Quaternion.identity, new Vector3(0.3f, 0.09f, 0.09f));
+
+            // No solar arrays on the stock ship (Brian t101u) and no comms / radar dish (t99u).
+            float top = AxisY + Radius;
+            b.Box(Glow, new Vector3(9f, top + 0.05f, 0f), Quaternion.identity, new Vector3(0.12f, 0.06f, 0.12f)); // beacon
+
+            // Tip-over airbags (Pathfinder-style Vectran): squashed lobes along both sides of the hull, dusty low down.
+            int seed = 11;
+            for (int side = -1; side <= 1; side += 2)
+            {
+                for (float x = AftX + 3f; x < NoseStartX + 2.5f; x += 3.4f)
+                {
+                    seed++;
+                    float jx = (Hash(seed) - 0.5f) * 1.0f, jz = (Hash(seed + 101) - 0.5f) * 0.5f;
+                    b.Lobe(new Vector3(x + jx, 0.5f, side * (3.0f + jz)), new Vector3(1.9f + Hash(seed + 7) * 0.4f, 0.62f, 1.45f), seed);
+                    if (Hash(seed + 33) > 0.25f)
+                        b.Lobe(new Vector3(x + jx + 1.6f, 0.34f, side * (4.5f + jz + Hash(seed + 55) * 0.5f)),
+                            new Vector3(1.2f + Hash(seed + 9) * 0.4f, 0.42f, 1.0f + Hash(seed + 3) * 0.3f), seed + 500);
+                }
+            }
+            // A few under the aft skirt and the nose where it lifts off the ground.
+            b.Lobe(new Vector3(AftX + 1.2f, 0.45f, 0f), new Vector3(1.4f, 0.55f, 2.6f), 901);
+            b.Lobe(new Vector3(NoseStartX + 5f, 0.5f, 0.4f), new Vector3(2.4f, 0.75f, 2.2f), 902);
+            b.Lobe(new Vector3(NoseStartX + 9.5f, 0.55f, -0.5f), new Vector3(2.0f, 0.95f, 1.8f), 903);
+
+            return b.ToMesh("StarshipCommandPost");
+        }
+
+        static Vector3 WindwardNormal(Vector3 d)
+        {
+            Vector3 down = Dir(TileCentre);
+            Vector3 n = down - d * Vector3.Dot(down, d);
+            return n.sqrMagnitude > 1e-6f ? n.normalized : Vector3.down;
+        }
+
+        static void Flap(Builder b, Vector3 d, float rx0, float rx1, float tx0, float tx1, float span, float half)
+        {
+            Vector3 A(float x, float extra) => new Vector3(x, AxisY, 0f) + d * (RadiusAt(x) + extra);
+            Vector3 nW = WindwardNormal(d);
+            b.Slab(Tiles, Steel, new[] { A(rx0, 0.25f), A(rx1, 0.25f), A(tx1, span), A(tx0, span) }, -nW, half);
+        }
+
+        /// <summary>A flat box hugging the hull at ship position x, hull angle ang (degrees), radius r.</summary>
+        static void HullBox(Builder b, int sub, float x, float ang, float r, Vector3 half)
+        {
+            Vector3 n = Dir(ang), t = Dir(ang + 90f);
+            b.Box(sub, new Vector3(x, AxisY, 0f) + n * r, Quaternion.LookRotation(n, t), half);
+        }
+
+        /// <summary>
+        /// A 0.6 m round porthole flush to the hull at (x, ang). Dark blue-grey glass, light thin frame.
+        /// </summary>
+        static void HullPort(Builder b, float x, float ang)
+        {
+            const float glass = 0.24f, frame = 0.30f; // 0.6 m overall diameter
+            Vector3 radial = Dir(ang);
+            float r = RadiusAt(x);
+            Vector3 n = (radial - Slope(x) * Vector3.right).normalized;
+            Vector3 p = new Vector3(x, AxisY, 0f) + radial * r;
+            b.Disc(PortFrame, p + n * 0.030f, n, frame, 24);
+            b.Disc(PortGlass, p + n * 0.040f, n, glass, 24);
+        }
+
+        static Material Lit(string name, Color c, float metal, float smooth, Color emission)
+        {
+            var sh = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
+            var m = new Material(sh) { name = name, enableInstancing = true };
+            if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", c);
+            if (m.HasProperty("_Color")) m.SetColor("_Color", c);
+            if (m.HasProperty("_Metallic")) m.SetFloat("_Metallic", metal);
+            if (m.HasProperty("_Smoothness")) m.SetFloat("_Smoothness", smooth);
+            if (emission.maxColorComponent > 0f)
+            {
+                m.EnableKeyword("_EMISSION");
+                m.SetColor("_EmissionColor", emission);
+                m.globalIlluminationFlags = MaterialGlobalIlluminationFlags.RealtimeEmissive;
+            }
+            return m;
+        }
+
+        /// <summary>Tiny mesh builder: per-face vertices, outward winding checked against the normal.</summary>
+        sealed class Builder
+        {
+            readonly List<Vector3> v = new List<Vector3>();
+            readonly List<Vector3> n = new List<Vector3>();
+            readonly List<int>[] t;
+
+            public Builder(int subs)
+            {
+                t = new List<int>[subs];
+                for (int i = 0; i < subs; i++) t[i] = new List<int>();
+            }
+
+            public void Tri(int sub, Vector3 a, Vector3 b, Vector3 c, Vector3 na, Vector3 nb, Vector3 nc)
+            {
+                if (Vector3.Dot(Vector3.Cross(b - a, c - a), na + nb + nc) < 0f)
+                {
+                    (b, c) = (c, b);
+                    (nb, nc) = (nc, nb);
+                }
+                int i0 = v.Count;
+                v.Add(a); v.Add(b); v.Add(c);
+                n.Add(na); n.Add(nb); n.Add(nc);
+                t[sub].Add(i0); t[sub].Add(i0 + 1); t[sub].Add(i0 + 2);
+            }
+
+            public void Quad(int sub, Vector3 a, Vector3 b, Vector3 c, Vector3 d, Vector3 na, Vector3 nb, Vector3 nc, Vector3 nd)
+            {
+                Tri(sub, a, b, c, na, nb, nc);
+                Tri(sub, a, c, d, na, nc, nd);
+            }
+
+            public void Box(int sub, Vector3 c, Quaternion q, Vector3 h)
+            {
+                Vector3 X = q * Vector3.right * h.x, Y = q * Vector3.up * h.y, Z = q * Vector3.forward * h.z;
+                Face(sub, c + X, Y, Z, (q * Vector3.right));
+                Face(sub, c - X, Y, Z, -(q * Vector3.right));
+                Face(sub, c + Y, X, Z, (q * Vector3.up));
+                Face(sub, c - Y, X, Z, -(q * Vector3.up));
+                Face(sub, c + Z, X, Y, (q * Vector3.forward));
+                Face(sub, c - Z, X, Y, -(q * Vector3.forward));
+            }
+
+            void Face(int sub, Vector3 c, Vector3 u, Vector3 w, Vector3 nn)
+            {
+                Quad(sub, c - u - w, c + u - w, c + u + w, c - u + w, nn, nn, nn, nn);
+            }
+
+            public void Beam(int sub, Vector3 a, Vector3 b, float half)
+            {
+                Vector3 d = b - a;
+                float len = d.magnitude;
+                if (len < 1e-5f) return;
+                Vector3 up = Mathf.Abs(d.y) / len > 0.9f ? Vector3.right : Vector3.up;
+                Box(sub, (a + b) * 0.5f, Quaternion.LookRotation(d / len, up), new Vector3(half, half, len * 0.5f));
+            }
+
+            /// <summary>A thick plate over quad q (4 corners in order): top face along +nrm (subTop), bottom (subBottom), rim (subTop).</summary>
+            public void Slab(int subBottom, int subTop, Vector3[] q, Vector3 nrm, float half)
+            {
+                Vector3 o = nrm * half, cen = (q[0] + q[1] + q[2] + q[3]) * 0.25f;
+                Quad(subTop, q[0] + o, q[1] + o, q[2] + o, q[3] + o, nrm, nrm, nrm, nrm);
+                Quad(subBottom, q[0] - o, q[1] - o, q[2] - o, q[3] - o, -nrm, -nrm, -nrm, -nrm);
+                for (int i = 0; i < 4; i++)
+                {
+                    Vector3 a = q[i], c = q[(i + 1) % 4];
+                    Vector3 e = c - a, mid = (a + c) * 0.5f;
+                    Vector3 side = Vector3.Cross(e, nrm).normalized;
+                    if (Vector3.Dot(side, mid - cen) < 0f) side = -side;
+                    Quad(subTop, a - o, c - o, c + o, a + o, side, side, side, side);
+                }
+            }
+
+            /// <summary>A sagging, wrinkled airbag lobe: an ellipsoid flattened where it meets the ground, dusty low down.</summary>
+            public void Lobe(Vector3 c, Vector3 r, int seed)
+            {
+                const int lat = 9, lon = 16;
+                float ph = Hash(seed) * 6.283f, ph2 = Hash(seed + 17) * 6.283f;
+                var P = new Vector3[lat + 1, lon + 1];
+                var N = new Vector3[lat + 1, lon + 1];
+                for (int i = 0; i <= lat; i++)
+                {
+                    float th = Mathf.PI * i / lat;             // 0 = top
+                    for (int j = 0; j <= lon; j++)
+                    {
+                        float phi = 2f * Mathf.PI * (j % lon) / lon;
+                        Vector3 u = new Vector3(Mathf.Sin(th) * Mathf.Cos(phi), Mathf.Cos(th), Mathf.Sin(th) * Mathf.Sin(phi));
+                        float wr = 1f + 0.07f * Mathf.Sin(5f * phi + ph) * Mathf.Sin(3f * th) + 0.045f * Mathf.Sin(11f * phi + 2f * th + ph2);
+                        float sag = u.y > 0f ? 1f - 0.22f * u.y * u.y : 1f;   // deflated: the top sags
+                        Vector3 p = new Vector3(u.x * r.x * wr, u.y * r.y * wr * sag, u.z * r.z * wr);
+                        Vector3 nn = new Vector3(u.x / r.x, u.y / r.y, u.z / r.z).normalized;
+                        Vector3 w = c + p;
+                        if (w.y < 0.02f) { w.y = 0.02f; nn = (nn + Vector3.up * 2f).normalized; }
+                        P[i, j] = w; N[i, j] = nn;
+                    }
+                }
+                for (int i = 0; i < lat; i++)
+                    for (int j = 0; j < lon; j++)
+                    {
+                        Vector3 a = P[i, j], b2 = P[i + 1, j], c2 = P[i + 1, j + 1], d = P[i, j + 1];
+                        float cy = (a.y + b2.y + c2.y + d.y) * 0.25f;
+                        bool dusty = cy < 0.3f || Hash(seed * 31 + i * 17 + j) > 0.86f;
+                        Quad(dusty ? FabricDust : Fabric, a, b2, c2, d, N[i, j], N[i + 1, j], N[i + 1, j + 1], N[i, j + 1]);
+                    }
+            }
+
+            public void Frustum(int sub, Vector3 a, Vector3 b, float ra, float rb, int seg, bool inside)
+            {
+                Vector3 ax = b - a;
+                float len = ax.magnitude;
+                if (len < 1e-5f) return;
+                Vector3 u = ax / len;
+                Vector3 e1 = Vector3.Cross(u, Mathf.Abs(u.y) > 0.9f ? Vector3.right : Vector3.up).normalized;
+                Vector3 e2 = Vector3.Cross(u, e1);
+                float k = (ra - rb) / len;
+                for (int j = 0; j < seg; j++)
+                {
+                    float a0 = j * Mathf.PI * 2f / seg, a1 = (j + 1) * Mathf.PI * 2f / seg;
+                    Vector3 d0 = e1 * Mathf.Cos(a0) + e2 * Mathf.Sin(a0);
+                    Vector3 d1 = e1 * Mathf.Cos(a1) + e2 * Mathf.Sin(a1);
+                    Vector3 n0 = (d0 + u * k).normalized, n1 = (d1 + u * k).normalized;
+                    if (inside) { n0 = -n0; n1 = -n1; }
+                    Quad(sub, a + d0 * ra, b + d0 * rb, b + d1 * rb, a + d1 * ra, n0, n0, n1, n1);
+                }
+            }
+
+            public void Cone(int sub, Vector3 a, Vector3 tip, float ra, float rtip, int seg, bool inside) =>
+                Frustum(sub, a, tip, ra, rtip, seg, inside);
+
+            public void Disc(int sub, Vector3 c, Vector3 normal, float r, int seg)
+            {
+                Vector3 e1 = Vector3.Cross(normal, Mathf.Abs(normal.y) > 0.9f ? Vector3.right : Vector3.up).normalized;
+                Vector3 e2 = Vector3.Cross(normal, e1);
+                for (int j = 0; j < seg; j++)
+                {
+                    float a0 = j * Mathf.PI * 2f / seg, a1 = (j + 1) * Mathf.PI * 2f / seg;
+                    Tri(sub, c, c + (e1 * Mathf.Cos(a0) + e2 * Mathf.Sin(a0)) * r, c + (e1 * Mathf.Cos(a1) + e2 * Mathf.Sin(a1)) * r,
+                        normal, normal, normal);
+                }
+            }
+
+            public Mesh ToMesh(string name)
+            {
+                var m = new Mesh { name = name };
+                if (v.Count > 65000) m.indexFormat = UnityEngine.Rendering.IndexFormat.UInt32;
+                for (int i = 0; i < v.Count; i++) { v[i] = Turn(v[i]) * MeterToLocal; n[i] = Turn(n[i]); }
+                m.SetVertices(v);
+                m.SetNormals(n);
+                m.subMeshCount = t.Length;
+                for (int i = 0; i < t.Length; i++) m.SetTriangles(t[i], i);
+                m.RecalculateBounds();
+                return m;
+            }
+        }
+    }
+}

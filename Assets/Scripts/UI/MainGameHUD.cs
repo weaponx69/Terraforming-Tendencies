@@ -491,7 +491,7 @@ namespace GameDevTV.RTS.UI
                 string activity = null;
                 var mission = MainGameSurveyMission.Instance;
                 if (mission != null && mission.IsSearching)
-                    activity = $"Surveying · day {Mathf.Min(mission.DaysElapsed, mission.DaysRequired):0.0}/{mission.DaysRequired}";
+                    activity = $"Surveying · day {Mathf.Min(mission.DaysElapsed, mission.DaysRequired):0}/{mission.DaysRequired:0}";
                 string body = colony.StatsText(activity);
                 if (body != lastStatsSnapshot)
                 {
@@ -554,9 +554,12 @@ namespace GameDevTV.RTS.UI
                 if (mission != null && mission.IsSearching)
                 {
                     bool paused = Time.timeScale <= 0.01f;
+                    // PK 31: real progress of the on-foot team; once its find moved the story on, the next step's hint follows.
+                    string prog = mission.ProgressLine();
+                    string next = mission.StepAdvancedSinceStart(colony) ? " " + MainGameGuidance.ActionHint(colony, out _, out _) : "";
                     hintText.text = MainGameUiText.SanitizeForTmp(paused
-                        ? $"Survey Team is in the field (day {Mathf.Min(mission.DaysElapsed + 0.01f, mission.DaysRequired):0.0}/{mission.DaysRequired}) — time is PAUSED. Hit 1x or Space to let the days run."
-                        : $"Survey Team searching… day {Mathf.Min(mission.DaysElapsed + 0.01f, mission.DaysRequired):0.0}/{mission.DaysRequired}.");
+                        ? $"{prog} — time is PAUSED. Hit 1x or Space to let the days run.{next}"
+                        : $"{prog}.{next}");
                 }
                 else
                 {

@@ -36,6 +36,8 @@ namespace GameDevTV.RTS.UI
         RectTransform cutsceneContinueButton;
         RectTransform cardPauseButton;
         RectTransform cutscenePauseButton;
+        RectTransform[] cardSpeedButtons = new RectTransform[3];
+        RectTransform[] cutsceneSpeedButtons = new RectTransform[3];
         Button cardPanelTap;
         Button cutscenePanelTap;
         Button cardPortraitTap;
@@ -61,6 +63,10 @@ namespace GameDevTV.RTS.UI
             WireContinue(cutsceneContinueButton, OnContinue);
             WireContinue(cardPauseButton, OnPause);
             WireContinue(cutscenePauseButton, OnPause);
+            AddSpeedButtons(cardContinueButton != null ? cardContinueButton.parent : null, cardSpeedButtons);
+            AddSpeedButtons(cutsceneContinueButton != null ? cutsceneContinueButton.parent : null, cutsceneSpeedButtons);
+            WireSpeed(cardSpeedButtons);
+            WireSpeed(cutsceneSpeedButtons);
             card.SetActive(false);
             cutscene.SetActive(false);
         }
@@ -127,6 +133,8 @@ namespace GameDevTV.RTS.UI
             SetPrimaryButton(cutsceneContinueButton, cutsceneContinueLabel, primary, two ? 168f : 140f);
             SetPauseVisible(cardPauseButton, two);
             SetPauseVisible(cutscenePauseButton, two);
+            SetSpeedRowVisible(cardSpeedButtons, two);
+            SetSpeedRowVisible(cutsceneSpeedButtons, two);
             bool taps = !two;
             if (cardPanelTap != null) cardPanelTap.enabled = taps;
             if (cutscenePanelTap != null) cutscenePanelTap.enabled = taps;
@@ -237,6 +245,68 @@ namespace GameDevTV.RTS.UI
         {
             if (gameOver) return;
             DismissPaused();
+        }
+
+        void OnRunAt(MainGameTimeLapse.Speed speed)
+        {
+            if (gameOver) return;
+            var clock = MainGameTimeLapse.Instance;
+            if (card != null) card.SetActive(false);
+            if (cutscene != null) cutscene.SetActive(false);
+            shiftChoiceMode = false;
+            clock?.SetSpeed(speed);
+            MainGameHUD.Instance?.PresentUpgradeIfPending();
+            if (MainGameHUD.Instance == null || !MainGameHUD.Instance.BriefingBlocksClicks)
+                clock?.ReleaseBriefingHoldAndRun();
+        }
+
+        void WireSpeed(RectTransform[] buttons)
+        {
+            var speeds = new[] { MainGameTimeLapse.Speed.Normal, MainGameTimeLapse.Speed.Fast, MainGameTimeLapse.Speed.Faster };
+            for (int i = 0; i < buttons.Length && i < speeds.Length; i++)
+            {
+                var s = speeds[i];
+                WireContinue(buttons[i], () => OnRunAt(s));
+            }
+        }
+
+        static void AddSpeedButtons(Transform panel, RectTransform[] into)
+        {
+            if (panel == null || into == null) return;
+            string[] labels = { "1x", "2x", "4x" };
+            // Left of Pause (-194): 1x / 2x / 4x, 56px wide.
+            float[] x = { -470f, -406f, -342f };
+            for (int i = 0; i < 3; i++)
+            {
+                var go = new GameObject(labels[i]);
+                go.transform.SetParent(panel, false);
+                var img = go.AddComponent<Image>();
+                img.color = new Color(0.16f, 0.38f, 0.55f, 1f);
+                go.AddComponent<Button>().targetGraphic = img;
+                var rt = go.GetComponent<RectTransform>();
+                rt.anchorMin = new Vector2(1f, 0f);
+                rt.anchorMax = new Vector2(1f, 0f);
+                rt.pivot = new Vector2(1f, 0f);
+                rt.anchoredPosition = new Vector2(x[i], 12f);
+                rt.sizeDelta = new Vector2(56f, 36f);
+                var lbl = MakeText(go.transform, "Label", 20f, FontStyles.Bold, Vector2.zero, new Vector2(56f, 36f));
+                lbl.alignment = TextAlignmentOptions.Center;
+                lbl.text = labels[i];
+                var lrt = lbl.rectTransform;
+                lrt.anchorMin = Vector2.zero;
+                lrt.anchorMax = Vector2.one;
+                lrt.offsetMin = Vector2.zero;
+                lrt.offsetMax = Vector2.zero;
+                go.SetActive(false);
+                into[i] = rt;
+            }
+        }
+
+        static void SetSpeedRowVisible(RectTransform[] buttons, bool on)
+        {
+            if (buttons == null) return;
+            for (int i = 0; i < buttons.Length; i++)
+                if (buttons[i] != null) buttons[i].gameObject.SetActive(on);
         }
 
         void OnContinue()

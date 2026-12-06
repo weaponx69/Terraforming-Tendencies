@@ -119,7 +119,7 @@ namespace GameDevTV.RTS.MainGame
             {
                 "prologue:2" => "Upgrade — first Ice Aquifer is online",
                 "prologue:3" => "Upgrade — air and the Deep-Core are online",
-                "prologue:4" => "Upgrade — 20 beds are ready",
+                "prologue:4" => "Upgrade — " + MainGameData.BedsGoal + " beds are ready",
                 "prologue:5" => "Upgrade — second ice and storm power",
                 "prologue:6" => "Upgrade — the contract is held",
                 "terraform:air" => "Upgrade — air pressure has reached 0.30 atm",
@@ -379,7 +379,7 @@ namespace GameDevTV.RTS.MainGame
             note = "";
             if (!BuildingUpgradesUnlocked)
             {
-                note = "Building upgrades unlock after 20 beds are ready.";
+                note = "Building upgrades unlock after " + MainGameData.BedsGoal + " beds are ready.";
                 return false;
             }
             if (tile < 0 || tile >= Board.Tiles.Count)
@@ -394,7 +394,7 @@ namespace GameDevTV.RTS.MainGame
                 note = t.Building == MainGameBuildingId.Aquifer
                     ? "The Ice Aquifer harvest is not upgraded."
                     : t.Building == MainGameBuildingId.CommandPost
-                        ? "Command Post seats are not upgraded."
+                        ? "Command Post seats are not upgraded. It's our Starship lander — its ship bunks count as beds (12 from landing, 6 more for each Crew Quarters bay you fit)."
                         : "That building cannot be upgraded.";
                 return false;
             }
@@ -414,7 +414,7 @@ namespace GameDevTV.RTS.MainGame
             note = "";
             if (!BuildingUpgradesUnlocked)
             {
-                note = "Building upgrades unlock after 20 beds are ready.";
+                note = "Building upgrades unlock after " + MainGameData.BedsGoal + " beds are ready.";
                 return false;
             }
             if (!HasFinishedMaterialsMine())
@@ -498,6 +498,7 @@ namespace GameDevTV.RTS.MainGame
 
         public int BedsFor(MainGameTile t)
         {
+            if (t.Building == MainGameBuildingId.CommandPost) return ShipBunks(); // PK 30 (c): ship bunks count as beds
             int beds = MainGameData.Get(t.Building).Beds;
             if (t.Building != MainGameBuildingId.Habitat) return beds;
             return beds + MainGameData.HabitatUpgradeBeds * ClampedTier(t.UpgradeTier);
@@ -505,6 +506,8 @@ namespace GameDevTV.RTS.MainGame
 
         public int PowerFor(MainGameTile t)
         {
+            // PK 32 (b): a scrammed reactor makes nothing until an Engineer restarts it.
+            if (t.ScramLeft > 0 && MainGameColony.IsReactor(t.Building)) return 0;
             int power = MainGameData.Get(t.Building).PowerOutput;
             if (t.Building != MainGameBuildingId.Solar && t.Building != MainGameBuildingId.WindTurbine)
                 return power;

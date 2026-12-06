@@ -56,6 +56,9 @@ namespace GameDevTV.RTS.Player
         private Renderer ghostRenderer;
         private GameObject tileFootprint;
         private readonly List<LineRenderer> joinLines = new();
+        // PK 32 (b): reactor exclusion (red) and caution (amber) rings while placing a reactor, or a home near one.
+        private readonly List<LineRenderer> reactorRingLines = new();
+        private bool reactorRingsWanted;
         private readonly List<BaseBuilding> joinNeighbors = new();
         private readonly List<MeshRenderer> comboHaloQuads = new();
         private readonly List<TextMeshProUGUI> comboLinkLabels = new();
@@ -240,6 +243,8 @@ namespace GameDevTV.RTS.Player
         public static void FlyHandCardToPlaySite(Vector3 world, float durationSeconds = 1.15f)
         {
             if (Instance == null) return;
+            // PK item 28 (e): keep the ride-along camera; the ghost is aimed with this camera instead.
+            if (GameDevTV.RTS.MainGame.MainGameSpectate.IsActive) return;
             Instance.mainGameBootCampFrameUntil = 0f;
             Instance.mainGameHandCardFrameWorld = world;
             Instance.mainGameHandCardFrameUntil = Time.unscaledTime + durationSeconds + 45f;
@@ -289,22 +294,27 @@ namespace GameDevTV.RTS.Player
         Vector3 mainGameHandCardFrameWorld;
 
         /// <summary>Smooth pan the gameplay camera toward a world XZ point (MainGame survey / scan objectives).</summary>
+        /// <summary>HGW-34: next <see cref="FlyCameraToWorldPosition"/> holds this many unscaled seconds after arriving.</summary>
+        public static float NextCameraFlyHoldSeconds;
+
         public static void FlyCameraToWorldPosition(Vector3 worldPosition, float durationSeconds = 1.35f)
         {
             if (Instance == null || Instance.cameraTarget == null) return;
-            Instance.BeginCameraFly(worldPosition, durationSeconds);
+            float hold = NextCameraFlyHoldSeconds;
+            NextCameraFlyHoldSeconds = 0f;
+            Instance.BeginCameraFly(worldPosition, durationSeconds, hold);
         }
 
         Coroutine activeCameraFly;
 
-        void BeginCameraFly(Vector3 worldPosition, float durationSeconds)
+        void BeginCameraFly(Vector3 worldPosition, float durationSeconds, float holdSeconds = 0f)
         {
             if (activeCameraFly != null)
                 StopCoroutine(activeCameraFly);
-            activeCameraFly = StartCoroutine(CameraFlyRoutine(worldPosition, durationSeconds));
+            activeCameraFly = StartCoroutine(CameraFlyRoutine(worldPosition, durationSeconds, holdSeconds));
         }
 
-        IEnumerator CameraFlyRoutine(Vector3 targetWorld, float durationSeconds)
+        IEnumerator CameraFlyRoutine(Vector3 targetWorld, float durationSeconds, float holdSeconds = 0f)
         {
             Vector3 start = cameraTarget.position;
             targetWorld.y = start.y;
@@ -325,6 +335,14 @@ namespace GameDevTV.RTS.Player
             {
                 SyncMainGameDirectCameraPose();
                 NudgeWorldPointToScreenCenter(targetWorld, maxPasses: 6, placementFraming: true);
+            }
+
+            float held = 0f;
+            while (held < holdSeconds)
+            {
+                held += Time.unscaledDeltaTime;
+                cameraTarget.position = targetWorld;
+                yield return null;
             }
 
             activeCameraFly = null;
@@ -349,6 +367,11 @@ namespace GameDevTV.RTS.Player
             mainGameBootCampFrameUntil = 0f;
             mainGameHandCardFrameUntil = 0f;
             globeSpinVelocity = Vector3.zero;
+            if (activeCameraFly != null)
+            {
+                StopCoroutine(activeCameraFly);
+                activeCameraFly = null;
+            }
             t.position = worldPosition;
         }
 
@@ -430,6 +453,21 @@ namespace GameDevTV.RTS.Player
         /// <summary>MainGame orbit slant range (scroll zoom).</summary>
         public float MainGameSlantZoom => smoothedZoomDistance;
 
+        /// <summary>Where the scroll zoom is heading (the smoothed value follows it).</summary>
+        public float MainGameTargetZoom => targetZoomDistance;
+
+        /// <summary>
+        /// Ride-along placement framing: glide the zoom toward <paramref name="y"/> the way a scroll would
+        /// (the smoothed zoom follows), instead of jumping like <see cref="PlaytestSetZoomDistance"/>.
+        /// </summary>
+        public void SpectateGlideZoom(float y)
+        {
+            float minZ = MainGameDirectCamera
+                ? MainGameMinZoomDistance()
+                : cameraConfig != null ? cameraConfig.MinZoomDistance : 7.5f;
+            targetZoomDistance = Mathf.Clamp(y, minZ, PlaytestMaxZoom);
+        }
+
         /// <summary>
         /// Tactical zoom: near clip must shrink when close or the ground plane is culled (clear color = "white void").
         /// Cinemachine Brain copies <see cref="CinemachineCamera.Lens"/> every frame — set the vcam, not only the output Camera.
@@ -506,8 +544,9 @@ namespace GameDevTV.RTS.Player
             // Zoom in: raise look target and camera so the horizon stays above the colony pad.
             Vector3 anchor = cameraTarget.position;
             bool bootCampCenter = mainGameBootCampFrameUntil > Time.unscaledTime;
-            bool handCardCenter = mainGameHandCardFrameUntil > Time.unscaledTime
-                                    || (PlacementGhostActive && MainGameController.IsActive);
+            bool handCardCenter = !GameDevTV.RTS.MainGame.MainGameSpectate.IsActive
+                                    && (mainGameHandCardFrameUntil > Time.unscaledTime
+                                    || (PlacementGhostActive && MainGameController.IsActive));
             bool centerOnPad = bootCampCenter || handCardCenter;
             // Free camera keeps the same pad-centered framing as the opening / placement view
             // until the player zooms right in; only then does it ease toward the horizon look.
@@ -1175,6 +1214,12 @@ namespace GameDevTV.RTS.Player
 
         private void HandleActionSelected(CommandSelectedEvent evt)
         {
+            // PK item 30 (a): no outdoor placement while the Starship cutaway is open (cards stay visible).
+            if (GameDevTV.RTS.UI.MainGameStarshipInteriorUI.IsOpen && evt.Command != null && evt.Command.RequiresClickToActivate)
+            {
+                GameDevTV.RTS.UI.MainGameHUD.Instance?.PrependNote(GameDevTV.RTS.UI.MainGameStarshipInteriorUI.RefuseCardNote);
+                return;
+            }
             ClearGhostVisuals();
             activeCommand = evt.Command;
             commandTargetUnits = new List<ISelectable>(selectedUnits);
@@ -1721,6 +1766,7 @@ namespace GameDevTV.RTS.Player
                     allRestrictionsPass = false;
             }
 
+            reactorRingsWanted = false;
             // MainGame: Unreal placement rules replace Acts geology / materials gates.
             if (MainGameController.IsActive
                 && cardTilePlace
@@ -1731,6 +1777,10 @@ namespace GameDevTV.RTS.Player
                 if (BuildingSiteRegistry.IsMineBuilding(prologueBbc.Building))
                 {
                     bool onPad = DiscoverySystem.IsOnDiscoveredMineDeposit(prologueBbc.Building, snapTarget);
+                    if (onPad
+                        && MainGameController.Instance.TryGetTileIndex(snapTarget, out int mineTile)
+                        && colony.IsUnsurveyedPadOrDeposit(mineTile))
+                        onPad = false;
                     bool paid = colony.GetStock(MainGameResourceId.Minerals) >= MainGameData.MineMineralCost;
                     allRestrictionsPass = onPad && paid;
                 }
@@ -1739,8 +1789,16 @@ namespace GameDevTV.RTS.Player
                          && MainGameController.Instance.TryGetTileIndex(snapTarget, out int prologueTile))
                 {
                     allRestrictionsPass = colony.Preview(prologueTile, prologueId, out _);
+                    reactorRingsWanted = UpdateReactorRings(colony, prologueId, snapTarget);
                 }
                 placementCaption = MainGamePlacementCaption(prologueBbc, snapTarget, allRestrictionsPass);
+                if (MainGameCardMap.TryGetMainGameId(prologueBbc.Building, out var noteId)
+                    && MainGameController.Instance.TryGetTileIndex(snapTarget, out int noteTile))
+                {
+                    string ringNote = colony.ReactorPlacementNote(noteTile, noteId);
+                    if (!string.IsNullOrEmpty(ringNote))
+                        placementCaption = string.IsNullOrEmpty(placementCaption) ? ringNote : placementCaption + "\n" + ringNote;
+                }
                 if (allRestrictionsPass)
                 {
                     string risk = MainGameRiskCaption(prologueBbc);
@@ -1784,6 +1842,8 @@ namespace GameDevTV.RTS.Player
                 UpdateJoinLines(snapTarget, snapTarget);
             else
                 ClearJoinLines();
+            if (!(cardTilePlace && reactorRingsWanted))
+                HideReactorRings();
 
             if (cardTilePlace && activeCommand is BuildBuildingCommand haloBbc
                 && ColonyActManager.Instance != null)
@@ -1845,10 +1905,13 @@ namespace GameDevTV.RTS.Player
                 DiscoverySystem.TryGetMineResourceType(bbc.Building, out string type);
                 string kind = string.IsNullOrEmpty(type) ? "resource" : type;
                 int cost = MainGameData.MineMineralCost;
+                if (MainGameController.Instance.TryGetTileIndex(snap, out int aimTile)
+                    && colony.IsUnsurveyedPadOrDeposit(aimTile))
+                    return "Survey this spot first.";
                 if (!DiscoverySystem.HasDiscoveredMineDeposit(bbc.Building))
-                    return $"Survey a {kind} deposit before building this.";
+                    return "Survey this spot first.";
                 if (!DiscoverySystem.IsOnDiscoveredMineDeposit(bbc.Building, snap))
-                    return $"Aim at a surveyed {kind} deposit.";
+                    return "Survey this spot first.";
                 if (have < cost)
                     return $"Need {cost} materials (have {have}).";
                 return $"Can build · {cost} materials (have {have}).";
@@ -2012,6 +2075,92 @@ namespace GameDevTV.RTS.Player
                     joinLines[i].gameObject.SetActive(false);
                 }
             }
+        }
+
+        /// <summary>
+        /// PK 32 (b): hex rings on the ground. Placing a reactor shows its own exclusion (red, tiles closer than the minimum)
+        /// and caution ring (amber). Placing a home or a powered building shows the rings of reactors already on the map.
+        /// Returns true when any ring is shown.
+        /// </summary>
+        private bool UpdateReactorRings(MainGameColony colony, MainGameBuildingId id, Vector3 snap)
+        {
+            var rings = new List<(Vector3 center, float radius, Color color)>();
+            float step = ColonyTileGrid.HexHeight; // center-to-center between edge neighbours
+            Color red = new Color(1f, 0.22f, 0.18f, 0.95f);
+            Color amber = new Color(1f, 0.72f, 0.15f, 0.9f);
+            if (MainGameColony.IsReactor(id))
+            {
+                Vector3 c = ColonyTileGrid.CellToWorld(ColonyTileGrid.WorldToCell(snap), 0f);
+                rings.Add((c, (MainGameColony.ReactorExclusionTiles(id) - 0.5f) * step, red));
+                rings.Add((c, (MainGameColony.ReactorCautionTiles(id) + 0.5f) * step, amber));
+            }
+            else if (colony != null && MainGameController.Instance != null
+                     && (id == MainGameBuildingId.Habitat || id == MainGameBuildingId.Commons || MainGameData.Get(id).NeedsPower))
+            {
+                for (int i = 0; i < colony.Board.Tiles.Count; i++)
+                {
+                    var b = colony.Board.At(i).Building;
+                    if (!MainGameColony.IsReactor(b)) continue;
+                    if (!MainGameController.Instance.TryGetCell(i, out var cell)) continue;
+                    Vector3 c = ColonyTileGrid.CellToWorld(cell, 0f);
+                    rings.Add((c, (MainGameColony.ReactorExclusionTiles(b) - 0.5f) * step, red));
+                    rings.Add((c, (MainGameColony.ReactorCautionTiles(b) + 0.5f) * step, amber));
+                }
+            }
+
+            while (reactorRingLines.Count < rings.Count)
+            {
+                var go = new GameObject("ReactorRingLine");
+                var lr = go.AddComponent<LineRenderer>();
+                lr.loop = true;
+                lr.useWorldSpace = true;
+                lr.startWidth = 0.32f;
+                lr.endWidth = 0.32f;
+                lr.numCornerVertices = 2;
+                lr.material = new Material(Shader.Find("Sprites/Default") ?? Shader.Find("Unlit/Color"));
+                lr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                lr.receiveShadows = false;
+                reactorRingLines.Add(lr);
+            }
+
+            const int perEdge = 10;
+            for (int i = 0; i < reactorRingLines.Count; i++)
+            {
+                var lr = reactorRingLines[i];
+                if (lr == null) continue;
+                if (i >= rings.Count)
+                {
+                    lr.gameObject.SetActive(false);
+                    continue;
+                }
+                var (center, radius, color) = rings[i];
+                lr.gameObject.SetActive(true);
+                lr.startColor = color;
+                lr.endColor = color;
+                lr.positionCount = 6 * perEdge;
+                // Flat-topped grid: the cells at a fixed hex distance form a hexagon with corners at 30° + 60°k.
+                for (int k = 0; k < 6; k++)
+                {
+                    float a0 = Mathf.Deg2Rad * (30f + 60f * k);
+                    float a1 = Mathf.Deg2Rad * (30f + 60f * (k + 1));
+                    Vector3 p0 = center + new Vector3(Mathf.Cos(a0), 0f, Mathf.Sin(a0)) * radius;
+                    Vector3 p1 = center + new Vector3(Mathf.Cos(a1), 0f, Mathf.Sin(a1)) * radius;
+                    for (int j = 0; j < perEdge; j++)
+                    {
+                        Vector3 p = Vector3.Lerp(p0, p1, j / (float)perEdge);
+                        p.y = ColonyTileGrid.SampleGroundY(p) + 0.35f;
+                        lr.SetPosition(k * perEdge + j, p);
+                    }
+                }
+            }
+            return rings.Count > 0;
+        }
+
+        private void HideReactorRings()
+        {
+            for (int i = 0; i < reactorRingLines.Count; i++)
+                if (reactorRingLines[i] != null)
+                    reactorRingLines[i].gameObject.SetActive(false);
         }
 
         private void ClearJoinLines()
@@ -2259,6 +2408,7 @@ namespace GameDevTV.RTS.Player
                 comboSummaryLabel.color = legal
                     ? new Color(0.75f, 1f, 0.82f, 1f)
                     : new Color(1f, 0.55f, 0.45f, 1f);
+                FitComboSummaryChip(); // long lines (reactor rings, storm notes) no longer spill out of the chip
                 UpdateComboLabelScreens();
                 return;
             }
@@ -2300,6 +2450,31 @@ namespace GameDevTV.RTS.Player
                 ? new Color(0.88f, 1f, 0.94f, 1f)
                 : new Color(1f, 0.96f, 0.82f, 1f);
             UpdateComboLabelScreens();
+        }
+
+        /// <summary>Placement caption chip: as tall as its text needs (it used to be a fixed 64 px, so a third line spilled out over the map).</summary>
+        private void FitComboSummaryChip()
+        {
+            var chip = comboSummaryLabel != null ? comboSummaryLabel.transform.parent as RectTransform : null;
+            if (chip == null) return;
+            const float chipWidth = 340f;
+            const float padX = 6f, padY = 2f;
+            Vector2 pref = comboSummaryLabel.GetPreferredValues(comboSummaryLabel.text, chipWidth - padX * 2f, 0f);
+            chip.sizeDelta = new Vector2(chipWidth, Mathf.Max(40f, pref.y + padY * 2f + 6f));
+        }
+
+        /// <summary>Keep a placement chip on screen and out from under the top banner and the card dock (screen px, canvas reference 1920x1080).</summary>
+        private static Vector2 ClampChipToViewport(Vector2 screen, RectTransform rt)
+        {
+            float scale = Mathf.Max(0.3f, Screen.height / 1080f);
+            Vector2 size = rt != null ? Vector2.Scale(rt.rect.size, rt.lossyScale) : new Vector2(300f, 64f);
+            float halfW = size.x * 0.5f + 6f, halfH = size.y * 0.5f;
+            float minY = (GameDevTV.RTS.UI.MainGameUiLayout.AboveCardDockY + 34f) * scale + halfH;
+            float maxY = Screen.height - (GameDevTV.RTS.UI.MainGameUiLayout.BannerHeight + 12f) * scale - halfH;
+            if (maxY < minY) maxY = minY;
+            screen.x = Mathf.Clamp(screen.x, halfW, Mathf.Max(halfW, Screen.width - halfW));
+            screen.y = Mathf.Clamp(screen.y, minY, maxY);
+            return screen;
         }
 
         private void UpdateComboLabelScreens()
@@ -2375,7 +2550,12 @@ namespace GameDevTV.RTS.Player
             }
 
             for (int i = 0; i < active.Count; i++)
-                active[i].position = screens[i];
+            {
+                Vector2 at = screens[i];
+                if (summaryRt != null && active[i] == summaryRt && MainGameController.IsActive)
+                    at = ClampChipToViewport(at, summaryRt);
+                active[i].position = at;
+            }
         }
 
         private void ColorJoinLinesFromPreview(PlacementComboPreview preview)
@@ -2506,6 +2686,7 @@ namespace GameDevTV.RTS.Player
             ghostRenderer = null;
             if (tileFootprint != null) tileFootprint.SetActive(false);
             ClearJoinLines();
+            HideReactorRings();
             ClearComboHalo();
             tileGhostStickyCell = null;
             placementCaption = null;
@@ -2522,6 +2703,14 @@ namespace GameDevTV.RTS.Player
             ClearGhostVisuals();
             activeCommand = null;
             commandTargetUnits.Clear();
+        }
+
+        /// <summary>PK item 30 (a): drop any armed card / building ghost (the Starship cutaway opened).</summary>
+        public static void CancelActivePlacement()
+        {
+            if (Instance == null) return;
+            if (Instance.activeCommand != null || PlacementGhostActive || Instance.ghostInstance != null)
+                Instance.CancelPlacement();
         }
 
         private void HandleDragSelect()
@@ -2646,6 +2835,7 @@ namespace GameDevTV.RTS.Player
         private void HandleRightClick()
         {
             // PK item 28: right mouse is mouselook while riding along (no building menu / move order on release).
+            // A tap that cancels placement is handled in MainGameSpectate (drag vs click).
             if (GameDevTV.RTS.MainGame.MainGameSpectate.IsActive) return;
             if (MainGameController.IsActive
                 && GameDevTV.RTS.Environment.PlanetHorizonFromZoom.PlanetoidView)
@@ -2668,6 +2858,9 @@ namespace GameDevTV.RTS.Player
 
                 if (Time.timeScale <= 0.01f)
                 {
+                    // HGW-34 (t99u): MainGame boots paused; still open the Starship menu (Enter Ship).
+                    if (TryOpenMainGameStarshipMenuFromCursor())
+                        return;
                     Debug.LogWarning("[PlayerInput] Right-click ignored — game is paused (Time.timeScale=0). Dismiss any draft/summary overlay first.");
                     return;
                 }
@@ -2794,6 +2987,39 @@ namespace GameDevTV.RTS.Player
             return allAvailableCommands;
         }
 
+        static bool IsMainGameStarship(BaseBuilding building)
+        {
+            if (!MainGameController.IsActive || building == null) return false;
+            if (BuildingSiteRegistry.IsCommandPostBuilding(building.ResolvedBuildingSO)) return true;
+            return building.name != null
+                && building.name.IndexOf("Command Post", System.StringComparison.OrdinalIgnoreCase) >= 0;
+        }
+
+        static bool TryOpenMainGameStarshipMenu(BaseBuilding building, Vector2 screenPosition)
+        {
+            if (!IsMainGameStarship(building)) return false;
+            if (BuildingContextMenuUI.Instance == null) return false;
+            BuildingContextMenuUI.Instance.Show(building, screenPosition);
+            return true;
+        }
+
+        bool TryOpenMainGameStarshipMenuFromCursor()
+        {
+            if (playerCamera == null || Mouse.current == null) return false;
+            if (EventSystem.current != null && EventSystem.current.IsPointerOverGameObject()) return false;
+            Ray ray = playerCamera.ScreenPointToRay(Mouse.current.position.ReadValue());
+            if (!Physics.Raycast(ray, out RaycastHit hit, float.MaxValue, ~0, QueryTriggerInteraction.Collide))
+                return false;
+            var building = hit.collider.GetComponentInParent<BaseBuilding>();
+            if (building == null || building.Owner != Owner.Player1) return false;
+            if (!selectedUnits.Contains(building))
+            {
+                DeselectAllUnits();
+                building.Select();
+            }
+            return TryOpenMainGameStarshipMenu(building, Mouse.current.position.ReadValue());
+        }
+
         private void HandleLeftClick()
         {
             if (playerCamera == null) { return ; }
@@ -2862,6 +3088,11 @@ namespace GameDevTV.RTS.Player
                     }
 
                     best.Select();
+                    // HGW-34 (t99u): "Click the Starship" — left-click opens Enter Ship, including while paused.
+                    if (best is BaseBuilding starship
+                        && Mouse.current != null
+                        && (Mouse.current.position.ReadValue() - startingMousePosition).sqrMagnitude <= 16f * 16f)
+                        TryOpenMainGameStarshipMenu(starship, Mouse.current.position.ReadValue());
                 }
             }
             else if (activeCommand != null

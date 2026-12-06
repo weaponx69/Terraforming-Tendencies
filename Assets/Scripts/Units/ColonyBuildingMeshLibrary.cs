@@ -40,6 +40,9 @@ namespace GameDevTV.RTS.Units
                 case "Methanogenic Microbe Spreader": Spreader(d); break;
                 case "Magnetic Shield Generator":
                 case "Small Nuclear Reactor": Shield(d); break;
+                case "Kilopower Unit": Kilopower(d); break;
+                case "Colony Reactor": ColonyReactor(d); break;
+                case "Power Cable": PowerCable(d); break;
                 case "Lichen Nursery": Nursery(d); break;
                 case "Lava Tube Outpost": LavaTube(d); break;
                 case "Habitat": HabitatDomes(d); break;
@@ -228,6 +231,43 @@ namespace GameDevTV.RTS.Units
                     new Vector3(0.35f, 0.45f, 0.28f), Trim, a);
             }
             d.Cylinder(new Vector3(0f, 0.4f, 0f), 0.22f, 0.55f, 10, Vector3.up, Glass);
+        }
+
+        // PK 32 (b): Kilopower Unit — a small fission core buried behind a regolith berm, with its cone radiator on top.
+        static void Kilopower(Draft d)
+        {
+            d.Disc(Vector3.zero, 1.95f, 0.03f, 24, Hull);
+            d.Slope(0.5f, 1.15f, 0.04f, 1.85f, 24, Pit);
+            d.Ring(0.5f, 0.45f, 1.15f, 24, Pit);
+            d.Cylinder(new Vector3(0f, 0.75f, 0f), 0.32f, 0.7f, 12, Vector3.up, Steel);
+            d.Slope(2.05f, 0.1f, 1.1f, 0.9f, 16, Trim);
+            d.Slope(1.1f, 0.9f, 1.05f, 0.92f, 16, Steel);
+            d.Cylinder(new Vector3(0f, 2.15f, 0f), 0.05f, 0.3f, 6, Vector3.up, Steel);
+            d.Box(new Vector3(1.35f, 0.3f, 0f), new Vector3(0.5f, 0.35f, 0.35f), Steel);
+        }
+
+        // PK 32 (b): Colony Reactor — containment dome, turbine hall and a radiator wing.
+        static void ColonyReactor(Draft d)
+        {
+            d.Disc(Vector3.zero, 2.15f, 0.05f, 24, Hull);
+            d.Cylinder(new Vector3(-0.35f, 0.55f, 0f), 0.95f, 1.0f, 20, Vector3.up, Steel);
+            d.Slope(1.6f, 0.15f, 1.05f, 0.95f, 20, Hull);
+            d.Box(new Vector3(1.05f, 0.4f, 0.55f), new Vector3(0.9f, 0.7f, 0.8f), Steel);
+            d.Box(new Vector3(1.05f, 0.95f, -0.75f), new Vector3(0.12f, 1.4f, 1.2f), Trim);
+            d.Box(new Vector3(1.35f, 0.95f, -0.75f), new Vector3(0.12f, 1.4f, 1.2f), Trim);
+            d.Cylinder(new Vector3(-0.35f, 1.0f, 0f), 0.3f, 0.2f, 10, Vector3.up, Glass);
+        }
+
+        // PK 32 (b): Power Cable — a buried run with one low pole and insulators (conducts only).
+        static void PowerCable(Draft d)
+        {
+            d.Disc(Vector3.zero, 0.55f, 0.03f, 12, Hull);
+            d.Box(new Vector3(0f, 0.04f, 0f), new Vector3(3.8f, 0.06f, 0.14f), Pit);
+            d.Box(new Vector3(0f, 0.04f, 0f), new Vector3(0.14f, 0.06f, 3.4f), Pit, Mathf.PI / 3f);
+            d.Cylinder(new Vector3(0f, 0.8f, 0f), 0.07f, 1.6f, 8, Vector3.up, Steel);
+            d.Box(new Vector3(0f, 1.55f, 0f), new Vector3(1.1f, 0.07f, 0.07f), Steel);
+            d.Box(new Vector3(-0.5f, 1.47f, 0f), new Vector3(0.09f, 0.16f, 0.09f), Trim);
+            d.Box(new Vector3(0.5f, 1.47f, 0f), new Vector3(0.09f, 0.16f, 0.09f), Trim);
         }
 
         static void Nursery(Draft d)

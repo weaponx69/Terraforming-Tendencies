@@ -763,6 +763,20 @@ namespace GameDevTV.RTS.Player
                     next.Add(orbital);
             }
 
+            // HGW-32 (t95u): until ice is found, hide Research and every other building card.
+            // Survey Team is already first; Orbital Scan is next. The cargo-hold Kilopower and Power Cable stay
+            // so starting power is not blocked; hydro racks and crew quarters are cutaway jobs, not hand cards.
+            if (colony != null && colony.FindIceHandOnly)
+            {
+                foreach (var id in new[] { MainGameBuildingId.Kilopower, MainGameBuildingId.PowerCable })
+                {
+                    if (!unlocked.Contains(id)) continue;
+                    var hold = FindMainGameCard(id);
+                    if (hold != null && !next.Contains(hold)) next.Add(hold);
+                }
+                return next;
+            }
+
             // Research: seat when no project is active and at least one Tier-2 id is still locked.
             if (!cancelled
                 && colony?.Research != null
@@ -899,6 +913,9 @@ namespace GameDevTV.RTS.Player
             MainGameBuildingId.ScienceLab => EnsureStarterCardSafe<UnlockBuildingCardSO>("Cards/ScienceLabCard"),
             MainGameBuildingId.SabatierPlant => EnsureStarterCardSafe<UnlockBuildingCardSO>("Cards/SabatierPlantCard"),
             MainGameBuildingId.SmallReactor => EnsureStarterCardSafe<UnlockBuildingCardSO>("Cards/SmallReactorCard"),
+            MainGameBuildingId.Kilopower => EnsureStarterCardSafe<UnlockBuildingCardSO>("Cards/KilopowerCard"),
+            MainGameBuildingId.ColonyReactor => EnsureStarterCardSafe<UnlockBuildingCardSO>("Cards/ColonyReactorCard"),
+            MainGameBuildingId.PowerCable => EnsureStarterCardSafe<UnlockBuildingCardSO>("Cards/PowerCableCard"),
             _ => null
         };
 

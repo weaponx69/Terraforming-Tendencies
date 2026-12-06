@@ -27,6 +27,7 @@ namespace GameDevTV.RTS.UI.Containers
         private TextMeshProUGUI demolishLabel;
         private Button requestButton;
         private TextMeshProUGUI requestLabel;
+        private Button enterShipButton; // PK item 30 (a)
         private readonly System.Collections.Generic.List<Button> crewTypeButtons = new();
         private bool pickingCrew;
         private Canvas rootCanvas;
@@ -148,6 +149,8 @@ namespace GameDevTV.RTS.UI.Containers
             if (demolishButton != null && pickingCrew) demolishButton.gameObject.SetActive(false);
             if (requestButton != null)
                 requestButton.gameObject.SetActive(cp && !pickingCrew);
+            if (enterShipButton != null)
+                enterShipButton.gameObject.SetActive(cp && !pickingCrew && StarshipCommandPostMesh.UseStarship);
             for (int i = 0; i < crewTypeButtons.Count; i++)
             {
                 if (crewTypeButtons[i] != null)
@@ -202,6 +205,13 @@ namespace GameDevTV.RTS.UI.Containers
                     label.text = $"{typeName} — {reason}";
                 crewTypeButtons[i].interactable = string.IsNullOrEmpty(reason);
             }
+        }
+
+        void OnEnterShipClicked()
+        {
+            if (!IsMainGameCommandPost()) return;
+            Hide();
+            MainGameStarshipInteriorUI.Open();
         }
 
         void OnRequestCrewClicked()
@@ -335,6 +345,13 @@ namespace GameDevTV.RTS.UI.Containers
 
             titleText = CreateLabel(panelGo.transform, "Title", font, 16f, FontStyles.Bold);
             titleText.color = new Color(0.85f, 0.92f, 1f, 1f);
+
+            enterShipButton = CreateMenuButton(panelGo.transform, "Enter Ship Button", out var enterShipLabel, font);
+            enterShipButton.onClick.AddListener(OnEnterShipClicked);
+            enterShipLabel.text = "Enter Ship";
+            enterShipLabel.fontStyle = FontStyles.Bold;
+            enterShipLabel.color = new Color(1f, 0.82f, 0.25f, 1f);
+            enterShipButton.gameObject.SetActive(false);
 
             repairButton = CreateMenuButton(panelGo.transform, "Repair Button", out repairLabel, font);
             repairButton.onClick.AddListener(OnRepairClicked);

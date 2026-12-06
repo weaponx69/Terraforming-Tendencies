@@ -25,6 +25,9 @@ namespace GameDevTV.RTS.MainGame
         public int brokenBy;
         // Phase 2: the Survey Team walked this tile (dirt trail and "?" dismissals are rebuilt from it).
         public bool trail;
+        // PK item 32 (b): a scrammed reactor's restart shifts left, and whether it already scrammed this storm. Old slots read 0 / false.
+        public int scramLeft;
+        public bool scrammedThisStorm;
     }
 
     [Serializable]
@@ -227,6 +230,30 @@ namespace GameDevTV.RTS.MainGame
         public int researchActive;
         public int researchWeeksRemaining;
         public int researchCuriosityProgress;
+
+        // PK item 32 (a): first ship Hydroponics Rack. Defaults (0) mean ReadyToFit, so old slots stay compatible.
+        public int hydroRackState;
+        public int hydroRackWeeksDone;
+        public int hydroRackWeeksTotal;
+        // PK item 32 (a2): rack level and the second rack. Defaults (0) read as Mk I and a second kit ready to fit.
+        public int hydroRackLevel;
+        public bool hydroRackUpgrading;
+        public int hydroRack2State;
+        public int hydroRack2WeeksDone;
+        public int hydroRack2WeeksTotal;
+        public int hydroRack2Level;
+        public bool hydroRack2Upgrading;
+        // PK item 32 (a3): the rack stalled for water last shift. Old slots read false.
+        public bool hydroRackNoWater;
+        public bool hydroRack2NoWater;
+        // PK item 32 (b) reactor tiers. Old slots read false: the colony is given the Kilopower and Power Cable cards
+        // on load unless a Kilopower is already on the map.
+        public bool reactorTiersSeen;
+        public bool kilopowerDeployed;
+        // PK item 30 (d), Brian t84u: Crew Quarters bays in the Starship (4 slots). Old slots read null = all four still packed.
+        public int[] crewQuartersState;
+        public int[] crewQuartersWeeksDone;
+        public int[] crewQuartersWeeksTotal;
     }
 
     /// <summary>One world building, so the map shows what the colony owns after a load.</summary>

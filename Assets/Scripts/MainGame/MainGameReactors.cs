@@ -1,0 +1,464 @@
+using System;
+using System.Collections.Generic;
+
+namespace GameDevTV.RTS.MainGame
+{
+    /// <summary>
+    /// PK item 32 (b) reactor tiers (APPROVED 2026-12-05, Brian t81u). Tier 1 Kilopower Unit from the landing cargo hold,
+    /// tier 2 the existing Small Nuclear Reactor, tier 3 the Colony Reactor. Each tier has an exclusion ring (no Command Post,
+    /// Habitat Domes or Commons inside, either way round) and a wider caution ring (colonists housed outside the ship or
+    /// operating a building inside it lose Satisfaction each End Shift). A conduct-only Power Cable links a far-sited reactor,
+    /// a connected storm-proof source counts as storm power, and a rare dust-storm scram needs an Engineer to restart.
+    /// Starting values, TBD after Play.
+    /// </summary>
+    public sealed partial class MainGameColony
+    {
+        /// <summary>The landing cargo hold carries one Kilopower Unit. False once it is on the map.</summary>
+        bool kilopowerDeployed;
+
+        public bool KilopowerInCargo => !kilopowerDeployed;
+
+        /// <summary>Scram roll in [0, 1). Tests replace it; null uses the colony's own random stream.</summary>
+        public Func<double> ScramRoll;
+        readonly Random scramRng = new Random();
+
+        public static bool IsReactor(MainGameBuildingId id) =>
+            id == MainGameBuildingId.Kilopower || id == MainGameBuildingId.SmallReactor || id == MainGameBuildingId.ColonyReactor;
+
+        public static int ReactorTier(MainGameBuildingId id) => id switch
+        {
+            MainGameBuildingId.Kilopower => 1,
+            MainGameBuildingId.SmallReactor => 2,
+            MainGameBuildingId.ColonyReactor => 3,
+            _ => 0
+        };
+
+        public static int ReactorExclusionTiles(MainGameBuildingId id) => id switch
+        {
+            MainGameBuildingId.Kilopower => MainGameData.KilopowerExclusionTiles,
+            MainGameBuildingId.SmallReactor => MainGameData.SmallReactorExclusionTiles,
+            MainGameBuildingId.ColonyReactor => MainGameData.ColonyReactorExclusionTiles,
+            _ => 0
+        };
+
+        public static int ReactorCautionTiles(MainGameBuildingId id) => id switch
+        {
+            MainGameBuildingId.Kilopower => MainGameData.KilopowerCautionTiles,
+            MainGameBuildingId.SmallReactor => MainGameData.SmallReactorCautionTiles,
+            MainGameBuildingId.ColonyReactor => MainGameData.ColonyReactorCautionTiles,
+            _ => 0
+        };
+
+        public static int ReactorCautionLoss(MainGameBuildingId id) => id switch
+        {
+            MainGameBuildingId.Kilopower => MainGameData.KilopowerCautionLoss,
+            MainGameBuildingId.SmallReactor => MainGameData.SmallReactorCautionLoss,
+            MainGameBuildingId.ColonyReactor => MainGameData.ColonyReactorCautionLoss,
+            _ => 0
+        };
+
+        public static int ReactorScramPercent(MainGameBuildingId id) => id switch
+        {
+            MainGameBuildingId.Kilopower => MainGameData.KilopowerScramPercent,
+            MainGameBuildingId.SmallReactor => MainGameData.SmallReactorScramPercent,
+            MainGameBuildingId.ColonyReactor => MainGameData.ColonyReactorScramPercent,
+            _ => 0
+        };
+
+        public static int ReactorRestartShifts(MainGameBuildingId id) => id switch
+        {
+            MainGameBuildingId.Kilopower => MainGameData.KilopowerRestartShifts,
+            MainGameBuildingId.SmallReactor => MainGameData.SmallReactorRestartShifts,
+            MainGameBuildingId.ColonyReactor => MainGameData.ColonyReactorRestartShifts,
+            _ => 0
+        };
+
+        /// <summary>Long-stay buildings the exclusion ring keeps out (the Command Post's crew deck is shielded but still sited clear).</summary>
+        public static bool IsExclusionGuarded(MainGameBuildingId id) =>
+            id == MainGameBuildingId.CommandPost || id == MainGameBuildingId.Habitat || id == MainGameBuildingId.Commons;
+
+        public bool IsScrammed(int tile) =>
+            tile >= 0 && tile < Board.Tiles.Count && Board.At(tile).ScramLeft > 0 && IsReactor(Board.At(tile).Building);
+
+        public int ReactorCount(MainGameBuildingId id) => CountFinished(id);
+
+        // ── Run start / save ────────────────────────────────────────────────
+
+        void ResetReactorsForNewRun()
+        {
+            kilopowerDeployed = false;
+            Unlocked.Add(MainGameBuildingId.Kilopower);
+            Unlocked.Add(MainGameBuildingId.PowerCable);
+            foreach (var t in Board.Tiles)
+            {
+                t.ScramLeft = 0;
+                t.ScrammedThisStorm = false;
+            }
+        }
+
+        public void CaptureReactorsInto(MainGameColonySnapshot s)
+        {
+            if (s == null) return;
+            s.reactorTiersSeen = true;
+            s.kilopowerDeployed = kilopowerDeployed;
+        }
+
+        public void RestoreReactorsFrom(MainGameColonySnapshot s)
+        {
+            bool onMap = CountFinished(MainGameBuildingId.Kilopower) > 0 || SiteFor(MainGameBuildingId.Kilopower);
+            kilopowerDeployed = onMap || (s != null && s.kilopowerDeployed);
+            if (s == null || !s.reactorTiersSeen)
+            {
+                // Old slot (before item 32 (b)): the cargo hold still has the Kilopower, and the cable comes with it.
+                Unlocked.Add(MainGameBuildingId.PowerCable);
+                if (!kilopowerDeployed) Unlocked.Add(MainGameBuildingId.Kilopower);
+            }
+            if (kilopowerDeployed) Unlocked.Remove(MainGameBuildingId.Kilopower);
+        }
+
+        void OnReactorPlaced(MainGameBuildingId id)
+        {
+            if (id != MainGameBuildingId.Kilopower) return;
+            kilopowerDeployed = true;
+            Unlocked.Remove(MainGameBuildingId.Kilopower);
+        }
+
+        /// <summary>Taking the Kilopower down packs it back in the cargo hold, so it can be sited again.</summary>
+        void OnReactorRemoved(MainGameBuildingId id)
+        {
+            if (id != MainGameBuildingId.Kilopower) return;
+            if (CountFinished(MainGameBuildingId.Kilopower) > 0 || SiteFor(MainGameBuildingId.Kilopower)) return;
+            kilopowerDeployed = false;
+            Unlocked.Add(MainGameBuildingId.Kilopower);
+        }
+
+        // ── Siting ──────────────────────────────────────────────────────────
+
+        /// <summary>Building on <paramref name="tile"/>, or the site being built there.</summary>
+        MainGameBuildingId BuildingOrSiteAt(int tile)
+        {
+            var b = Board.At(tile).Building;
+            if (b != MainGameBuildingId.None) return b;
+            foreach (var s in Board.Sites) if (s.Tile == tile) return s.Id;
+            return MainGameBuildingId.None;
+        }
+
+        /// <summary>Reactor siting rules for Preview. Null when allowed.</summary>
+        string ReactorSitingReason(int tile, MainGameBuildingId id)
+        {
+            if (id == MainGameBuildingId.Kilopower && !KilopowerInCargo)
+                return "The cargo hold carried one Kilopower Unit, and it is already deployed.";
+            if (IsReactor(id))
+            {
+                var cell = Board.At(tile);
+                if (cell.Feature == MainGameFeature.Ice || cell.Feature == MainGameFeature.Glacier
+                    || (cell.Revealed && cell.DepositLeft > 0))
+                    return $"Site the {MainGameData.Get(id).DisplayName} on bare ground, not on ice or a deposit.";
+                int ex = ReactorExclusionTiles(id);
+                for (int i = 0; i < Board.Tiles.Count; i++)
+                {
+                    var other = BuildingOrSiteAt(i);
+                    if (!IsExclusionGuarded(other)) continue;
+                    if (Dist(tile, i) >= ex) continue;
+                    return $"Too close to the {MainGameData.Get(other).DisplayName}: a {MainGameData.Get(id).DisplayName} must sit at least {ex} tiles (~{ex * 11} m) from homes and the ship.";
+                }
+                return null;
+            }
+            if (id == MainGameBuildingId.Habitat || id == MainGameBuildingId.Commons)
+            {
+                for (int i = 0; i < Board.Tiles.Count; i++)
+                {
+                    var r = BuildingOrSiteAt(i);
+                    if (!IsReactor(r)) continue;
+                    int ex = ReactorExclusionTiles(r);
+                    if (Dist(tile, i) >= ex) continue;
+                    return $"Inside the {MainGameData.Get(r).DisplayName}'s exclusion ring: homes stay {ex} tiles (~{ex * 11} m) away.";
+                }
+            }
+            return null;
+        }
+
+        /// <summary>Largest caution loss a finished, running-or-scrammed reactor puts on <paramref name="tile"/> (0 = outside every ring).</summary>
+        public int ReactorCautionLossAt(int tile, out MainGameBuildingId by)
+        {
+            by = MainGameBuildingId.None;
+            int loss = 0;
+            if (tile < 0 || tile >= Board.Tiles.Count) return 0;
+            foreach (var t in Board.Tiles)
+            {
+                if (!IsReactor(t.Building) || SiteOnTile(t.Index)) continue;
+                int d = Dist(tile, t.Index);
+                if (d <= 0 || d > ReactorCautionTiles(t.Building)) continue;
+                int l = ReactorCautionLoss(t.Building);
+                if (l > loss) { loss = l; by = t.Building; }
+            }
+            return loss;
+        }
+
+        /// <summary>Placement caption: what the rings mean for this card on this tile. Empty when nothing applies.</summary>
+        /// <summary>
+        /// HGW-34 (t99u): a placed or finished reactor that cannot reach the Atmosphere Processor (or the ship) hop by hop.
+        /// Camp power is ignored — this is about cabling the reactor itself.
+        /// </summary>
+        public bool ReactorNeedsCablesToColony()
+        {
+            int dest = TryGetOxygenProcessorTile(out int oxygen) ? oxygen : HomeTileIndex();
+            if (dest < 0) return false;
+            foreach (var t in Board.Tiles)
+            {
+                if (!IsReactor(t.Building)) continue;
+                if (!ConductsTo(t.Index, dest, includeSites: false)) return true;
+            }
+            foreach (var s in Board.Sites)
+            {
+                if (!IsReactor(s.Id)) continue;
+                if (!ConductsTo(s.Tile, dest, includeSites: true)) return true;
+            }
+            return false;
+        }
+
+        bool ConductsTo(int from, int to, bool includeSites)
+        {
+            if (from < 0 || to < 0) return false;
+            if (from == to) return true;
+            int reach = 2;
+            if (Research != null && Research.IsUnlocked(MainGameResearchId.LongerPowerReach))
+                reach = 3;
+            if (Dist(from, to) <= reach) return true;
+            var q = new System.Collections.Generic.Queue<int>();
+            var seen = new System.Collections.Generic.HashSet<int> { from };
+            q.Enqueue(from);
+            while (q.Count > 0)
+            {
+                int cur = q.Dequeue();
+                foreach (var t in Board.Tiles)
+                {
+                    if (seen.Contains(t.Index)) continue;
+                    if (Dist(cur, t.Index) > reach) continue;
+                    bool site = SiteOnTile(t.Index);
+                    if (t.Broken) continue;
+                    bool isFrom = t.Index == from;
+                    bool hasBuilding = t.Building != MainGameBuildingId.None;
+                    if (!hasBuilding && !(includeSites && site)) continue;
+                    if (!includeSites && site && !isFrom) continue;
+                    if (t.Index == to || Dist(t.Index, to) <= reach) return true;
+                    seen.Add(t.Index);
+                    q.Enqueue(t.Index);
+                }
+            }
+            return false;
+        }
+
+        public string ReactorPlacementNote(int tile, MainGameBuildingId id)
+        {
+            if (IsReactor(id))
+                return $"Exclusion {ReactorExclusionTiles(id)} tiles (red) · caution {ReactorCautionTiles(id)} tiles (amber): homes or workers inside lose {ReactorCautionLoss(id)} Satisfaction a shift.";
+            if (id == MainGameBuildingId.PowerCable)
+                return "Lay Power Cables from the reactor toward the Atmosphere Processor, each within 2 tiles of the last.";
+            if (id == MainGameBuildingId.Habitat || id == MainGameBuildingId.Commons || MainGameData.Get(id).NeedsPower)
+            {
+                int loss = ReactorCautionLossAt(tile, out var by);
+                if (loss > 0)
+                    return $"Inside the {MainGameData.Get(by).DisplayName} caution ring: −{loss} Satisfaction a shift for colonists living or working here.";
+            }
+            return "";
+        }
+
+        // ── Storm power ─────────────────────────────────────────────────────
+
+        bool IsGeneratorNow(MainGameTile t)
+        {
+            if (t.Building == MainGameBuildingId.None || t.Broken) return false;
+            if (t.Building == MainGameBuildingId.Solar && SolarDarkened) return false;
+            return PowerFor(t) > 0;
+        }
+
+        /// <summary>
+        /// A real generator (not the camp) is reachable from <paramref name="startTile"/> through finished buildings and cables,
+        /// hop by hop within power reach. Used so a correctly sited, cabled reactor counts as storm power (item 32 (b)).
+        /// </summary>
+        public bool HasGeneratorPath(int startTile)
+        {
+            if (startTile < 0 || startTile >= Board.Tiles.Count) return false;
+            int reach = 2;
+            if (Research != null && Research.IsUnlocked(MainGameResearchId.LongerPowerReach))
+                reach = 3;
+            var q = new Queue<int>();
+            var seen = new HashSet<int> { startTile };
+            q.Enqueue(startTile);
+            while (q.Count > 0)
+            {
+                int cur = q.Dequeue();
+                var ct = Board.At(cur);
+                if (ct.Building == MainGameBuildingId.None || ct.Broken) continue;
+                if (cur != startTile && IsGeneratorNow(ct)) return true;
+                foreach (var t in Board.Tiles)
+                {
+                    if (t.Building == MainGameBuildingId.None || t.Broken) continue;
+                    if (seen.Contains(t.Index)) continue;
+                    if (Dist(cur, t.Index) > reach) continue;
+                    if (SiteOnTile(t.Index)) continue;
+                    seen.Add(t.Index);
+                    q.Enqueue(t.Index);
+                }
+            }
+            return false;
+        }
+
+        // ── End Shift: restart, scram, caution ──────────────────────────────
+
+        MainGameColonist RestartCrew()
+        {
+            MainGameColonist gen = null;
+            foreach (var c in Roster)
+            {
+                if (c.Morale < MainGameData.WorkThreshold) continue;
+                if (c.State == ColonistState.Surveying || c.State == ColonistState.SuitingUp) continue;
+                if (c.Has(ColonistTrait.Engineer)) return c;
+                if (gen == null && c.Has(ColonistTrait.Generalist)) gen = c;
+            }
+            return gen;
+        }
+
+        double NextScramRoll() => ScramRoll != null ? ScramRoll() : scramRng.NextDouble();
+
+        public void SettleReactors(List<string> log, bool crewWorking)
+        {
+            // 1) Restart anything scrammed on an earlier shift (so an outage always costs at least one shift).
+            foreach (var t in Board.Tiles)
+            {
+                if (t.ScramLeft <= 0) continue;
+                if (!IsReactor(t.Building)) { t.ScramLeft = 0; continue; }
+                string name = MainGameData.Get(t.Building).DisplayName;
+                var crew = crewWorking ? RestartCrew() : null;
+                if (crew == null)
+                {
+                    log?.Add($"The {name} is still scrammed — it needs an Engineer (or Generalist) to restart it.");
+                    continue;
+                }
+                t.ScramLeft--;
+                log?.Add(t.ScramLeft == 0
+                    ? $"{crew.Name} restarted the {name} after its scram. Power is back."
+                    : $"{crew.Name} is restarting the {name} ({t.ScramLeft} more shift{(t.ScramLeft == 1 ? "" : "s")}).");
+            }
+
+            // 2) Dust storms can foul a radiator: a rare, safe scram, at most once per reactor per storm.
+            if (DustStormActive)
+            {
+                foreach (var t in Board.Tiles)
+                {
+                    if (!IsReactor(t.Building) || t.Broken || t.ScramLeft > 0 || t.ScrammedThisStorm) continue;
+                    if (SiteOnTile(t.Index)) continue;
+                    if (NextScramRoll() * 100.0 >= ReactorScramPercent(t.Building)) continue;
+                    t.ScramLeft = Math.Max(1, ReactorRestartShifts(t.Building));
+                    t.ScrammedThisStorm = true;
+                    log?.Add($"SCRAM: dust fouled the {MainGameData.Get(t.Building).DisplayName}'s radiator and it shut itself down safely. No power from it until an Engineer restarts it.");
+                }
+            }
+            else
+            {
+                foreach (var t in Board.Tiles) t.ScrammedThisStorm = false;
+            }
+
+            QueueReactorCaution(log);
+        }
+
+        /// <summary>
+        /// Caution ring morale: colonists housed outside the ship (the arrivals after the landing crew) take the loss when a
+        /// Habitat or Commons sits in a ring; anyone operating a building in a ring takes it too. The ship is shielded.
+        /// One loss per colonist (the largest).
+        /// </summary>
+        void QueueReactorCaution(List<string> log)
+        {
+            int home = HomeTileIndex();
+            int housedLoss = 0;
+            MainGameBuildingId housedBy = MainGameBuildingId.None;
+            foreach (var t in Board.Tiles)
+            {
+                if (t.Building != MainGameBuildingId.Habitat && t.Building != MainGameBuildingId.Commons) continue;
+                if (SiteOnTile(t.Index)) continue;
+                int l = ReactorCautionLossAt(t.Index, out var by);
+                if (l > housedLoss) { housedLoss = l; housedBy = by; }
+            }
+            int hit = 0, worst = 0;
+            for (int i = 0; i < Roster.Count; i++)
+            {
+                var c = Roster[i];
+                int loss = i >= ShipBunks() ? housedLoss : 0; // beyond the ship's bunks = housed outside
+                if (c.State == ColonistState.Operating && c.JobTile >= 0 && c.JobTile != home)
+                    loss = Math.Max(loss, ReactorCautionLossAt(c.JobTile, out _));
+                if (loss <= 0) continue;
+                c.PendingMorale -= loss;
+                hit++;
+                worst = Math.Max(worst, loss);
+            }
+            if (hit > 0)
+                log?.Add($"{hit} colonist{(hit == 1 ? "" : "s")} lost up to {worst} Satisfaction living or working inside a reactor caution ring.");
+            _ = housedBy;
+        }
+
+        /// <summary>Total caution loss this shift would queue (for tests and the stats line).</summary>
+        public int ReactorCautionColonists()
+        {
+            int home = HomeTileIndex();
+            int housedLoss = 0;
+            foreach (var t in Board.Tiles)
+            {
+                if (t.Building != MainGameBuildingId.Habitat && t.Building != MainGameBuildingId.Commons) continue;
+                if (SiteOnTile(t.Index)) continue;
+                housedLoss = Math.Max(housedLoss, ReactorCautionLossAt(t.Index, out _));
+            }
+            int n = 0;
+            for (int i = 0; i < Roster.Count; i++)
+            {
+                var c = Roster[i];
+                int loss = i >= ShipBunks() ? housedLoss : 0; // beyond the ship's bunks = housed outside
+                if (c.State == ColonistState.Operating && c.JobTile >= 0 && c.JobTile != home)
+                    loss = Math.Max(loss, ReactorCautionLossAt(c.JobTile, out _));
+                if (loss > 0) n++;
+            }
+            return n;
+        }
+
+        public void DebugScram(int tile)
+        {
+            var t = Board.At(tile);
+            if (!IsReactor(t.Building)) return;
+            t.ScramLeft = Math.Max(1, ReactorRestartShifts(t.Building));
+            t.ScrammedThisStorm = true;
+        }
+
+        // ── Card text ───────────────────────────────────────────────────────
+
+        static string RingLine(MainGameBuildingId id) =>
+            $"Exclusion <b>{ReactorExclusionTiles(id)} tiles</b> (~{ReactorExclusionTiles(id) * 11} m) from the ship, Habitats and Commons. "
+            + $"Caution <b>{ReactorCautionTiles(id)} tiles</b>: homes or workers inside lose <b>{ReactorCautionLoss(id)} Satisfaction</b> a shift.\n";
+
+        public static string KilopowerCardText() =>
+            $"<b>Kilopower Unit</b> · reactor tier 1\nFrom the landing cargo hold: <b>0 Materials</b>, {MainGameData.KilopowerBuildWeeks} shifts to haul out and berm.\n"
+            + $"<b>Power {MainGameData.KilopowerPowerOutput}</b>, storm-proof and night-proof. Outdoors only. One unit.\n"
+            + RingLine(MainGameBuildingId.Kilopower)
+            + $"Power reaches 2 tiles: run Power Cables to link it. Rare dust-storm scram ({MainGameData.KilopowerScramPercent}%); an Engineer restarts it.";
+
+        public static string ColonyReactorCardText() =>
+            $"<b>Colony Reactor</b> · reactor tier 3\nCosts <b>{MainGameData.ColonyReactorMineralCost} Materials</b>, {MainGameData.ColonyReactorBuildWeeks} shifts to build.\n"
+            + $"<b>Power {MainGameData.ColonyReactorPowerOutput}</b>, storm-proof, for the industrial base. No crew.\n"
+            + RingLine(MainGameBuildingId.ColonyReactor)
+            + $"Rarer scram ({MainGameData.ColonyReactorScramPercent}%), but a restart takes {MainGameData.ColonyReactorRestartShifts} Engineer shifts.";
+
+        public static string PowerCableCardText() =>
+            $"<b>Power Cable</b>\nCosts <b>{MainGameData.PowerCableMineralCost} Materials</b>, {MainGameData.PowerCableBuildWeeks} shift to lay.\n"
+            + "Play this and place each cable within 2 tiles of the last, from the reactor toward the Atmosphere Processor.\n"
+            + "Use it when a reactor sits too far for power to reach (2 tiles a hop, 3 with Longer Power Reach). A connected reactor keeps the processor running in the dust storm.";
+
+        public static string KilopowerBadgeText() => $"+{MainGameData.KilopowerPowerOutput} POWER\nstorm-\nproof";
+        public static string ColonyReactorBadgeText() => $"+{MainGameData.ColonyReactorPowerOutput} POWER\nstorm-\nproof";
+        public static string PowerCableBadgeText() => "LINKS\nPOWER";
+
+        /// <summary>Short tier line for info panels.</summary>
+        public static string ReactorTierLine(MainGameBuildingId id) =>
+            IsReactor(id)
+                ? $"Tier {ReactorTier(id)} · power {MainGameData.Get(id).PowerOutput} · exclusion {ReactorExclusionTiles(id)} · caution {ReactorCautionTiles(id)} (−{ReactorCautionLoss(id)})"
+                : "";
+    }
+}

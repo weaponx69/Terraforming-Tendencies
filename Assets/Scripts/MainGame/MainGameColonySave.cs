@@ -111,7 +111,9 @@ namespace GameDevTV.RTS.MainGame
                     upgradeTier = t.UpgradeTier,
                     repairLeft = t.RepairLeft,
                     brokenBy = t.BrokenBy,
-                    trail = surveyTrailTiles.Contains(t.Index)
+                    trail = surveyTrailTiles.Contains(t.Index),
+                    scramLeft = t.ScramLeft,
+                    scrammedThisStorm = t.ScrammedThisStorm
                 });
             }
             foreach (var site in Board.Sites)
@@ -164,6 +166,9 @@ namespace GameDevTV.RTS.MainGame
 
             if (Research != null)
                 Research.CaptureInto(s);
+            CaptureHydroInto(s);
+            CaptureCrewQuartersInto(s);
+            CaptureReactorsInto(s);
             return s;
         }
 
@@ -192,6 +197,8 @@ namespace GameDevTV.RTS.MainGame
                 t.UpgradeTier = ts.upgradeTier;
                 t.RepairLeft = ts.broken ? ts.repairLeft : 0;
                 t.BrokenBy = ts.broken ? ts.brokenBy : 0;
+                t.ScramLeft = MainGameColony.IsReactor(t.Building) ? System.Math.Max(0, ts.scramLeft) : 0;
+                t.ScrammedThisStorm = ts.scrammedThisStorm;
                 if (ts.trail) surveyTrailTiles.Add(index);
                 map[ts.index] = index;
             }
@@ -329,6 +336,9 @@ namespace GameDevTV.RTS.MainGame
             Research ??= new MainGameResearch();
             Research.RestoreFrom(s);
             MigrateResearchTree(hadRegolithCard, hadCo2Card);
+            RestoreHydroFrom(s);
+            RestoreCrewQuartersFrom(s);
+            RestoreReactorsFrom(s);
         }
     }
 }

@@ -20,6 +20,17 @@ namespace GameDevTV.RTS.MainGame
 
         /// <summary>When true, hand / End Week choices use <see cref="MainGameBlindBot"/> (banner + map), not MainGameStep.</summary>
         public static bool BlindBoardOnly { get; set; }
+        /// <summary>Old shortcut: End Week finishes a Survey Team at once. Off by default since PK 31 (on-foot surveys).</summary>
+        public static bool SurveyEndWeekShortcut { get; set; }
+        /// <summary>Clock speed the bot runs while an on-foot Survey Team walks (PK 31).</summary>
+        public static MainGameTimeLapse.Speed PlaytestSurveySpeed { get; set; } = MainGameTimeLapse.Speed.Normal;
+        /// <summary>Bot-only (PK 32 a playtest): fit the Hydroponics Kit bay through the Starship cutaway at landing.</summary>
+        public static bool PlaytestFitHydroAtLanding { get; set; }
+        /// <summary>Bot-only: who the bot saw staffing the rack (for the playtest log).</summary>
+        public static string PlaytestHydroNote { get; private set; } = "";
+        /// <summary>Bot-only: Materials the bot keeps in hand when it fits the second rack or upgrades (PK 32 a2).</summary>
+        public static int PlaytestHydroReserve { get; set; } = 30;
+        static bool hydroFitOpen;
 
         static int stepIndex;
         static int paintStreak;
@@ -42,6 +53,7 @@ namespace GameDevTV.RTS.MainGame
             stuckStep = -1;
             stuckWeek = -1;
             depositClipAuditDone = false;
+            hydroFitOpen = false;
             log.Clear();
         }
 
@@ -94,6 +106,66 @@ namespace GameDevTV.RTS.MainGame
             }
 #endif
 
+            // PK 32 (a) playtest hook: open the cutaway, click the Hydroponics Kit bay, close it next step.
+            if (hydroFitOpen)
+            {
+                hydroFitOpen = false;
+                MainGameStarshipInteriorUI.Close();
+                return Json("wait", "hydro_fit_close", 0, 0, 400, "close the Starship cutaway");
+            }
+            if (PlaytestFitHydroAtLanding && colony.HydroRackReadyToFit && colony.Week <= 1
+                && colony.GetStock(MainGameResourceId.Minerals) >= MainGameData.HydroRackMineralCost
+                && (MainGameDroneScan.Instance == null || !MainGameDroneScan.Instance.ScanMode))
+            {
+                MainGameStarshipInteriorUI.Open();
+                MainGameStarshipInteriorUI.Instance?.OnBayClicked(MainGameColony.HydroponicsKitBayIndex);
+                hydroFitOpen = true;
+                PlaytestHydroNote = $"fit started={colony.HydroRackBuilding} week={colony.Week}";
+                return Json("wait", "hydro_fit", 0, 0, 1500, "fit the Hydroponics Kit bay (8 Materials, 2 shifts)");
+            }
+            // PK 32 (a2) playtest hook (same off-by-default flag): once the first rack is online, fit the second rack and
+            // then upgrade racks, each only when Materials stay above PlaytestHydroReserve after paying.
+            if (PlaytestFitHydroAtLanding && colony.HydroRackComplete && !colony.HydroJobActive
+                && (MainGameDroneScan.Instance == null || !MainGameDroneScan.Instance.ScanMode))
+            {
+                int mats = colony.GetStock(MainGameResourceId.Minerals);
+                int pickRack = -1;
+                bool pickUpgrade = false, kitPending = false;
+                int cost = 0;
+                for (int r = 0; r < MainGameColony.HydroRackCount && pickRack < 0; r++)
+                {
+                    if (colony.HydroRackStateOf(r) != MainGameHydroRackState.ReadyToFit) continue;
+                    cost = MainGameColony.HydroFitCost(r);
+                    kitPending = true;
+                    if (mats >= cost + PlaytestHydroReserve) pickRack = r;
+                    break;
+                }
+                if (pickRack < 0 && !kitPending)
+                {
+                    int bestLevel = int.MaxValue;
+                    for (int r = 0; r < MainGameColony.HydroRackCount; r++)
+                    {
+                        if (!colony.CanUpgradeHydroRack(r)) continue;
+                        int lv = colony.HydroRackLevelOf(r);
+                        if (lv < bestLevel && mats >= MainGameColony.HydroUpgradeCost(lv) + PlaytestHydroReserve)
+                        {
+                            bestLevel = lv; pickRack = r; pickUpgrade = true;
+                            cost = MainGameColony.HydroUpgradeCost(lv);
+                        }
+                    }
+                }
+                if (pickRack >= 0)
+                {
+                    MainGameStarshipInteriorUI.Open();
+                    MainGameStarshipInteriorUI.Instance?.OnBayClicked(MainGameColony.HydroBayIndexFor(pickRack));
+                    if (pickUpgrade) MainGameStarshipInteriorUI.Instance?.OnUpgradeClicked();
+                    hydroFitOpen = true;
+                    PlaytestHydroNote = (pickUpgrade ? $"upgrade rack {pickRack + 1}" : $"fit rack {pickRack + 1}")
+                        + $" cost={cost} week={colony.Week} job={colony.HydroJobActive}";
+                    return Json("wait", "hydro_grow", 0, 0, 1500, PlaytestHydroNote);
+                }
+            }
+
             var scan = MainGameDroneScan.Instance;
             var mission = MainGameSurveyMission.Instance;
 
@@ -135,12 +207,20 @@ namespace GameDevTV.RTS.MainGame
 
             if (mission != null && mission.IsSearching)
             {
-                // End Week finishes the mission immediately (FinishOnEndWeek) — avoids time_1x stuck when paused.
-                if (MainGameHUD.Instance != null)
-                    return Click("end_week_survey", GetEndWeekScreen(), true, "End Week finishes survey");
-
-                return Json("wait", "survey_days", 0, 0, 800,
-                    $"day={mission.DaysElapsed:0.0}/{mission.DaysRequired}");
+                if (SurveyEndWeekShortcut)
+                {
+                    // Old harness shortcut: End Week finishes the mission immediately (FinishOnEndWeek).
+                    if (MainGameHUD.Instance != null)
+                        return Click("end_week_survey", GetEndWeekScreen(), true, "End Week finishes survey");
+                }
+                else if (!mission.StepAdvancedSinceStart(colony))
+                {
+                    // PK 31 (A): let the on-foot team really walk; only the clock moves them.
+                    if (MainGameTimeLapse.Instance != null && MainGameTimeLapse.Instance.CurrentSpeed != PlaytestSurveySpeed)
+                        return Click("time_survey", GetSpeedNormalScreen(), false, "run the clock while the Survey Team walks");
+                    return Json("wait", "survey_walk", 0, 0, 800,
+                        $"{mission.ProgressLine()} (day={mission.DaysElapsed:0.0}/{mission.DaysRequired:0.0})");
+                }
             }
 
             if (BlindBoardOnly && MainGameBlindBot.ShouldRunClock(colony)
@@ -236,7 +316,7 @@ namespace GameDevTV.RTS.MainGame
                     ? "Deep-Core"
                     : "";
             }
-            if (colony.MainGameStep == 3 && colony.TotalBeds() < 20)
+            if (colony.MainGameStep == 3 && colony.TotalBeds() < MainGameData.BedsGoal)
                 return CanAfford(colony, MainGameBuildingId.Habitat) ? "Habitat" : "";
             if (colony.MainGameStep == 4)
             {
@@ -268,7 +348,7 @@ namespace GameDevTV.RTS.MainGame
             {
                 1 when !HasCompleteBuilding(colony, MainGameBuildingId.Aquifer) => MainGameBuildingId.Aquifer,
                 2 when !HasCompleteBuilding(colony, MainGameBuildingId.Oxygen) => MainGameBuildingId.Oxygen,
-                3 when colony.TotalBeds() < 20 => MainGameBuildingId.Habitat,
+                3 when colony.TotalBeds() < MainGameData.BedsGoal => MainGameBuildingId.Habitat,
                 4 when !colony.SecondIceDrill() => MainGameBuildingId.Aquifer,
                 5 when !HasCompleteBuilding(colony, MainGameBuildingId.WindTurbine) => MainGameBuildingId.WindTurbine,
                 _ => null
@@ -397,10 +477,18 @@ namespace GameDevTV.RTS.MainGame
                 return true;
             }
 
+            if (phase == "time_survey")
+            {
+                MainGameTimeLapse.Instance?.SetSpeed(PlaytestSurveySpeed);
+                return true;
+            }
+
             if (phase is "end_week_survey" or "end_week_build" or "end_week_minerals"
                 or "end_week_second_drill" or "storm_end_week")
             {
-                MainGameController.Instance?.EndWeek();
+                // PK 31: unless the old shortcut is on, a harness week skip moves an on-foot Survey Team on with the week.
+                if (SurveyEndWeekShortcut) MainGameController.Instance?.EndWeek();
+                else MainGameSurveyMission.EndWeekKeepingSurvey();
                 return true;
             }
 

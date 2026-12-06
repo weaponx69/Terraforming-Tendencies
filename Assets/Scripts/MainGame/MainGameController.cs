@@ -366,9 +366,45 @@ namespace GameDevTV.RTS.MainGame
 
             SeedIceFromSectors(home);
             EnsureCommandPostVisual(home);
+            RefreshHullTiles();
             ArmResourceFogReapply(4f);
             int patchHex = ComputePatchHexRadius(homeCell);
             Debug.Log($"[MainGameController] Synced {Colony.Board.Tiles.Count} board cells (patch ~{patchHex} hex from camp); full torus play via lazy tiles.");
+        }
+
+        // t73s409: the tiles under the Starship Command Post's hull cannot be built on. Derived here from the seated
+        // ship (not saved), so a loaded or old save gets the same blocking. Never blocks a tile that has a deposit /
+        // ice feature, or that the prologue ice sets contain.
+        readonly HashSet<Vector2Int> hullCells = new();
+
+        /// <summary>Board tile indexes currently blocked by the ship's hull (diagnostics and tests).</summary>
+        public List<int> HullBlockedTiles()
+        {
+            var list = new List<int>();
+            for (int i = 0; i < indexToCell.Count; i++)
+                if (IsHullBlocked(i)) list.Add(i);
+            return list;
+        }
+
+        bool IsHullBlocked(int tile)
+        {
+            if (hullCells.Count == 0 || tile <= 0 || tile >= indexToCell.Count || Colony == null) return false;
+            if (!hullCells.Contains(indexToCell[tile])) return false;
+            var t = Colony.Board.At(tile);
+            if (t.Feature != MainGameFeature.None || t.Building == MainGameBuildingId.CommandPost) return false;
+            return !Colony.Board.FirstIceTiles.Contains(tile) && !Colony.Board.SecondIceTiles.Contains(tile);
+        }
+
+        void RefreshHullTiles()
+        {
+            hullCells.Clear();
+            if (Colony == null) return;
+            Colony.HullBlocked = null;
+            if (!GameDevTV.RTS.Units.StarshipCommandPostMesh.UseStarship) return;
+            var cp = GameDevTV.RTS.Units.StarshipCommandPostMesh.FindCommandPost();
+            if (cp == null) return;
+            GameDevTV.RTS.Units.StarshipCommandPostMesh.CollectHullCells(cp, hullCells);
+            if (hullCells.Count > 0) Colony.HullBlocked = IsHullBlocked;
         }
 
         /// <summary>Hex steps from camp to farthest patch corner (matches planet wrap period).</summary>

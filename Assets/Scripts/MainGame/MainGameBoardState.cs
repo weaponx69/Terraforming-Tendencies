@@ -17,6 +17,10 @@ namespace GameDevTV.RTS.MainGame
         public int RepairLeft;
         /// <summary>The <see cref="MainGameHazard"/> that broke it (for the job list and crew lines).</summary>
         public int BrokenBy;
+        /// <summary>PK 32 (b): shifts of Engineer restart left after a reactor scram (0 = running). Output is 0 meanwhile.</summary>
+        public int ScramLeft;
+        /// <summary>PK 32 (b): this reactor already scrammed during the current dust storm (at most once per storm).</summary>
+        public bool ScrammedThisStorm;
     }
 
     public sealed class MainGameSite

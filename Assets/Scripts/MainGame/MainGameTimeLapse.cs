@@ -292,7 +292,10 @@ namespace GameDevTV.RTS.MainGame
             {
                 weekAccum -= SecondsPerWeekNormal;
                 weekSafety++;
-                MainGameController.Instance?.EndWeek();
+                // PK 31: the week bar rolling is time passing; an on-foot Survey Team keeps walking.
+                MainGameSurveyMission.AutoWeekRoll = true;
+                try { MainGameController.Instance?.EndWeek(); }
+                finally { MainGameSurveyMission.AutoWeekRoll = false; }
             }
 
             weekSw.Stop();
@@ -465,7 +468,9 @@ namespace GameDevTV.RTS.MainGame
             {
                 weekAccum -= SecondsPerWeekNormal;
                 safety++;
-                MainGameController.Instance?.EndWeek();
+                MainGameSurveyMission.AutoWeekRoll = true;
+                try { MainGameController.Instance?.EndWeek(); }
+                finally { MainGameSurveyMission.AutoWeekRoll = false; }
             }
 
             if (weekAccum < SecondsPerWeekNormal)

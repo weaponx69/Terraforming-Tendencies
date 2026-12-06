@@ -1544,7 +1544,7 @@ namespace GameDevTV.RTS.Environment
                             break;
                         case SectorManager.SectorFeature.WaterDeposit:
                             featureLabel = "Water Deposit";
-                            featureFlavor = "Subsurface hydrology cluster — why the dropship landed here.";
+                            featureFlavor = "Subsurface hydrology cluster — why the Starship landed here.";
                             break;
                         case SectorManager.SectorFeature.Glacier:
                             featureLabel = "Glacier";

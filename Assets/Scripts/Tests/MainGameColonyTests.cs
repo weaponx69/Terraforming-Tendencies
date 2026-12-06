@@ -89,7 +89,7 @@ namespace GameDevTV.RTS.Tests
             var c = MainGameColony.CreateLanding();
             c.DebugPlaceComplete(5, MainGameBuildingId.Habitat);
             c.DebugPlaceComplete(6, MainGameBuildingId.Habitat);
-            Assert.AreEqual(20, c.TotalBeds());
+            Assert.AreEqual(20 + MainGameData.ShipStartBunks, c.TotalBeds(), "two Habitats plus the ship's 12 bunks (Brian t84u)");
         }
 
         [Test]
@@ -132,6 +132,23 @@ namespace GameDevTV.RTS.Tests
             c.StartMainGame();
             c.Unlocked.Add(MainGameBuildingId.Oxygen);
             Assert.IsTrue(c.Preview(3, MainGameBuildingId.Oxygen, out _));
+        }
+
+        [Test]
+        public void Preview_UnsurveyedDeposit_RefusesWithSurveyThisSpotFirst()
+        {
+            var c = MainGameColony.CreateLanding();
+            c.StartMainGame();
+            c.Unlocked.Add(MainGameBuildingId.Habitat);
+            c.Board.At(4).Feature = MainGameFeature.Ice;
+            c.Board.At(4).DepositLeft = 40;
+            c.Board.At(4).Revealed = false;
+            Assert.IsFalse(c.Preview(4, MainGameBuildingId.Habitat, out string reason));
+            StringAssert.Contains("Survey this spot first", reason);
+            c.Board.At(5).Revealed = false;
+            c.Board.At(5).Feature = MainGameFeature.None;
+            c.Board.At(5).DepositLeft = 0;
+            Assert.IsTrue(c.Preview(5, MainGameBuildingId.Habitat, out reason), reason);
         }
 
         [Test]
@@ -489,6 +506,7 @@ namespace GameDevTV.RTS.Tests
             c.DebugSetOxygen(80);
             c.DebugSetCrew(10, MainGameData.FaithStart);
             c.DebugLandShuttle();
+            c.DebugAddSettlers(6); // 18 people on 12 ship bunks: unhoused, so Satisfaction keeps falling (Brian t84u)
             c.EndWeek();
             Assert.IsTrue(c.ContractCancelled);
             StringAssert.Contains("satisfaction", c.ContractMessage);
@@ -572,7 +590,7 @@ namespace GameDevTV.RTS.Tests
             string stats = c.StatsText();
             StringAssert.Contains("12 people · working", stats);
             StringAssert.Contains("→ Find ice", stats);
-            StringAssert.Contains("Beds 0/20", stats);
+            StringAssert.Contains("Beds " + MainGameData.ShipStartBunks + "/" + MainGameData.BedsGoal, stats);
             StringAssert.Contains("Air 50 · need 6/shift", stats);
             StringAssert.Contains("No build on the board.", stats);
         }
@@ -602,8 +620,9 @@ namespace GameDevTV.RTS.Tests
             c.DebugPlaceComplete(1, MainGameBuildingId.Habitat);
             c.DebugPlaceComplete(2, MainGameBuildingId.Habitat);
             string stats = c.StatsText();
-            StringAssert.Contains("→ Beds 20/20", stats);
-            StringAssert.Contains("20 are ready", stats);
+            // Two Habitats (20) plus the ship's 12 bunks = 32, which meets the 30-bed goal (t89u).
+            StringAssert.Contains("→ Beds 32/" + MainGameData.BedsGoal, stats);
+            StringAssert.Contains("32 are ready", stats);
             StringAssert.Contains("✓ Find ice", stats);
         }
 
@@ -614,9 +633,12 @@ namespace GameDevTV.RTS.Tests
             c.StartMainGame();
             var briefing = MainGameWeekBriefing.Opening(c);
             Assert.AreEqual("Mara Voss", briefing.Speaker);
+            Assert.AreEqual("FIRST: FIND ICE", briefing.Role);
             Assert.AreEqual(MainGameBriefingTone.Progress, briefing.Tone);
-            StringAssert.Contains("lander is down", briefing.Speech);
+            StringAssert.Contains("FIND ICE", briefing.Speech);
             StringAssert.Contains("Survey Team", briefing.Speech);
+            StringAssert.Contains("Orbital Scan", briefing.Speech);
+            StringAssert.Contains("Click the Starship, then Enter Ship to build a Hydroponics Rack", briefing.Speech);
         }
 
         [Test]
@@ -1723,14 +1745,16 @@ namespace GameDevTV.RTS.Tests
         {
             var c = MainGameColony.CreateLanding();
             c.StartMainGame();
-            Assert.IsTrue(HasAlert(c, "A Commons would make our days off count."));
-            Assert.AreEqual(1, c.ForecastAlerts().Count);
+            Assert.IsFalse(HasAlert(c, "A Commons would make our days off count."));
+            Assert.AreEqual(0, c.ForecastAlerts().Count);
         }
 
         [Test]
         public void Alerts_RestSeatsShort_WarnsBeforeTheWeek()
         {
             var c = Crowd(14);
+            Assert.IsFalse(HasAlert(c, "A Commons would make our days off count."));
+            c.Unlocked.Add(MainGameBuildingId.Commons);
             Assert.IsTrue(HasAlert(c, "A Commons would make our days off count."));
             Assert.IsFalse(HasAlert(c, "will skip their day off"));
         }
@@ -1764,9 +1788,8 @@ namespace GameDevTV.RTS.Tests
             var c = MainGameColony.CreateLanding();
             c.StartMainGame();
             var rest = Complaint(c, "rest");
-            Assert.IsNotNull(rest);
-            StringAssert.Contains("A Commons would make our days off count", rest.Text);
-            Assert.AreEqual(1, c.ForecastComplaints().Count);
+            Assert.IsNull(rest);
+            Assert.AreEqual(0, c.ForecastComplaints().Count);
         }
 
         [Test]
@@ -1801,7 +1824,7 @@ namespace GameDevTV.RTS.Tests
             var beds = Complaint(c, "beds");
             Assert.IsNotNull(beds);
             Assert.AreEqual(1, beds.Level);
-            StringAssert.Contains("The shuttle lands in 2 shifts with 6 more people. We only have 0 beds for 18.", beds.Text);
+            StringAssert.Contains("The shuttle lands in 2 shifts with 6 more people. We only have 12 beds for 18.", beds.Text);
         }
 
         [Test]
@@ -1809,10 +1832,11 @@ namespace GameDevTV.RTS.Tests
         {
             var c = MainGameColony.CreateLanding();
             c.DebugLandShuttle();
+            c.DebugAddSettlers(3); // the ship's 12 bunks house the landing crew now (Brian t84u), so it takes newcomers to run short
             var beds = Complaint(c, "beds");
             Assert.IsNotNull(beds);
             Assert.AreEqual(2, beds.Level);
-            StringAssert.Contains("12 of us have no bed. There are 0 beds for 12 people.", beds.Text);
+            StringAssert.Contains("3 of us have no bed. There are 12 beds for 15 people.", beds.Text);
         }
 
         static MainGameColonist PutOnShift(MainGameColony c, MainGameBuildingId id, ColonistTrait trait, int fatigue)
@@ -1861,16 +1885,18 @@ namespace GameDevTV.RTS.Tests
             var c = MainGameColony.CreateLanding();
             var w = PutOnShift(c, MainGameBuildingId.Oxygen, ColonistTrait.Engineer, 85);
             int n = 0;
+            c.DebugAddSettlers(2); // the ship's 12 bunks count as beds now (Brian t84u), so it takes 12 resting colonists to fill them
+            int bunks = c.TotalBeds();
             foreach (var o in c.Roster)
             {
-                if (o == w || n >= MainGameData.CommandPostRestBunks) continue;
+                if (o == w || n >= bunks) continue;
                 if (o.TrySetState(ColonistState.Resting, c.Week)) n++; // every bunk taken
             }
             var ot = Complaint(c, "overtime");
             Assert.IsNotNull(ot);
             Assert.AreEqual(2, ot.Level);
             Assert.AreEqual(w.Name, ot.Speaker);
-            StringAssert.Contains("I'm working overtime on the Atmosphere Processor shift: fatigue 85, we rest at 80, but there's nowhere to rest: 4 of us fill all 4 beds and bunks.", ot.Text);
+            StringAssert.Contains("I'm working overtime on the Atmosphere Processor shift: fatigue 85, we rest at 80, but there's nowhere to rest: 12 of us fill all 12 beds and bunks.", ot.Text);
             w.Fatigue = 20; // rested
             Assert.IsNull(Complaint(c, "overtime"));
         }
@@ -2030,6 +2056,7 @@ namespace GameDevTV.RTS.Tests
         public void Alerts_ShownOncePerWeek_ThenInTheWeekLog()
         {
             var c = Crowd(14);
+            c.Unlocked.Add(MainGameBuildingId.Commons);
             var first = c.TakeNewAlerts(5);
             Assert.IsTrue(first.Exists(t => t.Contains("A Commons would make our days off count")));
             Assert.IsFalse(c.TakeNewAlerts(5).Exists(t => t.Contains("A Commons would make our days off count")));
@@ -2337,8 +2364,8 @@ namespace GameDevTV.RTS.Tests
         {
             var c = MainGameColony.CreateLanding();
             c.StartMainGame();
-            Assert.IsTrue(HasAlert(c, "A Commons would make our days off count."));
-            Assert.AreEqual(1, c.ForecastAlerts().Count);
+            Assert.IsFalse(HasAlert(c, "A Commons would make our days off count."));
+            Assert.AreEqual(0, c.ForecastAlerts().Count);
             DrainMaterialsTo(c, 30);
             Assert.AreEqual(2, c.AffordableNeededBuildingCount());
             Assert.IsTrue(HasAlert(c, "Engineers: we only have materials for about 2 more buildings"));
@@ -2399,12 +2426,14 @@ namespace GameDevTV.RTS.Tests
             Assert.AreEqual(MainGameBuildingId.Habitat, suggest);
             Assert.IsFalse(wantDrone);
             StringAssert.Contains("Habitat", hint);
-            StringAssert.Contains("20", hint);
+            StringAssert.Contains(MainGameData.BedsGoal.ToString(), hint);
             StringAssert.Contains("Second ice stays hidden", hint);
+            StringAssert.Contains("Enter Ship", hint);
 
             string obj = c.ObjectiveText(out suggest, out wantDrone);
             Assert.AreEqual(MainGameBuildingId.Habitat, suggest);
             StringAssert.Contains("Habitat", obj);
+            StringAssert.Contains(MainGameData.BedsGoal.ToString(), obj);
             StringAssert.Contains("Second ice stays hidden", obj);
 
             StringAssert.Contains("Habitat Domes", MainGameGuidance.StepAdvancedNarration(3));
@@ -2437,7 +2466,7 @@ namespace GameDevTV.RTS.Tests
             string msg = MainGameGuidance.SurveyCompleteHint(c, wantMoreSurvey: true);
             StringAssert.Contains("second ice stays locked", msg);
             StringAssert.Contains("Habitat", msg);
-            StringAssert.Contains("20 beds", msg);
+            StringAssert.Contains(MainGameData.BedsGoal + " beds", msg);
             StringAssert.DoesNotContain("play another Survey Team card to keep exploring", msg);
             StringAssert.DoesNotContain("ice found", msg);
 
@@ -2845,7 +2874,7 @@ namespace GameDevTV.RTS.Tests
             who.Experience = 10;
             c.DebugSetUpgradePoints(5);
             Assert.IsFalse(c.TryUpgradeBuilding(hab, out string early));
-            StringAssert.Contains("unlock after 20 beds", early);
+            StringAssert.Contains("unlock after " + MainGameData.BedsGoal + " beds", early);
             c.DebugSetProgress(4, 8);
             c.DebugSetUpgradePoints(1);
             c.DebugSetCrewUpgradePoints(9); // colonist points cannot pay for buildings (item 19)
@@ -2876,14 +2905,15 @@ namespace GameDevTV.RTS.Tests
             }
             c.DebugPlaceComplete(tile, MainGameBuildingId.Habitat);
             c.Board.At(tile).UpgradeTier = 2;
-            Assert.AreEqual(18, c.TotalBeds());
-            Assert.AreEqual(10, c.BaseBeds());
+            Assert.AreEqual(18 + MainGameData.ShipStartBunks, c.TotalBeds());
+            Assert.AreEqual(10 + MainGameData.ShipStartBunks, c.BaseBeds());
+            Assert.AreEqual(8, c.TotalBeds() - c.BaseBeds(), "the upgrade bonus is in TotalBeds but not in BaseBeds");
             var log = new System.Collections.Generic.List<string>();
             c.StoryCheck(log);
+            // Ship's 12 bunks + one Habitat = 22 base beds, short of 30 (t89u). The +8 upgrade bonus must not clear the gate.
             Assert.AreEqual(3, c.MainGameStep);
             GiveTwoHabitats(c);
-            // GiveTwoHabitats adds two more, plus the upgraded one: base 30, total 38.
-            Assert.GreaterOrEqual(c.BaseBeds(), 20);
+            Assert.GreaterOrEqual(c.BaseBeds(), MainGameData.BedsGoal);
             c.StoryCheck(log);
             Assert.AreEqual(4, c.MainGameStep);
         }

@@ -15,6 +15,9 @@ namespace GameDevTV.RTS.MainGame
         Co2Collector, // PK 25 (b): CO2 from the thin air on any hex (Mars has no gas wells). Appended.
         ScienceLab, // PK 26: research points from a Scientist on shift. Appended.
         SabatierPlant, // PK 26: CO2 + ice to methane and oxygen fuel. Appended.
-        SmallReactor // PK 26: storm-proof Small Nuclear Reactor. Appended.
+        SmallReactor, // PK 26: storm-proof Small Nuclear Reactor. Appended. PK 32 (b): reactor tier 2.
+        Kilopower, // PK 32 (b): tier 1 Kilopower Unit from the landing cargo hold. Appended.
+        ColonyReactor, // PK 32 (b): tier 3 Colony Reactor (research after Keep Playing). Appended.
+        PowerCable // PK 32 (b): conduct-only cable that links a far-sited reactor. Appended.
     }
 }

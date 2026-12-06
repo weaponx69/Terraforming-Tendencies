@@ -38,22 +38,20 @@ namespace GameDevTV.RTS.MainGame
             wantDrone = false;
             if (colony == null) return "Play a card from the hand, click the ground, then let time run (Space or 1x).";
 
+            // Always lead with the single next prologue step, in the same words as the objective.
             string objective = colony.ObjectiveText(out suggest, out wantDrone);
-            if (wantDrone)
-            {
-                return "DO THIS: Play Survey Team → paint toward yellow ? → green [OK]. "
-                    + "Stuck? Orbital Scan (camp energy) pings the nearest target.";
-            }
+            if (string.IsNullOrEmpty(objective)) return "";
+            string lead = objective.StartsWith("DO THIS:", StringComparison.Ordinal)
+                ? objective
+                : "DO THIS: " + objective;
 
-            if (colony.MainGameStep == 5 && !colony.PowerBesideOxygen())
-            {
-                string storm = colony.ObjectiveText(out suggest, out wantDrone);
-                if (storm.StartsWith("Need ", StringComparison.Ordinal)
-                    || storm.StartsWith("No open tile", StringComparison.Ordinal)
-                    || storm.StartsWith("Second drill", StringComparison.Ordinal))
-                    return "DO THIS: " + storm;
-                return "DO THIS: Windmill or Solar within 2 tiles of Atmosphere Processor (wind works in storm).";
-            }
+            // Keep extra how-to after the lead; never replace the current step.
+            string extra = "";
+            if (colony.ReactorNeedsCablesToColony())
+                extra = " Lay Power Cables from the reactor toward the Atmosphere Processor, each within 2 tiles of the last.";
+
+            if (wantDrone && colony.MainGameStep == 0 && !lead.Contains("Orbital Scan"))
+                return lead + " Stuck? Orbital Scan pings the nearest ice." + extra;
 
             if (colony.MainGameStep == 4
                 && colony.IsSecondAquiferUnderConstruction()
@@ -61,25 +59,11 @@ namespace GameDevTV.RTS.MainGame
             {
                 float frac = MainGameTimeLapse.Instance != null ? MainGameTimeLapse.Instance.WeekProgress01 : 0f;
                 string left = MainGameColonyTime.FormatSiteProgress(aquiferDone, aquiferTotal, frac);
-                return $"DO THIS: Second aquifer {left} — run 2x/4x so colony days tick (pause freezes progress).";
+                if (!lead.Contains(left))
+                    return lead + $" Run 2x/4x so colony days tick — {left} left (pause freezes progress)." + extra;
             }
 
-            return colony.MainGameStep switch
-            {
-                0 => objective,
-                1 => "DO THIS: Play Water Ice Aquifer → place within 3 tiles of ice → let time run until built.",
-                2 => colony.AsksForMaterialsMine()
-                    ? (colony.HasSurveyedMineralsDeposit()
-                        ? "DO THIS: Play Deep-Core Mining Laser → place on the surveyed Minerals pad → let time run. It adds 8 materials a shift."
-                        : "DO THIS: Survey Team toward the Minerals yellow ? — then place a Deep-Core Mining Laser on that pad.")
-                    : "DO THIS: Place Atmosphere Processor → let time run. Camp power runs it until you add Solar later.",
-                3 => "DO THIS: Play Modular Habitat Dome and place until beds reach 20 (HUD beds line). Second ice stays hidden until those beds are ready.",
-                4 => objective.Contains("Survey", StringComparison.OrdinalIgnoreCase)
-                    ? "DO THIS: Survey Team toward new ice, then Aquifer beside that deposit."
-                    : "DO THIS: Second Ice Aquifer within 3 tiles of the new ice — then run time while it builds.",
-                5 => "DO THIS: Keep time running — the processor makes AIR each shift; keep Faith & Satisfaction up through the storm.",
-                _ => objective
-            };
+            return lead + extra;
         }
 
         public static string StepWinLine(MainGameColony colony)
@@ -87,12 +71,12 @@ namespace GameDevTV.RTS.MainGame
             if (colony == null) return "";
             return colony.MainGameStep switch
             {
-                0 => "Reveal ice on the map (Survey paint + OK).",
+                0 => "FIND ICE FIRST — reveal ice on the map (Survey paint + OK, then unpause).",
                 1 => "Finish an Ice Aquifer that can reach ice.",
                 2 => colony.AsksForMaterialsMine()
                     ? "Deep-Core Mining Laser finished on a surveyed Minerals pad."
                     : "Atmosphere Processor finished and powered.",
-                3 => "20 beds (two Habitat Domes) ready before the shuttle — second ice stays hidden until then.",
+                3 => $"{MainGameData.BedsGoal} beds (ship bunks plus Habitat Domes or Crew Quarters) ready before the shuttle — second ice stays hidden until then.",
                 4 => colony.SecondIceDrill()
                     ? "Windmill or Solar beside the Atmosphere Processor, then let time run (need materials saved during the run)."
                     : "Second aquifer finished on new ice.",
@@ -154,14 +138,14 @@ namespace GameDevTV.RTS.MainGame
 
         public static string OpeningSpeech(MainGameColony colony)
         {
-            string next = colony?.ObjectiveText(out _, out _) ?? "find ice.";
+            // HGW-32 (t95u): the landing briefing is a find-ice card. The existing opening still shows once per
+            // new run (MainGameController.openingBriefingShown); it is not reshown on load when step > 0.
             return
-                "The lander is down. I'm Mara Voss, colony foreman. The corporation scores this contract on "
-                + "Faith (trust), colonist Satisfaction (work stops below " + MainGameData.WorkThreshold + "), "
-                + "and AIR stored each shift — not just whether you survive one crisis.\n\n"
-                + "Play cards to place buildings, then let time run (Space or 1x) so construction and life-support advance. "
-                + "Yellow hints under the hand tell you the one job that matters.\n\n"
-                + "First objective: " + next;
+                "FIRST: FIND ICE\n\n"
+                + "No ice means no water and no air. The Atmosphere Processor and Ice Aquifer cards stay locked until you find ice.\n\n"
+                + "Play Survey Team, paint a trail toward a yellow ?, press the green [OK], then unpause (Space or 1x) so the search can run. "
+                + "If you cannot see where to look, play Orbital Scan — it points to the nearest ice.\n\n"
+                + "For food: Click the Starship, then Enter Ship to build a Hydroponics Rack. Extra bunks are fitted the same way, not from these cards.";
         }
 
         public static string FaithRecoveryHint(MainGameColony colony)
@@ -178,7 +162,7 @@ namespace GameDevTV.RTS.MainGame
             {
                 1 => "Ice found. The corporation unlocked Ice Aquifer cards.",
                 2 => "First drill online. Build and power the Atmosphere Processor, then a Deep-Core Mining Laser.",
-                3 => "Deep-Core is online. Place Habitat Domes until you have 20 beds for the shuttle crew. Second ice stays hidden until those beds are ready.",
+                3 => $"Deep-Core is online. Fit more bunks in the ship or place Habitat Domes until you have {MainGameData.BedsGoal} beds for the shuttle crew. Second ice stays hidden until those beds are ready.",
                 4 => "Shuttle window handled. Survey and drill the second ice field.",
                 5 => "Second drill done. Storm incoming: storm power, stock AIR, protect Faith.",
                 6 => "Storm survived. Contract complete.",
@@ -223,20 +207,20 @@ namespace GameDevTV.RTS.MainGame
             {
                 if (needMine)
                 {
-                    message = "Search complete — second ice stays locked until you finish a Deep-Core Mining Laser, then Habitat Domes (20 beds). If you're still looking for Minerals, survey another yellow ?.";
+                    message = "Search complete — second ice stays locked until you finish a Deep-Core Mining Laser, then reach " + MainGameData.BedsGoal + " beds (Habitat Domes or Crew Quarters). If you're still looking for Minerals, survey another yellow ?.";
                     return true;
                 }
-                message = "Search complete — second ice stays locked until you build Habitat Domes (need 20 beds, have "
+                message = "Search complete — second ice stays locked until you have " + MainGameData.BedsGoal + " beds (Habitat Domes or Crew Quarters; have "
                     + beds + "). Play Modular Habitat Dome from the hand — more surveys will not uncover it yet.";
                 return true;
             }
 
             if (needMine)
             {
-                message = "This survey can still find Minerals, but second ice stays hidden until a Deep-Core Mining Laser and Habitat Domes (20 beds) are finished.";
+                message = "This survey can still find Minerals, but second ice stays hidden until a Deep-Core Mining Laser and " + MainGameData.BedsGoal + " beds (Habitat Domes or Crew Quarters) are finished.";
                 return true;
             }
-            message = "Second ice stays hidden until Habitat Domes give you 20 beds. This survey will not uncover it yet.";
+            message = "Second ice stays hidden until you have " + MainGameData.BedsGoal + " beds (Habitat Domes or Crew Quarters). This survey will not uncover it yet.";
             return true;
         }
 

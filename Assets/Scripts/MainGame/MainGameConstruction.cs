@@ -33,6 +33,7 @@ namespace GameDevTV.RTS.MainGame
         bool aquiferProximityAtPlacement;
         bool aquiferProximityAtCompletion;
         bool hideMeshesUntilComplete;
+        MainGameBuildRiseVisual rise; // t64u: rising copy, frame and material pile (visual only)
         MainGameSite cachedSite;
         bool siteCached;
         struct SavedRenderer
@@ -132,7 +133,10 @@ namespace GameDevTV.RTS.MainGame
 
             hideMeshesUntilComplete = MainGameController.IsActive;
             if (hideMeshesUntilComplete)
+            {
                 SetBuildingRenderersVisible(false);
+                rise = MainGameBuildRiseVisual.Ensure(transform, tile, PartRenderers());
+            }
             else
                 Apply(0f);
 
@@ -203,6 +207,7 @@ namespace GameDevTV.RTS.MainGame
             float target = Target01();
             if (hideMeshesUntilComplete)
             {
+                if (rise != null) rise.SetTarget(target); // t64u: the copy rises with the same progress value
                 if (Ready(target))
                     Finish();
                 return;
@@ -440,6 +445,16 @@ namespace GameDevTV.RTS.MainGame
         void ClearBuildSite()
         {
             ConstructionScaffold.Clear(transform);
+            MainGameBuildRiseVisual.Clear(transform);
+            rise = null;
+        }
+
+        List<Renderer> PartRenderers()
+        {
+            var list = new List<Renderer>(parts.Count);
+            foreach (var part in parts)
+                if (part.Renderer != null) list.Add(part.Renderer);
+            return list;
         }
 
         void SetBuildingRenderersVisible(bool on)

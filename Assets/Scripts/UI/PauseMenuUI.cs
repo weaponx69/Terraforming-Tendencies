@@ -107,6 +107,8 @@ namespace GameDevTV.RTS.UI
             if (UnityEngine.InputSystem.Keyboard.current != null && UnityEngine.InputSystem.Keyboard.current.escapeKey.wasPressedThisFrame)
             {
                 if (PlayerInput.PlacementGhostActive || MainMenuUI.IsOpen) return;
+                // PK item 30 (a): Esc closes the Starship cutaway first; the next Esc behaves as usual.
+                if (MainGameStarshipInteriorUI.ConsumeEscape()) return;
                 // PK item 28: Esc while riding along returns to the map instead of opening the menu.
                 if (MainGameSpectate.ConsumeEscape()) return;
                 TogglePause();

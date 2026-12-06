@@ -13,8 +13,7 @@ MonoBehaviour:
   m_Name: CommandPostCard
   m_EditorClassIdentifier: 
   cardName: Command Post
-  cardDescription: Deploy a new Command Post to expand your colony's operational
-    range.
+  cardDescription: Our Starship lander, tipped onto its side — a crew deck that sleeps all 12 with room to spare, a cargo hold that carried the colony kit (landing rations, starting Materials, first equipment), and 4 rest-bay bunks for worn-out colonists.
   icon: {fileID: 0}
   hazardEventPrefabs:
   - {fileID: 1125009723413121614, guid: 36b59ac2f00326177ad60b8381efd8bc, type: 3}

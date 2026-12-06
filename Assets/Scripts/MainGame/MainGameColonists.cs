@@ -662,10 +662,12 @@ namespace GameDevTV.RTS.MainGame
                 switch (c.State)
                 {
                     case ColonistState.Building:
+                        if (IsHydroRackBuilder(c)) break;
                         if (c.JobTile < 0 || !(SiteOnTile(c.JobTile) || RepairOnTile(c.JobTile)))
                             c.TrySetState(ColonistState.Idle, Week);
                         break;
                     case ColonistState.Operating:
+                        if (IsHydroRackOperator(c)) break;
                         if (c.JobTile < 0 || c.JobTile >= Board.Tiles.Count)
                         {
                             c.TrySetState(ColonistState.Idle, Week);
@@ -693,6 +695,8 @@ namespace GameDevTV.RTS.MainGame
             ReleaseStaleJobs();
             StaffOperators(MainGameBuildingId.Oxygen);
             StaffOperators(MainGameBuildingId.Greenhouse);
+            StaffHydroRack();
+            TryCrewHydroFit(log);
             // Card hazards: a broken building gets a free Engineer or Builder before new construction.
             CrewRepairs();
 
@@ -983,6 +987,7 @@ namespace GameDevTV.RTS.MainGame
                 Rations += made;
                 log.Add($"+{made} rations from the Greenhouse.");
             }
+            HarvestHydroRack(log, crewWorking);
 
             int eatPerDay = MainGameData.RationsPerColonistPerDay;
             int wasteCap = WasteCapacityPerDay;
@@ -1278,9 +1283,9 @@ namespace GameDevTV.RTS.MainGame
             if (n == 0 || ContractCancelled) return list;
             int days = (int)MainGameColonyTime.DaysPerWeek;
 
-            // Food: landing crates + what the Greenhouses will grow this week.
+            // Food: landing crates + what the Greenhouses and the ship Hydroponics Rack will grow this week.
             int foodNeed = n * MainGameData.RationsPerColonistPerDay * days;
-            int yield = ForecastGreenhouseYield();
+            int yield = ForecastFoodYield();
             int food = AvailableRations;
             if (food + yield < foodNeed)
             {
@@ -1293,7 +1298,7 @@ namespace GameDevTV.RTS.MainGame
                 if (weeks < 3f)
                     Add(list, "food", weeks < 2f ? 2 : 1, $"Rations run out in about {weeks:0.#} shifts — {FoodFix()}");
             }
-            if (food + yield >= foodNeed && CountFinished(MainGameBuildingId.Greenhouse) > 0 && yield == 0 && ColonistsWorking)
+            if (food + yield >= foodNeed && CountFinished(MainGameBuildingId.Greenhouse) > 0 && ForecastGreenhouseYield() == 0 && ColonistsWorking)
                 Add(list, "greenhouse", 1, "Solar Greenhouse will sit idle — no free Grower or Generalist.");
 
             // Water: tanks + Command Post + recycled waste, then only spare ice above the processor's.
@@ -1305,7 +1310,9 @@ namespace GameDevTV.RTS.MainGame
             int spareIce = Math.Max(0, IceStock - keepIce);
             int waterSupply = Water + waterMade + spareIce * MainGameData.WaterPerIce;
             string waterFix = processed < WasteBacklog + produced
-                ? "Habitat Domes recycle more waste into water."
+                ? (CanSuggestBuilding(MainGameBuildingId.Habitat)
+                    ? "Habitat Domes recycle more waste into water."
+                    : "keep an Ice Aquifer running so there is spare ice for water.")
                 : $"ice above {keepIce} can be refined into water.";
             if (waterSupply < waterNeed)
             {
@@ -1329,7 +1336,11 @@ namespace GameDevTV.RTS.MainGame
                 needers++;
             }
             if (needers > CommonsDayOffSeats)
-                Add(list, "rest", 1, "A Commons would make our days off count.");
+            {
+                string restFix = RestFix();
+                if (!string.IsNullOrEmpty(restFix))
+                    Add(list, "rest", 1, restFix);
+            }
 
             string engineers = EngineersMaterialsWarning();
             if (!string.IsNullOrEmpty(engineers))
@@ -1348,13 +1359,13 @@ namespace GameDevTV.RTS.MainGame
                 if (endOfWeek > MainGameData.WasteStorage)
                 {
                     if (wasteWeeksOver >= MainGameData.WasteSickWeeks - 1)
-                        Add(list, "waste", 3, $"Waste stays over {MainGameData.WasteStorage} again this shift — someone will fall sick. Build Habitat Domes (+{MainGameData.HabitatWastePerDay} a day each).");
+                        Add(list, "waste", 3, $"Waste stays over {MainGameData.WasteStorage} again this shift — someone will fall sick. {Cap(WasteFix())}");
                     else
-                        Add(list, "waste", 2, $"Waste passes {MainGameData.WasteStorage} this shift — morale will fall. Build Habitat Domes (+{MainGameData.HabitatWastePerDay} a day each).");
+                        Add(list, "waste", 2, $"Waste passes {MainGameData.WasteStorage} this shift — morale will fall. {Cap(WasteFix())}");
                 }
                 else if (WasteBacklog + netPerDay * days * 2 > MainGameData.WasteStorage)
                 {
-                    Add(list, "waste", 1, $"Waste reaches {MainGameData.WasteStorage} in about 2 shifts — build Habitat Domes (+{MainGameData.HabitatWastePerDay} a day each).");
+                    Add(list, "waste", 1, $"Waste reaches {MainGameData.WasteStorage} in about 2 shifts — {WasteFix()}");
                 }
             }
 
@@ -1495,9 +1506,12 @@ namespace GameDevTV.RTS.MainGame
         {
             int days = (int)MainGameColonyTime.DaysPerWeek;
             int need = Math.Max(1, Roster.Count * MainGameData.RationsPerColonistPerDay * days);
-            int grown = ForecastGreenhouseYield();
+            int grown = ForecastFoodYield();
             int food = AvailableRations;
             int finished = CountFinished(MainGameBuildingId.Greenhouse);
+            string hydro = HydroFoodFix();
+            if (finished == 0 && !Unlocked.Contains(MainGameBuildingId.Greenhouse) && !string.IsNullOrEmpty(hydro))
+                return Cap(hydro);
             if (finished > 0 && ColonistsWorking && grown == 0)
                 return "The Solar Greenhouse needs a Grower or Generalist on shift.";
             if (food + grown >= need && finished > 0)
@@ -1516,6 +1530,10 @@ namespace GameDevTV.RTS.MainGame
 
         string FoodFix()
         {
+            string hydro = HydroFoodFix();
+            if (!string.IsNullOrEmpty(hydro) && CountFinished(MainGameBuildingId.Greenhouse) == 0
+                && !Unlocked.Contains(MainGameBuildingId.Greenhouse))
+                return hydro;
             int finished = CountFinished(MainGameBuildingId.Greenhouse);
             bool building = false;
             foreach (var s in Board.Sites)
@@ -1524,12 +1542,56 @@ namespace GameDevTV.RTS.MainGame
                 return "the Solar Greenhouse needs a Grower or Generalist on shift.";
             if (building)
                 return "a Solar Greenhouse is still building.";
+            if (!string.IsNullOrEmpty(hydro) && ForecastFoodYield() < Roster.Count * MainGameData.RationsPerColonistPerDay * (int)MainGameColonyTime.DaysPerWeek)
+                return hydro;
             if (Unlocked.Contains(MainGameBuildingId.Greenhouse))
                 return finished > 0 ? "build another Solar Greenhouse." : "build a Solar Greenhouse.";
             return "the Solar Greenhouse card unlocks when the beds goal is done.";
         }
 
-        string RestFix() => "A Commons would make our days off count.";
+        string RestFix() =>
+            CanSuggestBuilding(MainGameBuildingId.Commons)
+                ? "A Commons would make our days off count."
+                : "";
+
+        bool CanSuggestBuilding(MainGameBuildingId id)
+        {
+            if (Unlocked.Contains(id)) return true;
+            if (CountFinished(id) > 0) return true;
+            foreach (var s in Board.Sites)
+                if (s.Id == id) return true;
+            return false;
+        }
+
+        bool CanFitMoreCrewQuarters()
+        {
+            for (int q = 0; q < CrewQuartersCount; q++)
+                if (CrewQuartersStateOf(q) == MainGameHydroRackState.ReadyToFit)
+                    return true;
+            return false;
+        }
+
+        string BedFix()
+        {
+            var hab = MainGameData.Get(MainGameBuildingId.Habitat);
+            int extra = MainGameData.CrewQuartersBunksPerBay;
+            if (CrewQuartersJobActive)
+                return "Crew Quarters are still being fitted (click the Starship, then Enter Ship).";
+            bool quarters = CanFitMoreCrewQuarters();
+            bool habitat = CanSuggestBuilding(MainGameBuildingId.Habitat);
+            if (quarters && habitat)
+                return $"Click the Starship, then Enter Ship, to fit Crew Quarters (+{extra} bunks), or build a Modular Habitat Dome (+{hab.Beds} beds).";
+            if (quarters)
+                return $"Click the Starship, then Enter Ship, to fit Crew Quarters (+{extra} bunks).";
+            if (habitat)
+                return $"Build a Modular Habitat Dome (+{hab.Beds} beds).";
+            return "The ship's bunks are in use. Habitat Domes unlock after the Deep-Core Mining Laser.";
+        }
+
+        string WasteFix() =>
+            CanSuggestBuilding(MainGameBuildingId.Habitat)
+                ? $"build Habitat Domes (+{MainGameData.HabitatWastePerDay} a day each)."
+                : "the Command Post handles waste until Habitat Domes unlock after the Deep-Core Mining Laser.";
 
         // ── HUD readout ──────────────────────────────────────────────────────────
 
@@ -1778,14 +1840,15 @@ namespace GameDevTV.RTS.MainGame
             int days = (int)MainGameColonyTime.DaysPerWeek;
 
             int foodNeed = n * MainGameData.RationsPerColonistPerDay * days;
-            int yield = ForecastGreenhouseYield();
+            int yield = ForecastFoodYield();
             int food = AvailableRations;
+            string grownPhrase = yield > 0 ? $", we grow {yield}" : "";
             if (food + yield < foodNeed)
             {
                 int shortMeals = foodNeed - food - yield;
-                string grown = yield > 0 ? $" and the greenhouses grow {yield}" : "";
+                string grown = yield > 0 ? $" and we grow {yield}" : "";
                 string text = food <= 0
-                    ? $"We're out of food. We eat {foodNeed} meals a shift{(yield > 0 ? $", the greenhouses grow {yield}" : "")} and we're {shortMeals} short. {Cap(FoodFix())}"
+                    ? $"We're out of food. We eat {foodNeed} meals a shift{grownPhrase} and we're {shortMeals} short. {Cap(FoodFix())}"
                     : $"Food runs out this shift. We have {food} rations{grown}, we eat {foodNeed} a shift, so we're {shortMeals} meals short. {Cap(FoodFix())}";
                 list.Add(MakeComplaint("food", 2, FoodSpeaker(), text));
             }
@@ -1794,12 +1857,11 @@ namespace GameDevTV.RTS.MainGame
                 float weeks = food / (float)(foodNeed - yield);
                 if (weeks <= 3f)
                     list.Add(MakeComplaint("food", 1, FoodSpeaker(),
-                        $"We've got about {weeks:0.#} shifts of food left ({food} rations, we eat {foodNeed} a shift{(yield > 0 ? $", greenhouses grow {yield}" : "")}). {Cap(FoodFix())}"));
+                        $"We've got about {weeks:0.#} shifts of food left ({food} rations, we eat {foodNeed} a shift{(yield > 0 ? $", we grow {yield}" : "")}). {Cap(FoodFix())}"));
             }
 
             int beds = TotalBeds();
-            var hab = MainGameData.Get(MainGameBuildingId.Habitat);
-            string bedFix = $"Build another Modular Habitat Dome (+{hab.Beds} beds).";
+            string bedFix = BedFix();
             if (ShuttleLanded && beds < n)
             {
                 int without = n - beds;
@@ -1827,8 +1889,11 @@ namespace GameDevTV.RTS.MainGame
                 needers++;
             }
             if (needers > CommonsDayOffSeats)
-                list.Add(MakeComplaint("rest", 1, BedSpeaker(),
-                    "A Commons would make our days off count."));
+            {
+                string restFix = RestFix();
+                if (!string.IsNullOrEmpty(restFix))
+                    list.Add(MakeComplaint("rest", 1, BedSpeaker(), restFix));
+            }
 
             var overtime = OvertimeComplaint();
             if (overtime != null) list.Add(overtime);
@@ -1891,7 +1956,7 @@ namespace GameDevTV.RTS.MainGame
                     return MakeComplaint("overtime", 2, who,
                         $"I'm working overtime {job}: fatigue {who.Fatigue}, we rest at {limit}, but the build has to finish first.{others} Give the next build to someone fresher so I can take a shift off.");
                 var relief = FindShiftRelief(who);
-                string dome = $"another Modular Habitat Dome, +{MainGameData.Get(MainGameBuildingId.Habitat).Beds} beds";
+                string dome = BedFix().TrimEnd('.');
                 string fix = relief != null
                     ? $"Free up a bed ({dome}) so {relief.FirstName} can take my shift."
                     : $"We need a free bed ({dome}) and another {need} for {ShiftNoun(who)}.";
@@ -2197,13 +2262,10 @@ namespace GameDevTV.RTS.MainGame
             int beds = TotalBeds();
             int needBeds = Roster.Count + 1;
             if (beds < needBeds)
-            {
-                var hab = MainGameData.Get(MainGameBuildingId.Habitat);
-                return $"Not enough beds — {beds} beds for {needBeds} people. Build a Modular Habitat Dome first (+{hab.Beds} beds).";
-            }
+                return $"Not enough beds — {beds} beds for {needBeds} people. {BedFix()}";
             int days = (int)MainGameColonyTime.DaysPerWeek;
             int foodNeed = needBeds * MainGameData.RationsPerColonistPerDay * days;
-            int yield = ForecastGreenhouseYield();
+            int yield = ForecastFoodYield();
             int food = AvailableRations;
             if (foodNeed > yield)
             {
@@ -2251,6 +2313,7 @@ namespace GameDevTV.RTS.MainGame
         ColonistTrait ShiftTrait(MainGameColonist worker)
         {
             if (worker.State == ColonistState.Researching) return ColonistTrait.Scientist;
+            if (IsHydroRackOperator(worker)) return ColonistTrait.Grower | ColonistTrait.Generalist;
             if (worker.State == ColonistState.Operating && worker.JobTile >= 0 && worker.JobTile < Board.Tiles.Count)
                 return OperatorFor(Board.At(worker.JobTile).Building);
             return ColonistTrait.None;
@@ -2268,6 +2331,7 @@ namespace GameDevTV.RTS.MainGame
         string ShiftNoun(MainGameColonist worker)
         {
             if (worker.State == ColonistState.Researching) return "research";
+            if (IsHydroRackOperator(worker)) return "the Hydroponics Rack shift";
             if (worker.State == ColonistState.Operating && worker.JobTile >= 0 && worker.JobTile < Board.Tiles.Count)
                 return $"the {MainGameData.Get(Board.At(worker.JobTile).Building).DisplayName} shift";
             return "my shift";

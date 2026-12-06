@@ -1,0 +1,136 @@
+using System.Collections.Generic;
+using NUnit.Framework;
+using GameDevTV.RTS.MainGame;
+using GameDevTV.RTS.Units;
+using UnityEngine;
+
+namespace GameDevTV.RTS.Tests
+{
+    /// <summary>t73s409 / t74u: the Starship Command Post blocks the tiles under its hull, and the seated ship does not sit on a deposit.</summary>
+    public class StarshipCommandPostTests
+    {
+        GameObject root;
+
+        [TearDown]
+        public void Cleanup()
+        {
+            if (root != null) Object.DestroyImmediate(root);
+        }
+
+        // A Command Post root at the real scale with the ship mesh on a "Site Mesh" child, no yaw / tilt:
+        // the airlock pivot is the origin and the ship's +X (nose) points to world -X (the mesh is turned 180 degrees).
+        Transform MakeShip()
+        {
+            root = new GameObject("CP");
+            root.transform.localScale = Vector3.one * 1.42f;
+            var site = new GameObject("Site Mesh");
+            site.transform.SetParent(root.transform, false);
+            site.AddComponent<MeshFilter>().sharedMesh = StarshipCommandPostMesh.Mesh;
+            return root.transform;
+        }
+
+        [Test]
+        public void CommandPost_BlocksHullTiles_PreviewRefusesWithAReason()
+        {
+            var colony = MainGameColony.CreateLanding();
+            int tile = colony.Board.Tiles.Count - 1;
+            Assert.AreEqual(MainGameBuildingId.None, colony.Board.At(tile).Building);
+            colony.HullBlocked = i => i == tile;
+            bool ok = colony.Preview(tile, MainGameBuildingId.Habitat, out string reason);
+            Assert.IsFalse(ok);
+            Assert.AreEqual("The Starship Command Post is here.", reason);
+            colony.HullBlocked = null;
+            colony.Preview(tile, MainGameBuildingId.Habitat, out reason);
+            Assert.AreNotEqual("The Starship Command Post is here.", reason, "without the hook the tile is not hull-blocked");
+        }
+
+        [Test]
+        public void Hull_InsideHull_MatchesTheTrueScaleFootprint()
+        {
+            var cp = MakeShip();
+            const float m = StarshipCommandPostMesh.WorldPerMeter;
+            Assert.IsTrue(StarshipCommandPostMesh.InsideHull(cp, new Vector3(-10f * m, 0f, 0f), 0f), "10 m up the ship from the airlock");
+            Assert.IsTrue(StarshipCommandPostMesh.InsideHull(cp, new Vector3(0f, 0f, 3f * m), 0f), "3 m to the side of the axis");
+            Assert.IsFalse(StarshipCommandPostMesh.InsideHull(cp, new Vector3(0f, 0f, 7f * m), 0f), "7 m to the side is outside a 9 m hull");
+            Assert.IsFalse(StarshipCommandPostMesh.InsideHull(cp, new Vector3(+35f * m, 0f, 0f), 0f), "past the engines");
+            Assert.IsFalse(StarshipCommandPostMesh.InsideHull(cp, new Vector3(-30f * m, 0f, 0f), 0f), "past the nose tip (21 m)");
+            Assert.IsTrue(StarshipCommandPostMesh.InsideHull(cp, new Vector3(0f, 0f, 7f * m), 3f * m), "a margin widens the footprint");
+        }
+
+        [Test]
+        public void Hull_IsFiftyMetresLongAndNineAcross()
+        {
+            Assert.AreEqual(50f, StarshipCommandPostMesh.Length, 0.01f);
+            Assert.AreEqual(9f, StarshipCommandPostMesh.Radius * 2f, 0.01f);
+            var b = StarshipCommandPostMesh.Mesh.bounds;
+            Assert.GreaterOrEqual(b.size.x / StarshipCommandPostMesh.MeterToLocal, 50f);
+        }
+
+        [Test]
+        public void VisualHalfWidth_IncludesFlapsLiftAndAirbags()
+        {
+            // Mid-barrel hull is 4.5 m; aft flaps add 4.2 m; airbags reach ~6.9 m between the flap sets.
+            Assert.Greater(StarshipCommandPostMesh.VisualHalfWidth(StarshipCommandPostMesh.AftX + 6f), 8.0f);
+            Assert.Greater(StarshipCommandPostMesh.VisualHalfWidth(0f), 6.5f);
+            Assert.Greater(StarshipCommandPostMesh.VisualHalfWidth(0f), StarshipCommandPostMesh.RadiusAt(0f));
+        }
+
+        [Test]
+        public void Hull_SeatNeverSitsOnADeposit()
+        {
+            var deposits = new HashSet<Vector2Int>();
+            var footprint = new HashSet<Vector2Int>();
+            int layouts = 0, cleared = 0, nudged = 0, unavoidable = 0;
+            string firstFail = null;
+            // A spread of landing cells, the same region the landing-layout tests use.
+            for (int x = 300; x < 340; x += 4)
+            for (int y = 100; y < 140; y += 4)
+            {
+                var cp = new Vector2Int(x, y);
+                var outer = Random.state;
+                LandingSiteResourceLayout layout;
+                try { layout = LandingSiteResourceLayout.Create(cp); }
+                finally { Random.state = outer; }
+                deposits.Clear();
+                deposits.Add(layout.IcePrimary);
+                deposits.Add(layout.IceSecondary);
+                if (layout.MineralVein != null)
+                    foreach (var v in layout.MineralVein) deposits.Add(v);
+                deposits.Add(layout.IronBody);
+                deposits.Add(layout.GasFissure);
+                deposits.Add(layout.RegolithField);
+                deposits.Add(layout.FeatureCell);
+                deposits.Remove(cp);
+                Vector3 cpWorld = GameDevTV.RTS.Player.ColonyTileGrid.CellToWorld(cp, 0f);
+                Assert.IsTrue(StarshipCommandPostMesh.TryPickClearSeat(cpWorld, deposits, out float yaw, out Vector3 offset, out int overlaps),
+                    "picker must return a candidate at " + cp);
+                layouts++;
+                if (overlaps == 0)
+                {
+                    cleared++;
+                    if (offset.sqrMagnitude > 1e-4f) nudged++;
+                }
+                else unavoidable++;
+                foreach (var d in deposits)
+                {
+                    bool inside = StarshipCommandPostMesh.InsideVisualFootprint(cpWorld, yaw, offset,
+                        GameDevTV.RTS.Player.ColonyTileGrid.CellToWorld(d, 0f), StarshipCommandPostMesh.DepositAvoidMarginWorld);
+                    if (overlaps == 0 && inside)
+                        firstFail ??= $"clear pick still covers deposit {d} at cmd {cp} yaw={yaw} off={offset}";
+                }
+                int under = 0;
+                foreach (var d in deposits)
+                    if (StarshipCommandPostMesh.InsideVisualFootprint(cpWorld, yaw, offset,
+                        GameDevTV.RTS.Player.ColonyTileGrid.CellToWorld(d, 0f), StarshipCommandPostMesh.DepositAvoidMarginWorld))
+                        under++;
+                Assert.AreEqual(under, overlaps, "overlap count must match grazed deposit tiles at cmd " + cp);
+            }
+            Assert.IsNull(firstFail, firstFail);
+            Assert.Greater(layouts, 50, "should sample many landing cells");
+            Assert.AreEqual(0, unavoidable, "every sampled landing layout should have a clear yaw or in-cell nudge");
+            Assert.Greater(cleared, 0);
+            // nudged is recorded so a future tightening can see how often a nudge was required; it may be zero.
+            Assert.GreaterOrEqual(nudged, 0);
+        }
+    }
+}

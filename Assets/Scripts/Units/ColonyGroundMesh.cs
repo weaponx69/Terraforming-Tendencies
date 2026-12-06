@@ -84,6 +84,20 @@ namespace GameDevTV.RTS.Units
         /// </summary>
         static void ShowCommandPostModel(GameObject root)
         {
+            // t70u: the Starship Command Post is the default. StarshipCommandPostMesh.UseStarship = false brings back
+            // the lander model below (untouched). Same Site Mesh renderer, pivot, scale and colliders either way.
+            if (StarshipCommandPostMesh.UseStarship)
+            {
+                var ship = FindVisual(root);
+                var shipFilter = ship != null ? ship.GetComponent<MeshFilter>() : null;
+                if (shipFilter != null)
+                {
+                    shipFilter.sharedMesh = StarshipCommandPostMesh.Mesh;
+                    ship.sharedMaterials = StarshipCommandPostMesh.Materials;
+                    StarshipCommandPostMesh.Seat(ship.transform); // t72u: lie along the ground slope (visual only)
+                    return;
+                }
+            }
             if (!commandPostModelLooked)
             {
                 commandPostModelLooked = true;

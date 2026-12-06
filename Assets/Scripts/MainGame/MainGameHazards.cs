@@ -141,7 +141,8 @@ namespace GameDevTV.RTS.MainGame
             MainGameBuildingId.SabatierPlant or MainGameBuildingId.Co2Collector => MainGameRiskCategory.Fuel,
             MainGameBuildingId.Habitat or MainGameBuildingId.Commons => MainGameRiskCategory.Habitat,
             MainGameBuildingId.Greenhouse => MainGameRiskCategory.Greenhouse,
-            MainGameBuildingId.Solar or MainGameBuildingId.WindTurbine or MainGameBuildingId.SmallReactor => MainGameRiskCategory.Power,
+            MainGameBuildingId.Solar or MainGameBuildingId.WindTurbine or MainGameBuildingId.SmallReactor
+                or MainGameBuildingId.Kilopower or MainGameBuildingId.ColonyReactor => MainGameRiskCategory.Power,
             MainGameBuildingId.Oxygen or MainGameBuildingId.ScienceLab => MainGameRiskCategory.Equipment,
             _ => MainGameRiskCategory.None
         };
@@ -154,7 +155,7 @@ namespace GameDevTV.RTS.MainGame
             MainGameBuildingId.Habitat or MainGameBuildingId.Commons => MainGameHazard.PressureLeak,
             MainGameBuildingId.Greenhouse => MainGameHazard.CropWilt,
             MainGameBuildingId.Solar or MainGameBuildingId.WindTurbine => MainGameHazard.PowerOutage,
-            MainGameBuildingId.SmallReactor => MainGameHazard.CoolantFault,
+            MainGameBuildingId.SmallReactor or MainGameBuildingId.Kilopower or MainGameBuildingId.ColonyReactor => MainGameHazard.CoolantFault,
             MainGameBuildingId.Oxygen or MainGameBuildingId.ScienceLab => MainGameHazard.EquipmentBreakdown,
             _ => MainGameHazard.None
         };
@@ -169,12 +170,12 @@ namespace GameDevTV.RTS.MainGame
             MainGameBuildingId.Greenhouse => GreenhouseChance,
             MainGameBuildingId.Solar => SolarChance,
             MainGameBuildingId.WindTurbine => WindChance,
-            MainGameBuildingId.SmallReactor => ReactorChance,
+            MainGameBuildingId.SmallReactor or MainGameBuildingId.Kilopower or MainGameBuildingId.ColonyReactor => ReactorChance,
             MainGameBuildingId.Oxygen or MainGameBuildingId.ScienceLab => EquipmentChance,
             _ => 0f
         };
 
-        public static bool BuildingIsStrong(MainGameBuildingId id) => id == MainGameBuildingId.SmallReactor;
+        public static bool BuildingIsStrong(MainGameBuildingId id) => MainGameColony.IsReactor(id);
 
         /// <summary>The card's own risk row. <paramref name="rarity"/> is the CardRarity int (0 Common .. 3 Epic).</summary>
         public static MainGameCardRisk RiskForBuilding(MainGameBuildingId id, int rarity)
@@ -251,7 +252,7 @@ namespace GameDevTV.RTS.MainGame
             MainGameHazard.PressureLeak => new[] { MainGameBuildingId.Habitat, MainGameBuildingId.Commons },
             MainGameHazard.CropWilt => new[] { MainGameBuildingId.Greenhouse },
             MainGameHazard.PowerOutage => new[] { MainGameBuildingId.Solar, MainGameBuildingId.WindTurbine },
-            MainGameHazard.CoolantFault => new[] { MainGameBuildingId.SmallReactor },
+            MainGameHazard.CoolantFault => new[] { MainGameBuildingId.SmallReactor, MainGameBuildingId.Kilopower, MainGameBuildingId.ColonyReactor },
             MainGameHazard.EquipmentBreakdown => new[] { MainGameBuildingId.ScienceLab, MainGameBuildingId.Oxygen,
                 MainGameBuildingId.RegolithProcessor, MainGameBuildingId.Co2Collector, MainGameBuildingId.SabatierPlant },
             _ => new MainGameBuildingId[0] // marsquake, meteorite: any finished building but the Command Post

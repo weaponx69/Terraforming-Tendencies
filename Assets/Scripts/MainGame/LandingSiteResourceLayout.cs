@@ -417,6 +417,6 @@ namespace GameDevTV.RTS.MainGame
         }
 
         public static string LandingFlavorLine =>
-            "Dropship on the orbital survey's landing ellipse — water and ore clusters were already mapped in this basin.";
+            "Starship on the orbital survey's landing ellipse — water and ore clusters were already mapped in this basin.";
     }
 }

@@ -86,6 +86,22 @@ namespace GameDevTV.RTS.MainGame
                 id = MainGameBuildingId.SabatierPlant;
                 return true;
             }
+            // PK 32 (b): reactor tiers and the cable, before the generic checks below.
+            if (n.IndexOf("Kilopower", StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                id = MainGameBuildingId.Kilopower;
+                return true;
+            }
+            if (n.IndexOf("Colony Reactor", StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                id = MainGameBuildingId.ColonyReactor;
+                return true;
+            }
+            if (n.IndexOf("Power Cable", StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                id = MainGameBuildingId.PowerCable;
+                return true;
+            }
             if (n.IndexOf("Nuclear Reactor", StringComparison.OrdinalIgnoreCase) >= 0)
             {
                 id = MainGameBuildingId.SmallReactor;

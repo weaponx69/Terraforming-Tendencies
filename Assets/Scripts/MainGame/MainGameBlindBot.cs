@@ -41,7 +41,7 @@ namespace GameDevTV.RTS.MainGame
 
             if (!o.HasOxygenOnMap && o.CanAfford(MainGameBuildingId.Oxygen))
                 return "Atmosphere";
-            if (o.BedsOnMap < 20 && o.CanAfford(MainGameBuildingId.Habitat))
+            if (o.BedsOnMap < MainGameData.BedsGoal && o.CanAfford(MainGameBuildingId.Habitat))
                 return "Habitat";
             if (o.FinishedAquifers < 1 && o.CanAfford(MainGameBuildingId.Aquifer))
                 return "Aquifer";

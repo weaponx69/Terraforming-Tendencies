@@ -22,6 +22,143 @@ namespace GameDevTV.RTS.MainGame
         /// <summary>Max new path tiles revealed per frame while the clock runs (timescale-safe).</summary>
         public const int MaxRevealTilesPerFrame = 4;
 
+        // ── PK item 31 option A (APPROVED Brian t75s433, 2026-12-05): the team walks the trail on foot at the
+        // colonist walk speed on the colony clock, scans each trail tile for ScanSeconds, and walks home.
+        // A tile, its deposits and ghosts (and ice within HarvestRange) are found only when that scan ends. ──
+
+        /// <summary>Scaled seconds a surveyor stands and scans at each trail tile (the scanner sweep).</summary>
+        public const float ScanSeconds = 4f;
+        /// <summary>Side-by-side spacing of the two surveyors (game units, either side of the trail line).</summary>
+        public const float SurveyorLaneOffset = 0.22f;
+        /// <summary>Walk speed on the colony clock: the colonists' low-g walk (t62u), game units per scaled second.</summary>
+        public const float WalkSpeed = MainGameColonistDots.VisualWalkSpeed;
+
+        public static float SecondsPerColonyDay => MainGameTimeLapse.SecondsPerWeekNormal / MainGameColonyTime.DaysPerWeek;
+
+        /// <summary>
+        /// Set by an automatic week roll (the week bar filling, a day step): time really passed, so the survey keeps
+        /// walking. A direct End Week (diagnostics, the hidden End Shift button) still finishes the survey at once.
+        /// </summary>
+        public static bool AutoWeekRoll;
+
+        public enum FootPhase { WalkingOut, Scanning, WalkingHome, Home }
+
+        /// <summary>The on-foot timeline: door → each trail tile (walk, then scan) → door. Seconds are colony-clock (scaled) seconds.</summary>
+        public sealed class FootPlan
+        {
+            public Vector3 Door;
+            public readonly List<Vector3> Trail = new();
+            public readonly List<float> ArriveAt = new();
+            public readonly List<float> ScanEndAt = new();
+            public float HomeAt;
+        }
+
+        static float Flat(Vector3 a, Vector3 b)
+        {
+            a.y = 0f;
+            b.y = 0f;
+            return Vector3.Distance(a, b);
+        }
+
+        public static FootPlan BuildFootPlan(Vector3 door, IList<Vector3> trail, float walkSpeed, float scanSeconds)
+        {
+            var p = new FootPlan { Door = door };
+            float v = Mathf.Max(0.01f, walkSpeed);
+            float t = 0f;
+            Vector3 at = door;
+            if (trail != null)
+            {
+                for (int i = 0; i < trail.Count; i++)
+                {
+                    t += Flat(at, trail[i]) / v;
+                    p.Trail.Add(trail[i]);
+                    p.ArriveAt.Add(t);
+                    t += Mathf.Max(0f, scanSeconds);
+                    p.ScanEndAt.Add(t);
+                    at = trail[i];
+                }
+            }
+            t += Flat(at, door) / v;
+            p.HomeAt = t;
+            return p;
+        }
+
+        /// <summary>Trail tiles whose scan has finished by time <paramref name="t"/> (0 before the first scan ends).</summary>
+        public static int ScansDoneAt(FootPlan p, float t)
+        {
+            if (p == null) return 0;
+            int n = 0;
+            while (n < p.ScanEndAt.Count && t >= p.ScanEndAt[n]) n++;
+            return n;
+        }
+
+        /// <summary>Where the team is at time <paramref name="t"/>. <paramref name="tile"/> is the plan index walked to or scanned (-1 going home).</summary>
+        public static FootPhase PoseAt(FootPlan p, float t, out Vector3 pos, out Vector3 dir, out int tile, out float scanT)
+        {
+            scanT = 0f;
+            tile = -1;
+            if (p == null)
+            {
+                pos = Vector3.zero;
+                dir = Vector3.forward;
+                return FootPhase.Home;
+            }
+            Vector3 prev = p.Door;
+            float prevT = 0f;
+            for (int i = 0; i < p.Trail.Count; i++)
+            {
+                if (t < p.ArriveAt[i])
+                {
+                    float u = p.ArriveAt[i] > prevT ? Mathf.Clamp01((t - prevT) / (p.ArriveAt[i] - prevT)) : 1f;
+                    pos = Vector3.Lerp(prev, p.Trail[i], u);
+                    dir = p.Trail[i] - prev;
+                    tile = i;
+                    return FootPhase.WalkingOut;
+                }
+                if (t < p.ScanEndAt[i])
+                {
+                    pos = p.Trail[i];
+                    dir = p.Trail[i] - prev;
+                    tile = i;
+                    scanT = t - p.ArriveAt[i];
+                    return FootPhase.Scanning;
+                }
+                if (Flat(prev, p.Trail[i]) > 0.001f) dir = p.Trail[i] - prev;
+                prev = p.Trail[i];
+                prevT = p.ScanEndAt[i];
+            }
+            dir = p.Door - prev;
+            if (t < p.HomeAt)
+            {
+                float u = p.HomeAt > prevT ? Mathf.Clamp01((t - prevT) / (p.HomeAt - prevT)) : 1f;
+                pos = Vector3.Lerp(prev, p.Door, u);
+                return FootPhase.WalkingHome;
+            }
+            pos = p.Door;
+            return FootPhase.Home;
+        }
+
+        /// <summary>Colony days for a <paramref name="tiles"/>-hex trail walked straight out from camp and back, scanning each hex.</summary>
+        public static float EstimateTripDays(int tiles)
+        {
+            tiles = Mathf.Max(1, tiles);
+            float hex = ColonyTileGrid.TileSize * Mathf.Sqrt(3f);
+            float seconds = 2f * tiles * hex / Mathf.Max(0.01f, WalkSpeed) + tiles * ScanSeconds;
+            return seconds / SecondsPerColonyDay;
+        }
+
+        /// <summary>"about 8 weeks" / "about 9 days".</summary>
+        public static string TripLengthText(float days)
+        {
+            if (days < 14f) return $"about {Mathf.Max(1, Mathf.RoundToInt(days))} day{(Mathf.RoundToInt(days) == 1 ? "" : "s")}";
+            return $"about {Mathf.RoundToInt(days / MainGameColonyTime.DaysPerWeek)} weeks";
+        }
+
+        FootPlan plan;
+        readonly List<int> planPathIndex = new();
+        int scansDone;
+        int stepAtStart = -1;
+
         public bool IsSearching { get; private set; }
         public float DaysRequired { get; private set; }
 
@@ -110,17 +247,17 @@ namespace GameDevTV.RTS.MainGame
             DaysElapsed = 0f;
             dayAccum = 0f;
             revealedThrough = -1;
+            scansDone = 0;
             IsSearching = true;
 
             BuildWaypoints();
-            // Crew and drones stay off. The search still takes its colony days,
-            // then the road and the reveal land together.
-            // SpawnSearchTeam();
-            // First tile is underfoot at spawn.
-            RevealPathThrough(0);
+            // PK 31 (A): the volunteers walk the trail on foot; the mission length is the real walk + scans + walk home,
+            // and nothing is revealed on [OK] (no FlushSurveyConfirmImmediate burst, no tile underfoot).
+            BuildPlan();
+            if (plan != null && plan.Trail.Count > 0)
+                DaysRequired = Mathf.Max(0.1f, plan.HomeAt / SecondsPerColonyDay);
             var ctrl = MainGameController.Instance;
-            if (ctrl != null)
-                MainGameVisionThrottle.FlushSurveyConfirmImmediate(ctrl, searchPath);
+            stepAtStart = ctrl != null && ctrl.Colony != null ? ctrl.Colony.MainGameStep : -1;
             // Volunteers head out (never blocks the search).
             MainGameController.Instance?.Colony?.BeginReservedSurvey(Mathf.CeilToInt(DaysRequired));
             CardDeckController.Instance?.ConsumeMainGameSurveyCard();
@@ -128,7 +265,7 @@ namespace GameDevTV.RTS.MainGame
             // move when time does (Space / speed buttons / the third-play day step).
             MainGameTimeLapse.RecordPlay();
             string searchHint =
-                $"Survey Team searching ({searchPath.Count} tiles) — {DaysRequired:0.#} colony day{(DaysRequired == 1f ? "" : "s")}.";
+                $"Survey Team heading out on foot ({searchPath.Count} tiles) — {DaysRequired:0} colony days there and back ({TripLengthText(DaysRequired)}). Finds show as they scan each tile.";
             string holdWarn = MainGameGuidance.SurveyTeamHoldWarning(ctrl != null ? ctrl.Colony : null);
             if (!string.IsNullOrEmpty(holdWarn))
                 searchHint = searchHint + " " + holdWarn;
@@ -144,27 +281,145 @@ namespace GameDevTV.RTS.MainGame
                 ReleaseCrewIfPickCancelled();
             if (!MainGameController.IsActive || !IsSearching) return;
 
-            if (team.Count > 0)
-                AnimateTeam();
-
-            // Colony days share Time.timeScale with the rest of the game.
+            // Colony days share Time.timeScale with the rest of the game: pause freezes the team, 2x/4x speed it up.
             if (Time.timeScale <= 0.01f) return;
+            AdvanceClock(Time.deltaTime);
+        }
 
-            float secondsPerDay = MainGameTimeLapse.SecondsPerWeekNormal / MainGameColonyTime.DaysPerWeek;
-            dayAccum += Time.deltaTime;
-            DaysElapsed = dayAccum / secondsPerDay;
-
-            if (searchPath.Count > 0 && DaysRequired > 0f)
+        /// <summary>Move the team <paramref name="scaledSeconds"/> along the on-foot timeline: scans that finish reveal, home ends the mission.</summary>
+        public void AdvanceClock(float scaledSeconds)
+        {
+            if (!IsSearching || scaledSeconds <= 0f) return;
+            if (plan == null) BuildPlan();
+            dayAccum += scaledSeconds;
+            DaysElapsed = dayAccum / SecondsPerColonyDay;
+            if (plan == null || plan.Trail.Count == 0)
             {
-                float t = Mathf.Clamp01(DaysElapsed / DaysRequired);
-                int lead = Mathf.Clamp(Mathf.CeilToInt(t * searchPath.Count) - 1, 0, searchPath.Count - 1);
-                if (revealedThrough >= 0)
-                    lead = Mathf.Min(lead, revealedThrough + MaxRevealTilesPerFrame);
-                RevealPathThrough(lead);
+                if (DaysElapsed >= DaysRequired) CompleteSearch();
+                return;
             }
-
-            if (DaysElapsed >= DaysRequired)
+            int done = ScansDoneAt(plan, dayAccum);
+            int guard = 0;
+            while (scansDone < done && guard++ < 64)
+            {
+                ScanTile(scansDone);
+                scansDone++;
+                if (!IsSearching) return;
+            }
+            if (dayAccum >= plan.HomeAt)
                 CompleteSearch();
+        }
+
+        /// <summary>
+        /// Bot / harness week skip: the rest of this week passes for the team too, then the week rolls without
+        /// finishing the survey (the way the week bar ends a shift in play).
+        /// </summary>
+        public static void EndWeekKeepingSurvey()
+        {
+            var m = Instance;
+            var tl = MainGameTimeLapse.Instance;
+            if (m != null && m.IsSearching && tl != null)
+                m.AdvanceClock((1f - tl.WeekProgress01) * MainGameTimeLapse.SecondsPerWeekNormal);
+            AutoWeekRoll = true;
+            try { MainGameController.Instance?.EndWeek(); }
+            finally { AutoWeekRoll = false; }
+        }
+
+        /// <summary>A surveyor finished scanning plan tile <paramref name="k"/>: reveal it, its deposits, ghosts and ice in range.</summary>
+        void ScanTile(int k)
+        {
+            if (k < 0 || k >= planPathIndex.Count) return;
+            int pi = planPathIndex[k];
+            if (pi < 0 || pi >= searchPath.Count) return;
+            var ctrl = MainGameController.Instance;
+            var colony = ctrl != null ? ctrl.Colony : null;
+            bool hadIce = colony != null && colony.HasSurveyedIce();
+            int stepBefore = colony != null ? colony.MainGameStep : -1;
+            RevealPathThrough(pi);
+            if (colony == null) return;
+            var one = new List<int> { searchPath[pi] };
+            MainGameResourceFog.RevealAlongSurveyPath(ctrl, one);
+            MainGameResourceFog.FinishSurveyPathDismissals(ctrl, one);
+            foreach (int tile in RevealIceDepositsNearPath(ctrl, one))
+                MainGameIceMarkers.Instance?.OnTileRevealed(tile);
+            MainGameRevealGhosts.RefreshIceGhostsForRevealedPads();
+            MainGameIceMarkers.Instance?.EnsureMarkersForActiveObjectives();
+            bool hasIce = colony.HasSurveyedIce();
+            if (hasIce)
+                DiscoverySystem.MarkTypeKnownWithoutMassReveal("Ice");
+            if (colony.MainGameStep != stepBefore || hasIce != hadIce)
+            {
+                ctrl.RefreshHandUnlocks();
+                GameDevTV.RTS.UI.MainGameHUD.Instance?.Refresh(colony);
+            }
+            if (!hadIce && hasIce)
+                ShowHint($"Survey Team found ice while scanning tile {k + 1} of {plan.Trail.Count}! They keep scanning, then walk home (about day {DaysRequired:0}).");
+        }
+
+        void BuildPlan()
+        {
+            plan = null;
+            if (waypoints.Count == 0) BuildWaypoints();
+            if (waypoints.Count == 0) return;
+            Vector3 door = waypoints[0];
+            var dots = MainGameColonistDots.Instance;
+            if (dots == null || !dots.TryGetSurveyDoor(out door))
+            {
+                var ctrl = MainGameController.Instance;
+                door = waypoints[0];
+                if (ctrl != null && ctrl.Colony != null && ctrl.TryGetCell(ctrl.Colony.DotHomeTile(), out Vector2Int cell))
+                    door = ColonyTileGrid.CellToWorldOnGround(cell);
+            }
+            plan = BuildFootPlan(door, waypoints, WalkSpeed, ScanSeconds);
+        }
+
+        /// <summary>Surveyor <paramref name="lane"/> (0 or 1) on the timeline now. False when no team is out.</summary>
+        public bool TryGetSurveyorPose(int lane, out Vector3 pos, out bool scanning, out float scanT)
+        {
+            pos = default;
+            scanning = false;
+            scanT = 0f;
+            if (!IsSearching) return false;
+            if (plan == null) BuildPlan();
+            if (plan == null) return false;
+            var phase = PoseAt(plan, dayAccum, out pos, out Vector3 dir, out _, out scanT);
+            dir.y = 0f;
+            if (dir.sqrMagnitude < 1e-6f) dir = Vector3.forward;
+            Vector3 side = Vector3.Cross(Vector3.up, dir.normalized);
+            pos += side * ((lane % 2 == 0 ? -1f : 1f) * SurveyorLaneOffset);
+            scanning = phase == FootPhase.Scanning;
+            return true;
+        }
+
+        public FootPhase CurrentPhase(out int planTile)
+        {
+            planTile = -1;
+            if (!IsSearching || plan == null) return FootPhase.Home;
+            return PoseAt(plan, dayAccum, out _, out _, out planTile, out _);
+        }
+
+        public int PlanTileCount => plan != null ? plan.Trail.Count : searchPath.Count;
+        public int ScansDone => scansDone;
+
+        /// <summary>True once the step the team went out for has moved on (e.g. the ice was found on the way).</summary>
+        public bool StepAdvancedSinceStart(MainGameColony colony) =>
+            IsSearching && colony != null && stepAtStart >= 0 && colony.MainGameStep > stepAtStart;
+
+        /// <summary>Yellow hint line: "Survey Team walking to tile 2 of 5 — day 14 of 54".</summary>
+        public string ProgressLine()
+        {
+            if (!IsSearching) return "";
+            int total = Mathf.Max(1, Mathf.CeilToInt(DaysRequired));
+            int day = Mathf.Clamp(Mathf.FloorToInt(DaysElapsed) + 1, 1, total);
+            var phase = CurrentPhase(out int k);
+            int n = PlanTileCount;
+            return phase switch
+            {
+                FootPhase.WalkingOut => $"Survey Team walking to tile {k + 1} of {n} — day {day} of {total}",
+                FootPhase.Scanning => $"Survey Team scanning tile {k + 1} of {n} — day {day} of {total}",
+                FootPhase.WalkingHome => $"Survey Team walking home ({scansDone} of {n} tiles scanned) — day {day} of {total}",
+                _ => $"Survey Team arriving home — day {day} of {total}"
+            };
         }
 
         /// <summary>
@@ -175,10 +430,12 @@ namespace GameDevTV.RTS.MainGame
         {
             get
             {
-                if (!IsSearching || searchPath.Count == 0 || DaysRequired <= 0f) return -1;
-                float t = Mathf.Clamp01(DaysElapsed / DaysRequired);
-                int i = Mathf.Clamp(Mathf.CeilToInt(t * searchPath.Count) - 1, 0, searchPath.Count - 1);
-                return searchPath[i];
+                if (!IsSearching || searchPath.Count == 0) return -1;
+                var phase = CurrentPhase(out int k);
+                if (phase == FootPhase.WalkingHome || phase == FootPhase.Home) return -1;
+                if (k < 0 || k >= planPathIndex.Count) return -1;
+                int i = planPathIndex[k];
+                return i >= 0 && i < searchPath.Count ? searchPath[i] : -1;
             }
         }
 
@@ -186,6 +443,9 @@ namespace GameDevTV.RTS.MainGame
         public void FinishOnEndWeek()
         {
             if (!IsSearching) return;
+            // PK 31 (A): the week bar rolling is just time passing — the team keeps walking. A direct End Week still
+            // finishes the survey at once and reveals every remaining trail tile (CompleteSearch).
+            if (AutoWeekRoll) return;
             CompleteSearch();
         }
 
@@ -198,6 +458,8 @@ namespace GameDevTV.RTS.MainGame
             revealedThrough = -1;
             DaysElapsed = 0;
             dayAccum = 0;
+            scansDone = 0;
+            plan = null;
             ClearTeam();
             MainGameDroneScan.Instance?.SetScanMode(false);
         }
@@ -234,6 +496,14 @@ namespace GameDevTV.RTS.MainGame
             if (budget > 0) TileBudget = budget;
             IsSearching = true;
             BuildWaypoints();
+            BuildPlan();
+            if (plan != null && plan.Trail.Count > 0)
+                DaysRequired = Mathf.Max(0.1f, plan.HomeAt / SecondsPerColonyDay);
+            // Scans already behind the team: everything up to the saved revealed-through tile.
+            scansDone = 0;
+            while (scansDone < planPathIndex.Count && planPathIndex[scansDone] <= revealedThrough) scansDone++;
+            var c = MainGameController.Instance != null ? MainGameController.Instance.Colony : null;
+            stepAtStart = c != null ? c.MainGameStep : -1;
         }
 
         /// <summary>
@@ -308,10 +578,14 @@ namespace GameDevTV.RTS.MainGame
                     DiscoverySystem.MarkTypeKnownWithoutMassReveal("Ice");
 
                 ctrl.Colony.ObjectiveText(out _, out bool wantMore);
-                ShowHint(MainGameGuidance.SurveyCompleteHint(ctrl.Colony, wantMore));
+                ShowHint("The Survey Team is back inside. " + MainGameGuidance.SurveyCompleteHint(ctrl.Colony, wantMore));
             }
 
             searchPath.Clear();
+            plan = null;
+            planPathIndex.Clear();
+            scansDone = 0;
+            stepAtStart = -1;
             litVisualQueue.Clear();
             if (litSpreadRoutine != null)
             {
@@ -324,14 +598,16 @@ namespace GameDevTV.RTS.MainGame
         void BuildWaypoints()
         {
             waypoints.Clear();
+            planPathIndex.Clear();
             var ctrl = MainGameController.Instance;
             if (ctrl == null) return;
-            foreach (int tile in searchPath)
+            for (int i = 0; i < searchPath.Count; i++)
             {
-                if (!ctrl.TryGetCell(tile, out Vector2Int cell)) continue;
+                if (!ctrl.TryGetCell(searchPath[i], out Vector2Int cell)) continue;
                 Vector3 p = ColonyTileGrid.CellToWorldOnGround(cell);
                 p.y += 0.2f;
                 waypoints.Add(p);
+                planPathIndex.Add(i);
             }
         }
 

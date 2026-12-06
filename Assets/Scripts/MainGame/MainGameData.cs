@@ -40,6 +40,12 @@ namespace GameDevTV.RTS.MainGame
         public const int StartColonists = 12;
         public const int HarvestRange = 3; // tiles
         public const int MainGameSteps = 6;
+        /// <summary>
+        /// Prologue step 3 (Habitat / beds goal) and the greenhouse, building-upgrade and Science Lab unlock.
+        /// Ship bunks count. Raised from 20 to 30 on 2026-12-05 (Brian t89u). Habitat upgrade bonuses do not count
+        /// (<see cref="MainGameColony.BaseBeds"/>).
+        /// </summary>
+        public const int BedsGoal = 30;
         public const int MainGameShuttleWeeks = 3;
         public const int MainGameShuttleSize = 6;
         public const int MainGameStormWeeks = 2;
@@ -108,6 +114,37 @@ namespace GameDevTV.RTS.MainGame
         /// <summary>Research-route build cost. Corporate shipping (80–100 Materials) is a later PK 26 step.</summary>
         public const int SmallReactorMineralCost = 40;
         public const int SmallReactorPowerOutput = 3;
+
+        // ── PK item 32 (b) reactor tiers (APPROVED 2026-12-05, Brian t81u). Starting values, TBD after Play. ──
+        // One hex is about 11 m (item 31). Exclusion: CP / Habitat / Commons may not sit this close (either way round).
+        // Caution: colonists housed outside the ship, or operating a building, inside this ring lose Satisfaction each End Shift.
+        public const int KilopowerMineralCost = 0;
+        public const int KilopowerBuildWeeks = 2;
+        public const int KilopowerPowerOutput = 2;
+        public const int KilopowerExclusionTiles = 4;
+        public const int KilopowerCautionTiles = 6;
+        public const int KilopowerCautionLoss = 5;
+        public const int SmallReactorBuildWeeks = 3;
+        public const int SmallReactorExclusionTiles = 6;
+        public const int SmallReactorCautionTiles = 8;
+        public const int SmallReactorCautionLoss = 8;
+        public const int ColonyReactorMineralCost = 60;
+        public const int ColonyReactorBuildWeeks = 4;
+        public const int ColonyReactorPowerOutput = 5;
+        public const int ColonyReactorExclusionTiles = 8;
+        public const int ColonyReactorCautionTiles = 10;
+        public const int ColonyReactorCautionLoss = 10;
+        public const int ColonyReactorResearchPoints = 14;
+        public const int PowerCableMineralCost = 4;
+        public const int PowerCableBuildWeeks = 1;
+        /// <summary>Chance (percent) a running reactor scrams on a dust-storm End Shift. At most once per reactor per storm.</summary>
+        public const int KilopowerScramPercent = 8;
+        public const int SmallReactorScramPercent = 5;
+        public const int ColonyReactorScramPercent = 3;
+        /// <summary>Shifts an Engineer (or Generalist) needs to restart a scrammed reactor. Tier 3 is rarer but longer.</summary>
+        public const int KilopowerRestartShifts = 1;
+        public const int SmallReactorRestartShifts = 1;
+        public const int ColonyReactorRestartShifts = 2;
 
         /// <summary>Colonists work construction and terraforming at or above this.</summary>
         public const int WorkThreshold = 40;
@@ -213,13 +250,42 @@ namespace GameDevTV.RTS.MainGame
         public const int RestFatigueRecovery = 60;
         public const int HungryFatiguePerDay = 2;
         public const int MissedRestFatigue = 10;
-        /// <summary>Lander bunks for fatigue rest before Habitat Domes exist. Not counted as beds.</summary>
-        public const int CommandPostRestBunks = 4;
+        /// <summary>
+        /// Superseded 2026-12-05 (Brian t84u): the old 4 "rest bunks" that were not beds are gone. The Starship now has
+        /// <see cref="ShipStartBunks"/> bunks that count as beds (TotalBeds), and worn-out colonists rest in any free bed.
+        /// </summary>
+        public const int CommandPostRestBunks = 0;
+        /// <summary>PK item 30 (d), Brian t84u: one bunk for each of the 12 colonists who flew in. Counted as beds like Habitat beds.</summary>
+        public const int ShipStartBunks = StartColonists;
+        /// <summary>Bunks one fitted Crew Quarters bay adds (cargo bay unloaded and fitted with bunks).</summary>
+        public const int CrewQuartersBunksPerBay = 6;
+        public const int CrewQuartersMineralCost = 8;
+        public const int CrewQuartersBuildWeeks = 2;
         /// <summary>Landing ration crates. One ration per colonist per colony day.</summary>
         public const int LandingRations = 1000;
         public const int RationsPerColonistPerDay = 1;
         /// <summary>Solar Greenhouse harvest with a Grower on shift (a Generalist grows half).</summary>
         public const int GreenhouseRationsPerWeek = 70;
+        /// <summary>PK item 32 (a): first ship Hydroponics Rack. Starting values, tune after Play. Trained Grower baseline; a Generalist grows half.</summary>
+        public const int HydroRackMineralCost = 8;
+        public const int HydroRackBuildWeeks = 2;
+        public const int HydroRackRationsPerWeek = 35;
+        /// <summary>PK item 32 (a2), Brian t79u; yields retuned t79s475 (Mk II 45, Mk III 55). Costs unchanged.</summary>
+        public const int HydroRack2MineralCost = 10;
+        public const int HydroRack2BuildWeeks = 2;
+        public const int HydroRackMk2MineralCost = 8;
+        public const int HydroRackMk2BuildWeeks = 2;
+        public const int HydroRackRationsMk2 = 45;
+        public const int HydroRackMk3MineralCost = 12;
+        public const int HydroRackMk3BuildWeeks = 3;
+        public const int HydroRackRationsMk3 = 55;
+        public const int HydroRackMaxLevel = 3;
+        // PK item 32 (a3) rack water (APPROVED 2026-12-05, Brian t81u). Hydroponics recirculates its nutrient water and
+        // condenses most transpiration back, so each rack only needs a small top-up a shift. One unit is one colonist-week
+        // of drinking water. Taken from the tanks first, then spare ice (WaterPerIce), never the air or drinking ice.
+        public const int HydroRackWaterMk1 = 1;
+        public const int HydroRackWaterMk2 = 2;
+        public const int HydroRackWaterMk3 = 3;
         public const int HungryMoraleLossPerDay = 3;
         /// <summary>Day-off seats kept for Command Post seating (locked). The basic day off is not limited by these.</summary>
         public const int CommandPostRestSeats = 12;
@@ -276,7 +342,10 @@ namespace GameDevTV.RTS.MainGame
             MainGameBuildingId.Co2Collector => new(id, "CO2 Collector", 2, 0, 0, true, 0, 0, 0),
             MainGameBuildingId.ScienceLab => new(id, "Science Lab", 2, 0, 0, true, 0, 0, 0),
             MainGameBuildingId.SabatierPlant => new(id, "Sabatier Plant", 3, 0, 0, true, 0, 0, 0),
-            MainGameBuildingId.SmallReactor => new(id, "Small Nuclear Reactor", 3, 0, SmallReactorPowerOutput, false, 0, 0, 0),
+            MainGameBuildingId.SmallReactor => new(id, "Small Nuclear Reactor", SmallReactorBuildWeeks, 0, SmallReactorPowerOutput, false, 0, 0, 0),
+            MainGameBuildingId.Kilopower => new(id, "Kilopower Unit", KilopowerBuildWeeks, 0, KilopowerPowerOutput, false, 0, 0, 0),
+            MainGameBuildingId.ColonyReactor => new(id, "Colony Reactor", ColonyReactorBuildWeeks, 0, ColonyReactorPowerOutput, false, 0, 0, 0),
+            MainGameBuildingId.PowerCable => new(id, "Power Cable", PowerCableBuildWeeks, 0, 0, false, 0, 0, 0),
             _ => new(MainGameBuildingId.None, "", 0, 0, 0, false, 0, 0, 0)
         };
 
@@ -305,6 +374,9 @@ namespace GameDevTV.RTS.MainGame
             MainGameBuildingId.ScienceLab => ScienceLabMineralCost,
             MainGameBuildingId.SabatierPlant => SabatierMineralCost,
             MainGameBuildingId.SmallReactor => SmallReactorMineralCost,
+            MainGameBuildingId.Kilopower => KilopowerMineralCost,
+            MainGameBuildingId.ColonyReactor => ColonyReactorMineralCost,
+            MainGameBuildingId.PowerCable => PowerCableMineralCost,
             _ => 0
         };
 

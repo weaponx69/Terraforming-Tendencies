@@ -41,9 +41,9 @@ namespace GameDevTV.RTS.MainGame
         /// <summary>Mara at landing, before the first week. Names the first job.</summary>
         public static MainGameWeekBriefing Opening(MainGameColony colony)
         {
-            string next = colony.ObjectiveText(out _, out _);
             string speech = MainGameGuidance.OpeningSpeech(colony);
-            return new MainGameWeekBriefing("Mara Voss", "Colony foreman", speech, MainGameBriefingTone.Progress);
+            string role = colony != null && colony.MainGameStep == 0 ? "FIRST: FIND ICE" : "Colony foreman";
+            return new MainGameWeekBriefing("Mara Voss", role, speech, MainGameBriefingTone.Progress);
         }
 
         public static MainGameWeekBriefing Compose(

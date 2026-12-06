@@ -25,6 +25,38 @@ namespace GameDevTV.RTS.Tests
         }
 
         [Test]
+        public void PlacementFraming_RaisesTheCameraToAtLeastTheTacticalZoom_AndHandsItBackOnlyIfNotScrolled()
+        {
+            Assert.AreEqual(MainGameSpectate.PlacementMinZoom, MainGameSpectate.PlacementZoomFor(9f), 1e-4f, "eye level is raised to the minimum placement zoom");
+            Assert.AreEqual(180f, MainGameSpectate.PlacementZoomFor(180f), 1e-4f, "a wider tactical zoom is kept");
+            Assert.IsTrue(MainGameSpectate.ShouldRestoreZoom(127f, 127.4f), "not scrolled: give the follow zoom back");
+            Assert.IsFalse(MainGameSpectate.ShouldRestoreZoom(60f, 127f), "the player scrolled while placing: keep their zoom");
+            Assert.Greater(MainGameSpectate.PlacementMinZoom, MainGameSpectate.FollowZoom * 5f);
+        }
+
+        [Test]
+        public void DoorCam_RaisesTheCameraFarEnoughToSeeTheCrewLift_AndHandsItBackOnlyIfNotScrolled()
+        {
+            Assert.AreEqual(MainGameSpectate.DoorCamMinZoom, MainGameSpectate.DoorCamZoomFor(9f), 1e-4f, "eye level at the door is raised so the hull does not fill the view");
+            Assert.AreEqual(90f, MainGameSpectate.DoorCamZoomFor(90f), 1e-4f, "a wider zoom is kept");
+            Assert.IsTrue(MainGameSpectate.ShouldRestoreZoom(55f, 55.4f), "not scrolled: give the follow zoom back");
+            Assert.IsFalse(MainGameSpectate.ShouldRestoreZoom(35f, 55f), "the player scrolled: keep their zoom");
+            Assert.Greater(MainGameSpectate.DoorCamMinZoom, MainGameSpectate.FollowZoom * 4f);
+            Assert.Less(MainGameSpectate.DoorCamMinZoom, MainGameSpectate.PlacementMinZoom);
+        }
+
+        [Test]
+        public void Nameplate_WhilePlacing_SaysHowToPlaceAndCancel()
+        {
+            var colony = MainGameColony.CreateLanding();
+            var c = colony.Roster[0];
+            string t = MainGameSpectate.NameplateText(colony, c, false, "", placing: true);
+            StringAssert.Contains("right-click or Esc cancels", t);
+            StringAssert.DoesNotContain("F take control", t);
+            StringAssert.Contains("F take control", MainGameSpectate.NameplateText(colony, c, false, ""));
+        }
+
+        [Test]
         public void Cycle_SomeoneWhoLeftTheRoster_StartsAtTheEnds_AndEmptyRosterIsNone()
         {
             var roster = MainGameColony.CreateLanding().Roster;
@@ -129,6 +161,18 @@ namespace GameDevTV.RTS.Tests
             Assert.AreEqual(P, g.Tick(P, true));
             Assert.AreEqual(P, g.ReleaseSpeed(), "letting go keeps the player's pause");
             Assert.AreEqual(MainGameTimeLapse.Speed.Normal, g.Tick(MainGameTimeLapse.Speed.Normal, true), "Space again lets moving run time");
+        }
+
+        [Test]
+        public void PlaceWhileRiding_BuildingCardsStay_SurveyTeamStillLeaves()
+        {
+            Assert.IsFalse(MainGameSpectate.ShouldLeaveFor(false, false), "a building card does not end ride-along");
+            Assert.IsTrue(MainGameSpectate.ShouldLeaveFor(true, false), "the main menu still leaves");
+            Assert.IsTrue(MainGameSpectate.ShouldLeaveFor(false, true), "Survey Team still needs the map");
+            Assert.IsFalse(MainGameSpectate.IsLookDrag(0f));
+            Assert.IsFalse(MainGameSpectate.IsLookDrag(4.9f));
+            Assert.IsTrue(MainGameSpectate.IsLookDrag(5f));
+            Assert.IsTrue(MainGameSpectate.IsLookDrag(20f));
         }
 
         [Test]

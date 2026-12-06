@@ -14,7 +14,7 @@ namespace GameDevTV.RTS.MainGame
         /// <summary>Survey paint overage costs 25% fewer colony days per extra hex.</summary>
         ExtendedSurvey = 4,
         // PK 26 research tree (APPROVED 2026-12-04, Brian t9u/t13u). Appended: saves store the int.
-        /// <summary>Survival: unlocks the Science Lab building (after 20 beds).</summary>
+        /// <summary>Survival: unlocks the Science Lab building (after the prologue beds goal).</summary>
         ScienceLab = 5,
         /// <summary>ISRU: unlocks the Regolith Processor.</summary>
         RegolithProcessing = 6,
@@ -29,6 +29,9 @@ namespace GameDevTV.RTS.MainGame
         Hopper = 10,
         /// <summary>Mobility: sintered-regolith roads and landing pads (trips burn half the fuel, 1 shift faster).</summary>
         SinteredRoads = 11,
+        // PK 32 (b) reactor tiers (APPROVED 2026-12-05, Brian t81u). Appended: saves store the int.
+        /// <summary>Industry: unlocks the tier 3 Colony Reactor. After Keep Playing, needs a finished Small Nuclear Reactor.</summary>
+        ColonyReactor = 12,
     }
 
     /// <summary>PK 26 tiers, in tree order.</summary>
@@ -80,6 +83,9 @@ namespace GameDevTV.RTS.MainGame
             new() { Id = MainGameResearchId.SinteredRoads, Name = "Sintered Roads and Pads", Tier = MainGameTechTier.Mobility, Points = 6, NeedsLab = true,
                 AnyOf = new[] { MainGameResearchId.PressurizedRover },
                 What = "Roads and landing pads: trips and supply runs burn half the fuel and take 1 shift less" },
+            new() { Id = MainGameResearchId.ColonyReactor, Name = "Colony Reactor", Tier = MainGameTechTier.Industry, Points = MainGameData.ColonyReactorResearchPoints, NeedsLab = true,
+                AnyOf = new[] { MainGameResearchId.SmallNuclearReactor },
+                Unlocks = new[] { MainGameBuildingId.ColonyReactor }, What = "Tier 3 reactor (power 5) for the industrial base, with wider rings" },
         };
 
         /// <summary>Nodes PK 26 lists that are not built yet (shown as "coming later", not researchable).</summary>

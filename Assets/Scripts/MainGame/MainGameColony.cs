@@ -180,8 +180,8 @@ namespace GameDevTV.RTS.MainGame
                 costs.Add(MainGameData.MineralCost(MainGameBuildingId.Oxygen));
             if (!HasFinishedMaterialsMine() && !materialsMinePending)
                 costs.Add(MainGameData.MineMineralCost);
-            int beds = habitats * MainGameData.Get(MainGameBuildingId.Habitat).Beds;
-            while (beds < 20)
+            int beds = ShipBunks() + habitats * MainGameData.Get(MainGameBuildingId.Habitat).Beds;
+            while (beds < MainGameData.BedsGoal)
             {
                 costs.Add(MainGameData.MineralCost(MainGameBuildingId.Habitat));
                 beds += MainGameData.Get(MainGameBuildingId.Habitat).Beds;
@@ -292,6 +292,9 @@ namespace GameDevTV.RTS.MainGame
             Board.SecondIceTiles.Clear();
             SecondIceObjectiveFound = false;
             ResetNeedsForNewRun();
+            ResetHydroForNewRun();
+            ResetCrewQuartersForNewRun();
+            ResetReactorsForNewRun();
             ResetTerraformForNewRun();
             DeepCoreUpgradeTier = 0;
             foreach (var t in Board.Tiles)
@@ -444,12 +447,33 @@ namespace GameDevTV.RTS.MainGame
 
         public void DebugLandShuttle() => ShuttleLanded = true;
 
+        /// <summary>
+        /// Set by the controller: true for a board tile under the Starship Command Post's hull. Derived from the seated
+        /// ship at board sync (never saved), so old saves just get it again. Null in tests / before the ship is seated.
+        /// </summary>
+        public Func<int, bool> HullBlocked;
+
         public bool Preview(int tile, MainGameBuildingId id, out string reason)
         {
             var cell = Board.At(tile);
             if (cell.Building != MainGameBuildingId.None || SiteOnTile(tile))
             {
                 reason = "That tile is already taken.";
+                return false;
+            }
+            if (IsUnsurveyedPadOrDeposit(tile))
+            {
+                reason = "Survey this spot first.";
+                return false;
+            }
+            if (HullBlocked != null && HullBlocked(tile))
+            {
+                reason = "The Starship Command Post is here.";
+                return false;
+            }
+            if (id == MainGameBuildingId.Kilopower && !KilopowerInCargo)
+            {
+                reason = ReactorSitingReason(tile, id);
                 return false;
             }
             if (!Unlocked.Contains(id))
@@ -461,6 +485,13 @@ namespace GameDevTV.RTS.MainGame
             if (!CanEverStaff(id, out string crewReason))
             {
                 reason = crewReason;
+                return false;
+            }
+            // PK 32 (b): reactor exclusion rings (reactors keep clear of homes and the ship, and homes keep clear of reactors).
+            string sitingReason = ReactorSitingReason(tile, id);
+            if (sitingReason != null)
+            {
+                reason = sitingReason;
                 return false;
             }
             if (id == MainGameBuildingId.Aquifer)
@@ -544,6 +575,7 @@ namespace GameDevTV.RTS.MainGame
                 });
             }
             Board.At(tile).Revealed = true;
+            OnReactorPlaced(id);
             if (buildWeeks > 0)
                 LastPlacementNote = CrewNoteForNewSite(tile, id);
             if (!string.IsNullOrEmpty(reserveNote))
@@ -620,6 +652,9 @@ namespace GameDevTV.RTS.MainGame
             cell.Broken = false;
             cell.RepairLeft = 0;
             cell.BrokenBy = 0;
+            cell.ScramLeft = 0;
+            cell.ScrammedThisStorm = false;
+            OnReactorRemoved(id);
             StoryCheck(new List<string>());
             reason = "";
             return true;
@@ -637,6 +672,7 @@ namespace GameDevTV.RTS.MainGame
             Board.At(tile).Building = id;
             Board.At(tile).Revealed = true;
             Board.Sites.RemoveAll(s => s.Tile == tile);
+            OnReactorPlaced(id);
             StoryCheck(new List<string>());
             reason = "";
             return true;
@@ -829,7 +865,8 @@ namespace GameDevTV.RTS.MainGame
             {
                 case 0:
                     wantDrone = true;
-                    return "Find ice: play Survey Team, paint a trail toward a yellow ?, then [OK] (3 days)";
+                    return "FIND ICE FIRST: play Survey Team, paint a trail toward a yellow ?, then [OK] and unpause (Space or 1x) so the search runs"
+                        + $" (on foot: {MainGameSurveyMission.TripLengthText(MainGameSurveyMission.EstimateTripDays(MainGameSurveyMission.DefaultTileBudget))} there and back). Orbital Scan points to the nearest ice.";
                 case 1:
                     suggestBuild = MainGameBuildingId.Aquifer;
                     return $"Build Ice Aquifer within 3 of ice ({MainGameData.MineralCost(MainGameBuildingId.Aquifer)} materials, {MainGameColonyTime.FormatBuildWeeks(MainGameData.Get(MainGameBuildingId.Aquifer).BuildWeeks)} build)";
@@ -850,12 +887,17 @@ namespace GameDevTV.RTS.MainGame
                     return $"Build Atmosphere Processor ({MainGameData.MineralCost(MainGameBuildingId.Oxygen)} materials, {MainGameColonyTime.FormatBuildWeeks(MainGameData.Get(MainGameBuildingId.Oxygen).BuildWeeks)} build)";
                 case 3:
                     suggestBuild = MainGameBuildingId.Habitat;
-                    if (ShuttleLandWeek >= 0)
                     {
-                        int weeksLeft = Math.Max(0, ShuttleLandWeek - Week);
-                        return $"Build two Habitat Domes before the shuttle lands ({weeksLeft} shift{(weeksLeft == 1 ? "" : "s")}). Second ice stays hidden until beds reach 20.";
+                        int beds = TotalBeds();
+                        int goal = MainGameData.BedsGoal;
+                        string bedsLine = $"Reach {goal} beds ({beds} ready): click the Starship and Enter Ship to fit Crew Quarters, or play Modular Habitat Dome.";
+                        if (ShuttleLandWeek >= 0)
+                        {
+                            int weeksLeft = Math.Max(0, ShuttleLandWeek - Week);
+                            return bedsLine + $" Shuttle lands in {weeksLeft} shift{(weeksLeft == 1 ? "" : "s")}. Second ice stays hidden until those beds are ready.";
+                        }
+                        return bedsLine + " Second ice stays hidden until those beds are ready.";
                     }
-                    return "Build two Habitat Domes for the shuttle crew. Second ice stays hidden until beds reach 20.";
                 case 4:
                 {
                     RefreshSecondIceTiles();
@@ -1215,10 +1257,10 @@ namespace GameDevTV.RTS.MainGame
             sb.AppendLine();
 
             sb.AppendLine("GOALS");
-            sb.AppendLine(GoalMark(0) + " Find ice");
+            sb.AppendLine(GoalMark(0) + " FIND ICE FIRST");
             sb.AppendLine(GoalMark(1) + " Drill ice within 3");
             sb.AppendLine(GoalMark(2) + " Power the Atmosphere Processor");
-            sb.Append(GoalMark(3)).Append(" Beds ").Append(TotalBeds()).Append("/20");
+            sb.Append(GoalMark(3)).Append(" Beds ").Append(TotalBeds()).Append("/").Append(MainGameData.BedsGoal);
             if (ShuttleLandWeek >= 0 && !ShuttleLanded)
                 sb.Append(" · shuttle in ").Append(Math.Max(0, ShuttleLandWeek - Week)).Append(Math.Max(0, ShuttleLandWeek - Week) == 1 ? " shift" : " shifts");
             else if (ShuttleLanded)
@@ -1301,7 +1343,7 @@ namespace GameDevTV.RTS.MainGame
                 case 0: return "The crew needs a surveyed ice deposit.";
                 case 1: return "The drill has to sit within 3 tiles of that ice.";
                 case 2: return "The Atmosphere Processor has to be powered and fed ice.";
-                case 3: return "The shuttle needs 20 beds. " + TotalBeds() + " are ready. Second ice stays hidden until then.";
+                case 3: return "The shuttle needs " + MainGameData.BedsGoal + " beds. " + TotalBeds() + " are ready. Second ice stays hidden until then.";
                 case 4: return "A second drill has to reach a new ice deposit.";
                 case 5: return Oxygen > 0
                     ? "Keep the air above zero until the storm passes."
@@ -1339,14 +1381,14 @@ namespace GameDevTV.RTS.MainGame
             return beds;
         }
 
-        /// <summary>Beds with no upgrade bonus. Step 3 still uses this so one upgraded dome cannot skip the 20-bed gate.</summary>
+        /// <summary>Beds with no upgrade bonus. Step 3 still uses this so one upgraded dome cannot skip the beds goal.</summary>
         public int BaseBeds()
         {
             int beds = 0;
             foreach (var t in Board.Tiles)
             {
                 if (t.Building == MainGameBuildingId.None || t.Broken) continue;
-                beds += MainGameData.Get(t.Building).Beds;
+                beds += t.Building == MainGameBuildingId.CommandPost ? ShipBunks() : MainGameData.Get(t.Building).Beds;
             }
             return beds;
         }
@@ -1421,7 +1463,8 @@ namespace GameDevTV.RTS.MainGame
             var b = Board.At(tile).Building;
             if (b == MainGameBuildingId.Solar && SolarDarkened)
                 return false;
-            if (b != MainGameBuildingId.None && MainGameData.Get(b).PowerOutput > 0)
+            // PowerFor: upgrades count, and a scrammed reactor (PK 32 (b)) makes nothing.
+            if (b != MainGameBuildingId.None && PowerFor(Board.At(tile)) > 0)
                 return true;
             // Camp is a virtual source until storm.
             return !SolarDarkened;
@@ -1611,6 +1654,10 @@ namespace GameDevTV.RTS.MainGame
             SettleSites(log, advance: crewWorking && HazardPauseShifts <= 0);
             SettleSites(log, advance: false);
             SettleRepairs(log, crewWorking);
+            TickHydroRack(log, advance: crewWorking && HazardPauseShifts <= 0);
+            TickCrewQuarters(log, advance: crewWorking && HazardPauseShifts <= 0);
+            // PK 32 (b): reactor restarts, rare dust-storm scrams, caution-ring morale.
+            SettleReactors(log, crewWorking);
 
             if (crewWorking)
             {
@@ -1771,7 +1818,7 @@ namespace GameDevTV.RTS.MainGame
             int window = MainGameData.DeadlinePressureWeeks;
             if (ShuttleLandWeek >= 0 && !ShuttleLanded
                 && ShuttleLandWeek - Week <= window
-                && TotalBeds() < 20)
+                && TotalBeds() < MainGameData.BedsGoal)
                 Faith -= MainGameData.DeadlineFaithLoss;
             if (StormLandWeek >= 0
                 && StormLandWeek - Week <= window
@@ -1825,8 +1872,11 @@ namespace GameDevTV.RTS.MainGame
                     if (plant.Building == MainGameBuildingId.None || plant.Broken) continue;
                     if (plant.Building == MainGameBuildingId.Solar && SolarDarkened) continue;
                     if (MainGameData.Get(plant.Building).PowerOutput <= 0) continue;
+                    if (plant.ScramLeft > 0 && IsReactor(plant.Building)) continue;
                     if (Dist(oxygen.Index, plant.Index) <= reach) return true;
                 }
+                // PK 32 (b), Brian t81u: a connected source (through cables and finished buildings) counts too.
+                if (HasGeneratorPath(oxygen.Index)) return true;
             }
             return false;
         }
@@ -1836,7 +1886,7 @@ namespace GameDevTV.RTS.MainGame
             0 => AnyRevealedIce(),
             1 => AnyCompleteAquiferReachingIce(),
             2 => AnyPoweredOxygen(),
-            3 => BaseBeds() >= 20,
+            3 => BaseBeds() >= MainGameData.BedsGoal,
             4 => SecondIceDrill(),
             5 => StormLandWeek >= 0
                 && Week >= StormLandWeek + MainGameData.MainGameStormWeeks
@@ -1967,6 +2017,29 @@ namespace GameDevTV.RTS.MainGame
         }
 
         public bool HasSurveyedIce() => AnyRevealedIce();
+
+        /// <summary>
+        /// HGW-34 (t99u): a resource pad or ice/mineral deposit the survey has not uncovered yet.
+        /// Empty tiles stay free for reactors, cables, habitats and other siting that never needed a deposit.
+        /// </summary>
+        public bool IsUnsurveyedPadOrDeposit(int tile)
+        {
+            if (tile < 0 || tile >= Board.Tiles.Count) return false;
+            var t = Board.At(tile);
+            if (t.Revealed) return false;
+            if (t.DepositLeft > 0) return true;
+            if (t.Feature == MainGameFeature.Ice || t.Feature == MainGameFeature.Glacier
+                || t.Feature == MainGameFeature.Minerals)
+                return true;
+            return MainGameResourceFog.HasUnsurveyedPadAt(tile);
+        }
+
+        /// <summary>
+        /// HGW-32 (Brian t95u): until ice is found, the hand shows only Survey Team, Orbital Scan, and the cargo-hold
+        /// Kilopower / Power Cable (so food racks and ship bunks in the cutaway, and starting power, stay usable).
+        /// </summary>
+        public bool FindIceHandOnly => !ContractCancelled && MainGameStep == 0 && !AnyRevealedIce();
+
 
         bool AnyRevealedIce()
         {

@@ -581,6 +581,14 @@ namespace GameDevTV.RTS.Environment
                 // MainGame deposits often sit on the home/CP cell — still mineable.
                 if (!prologue && SectorColonization.IsReservedCommandPostTile(pos))
                     return;
+                if (prologue)
+                {
+                    var colony = MainGameController.Instance?.Colony;
+                    var ctrl = MainGameController.Instance;
+                    if (colony != null && ctrl != null && ctrl.TryGetTileIndex(pos, out int padTile)
+                        && colony.IsUnsurveyedPadOrDeposit(padTile))
+                        return;
+                }
                 float d = Mathf.Sqrt(ColonyTileGrid.HorizontalDistSq(cursorWorld, pos));
                 if (d > bestDist) return;
                 bestDist = d;

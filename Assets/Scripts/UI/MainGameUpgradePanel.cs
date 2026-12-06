@@ -9,7 +9,7 @@ namespace GameDevTV.RTS.UI
     /// <summary>
     /// Paused upgrade screen after a story step or terraform goal (PK items 10 and 13).
     /// Reaching it awards Upgrade Points; spend them on any colonist's training or attributes,
-    /// or (after 20 beds) on buildings together with Materials. Unspent points bank. Done closes it.
+    /// or (after the prologue beds goal) on buildings together with Materials. Unspent points bank. Done closes it.
     /// </summary>
     public class MainGameUpgradePanel : MonoBehaviour
     {
@@ -166,7 +166,7 @@ namespace GameDevTV.RTS.UI
             hintText.text = MainGameUiText.SanitizeForTmp(
                 buildingsOn
                     ? spend + " Press Done when you are finished."
-                    : spend + " Building upgrades unlock after 20 beds are ready. Press Done when you are finished.");
+                    : spend + " Building upgrades unlock after " + MainGameData.BedsGoal + " beds are ready. Press Done when you are finished.");
 
             MakeColumnHeaders(colonistList);
             foreach (var c in colony.Roster)

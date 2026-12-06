@@ -16,7 +16,12 @@ namespace GameDevTV.RTS.MainGame
     /// at that building, so a camera can still follow it. Dots appear at the door, walk out, and disappear
     /// on arrival back inside; a move between two indoor tiles is not drawn. There is no habitat wander.
     /// Dots glide between tiles on the colony clock (Time.deltaTime, so pause freezes them and 2x/4x
-    /// speed them up) and jump on End Week.
+    /// speed them up) and jump on End Week. Visual pace (t62u) is a calm low-g walk, not a sim timer.
+    /// Walk animation (2026-12-05, t61u; gait t62u): the suit model's bones are posed in code, no Animator. Legs, arms, spine and head
+    /// swing at a stride matched to the dot's real speed (feet planted, hips ride the legs, a small mid-step hang),
+    /// blend to a breathing idle, and run only when the dot really sprints. Survey Team colonists carry a handheld
+    /// scanner and, standing still, sweep it, crouch and point it at the ground, and look around. All visual: no
+    /// sim value is read or changed.
     /// Not walking avatars: no NavMesh, no pathfinding, no labels, no colliders, no lights.
     /// Hidden while the Survey Team card is armed so they can't be mistaken for a ? or the snap.
     /// </summary>
@@ -40,12 +45,36 @@ namespace GameDevTV.RTS.MainGame
         const float CpHullRadiusLocal = 0.95f;
         const float CpDefaultRootScale = 1.42f;
         const int CpPackRings = 2;
+        // t66u: the Command Post model is a lander on legs over a raised pad. Standing spots sit just outside its belly,
+        // nobody is drawn under it, and feet use the pad surface (the terrain sample is up to ~0.4 lower there).
+        const float CpDoorClear = 0.95f;      // door ring: hull radius + this (was 0.5, which is under the lander belly)
+        const float CpHideExtra = 0.45f;      // a walking dot is not drawn closer to the post than hull radius + this
+        const float CpPadExtra = 2.0f;        // pad surface under the feet out to hull radius + this, then it fades to terrain
+        const float CpPadFade = 0.6f;
         // Item 27: hidden indoor spot inside a Habitat Domes / other pressurized tile (never drawn).
         const float DomeInteriorR = 0.5f;
         const int IndoorPackSlots = 12;
-        /// <summary>Walking pace: about 2 tiles per colony day; long trips still finish within 1 colony day.</summary>
-        const float TilesPerColonyDay = 2f;
+        /// <summary>
+        /// Visual walk only (t62u): game units per colony-clock second. ~0.8 m/s on the 1.8 m suit
+        /// (slower than an Earth walk). Not a sim, survey, or production timer; week jumps still snap,
+        /// and 2x/4x still scale the glide through Time.deltaTime.
+        /// </summary>
+        public const float VisualWalkSpeed = 0.32f;
         const float TargetRefreshSeconds = 0.25f;
+
+        // ── Procedural walk and survey scan (visual only). Lengths are model metres (1.8 m suit model). ──
+        const float LegThigh = 0.42f;
+        const float LegShin = 0.50f;
+        const float PhasePerMetre = 1.366f;        // radians of gait per model metre at sin(amplitude) = 1: stance feet stay planted
+        const float MaxCadence = 3.4f;             // cycles per real second; faster (4x clock) trades planting for no strobing
+        const float LowGHang = 0.10f;              // extra model-metre lift at mid-step (floaty low-g bob)
+        const float AnimMidSqr = 35f * 35f;        // beyond this from the camera, pose every other frame
+        const float AnimFarSqr = 85f * 85f;        // beyond this, keep the last pose
+        const float ScanCycle = 11f;               // seconds: sweep, crouch and point, look around
+        const float ShapeNorm = 0.856f;            // 1 / asin(0.92)
+        const int BoneCount = 10;
+        const int BSpine = 0, BHead = 1, BThighA = 2, BShinA = 3, BThighB = 4, BShinB = 5, BArmA = 6, BForeA = 7, BArmB = 8, BForeB = 9;
+        static readonly int EmissionId = Shader.PropertyToID("_EmissionColor");
 
         sealed class Dot
         {
@@ -72,6 +101,17 @@ namespace GameDevTV.RTS.MainGame
             public bool Placed;
             /// <summary>Item 27: target is inside a pressurized building (renderer off, transform kept there).</summary>
             public bool Indoor;
+            // Procedural rig (null Bones = Animator fallback).
+            public Transform[] Bones;
+            public Renderer Scanner;
+            public float Phase, MoveW, SpeedSm, AnimT, BodyOff, GroundY;
+            public bool HasGround;
+            // Volunteer build loop (t64u, visual only): build at the pad, walk to the pile, carry a load back.
+            public Vector3 WorkHome;
+            public int HaulLeg;            // 0 at the pad, 1 walking to the pile, 2 carrying back
+            public float WorkTimer = 3f;
+            public bool Working, Carrying;
+            public Renderer ToolR, SparkR, CarryR;
         }
 
         readonly Dictionary<int, Dot> dots = new();
@@ -84,11 +124,29 @@ namespace GameDevTV.RTS.MainGame
         // Blender colonist (Assets/Models/Colonists/Colonist). Falls back to the sphere dots if missing.
         public const string ColonistModelPath = "MainGameModels/Colonist Model";
         const float ModelScale = 0.4f;        // 1.8 m suit model -> 0.72 game units tall
-        const float ModelWalkSpeed = 0.56f;   // game units per second the walk clip covers at speed 1
+        const float ModelWalkSpeed = 0.32f;   // game units per second the walk clip covers at speed 1 (matches VisualWalkSpeed)
         GameObject colonistModel;
         bool colonistModelLooked;
         Material[] bandMats;
         Material[][] modelMatSets;
+        // Rig data shared by every dot (the prefab is the same): bone paths and rest-pose axes, built from the first dot.
+        bool rigBuilt;
+        bool rigOk;
+        int[][] bonePath;
+        Quaternion[] restLocal;
+        Vector3[] axR, axU, axF;
+        float frontSign = 1f;   // +1 when the model faces +Z in its root (pitch signs flip when it does not)
+        bool rightIsL;
+        Quaternion scannerLocalRot;
+        Vector3 scannerLocalPos;
+        float scannerLocalScale = 1f;
+        Mesh scannerMesh;
+        Mesh toolMesh;
+        Material[] scannerMats;
+        Color scannerGlow;
+        Transform animCam;
+        float nextCamLook;
+        float nextCpLook;
         Transform dotsRoot;
         int lastWeek = int.MinValue;
         MainGameColony lastColony;
@@ -165,6 +223,14 @@ namespace GameDevTV.RTS.MainGame
                     if (m != null) Destroy(m);
             bandMats = null;
             modelMatSets = null;
+            if (scannerMats != null)
+                foreach (var m in scannerMats)
+                    if (m != null) Destroy(m);
+            scannerMats = null;
+            if (scannerMesh != null) Destroy(scannerMesh);
+            scannerMesh = null;
+            if (toolMesh != null) Destroy(toolMesh);
+            toolMesh = null;
         }
 
         /// <summary>Not yellow (the ?) and not the snap-disc blue.</summary>
@@ -209,20 +275,175 @@ namespace GameDevTV.RTS.MainGame
                 lastWeek = colony.Week;
             }
 
+            SyncSurveyTeam(colony);
             float dt = Time.deltaTime; // scaled: 0 while paused, faster at 2x/4x
             if (dt <= 0f) return;
             // Only walking dots need per-frame work; settled dots keep the position and visibility RefreshTargets gave them.
             foreach (var d in dots.Values)
             {
                 if (d.Progress >= 1f) continue;
-                SetDotShown(d, true);
                 d.Progress = Mathf.Min(1f, d.Progress + dt / d.Duration);
                 Vector3 p = Vector3.Lerp(d.From, d.To, d.Progress);
-                p.y += Mathf.Sin(d.Progress * Mathf.PI) * 0.35f;
                 d.T.position = p;
+                SetDotShown(d, !InsideCommandPost(p));
                 if (d.Progress >= 1f)
                     SetDotShown(d, !d.Indoor);
             }
+            UpdateWork(dt);
+        }
+
+        // ── Volunteer build loop (Brian t64u). Visual only: the colonist's state, tile and the build timing are
+        // read, never written. A Building colonist at a pad alternates building (hammer / weld) with hauling a
+        // load from the site's material pile (MainGameBuildRiseVisual), at the low-g walk speed. ──
+
+        void UpdateWork(float dt)
+        {
+            int ctl = ControlledId;
+            foreach (var d in dots.Values)
+            {
+                bool eligible = d.State == ColonistState.Building && d.Placed && !d.Indoor && d.Tile >= 0
+                                && d.ColonistId != ctl && d.T != null && d.Body != null;
+                if (!eligible)
+                {
+                    if (d.HaulLeg != 0 && d.ColonistId != ctl && d.T != null && d.Placed && d.Progress < 1f)
+                    {
+                        // Left the build mid-haul without a new target yet: walk back to the pad spot.
+                        Vector3 home = d.WorkHome;
+                        StopWork(d);
+                        StartLeg(d, home, 0);
+                    }
+                    else if (d.Working || d.Carrying || d.HaulLeg != 0)
+                        StopWork(d);
+                    continue;
+                }
+                if (d.Progress < 1f)
+                {
+                    if (d.HaulLeg == 0 && d.Working) { d.Working = false; SyncWorkProps(d); }
+                    continue;
+                }
+                switch (d.HaulLeg)
+                {
+                    case 0:
+                        if (!d.Working) { d.Working = true; SyncWorkProps(d); }
+                        d.WorkTimer -= dt;
+                        if (d.WorkTimer > 0f) break;
+                        if (MainGameBuildRiseVisual.TryGetSite(d.Tile, out _, out Vector3 pile))
+                        {
+                            d.WorkHome = d.T.position;
+                            Vector3 toPad = d.WorkHome - pile;
+                            toPad.y = 0f;
+                            toPad = toPad.sqrMagnitude > 0.0001f ? toPad.normalized : Vector3.forward;
+                            Vector3 side = Vector3.Cross(Vector3.up, toPad);
+                            Vector3 spot = pile + toPad * 0.32f + side * (((d.ColonistId % 3) - 1) * 0.3f);
+                            spot.y = pile.y + DotLift;
+                            d.Working = false;
+                            SyncWorkProps(d);
+                            StartLeg(d, spot, 1);
+                        }
+                        else d.WorkTimer = 6f; // a repair (no pile): keep working
+                        break;
+                    case 1: // at the pile: pick the load up
+                        d.WorkTimer -= dt;
+                        if (d.WorkTimer > 0f) break;
+                        d.Carrying = true;
+                        SyncWorkProps(d);
+                        StartLeg(d, d.WorkHome, 2);
+                        break;
+                    default: // back at the pad: set it down and build
+                        d.Carrying = false;
+                        d.HaulLeg = 0;
+                        d.WorkTimer = 7f + Frac(d.ColonistId * 0.713f + d.AnimT * 0.05f) * 6f;
+                        d.Working = true;
+                        SyncWorkProps(d);
+                        break;
+                }
+            }
+        }
+
+        static void StartLeg(Dot d, Vector3 to, int leg)
+        {
+            d.From = d.T.position;
+            d.To = to;
+            d.Progress = 0f;
+            d.Duration = Mathf.Max(0.4f, Vector3.Distance(d.From, to) / VisualWalkSpeed);
+            d.HaulLeg = leg;
+            if (leg == 1) d.WorkTimer = 1.2f; // pick-up pause once there
+            SetDotShown(d, true);
+        }
+
+        static void StopWork(Dot d)
+        {
+            d.Working = false;
+            d.Carrying = false;
+            d.HaulLeg = 0;
+            d.WorkTimer = 3f + Frac(d.ColonistId * 0.37f) * 5f;
+            SyncWorkProps(d);
+        }
+
+        /// <summary>Torch while building at the pad, the load while carrying; nothing on a hidden dot.</summary>
+        static void SyncWorkProps(Dot d)
+        {
+            bool shown = d.R != null && d.R.enabled;
+            bool carry = shown && d.Carrying;
+            if (d.CarryR != null && d.CarryR.enabled != carry) d.CarryR.enabled = carry;
+            bool tool = shown && d.Working && d.State == ColonistState.Building;
+            if (d.ToolR != null && d.ToolR.enabled != tool) d.ToolR.enabled = tool;
+            if (!tool && d.SparkR != null && d.SparkR.enabled) d.SparkR.enabled = false;
+        }
+
+        /// <summary>Build action: 9 s blocks alternating hammer swings (1.4 s) and a crouched weld; spark on the strike.</summary>
+        static void WorkCycle(float t, int id, out float hammerLift, out float weldW, out bool spark)
+        {
+            float block = (t + id * 3.1f) / 9f;
+            float bt = Frac(block) * 9f;
+            float env = Env(bt, 0f, 0.8f, 8.2f, 9f);
+            bool weld = (((int)Mathf.Floor(block) + id) & 1) == 1;
+            if (weld)
+            {
+                hammerLift = 0f;
+                weldW = env;
+                spark = env > 0.6f && Frac(t * 7.3f + id * 0.37f) < 0.55f;
+            }
+            else
+            {
+                float u = Frac((t + id * 0.29f) / 1.4f);
+                float lift = u < 0.7f ? Sm(0f, 0.7f, u) : 1f - Sm(0.7f, 0.8f, u);
+                hammerLift = lift * env;
+                weldW = 0f;
+                spark = env > 0.6f && u >= 0.8f && u < 0.9f;
+            }
+        }
+
+        /// <summary>t66u: horizontally inside the Command Post's belly (hull + a margin): nobody is drawn walking under it.</summary>
+        bool InsideCommandPost(Vector3 p)
+        {
+            var cp = CpVisual();
+            if (cp == null) return false;
+            if (GameDevTV.RTS.Units.StarshipCommandPostMesh.UseStarship) return GameDevTV.RTS.Units.StarshipCommandPostMesh.InsideHull(cp, p, 0.12f); // t70u: the long hull
+            float dx = p.x - cp.position.x, dz = p.z - cp.position.z;
+            float r = CpHullRadiusLocal * commandPostScale + CpHideExtra;
+            return dx * dx + dz * dz < r * r;
+        }
+
+        Transform CpVisual()
+        {
+            if (commandPostVisual == null) CacheCommandPost();
+            return commandPostVisual;
+        }
+
+        /// <summary>t66u: standing height near the Command Post: the raised pad, fading to terrain. Only ever raises the ground.</summary>
+        float PadGround(Vector3 p, float ground)
+        {
+            var cp = CpVisual();
+            if (cp == null) return ground;
+            if (GameDevTV.RTS.Units.StarshipCommandPostMesh.UseStarship) return GameDevTV.RTS.Units.StarshipCommandPostMesh.PadGroundY(cp, p, ground); // t70u: Starship dust skirt
+            float dx = p.x - cp.position.x, dz = p.z - cp.position.z;
+            float full = CpHullRadiusLocal * commandPostScale + CpPadExtra;
+            float r2 = dx * dx + dz * dz;
+            float outer = full + CpPadFade;
+            if (r2 >= outer * outer) return ground;
+            float w = 1f - Sm(full, outer, Mathf.Sqrt(r2));
+            return Mathf.Max(ground, Mathf.Lerp(ground, cp.position.y, w));
         }
 
         void RefreshTargets(MainGameController ctrl, MainGameColony colony, bool snap)
@@ -231,8 +452,7 @@ namespace GameDevTV.RTS.MainGame
             int rest = colony.DotRestTile();
             var mission = MainGameSurveyMission.Instance;
             int trail = mission != null ? mission.CurrentTrailTile : -1;
-            float secondsPerDay = MainGameTimeLapse.SecondsPerWeekNormal / MainGameColonyTime.DaysPerWeek;
-            float tileStep = ColonyTileGrid.HexHeight;
+            bool surveyOut = mission != null && mission.IsSearching;
 
             int cpTile = colony.DotHomeTile();
             slotCounter.Clear();
@@ -263,6 +483,7 @@ namespace GameDevTV.RTS.MainGame
                     ApplyStateLook(d, c.State);
                 }
                 if (c.Id == ControlledId) continue; // item 28 (d): the player is walking this one
+                if (surveyOut && c.State == ColonistState.Surveying) continue; // PK 31: placed by SyncSurveyTeam
                 if (d.Placed && d.Tile == tile && d.Indoor == indoor && (indoor || d.Slot == slot)) continue;
                 if (!TryTileWorld(ctrl, tile, out Vector3 center)) continue;
 
@@ -303,6 +524,7 @@ namespace GameDevTV.RTS.MainGame
                     d.Progress = 1f;
                     d.Placed = true;
                     SetDotShown(d, outdoors);
+                    StopWork(d);
                     continue;
                 }
                 // Indoor to indoor (a new dome changes who lives where): move unseen, no walk across the dirt.
@@ -317,16 +539,17 @@ namespace GameDevTV.RTS.MainGame
                 if (d.Progress < 1f && !tileChanged && indoor == wasIndoor)
                 {
                     d.To = target;
+                    StopWork(d);
                     continue;
                 }
+                StopWork(d);
                 d.From = d.T.position;
                 d.To = target;
                 d.Progress = 0f;
                 SetDotShown(d, true);
-                float tiles = Vector3.Distance(d.From, d.To) / Mathf.Max(0.01f, tileStep);
-                float walk = tiles / TilesPerColonyDay * secondsPerDay;
-                // Slot shuffles on the same tile are quick; trips cap at one colony day.
-                d.Duration = tileChanged ? Mathf.Clamp(walk, 0.25f, secondsPerDay) : 0.3f;
+                float span = Vector3.Distance(d.From, d.To);
+                // Slot shuffles on the same tile stay quick; tile trips use the visual walk speed (not a sim cap).
+                d.Duration = tileChanged ? Mathf.Max(0.4f, span / VisualWalkSpeed) : 0.3f;
             }
 
             removeScratch.Clear();
@@ -342,9 +565,25 @@ namespace GameDevTV.RTS.MainGame
         void CacheCommandPost()
         {
             if (commandPostVisual != null) return;
+            if (Time.unscaledTime < nextCpLook)
+            {
+                commandPostScale = CpDefaultRootScale;
+                return;
+            }
             var go = GameObject.Find("MainGameCommandPost");
             if (go == null)
             {
+                // t66u: the building is renamed in play ("Command Post #1"), so Find by name misses it.
+                foreach (var bb in FindObjectsByType<GameDevTV.RTS.Units.BaseBuilding>(FindObjectsSortMode.None))
+                    if (bb != null && bb.BuildingSO != null && bb.BuildingSO.Name.IndexOf("Command Post", System.StringComparison.OrdinalIgnoreCase) >= 0)
+                    {
+                        go = bb.gameObject;
+                        break;
+                    }
+            }
+            if (go == null)
+            {
+                nextCpLook = Time.unscaledTime + 1f;
                 commandPostScale = CpDefaultRootScale;
                 return;
             }
@@ -371,22 +610,77 @@ namespace GameDevTV.RTS.MainGame
             return new Vector3(packOrigin.x + horiz.x, packOrigin.y + DotLift, packOrigin.z + horiz.z);
         }
 
+        /// <summary>PK 31: where the Survey Team leaves from and comes back to (the Command Post door / airlock stair).</summary>
+        public bool TryGetSurveyDoor(out Vector3 door)
+        {
+            door = default;
+            var ctrl = MainGameController.Instance;
+            var colony = ctrl != null ? ctrl.Colony : null;
+            if (colony == null) return false;
+            if (!TryTileWorld(ctrl, colony.DotHomeTile(), out Vector3 center)) return false;
+            door = CommandPostDoor(center, 0, out _);
+            return true;
+        }
+
+        /// <summary>
+        /// PK 31 option A: Survey Team colonists stand exactly where the on-foot timeline puts them, so a tile is
+        /// revealed only when someone is on it scanning. Pause freezes them, 2x/4x speed them up (colony clock).
+        /// </summary>
+        void SyncSurveyTeam(MainGameColony colony)
+        {
+            var m = MainGameSurveyMission.Instance;
+            if (m == null || !m.IsSearching || colony == null) return;
+            int lane = 0;
+            int ctl = ControlledId;
+            foreach (var c in colony.Roster)
+            {
+                if (c.State != ColonistState.Surveying) continue;
+                int myLane = lane++;
+                if (c.Id == ctl || !dots.TryGetValue(c.Id, out var d) || d.T == null) continue;
+                if (!m.TryGetSurveyorPose(myLane, out Vector3 p, out bool scanning, out float scanT)) continue;
+                p.y += DotLift - 0.2f; // plan points sit 0.2 above the ground; dots ride DotLift above it
+                if (!d.T.gameObject.activeSelf) d.T.gameObject.SetActive(true);
+                d.T.position = p;
+                d.From = d.To = p;
+                d.Progress = 1f;
+                d.Placed = true;
+                d.Indoor = false;
+                SetDotShown(d, !InsideCommandPost(p));
+                if (scanning) d.AnimT = scanT; // start the scanner sweep cycle on arrival
+            }
+        }
+
         /// <summary>Item 27: a standing spot just outside the Command Post hull (suiting up at the door, or a pad when the camp has no dome).</summary>
         Vector3 CommandPostDoor(Vector3 tileCenter, int slot, out Vector3 packOrigin)
         {
             CacheCommandPost();
             packOrigin = commandPostVisual != null ? commandPostVisual.position : tileCenter;
+            // t70u: Starship Command Post: stand by the airlock stair, not on a ring round the hull.
+            if (GameDevTV.RTS.Units.StarshipCommandPostMesh.UseStarship && commandPostVisual != null)
+                return GameDevTV.RTS.Units.StarshipCommandPostMesh.DoorSpot(commandPostVisual, slot) + Vector3.up * DotLift;
             int ring = slot / PerRing;
             int k = slot % PerRing;
             float angle = (k + ring * 0.5f) * (Mathf.PI * 2f / PerRing);
-            float r = CpHullRadiusLocal * commandPostScale + 0.5f + ring * RingStep;
+            float r = CpHullRadiusLocal * commandPostScale + CpDoorClear + ring * RingStep;
             return new Vector3(packOrigin.x + Mathf.Cos(angle) * r, packOrigin.y + DotLift, packOrigin.z + Mathf.Sin(angle) * r);
         }
 
         static void SetDotShown(Dot d, bool shown)
         {
             if (d.R != null && d.R.enabled != shown)
+            {
                 d.R.enabled = shown;
+                SyncScanner(d);
+                SyncWorkProps(d);
+            }
+        }
+
+        /// <summary>The handheld scanner shows only on a visible Survey Team colonist.</summary>
+        static void SyncScanner(Dot d)
+        {
+            if (d.Scanner == null) return;
+            bool want = d.State == ColonistState.Surveying && d.R != null && d.R.enabled;
+            if (d.Scanner.enabled != want) d.Scanner.enabled = want;
         }
 
         static Vector3 PackedDiscOffset(int slot, float maxR)
@@ -475,15 +769,18 @@ namespace GameDevTV.RTS.MainGame
             r.reflectionProbeUsage = ReflectionProbeUsage.Off;
             r.sharedMaterials = modelMatSets[0];
             go.SetActive(false); // shown once it has a tile position
-            return new Dot
+            var dot = new Dot
             {
                 T = go.transform,
                 R = r,
                 Body = body.transform,
                 Anim = body.GetComponentInChildren<Animator>(true),
                 ColonistId = id,
-                WanderPhase = Frac(id * 0.619f) * (Mathf.PI * 2f)
+                WanderPhase = Frac(id * 0.619f) * (Mathf.PI * 2f),
+                AnimT = Frac(id * 0.37f) * 20f
             };
+            SetupRig(dot, body.transform);
+            return dot;
         }
 
         void ApplyStateLook(Dot d, ColonistState s)
@@ -493,20 +790,37 @@ namespace GameDevTV.RTS.MainGame
                 d.R.sharedMaterials = modelMatSets[i];
             else
                 d.R.sharedMaterial = stateMats[i];
+            SyncScanner(d);
+            SyncWorkProps(d);
         }
 
         /// <summary>
         /// Visual only, after the dot code has moved each root: stand the colonist on the ground (no floating, no
-        /// trip arc), face the way it is moving, and walk or idle. Positions, timing and states are untouched.
+        /// trip arc), face the way it is moving, and pose the limbs (walk, run, idle, survey scan). Positions, timing
+        /// and states are untouched. The colonist the player walks (item 28) animates on real time.
         /// </summary>
         void LateUpdate()
         {
             if (quitting || colonistModel == null) return;
             float dt = Time.deltaTime; // 0 while paused: animation and facing freeze with the colony clock
-            if (dt <= 0f) return;
+            int ctl = ControlledId;    // the clock only runs while the player moves, so that colonist uses real time
+            if (dt <= 0f && ctl < 0) return;
+            float udt = Time.unscaledDeltaTime;
+            int frame = Time.frameCount;
+            if (animCam == null || Time.unscaledTime >= nextCamLook)
+            {
+                nextCamLook = Time.unscaledTime + 1f;
+                var cam = Camera.main;
+                animCam = cam != null ? cam.transform : null;
+            }
+            bool scannerOn = false;
             foreach (var d in dots.Values)
             {
                 if (d.Body == null || d.T == null) continue;
+                bool isCtl = d.ColonistId == ctl;
+                if (dt <= 0f && !isCtl) continue;
+                float use = isCtl ? udt : dt;
+                if (use <= 0f) continue;
                 Vector3 pos = d.T.position;
                 if (!d.HasLast)
                 {
@@ -517,22 +831,34 @@ namespace GameDevTV.RTS.MainGame
                 step.y = 0f;
                 d.LastPos = pos;
                 if (!d.R.enabled || !d.T.gameObject.activeInHierarchy) continue;
-                if (d.Anim != null && !d.AnimSeeded)
-                {
-                    d.Anim.Play("Idle", 0, Frac(d.ColonistId * 0.37f));
-                    d.AnimSeeded = true;
-                }
                 float dist = step.magnitude;
                 bool teleport = dist > 2f;
-                float speed = teleport ? 0f : dist / dt;
+                float speed = teleport ? 0f : dist / use;
                 bool walking = speed > 0.05f;
                 if (walking)
                 {
                     var face = Quaternion.LookRotation(step / dist, Vector3.up);
-                    d.Body.rotation = Quaternion.Slerp(d.Body.rotation, face, 1f - Mathf.Exp(-12f * dt));
+                    d.Body.rotation = Quaternion.Slerp(d.Body.rotation, face, 1f - Mathf.Exp(-12f * use));
                 }
-                if (d.Anim != null)
+                else if (d.Working)
                 {
+                    // t64u: look at the structure while building it.
+                    Vector3 to = d.TileCenter - pos;
+                    to.y = 0f;
+                    if (to.sqrMagnitude > 0.0001f)
+                        d.Body.rotation = Quaternion.Slerp(d.Body.rotation, Quaternion.LookRotation(to, Vector3.up), 1f - Mathf.Exp(-6f * use));
+                }
+                if (d.Bones != null)
+                {
+                    AnimateDot(d, walking, dist, speed, use, frame);
+                }
+                else if (d.Anim != null)
+                {
+                    if (!d.AnimSeeded)
+                    {
+                        d.Anim.Play("Idle", 0, Frac(d.ColonistId * 0.37f));
+                        d.AnimSeeded = true;
+                    }
                     if (walking != d.Walking)
                     {
                         d.Anim.CrossFade(walking ? "Walk" : "Idle", 0.15f);
@@ -540,11 +866,437 @@ namespace GameDevTV.RTS.MainGame
                     }
                     d.Anim.speed = walking ? Mathf.Clamp(speed / ModelWalkSpeed, 0.5f, 2.5f) : 1f;
                 }
-                float fallback = pos.y - DotLift;
-                float ground = ColonyTileGrid.SampleGroundY(pos);
-                if (Mathf.Abs(ground - fallback) > 1.5f) ground = fallback;
-                d.Body.position = new Vector3(pos.x, ground, pos.z);
+                // Ground height only changes when the dot moves; re-check a few times a second for the rest.
+                if (dist > 0.00001f || !d.HasGround || ((frame + d.ColonistId) & 31) == 0)
+                {
+                    float fallback = pos.y - DotLift;
+                    float ground = ColonyTileGrid.SampleGroundY(pos);
+                    if (Mathf.Abs(ground - fallback) > 1.5f) ground = fallback;
+                    ground = PadGround(pos, ground);
+                    d.GroundY = ground;
+                    d.HasGround = true;
+                }
+                d.Body.position = new Vector3(pos.x, d.GroundY + d.BodyOff * ModelScale, pos.z);
+                if (d.SparkR != null)
+                {
+                    bool sp = false;
+                    if (d.Working && !walking && d.R.isVisible)
+                        WorkCycle(d.AnimT, d.ColonistId, out _, out _, out sp);
+                    if (d.SparkR.enabled != sp) d.SparkR.enabled = sp;
+                    if (sp)
+                        d.SparkR.transform.localScale = Vector3.one * (0.05f + 0.07f * Frac(Mathf.Sin((frame + d.ColonistId * 13) * 12.9898f) * 43758.5453f));
+                }
+                if (d.Scanner != null && d.Scanner.enabled) scannerOn = true;
             }
+            if (scannerOn && scannerMats != null && scannerMats[1] != null)
+                scannerMats[1].SetColor(EmissionId, scannerGlow * (0.55f + 0.45f * Mathf.Sin(Time.unscaledTime * 5f)));
+        }
+
+        // ── Procedural pose ──────────────────────────────────────────────────────────────────────────────────
+
+        static float Sm(float a, float b, float x)
+        {
+            float u = Mathf.Clamp01((x - a) / (b - a));
+            return u * u * (3f - 2f * u);
+        }
+
+        /// <summary>Rises over a..b, holds, falls over c..d.</summary>
+        static float Env(float t, float a, float b, float c, float d) => Sm(a, b, t) * (1f - Sm(c, d, t));
+
+        /// <summary>Soft triangle wave in -1..1: the foot slides back at a steady pace while it is planted.</summary>
+        static float Shape(float ph) => Mathf.Asin(0.92f * Mathf.Sin(ph)) * ShapeNorm;
+
+        /// <summary>
+        /// Local rotation of bone <paramref name="i"/> for a pitch, yaw and roll (radians) about the model's own axes
+        /// (right, up, forward) as seen from the bone's parent at rest. Pitch is positive when the tip of a
+        /// hanging limb swings back, or a standing bone leans forward.
+        /// </summary>
+        Quaternion Rot(int i, float pitch, float yaw, float roll)
+        {
+            Quaternion q = restLocal[i];
+            if (roll != 0f) q = Quaternion.AngleAxis(roll * Mathf.Rad2Deg, axF[i]) * q;
+            if (pitch != 0f) q = Quaternion.AngleAxis(pitch * frontSign * Mathf.Rad2Deg, axR[i]) * q;
+            if (yaw != 0f) q = Quaternion.AngleAxis(yaw * Mathf.Rad2Deg, axU[i]) * q;
+            return q;
+        }
+
+        void AnimateDot(Dot d, bool walking, float dist, float speed, float use, int frame)
+        {
+            float vm = speed / ModelScale; // model metres per second
+            d.SpeedSm += (vm - d.SpeedSm) * (1f - Mathf.Exp(-14f * use));
+            d.AnimT += use;
+            d.MoveW = Mathf.MoveTowards(d.MoveW, walking ? 1f : 0f, use * 7f);
+            float runW = Sm(2.2f, 4.0f, d.SpeedSm); // walk pose below ~2.2 model m/s (a brisk controlled walk stays a walk)
+            float spd = Mathf.Clamp01(0.50f + 0.50f * d.SpeedSm / 1.2f);
+            float amp = Mathf.Lerp(0.48f, 0.85f, runW) * spd;
+            if (walking && dist < 2f)
+            {
+                // Stride matched to the real step length so the planted foot does not slide.
+                float adv = dist / ModelScale * (PhasePerMetre / Mathf.Max(0.2f, Mathf.Sin(amp)));
+                adv = Mathf.Min(adv, 6.2832f * MaxCadence * Time.unscaledDeltaTime);
+                d.Phase = Mathf.Repeat(d.Phase + adv, 6.2832f);
+            }
+            // Off screen or far from the camera: keep the clocks, skip the bone writes.
+            if (!d.R.isVisible) return;
+            if (animCam != null)
+            {
+                float sq = (d.T.position - animCam.position).sqrMagnitude;
+                if (sq > AnimFarSqr) return;
+                if (sq > AnimMidSqr && ((frame + d.ColonistId) & 1) != 0) return;
+            }
+
+            float wm = Sm(0f, 1f, d.MoveW);
+            float idleW = 1f - wm;
+            float t = d.AnimT;
+            float ph = d.Phase;
+            bool survey = d.State == ColonistState.Surveying;
+
+            // Survey scan cycle (stationary Survey Team only): sweep, crouch and point at the ground, look around.
+            float crouch = 0f, look = 0f, sweepYaw = 0f;
+            if (survey)
+            {
+                float tt = Mathf.Repeat(t, ScanCycle);
+                crouch = Env(tt, 4.2f, 5.2f, 7.6f, 8.6f) * idleW;
+                look = Env(tt, 8.7f, 9.4f, 10.3f, 11f) * idleW;
+                float wide = Env(tt, 0.2f, 1f, 3.8f, 4.4f);
+                float ground = Env(tt, 5.2f, 5.7f, 7.2f, 7.7f);
+                sweepYaw = ((wide * 0.8f + ground * 0.5f) * idleW + wm * 0.22f) * Mathf.Sin(t * 3f);
+            }
+
+            // Volunteer build (t64u): hammer swings standing, or crouch and weld; the crouch reuses the scan legs.
+            bool work = d.Working && !survey;
+            float hammerLift = 0f, weldW = 0f;
+            if (work)
+            {
+                WorkCycle(t, d.ColonistId, out hammerLift, out weldW, out _);
+                weldW *= idleW;
+                crouch = Mathf.Max(crouch, weldW);
+            }
+
+            // Legs. Pitch is positive when the foot swings back, so a forward swing is negative.
+            float sA = Shape(ph), sB = Shape(ph + Mathf.PI);
+            float cs = Mathf.Cos(ph);
+            float k0 = Mathf.Lerp(0.12f, 0.35f, runW), k1 = Mathf.Lerp(0.55f, 1.2f, runW);
+            float aw = amp * wm;
+            float p1A = -aw * sA, p1B = -aw * sB;
+            float p2A = p1A + wm * (k0 + k1 * Mathf.Max(0f, cs));
+            float p2B = p1B + wm * (k0 + k1 * Mathf.Max(0f, -cs));
+            if (crouch > 0f)
+            {
+                // Thighs forward, shins back by the angle that keeps the feet under the hips.
+                p1A = Mathf.Lerp(p1A, -0.85f, crouch); p2A = Mathf.Lerp(p2A, 0.683f, crouch);
+                p1B = Mathf.Lerp(p1B, -0.85f, crouch); p2B = Mathf.Lerp(p2B, 0.683f, crouch);
+            }
+            // The body rides the legs: lower the root so the lower foot stays on the ground (planted feet, hip bob),
+            // then add a small mid-step hang so a low-g stride floats before it settles.
+            float extA = LegThigh * Mathf.Cos(p1A) + LegShin * Mathf.Cos(p2A);
+            float extB = LegThigh * Mathf.Cos(p1B) + LegShin * Mathf.Cos(p2B);
+            float hang = wm * (1f - runW) * LowGHang * Mathf.Sqrt(Mathf.Max(0f, Mathf.Abs(Mathf.Sin(ph))));
+            d.BodyOff = Mathf.Max(extA, extB) - (LegThigh + LegShin) + hang;
+
+            // Torso and head.
+            float breath = Mathf.Sin(t * 1.7f);
+            float lean = Mathf.Lerp(0.05f, 0.30f, runW) * wm + 0.5f * crouch + 0.02f * breath * idleW;
+            float twist = (d.Carrying ? 0.04f : 0.14f) * Mathf.Sin(ph) * wm + 0.35f * sweepYaw;
+            float shift = 0.03f * Mathf.Sin(t * 0.5f + 1.3f) * idleW;
+            float headYaw = 0.35f * Mathf.Sin(t * 0.45f + 0.7f) * idleW + 0.4f * sweepYaw + 0.9f * look * Mathf.Sin(t * 1.6f);
+            float headPitch = -lean * 0.8f + (work ? 0.35f * idleW : 0f); // building: eyes on the work
+
+            // Arms swing against the same-side leg; elbows bend more when running.
+            float armAmp = Mathf.Lerp(0.42f, 0.9f, runW) * spd * wm;
+            float elbow = -(Mathf.Lerp(0.3f, 1.35f, runW) * wm + 0.18f * idleW);
+            float armAp = armAmp * sA + 0.04f * breath * idleW, armBp = armAmp * sB - 0.04f * breath * idleW;
+            float foreA = elbow, foreB = elbow, armAy = 0f;
+            if (survey)
+            {
+                // Right hand holds the scanner out in front; the other arm braces on the knee while crouching.
+                armAp = -0.95f + 0.5f * look - 0.15f * crouch + 0.1f * Mathf.Sin(t * 1.7f) * idleW;
+                foreA = -0.55f + 0.3f * look + 0.2f * crouch;
+                armAy = sweepYaw;
+                armBp = Mathf.Lerp(armBp, -0.5f, crouch);
+                foreB = Mathf.Lerp(elbow, -0.9f, crouch);
+            }
+
+            if (work)
+            {
+                float hw = idleW * (1f - weldW); // hammer: raise overhead, strike down; the other hand steadies
+                armAp = Mathf.Lerp(armAp, -0.5f - 1.6f * hammerLift, hw);
+                foreA = Mathf.Lerp(foreA, -0.4f - 0.8f * hammerLift, hw);
+                armBp = Mathf.Lerp(armBp, -0.55f, hw);
+                foreB = Mathf.Lerp(foreB, -0.8f, hw);
+                armAp = Mathf.Lerp(armAp, -0.95f + 0.05f * Mathf.Sin(t * 9f), weldW); // weld: torch held low and steady
+                foreA = Mathf.Lerp(foreA, -0.5f, weldW);
+                armBp = Mathf.Lerp(armBp, -0.5f, weldW);
+                foreB = Mathf.Lerp(foreB, -0.9f, weldW);
+            }
+            if (d.Carrying)
+            {
+                // Both arms forward around the load; no swing.
+                armAp = -1.15f; armBp = -1.15f;
+                foreA = -0.75f; foreB = -0.75f;
+                armAy = 0f;
+            }
+
+            var b = d.Bones;
+            b[BSpine].localRotation = Rot(BSpine, lean, twist, shift);
+            b[BHead].localRotation = Rot(BHead, headPitch, headYaw, 0f);
+            b[BThighA].localRotation = Rot(BThighA, p1A, 0f, 0f);
+            b[BShinA].localRotation = Rot(BShinA, p2A - p1A, 0f, 0f);
+            b[BThighB].localRotation = Rot(BThighB, p1B, 0f, 0f);
+            b[BShinB].localRotation = Rot(BShinB, p2B - p1B, 0f, 0f);
+            b[BArmA].localRotation = Rot(BArmA, armAp, armAy, 0f);
+            b[BForeA].localRotation = Rot(BForeA, foreA, 0f, 0f);
+            b[BArmB].localRotation = Rot(BArmB, armBp, 0f, 0f);
+            b[BForeB].localRotation = Rot(BForeB, foreB, 0f, 0f);
+        }
+
+        static string BoneKey(string s)
+        {
+            var sb = new System.Text.StringBuilder(s.Length);
+            foreach (char c in s)
+                if (char.IsLetter(c)) sb.Append(char.ToLowerInvariant(c));
+            return sb.ToString();
+        }
+
+        /// <summary>First dot only: find the ten bones by name, remember their paths and rest-pose axes.</summary>
+        void BuildRigData(Transform body)
+        {
+            rigBuilt = true;
+            rigOk = false;
+            var all = body.GetComponentsInChildren<Transform>(true);
+            Transform Named(string key)
+            {
+                foreach (var t in all)
+                    if (BoneKey(t.name) == key) return t;
+                return null;
+            }
+            var thL = Named("thighl");
+            var thR = Named("thighr");
+            if (thL == null || thR == null) return;
+            // A = the +X side of the model, B = the other. Only the A hand carries the scanner.
+            bool aIsL = body.InverseTransformPoint(thL.position).x >= body.InverseTransformPoint(thR.position).x;
+            string a = aIsL ? "l" : "r", bb = aIsL ? "r" : "l";
+            var names = new string[BoneCount];
+            names[BSpine] = "spine"; names[BHead] = "head";
+            names[BThighA] = "thigh" + a; names[BShinA] = "shin" + a;
+            names[BThighB] = "thigh" + bb; names[BShinB] = "shin" + bb;
+            names[BArmA] = "upperarm" + a; names[BForeA] = "forearm" + a;
+            names[BArmB] = "upperarm" + bb; names[BForeB] = "forearm" + bb;
+            var bones = new Transform[BoneCount];
+            for (int i = 0; i < BoneCount; i++)
+            {
+                bones[i] = Named(names[i]);
+                if (bones[i] == null || bones[i].parent == null) return;
+            }
+            bonePath = new int[BoneCount][];
+            restLocal = new Quaternion[BoneCount];
+            axR = new Vector3[BoneCount];
+            axU = new Vector3[BoneCount];
+            axF = new Vector3[BoneCount];
+            Quaternion invBody = Quaternion.Inverse(body.rotation);
+            for (int i = 0; i < BoneCount; i++)
+            {
+                var path = new List<int>();
+                for (var t = bones[i]; t != body; t = t.parent)
+                {
+                    if (t == null) return;
+                    path.Insert(0, t.GetSiblingIndex());
+                }
+                bonePath[i] = path.ToArray();
+                restLocal[i] = bones[i].localRotation;
+                Quaternion iq = Quaternion.Inverse(invBody * bones[i].parent.rotation);
+                axR[i] = iq * Vector3.right;
+                axU[i] = iq * Vector3.up;
+                axF[i] = iq * Vector3.forward;
+            }
+            // Which way the model faces: the elbow sits a hair behind the shoulder.
+            float dz = body.InverseTransformPoint(bones[BForeA].position).z - body.InverseTransformPoint(bones[BArmA].position).z;
+            if (dz > 1e-4f) frontSign = -1f;
+            else if (dz > -1e-4f) Debug.LogWarning("[MainGameColonistDots] Cannot tell which way the colonist model faces; assuming +Z.");
+            else frontSign = 1f;
+            // Scanner in the A hand: oriented forward and 26 degrees down when the arm is in its hold pose.
+            Transform fore = bones[BForeA];
+            Quaternion foreRest = invBody * fore.rotation;
+            Quaternion foreHold = Quaternion.AngleAxis(-1.5f * frontSign * Mathf.Rad2Deg, Vector3.right) * foreRest;
+            Quaternion scannerBody = Quaternion.AngleAxis(0.45f * frontSign * Mathf.Rad2Deg, Vector3.right)
+                                     * (frontSign < 0f ? Quaternion.AngleAxis(180f, Vector3.up) : Quaternion.identity);
+            scannerLocalRot = Quaternion.Inverse(foreHold) * scannerBody;
+            Vector3 hand = fore.position + body.rotation * (Vector3.down * (0.27f * ModelScale));
+            scannerLocalPos = fore.InverseTransformPoint(hand);
+            float ls = fore.lossyScale.x;
+            scannerLocalScale = ls > 1e-4f ? ModelScale / ls : 1f;
+            rigOk = true;
+        }
+
+        /// <summary>Hand each dot its own bone transforms (by stored path), turn the Animator off, add the scanner.</summary>
+        void SetupRig(Dot d, Transform body)
+        {
+            if (!rigBuilt) BuildRigData(body);
+            if (!rigOk) return; // old Animator clips keep working
+            var bones = new Transform[BoneCount];
+            for (int i = 0; i < BoneCount; i++)
+            {
+                Transform cur = body;
+                var path = bonePath[i];
+                for (int k = 0; k < path.Length; k++)
+                {
+                    if (path[k] >= cur.childCount) return;
+                    cur = cur.GetChild(path[k]);
+                }
+                bones[i] = cur;
+            }
+            d.Bones = bones;
+            if (d.Anim != null) d.Anim.enabled = false;
+            AddBuildProps(d, body, bones);
+            if (scannerMesh == null || scannerMats == null) return;
+            var go = new GameObject("Scanner");
+            go.layer = 2;
+            var tr = go.transform;
+            tr.SetParent(bones[BForeA], false);
+            tr.localPosition = scannerLocalPos;
+            tr.localRotation = scannerLocalRot;
+            tr.localScale = Vector3.one * scannerLocalScale;
+            go.AddComponent<MeshFilter>().sharedMesh = scannerMesh;
+            var mr = go.AddComponent<MeshRenderer>();
+            mr.sharedMaterials = scannerMats;
+            mr.shadowCastingMode = ShadowCastingMode.Off;
+            mr.receiveShadows = false;
+            mr.lightProbeUsage = LightProbeUsage.Off;
+            mr.reflectionProbeUsage = ReflectionProbeUsage.Off;
+            mr.enabled = false; // SyncScanner shows it on a visible Survey Team colonist
+            d.Scanner = mr;
+        }
+
+        // ── Handheld scanner prop: grip, slab, emissive screen, antenna. Built once, shared by every colonist. ──
+
+        static void AddBox(List<Vector3> v, List<Vector3> n, List<int> tri, Vector3 c, Vector3 half)
+        {
+            for (int f = 0; f < 6; f++)
+            {
+                Vector3 nn = f switch { 0 => Vector3.right, 1 => Vector3.left, 2 => Vector3.up, 3 => Vector3.down, 4 => Vector3.forward, _ => Vector3.back };
+                Vector3 u = Mathf.Abs(nn.y) > 0.5f ? Vector3.right : Vector3.up;
+                Vector3 w = Vector3.Cross(nn, u);
+                float hn = Mathf.Abs(nn.x) * half.x + Mathf.Abs(nn.y) * half.y + Mathf.Abs(nn.z) * half.z;
+                float hu = Mathf.Abs(u.x) * half.x + Mathf.Abs(u.y) * half.y + Mathf.Abs(u.z) * half.z;
+                float hw = Mathf.Abs(w.x) * half.x + Mathf.Abs(w.y) * half.y + Mathf.Abs(w.z) * half.z;
+                Vector3 o = c + nn * hn;
+                Vector3 p0 = o - u * hu - w * hw, p1 = o + u * hu - w * hw, p2 = o + u * hu + w * hw, p3 = o - u * hu + w * hw;
+                if (Vector3.Dot(Vector3.Cross(p1 - p0, p2 - p0), nn) < 0f) { var s = p1; p1 = p3; p3 = s; }
+                int b = v.Count;
+                v.Add(p0); v.Add(p1); v.Add(p2); v.Add(p3);
+                for (int k = 0; k < 4; k++) n.Add(nn);
+                tri.Add(b); tri.Add(b + 1); tri.Add(b + 2);
+                tri.Add(b); tri.Add(b + 2); tri.Add(b + 3);
+            }
+        }
+
+        Material MakeScannerMat(Material template, string name, Color baseColor, bool glow)
+        {
+            var m = new Material(template) { name = name, enableInstancing = true };
+            if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", baseColor);
+            if (m.HasProperty("_Color")) m.SetColor("_Color", baseColor);
+            if (m.HasProperty("_Metallic")) m.SetFloat("_Metallic", glow ? 0f : 0.45f);
+            if (m.HasProperty("_Smoothness")) m.SetFloat("_Smoothness", glow ? 0.9f : 0.5f);
+            if (glow)
+            {
+                m.EnableKeyword("_EMISSION");
+                m.SetColor(EmissionId, scannerGlow);
+            }
+            else
+            {
+                m.SetColor(EmissionId, Color.black);
+            }
+            return m;
+        }
+
+        void BuildScannerAssets(Material template)
+        {
+            if (scannerMesh != null || template == null) return;
+            const float S = 1.5f; // a little oversized so it reads from the map camera
+            var v = new List<Vector3>();
+            var n = new List<Vector3>();
+            var body = new List<int>();
+            var screen = new List<int>();
+            AddBox(v, n, body, new Vector3(0f, 0f, 0f) * S, new Vector3(0.022f, 0.06f, 0.022f) * S);        // grip
+            AddBox(v, n, body, new Vector3(0f, 0.075f, 0.07f) * S, new Vector3(0.07f, 0.015f, 0.11f) * S);  // slab
+            AddBox(v, n, body, new Vector3(0f, 0.075f, 0.24f) * S, new Vector3(0.006f, 0.006f, 0.06f) * S); // antenna
+            AddBox(v, n, body, new Vector3(0f, 0.075f, 0.31f) * S, new Vector3(0.025f, 0.012f, 0.015f) * S);// sensor tip
+            AddBox(v, n, screen, new Vector3(0f, 0.0915f, 0.06f) * S, new Vector3(0.055f, 0.0015f, 0.075f) * S); // screen
+            var mesh = new Mesh { name = "ColonistScanner" };
+            mesh.SetVertices(v);
+            mesh.SetNormals(n);
+            mesh.subMeshCount = 2;
+            mesh.SetTriangles(body, 0);
+            mesh.SetTriangles(screen, 1);
+            mesh.RecalculateBounds();
+            scannerMesh = mesh;
+            scannerGlow = new Color(0.2f, 1f, 0.75f) * 1.8f;
+            scannerMats = new[]
+            {
+                MakeScannerMat(template, "ColonistScanner_Body", new Color(0.16f, 0.17f, 0.2f), false),
+                MakeScannerMat(template, "ColonistScanner_Screen", new Color(0.04f, 0.14f, 0.12f), true)
+            };
+        }
+
+        /// <summary>t64u: torch in the A hand (scanner frame) with a spark at the nozzle, and a load held in front.</summary>
+        void AddBuildProps(Dot d, Transform body, Transform[] bones)
+        {
+            if (toolMesh == null) BuildToolMesh();
+            var tgo = new GameObject("BuildTool") { layer = 2 };
+            var tt = tgo.transform;
+            tt.SetParent(bones[BForeA], false);
+            tt.localPosition = scannerLocalPos;
+            tt.localRotation = scannerLocalRot;
+            tt.localScale = Vector3.one * scannerLocalScale;
+            tgo.AddComponent<MeshFilter>().sharedMesh = toolMesh;
+            d.ToolR = PropRenderer(tgo, new[] { MainGameBuildRiseVisual.ToolMaterial, MainGameBuildRiseVisual.BandMaterial });
+            var sgo = new GameObject("Spark") { layer = 2 };
+            sgo.transform.SetParent(tt, false);
+            sgo.transform.localPosition = new Vector3(0f, 0.09f, 0.39f);
+            sgo.transform.localScale = Vector3.one * 0.08f;
+            sgo.AddComponent<MeshFilter>().sharedMesh = MainGameBuildRiseVisual.BoxMesh;
+            d.SparkR = PropRenderer(sgo, new[] { MainGameBuildRiseVisual.SparkMaterial });
+            var cgo = new GameObject("CarryLoad") { layer = 2 };
+            var ct = cgo.transform;
+            ct.SetParent(body, false); // Body is scaled to the model: these are model metres
+            bool panel = d.ColonistId % 3 == 2;
+            ct.localPosition = new Vector3(0f, panel ? 1.05f : 1.1f, 0.42f * frontSign);
+            ct.localScale = panel ? new Vector3(0.62f, 0.46f, 0.06f) : new Vector3(0.42f, 0.32f, 0.34f);
+            cgo.AddComponent<MeshFilter>().sharedMesh = MainGameBuildRiseVisual.BoxMesh;
+            d.CarryR = PropRenderer(cgo, new[] { panel ? MainGameBuildRiseVisual.PanelMaterial : MainGameBuildRiseVisual.CrateMaterial });
+        }
+
+        static Renderer PropRenderer(GameObject go, Material[] mats)
+        {
+            var mr = go.AddComponent<MeshRenderer>();
+            mr.sharedMaterials = mats;
+            mr.shadowCastingMode = ShadowCastingMode.Off;
+            mr.receiveShadows = false;
+            mr.lightProbeUsage = LightProbeUsage.Off;
+            mr.reflectionProbeUsage = ReflectionProbeUsage.Off;
+            mr.enabled = false; // SyncWorkProps shows them
+            return mr;
+        }
+
+        /// <summary>Welding torch: grip, barrel, orange nozzle (second submesh). Built once, shared.</summary>
+        void BuildToolMesh()
+        {
+            const float S = 1.5f;
+            var v = new List<Vector3>();
+            var n = new List<Vector3>();
+            var bodyTris = new List<int>();
+            var tipTris = new List<int>();
+            AddBox(v, n, bodyTris, new Vector3(0f, 0f, 0f) * S, new Vector3(0.022f, 0.06f, 0.022f) * S);    // grip
+            AddBox(v, n, bodyTris, new Vector3(0f, 0.06f, 0.1f) * S, new Vector3(0.026f, 0.026f, 0.1f) * S);  // barrel
+            AddBox(v, n, tipTris, new Vector3(0f, 0.06f, 0.215f) * S, new Vector3(0.014f, 0.014f, 0.02f) * S); // nozzle
+            var mesh = new Mesh { name = "ColonistBuildTool" };
+            mesh.SetVertices(v);
+            mesh.SetNormals(n);
+            mesh.subMeshCount = 2;
+            mesh.SetTriangles(bodyTris, 0);
+            mesh.SetTriangles(tipTris, 1);
+            mesh.RecalculateBounds();
+            toolMesh = mesh;
         }
 
         static float Frac(float x) => x - Mathf.Floor(x);
@@ -580,6 +1332,7 @@ namespace GameDevTV.RTS.MainGame
                         bandMats[i] = m;
                         modelMatSets[i] = new[] { mats[0], m };
                     }
+                    BuildScannerAssets(mats[1]);
                 }
             }
             if (sphereMesh == null)

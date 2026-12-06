@@ -937,5 +937,27 @@ namespace GameDevTV.RTS.MainGame
                 mat.SetColor("_EmissionColor", c * 1.4f);
             }
         }
+
+        /// <summary>True when a still-hidden deposit or mystery "?" sits on this board tile.</summary>
+        public static bool HasUnsurveyedPadAt(int tile)
+        {
+            var ctrl = MainGameController.Instance;
+            if (!MainGameController.IsActive || ctrl == null) return false;
+            if (!ctrl.TryGetCell(tile, out Vector2Int cell)) return false;
+            var sm = SectorManager.Instance;
+            if (sm?.Sectors == null) return false;
+            foreach (var sector in sm.Sectors)
+            {
+                if (sector?.Nodes == null) continue;
+                foreach (var node in sector.Nodes)
+                {
+                    if (node == null || node.type == SectorNode.NodeType.Nexus) continue;
+                    if (node.isExplored) continue;
+                    Vector2Int nodeCell = ColonyTileGrid.WorldToCell(node.position);
+                    if (nodeCell == cell) return true;
+                }
+            }
+            return false;
+        }
     }
 }

@@ -36,9 +36,15 @@ namespace GameDevTV.RTS.MainGame
             var node = MainGameTechTree.Get(id);
             if (node == null) return null;
             if (id == MainGameResearchId.ScienceLab && MainGameStep < 4)
-                return "Opens after 20 beds (the landing kit comes first)";
+                return "Opens after " + MainGameData.BedsGoal + " beds (the landing kit comes first)";
             if (node.NeedsLab && ScienceLabCount == 0)
                 return "Needs a finished Science Lab";
+            // PK 32 (b): tier 3 is for the industrial base after Keep Playing, and builds on a working tier 2.
+            if (id == MainGameResearchId.ColonyReactor)
+            {
+                if (!TerraformChapterActive) return "Opens after Keep Playing";
+                if (SmallReactorCount == 0) return "Needs a finished Small Nuclear Reactor";
+            }
             return null;
         }
 
@@ -184,9 +190,10 @@ namespace GameDevTV.RTS.MainGame
             + "Needs power and an Engineer or Generalist on shift. Feed it with CO2 Collectors.";
 
         public static string SmallReactorCardText() =>
-            $"<b>Small Nuclear Reactor</b>\nCosts <b>{MainGameData.SmallReactorMineralCost} Materials</b>, {MainGameData.Get(MainGameBuildingId.SmallReactor).BuildWeeks} shifts to build.\n"
-            + "A compact fission plant (Kilopower-class). Power that keeps working in dust storms and at night,\n"
-            + "so buildings within reach (2 tiles) keep running like next to a Windmill. No crew.";
+            $"<b>Small Nuclear Reactor</b> · reactor tier 2\nCosts <b>{MainGameData.SmallReactorMineralCost} Materials</b>, {MainGameData.Get(MainGameBuildingId.SmallReactor).BuildWeeks} shifts to build.\n"
+            + $"<b>Power {MainGameData.SmallReactorPowerOutput}</b>: a compact fission plant that keeps working in dust storms and at night. No crew.\n"
+            + RingLine(MainGameBuildingId.SmallReactor)
+            + $"Power reaches 2 tiles (link it with Power Cables). Rare dust-storm scram ({MainGameData.SmallReactorScramPercent}%); an Engineer restarts it.";
 
         public static string ScienceLabBadgeText() => $"+{MainGameData.ScienceLabPointsWithScientist}\nresearch\na shift";
         public static string SabatierBadgeText() => $"+{MainGameData.SabatierMethanePerWeek} CH4\n+{MainGameData.SabatierOxidizerPerWeek} O2 fuel";

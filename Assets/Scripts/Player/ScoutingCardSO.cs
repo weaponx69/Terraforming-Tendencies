@@ -118,10 +118,10 @@ namespace GameDevTV.RTS.Player
                         ? MainGameIceMarkers.Instance.PingNearestTarget()
                         : "No survey target.";
                     MainGameIceMarkers.Instance?.FlyCameraToNearestSurveyTarget(pulseMarker: false);
+                    string signal = MainGameOrbitalSignal.ActivateFromScan();
                     MainGameHUD.Instance?.ShowNote(new System.Collections.Generic.List<string>
                     {
-                        $"Orbital Scan (−{cost} energy).",
-                        ping
+                        signal ?? $"Orbital Scan (−{cost} energy). {ping}",
                     });
                     MainGameController.Instance?.RefreshHandUnlocks();
                     return;

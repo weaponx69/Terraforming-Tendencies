@@ -41,20 +41,43 @@ namespace GameDevTV.RTS.MainGame
         const float DotGroundLift = 0.45f;
         const float ValidateSeconds = 0.5f;
 
+        /// <summary>
+        /// While a building ghost is armed the camera glides out to at least this zoom (the tactical opening zoom is about 127).
+        /// At <see cref="FollowZoom"/> the camera is at eye level, so a mouse near the horizon aims the ghost kilometres away.
+        /// </summary>
+        public const float PlacementMinZoom = 110f;
+
+        /// <summary>Zoom to frame a building ghost from: the player's own tactical zoom when it is already wide enough.</summary>
+        public static float PlacementZoomFor(float tacticalZoom) => Mathf.Max(tacticalZoom, PlacementMinZoom);
+
+        /// <summary>True when the placement framing should hand the zoom back: the player has not scrolled since it set it.</summary>
+        public static bool ShouldRestoreZoom(float currentTarget, float appliedTarget) => Mathf.Abs(currentTarget - appliedTarget) < 1.5f;
+
+        /// <summary>
+        /// The door cam at <see cref="FollowZoom"/> sits against the hull and shows only a wall. This zoom stands
+        /// in the yard and shows the crew lift.
+        /// </summary>
+        public const float DoorCamMinZoom = 55f;
+
+        /// <summary>Zoom to frame the crew-lift door from: keep a wider zoom the player already chose.</summary>
+        public static float DoorCamZoomFor(float currentZoom) => Mathf.Max(currentZoom, DoorCamMinZoom);
+
         // Mouselook (Brian t57u): hold right mouse + move to orbit the followed colonist.
         /// <summary>Lowest camera elevation above the horizon while orbiting (never under the ground).</summary>
         public const float PitchMinDeg = 4f;
         /// <summary>Highest elevation (near top-down, never flips over the pole).</summary>
         public const float PitchMaxDeg = 80f;
         const float LookDegPerPixel = 0.15f;
+        /// <summary>Item 28 (e): right-mouse movement past this (pixels) is a look-around drag, not a placement cancel.</summary>
+        public const float LookDragThresholdPx = 5f;
         const float PivotLift = 1.2f;
         const float MinOrbitRadius = 1.2f;
         const float MaxOrbitRadius = 200f;
         const float GroundClearance = 0.6f;
 
         // Step (d) take control (Brian t59u).
-        /// <summary>Walking pace while controlled (map units per real second).</summary>
-        const float ControlWalkSpeed = 2.5f;
+        /// <summary>Walking pace while controlled (map units per real second). A calm walk, a bit quicker than the AI glide so the 45-unit leash stays playable.</summary>
+        const float ControlWalkSpeed = 0.7f;
         /// <summary>A controlled colonist can wander this far (flat) from where control started.</summary>
         const float ControlRange = 45f;
         const float CpHullRadiusLocal = 0.95f;
@@ -73,10 +96,22 @@ namespace GameDevTV.RTS.MainGame
         Vector3 savedFocus;
         bool hasSavedFocus;
 
+        // Placement framing (a building ghost is armed while riding along).
+        bool placeFramed;
+        float placeZoomBefore = -1f;
+        float placeZoomApplied;
+
+        // Door cam framing (inside the true-scale Command Post hull).
+        bool doorFramed;
+        float doorZoomBefore = -1f;
+        float doorZoomApplied;
+
         bool inside;
         Vector3 insideCenter;
         Vector3 doorPoint;
         bool lookEngaged, lookDragging, cursorLocked;
+        float lookDragAccum;
+        bool lookPressOnUi;
         ClockGate gate;
         int controlledId = -1;
         Vector3 ctlOrigin;
@@ -89,7 +124,7 @@ namespace GameDevTV.RTS.MainGame
         GameObject plateRoot;
         TextMeshProUGUI plateText;
         int shownState = -999, shownJob = -999, shownId = -999;
-        bool shownInside, shownControl;
+        bool shownInside, shownControl, shownPlacing;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         static void ResetStatics()
@@ -212,17 +247,19 @@ namespace GameDevTV.RTS.MainGame
             }
         }
 
-        public const string HintLine = "Tab next · Shift+Tab previous · F take control · hold right mouse to look · Esc back to map · Space pause · 1–4 speed";
-        public const string ControlHintLine = "WASD walk · time runs only while you move · Space pause · 1–4 speed · hold right mouse to look · F / Tab / Esc let go";
+        public const string HintLine = "Tab next · Shift+Tab previous · F take control · click a card to build · hold right mouse to look · Esc back to map · Space pause · 1–4 speed";
+        public const string ControlHintLine = "WASD walk · time runs only while you move · click a card to build · Space pause · 1–4 speed · hold right mouse to look · F / Tab / Esc let go";
 
-        public static string NameplateText(MainGameColony colony, MainGameColonist c, bool insideBuilding, string buildingName, bool controlling = false)
+        public const string PlacingHintLine = "Click a hex to build · right-click or Esc cancels · hold right mouse to look · the view is raised while you place";
+
+        public static string NameplateText(MainGameColony colony, MainGameColonist c, bool insideBuilding, string buildingName, bool controlling = false, bool placing = false)
         {
             if (c == null) return "";
             string doing = insideBuilding
                 ? $"{c.FirstName} is inside the {(string.IsNullOrEmpty(buildingName) ? "building" : buildingName)}"
                 : JobLabel(colony, c);
             string head = controlling ? "You control " : "Riding with ";
-            return $"<b>{head}{c.Name}</b>  ·  {doing}\n<size=13><color=#9FB3C8>{(controlling ? ControlHintLine : HintLine)}</color></size>";
+            return $"<b>{head}{c.Name}</b>  ·  {doing}\n<size=13><color=#9FB3C8>{(placing ? PlacingHintLine : controlling ? ControlHintLine : HintLine)}</color></size>";
         }
 
         // ── Runtime ───────────────────────────────────────────────────────────────────
@@ -247,6 +284,7 @@ namespace GameDevTV.RTS.MainGame
             }
             if (dot == null && !ResolveDot()) return;
             if (IsControlling && kb != null) TickControl(kb);
+            TickPlacementFraming();
 
             bool hidden = DotHidden();
             if (hidden != inside) SetInside(hidden);
@@ -258,10 +296,48 @@ namespace GameDevTV.RTS.MainGame
             RefreshPlate(false);
         }
 
+        /// <summary>
+        /// Building ghost armed while riding along: raise the camera so the ground is a usable target, and hand the zoom
+        /// back when placement ends (unless the player scrolled in between). One float compare per frame, no allocation.
+        /// </summary>
+        void TickPlacementFraming()
+        {
+            var pi = PlayerInput.Instance;
+            if (pi == null) return;
+            bool placing = PlayerInput.PlacementGhostActive;
+            if (placing == placeFramed) return;
+            if (placing)
+            {
+                placeFramed = true;
+                placeZoomBefore = -1f;
+                float want = PlacementZoomFor(savedZoom > 0f ? savedZoom : PlacementMinZoom);
+                if (pi.MainGameTargetZoom < want - 5f)
+                {
+                    placeZoomBefore = pi.MainGameTargetZoom;
+                    placeZoomApplied = want;
+                    pi.SpectateGlideZoom(want);
+                }
+            }
+            else
+            {
+                placeFramed = false;
+                if (placeZoomBefore > 0f && ShouldRestoreZoom(pi.MainGameTargetZoom, placeZoomApplied))
+                    pi.SpectateGlideZoom(placeZoomBefore);
+                placeZoomBefore = -1f;
+            }
+            RefreshPlate(true);
+        }
+
         // ── Mouselook ─────────────────────────────────────────────────────────────────
 
         /// <summary>Pitch kept between <see cref="PitchMinDeg"/> and <see cref="PitchMaxDeg"/>.</summary>
         public static float ClampPitch(float pitchDeg) => Mathf.Clamp(pitchDeg, PitchMinDeg, PitchMaxDeg);
+
+        /// <summary>True once right-mouse movement counts as a look-around drag rather than a click-to-cancel.</summary>
+        public static bool IsLookDrag(float accumPx) => accumPx >= LookDragThresholdPx;
+
+        /// <summary>Item 28 (e): the main menu or an armed Survey Team leaves ride-along; a building card does not.</summary>
+        public static bool ShouldLeaveFor(bool mainMenu, bool surveyArmed) => mainMenu || surveyArmed;
 
         /// <summary>Camera offset from the pivot for a yaw (around Y, 0 = +Z), elevation and radius.</summary>
         public static Vector3 OrbitOffset(float yawDeg, float pitchDeg, float radius)
@@ -282,18 +358,37 @@ namespace GameDevTV.RTS.MainGame
 
             if (lookDragging)
             {
-                if (!mouse.rightButton.isPressed || LookBlocked()) lookDragging = false;
+                if (!mouse.rightButton.isPressed || LookBlocked())
+                {
+                    // Item 28 (e): a right-mouse tap (no drag) cancels placement; a drag keeps looking around.
+                    bool tap = !lookEngaged && !IsLookDrag(lookDragAccum);
+                    lookDragging = false;
+                    SetCursorLock(false);
+                    if (tap && !lookPressOnUi && CardPlacementActive())
+                        pi.PlaytestCancelPlacement();
+                }
             }
-            else if (mouse.rightButton.wasPressedThisFrame && !LookBlocked() && !PointerOverUi())
-                lookDragging = true;
-            SetCursorLock(lookDragging);
+            else if (mouse.rightButton.wasPressedThisFrame && !LookBlocked())
+            {
+                lookPressOnUi = PointerOverUi();
+                if (!lookPressOnUi)
+                {
+                    lookDragging = true;
+                    lookDragAccum = 0f;
+                }
+            }
+            SetCursorLock(lookDragging && lookEngaged);
 
             if (lookDragging)
             {
-                if (!lookEngaged) EngageLook(pi, cam);
                 Vector2 d = mouse.delta.ReadValue();
-                lookYaw = Mathf.Repeat(lookYaw + d.x * LookDegPerPixel, 360f);
-                lookPitch = ClampPitch(lookPitch - d.y * LookDegPerPixel);
+                lookDragAccum += d.magnitude;
+                if (!lookEngaged && IsLookDrag(lookDragAccum)) EngageLook(pi, cam);
+                if (lookEngaged)
+                {
+                    lookYaw = Mathf.Repeat(lookYaw + d.x * LookDegPerPixel, 360f);
+                    lookPitch = ClampPitch(lookPitch - d.y * LookDegPerPixel);
+                }
             }
             if (lookEngaged) ApplyLook(pi, cam);
         }
@@ -349,6 +444,7 @@ namespace GameDevTV.RTS.MainGame
         {
             lookDragging = false;
             lookEngaged = false;
+            lookDragAccum = 0f;
             SetCursorLock(false);
         }
 
@@ -405,13 +501,12 @@ namespace GameDevTV.RTS.MainGame
             var dots = MainGameColonistDots.Instance;
             var clock = MainGameTimeLapse.Instance;
             if (!IsActive || IsControlling || dots == null || dot == null || followed == null
-                || clock == null || clock.RunEnded || CardPlacementActive() || SurveyArmed()) return;
+                || clock == null || clock.RunEnded || SurveyArmed()) return;
             Vector3 p = inside ? doorPoint : dot.position;
             p.y = GroundY(p, dot.position.y - DotGroundLift) + DotGroundLift;
             if (commandPost == null)
             {
-                var cp = GameObject.Find("MainGameCommandPost"); // once, on a key press
-                if (cp != null) commandPost = cp.transform;
+                commandPost = GameDevTV.RTS.Units.StarshipCommandPostMesh.FindCommandPost(); // once, on a key press (t70u: by type; renamed in play)
             }
             if (!dots.BeginControl(ColonistId, p)) return;
             controlledId = ColonistId;
@@ -493,7 +588,11 @@ namespace GameDevTV.RTS.MainGame
 
         bool InsideBuildingAt(Vector3 p)
         {
-            if (commandPost != null)
+            if (commandPost != null && GameDevTV.RTS.Units.StarshipCommandPostMesh.UseStarship)
+            {
+                if (GameDevTV.RTS.Units.StarshipCommandPostMesh.InsideHull(commandPost, p, InsideProbeRadius)) return true; // t70u: the long hull
+            }
+            else if (commandPost != null)
             {
                 float rr = CpHullRadiusLocal * Mathf.Max(0.05f, commandPost.lossyScale.x) + InsideProbeRadius;
                 float dx = p.x - commandPost.position.x, dz = p.z - commandPost.position.z;
@@ -530,7 +629,7 @@ namespace GameDevTV.RTS.MainGame
             if (tab)
             {
                 var col = MainGameController.Instance != null ? MainGameController.Instance.Colony : null;
-                if (col == null || col.Roster.Count == 0 || CardPlacementActive() || SurveyArmed()) return;
+                if (col == null || col.Roster.Count == 0 || SurveyArmed()) return;
                 int dir = kb.shiftKey.isPressed ? -1 : 1;
                 int id = IsActive ? NextColonistId(col.Roster, ColonistId, dir) : FirstOutdoorColonistId(col);
                 if (IsControlling) ReleaseControl(true); // Tab lets go, then moves on to the next person
@@ -555,7 +654,7 @@ namespace GameDevTV.RTS.MainGame
 
         bool MustLeave()
         {
-            if (MainMenuUI.IsOpen || CardPlacementActive() || SurveyArmed()) return true;
+            if (ShouldLeaveFor(MainMenuUI.IsOpen, SurveyArmed())) return true;
             var ctrl = MainGameController.Instance;
             return ctrl == null || !ReferenceEquals(ctrl.Colony, colony);
         }
@@ -596,8 +695,13 @@ namespace GameDevTV.RTS.MainGame
                 foreach (var c in colony.Roster)
                     if (c.Id == ColonistId) { followed = c; break; }
             dot = null;
+            if (inside) SetInside(false);
             inside = false;
             insideName = "";
+            placeFramed = false;
+            placeZoomBefore = -1f;
+            doorFramed = false;
+            doorZoomBefore = -1f;
             nextValidate = Time.unscaledTime + ValidateSeconds;
             var pi = PlayerInput.Instance;
             if (fresh && pi != null)
@@ -629,6 +733,10 @@ namespace GameDevTV.RTS.MainGame
             colony = null;
             inside = false;
             focusPlaced = false;
+            placeFramed = false;
+            placeZoomBefore = -1f;
+            doorFramed = false;
+            doorZoomBefore = -1f;
             ShowPlate(false);
         }
 
@@ -686,7 +794,7 @@ namespace GameDevTV.RTS.MainGame
         void SetInside(bool now)
         {
             inside = now;
-            if (!now) { insideName = ""; return; }
+            if (!now) { insideName = ""; ApplyDoorCamZoom(false); return; }
             // One overlap query on the transition only (not per frame).
             Vector3 p = dot.position;
             insideCenter = p;
@@ -707,8 +815,7 @@ namespace GameDevTV.RTS.MainGame
             {
                 if (commandPost == null)
                 {
-                    var cp = GameObject.Find("MainGameCommandPost"); // transition only, cached
-                    if (cp != null) commandPost = cp.transform;
+                    commandPost = GameDevTV.RTS.Units.StarshipCommandPostMesh.FindCommandPost(); // transition only, cached (t70u: by type)
                 }
                 if (commandPost != null && (commandPost.position - p).sqrMagnitude < 36f)
                 {
@@ -717,16 +824,57 @@ namespace GameDevTV.RTS.MainGame
                 }
             }
             doorPoint = DoorFocus(); // fixed for this stay, so mouselook orbits a steady door point
+            ApplyDoorCamZoom(true);
         }
 
         Vector3 DoorFocus()
         {
+            // The Starship is a true-scale hull now: "centre minus 2.2" is inside it, and the camera saw only a white wall.
+            // Colonists leave by the crew lift, so the door cam waits on the ground in front of it.
+            if (insideName == "Command Post" && commandPost == null)
+                commandPost = GameDevTV.RTS.Units.StarshipCommandPostMesh.FindCommandPost(); // transition only, cached
+            if (insideName == "Command Post" && commandPost != null && GameDevTV.RTS.Units.StarshipCommandPostMesh.UseStarship)
+            {
+                Vector3 door = GameDevTV.RTS.Units.StarshipCommandPostMesh.DoorSpot(commandPost, 0);
+                if (!float.IsNaN(door.x) && !float.IsNaN(door.z)) return door;
+            }
             var cam = PlayerInput.Instance != null ? PlayerInput.Instance.GameplayCamera : null;
             Vector3 fwd = cam != null ? cam.transform.forward : Vector3.forward;
             fwd.y = 0f;
             if (fwd.sqrMagnitude < 0.0001f) fwd = Vector3.forward; else fwd.Normalize();
             Vector3 c = insideCenter;
             return c - fwd * DoorOffset;
+        }
+
+        /// <summary>
+        /// Raise the camera to <see cref="DoorCamMinZoom"/> while the door cam is up, and hand the follow zoom back
+        /// when the colonist leaves (unless the player scrolled, or a placement frame is in charge).
+        /// </summary>
+        void ApplyDoorCamZoom(bool want)
+        {
+            var pi = PlayerInput.Instance;
+            if (pi == null) return;
+            want = want && insideName == "Command Post" && commandPost != null && GameDevTV.RTS.Units.StarshipCommandPostMesh.UseStarship;
+            if (want == doorFramed) return;
+            if (want)
+            {
+                if (placeFramed) return;
+                doorFramed = true;
+                float z = DoorCamZoomFor(pi.MainGameTargetZoom);
+                if (pi.MainGameTargetZoom < z - 5f)
+                {
+                    doorZoomBefore = pi.MainGameTargetZoom;
+                    doorZoomApplied = z;
+                    pi.SpectateGlideZoom(z);
+                }
+            }
+            else
+            {
+                doorFramed = false;
+                if (!placeFramed && doorZoomBefore > 0f && ShouldRestoreZoom(pi.MainGameTargetZoom, doorZoomApplied))
+                    pi.SpectateGlideZoom(doorZoomBefore);
+                doorZoomBefore = -1f;
+            }
         }
 
         // ── Nameplate ─────────────────────────────────────────────────────────────────
@@ -742,9 +890,9 @@ namespace GameDevTV.RTS.MainGame
         {
             if (plateText == null || followed == null) return;
             int st = (int)followed.State, job = followed.JobTile;
-            if (!force && st == shownState && job == shownJob && inside == shownInside && ColonistId == shownId && IsControlling == shownControl) return;
-            shownState = st; shownJob = job; shownInside = inside; shownId = ColonistId; shownControl = IsControlling;
-            plateText.text = NameplateText(colony, followed, inside, insideName, IsControlling);
+            if (!force && st == shownState && job == shownJob && inside == shownInside && ColonistId == shownId && IsControlling == shownControl && placeFramed == shownPlacing) return;
+            shownState = st; shownJob = job; shownInside = inside; shownId = ColonistId; shownControl = IsControlling; shownPlacing = placeFramed;
+            plateText.text = NameplateText(colony, followed, inside, insideName, IsControlling, placeFramed);
         }
 
         void EnsurePlate()
