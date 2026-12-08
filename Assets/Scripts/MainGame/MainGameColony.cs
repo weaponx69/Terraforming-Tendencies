@@ -208,8 +208,8 @@ namespace GameDevTV.RTS.MainGame
             if (HasFinishedMaterialsMine())
             {
                 return afford <= 1
-                    ? $"Engineers: we only have materials for {afford} more building (have {have}). The Deep-Core brings in {MainGameData.MineHarvestPerWeek} a shift."
-                    : $"Engineers: we only have materials for about {afford} more buildings (have {have}). The Deep-Core brings in {MainGameData.MineHarvestPerWeek} a shift.";
+                    ? $"Engineers: we only have materials for {afford} more building (have {have}). The Deep-Core brings in {MainGameData.MineHarvestPerWeek} a week."
+                    : $"Engineers: we only have materials for about {afford} more buildings (have {have}). The Deep-Core brings in {MainGameData.MineHarvestPerWeek} a week.";
             }
             return afford <= 1
                 ? $"Engineers: we only have materials for {afford} more building (have {have}). Build a Deep-Core Mining Laser on the Minerals pad before we run out."
@@ -295,6 +295,7 @@ namespace GameDevTV.RTS.MainGame
             ResetHydroForNewRun();
             ResetCrewQuartersForNewRun();
             ResetReactorsForNewRun();
+            ResetConnectPowerForNewRun();
             ResetTerraformForNewRun();
             DeepCoreUpgradeTier = 0;
             foreach (var t in Board.Tiles)
@@ -459,6 +460,11 @@ namespace GameDevTV.RTS.MainGame
             if (cell.Building != MainGameBuildingId.None || SiteOnTile(tile))
             {
                 reason = "That tile is already taken.";
+                return false;
+            }
+            if (IsCableRouteTile(tile))
+            {
+                reason = "A cable crew is laying a power line across this tile.";
                 return false;
             }
             if (IsUnsurveyedPadOrDeposit(tile))
@@ -655,6 +661,7 @@ namespace GameDevTV.RTS.MainGame
             cell.ScramLeft = 0;
             cell.ScrammedThisStorm = false;
             OnReactorRemoved(id);
+            MainGameCampLights.RemovePadLight(tile);
             StoryCheck(new List<string>());
             reason = "";
             return true;
@@ -751,7 +758,10 @@ namespace GameDevTV.RTS.MainGame
             }
 
             if (lit.Count > 0)
+            {
                 MainGameSearchedTiles.Instance?.ExtendForTiles(lit);
+                MainGameRadioChatter.OnIceFound(this);
+            }
             if (MainGameStep >= 4)
             {
                 RefreshSecondIceTiles();
@@ -866,7 +876,7 @@ namespace GameDevTV.RTS.MainGame
                 case 0:
                     wantDrone = true;
                     return "FIND ICE FIRST: play Survey Team, paint a trail toward a yellow ?, then [OK] and unpause (Space or 1x) so the search runs"
-                        + $" (on foot: {MainGameSurveyMission.TripLengthText(MainGameSurveyMission.EstimateTripDays(MainGameSurveyMission.DefaultTileBudget))} there and back). Orbital Scan points to the nearest ice.";
+                        + $" (on foot: {MainGameSurveyMission.TripSummary(MainGameSurveyMission.DefaultTileBudget)}). Orbital Scan points to the nearest ice.";
                 case 1:
                     suggestBuild = MainGameBuildingId.Aquifer;
                     return $"Build Ice Aquifer within 3 of ice ({MainGameData.MineralCost(MainGameBuildingId.Aquifer)} materials, {MainGameColonyTime.FormatBuildWeeks(MainGameData.Get(MainGameBuildingId.Aquifer).BuildWeeks)} build)";
@@ -875,13 +885,13 @@ namespace GameDevTV.RTS.MainGame
                     {
                         suggestBuild = MainGameBuildingId.None;
                         if (MaterialsMineUnderConstruction)
-                            return "Deep-Core Mining Laser is building — let colony days run (Space, 1x or 2x). Then +8 materials a shift.";
+                            return "Deep-Core Mining Laser is building — let weeks run (Space, 1x or 2x). Then +8 materials a week.";
                         if (!HasSurveyedMineralsDeposit())
                         {
                             wantDrone = true;
                             return "Find the Minerals deposit: play Survey Team, paint toward a yellow ?, then [OK]. Then place a Deep-Core Mining Laser on that pad.";
                         }
-                        return $"Build a Deep-Core Mining Laser on the Minerals pad ({MainGameData.MineMineralCost} materials, then +{MainGameData.MineHarvestPerWeek} materials a shift).";
+                        return $"Build a Deep-Core Mining Laser on the Minerals pad ({MainGameData.MineMineralCost} materials, then +{MainGameData.MineHarvestPerWeek} materials a week).";
                     }
                     suggestBuild = MainGameBuildingId.Oxygen;
                     return $"Build Atmosphere Processor ({MainGameData.MineralCost(MainGameBuildingId.Oxygen)} materials, {MainGameColonyTime.FormatBuildWeeks(MainGameData.Get(MainGameBuildingId.Oxygen).BuildWeeks)} build)";
@@ -894,7 +904,7 @@ namespace GameDevTV.RTS.MainGame
                         if (ShuttleLandWeek >= 0)
                         {
                             int weeksLeft = Math.Max(0, ShuttleLandWeek - Week);
-                            return bedsLine + $" Shuttle lands in {weeksLeft} shift{(weeksLeft == 1 ? "" : "s")}. Second ice stays hidden until those beds are ready.";
+                            return bedsLine + $" Shuttle lands in {weeksLeft} week{(weeksLeft == 1 ? "" : "s")}. Second ice stays hidden until those beds are ready.";
                         }
                         return bedsLine + " Second ice stays hidden until those beds are ready.";
                     }
@@ -905,16 +915,14 @@ namespace GameDevTV.RTS.MainGame
                     {
                         if (TryGetSecondAquiferBuildWeeks(out int done, out int total))
                         {
-                            float frac = MainGameTimeLapse.Instance != null
-                                ? MainGameTimeLapse.Instance.WeekProgress01
-                                : 0f;
-                            string left = MainGameColonyTime.FormatSiteProgress(done, total, frac);
+                            float frac = SecondAquiferFrac();
+                            string left = MainGameColonyTime.FormatSiteProgress(done, total, frac, RealtimeClock);
                             string pace = ColonistsWorking
-                                ? "Clock runs colony days; 2x/4x speeds them. PAUSE freezes the bar."
+                                ? "Crews build 08:00-17:00; 10x/100x/1000x speed the clock. PAUSE freezes it."
                                 : "Crew stopped — raise Satisfaction so builds advance.";
                             return $"Second Ice Aquifer — {left}. {pace}";
                         }
-                        return "Second Ice Aquifer is building — let colony days run (Space, 1x or 2x).";
+                        return "Second Ice Aquifer is building — let weeks run (Space, 1x or 2x).";
                     }
                     if (SecondIceDrill())
                     {
@@ -928,7 +936,7 @@ namespace GameDevTV.RTS.MainGame
                                 int have = GetStock(MainGameResourceId.Minerals);
                                 if (!HasStormPowerPad())
                                     return "Second drill online — free a tile within 2 hex of the Atmosphere Processor for storm power, or the contract fails.";
-                                return $"Second drill online — need {need} materials for storm power (have {have}). Survey mines and build before the shift ends.";
+                                return $"Second drill online — need {need} materials for storm power (have {have}). Survey mines and build before the week ends.";
                             }
                             suggestBuild = MainGameBuildingId.WindTurbine;
                             return "Second drill online. Place Windmill or Solar within 2 hex of the Atmosphere Processor, then let time run.";
@@ -1233,7 +1241,7 @@ namespace GameDevTV.RTS.MainGame
             AppendJobs(sb);
             sb.AppendLine();
 
-            sb.AppendLine("THIS SHIFT");
+            sb.AppendLine("THIS WEEK");
             if (!string.IsNullOrEmpty(extraActivity))
                 sb.AppendLine(extraActivity);
             if (Board.Sites.Count == 0 && string.IsNullOrEmpty(extraActivity))
@@ -1245,9 +1253,10 @@ namespace GameDevTV.RTS.MainGame
             {
                 string name = MainGameData.Get(site.Id).DisplayName;
                 if (string.IsNullOrEmpty(name)) name = site.Id.ToString();
-                bool crewed = SiteCrewed(site);
-                string verb = !ColonistsWorking ? "Waiting on" : crewed ? "Building" : "Needs crew:";
-                string left = MainGameColonyTime.FormatSiteProgress(site.WeeksDone, site.WeeksTotal, crewed ? weekFrac : 0f);
+                bool crewed = SiteCrewOnSiteNow(site);
+                string verb = !ColonistsWorking ? "Waiting on" : crewed ? "Building" : SiteCrewAssigned(site) ? "Crew en route:" : "Needs crew:";
+                string left = MainGameColonyTime.FormatSiteProgress(site.WeeksDone, site.WeeksTotal,
+                    RealtimeClock ? SiteIntraFrac(site) : crewed ? weekFrac : 0f, RealtimeClock);
                 sb.Append(verb).Append(' ').Append(name)
                     .Append(" · ").Append(left)
                     .AppendLine();
@@ -1262,7 +1271,7 @@ namespace GameDevTV.RTS.MainGame
             sb.AppendLine(GoalMark(2) + " Power the Atmosphere Processor");
             sb.Append(GoalMark(3)).Append(" Beds ").Append(TotalBeds()).Append("/").Append(MainGameData.BedsGoal);
             if (ShuttleLandWeek >= 0 && !ShuttleLanded)
-                sb.Append(" · shuttle in ").Append(Math.Max(0, ShuttleLandWeek - Week)).Append(Math.Max(0, ShuttleLandWeek - Week) == 1 ? " shift" : " shifts");
+                sb.Append(" · shuttle in ").Append(Math.Max(0, ShuttleLandWeek - Week)).Append(Math.Max(0, ShuttleLandWeek - Week) == 1 ? " week" : " weeks");
             else if (ShuttleLanded)
                 sb.Append(" · shuttle landed");
             sb.AppendLine();
@@ -1291,7 +1300,7 @@ namespace GameDevTV.RTS.MainGame
             int need = O2Need();
             double runway = O2Runway();
             string runwayStr = runway > 1000 ? "inf" : runway.ToString("0.0");
-            sb.Append("Air ").Append(Oxygen).Append(" · need ").Append(need).Append("/shift · ").Append(runwayStr).AppendLine(" shifts left");
+            sb.Append("Air ").Append(Oxygen).Append(" · need ").Append(need).Append("/week · ").Append(runway > 1000 ? "inf" : (runway * MainGameColonyTime.DaysPerWeek).ToString("0")).AppendLine(" days left");
             sb.Append("Ice ").Append(IceStock)
                 .Append(" · Minerals ").Append(GetStock(MainGameResourceId.Minerals)).Append(" on hand");
             return sb.ToString();
@@ -1357,9 +1366,9 @@ namespace GameDevTV.RTS.MainGame
             if (MainGameStep > 5) return "Held air through the storm";
             if (StormLandWeek < 0) return "Hold air through the storm";
             if (!DustStormActive && Week < StormLandWeek)
-                return "Hold air through the storm · in " + (StormLandWeek - Week) + ((StormLandWeek - Week) == 1 ? " shift" : " shifts");
+                return "Hold air through the storm · in " + (StormLandWeek - Week) + ((StormLandWeek - Week) == 1 ? " week" : " weeks");
             int held = Math.Max(0, Week - StormLandWeek);
-            return "Hold air through the storm · shift " + Math.Min(held, MainGameData.MainGameStormWeeks)
+            return "Hold air through the storm · week " + Math.Min(held, MainGameData.MainGameStormWeeks)
                 + "/" + MainGameData.MainGameStormWeeks + " · air " + Oxygen;
         }
 
@@ -1576,7 +1585,9 @@ namespace GameDevTV.RTS.MainGame
                 // A pad advances only with a full crew on it.
                 if (!SiteCrewed(s))
                 {
-                    if (advance)
+                    if (advance && SiteCrewAssigned(s))
+                        log?.Add($"{MainGameData.Get(s.Id).DisplayName} waited — the crew is still walking out.");
+                    else if (advance)
                     {
                         string need = SiteWaitingFor(s.Tile);
                         log?.Add(string.IsNullOrEmpty(need)
@@ -1601,6 +1612,9 @@ namespace GameDevTV.RTS.MainGame
             log?.Add($"Completed {MainGameData.Get(s.Id).DisplayName}");
             Board.Sites.RemoveAll(x => x.Tile == s.Tile);
             MainGameConstruction.CompleteVisualAtTile(s.Tile);
+            if (s.Id != MainGameBuildingId.CommandPost && MainGameController.Instance != null
+                && MainGameController.Instance.TryGetCell(s.Tile, out var cell))
+                MainGameCampLights.EnsurePadLight(s.Tile, ColonyTileGrid.CellToWorldOnGround(cell));
         }
 
         /// <summary>Time-lapse reached 100% before the next End Week — match board state to the pad.</summary>
@@ -1619,6 +1633,8 @@ namespace GameDevTV.RTS.MainGame
             return false;
         }
 
+        int rtWasteForWeek, rtOverWasteForWeek;
+
         public List<string> EndWeek()
         {
             var log = new List<string>();
@@ -1634,8 +1650,15 @@ namespace GameDevTV.RTS.MainGame
                 return log;
             }
 
-            IceHarvestedThisWeek = 0;
-            AirProducedThisWeek = 0;
+            // PK item 37: in real-time mode life support already ran hour by hour this week.
+            bool rtAirCrit = false, rtProc = false;
+            if (RealtimeClock)
+                TakeRealtimeWeek(log, out rtAirCrit, out rtProc, out rtWasteForWeek, out rtOverWasteForWeek);
+            else
+            {
+                IceHarvestedThisWeek = 0;
+                AirProducedThisWeek = 0;
+            }
             ResetRegolithWeek();
             ResetCo2Week();
             ResetSabatierWeek();
@@ -1651,8 +1674,9 @@ namespace GameDevTV.RTS.MainGame
             // Card hazards: a solar radiation storm keeps crews indoors (no construction, no repairs) this shift.
             if (crewWorking && HazardPauseShifts > 0 && Board.Sites.Count > 0)
                 log.Add("Construction paused — crews are sheltering from the solar radiation storm.");
-            SettleSites(log, advance: crewWorking && HazardPauseShifts <= 0);
+            SettleSites(log, advance: !RealtimeClock && crewWorking && HazardPauseShifts <= 0);
             SettleSites(log, advance: false);
+            TickCableJob(log, crewWorking);
             SettleRepairs(log, crewWorking);
             TickHydroRack(log, advance: crewWorking && HazardPauseShifts <= 0);
             TickCrewQuarters(log, advance: crewWorking && HazardPauseShifts <= 0);
@@ -1661,9 +1685,10 @@ namespace GameDevTV.RTS.MainGame
 
             if (crewWorking)
             {
-                // 2) Harvest ice from aquifers
+                // 2) Harvest ice from aquifers (real-time mode: hourly, MainGameRealtimeClock)
                 foreach (var t in Board.Tiles)
                 {
+                    if (RealtimeClock) break;
                     if (t.Building != MainGameBuildingId.Aquifer || t.Broken) continue;
                     int gained = 0;
                     int cap = MainGameData.Get(MainGameBuildingId.Aquifer).IceHarvestPerWeek;
@@ -1694,6 +1719,7 @@ namespace GameDevTV.RTS.MainGame
                 // 3) Oxygen processors
                 foreach (var t in Board.Tiles)
                 {
+                    if (RealtimeClock) break;
                     if (t.Building != MainGameBuildingId.Oxygen || t.Broken) continue;
                     if (!IsPowered(t.Index)) { log.Add("Atmosphere Processor unpowered"); continue; }
                     int iceUse = IceConsumedFor(t);
@@ -1713,12 +1739,17 @@ namespace GameDevTV.RTS.MainGame
                 SettleSabatierPlants(log);
             }
 
-            // 4) Breathe
+            // 4) Breathe (real-time mode: hourly)
+            if (RealtimeClock) processorProducedThisWeek = rtProc;
             int need = O2Need();
-            int breathed = Math.Min(need, Oxygen);
-            Oxygen -= breathed;
-            bool airCritical = breathed < need;
-            if (airCritical) log.Add("AIR CRITICAL: not enough oxygen");
+            int breathed = RealtimeClock ? need : Math.Min(need, Oxygen);
+            if (!RealtimeClock) Oxygen -= breathed;
+            bool airCritical = RealtimeClock ? rtAirCrit : breathed < need;
+            if (airCritical && !RealtimeClock)
+            {
+                log.Add("AIR CRITICAL: not enough oxygen");
+                MainGameRadioChatter.OnLowAir(this);
+            }
 
             // 4b) Daily needs: food, a day off, waste (counted per colony day). Fatigue, rest, sickness.
             SettleNeeds(log, crewWorking);
@@ -1729,13 +1760,20 @@ namespace GameDevTV.RTS.MainGame
                 ShuttleLanded = true;
                 AddShuttleColonists(MainGameData.MainGameShuttleSize);
                 log.Add($"{MainGameData.MainGameShuttleSize} colonists landed");
+                MainGameRadioChatter.OnShuttleLanded(this, MainGameData.MainGameShuttleSize);
             }
 
             ArriveRequestedCrew(log);
 
             // 6) Storm start
+            if (StormLandWeek >= 0 && !DustStormActive && StormLandWeek - Week <= 3 && Week + 1 < StormLandWeek)
+                MainGameRadioChatter.OnDustStormIncoming(this);
             if (StormLandWeek >= 0 && Week + 1 >= StormLandWeek)
+            {
+                bool stormArrived = !DustStormActive;
                 DustStormActive = true;
+                if (stormArrived) MainGameRadioChatter.OnDustStormHere(this);
+            }
 
             // Camp→grid energy pool refills after storm flags (storm darkens camp gen).
             RefillEnergy();
@@ -1765,6 +1803,7 @@ namespace GameDevTV.RTS.MainGame
             {
                 log.Add(ContractMessage);
                 stepMarked = MainGameStep;
+                MainGameRadioChatter.OnWeekLog(this, log);
                 return log;
             }
 
@@ -1784,6 +1823,7 @@ namespace GameDevTV.RTS.MainGame
             // Early warnings for the coming week, while there is still time to act.
             if (!ContractCancelled)
                 AppendHeadsUp(log);
+            MainGameRadioChatter.OnWeekLog(this, log);
             return log;
         }
 

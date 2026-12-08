@@ -192,7 +192,7 @@ namespace GameDevTV.RTS.MainGame
             if (index < 0 || index >= planetSectors.Count) return "No such sector.";
             var s = planetSectors[index];
             if (s.Founded) return s.IsHome ? "This is your home camp." : "You already have a camp here.";
-            if (s.TravelShiftsLeft > 0) return $"The crew is on the way: arrives in {s.TravelShiftsLeft} shift{(s.TravelShiftsLeft == 1 ? "" : "s")}.";
+            if (s.TravelShiftsLeft > 0) return $"The crew is on the way: arrives in {s.TravelShiftsLeft} week{(s.TravelShiftsLeft == 1 ? "" : "s")}.";
             if (!IsNextToFoundedSector(index)) return "Too far: found a camp in a neighboring sector first.";
             int crew = MainGamePlanetData.CampCrew;
             if (Roster.Count - crew < MainGamePlanetData.HomeMinimumCrew)
@@ -251,7 +251,7 @@ namespace GameDevTV.RTS.MainGame
             s.Stalled = false;
             s.RouteTarget = DefaultRouteFor(s.Def.Specialty);
             string trip = $"By {VehicleName(VehicleFor(index))}: {tripCh4} methane + {tripO2} oxygen fuel"
-                + (travel > 0 ? $", arrives in {travel} shift{(travel == 1 ? "" : "s")}." : ".");
+                + (travel > 0 ? $", arrives in {travel} week{(travel == 1 ? "" : "s")}." : ".");
             LastPlanetNote = $"{string.Join(", ", names)} left to found a camp at {s.Def.Name} ({MainGamePlanetData.SpecialtyName(s.Def.Specialty)}). {trip} {TradeRouteText(index)}";
             string tripHazard = RollTripRisk(index, supplyRun: false);
             if (tripHazard.Length > 0) LastPlanetNote += " " + tripHazard;

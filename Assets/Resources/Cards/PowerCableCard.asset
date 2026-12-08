@@ -13,8 +13,8 @@ MonoBehaviour:
   m_Name: PowerCableCard
   m_EditorClassIdentifier: 
   cardName: Power Cable
-  cardDescription: 'Power Cable: conducts power only. Chain cables to link a far-sited
-    reactor to the colony.'
+  cardDescription: 'Power Cable (retired card): right-click a building that needs power
+    and choose Connect Power. A crew lays the cable.'
   icon: {fileID: 21300000, guid: ca369e8757b4467ab08ee704fefc6c13, type: 3}
   materialsCost: 0
   hazardEventPrefabs: []

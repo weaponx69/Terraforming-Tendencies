@@ -131,7 +131,7 @@ namespace GameDevTV.RTS.UI
             list[5] = new StarshipBay(1, 0, StarshipBayKind.CrewDeck, "Crew Deck", $"Bunks 1–{half}", crewDesc);
             list[6] = new StarshipBay(1, 1, StarshipBayKind.CrewDeck, "Crew Deck", $"Bunks {half + 1}–{crew}", crewDesc);
             list[7] = new StarshipBay(1, 2, StarshipBayKind.RestBay, "Rest Bay", "Recovery bay",
-                "Where worn-out colonists recover for a shift, in any free ship bunk or Habitat bed. Locked: it stays as it is.");
+                "Where worn-out colonists recover for a week, in any free ship bunk or Habitat bed. Locked: it stays as it is.");
             return list;
         }
 
@@ -142,14 +142,18 @@ namespace GameDevTV.RTS.UI
     /// <summary>
     /// PK item 30 step (a): side-on cutaway of the Starship Command Post (Enter Ship on the Command Post context menu).
     /// A navy panel between the top banner and the yellow hint bar, so the banner, hint bar and card dock stay visible.
-    /// Opening it ends ride-along and cancels any building ghost; building cards that need a map click are refused while
-    /// it is open. Esc closes it first (handled in <see cref="PauseMenuUI"/> through <see cref="ConsumeEscape"/>), then
-    /// the pause menu behaves as usual. PK 32 (a): the reserved Hydroponics kit bay can be fitted from this view.
+    /// Opening from the Command Post menu ends ride-along and cancels any building ghost. Opening from Tab
+    /// ride-along (<see cref="OpenForSpectate"/>) keeps spectate and highlights a bay. Building cards that need a
+    /// map click are refused while it is open. Esc closes it first (handled in <see cref="PauseMenuUI"/> through
+    /// <see cref="ConsumeEscape"/>), then the pause menu / leave-ride-along behave as usual. PK 32 (a): the reserved
+    /// Hydroponics kit bay can be fitted from this view.
     /// </summary>
     public sealed class MainGameStarshipInteriorUI : MonoBehaviour
     {
         public static MainGameStarshipInteriorUI Instance { get; private set; }
         public static bool IsOpen { get; private set; }
+        /// <summary>True when the cutaway was opened by Tab ride-along (do not Exit spectate on show).</summary>
+        public static bool OpenedFromSpectate { get; private set; }
 
         public const string RefuseCardNote = "Close the Starship view (Esc) to place buildings outside.";
 
@@ -200,18 +204,33 @@ namespace GameDevTV.RTS.UI
         public static void Open()
         {
             if (!MainGameController.IsActive) return;
-            if (Instance == null)
-            {
-                var go = new GameObject(nameof(MainGameStarshipInteriorUI));
-                go.AddComponent<MainGameStarshipInteriorUI>();
-            }
-            Instance.Show();
+            EnsureInstance();
+            Instance.Show(endSpectate: true, highlightBay: -1);
+        }
+
+        /// <summary>
+        /// Open (or refocus) the cutaway while riding along. Does not end spectate. Highlights
+        /// <paramref name="bayIndex"/> when in range (yellow frame + info panel).
+        /// </summary>
+        public static void OpenForSpectate(int bayIndex)
+        {
+            if (!MainGameController.IsActive) return;
+            EnsureInstance();
+            Instance.Show(endSpectate: false, highlightBay: bayIndex);
+        }
+
+        static void EnsureInstance()
+        {
+            if (Instance != null) return;
+            var go = new GameObject(nameof(MainGameStarshipInteriorUI));
+            go.AddComponent<MainGameStarshipInteriorUI>();
         }
 
         public static void Close()
         {
             if (Instance != null) Instance.Hide();
             IsOpen = false;
+            OpenedFromSpectate = false;
         }
 
         /// <summary>Esc while the cutaway is up (pause menu closed): close it instead of opening the menu.</summary>
@@ -236,22 +255,31 @@ namespace GameDevTV.RTS.UI
             if (canvasGo != null) Destroy(canvasGo);
         }
 
-        void Show()
+        void Show(bool endSpectate, int highlightBay)
         {
-            // Ride-along ends; any building ghost on the map is cancelled.
-            if (MainGameSpectate.IsActive) MainGameSpectate.Exit(restoreCamera: true);
+            OpenedFromSpectate = !endSpectate;
+            // Manual Enter Ship ends ride-along; Tab→cutaway keeps it. Ghost always cancelled.
+            if (endSpectate && MainGameSpectate.IsActive) MainGameSpectate.Exit(restoreCamera: true);
             PlayerInput.CancelActivePlacement();
             if (canvasGo == null) BuildUi();
             canvasGo.SetActive(true);
             IsOpen = true;
             RefreshTiles();
-            SetInfo(hovered < 0 ? -1 : hovered);
+            if (highlightBay >= 0 && highlightBay < StarshipInteriorLayout.BayCount)
+            {
+                pinned = highlightBay;
+                SetInfo(highlightBay);
+            }
+            else
+                SetInfo(hovered < 0 ? -1 : hovered);
         }
 
         void Hide()
         {
             if (canvasGo != null) canvasGo.SetActive(false);
             IsOpen = false;
+            OpenedFromSpectate = false;
+            pinned = -1;
         }
 
         void Update()
@@ -297,8 +325,8 @@ namespace GameDevTV.RTS.UI
                     $"The ship that landed the colony. It has {colonyNow?.ShipBunks() ?? MainGameData.ShipStartBunks} bunks, one for each of the {MainGameData.StartColonists} who flew in " +
                     "plus any quarters you fit. They count as beds like Habitat beds. The cargo hold brought down the colony kit." +
                     "\n\nHover a bay to see what's inside. Click a Hydroponics " +
-                    $"kit to fit a rack ({MainGameData.HydroRackMineralCost} and {MainGameData.HydroRack2MineralCost} Materials, 2 shifts), " +
-                    $"or a marked cargo bay to fit {MainGameData.CrewQuartersBunksPerBay} bunks ({MainGameData.CrewQuartersMineralCost} Materials, {MainGameData.CrewQuartersBuildWeeks} shifts). " +
+                    $"kit to fit a rack ({MainGameData.HydroRackMineralCost} and {MainGameData.HydroRack2MineralCost} Materials, 2 weeks), " +
+                    $"or a marked cargo bay to fit {MainGameData.CrewQuartersBunksPerBay} bunks ({MainGameData.CrewQuartersMineralCost} Materials, {MainGameData.CrewQuartersBuildWeeks} weeks). " +
                     "Click a fitted rack to upgrade it to Mk II or Mk III.";
                 infoStatus.text = "<color=#00C2FF><b>LOCKED</b></color> room  ·  <color=#FF6B1A><b>PACKED</b></color> cargo  ·  <color=#3DC463><b>KIT</b></color> ready to fit  ·  <color=#6FB8FF><b>BUNKS</b></color> fit quarters  ·  <color=#E63946><b>UNUSABLE</b></color>";
                 return;
@@ -328,13 +356,13 @@ namespace GameDevTV.RTS.UI
             if (bay.Quarters)
                 return $"<color=#6FB8FF><b>QUARTERS</b></color>  +{MainGameData.CrewQuartersBunksPerBay} bunks · ship sleeps {(colony != null ? colony.ShipBunks() : MainGameData.ShipStartBunks)}";
             if (bay.QuartersKit && colony != null && colony.CrewQuartersStateOf(quarters) == MainGameHydroRackState.Building)
-                return $"<color=#FFD23F><b>FITTING</b></color>  Shift {colony.CrewQuartersWeeksDoneOf(quarters)} of {System.Math.Max(1, colony.CrewQuartersWeeksTotalOf(quarters))}";
+                return $"<color=#FFD23F><b>FITTING</b></color>  Week {colony.CrewQuartersWeeksDoneOf(quarters)} of {System.Math.Max(1, colony.CrewQuartersWeeksTotalOf(quarters))}";
             if (bay.QuartersKit)
-                return $"<color=#6FB8FF><b>CAN FIT BUNKS</b></color>  Click to start: {MainGameData.CrewQuartersMineralCost} Materials, {MainGameData.CrewQuartersBuildWeeks} shifts, +{MainGameData.CrewQuartersBunksPerBay} bunks";
+                return $"<color=#6FB8FF><b>CAN FIT BUNKS</b></color>  Click to start: {MainGameData.CrewQuartersMineralCost} Materials, {MainGameData.CrewQuartersBuildWeeks} weeks, +{MainGameData.CrewQuartersBunksPerBay} bunks";
             if (bay.Kind == StarshipBayKind.HydroponicsKit && colony != null && colony.HydroRackStateOf(rack) == MainGameHydroRackState.Building)
-                return $"<color=#FFD23F><b>FITTING</b></color>  Shift {colony.HydroRackWeeksDoneOf(rack)} of {System.Math.Max(1, colony.HydroRackWeeksTotalOf(rack))}";
+                return $"<color=#FFD23F><b>FITTING</b></color>  Week {colony.HydroRackWeeksDoneOf(rack)} of {System.Math.Max(1, colony.HydroRackWeeksTotalOf(rack))}";
             if (bay.Kind == StarshipBayKind.HydroponicsKit)
-                return $"<color=#3DC463><b>READY TO FIT</b></color>  Click to start — {MainGameColony.HydroFitCost(rack)} Materials, {MainGameColony.HydroFitWeeks(rack)} shifts";
+                return $"<color=#3DC463><b>READY TO FIT</b></color>  Click to start — {MainGameColony.HydroFitCost(rack)} Materials, {MainGameColony.HydroFitWeeks(rack)} weeks";
             if (bay.Kind == StarshipBayKind.HydroponicsRack)
             {
                 int level = colony != null ? colony.HydroRackLevelOf(rack) : 1;
@@ -344,12 +372,12 @@ namespace GameDevTV.RTS.UI
                 var op = colony?.HydroOperatorFor(rack);
                 // Item 32 (a3): the rack grew nothing last shift for want of water.
                 if (colony != null && colony.HydroRackNoWaterOf(rack))
-                    return $"<color=#E63946><b>NO WATER</b></color>  {lvl} · needs {MainGameColony.HydroWaterFor(level)} water a shift (tanks + spare ice: {colony.HydroWaterAvailable()})";
+                    return $"<color=#E63946><b>NO WATER</b></color>  {lvl} · needs {MainGameColony.HydroWaterFor(level)} water a week (tanks + spare ice: {colony.HydroWaterAvailable()})";
                 if (colony != null && colony.HydroRackUpgradingOf(rack))
-                    return $"<color=#FFD23F><b>UPGRADING</b></color>  Shift {colony.HydroRackWeeksDoneOf(rack)} of {System.Math.Max(1, colony.HydroRackWeeksTotalOf(rack))}"
-                        + (op != null ? $" · still {MainGameColony.HydroYieldFor(op, level)} meals a shift" : "");
+                    return $"<color=#FFD23F><b>UPGRADING</b></color>  Week {colony.HydroRackWeeksDoneOf(rack)} of {System.Math.Max(1, colony.HydroRackWeeksTotalOf(rack))}"
+                        + (op != null ? $" · still {MainGameColony.HydroYieldFor(op, level)} meals a week" : "");
                 if (op != null)
-                    return $"<color=#3DC463><b>ONLINE</b></color>  {lvl} · {MainGameColony.HydroYieldFor(op, level)} meals a shift with {op.FirstName} · {MainGameColony.HydroWaterFor(level)} water";
+                    return $"<color=#3DC463><b>ONLINE</b></color>  {lvl} · {MainGameColony.HydroYieldFor(op, level)} meals a week with {op.FirstName} · {MainGameColony.HydroWaterFor(level)} water";
                 return $"<color=#FFD23F><b>IDLE</b></color>  {lvl} · needs a Grower or Generalist on shift";
             }
             return "";
@@ -661,7 +689,7 @@ namespace GameDevTV.RTS.UI
                 RefreshTiles();
                 SetInfo(index);
                 if (infoStatus != null)
-                    infoStatus.text = $"<color=#FFD23F><b>FITTING</b></color>  {MainGameData.CrewQuartersMineralCost} Materials spent · {colony.CrewQuartersWeeksTotalOf(quartersSlot)} shifts, with a Builder inside the ship";
+                    infoStatus.text = $"<color=#FFD23F><b>FITTING</b></color>  {MainGameData.CrewQuartersMineralCost} Materials spent · {colony.CrewQuartersWeeksTotalOf(quartersSlot)} weeks, with a Builder inside the ship";
                 return;
             }
             if (bay.QuartersKit || bay.Quarters) { pinned = -1; SetInfo(index); return; }
@@ -685,7 +713,7 @@ namespace GameDevTV.RTS.UI
             RefreshTiles();
             SetInfo(index);
             if (infoStatus != null)
-                infoStatus.text = $"<color=#FFD23F><b>FITTING</b></color>  {MainGameColony.HydroFitCost(rack)} Materials spent · {colony.HydroRackWeeksTotalOf(rack)} shifts, with a Builder inside the ship";
+                infoStatus.text = $"<color=#FFD23F><b>FITTING</b></color>  {MainGameColony.HydroFitCost(rack)} Materials spent · {colony.HydroRackWeeksTotalOf(rack)} weeks, with a Builder inside the ship";
         }
 
         void SetUpgradeButton(int shownIndex, MainGameColony colony)
@@ -698,7 +726,7 @@ namespace GameDevTV.RTS.UI
             if (!show) return;
             int level = colony.HydroRackLevelOf(rack);
             upgradeLabel.text = $"UPGRADE TO {MainGameColony.HydroLevelName(level + 1).ToUpperInvariant()}\n<size=75%>{MainGameColony.HydroUpgradeCost(level)} Materials · " +
-                $"{MainGameColony.HydroUpgradeWeeks(level)} shifts\n{MainGameColony.HydroBaseMeals(level + 1)} meals + {MainGameColony.HydroWaterFor(level + 1)} water a shift</size>";
+                $"{MainGameColony.HydroUpgradeWeeks(level)} weeks\n{MainGameColony.HydroBaseMeals(level + 1)} meals + {MainGameColony.HydroWaterFor(level + 1)} water a week</size>";
         }
 
         /// <summary>Upgrade button: raise the shown online rack one level (PK item 32 (a2)).</summary>
@@ -717,7 +745,7 @@ namespace GameDevTV.RTS.UI
             RefreshTiles();
             SetInfo(pinned);
             if (infoStatus != null)
-                infoStatus.text = $"<color=#FFD23F><b>UPGRADING</b></color>  {colony.HydroRackWeeksTotalOf(rack)} shifts, with a Builder inside the ship. The rack keeps growing meanwhile.";
+                infoStatus.text = $"<color=#FFD23F><b>UPGRADING</b></color>  {colony.HydroRackWeeksTotalOf(rack)} weeks, with a Builder inside the ship. The rack keeps growing meanwhile.";
         }
 
         // ── Procedural art ───────────────────────────────────────────────────

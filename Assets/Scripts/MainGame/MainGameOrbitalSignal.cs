@@ -96,7 +96,9 @@ namespace GameDevTV.RTS.MainGame
                 }
             }
 
-            return $"Orbital Scan: {labelKind} signal about {dist} tiles {dir} of the ship. Survey there.";
+            string note = $"Orbital Scan: {labelKind} signal about {dist} tiles {dir} of the ship. Survey there.";
+            MainGameRadioChatter.OnOrbitalScan(colony, labelKind, dist, dir);
+            return note;
         }
 
         void Show(int tileIndex, Vector3 world, string labelKind)

@@ -19,7 +19,7 @@ namespace GameDevTV.RTS.MainGame
             if (!Application.isPlaying || !MainGameController.IsMainGamePlayScene()) return;
             if (Object.FindAnyObjectByType<PauseMenuUI>(FindObjectsInactive.Include) != null) return;
 
-            EnsureEventSystem();
+            UiPlaythroughUtil.EnsureEventSystem();
 
             var canvasGo = new GameObject("MainGamePause_Canvas");
             var canvas = canvasGo.AddComponent<Canvas>();
@@ -90,14 +90,6 @@ namespace GameDevTV.RTS.MainGame
                 : "No save slot";
             var label = save != null ? save.GetComponentInChildren<TextMeshProUGUI>() : null;
             if (label != null) label.text = text;
-        }
-
-        static void EnsureEventSystem()
-        {
-            if (Object.FindAnyObjectByType<EventSystem>() != null) return;
-            var go = new GameObject("EventSystem");
-            go.AddComponent<EventSystem>();
-            go.AddComponent<StandaloneInputModule>();
         }
 
         static TextMeshProUGUI MakeLabel(Transform parent, string name, string text, float size)

@@ -97,7 +97,7 @@ namespace GameDevTV.RTS.MainGame
             }
             int down = v == MainGameVehicle.Hopper ? HopperRepairShifts : RoverRepairShifts;
             if (down > 0)
-                return $"The {VehicleName(v)} is under repair ({down} more shift{(down == 1 ? "" : "s")}).";
+                return $"The {VehicleName(v)} is under repair ({down} more week{(down == 1 ? "" : "s")}).";
             TripFuel(index, supplyRun, out int ch4, out int o2);
             int haveCh4 = GetStock(MainGameResourceId.Methane), haveO2 = GetStock(MainGameResourceId.Oxidizer);
             if (haveCh4 < ch4 || haveO2 < o2)
@@ -164,7 +164,7 @@ namespace GameDevTV.RTS.MainGame
             sb.Append(" · ").Append(HasHopper ? (HopperRepairShifts > 0 ? $"hopper under repair ({HopperRepairShifts})" : "hopper ready") : "no hopper");
             sb.Append(" · fuel ").Append(GetStock(MainGameResourceId.Methane)).Append(" methane + ")
               .Append(GetStock(MainGameResourceId.Oxidizer)).Append(" oxygen");
-            if (HasRoads) sb.Append(" · roads and pads: half fuel, 1 shift faster");
+            if (HasRoads) sb.Append(" · roads and pads: half fuel, 1 week faster");
             return sb.ToString();
         }
 

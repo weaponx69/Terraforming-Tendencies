@@ -5,6 +5,7 @@ using GameDevTV.RTS.UI.Containers;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.InputSystem;
+using UnityEngine.InputSystem.UI;
 using UnityEngine.UI;
 
 namespace GameDevTV.RTS.UI
@@ -12,6 +13,26 @@ namespace GameDevTV.RTS.UI
     public static class UiPlaythroughUtil
     {
         static readonly List<RaycastResult> PointerHits = new(24);
+
+        /// <summary>
+        /// EventSystem that speaks Input System. Hand/pause bootstraps used to spawn
+        /// <see cref="StandaloneInputModule"/>, which never sees Mouse.current — Continue on the
+        /// FIND ICE card and the main-menu buttons then look dead while briefing also freezes the camera.
+        /// </summary>
+        public static void EnsureEventSystem()
+        {
+            var es = Object.FindAnyObjectByType<EventSystem>();
+            if (es == null)
+            {
+                var go = new GameObject("EventSystem");
+                es = go.AddComponent<EventSystem>();
+            }
+            var standalone = es.GetComponent<StandaloneInputModule>();
+            if (standalone != null)
+                Object.Destroy(standalone);
+            if (es.GetComponent<InputSystemUIInputModule>() == null)
+                es.gameObject.AddComponent<InputSystemUIInputModule>();
+        }
 
         /// <summary>
         /// True when the pointer is over UI that should consume clicks (not decorative HUD chrome).

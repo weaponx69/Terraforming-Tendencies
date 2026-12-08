@@ -152,7 +152,7 @@ namespace GameDevTV.RTS.MainGame
             if (ran > 0) log.Add($"+{MethaneMadeThisWeek} methane and +{OxidizerMadeThisWeek} oxygen fuel from the Sabatier plant (for the rover and the hopper).");
             if (dark > 0) log.Add("The Sabatier Plant had no power, so it made no fuel.");
             if (idle > 0) log.Add("Sabatier Plant idle — no Engineer or Generalist on shift.");
-            if (starved > 0) log.Add($"Sabatier Plant waiting — it needs {MainGameData.SabatierCo2PerWeek} CO2 and {MainGameData.SabatierIcePerWeek} spare ice a shift (air and drinking water keep their ice).");
+            if (starved > 0) log.Add($"Sabatier Plant waiting — it needs {MainGameData.SabatierCo2PerWeek} CO2 and {MainGameData.SabatierIcePerWeek} spare ice a week (air and drinking water keep their ice).");
         }
 
         /// <summary>Stats panel: research line (once the tree matters) and fuel line.</summary>
@@ -169,7 +169,7 @@ namespace GameDevTV.RTS.MainGame
                       .Append(MainGameResearch.PointsFor(Research.Active) - Research.WeeksRemaining).Append('/')
                       .Append(MainGameResearch.PointsFor(Research.Active)).Append(" pts");
                 else sb.Append("nothing running");
-                sb.Append(" · +").Append(ResearchPointsPerShift()).Append(" pts a shift · Labs ").Append(ScienceLabCount).AppendLine();
+                sb.Append(" · +").Append(ResearchPointsPerShift()).Append(" pts a week · Labs ").Append(ScienceLabCount).AppendLine();
             }
             if (SabatierPlantCount > 0 || GetStock(MainGameResourceId.Methane) > 0)
                 sb.Append("FUEL · methane ").Append(GetStock(MainGameResourceId.Methane))
@@ -179,23 +179,23 @@ namespace GameDevTV.RTS.MainGame
         }
 
         public static string ScienceLabCardText() =>
-            $"<b>Science Lab</b>\nCosts <b>{MainGameData.ScienceLabMineralCost} Materials</b>, {MainGameData.Get(MainGameBuildingId.ScienceLab).BuildWeeks} shifts to build.\n"
-            + $"With a Scientist on shift: <b>+{MainGameData.ScienceLabPointsWithScientist} research points</b> a shift (+{MainGameData.ScienceLabPointsUnstaffed} without one).\n"
+            $"<b>Science Lab</b>\nCosts <b>{MainGameData.ScienceLabMineralCost} Materials</b>, {MainGameData.Get(MainGameBuildingId.ScienceLab).BuildWeeks} weeks to build.\n"
+            + $"With a Scientist on shift: <b>+{MainGameData.ScienceLabPointsWithScientist} research points</b> a week (+{MainGameData.ScienceLabPointsUnstaffed} without one).\n"
             + "Needed for ISRU and Industry research. Needs power.";
 
         public static string SabatierPlantCardText() =>
-            $"<b>Sabatier Plant</b>\nCosts <b>{MainGameData.SabatierMineralCost} Materials</b>, {MainGameData.Get(MainGameBuildingId.SabatierPlant).BuildWeeks} shifts to build.\n"
-            + $"Each shift turns <b>{MainGameData.SabatierCo2PerWeek} CO2 + {MainGameData.SabatierIcePerWeek} ice</b> into <b>+{MainGameData.SabatierMethanePerWeek} methane and +{MainGameData.SabatierOxidizerPerWeek} oxygen fuel</b>.\n"
+            $"<b>Sabatier Plant</b>\nCosts <b>{MainGameData.SabatierMineralCost} Materials</b>, {MainGameData.Get(MainGameBuildingId.SabatierPlant).BuildWeeks} weeks to build.\n"
+            + $"Each week turns <b>{MainGameData.SabatierCo2PerWeek} CO2 + {MainGameData.SabatierIcePerWeek} ice</b> into <b>+{MainGameData.SabatierMethanePerWeek} methane and +{MainGameData.SabatierOxidizerPerWeek} oxygen fuel</b>.\n"
             + "Never takes the ice the Atmosphere Processor or drinking water needs. The pressurized rover and the hopper burn this fuel (Mobility research).\n"
             + "Needs power and an Engineer or Generalist on shift. Feed it with CO2 Collectors.";
 
         public static string SmallReactorCardText() =>
-            $"<b>Small Nuclear Reactor</b> · reactor tier 2\nCosts <b>{MainGameData.SmallReactorMineralCost} Materials</b>, {MainGameData.Get(MainGameBuildingId.SmallReactor).BuildWeeks} shifts to build.\n"
+            $"<b>Small Nuclear Reactor</b> · reactor tier 2\nCosts <b>{MainGameData.SmallReactorMineralCost} Materials</b>, {MainGameData.Get(MainGameBuildingId.SmallReactor).BuildWeeks} weeks to build.\n"
             + $"<b>Power {MainGameData.SmallReactorPowerOutput}</b>: a compact fission plant that keeps working in dust storms and at night. No crew.\n"
             + RingLine(MainGameBuildingId.SmallReactor)
-            + $"Power reaches 2 tiles (link it with Power Cables). Rare dust-storm scram ({MainGameData.SmallReactorScramPercent}%); an Engineer restarts it.";
+            + $"Power reaches 2 tiles (right-click a building, Connect Power, and a crew cables it). Rare dust-storm scram ({MainGameData.SmallReactorScramPercent}%); an Engineer restarts it.";
 
-        public static string ScienceLabBadgeText() => $"+{MainGameData.ScienceLabPointsWithScientist}\nresearch\na shift";
+        public static string ScienceLabBadgeText() => $"+{MainGameData.ScienceLabPointsWithScientist}\nresearch\na week";
         public static string SabatierBadgeText() => $"+{MainGameData.SabatierMethanePerWeek} CH4\n+{MainGameData.SabatierOxidizerPerWeek} O2 fuel";
         public static string SmallReactorBadgeText() => "+POWER\nstorm-\nproof";
     }

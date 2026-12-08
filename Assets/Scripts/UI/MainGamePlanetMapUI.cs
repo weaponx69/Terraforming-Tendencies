@@ -235,7 +235,7 @@ namespace GameDevTV.RTS.UI
                 string status = s.IsHome ? $"HOME CAMP · {c.CampCrewCount(i)} crew{where}"
                     : s.Founded ? (s.FloodShifts > 0 ? $"OUTPOST · FLOODED{where}"
                         : s.Stalled && i != c.ActiveCampIndex ? $"OUTPOST · {s.Crew.Count} crew · OUT OF FOOD" : $"OUTPOST · {c.CampCrewCount(i)} crew{where}")
-                    : s.TravelShiftsLeft > 0 ? $"ON THE WAY · {s.TravelShiftsLeft} shift{(s.TravelShiftsLeft == 1 ? "" : "s")}"
+                    : s.TravelShiftsLeft > 0 ? $"ON THE WAY · {s.TravelShiftsLeft} week{(s.TravelShiftsLeft == 1 ? "" : "s")}"
                     : c.WhyCannotFoundCamp(i).StartsWith("Too far") ? "Unexplored · too far"
                     : !c.HasVehicle(MainGameColony.VehicleFor(i)) ? $"Unclaimed · needs {MainGameColony.VehicleName(MainGameColony.VehicleFor(i))}"
                     : "Unclaimed · can found";
@@ -258,14 +258,14 @@ namespace GameDevTV.RTS.UI
                 string kitText = sel.IsHome ? "" : c.TradeRouteText(selected) + (here ? " (only while you are away; here you play it by hand.) " : " ");
                 if (sel.InboxMaterials > 0 || sel.InboxIce > 0) kitText += $"Waiting here: {sel.InboxMaterials} Materials, {sel.InboxIce} ice. ";
                 if (sel.FloodShifts > 0)
-                    info += $"<color=#f99>Flooded: the sea reached this camp. Half its food was lost; no work or trade for {sel.FloodShifts} more shift{(sel.FloodShifts == 1 ? "" : "s")}.</color>\n";
+                    info += $"<color=#f99>Flooded: the sea reached this camp. Half its food was lost; no work or trade for {sel.FloodShifts} more week{(sel.FloodShifts == 1 ? "" : "s")}.</color>\n";
                 if (here)
                     info += $"{c.Roster.Count} crew here. {kitText}Planetary projects take Materials from this camp.";
                 else
                 {
                     var names = new List<string>();
                     foreach (var cr in sel.Crew) names.Add(cr.name);
-                    info += $"{sel.Crew.Count} crew: {string.Join(", ", names)}. Food {sel.Rations} (eats {sel.Crew.Count * 7} a shift).\n{kitText}It runs on its own while you're elsewhere.";
+                    info += $"{sel.Crew.Count} crew: {string.Join(", ", names)}. Food {sel.Rations} (eats {sel.Crew.Count * 7} a week).\n{kitText}It runs on its own while you're elsewhere.";
                 }
             }
             else
@@ -273,7 +273,7 @@ namespace GameDevTV.RTS.UI
                 c.TripFuel(selected, false, out int tch4, out int to2);
                 int ts = c.TravelShifts(selected);
                 info += $"Found a camp here: costs {MainGameColony.CampCostText}, taken from the camp you are at. "
-                    + $"Trip by {MainGameColony.VehicleName(MainGameColony.VehicleFor(selected))}: {tch4} methane + {to2} oxygen fuel, {ts} shift{(ts == 1 ? "" : "s")} on the way.";
+                    + $"Trip by {MainGameColony.VehicleName(MainGameColony.VehicleFor(selected))}: {tch4} methane + {to2} oxygen fuel, {ts} week{(ts == 1 ? "" : "s")} on the way.";
                 string tripRisk = c.TripRiskText(selected, false);
                 if (tripRisk.Length > 0) info += $" <color=#FF9A5A>{tripRisk}</color>";
             }
@@ -368,9 +368,9 @@ namespace GameDevTV.RTS.UI
             string next = g < n ? c.GoalProgress(g) : "Mars is a living planet.";
             projectsHeader.text = MainGameUiText.SanitizeForTmp(
                 $"<b>Goal {Math.Min(g + 1, n)} of {n}:</b> {next}\n<size=85%>Warming target {c.TemperatureTarget:0}°C · polar CO2 left {c.PolarCo2Left:0.0000} atm · "
-                + $"loss {c.AtmosphericLossPerShift:0.0000} atm/shift{(c.MagneticShieldOnline ? " (shielded)" : "")} · Materials here {c.GetStock(MainGameResourceId.Minerals)}\n"
+                + $"loss {c.AtmosphericLossPerShift:0.0000} atm/week{(c.MagneticShieldOnline ? " (shielded)" : "")} · Materials here {c.GetStock(MainGameResourceId.Minerals)}\n"
                 + $"{c.PopulationLine()} · Building pool {c.UpgradePoints} pts (shared) · crew points {c.CrewUpgradePointsTotal()} (each colonist keeps their own) · Colony Ledger {MainGameLedger.Points}"
-                + (g < n && c.ShiftsSinceGoal < MainGameWorksData.MinShiftsPerGoal ? $" · next goal can count in {MainGameWorksData.MinShiftsPerGoal - c.ShiftsSinceGoal} shift(s)" : "")
+                + (g < n && c.ShiftsSinceGoal < MainGameWorksData.MinShiftsPerGoal ? $" · next goal can count in {MainGameWorksData.MinShiftsPerGoal - c.ShiftsSinceGoal} week(s)" : "")
                 + "\nProject cards for the next goal are also in your hand.</size>");
             for (int i = 0; i < projectButtons.Count; i++)
             {
@@ -380,12 +380,12 @@ namespace GameDevTV.RTS.UI
                 int built = c.Built(p), queued = c.Queued(p);
                 string count = d.Max == 1 ? "" : d.Max > 1 ? $" · {built}/{d.Max}" : built > 0 ? $" · {built} so far" : "";
                 string building = "";
-                foreach (var j in c.WorksJobs) if (j.Project == p) { building = $" · building, {j.ShiftsLeft} shift{(j.ShiftsLeft == 1 ? "" : "s")} left"; break; }
-                string state = why.Length == 0 ? $"<color=#9f9>Start: {d.Cost} Materials, {d.Shifts} shifts</color>" : $"<color=#fc9>{why}</color>";
+                foreach (var j in c.WorksJobs) if (j.Project == p) { building = $" · building, {j.ShiftsLeft} week{(j.ShiftsLeft == 1 ? "" : "s")} left"; break; }
+                string state = why.Length == 0 ? $"<color=#9f9>Start: {d.Cost} Materials, {d.Shifts} weeks</color>" : $"<color=#fc9>{why}</color>";
                 // Card hazards: a project is a strong card; its hazard is announced a few shifts ahead.
                 var pr = c.ProjectRisk(p);
                 if (c.TerraformChapterActive)
-                    state += $" <color=#FF9A5A>Risk {pr.Chance * 100f:0}% {MainGameHazardData.HazardName(pr.Hazard)} ({MainGameHazardData.ImpendingLeadShifts} shifts' warning{(pr.Strain > 0 ? ", ↑ " + MainGameHazardData.StrainName(pr.Category) : "")})</color>";
+                    state += $" <color=#FF9A5A>Risk {pr.Chance * 100f:0}% {MainGameHazardData.HazardName(pr.Hazard)} ({MainGameHazardData.ImpendingLeadShifts} weeks' warning{(pr.Strain > 0 ? ", ↑ " + MainGameHazardData.StrainName(pr.Category) : "")})</color>";
                 projectButtons[i].button.interactable = why.Length == 0;
                 projectButtons[i].label.text = MainGameUiText.SanitizeForTmp($"<b>{d.Name}</b> <color=#8fe3a0><b>[{d.Tag}]</b></color>{count}{building}\n<size=80%>{d.Effect}. {state}</size>");
             }

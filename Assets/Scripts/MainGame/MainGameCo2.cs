@@ -94,7 +94,7 @@ namespace GameDevTV.RTS.MainGame
             if (sb == null || (n == 0 && GetStock(MainGameResourceId.Co2) <= 0)) return;
             sb.Append("CO2 · ").Append(GetStock(MainGameResourceId.Co2))
                 .Append(" · Collectors ").Append(n)
-                .Append(" · +").Append(Co2CollectedThisWeek).Append(" last shift (up to +")
+                .Append(" · +").Append(Co2CollectedThisWeek).Append(" last week (up to +")
                 .Append(n * Co2PerCollector(MainGameCampFlavor.Current)).Append(") · feeds the Sabatier plant")
                 .AppendLine();
         }
@@ -104,14 +104,14 @@ namespace GameDevTV.RTS.MainGame
         {
             var info = MainGameData.Get(MainGameBuildingId.Co2Collector);
             return $"<b>CO2 Collector</b>\n"
-                + $"Costs <b>{MainGameData.Co2CollectorMineralCost} Materials</b>, {info.BuildWeeks} shifts to build.\n"
-                + $"Gathers <b>+{MainGameData.Co2CollectorPerWeek} CO2</b> every shift from Mars's thin air (+{MainGameData.Co2CollectorPolarBonus} more at a polar camp).\n"
+                + $"Costs <b>{MainGameData.Co2CollectorMineralCost} Materials</b>, {info.BuildWeeks} weeks to build.\n"
+                + $"Gathers <b>+{MainGameData.Co2CollectorPerWeek} CO2</b> every week from Mars's thin air (+{MainGameData.Co2CollectorPolarBonus} more at a polar camp).\n"
                 + "Any empty hex at any camp — no deposit needed. Mars has no gas wells.\n"
                 + "Needs power (dark in a dust storm unless a Windmill is within 2 tiles) and an Engineer or Generalist on shift.\n"
-                + $"Feeds the Sabatier Plant ({MainGameData.SabatierCo2PerWeek} CO2 a shift). Unlocked with it by Sabatier Fuel research.";
+                + $"Feeds the Sabatier Plant ({MainGameData.SabatierCo2PerWeek} CO2 a week). Unlocked with it by Sabatier Fuel research.";
         }
 
         /// <summary>Short card-corner badge: what one collector gathers a shift.</summary>
-        public static string Co2CollectorBadgeText() => $"+{MainGameData.Co2CollectorPerWeek} CO2\na shift";
+        public static string Co2CollectorBadgeText() => $"+{MainGameData.Co2CollectorPerWeek} CO2\na week";
     }
 }

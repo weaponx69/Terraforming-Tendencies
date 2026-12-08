@@ -120,7 +120,7 @@ namespace GameDevTV.RTS.MainGame
             {
                 // Pacing (gaps pass): the colony needs a few shifts to settle after a skip before the next goal counts.
                 int wait = MainGameWorksData.MinShiftsPerGoal - ShiftsSinceGoal;
-                LastTerraformNote = $"{g.Title} is met. It counts in {wait} more shift{(wait == 1 ? "" : "s")}, once the colony has settled after the last skip.";
+                LastTerraformNote = $"{g.Title} is met. It counts in {wait} more week{(wait == 1 ? "" : "s")}, once the colony has settled after the last skip.";
                 return;
             }
             ShiftsSinceGoal = 0;

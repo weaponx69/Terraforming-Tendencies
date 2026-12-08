@@ -60,7 +60,7 @@ namespace GameDevTV.RTS.MainGame
         {
             new() { Id = MainGameResearchId.ScienceLab, Name = "Science Lab", Tier = MainGameTechTier.Survival, Points = 2,
                 Unlocks = new[] { MainGameBuildingId.ScienceLab }, What = "Science Lab building: a Scientist on shift makes research points" },
-            new() { Id = MainGameResearchId.FasterBuild, Name = "Faster Build", Tier = MainGameTechTier.Survival, Points = 2, What = "Builds take 1 shift less" },
+            new() { Id = MainGameResearchId.FasterBuild, Name = "Faster Build", Tier = MainGameTechTier.Survival, Points = 2, What = "Builds take 1 week less" },
             new() { Id = MainGameResearchId.LongerPowerReach, Name = "Longer Power Reach", Tier = MainGameTechTier.Survival, Points = 3, What = "Power reaches 3 tiles" },
             new() { Id = MainGameResearchId.ExtraScanType, Name = "Extra Scan Type", Tier = MainGameTechTier.Survival, Points = 2, What = "Scans name deposit types" },
             new() { Id = MainGameResearchId.ExtendedSurvey, Name = "Extended Survey", Tier = MainGameTechTier.Survival, Points = 2, What = "Long surveys cost fewer days" },
@@ -82,7 +82,7 @@ namespace GameDevTV.RTS.MainGame
                 What = "Hopper (build on the Planet Map: iron + Materials). A methane/oxygen hop that reaches the polar caps" },
             new() { Id = MainGameResearchId.SinteredRoads, Name = "Sintered Roads and Pads", Tier = MainGameTechTier.Mobility, Points = 6, NeedsLab = true,
                 AnyOf = new[] { MainGameResearchId.PressurizedRover },
-                What = "Roads and landing pads: trips and supply runs burn half the fuel and take 1 shift less" },
+                What = "Roads and landing pads: trips and supply runs burn half the fuel and take 1 week less" },
             new() { Id = MainGameResearchId.ColonyReactor, Name = "Colony Reactor", Tier = MainGameTechTier.Industry, Points = MainGameData.ColonyReactorResearchPoints, NeedsLab = true,
                 AnyOf = new[] { MainGameResearchId.SmallNuclearReactor },
                 Unlocks = new[] { MainGameBuildingId.ColonyReactor }, What = "Tier 3 reactor (power 5) for the industrial base, with wider rings" },

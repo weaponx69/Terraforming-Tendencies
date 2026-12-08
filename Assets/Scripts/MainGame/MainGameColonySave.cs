@@ -124,7 +124,8 @@ namespace GameDevTV.RTS.MainGame
                     id = (int)site.Id,
                     weeksDone = site.WeeksDone,
                     weeksTotal = site.WeeksTotal,
-                    order = site.Order
+                    order = site.Order,
+                    workHours = site.WorkHours
                 });
             }
             s.firstIceTiles.AddRange(Board.FirstIceTiles);
@@ -160,7 +161,8 @@ namespace GameDevTV.RTS.MainGame
                     sociability = c.Sociability,
                     resilience = c.Resilience,
                     curiosity = c.Curiosity,
-                    age = c.Age
+                    age = c.Age,
+                    walkSecondsLeft = c.WalkSecondsLeft
                 });
             }
 
@@ -169,6 +171,7 @@ namespace GameDevTV.RTS.MainGame
             CaptureHydroInto(s);
             CaptureCrewQuartersInto(s);
             CaptureReactorsInto(s);
+            CaptureConnectPowerInto(s);
             return s;
         }
 
@@ -215,7 +218,8 @@ namespace GameDevTV.RTS.MainGame
                     Id = (MainGameBuildingId)ss.id,
                     WeeksDone = ss.weeksDone,
                     WeeksTotal = ss.weeksTotal,
-                    Order = ss.order
+                    Order = ss.order,
+                    WorkHours = ss.workHours > 0f ? ss.workHours : ss.weeksDone * WorkHoursPerBuildWeek
                 });
             }
             Board.FirstIceTiles.Clear();
@@ -327,7 +331,8 @@ namespace GameDevTV.RTS.MainGame
                     Sociability = cs.sociability,
                     Resilience = cs.resilience,
                     Curiosity = cs.curiosity,
-                    Age = cs.age
+                    Age = cs.age,
+                    WalkSecondsLeft = Math.Max(0f, cs.walkSecondsLeft)
                 };
                 c.RestoreStateFromSave((ColonistState)cs.state, Map(cs.jobTile));
                 Roster.Add(c);
@@ -339,6 +344,7 @@ namespace GameDevTV.RTS.MainGame
             RestoreHydroFrom(s);
             RestoreCrewQuartersFrom(s);
             RestoreReactorsFrom(s);
+            RestoreConnectPowerFrom(s, Map);
         }
     }
 }

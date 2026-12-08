@@ -57,8 +57,8 @@ namespace GameDevTV.RTS.Tests
             StringAssert.Contains("0 Materials", MainGameColony.KilopowerCardText());
             StringAssert.Contains("tier 2", MainGameColony.SmallReactorCardText());
             StringAssert.Contains("60 Materials", MainGameColony.ColonyReactorCardText());
-            StringAssert.Contains("4 Materials", MainGameColony.PowerCableCardText());
-            StringAssert.Contains("from the reactor toward the Atmosphere Processor", MainGameColony.PowerCableCardText());
+            StringAssert.Contains("2 Materials a tile", MainGameColony.PowerCableCardText());
+            StringAssert.Contains("Connect Power", MainGameColony.PowerCableCardText());
         }
 
         [Test]
@@ -234,7 +234,7 @@ namespace GameDevTV.RTS.Tests
             Assert.IsFalse(c.IsPowered(2));
             log.Clear();
             c.SettleReactors(log, true);
-            Assert.IsFalse(c.IsScrammed(4), "restarted the next shift");
+            Assert.IsFalse(c.IsScrammed(4), "restarted the next week");
             Assert.IsTrue(log.Exists(l => l.Contains("restarted the Kilopower Unit")), string.Join("\n", log));
             Assert.IsTrue(c.PowerBesideOxygen());
             c.SettleReactors(null, true);
@@ -252,7 +252,7 @@ namespace GameDevTV.RTS.Tests
             c.DebugPlaceComplete(4, MainGameBuildingId.Kilopower);
             c.ScramRoll = () => 0.0;
             c.SettleReactors(null, true);
-            Assert.IsFalse(c.IsScrammed(4), "no scram on a clear shift");
+            Assert.IsFalse(c.IsScrammed(4), "no scram on a clear week");
             c.DebugForceStorm(true);
             c.ScramRoll = () => 0.5;
             c.SettleReactors(null, true);
@@ -278,9 +278,9 @@ namespace GameDevTV.RTS.Tests
             c.SettleReactors(null, true);
             Assert.IsTrue(c.IsScrammed(12));
             c.SettleReactors(null, true);
-            Assert.IsTrue(c.IsScrammed(12), "first restart shift");
+            Assert.IsTrue(c.IsScrammed(12), "first restart week");
             c.SettleReactors(null, true);
-            Assert.IsFalse(c.IsScrammed(12), "second restart shift");
+            Assert.IsFalse(c.IsScrammed(12), "second restart week");
         }
 
         [Test]

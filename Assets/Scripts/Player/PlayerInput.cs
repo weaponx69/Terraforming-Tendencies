@@ -1349,30 +1349,35 @@ namespace GameDevTV.RTS.Player
                 // return; // COMMENTED OUT FOR TESTING: Never block input!
             }
 
-            Vector2 currentMousePos = Mouse.current.position.ReadValue();
-            if (!hasMouseMoved && (currentMousePos - lastMousePosition).sqrMagnitude > 100f)
+            // Mouse.current is null until an Input System mouse device exists (and briefly after
+            // domain reload). Dereferencing it here used to NRE every frame and kill ALL input,
+            // including keyboard pan and hotkeys that run later in this Update.
+            if (Mouse.current != null)
             {
-                hasMouseMoved = true;
+                Vector2 currentMousePos = Mouse.current.position.ReadValue();
+                if (!hasMouseMoved && (currentMousePos - lastMousePosition).sqrMagnitude > 100f)
+                    hasMouseMoved = true;
+                lastMousePosition = currentMousePos;
             }
-            lastMousePosition = currentMousePos;
 
             BuildingSiteSelectionController.ActivatePendingMarkersIfNeeded();
             HandleSiteSelectionCancel();
 
             SyncCinemachineFollowTarget();
             InitializeCurrentHex();
-            HandleHexHover();
             HandlePanning();
+            HandleBasePaging();
+            HandleDemolishHotkey();
+            HandleMainGameChromeHotkey();
+            HandleCheats();
+            if (Mouse.current == null) return;
+            HandleHexHover();
             HandleMainGameScrollPan();
             HandleZooming();
             HandleRotation();
             HandleGhost();
             HandleRightClick();
             HandleDragSelect();
-            HandleBasePaging();
-            HandleDemolishHotkey();
-            HandleMainGameChromeHotkey();
-            HandleCheats();
         }
 
         void HandleMainGameChromeHotkey()
@@ -1932,8 +1937,8 @@ namespace GameDevTV.RTS.Player
                 int weeks = MainGameData.Get(id).BuildWeeks + MainGameData.HaulWeeks(colony.SupplyDistance(tile));
                 string reserve = colony.MaterialsReserveNote(cost);
                 if (cost <= 0)
-                    return weeks > 0 ? $"Can build · {weeks} shift{(weeks == 1 ? "" : "s")}." : "Can build.";
-                string line = $"Can build · {cost} materials (have {have}) · {weeks} shift{(weeks == 1 ? "" : "s")}.";
+                    return weeks > 0 ? $"Can build · {weeks} week{(weeks == 1 ? "" : "s")}." : "Can build.";
+                string line = $"Can build · {cost} materials (have {have}) · {weeks} week{(weeks == 1 ? "" : "s")}.";
                 return string.IsNullOrEmpty(reserve) ? line : line + " " + reserve;
             }
 
@@ -2858,8 +2863,11 @@ namespace GameDevTV.RTS.Player
 
                 if (Time.timeScale <= 0.01f)
                 {
-                    // HGW-34 (t99u): MainGame boots paused; still open the Starship menu (Enter Ship).
-                    if (TryOpenMainGameStarshipMenuFromCursor())
+                    // t111u: the building context menu still opens while paused (Connect Power, Enter Ship, Demolish).
+                    // Unit move commands stay blocked. Left-click Enter Ship is unchanged.
+                    if (TryOpenBuildingContextMenuFromCursor())
+                        return;
+                    if (MainGameController.IsActive)
                         return;
                     Debug.LogWarning("[PlayerInput] Right-click ignored — game is paused (Time.timeScale=0). Dismiss any draft/summary overlay first.");
                     return;
@@ -3018,6 +3026,31 @@ namespace GameDevTV.RTS.Player
                 building.Select();
             }
             return TryOpenMainGameStarshipMenu(building, Mouse.current.position.ReadValue());
+        }
+
+        bool TryOpenBuildingContextMenuFromCursor()
+        {
+            if (playerCamera == null || Mouse.current == null) return false;
+            return TryOpenBuildingContextMenuAt(Mouse.current.position.ReadValue());
+        }
+
+        /// <summary>t111u: open the right-click building menu at a screen point, including while paused.</summary>
+        public bool TryOpenBuildingContextMenuAt(Vector2 screenPosition)
+        {
+            if (playerCamera == null) return false;
+            Ray ray = playerCamera.ScreenPointToRay(screenPosition);
+            if (!Physics.Raycast(ray, out RaycastHit hit, float.MaxValue, ~0, QueryTriggerInteraction.Collide))
+                return false;
+            var building = hit.collider.GetComponentInParent<BaseBuilding>();
+            if (building == null || building.Owner != Owner.Player1) return false;
+            if (GameDevTV.RTS.UI.Containers.BuildingContextMenuUI.Instance == null) return false;
+            if (!selectedUnits.Contains(building))
+            {
+                DeselectAllUnits();
+                building.Select();
+            }
+            GameDevTV.RTS.UI.Containers.BuildingContextMenuUI.Instance.Show(building, screenPosition);
+            return true;
         }
 
         private void HandleLeftClick()
@@ -3655,7 +3688,11 @@ namespace GameDevTV.RTS.Player
         static bool PointerOverGameplayHud()
         {
             if (BottomBarActionsUI.IsPointerOverHandStrip) return true;
-            if (MainGameHUD.Instance != null && MainGameHUD.Instance.BriefingBlocksClicks) return true;
+            // Only freeze pan while the pointer is on the briefing card — not for the whole modal.
+            // (A stuck StandaloneInputModule used to make Continue unclickable and this blanket block
+            // then left the camera dead too.)
+            if (MainGameHUD.Instance != null && MainGameHUD.Instance.BriefingPointerBlocksWorldAtPointer())
+                return true;
             if (EventSystem.current == null) return false;
             return EventSystem.current.IsPointerOverGameObject();
         }

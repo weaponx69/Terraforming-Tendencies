@@ -105,6 +105,8 @@ namespace GameDevTV.RTS.MainGame
         void TryOpeningBriefing()
         {
             if (openingBriefingShown || !syncedFromPlanet || Colony == null) return;
+            // Main menu boots the scene under it; wait until LAND / Continue so Mara does not speak on the title screen.
+            if (GameDevTV.RTS.UI.MainMenuUI.IsOpen) return;
             if (GameDevTV.RTS.UI.MainGameHUD.Instance == null) return;
             openingBriefingShown = true;
             GameDevTV.RTS.UI.MainGameHUD.Instance.ShowOpeningBriefing();
@@ -363,6 +365,11 @@ namespace GameDevTV.RTS.MainGame
                 return ColonyTileGrid.HexDistance(indexToCell[a], indexToCell[b]);
             });
             Colony.SetSupplyDistanceFn(MainGameHaul.HexesFromNearestSupply);
+            MainGameConnectPowerVisuals.Hook(this);
+            // HGW-39: builders walk to a site before its timer ticks.
+            Colony.BuilderTravelEnabled = true;
+            Colony.RealtimeClock = true; // PK item 37: hourly life support and work-hour builds
+            MainGameBuilderSites.Hook(this);
 
             SeedIceFromSectors(home);
             EnsureCommandPostVisual(home);
@@ -566,6 +573,7 @@ namespace GameDevTV.RTS.MainGame
             }
 
             FrameCameraOnCommandPost();
+            MainGameCampLights.RebuildFromBoard(this);
             Debug.Log($"[MainGameController] Command Post seated on pad hex at {padPos}");
         }
 
@@ -1030,6 +1038,67 @@ namespace GameDevTV.RTS.MainGame
             return true;
         }
 
+        /// <summary>
+        /// Board tile for a placed world building. Mesh pivots can sit off the registered cell
+        /// (tall Atmosphere Processor / reactor models), and <see cref="TryGetTileIndex"/> will
+        /// happily mint an empty neighbor — so Connect Power / demolish must fall back to the
+        /// nearest tile whose finished building or site matches the SO.
+        /// </summary>
+        public bool TryResolveBuildingTile(BaseBuilding building, out int tile)
+        {
+            tile = -1;
+            if (building == null || Colony == null) return false;
+
+            MainGameBuildingId want = MainGameBuildingId.None;
+            if (building.ResolvedBuildingSO != null)
+                MainGameCardMap.TryGetMainGameId(building.ResolvedBuildingSO, out want);
+
+            int raw = -1;
+            bool hasRaw = TryGetTileIndex(building.transform.position, out raw);
+            if (hasRaw && TileMatchesResolvedBuilding(raw, want))
+            {
+                tile = raw;
+                return true;
+            }
+
+            Vector3 pos = building.transform.position;
+            float best = float.MaxValue;
+            int bestTile = -1;
+            for (int i = 0; i < Colony.Board.Tiles.Count; i++)
+            {
+                if (!TileMatchesResolvedBuilding(i, want)) continue;
+                if (!TryGetCell(i, out Vector2Int cell)) continue;
+                float d = ColonyTileGrid.HorizontalDistSq(pos, ColonyTileGrid.CellToWorldOnGround(cell));
+                if (d >= best) continue;
+                best = d;
+                bestTile = i;
+            }
+            if (bestTile >= 0)
+            {
+                tile = bestTile;
+                return true;
+            }
+
+            if (hasRaw && Colony.Board.At(raw).Building != MainGameBuildingId.None)
+            {
+                tile = raw;
+                return true;
+            }
+            return false;
+        }
+
+        bool TileMatchesResolvedBuilding(int tile, MainGameBuildingId want)
+        {
+            if (tile < 0 || tile >= Colony.Board.Tiles.Count) return false;
+            if (want == MainGameBuildingId.None)
+                return Colony.Board.At(tile).Building != MainGameBuildingId.None;
+            if (Colony.Board.At(tile).Building == want) return true;
+            for (int i = 0; i < Colony.Board.Sites.Count; i++)
+                if (Colony.Board.Sites[i].Tile == tile && Colony.Board.Sites[i].Id == want)
+                    return true;
+            return false;
+        }
+
         // ── Full save and load, phase 1 (PK item 16, approved Brian t659u) ─────────────────────────────────────
 
         /// <summary>Snapshot of the colony, the clock and the player's world buildings. False before the board is ready.</summary>
@@ -1346,6 +1415,7 @@ namespace GameDevTV.RTS.MainGame
             }
             MainGameConstruction.ReconcileActiveJobs();
             MainGameBuildingRegistry.Invalidate();
+            MainGamePowerCableVisuals.Refresh(this);
         }
 
         static bool HasPlayerBuildingNear(string key, Vector3 pos)
@@ -1441,6 +1511,7 @@ namespace GameDevTV.RTS.MainGame
             if (sameLayout) RestoreWorldFog(world);
             Colony.RestoreTerraformWorld();
             if (Colony.TakeFreshCampPending()) LayCampFlavorIce();
+            MainGameCampLights.RebuildFromBoard(this);
             hud?.Refresh(Colony);
             hud?.RefreshTimeControls();
             FrameCameraOnCommandPost();
@@ -1452,7 +1523,7 @@ namespace GameDevTV.RTS.MainGame
                 hud?.PresentUpgradeIfPending();
                 TryCelebrateMainGameVictory();
             }
-            Debug.Log($"[MainGameController] Loaded slot {MainGameSaveSlots.ActiveSlot + 1}: shift {Colony.Week}, step {Colony.MainGameStep}, " +
+            Debug.Log($"[MainGameController] Loaded slot {MainGameSaveSlots.ActiveSlot + 1}: week {Colony.Week}, step {Colony.MainGameStep}, " +
                       $"crew {Colony.Roster.Count}, buildings {snap.buildings.Count}, seed match {sameLayout}, pads {padsRestored}, " +
                       $"trail {Colony.SurveyTrailTiles.Count}, survey out {MainGameSurveyMission.Instance != null && MainGameSurveyMission.Instance.IsSearching}.");
         }
@@ -1550,7 +1621,7 @@ namespace GameDevTV.RTS.MainGame
             RefreshHandUnlocks();
             MainGameIceMarkers.Instance?.Refresh();
             // Autosave at shift end (PK item 16). Falls back to the metadata line when there is nothing to snapshot.
-            if (!MainGameSaveSlots.SaveNow("shift end"))
+            if (!MainGameSaveSlots.SaveNow("week end"))
                 MainGameSaveSlots.RecordProgress(Colony.MainGameStep, Colony.Week, Colony.TerraformChapterActive, Colony.ContractCancelled);
 
             if (Colony.ContractCancelled)
@@ -1678,6 +1749,10 @@ namespace GameDevTV.RTS.MainGame
                     EnsureMaterialsSurveyTarget();
                 if (Colony != null && Colony.MainGameStep >= 4 && !Colony.SecondIceDrill())
                     EnsureSecondIceSurveyTarget();
+                // Second-ice aquifer ghost: re-seat when the find flag is set (mesh-pivot AquiferCovers used to skip it).
+                if (Colony != null && Colony.MainGameStep >= 4 && Colony.SecondIceObjectiveFound
+                    && !Colony.SecondIceDrill())
+                    MainGameRevealGhosts.RefreshIceGhostsForRevealedPads();
                 if (!deck.RebuildMainGameHand(Colony))
                     return;
                 GameDevTV.RTS.UI.MainGameHUD.Instance?.Refresh(Colony);
@@ -1696,6 +1771,7 @@ namespace GameDevTV.RTS.MainGame
             if (!IsActive || Colony == null) return;
 
             MainGameGroundVisualTuning.Tick();
+            MainGameDayNight.Tick();
 
             // Stacking risk: a play or a quiet shift changed the strain, so hand cards show the new chance.
             if (Colony.ConsumeStrainDirty()) RefreshHandUnlocks();

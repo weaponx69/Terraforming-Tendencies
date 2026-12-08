@@ -190,7 +190,8 @@ namespace GameDevTV.RTS.MainGame
 
             var aquifer = LoadByName("Water Ice Aquifer", "Cards/WaterIceAquiferCard");
             if (aquifer == null) return;
-            if (AquiferCovers(cell)) return;
+            // Board Dist — not WorldToCell of the mesh pivot (that false-covered the second ice pad).
+            if (AquiferCoversBoardIce(colony, tileIndex)) return;
 
             string key = IceKey(cell);
             if (ghosts.TryGetValue(key, out var existing) && existing != null) return;
@@ -328,16 +329,24 @@ namespace GameDevTV.RTS.MainGame
             return null;
         }
 
-        static bool AquiferCovers(Vector2Int iceCell)
+        /// <summary>
+        /// True when a finished or in-progress Ice Aquifer already sits within harvest range of this ice pad.
+        /// Uses colony board tiles — mesh pivots can land WorldToCell on a neighbor and wrongly hide the second-ice ghost.
+        /// </summary>
+        public static bool AquiferCoversBoardIce(MainGameColony colony, int iceTile)
         {
-            foreach (var building in MainGameBuildingRegistry.PlacedBuildings)
+            if (colony == null || iceTile < 0 || iceTile >= colony.Board.Tiles.Count) return false;
+            for (int i = 0; i < colony.Board.Tiles.Count; i++)
             {
-                if (building == null || building.BuildingSO == null) continue;
-                if (building.BuildingSO.Name.IndexOf("Aquifer", System.StringComparison.OrdinalIgnoreCase) < 0)
-                    continue;
-                Vector2Int cell = ColonyTileGrid.WorldToCell(building.transform.position);
-                if (ColonyTileGrid.HexDistance(iceCell, cell) <= MainGameData.HarvestRange)
-                    return true;
+                var t = colony.Board.At(i);
+                if (t.Building != MainGameBuildingId.Aquifer || t.Broken) continue;
+                if (colony.Dist(i, iceTile) <= MainGameData.HarvestRange) return true;
+            }
+            for (int i = 0; i < colony.Board.Sites.Count; i++)
+            {
+                var s = colony.Board.Sites[i];
+                if (s.Id != MainGameBuildingId.Aquifer) continue;
+                if (colony.Dist(s.Tile, iceTile) <= MainGameData.HarvestRange) return true;
             }
             return false;
         }

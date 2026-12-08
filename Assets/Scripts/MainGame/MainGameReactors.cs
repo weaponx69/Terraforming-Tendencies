@@ -252,14 +252,14 @@ namespace GameDevTV.RTS.MainGame
         public string ReactorPlacementNote(int tile, MainGameBuildingId id)
         {
             if (IsReactor(id))
-                return $"Exclusion {ReactorExclusionTiles(id)} tiles (red) · caution {ReactorCautionTiles(id)} tiles (amber): homes or workers inside lose {ReactorCautionLoss(id)} Satisfaction a shift.";
+                return $"Exclusion {ReactorExclusionTiles(id)} tiles (red) · caution {ReactorCautionTiles(id)} tiles (amber): homes or workers inside lose {ReactorCautionLoss(id)} Satisfaction a week.";
             if (id == MainGameBuildingId.PowerCable)
-                return "Lay Power Cables from the reactor toward the Atmosphere Processor, each within 2 tiles of the last.";
+                return "Power Cables are laid by a crew now: right-click a building that needs power and choose Connect Power.";
             if (id == MainGameBuildingId.Habitat || id == MainGameBuildingId.Commons || MainGameData.Get(id).NeedsPower)
             {
                 int loss = ReactorCautionLossAt(tile, out var by);
                 if (loss > 0)
-                    return $"Inside the {MainGameData.Get(by).DisplayName} caution ring: −{loss} Satisfaction a shift for colonists living or working here.";
+                    return $"Inside the {MainGameData.Get(by).DisplayName} caution ring: −{loss} Satisfaction a week for colonists living or working here.";
             }
             return "";
         }
@@ -339,7 +339,7 @@ namespace GameDevTV.RTS.MainGame
                 t.ScramLeft--;
                 log?.Add(t.ScramLeft == 0
                     ? $"{crew.Name} restarted the {name} after its scram. Power is back."
-                    : $"{crew.Name} is restarting the {name} ({t.ScramLeft} more shift{(t.ScramLeft == 1 ? "" : "s")}).");
+                    : $"{crew.Name} is restarting the {name} ({t.ScramLeft} more week{(t.ScramLeft == 1 ? "" : "s")}).");
             }
 
             // 2) Dust storms can foul a radiator: a rare, safe scram, at most once per reactor per storm.
@@ -432,24 +432,24 @@ namespace GameDevTV.RTS.MainGame
 
         static string RingLine(MainGameBuildingId id) =>
             $"Exclusion <b>{ReactorExclusionTiles(id)} tiles</b> (~{ReactorExclusionTiles(id) * 11} m) from the ship, Habitats and Commons. "
-            + $"Caution <b>{ReactorCautionTiles(id)} tiles</b>: homes or workers inside lose <b>{ReactorCautionLoss(id)} Satisfaction</b> a shift.\n";
+            + $"Caution <b>{ReactorCautionTiles(id)} tiles</b>: homes or workers inside lose <b>{ReactorCautionLoss(id)} Satisfaction</b> a week.\n";
 
         public static string KilopowerCardText() =>
-            $"<b>Kilopower Unit</b> · reactor tier 1\nFrom the landing cargo hold: <b>0 Materials</b>, {MainGameData.KilopowerBuildWeeks} shifts to haul out and berm.\n"
+            $"<b>Kilopower Unit</b> · reactor tier 1\nFrom the landing cargo hold: <b>0 Materials</b>, {MainGameData.KilopowerBuildWeeks} weeks to haul out and berm.\n"
             + $"<b>Power {MainGameData.KilopowerPowerOutput}</b>, storm-proof and night-proof. Outdoors only. One unit.\n"
             + RingLine(MainGameBuildingId.Kilopower)
-            + $"Power reaches 2 tiles: run Power Cables to link it. Rare dust-storm scram ({MainGameData.KilopowerScramPercent}%); an Engineer restarts it.";
+            + $"Power reaches 2 tiles: right-click a building and choose Connect Power to have a crew cable it. Rare dust-storm scram ({MainGameData.KilopowerScramPercent}%); an Engineer restarts it.";
 
         public static string ColonyReactorCardText() =>
-            $"<b>Colony Reactor</b> · reactor tier 3\nCosts <b>{MainGameData.ColonyReactorMineralCost} Materials</b>, {MainGameData.ColonyReactorBuildWeeks} shifts to build.\n"
+            $"<b>Colony Reactor</b> · reactor tier 3\nCosts <b>{MainGameData.ColonyReactorMineralCost} Materials</b>, {MainGameData.ColonyReactorBuildWeeks} weeks to build.\n"
             + $"<b>Power {MainGameData.ColonyReactorPowerOutput}</b>, storm-proof, for the industrial base. No crew.\n"
             + RingLine(MainGameBuildingId.ColonyReactor)
-            + $"Rarer scram ({MainGameData.ColonyReactorScramPercent}%), but a restart takes {MainGameData.ColonyReactorRestartShifts} Engineer shifts.";
+            + $"Rarer scram ({MainGameData.ColonyReactorScramPercent}%), but a restart takes {MainGameData.ColonyReactorRestartShifts} Engineer weeks.";
 
         public static string PowerCableCardText() =>
-            $"<b>Power Cable</b>\nCosts <b>{MainGameData.PowerCableMineralCost} Materials</b>, {MainGameData.PowerCableBuildWeeks} shift to lay.\n"
-            + "Play this and place each cable within 2 tiles of the last, from the reactor toward the Atmosphere Processor.\n"
-            + "Use it when a reactor sits too far for power to reach (2 tiles a hop, 3 with Longer Power Reach). A connected reactor keeps the processor running in the dust storm.";
+            $"<b>Power Cable</b> · laid by a crew\nNot a card any more. Right-click a building that needs power and choose <b>Connect Power</b>.\n"
+            + $"A crew of {ConnectPowerCrewSize} builders lays cable from the nearest source, {ConnectPowerTilesPerShift} tiles a week, at <b>{ConnectPowerCostPerTile} Materials a tile</b>. The route is shown first and you confirm.\n"
+            + "A cabled reactor keeps the building running in the dust storm. Buildings within 2 tiles of a source (3 with Longer Power Reach) connect free.";
 
         public static string KilopowerBadgeText() => $"+{MainGameData.KilopowerPowerOutput} POWER\nstorm-\nproof";
         public static string ColonyReactorBadgeText() => $"+{MainGameData.ColonyReactorPowerOutput} POWER\nstorm-\nproof";

@@ -148,8 +148,8 @@ namespace GameDevTV.RTS.UI
             if (hintLabel != null)
             {
                 hintLabel.text = canStart
-                    ? $"Tap a project to begin. +{pts} research pts a shift (a Scientist in a Science Lab adds +{MainGameData.ScienceLabPointsWithScientist}). Time keeps running."
-                    : $"In progress: {MainGameResearch.DisplayName(research.Active)} — {research.WeeksRemaining} pts left at +{pts} a shift";
+                    ? $"Tap a project to begin. +{pts} research pts a week (a Scientist in a Science Lab adds +{MainGameData.ScienceLabPointsWithScientist}). Time keeps running."
+                    : $"In progress: {MainGameResearch.DisplayName(research.Active)} — {research.WeeksRemaining} pts left at +{pts} a week";
             }
 
             float overDays = research.SurveyOverageDaysPerHex();

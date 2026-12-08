@@ -764,11 +764,12 @@ namespace GameDevTV.RTS.Player
             }
 
             // HGW-32 (t95u): until ice is found, hide Research and every other building card.
-            // Survey Team is already first; Orbital Scan is next. The cargo-hold Kilopower and Power Cable stay
-            // so starting power is not blocked; hydro racks and crew quarters are cutaway jobs, not hand cards.
+            // Survey Team is already first; Orbital Scan is next. The cargo-hold Kilopower stays so starting power
+            // is not blocked; hydro racks and crew quarters are cutaway jobs, not hand cards. The Power Cable card is
+            // retired (PK 33): right-click a building and choose Connect Power instead.
             if (colony != null && colony.FindIceHandOnly)
             {
-                foreach (var id in new[] { MainGameBuildingId.Kilopower, MainGameBuildingId.PowerCable })
+                foreach (var id in new[] { MainGameBuildingId.Kilopower })
                 {
                     if (!unlocked.Contains(id)) continue;
                     var hold = FindMainGameCard(id);
@@ -817,6 +818,7 @@ namespace GameDevTV.RTS.Player
             foreach (MainGameBuildingId id in unlocked)
             {
                 if (id == MainGameBuildingId.None || id == MainGameBuildingId.CommandPost) continue;
+                if (id == MainGameBuildingId.PowerCable) continue; // PK 33: retired card; Connect Power lays cable
                 BlueprintCardSO match = FindMainGameCard(id);
                 if (match != null && !next.Contains(match))
                     next.Add(match);

@@ -193,7 +193,7 @@ namespace GameDevTV.RTS.UI
             if (colony.HasFinishedMaterialsMine())
             {
                 AddBuildingRow(colony, "Deep-Core Mining Laser",
-                    $"{colony.MineHarvestFor()} Materials a shift", colony.DeepCoreUpgradeTier, () =>
+                    $"{colony.MineHarvestFor()} Materials a week", colony.DeepCoreUpgradeTier, () =>
                     {
                         if (colony.TryUpgradeDeepCore(out string note))
                             MainGameHUD.Instance?.PrependNote(note);

@@ -270,6 +270,8 @@ namespace GameDevTV.RTS.Environment
                 RenderSettings.ambientEquatorColor = Color.Lerp(new Color(0.62f, 0.45f, 0.32f), new Color(0.50f, 0.68f, 0.58f), sky);
                 RenderSettings.ambientGroundColor = Color.Lerp(new Color(0.42f, 0.28f, 0.18f), new Color(0.24f, 0.38f, 0.20f), sky);
                 ApplyRuntimeSkybox(sky, zenith, horizon, sunset);
+                // Day/night multiplies brightness and moves the sun; climate still owns barren→blue.
+                GameDevTV.RTS.MainGame.MainGameDayNight.ApplyAfterClimate(sky, zenith, horizon, sunset);
                 return;
             }
 

@@ -4,7 +4,7 @@ using UnityEngine;
 namespace GameDevTV.RTS.Units
 {
     /// <summary>
-    /// Orange pad scaffold for every building under construction.
+    /// Open black scaffold (poles, rails, and braces — no solid deck) for every building under construction.
     /// One shared mesh + one shared material for all scaffolds (batch-friendly).
     /// </summary>
     public static class ConstructionScaffold
@@ -61,14 +61,58 @@ namespace GameDevTV.RTS.Units
                     new Vector3(PoleThick, Height, PoleThick)));
             }
 
-            AddRailBoxes(boxes, Height * 0.42f);
-            AddRailBoxes(boxes, Height * 0.78f);
-            boxes.Add(CenteredBox(new Vector3(0f, Height * 0.42f, 0f),
-                new Vector3(Reach * 2f, RailThick, Reach * 2f)));
+            // Open frame only: no solid mid deck, so colonists inside stay visible (Brian t115u).
+            AddRailBoxes(boxes, Height * 0.38f);
+            AddRailBoxes(boxes, Height * 0.72f);
+            AddRailBoxes(boxes, Height);
 
-            sharedMesh = MergeBoxes(boxes);
-            sharedMesh.name = "SharedBuildScaffold";
+            var verts = new List<Vector3>();
+            var tris = new List<int>();
+            foreach (var b in boxes)
+                AppendBox(verts, tris, b, verts.Count);
+            // One diagonal brace on each face, between the lowest rail and the top.
+            float y0 = Height * 0.38f, y1 = Height;
+            AddBrace(verts, tris, new Vector3(-Reach, y0,  Reach), new Vector3( Reach, y1,  Reach));
+            AddBrace(verts, tris, new Vector3( Reach, y0,  Reach), new Vector3( Reach, y1, -Reach));
+            AddBrace(verts, tris, new Vector3( Reach, y0, -Reach), new Vector3(-Reach, y1, -Reach));
+            AddBrace(verts, tris, new Vector3(-Reach, y0, -Reach), new Vector3(-Reach, y1,  Reach));
+
+            sharedMesh = new Mesh { name = "SharedBuildScaffold", indexFormat = UnityEngine.Rendering.IndexFormat.UInt32 };
+            sharedMesh.SetVertices(verts);
+            sharedMesh.SetTriangles(tris, 0);
+            sharedMesh.RecalculateNormals();
+            sharedMesh.RecalculateBounds();
             return sharedMesh;
+        }
+
+        static void AddBrace(List<Vector3> verts, List<int> tris, Vector3 a, Vector3 b)
+        {
+            Vector3 d = b - a;
+            float len = d.magnitude;
+            if (len < 1e-4f) return;
+            Quaternion rot = Quaternion.FromToRotation(Vector3.up, d / len);
+            Vector3 c = (a + b) * 0.5f;
+            Vector3 e = new Vector3(RailThick * 0.5f, len * 0.5f, RailThick * 0.5f);
+            int baseV = verts.Count;
+            verts.Add(c + rot * new Vector3(-e.x, -e.y, -e.z));
+            verts.Add(c + rot * new Vector3( e.x, -e.y, -e.z));
+            verts.Add(c + rot * new Vector3( e.x, -e.y,  e.z));
+            verts.Add(c + rot * new Vector3(-e.x, -e.y,  e.z));
+            verts.Add(c + rot * new Vector3(-e.x,  e.y, -e.z));
+            verts.Add(c + rot * new Vector3( e.x,  e.y, -e.z));
+            verts.Add(c + rot * new Vector3( e.x,  e.y,  e.z));
+            verts.Add(c + rot * new Vector3(-e.x,  e.y,  e.z));
+            int[] faces =
+            {
+                0, 2, 1, 0, 3, 2,
+                4, 5, 6, 4, 6, 7,
+                0, 1, 5, 0, 5, 4,
+                2, 3, 7, 2, 7, 6,
+                1, 2, 6, 1, 6, 5,
+                3, 0, 4, 3, 4, 7
+            };
+            foreach (int f in faces)
+                tris.Add(baseV + f);
         }
 
         static void AddRailBoxes(List<Bounds> boxes, float y)
@@ -82,24 +126,6 @@ namespace GameDevTV.RTS.Units
         static Bounds CenteredBox(Vector3 center, Vector3 size)
         {
             return new Bounds(center, size);
-        }
-
-        static Mesh MergeBoxes(List<Bounds> boxes)
-        {
-            var verts = new List<Vector3>(boxes.Count * 8);
-            var tris = new List<int>(boxes.Count * 36);
-            for (int b = 0; b < boxes.Count; b++)
-            {
-                int baseV = verts.Count;
-                AppendBox(verts, tris, boxes[b], baseV);
-            }
-
-            var mesh = new Mesh { indexFormat = UnityEngine.Rendering.IndexFormat.UInt32 };
-            mesh.SetVertices(verts);
-            mesh.SetTriangles(tris, 0);
-            mesh.RecalculateNormals();
-            mesh.RecalculateBounds();
-            return mesh;
         }
 
         static void AppendBox(List<Vector3> verts, List<int> tris, Bounds b, int baseV)
@@ -135,7 +161,8 @@ namespace GameDevTV.RTS.Units
                          ?? Shader.Find("Unlit/Color")
                          ?? Shader.Find("Standard");
             sharedMat = shader != null ? new Material(shader) : new Material(Shader.Find("Sprites/Default"));
-            var c = new Color(0.92f, 0.55f, 0.12f);
+            // Near-black matte so the poles read against the Mars ground (Brian t114u).
+            var c = new Color(0.06f, 0.06f, 0.065f);
             if (sharedMat.HasProperty("_BaseColor")) sharedMat.SetColor("_BaseColor", c);
             if (sharedMat.HasProperty("_Color")) sharedMat.SetColor("_Color", c);
             sharedMat.color = c;

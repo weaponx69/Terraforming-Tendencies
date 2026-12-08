@@ -22,22 +22,77 @@ namespace GameDevTV.RTS.MainGame
             Slow = 1,
             Normal = 2,
             Fast = 3,
-            Faster = 4
+            Faster = 4,
+            Fastest = 5
         }
 
-        /// <summary>Scaled seconds per colony week at Normal (1×).</summary>
-        public const float SecondsPerWeekNormal = 20f;
+        // ── PK item 37 (Brian t122u): 1x is real time. The colony clock counts game seconds on a 24 h day and a
+        // 7-day week; 10x/100x/1000x multiply it. Visual Time.timeScale is capped so physics and animation stay sane. ──
+        public const float SecondsPerHour = 3600f;
+        public const float SecondsPerDay = 24f * SecondsPerHour;
+        /// <summary>Game seconds in one shift: a workday's 8 work hours (the break and the night are off duty).</summary>
+        public const float SecondsPerShiftNormal = 8f * SecondsPerHour;
+        /// <summary>Game seconds per colony week: 7 days of 24 h. The weekly settlement (report, shuttle, storm, research,
+        /// contract, the weekly yields) still runs once per week.</summary>
+        public const float SecondsPerWeekNormal = SecondsPerDay * MainGameColonyTime.DaysPerWeek;
+        /// <summary>A new run starts on Day 1 at 08:00, the start of the first workday.</summary>
+        public const float NewRunStartSeconds = 8f * SecondsPerHour;
+        /// <summary>Most Time.timeScale the visuals get; above it the sim outpaces them and walkers snap.</summary>
+        public const float VisualTimeScaleCap = 10f;
+        /// <summary>The third paused play runs this much game time (one hour) at 1000x, then pauses again.</summary>
+        public const float PlayStepSeconds = SecondsPerHour;
+        /// <summary>Game seconds the colony clock moved this frame (0 while paused). Sim timers use this, not Time.deltaTime.</summary>
+        public static float GameDelta { get; private set; }
+        public bool SimOutpacesVisuals => MultiplierFor(CurrentSpeed) > VisualTimeScaleCap;
 
         public Speed CurrentSpeed { get; private set; } = Speed.Pause;
         public float WeekProgress01 { get; private set; }
 
         Speed speedBeforePause = Speed.Normal;
         Speed speedBeforeBriefing = Speed.Pause;
-        float weekAccum;
-        bool spaceLatch;
+        double weekAccum = NewRunStartSeconds;
+        /// <summary>0-6: which day of the week the clock is in.</summary>
+        public int DayIndex => Mathf.Clamp((int)(weekAccum / SecondsPerDay), 0, (int)MainGameColonyTime.DaysPerWeek - 1);
+        /// <summary>Hour of day, 0-24 (fractional).</summary>
+        public float HourOfDay => (float)((weekAccum - DayIndex * (double)SecondsPerDay) / SecondsPerHour);
+        public bool IsWorkTime => MainGameWorkday.IsWorkHour(HourOfDay);
+        public bool OnBreak => HourOfDay >= 12f && HourOfDay < 13f;
+        public double WeekSeconds => weekAccum;
+
+        /// <summary>Move the colony clock: every whole hour passed ticks the colony (upkeep, work), a full week ends the week.</summary>
+        public void AdvanceGameSeconds(double seconds)
+        {
+            int guard = 0;
+            while (seconds > 1e-9 && guard++ < 100000)
+            {
+                double nextHour = (System.Math.Floor(weekAccum / SecondsPerHour + 1e-9) + 1.0) * SecondsPerHour;
+                double step = System.Math.Min(seconds, nextHour - weekAccum);
+                weekAccum += step;
+                seconds -= step;
+                if (weekAccum + 1e-6 < nextHour) break;
+                weekAccum = nextHour;
+                int hourEnded = ((int)System.Math.Round(nextHour / SecondsPerHour) - 1) % 24;
+                var ctrl = MainGameController.Instance;
+                if (ctrl != null && ctrl.Colony != null && ctrl.Colony.TickHour(hourEnded))
+                    ctrl.StoryCheckAndAnnounce();
+                if (weekAccum >= SecondsPerWeekNormal - 1e-6)
+                {
+                    weekAccum = 0.0;
+                    MainGameSurveyMission.AutoWeekRoll = true;
+                    try { ctrl?.EndWeek(); }
+                    finally { MainGameSurveyMission.AutoWeekRoll = false; }
+                    if (runEnded || IsPaused) break; // a report holds the clock: the rest of this frame waits
+                }
+            }
+            WeekProgress01 = Mathf.Clamp01((float)(weekAccum / SecondsPerWeekNormal));
+        }
         bool appliedScale;
         bool briefingHold;
         bool runEnded;
+        /// <summary>True while a speed button / hold key is driving the clock (jog shuttle).</summary>
+        bool jogHeld;
+        enum JogSource : byte { None, Pointer, Keyboard }
+        JogSource jogSource;
 
         // Play budget (item 15): 3 plays while paused, then exactly one colony day, then paused again.
         readonly MainGamePlayBudget plays = new();
@@ -55,7 +110,7 @@ namespace GameDevTV.RTS.MainGame
         public bool DayStepActive => dayStepActive;
 
         /// <summary>Scaled seconds in one colony day.</summary>
-        public static float SecondsPerColonyDay => SecondsPerWeekNormal / MainGameColonyTime.DaysPerWeek;
+        public static float SecondsPerColonyDay => SecondsPerDay;
 
         /// <summary>The corporation cancelled the contract. The clock stays stopped.</summary>
         public bool RunEnded => runEnded;
@@ -63,10 +118,11 @@ namespace GameDevTV.RTS.MainGame
         public static float MultiplierFor(Speed speed) => speed switch
         {
             Speed.Pause => 0f,
-            Speed.Slow => 0.5f,
+            Speed.Slow => 1f, // retired 0.5x: plays as 1x
             Speed.Normal => 1f,
-            Speed.Fast => 2f,
-            Speed.Faster => 4f,
+            Speed.Fast => 10f,
+            Speed.Faster => 100f,
+            Speed.Fastest => 1000f,
             _ => 1f
         };
 
@@ -202,7 +258,7 @@ namespace GameDevTV.RTS.MainGame
         }
 
         /// <summary>Save (PK item 16): how far into the current shift the clock is.</summary>
-        internal float SavedWeekAccum => weekAccum;
+        internal float SavedWeekAccum => (float)weekAccum;
 
         /// <summary>Load (PK item 16): same plays and shift progress, clock paused, no briefing hold.</summary>
         internal void RestoreFromSave(int playsLeft, float savedWeekAccum, bool ended)
@@ -215,8 +271,11 @@ namespace GameDevTV.RTS.MainGame
             dayStepActive = false;
             dayStepLeft = 0f;
             plays.RestoreFromSave(playsLeft);
-            weekAccum = Mathf.Clamp(savedWeekAccum, 0f, SecondsPerWeekNormal * 0.999f);
-            WeekProgress01 = Mathf.Clamp01(weekAccum / SecondsPerWeekNormal);
+            // Saves from before the real-time clock kept a 20 s (or 140 s) week: keep the same fraction of the week.
+            double saved = savedWeekAccum;
+            if (saved > 0.0 && saved < 200.0) saved = saved / 20.0 * SecondsPerWeekNormal;
+            weekAccum = System.Math.Max(0.0, System.Math.Min(saved, SecondsPerWeekNormal * 0.999));
+            WeekProgress01 = Mathf.Clamp01((float)(weekAccum / SecondsPerWeekNormal));
             CurrentSpeed = Speed.Pause;
             speedBeforePause = Speed.Normal;
             speedBeforeBriefing = Speed.Pause;
@@ -230,11 +289,15 @@ namespace GameDevTV.RTS.MainGame
             runEnded = false;
             briefingHold = false;
             ResetPlayBudget();
-            weekAccum = 0f;
+            weekAccum = NewRunStartSeconds;
             WeekProgress01 = 0f;
             CurrentSpeed = Speed.Pause;
             speedBeforePause = Speed.Normal;
             speedBeforeBriefing = Speed.Pause;
+            CancelJump();
+            jogHeld = false;
+            jogSource = JogSource.None;
+            MainGameTimeline.ClearComms();
             ApplyTimeScale();
             GameDevTV.RTS.UI.MainGameHUD.Instance?.RefreshTimeControls();
         }
@@ -269,43 +332,36 @@ namespace GameDevTV.RTS.MainGame
             if (briefingHold && !runEnded && !BriefingStillVisible())
                 ReleaseBriefingHold();
 
-            HandleSpaceToggle();
+            HandleJogInput();
             TickPendingDayStep();
+
+            // Card timeline jump: catch up in capped hour chunks (never one-frame scrub).
+            if (jumpActive)
+            {
+                GameDelta = 0f;
+                TickJumpCatchUp();
+                WeekProgress01 = Mathf.Clamp01((float)(weekAccum / SecondsPerWeekNormal));
+                return;
+            }
 
             float mult = MultiplierFor(CurrentSpeed);
             if (mult <= 0f)
             {
-                WeekProgress01 = Mathf.Clamp01(weekAccum / SecondsPerWeekNormal);
+                GameDelta = 0f;
+                WeekProgress01 = Mathf.Clamp01((float)(weekAccum / SecondsPerWeekNormal));
                 return;
             }
 
-            // Survey Team days tick independently in MainGameSurveyMission; weeks keep advancing.
-
-            // Time.deltaTime already includes timeScale, so Slow/Fast match animations & builds.
-            weekAccum += Time.deltaTime;
-            WeekProgress01 = Mathf.Clamp01(weekAccum / SecondsPerWeekNormal);
-            AdvancePlayClock(Time.deltaTime);
-
-            int weekSafety = 0;
+            // PK item 37 (t122u): game seconds = real seconds x speed. A long frame is capped so a hitch at 1000x
+            // cannot swallow hours. Walking, scanning and building all read GameDelta.
+            float real = Mathf.Min(Time.unscaledDeltaTime, 0.1f);
+            GameDelta = real * mult;
             var weekSw = Stopwatch.StartNew();
-            while (weekAccum >= SecondsPerWeekNormal && weekSafety < 50)
-            {
-                weekAccum -= SecondsPerWeekNormal;
-                weekSafety++;
-                // PK 31: the week bar rolling is time passing; an on-foot Survey Team keeps walking.
-                MainGameSurveyMission.AutoWeekRoll = true;
-                try { MainGameController.Instance?.EndWeek(); }
-                finally { MainGameSurveyMission.AutoWeekRoll = false; }
-            }
-
+            AdvanceGameSeconds(GameDelta);
+            AdvancePlayClock(GameDelta);
             weekSw.Stop();
-            if (weekSw.Elapsed.TotalMilliseconds > 2.0)
-                Debug.LogWarning(
-                    $"[MainGameTimeLapse] EndWeek loop exceeded 2ms: {weekSw.Elapsed.TotalMilliseconds:F2}ms " +
-                    $"iterations={weekSafety} weekAccum={weekAccum:F3}");
-
-            if (weekAccum < SecondsPerWeekNormal)
-                WeekProgress01 = Mathf.Clamp01(weekAccum / SecondsPerWeekNormal);
+            if (weekSw.Elapsed.TotalMilliseconds > 4.0)
+                Debug.LogWarning($"[MainGameTimeLapse] clock step took {weekSw.Elapsed.TotalMilliseconds:F2}ms weekAccum={weekAccum:F0}");
 
             if (mult > 0f)
             {
@@ -314,32 +370,73 @@ namespace GameDevTV.RTS.MainGame
             }
         }
 
-        void HandleSpaceToggle()
+        /// <summary>Hold-to-run jog shuttle (HUD speed buttons + Space / 1–4). Release pauses.</summary>
+        public bool JogActive => jogHeld;
+
+        /// <summary>Start advancing at <paramref name="speed"/> while the control is held.</summary>
+        public void BeginJog(Speed speed, bool fromPointer = false)
         {
-            if (Keyboard.current == null) return;
-            bool down = Keyboard.current.spaceKey.wasPressedThisFrame;
-            if (!down)
+            if (runEnded || speed == Speed.Pause)
             {
-                spaceLatch = false;
+                EndJog();
                 return;
             }
-            if (spaceLatch || briefingHold) return;
+            if (briefingHold && BriefingStillVisible()) return;
             if (GameDevTV.RTS.UI.PauseMenuUI.IsOpen || GameDevTV.RTS.UI.MainMenuUI.IsOpen) return;
-            spaceLatch = true;
-            TogglePause();
+            jogHeld = true;
+            jogSource = fromPointer ? JogSource.Pointer : JogSource.Keyboard;
+            SetSpeed(speed);
+        }
+
+        /// <summary>Release the jog shuttle — clock returns to pause.</summary>
+        public void EndJog()
+        {
+            jogSource = JogSource.None;
+            if (runEnded)
+            {
+                jogHeld = false;
+                return;
+            }
+            jogHeld = false;
+            if (!IsPaused) SetSpeed(Speed.Pause);
+            else GameDevTV.RTS.UI.MainGameHUD.Instance?.RefreshTimeControls();
+        }
+
+        void HandleJogInput()
+        {
+            var kb = Keyboard.current;
+            if (kb == null) return;
+            if (briefingHold || GameDevTV.RTS.UI.PauseMenuUI.IsOpen || GameDevTV.RTS.UI.MainMenuUI.IsOpen)
+            {
+                if (jogHeld) EndJog();
+                return;
+            }
+
+            // Keyboard jog: hold Space / 1–4. Pointer jog is owned by the HUD buttons.
+            Speed? keySpeed = null;
+            if (kb.digit4Key.isPressed || kb.numpad4Key.isPressed) keySpeed = Speed.Fastest;
+            else if (kb.digit3Key.isPressed || kb.numpad3Key.isPressed) keySpeed = Speed.Faster;
+            else if (kb.digit2Key.isPressed || kb.numpad2Key.isPressed) keySpeed = Speed.Fast;
+            else if (kb.digit1Key.isPressed || kb.numpad1Key.isPressed || kb.spaceKey.isPressed)
+                keySpeed = Speed.Normal;
+
+            if (keySpeed != null)
+            {
+                if (jogSource != JogSource.Pointer && (!jogHeld || CurrentSpeed != keySpeed.Value))
+                    BeginJog(keySpeed.Value, fromPointer: false);
+            }
+            else if (jogSource == JogSource.Keyboard)
+                EndJog();
         }
 
         public void TogglePause()
         {
             if (runEnded) return;
             if (briefingHold && BriefingStillVisible()) return;
-            if (CurrentSpeed == Speed.Pause)
-                SetSpeed(speedBeforePause == Speed.Pause ? Speed.Normal : speedBeforePause);
-            else
-            {
-                speedBeforePause = CurrentSpeed;
-                SetSpeed(Speed.Pause);
-            }
+            // Jog-shuttle model: II stops. A second tap while paused starts a short 1x jog latch
+            // only via BeginJog from buttons/keys — II itself only stops.
+            if (jogHeld || !IsPaused)
+                EndJog();
             GameDevTV.RTS.UI.MainGameHUD.Instance?.RefreshTimeControls();
         }
 
@@ -353,6 +450,11 @@ namespace GameDevTV.RTS.MainGame
                 plays.Refill();
             }
             dayStepPending = false;
+            if (speed == Speed.Pause)
+            {
+                jogHeld = false;
+                jogSource = JogSource.None;
+            }
             if (speed != Speed.Pause)
             {
                 speedBeforePause = speed;
@@ -399,9 +501,9 @@ namespace GameDevTV.RTS.MainGame
             if (GameDevTV.RTS.UI.PauseMenuUI.IsOpen || GameDevTV.RTS.UI.MainMenuUI.IsOpen) return;
             dayStepPending = false;
             dayStepActive = true;
-            dayStepLeft = SecondsPerColonyDay;
-            // Run at 1x without touching the speed the player last chose.
-            CurrentSpeed = Speed.Normal;
+            dayStepLeft = PlayStepSeconds;
+            // One game hour at 1000x without touching the speed the player last chose.
+            CurrentSpeed = Speed.Fastest;
             ApplyTimeScale();
             GameDevTV.RTS.UI.MainGameHUD.Instance?.RefreshTimeControls();
         }
@@ -424,7 +526,7 @@ namespace GameDevTV.RTS.MainGame
             }
             if (plays.IsFull) return;
             runSinceSpend += scaledSeconds;
-            if (runSinceSpend >= SecondsPerColonyDay)
+            if (runSinceSpend >= PlayStepSeconds)
             {
                 runSinceSpend = 0f;
                 plays.Refill();
@@ -443,7 +545,7 @@ namespace GameDevTV.RTS.MainGame
 
         void ApplyTimeScale()
         {
-            Time.timeScale = MultiplierFor(CurrentSpeed);
+            Time.timeScale = Mathf.Min(MultiplierFor(CurrentSpeed), VisualTimeScaleCap);
             appliedScale = true;
         }
 
@@ -452,7 +554,7 @@ namespace GameDevTV.RTS.MainGame
         {
             plays.Refill();
             dayStepPending = false;
-            weekAccum = 0f;
+            weekAccum = 0.0;
             WeekProgress01 = 0f;
         }
 
@@ -460,22 +562,131 @@ namespace GameDevTV.RTS.MainGame
         public void AdvanceColonyDays(float days, int maxEndWeeksThisCall = 24)
         {
             if (runEnded || !MainGameController.IsActive || days <= 0.0001f) return;
-            float daySec = SecondsPerWeekNormal / MainGameColonyTime.DaysPerWeek;
-            weekAccum += daySec * days;
-            int safety = 0;
-            int cap = Mathf.Clamp(maxEndWeeksThisCall, 1, 24);
-            while (weekAccum >= SecondsPerWeekNormal && safety < cap)
+            AdvanceGameSeconds(SecondsPerDay * (double)days);
+            GameDevTV.RTS.UI.MainGameHUD.Instance?.RefreshTimeControls();
+        }
+
+        // ── Card timeline jump (forward-only, chunked) ──────────────────────
+        /// <summary>Max work-calendar hours advanced in one frame during a timeline jump (RTS chunking).</summary>
+        public const int JumpMaxHoursPerFrame = 6;
+        /// <summary>Wall-ms budget for one jump frame before deferring the rest.</summary>
+        public const double JumpMaxMsPerFrame = 2.0;
+
+        double jumpTargetAbs = -1;
+        bool jumpActive;
+
+        public bool JumpActive => jumpActive;
+        public double JumpTargetAbsolute => jumpTargetAbs;
+
+        public double AbsoluteGameSeconds
+        {
+            get
             {
-                weekAccum -= SecondsPerWeekNormal;
-                safety++;
-                MainGameSurveyMission.AutoWeekRoll = true;
-                try { MainGameController.Instance?.EndWeek(); }
-                finally { MainGameSurveyMission.AutoWeekRoll = false; }
+                int week = MainGameController.Instance?.Colony?.Week ?? 0;
+                return week * (double)SecondsPerWeekNormal + weekAccum;
+            }
+        }
+
+        /// <summary>
+        /// Forward-only jump to an absolute colony time (from a card timeline mark). Chunks across frames;
+        /// never rewinds. Lands paused. Returns false if refused (past target, briefing, ended, …).
+        /// </summary>
+        public bool TryBeginJumpTo(double absoluteSeconds)
+        {
+            if (runEnded || !MainGameController.IsActive) return false;
+            if (briefingHold && BriefingStillVisible()) return false;
+            if (GameDevTV.RTS.UI.PauseMenuUI.IsOpen || GameDevTV.RTS.UI.MainMenuUI.IsOpen) return false;
+            double now = AbsoluteGameSeconds;
+            if (absoluteSeconds <= now + 0.5) return false;
+            jumpTargetAbs = absoluteSeconds;
+            jumpActive = true;
+            // Hold visuals paused while the sim catches up in chunks.
+            CurrentSpeed = Speed.Pause;
+            ApplyTimeScale();
+            GameDevTV.RTS.UI.MainGameHUD.Instance?.RefreshTimeControls();
+            return true;
+        }
+
+        public void CancelJump()
+        {
+            jumpActive = false;
+            jumpTargetAbs = -1;
+        }
+
+        /// <summary>
+        /// Playhead jumps skip wall-clock frames, so walks and on-foot surveys must be advanced
+        /// explicitly for each work-hour chunk (builders otherwise stay "Crew en route" forever).
+        /// Cable jobs tick through <see cref="MainGameConstruction.TickAllFromTimeLapse"/>.
+        /// </summary>
+        public static void AdvanceWorkDuringJump(float step, MainGameSurveyMission survey, MainGameColony colony)
+        {
+            if (step <= 0f) return;
+            if (survey != null && survey.IsSearching)
+                survey.AdvanceClock(step);
+            colony?.AdvanceBuilderWalk(step);
+        }
+
+        void TickJumpCatchUp()
+        {
+            if (!jumpActive || runEnded) return;
+            if (briefingHold)
+            {
+                // A report opened mid-jump: stop and leave the hold in charge.
+                jumpActive = false;
+                jumpTargetAbs = -1;
+                return;
             }
 
-            if (weekAccum < SecondsPerWeekNormal)
-                WeekProgress01 = Mathf.Clamp01(weekAccum / SecondsPerWeekNormal);
+            var sw = Stopwatch.StartNew();
+            int hours = 0;
+            var survey = MainGameSurveyMission.Instance;
+            while (jumpActive && hours < JumpMaxHoursPerFrame && sw.Elapsed.TotalMilliseconds < JumpMaxMsPerFrame)
+            {
+                double now = AbsoluteGameSeconds;
+                if (now >= jumpTargetAbs - 0.25)
+                {
+                    FinishJump();
+                    return;
+                }
+
+                float hourBefore = HourOfDay;
+                bool workHour = MainGameWorkday.IsWorkHour(hourBefore);
+                double nextHour = (System.Math.Floor(weekAccum / SecondsPerHour + 1e-9) + 1.0) * SecondsPerHour;
+                double step = System.Math.Min(nextHour - weekAccum, jumpTargetAbs - now);
+                if (step < 1e-6) step = System.Math.Min(SecondsPerHour, jumpTargetAbs - now);
+                if (step <= 0) { FinishJump(); return; }
+
+                AdvanceGameSeconds(step);
+                if (workHour)
+                    AdvanceWorkDuringJump((float)step, survey, MainGameController.Instance?.Colony);
+
+                hours++;
+                MainGameConstruction.RequestTimeLapseTick();
+                MainGameConstruction.TickAllFromTimeLapse();
+
+                if (briefingHold || runEnded)
+                {
+                    jumpActive = false;
+                    jumpTargetAbs = -1;
+                    return;
+                }
+            }
+
+            if (AbsoluteGameSeconds >= jumpTargetAbs - 0.25)
+                FinishJump();
+        }
+
+        void FinishJump()
+        {
+            jumpActive = false;
+            jumpTargetAbs = -1;
+            CurrentSpeed = Speed.Pause;
+            ApplyTimeScale();
+            plays.Refill();
             GameDevTV.RTS.UI.MainGameHUD.Instance?.RefreshTimeControls();
+            var colony = MainGameController.Instance?.Colony;
+            if (colony != null)
+                GameDevTV.RTS.UI.MainGameHUD.Instance?.Refresh(colony);
         }
 
         public string SpeedLabel()
@@ -489,12 +700,13 @@ namespace GameDevTV.RTS.MainGame
             }
             return CurrentSpeed switch
             {
-                Speed.Pause => "PAUSED (Space to resume)",
-                Speed.Slow => "0.5x Slow",
-                Speed.Normal => "1x Normal",
-                Speed.Fast => "2x Fast",
-                Speed.Faster => "4x Faster",
-                _ => "1x"
+                Speed.Pause => "PAUSED (hold 1x / Space to jog)",
+                Speed.Slow => "JOG 1x",
+                Speed.Normal => "JOG 1x",
+                Speed.Fast => "JOG 10x",
+                Speed.Faster => "JOG 100x",
+                Speed.Fastest => "JOG 1000x",
+                _ => "JOG 1x"
             };
         }
     }

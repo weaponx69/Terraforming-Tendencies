@@ -38,6 +38,8 @@ namespace GameDevTV.RTS.MainGame
         public int weeksDone;
         public int weeksTotal;
         public int order;
+        /// <summary>PK item 37: work hours put in. Absent (0) in older saves = weeksDone x 56.</summary>
+        public float workHours;
     }
 
     [Serializable]
@@ -72,6 +74,8 @@ namespace GameDevTV.RTS.MainGame
         public int curiosity;
         /// <summary>Gaps pass: age in years (0 in older saves = the default landing age).</summary>
         public int age;
+        /// <summary>HGW-39/41: real seconds this builder still has to walk to their pad. Absent (0) in older saves = already on site.</summary>
+        public float walkSecondsLeft;
     }
 
     [Serializable]
@@ -254,6 +258,11 @@ namespace GameDevTV.RTS.MainGame
         public int[] crewQuartersState;
         public int[] crewQuartersWeeksDone;
         public int[] crewQuartersWeeksTotal;
+        // PK item 33 (Connect Power, Brian t108u/t109u): the cable crew's line in progress. Old slots read false = no job.
+        public bool cableJobActive;
+        public int cableJobTarget = -1;
+        public int[] cableJobRoute;
+        public int cableJobLaid;
     }
 
     /// <summary>One world building, so the map shows what the colony owns after a load.</summary>

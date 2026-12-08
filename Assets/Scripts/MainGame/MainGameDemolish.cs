@@ -25,7 +25,9 @@ namespace GameDevTV.RTS.MainGame
 
             var ctrl = MainGameController.Instance;
             if (ctrl?.Colony == null) return false;
-            if (!ctrl.TryGetTileIndex(building.transform.position, out int tile)) return false;
+            if (!ctrl.TryResolveBuildingTile(building, out int tile)
+                && !ctrl.TryGetTileIndex(building.transform.position, out tile))
+                return false;
 
             if (!MainGameCardMap.TryGetMainGameId(building.ResolvedBuildingSO, out var id)
                 && !TryIdFromColonyTile(ctrl.Colony, tile, out id))
@@ -52,6 +54,7 @@ namespace GameDevTV.RTS.MainGame
             MainGameBuildingRegistry.Invalidate();
 
             building.Die();
+            MainGamePowerCableVisuals.Refresh(ctrl);
             return true;
         }
 

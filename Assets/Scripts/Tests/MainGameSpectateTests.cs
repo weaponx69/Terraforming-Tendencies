@@ -68,10 +68,10 @@ namespace GameDevTV.RTS.Tests
         [Test]
         public void SpeedKeys_OneToFour_MapToHalfOneTwoFourX()
         {
-            Assert.AreEqual(MainGameTimeLapse.Speed.Slow, MainGameSpectate.SpeedForDigit(1));
-            Assert.AreEqual(MainGameTimeLapse.Speed.Normal, MainGameSpectate.SpeedForDigit(2));
-            Assert.AreEqual(MainGameTimeLapse.Speed.Fast, MainGameSpectate.SpeedForDigit(3));
-            Assert.AreEqual(MainGameTimeLapse.Speed.Faster, MainGameSpectate.SpeedForDigit(4));
+            Assert.AreEqual(MainGameTimeLapse.Speed.Normal, MainGameSpectate.SpeedForDigit(1));
+            Assert.AreEqual(MainGameTimeLapse.Speed.Fast, MainGameSpectate.SpeedForDigit(2));
+            Assert.AreEqual(MainGameTimeLapse.Speed.Faster, MainGameSpectate.SpeedForDigit(3));
+            Assert.AreEqual(MainGameTimeLapse.Speed.Fastest, MainGameSpectate.SpeedForDigit(4));
             Assert.IsNull(MainGameSpectate.SpeedForDigit(0));
             Assert.IsNull(MainGameSpectate.SpeedForDigit(5));
         }
@@ -85,12 +85,12 @@ namespace GameDevTV.RTS.Tests
             {
                 var clock = go.AddComponent<MainGameTimeLapse>();
                 Assert.IsTrue(MainGameSpectate.TryApplySpeedDigit(clock, 4));
-                Assert.AreEqual(MainGameTimeLapse.Speed.Faster, clock.CurrentSpeed);
-                Assert.AreEqual(4f, Time.timeScale, 1e-4f);
+                Assert.AreEqual(MainGameTimeLapse.Speed.Fastest, clock.CurrentSpeed);
+                Assert.AreEqual(MainGameTimeLapse.VisualTimeScaleCap, Time.timeScale, 1e-4f, "1000x sim, visuals capped");
                 Assert.IsTrue(MainGameSpectate.TryApplySpeedDigit(clock, 1));
-                Assert.AreEqual(MainGameTimeLapse.Speed.Slow, clock.CurrentSpeed);
+                Assert.AreEqual(MainGameTimeLapse.Speed.Normal, clock.CurrentSpeed);
                 Assert.IsFalse(MainGameSpectate.TryApplySpeedDigit(clock, 7));
-                Assert.AreEqual(MainGameTimeLapse.Speed.Slow, clock.CurrentSpeed);
+                Assert.AreEqual(MainGameTimeLapse.Speed.Normal, clock.CurrentSpeed);
                 clock.EndRun();
                 Assert.IsFalse(MainGameSpectate.TryApplySpeedDigit(clock, 3), "a cancelled contract keeps the clock stopped");
                 Assert.AreEqual(MainGameTimeLapse.Speed.Pause, clock.CurrentSpeed);
@@ -198,6 +198,46 @@ namespace GameDevTV.RTS.Tests
             StringAssert.Contains("Esc back to map", outside);
             string inside = MainGameSpectate.NameplateText(colony, c, true, "Command Post");
             StringAssert.Contains(c.FirstName + " is inside the Command Post", inside);
+        }
+
+        [Test]
+        public void ShipInterior_IdleAtCamp_MapsToCrewDeckBay()
+        {
+            var c = MainGameColony.CreateLanding();
+            c.StartMainGame();
+            var person = c.Roster[0];
+            Assert.IsTrue(c.IsShipInteriorColonist(person), "landing crew idle at the Command Post are inside the ship");
+            Assert.IsTrue(c.TryShipInteriorBayFor(person, out int bay));
+            Assert.IsTrue(bay == 5 || bay == 6, "fallback bunk bay is a Crew Deck tile");
+        }
+
+        [Test]
+        public void ShipInterior_HydroFitter_MapsToHydroBay_AndOutdoorBuilderDoesNot()
+        {
+            var c = MainGameColony.CreateLanding();
+            c.StartMainGame();
+            c.BuilderTravelEnabled = true;
+            Assert.IsTrue(c.TryStartHydroRackFit(out string reason), reason);
+            c.TryCrewHydroFit(null);
+            MainGameColonist fitter = null;
+            foreach (var p in c.Roster)
+                if (c.IsHydroRackBuilder(p)) { fitter = p; break; }
+            Assert.IsNotNull(fitter);
+            Assert.IsTrue(c.IsShipInteriorColonist(fitter));
+            Assert.IsTrue(c.TryShipInteriorBayFor(fitter, out int bay));
+            Assert.AreEqual(MainGameColony.HydroBayIndexFor(0), bay);
+
+            c.Unlocked.Add(MainGameBuildingId.Habitat);
+            c.SetSupplyDistanceFn(_ => 0);
+            c.DebugSetOxygen(100);
+            // Outdoor pad builders must not open the ship cutaway.
+            Assert.IsTrue(c.TryPlace(5, MainGameBuildingId.Habitat, out _));
+            MainGameColonist outdoor = null;
+            foreach (var p in c.Roster)
+                if (p.State == ColonistState.Building && !c.IsHydroRackBuilder(p)) { outdoor = p; break; }
+            Assert.IsNotNull(outdoor, "habitat pad should have outdoor builders");
+            Assert.IsFalse(c.IsShipInteriorColonist(outdoor));
+            Assert.IsFalse(c.TryShipInteriorBayFor(outdoor, out _));
         }
     }
 }

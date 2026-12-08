@@ -117,7 +117,7 @@ namespace GameDevTV.RTS.MainGame
 
         public string PopulationLine()
         {
-            string ship = NextShipWeek < 0 ? "" : $" · next colony ship in {ShiftsToNextShip} shift{(ShiftsToNextShip == 1 ? "" : "s")}";
+            string ship = NextShipWeek < 0 ? "" : $" · next colony ship in {ShiftsToNextShip} week{(ShiftsToNextShip == 1 ? "" : "s")}";
             return $"People {PopulationTotal} of {PopulationTarget} wanted (here {Roster.Count}, beds {TotalBeds()}){ship}";
         }
 
@@ -198,7 +198,7 @@ namespace GameDevTV.RTS.MainGame
             {
                 LastPopulationNote = FreeBeds <= 0
                     ? "A colony ship came, but there are no free beds here, so its settlers stayed aboard. Build Habitat Domes."
-                    : "A colony ship came, but food here would not last 3 shifts with more people, so its settlers stayed aboard. Build a Solar Greenhouse.";
+                    : "A colony ship came, but food here would not last 3 weeks with more people, so its settlers stayed aboard. Build a Solar Greenhouse.";
                 log?.Add(LastPopulationNote);
                 parts.Add("colony ship turned away");
                 return;

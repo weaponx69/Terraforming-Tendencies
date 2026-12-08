@@ -109,7 +109,7 @@ namespace GameDevTV.RTS.Player
                         MainGameHUD.Instance?.ShowNote(new System.Collections.Generic.List<string>
                         {
                             $"Orbital Scan needs {cost} camp energy (you have {colony.Energy}).",
-                            "The camp pool refills as shifts pass — or use Survey Team: yellow ? marks hide the second ice."
+                            "The camp pool refills as weeks pass — or use Survey Team: yellow ? marks hide the second ice."
                         });
                         return;
                     }

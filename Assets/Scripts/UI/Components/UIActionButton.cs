@@ -491,7 +491,8 @@ namespace GameDevTV.RTS.UI.Components
             }
 
             costLabel.gameObject.SetActive(true);
-            int weeks = 1;
+            // PK item 37: only builds and projects carry a duration (Survey Team / Orbital Scan read "7 workdays" otherwise).
+            int weeks = GameDevTV.RTS.MainGame.MainGameController.IsActive ? 0 : 1;
             if (command is BuildBuildingCommand bbc && bbc.Building != null)
                 weeks = CardDeckController.GetWeekCost(bbc.Building);
             else if (command is PlayCardCommand pcc && CardDeckController.Instance != null
@@ -499,7 +500,7 @@ namespace GameDevTV.RTS.UI.Components
                 && CardDeckController.Instance.Hand[pcc.HandIndex] is PlanetProjectCardSO projectCard)
                 weeks = projectCard.Shifts;
 
-            string weekPart = FormatWeekCost(weeks);
+            string weekPart = weeks > 0 || !GameDevTV.RTS.MainGame.MainGameController.IsActive ? FormatWeekCost(weeks) : "Now";
             if (materialsCost > 0)
                 costLabel.text = $"{weekPart}\n{materialsCost} Mat";
             else
@@ -826,7 +827,7 @@ namespace GameDevTV.RTS.UI.Components
                 && CardDeckController.Instance.Hand[projCmd.HandIndex] is PlanetProjectCardSO projTip)
             {
                 var pd = MainGameWorksData.Def(projTip.project);
-                tooltipText = $"<b>{pd.Name}</b>  [{pd.Tag}]\n{pd.Effect}.\n{pd.Cost} Materials, {pd.Shifts} shifts.\n";
+                tooltipText = $"<b>{pd.Name}</b>  [{pd.Tag}]\n{pd.Effect}.\n{pd.Cost} Materials, {pd.Shifts} weeks.\n";
             }
             else if (!string.IsNullOrEmpty(cardGoal) && TerraformingGoalColors.IsSectorCompletionGoal(cardGoal))
             {

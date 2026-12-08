@@ -1,0 +1,137 @@
+using System.Collections.Generic;
+using GameDevTV.RTS.Player;
+using TMPro;
+using UnityEngine;
+
+namespace GameDevTV.RTS.MainGame
+{
+    /// <summary>
+    /// HGW-39: presentation for construction sites. A floating label over each pad ("Waiting for crew" /
+    /// "Crew en route (Ava, Tomas)") and the radio callouts when a crew sets out and when it reaches the pad
+    /// ("done" comes from the build finishing). Reads the colony; writes nothing to it.
+    /// </summary>
+    public sealed class MainGameBuilderSites : MonoBehaviour
+    {
+        const float PollSeconds = 0.25f;
+        const float LabelLift = 7f;
+
+        sealed class Entry
+        {
+            public BuilderSiteStatus Status;
+            public string Text = "";
+            public GameObject Go;
+            public TextMeshPro Tmp;
+        }
+
+        static MainGameBuilderSites instance;
+        readonly Dictionary<int, Entry> entries = new();
+        readonly List<int> gone = new();
+        float nextPoll;
+
+        public static void Hook(MainGameController ctrl)
+        {
+            if (ctrl == null) return;
+            if (instance == null)
+            {
+                var go = new GameObject("MainGameBuilderSites");
+                instance = go.AddComponent<MainGameBuilderSites>();
+            }
+            instance.ClearAll();
+        }
+
+        void ClearAll()
+        {
+            foreach (var e in entries.Values)
+                if (e.Go != null) Destroy(e.Go);
+            entries.Clear();
+        }
+
+        void OnDestroy()
+        {
+            ClearAll();
+            if (instance == this) instance = null;
+        }
+
+        void Update()
+        {
+            // PK item 36: builders walk in real time (Time.deltaTime already carries 2x/4x and is 0 while paused).
+            if (MainGameController.IsActive && MainGameController.Instance != null && MainGameController.Instance.Colony != null)
+                MainGameController.Instance.Colony.AdvanceBuilderWalk(MainGameTimeLapse.GameDelta); // PK item 37: colony clock seconds
+
+            if (Time.unscaledTime < nextPoll) return;
+            nextPoll = Time.unscaledTime + PollSeconds;
+            var ctrl = MainGameController.Instance;
+            var colony = ctrl != null ? ctrl.Colony : null;
+            if (colony == null || !MainGameController.IsActive) { ClearAll(); return; }
+
+            foreach (var site in colony.Board.Sites)
+            {
+                var status = colony.SiteStatus(site);
+                string name = MainGameData.Get(site.Id).DisplayName;
+                bool fresh = !entries.TryGetValue(site.Tile, out var e);
+                if (fresh) { e = new Entry { Status = BuilderSiteStatus.WaitingForCrew }; entries[site.Tile] = e; }
+
+                var crew = colony.SiteCrew(site.Tile);
+                if (fresh || e.Status != status)
+                {
+                    // A brand-new pad starts quiet unless it was just crewed; saves loaded mid-build stay quiet.
+                    bool fromWaiting = e.Status == BuilderSiteStatus.WaitingForCrew;
+                    if (status == BuilderSiteStatus.CrewEnRoute && crew.Count > 0)
+                        MainGameRadioChatter.OnBuildCrewEnRoute(crew, name);
+                    else if (status == BuilderSiteStatus.Working && crew.Count > 0 && (!fresh || site.WeeksDone == 0) && (fromWaiting || e.Status == BuilderSiteStatus.CrewEnRoute))
+                        MainGameRadioChatter.OnBuildCrewOnSite(crew, name);
+                    e.Status = status;
+                }
+
+                string text = status == BuilderSiteStatus.WaitingForCrew ? "Waiting for crew"
+                    : status == BuilderSiteStatus.CrewEnRoute ? $"Crew en route ({colony.SiteCrewNames(site.Tile)})"
+                    : "";
+                SetLabel(ctrl, site.Tile, e, text, status);
+            }
+
+            gone.Clear();
+            foreach (var kv in entries)
+            {
+                bool stillThere = false;
+                foreach (var s in colony.Board.Sites) if (s.Tile == kv.Key) { stillThere = true; break; }
+                if (!stillThere) gone.Add(kv.Key);
+            }
+            foreach (int t in gone)
+            {
+                if (entries[t].Go != null) Destroy(entries[t].Go);
+                entries.Remove(t);
+            }
+        }
+
+        static void SetLabel(MainGameController ctrl, int tile, Entry e, string text, BuilderSiteStatus status)
+        {
+            if (string.IsNullOrEmpty(text))
+            {
+                if (e.Go != null) Destroy(e.Go);
+                e.Go = null; e.Tmp = null; e.Text = "";
+                return;
+            }
+            if (e.Go == null)
+            {
+                e.Go = new GameObject("Build Site Label");
+                var billboard = MainGameBillboardLabel.Ensure(e.Go);
+                billboard.AnchorToGround = false;
+                billboard.SetReadability(50f, 1.2f, 1.5f);
+                e.Tmp = e.Go.AddComponent<TextMeshPro>();
+                e.Tmp.fontSize = 7f;
+                e.Tmp.fontStyle = FontStyles.Bold;
+                e.Tmp.alignment = TextAlignmentOptions.Center;
+                e.Tmp.textWrappingMode = TextWrappingModes.NoWrap;
+                e.Tmp.outlineWidth = 0.28f;
+                e.Tmp.outlineColor = new Color(0.1f, 0.07f, 0f, 1f);
+                e.Tmp.raycastTarget = false;
+                if (ctrl.TryGetCell(tile, out var cell))
+                    e.Go.transform.position = ColonyTileGrid.CellToWorldOnGround(cell) + Vector3.up * LabelLift;
+            }
+            e.Tmp.color = status == BuilderSiteStatus.CrewEnRoute
+                ? new Color(1f, 0.88f, 0.3f, 1f)
+                : new Color(1f, 0.62f, 0.3f, 1f);
+            if (e.Text != text) { e.Tmp.text = text; e.Text = text; }
+        }
+    }
+}

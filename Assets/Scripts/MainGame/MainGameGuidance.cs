@@ -48,7 +48,18 @@ namespace GameDevTV.RTS.MainGame
             // Keep extra how-to after the lead; never replace the current step.
             string extra = "";
             if (colony.ReactorNeedsCablesToColony())
-                extra = " Lay Power Cables from the reactor toward the Atmosphere Processor, each within 2 tiles of the last.";
+                extra = " Right-click the Atmosphere Processor and choose Connect Power: a crew lays the cable from the reactor.";
+
+            // Food below consumption once the Greenhouse is unlocked: say plainly to play that card first.
+            if (colony.NeedsGreenhouseForFood())
+                return "DO THIS: " + MainGameColony.StarvingGreenhouseLine + " (Then: " + objective + ")" + extra;
+
+            // If the current step needs a Survey Team (or similar) and hunger/rations/fatigue
+            // would refuse the card, surface that blocker as the DO THIS line.
+            if (NeedsSurveyNow(objective)
+                && colony.TryExplainSurveyTeamBlock(MainGameSurveyMission.DefaultDays, out string block)
+                && !string.IsNullOrEmpty(block))
+                return "DO THIS: " + block + " (Then: " + objective + ")" + extra;
 
             if (wantDrone && colony.MainGameStep == 0 && !lead.Contains("Orbital Scan"))
                 return lead + " Stuck? Orbital Scan pings the nearest ice." + extra;
@@ -57,14 +68,19 @@ namespace GameDevTV.RTS.MainGame
                 && colony.IsSecondAquiferUnderConstruction()
                 && colony.TryGetSecondAquiferBuildWeeks(out int aquiferDone, out int aquiferTotal))
             {
-                float frac = MainGameTimeLapse.Instance != null ? MainGameTimeLapse.Instance.WeekProgress01 : 0f;
-                string left = MainGameColonyTime.FormatSiteProgress(aquiferDone, aquiferTotal, frac);
+                float frac = colony.SecondAquiferFrac();
+                string left = MainGameColonyTime.FormatSiteProgress(aquiferDone, aquiferTotal, frac, colony.RealtimeClock);
                 if (!lead.Contains(left))
-                    return lead + $" Run 2x/4x so colony days tick — {left} left (pause freezes progress)." + extra;
+                    return lead + $" Run 10x/100x/1000x so work hours pass — {left} (pause freezes progress)." + extra;
             }
 
             return lead + extra;
         }
+
+        static bool NeedsSurveyNow(string objective) =>
+            !string.IsNullOrEmpty(objective)
+            && (objective.IndexOf("Survey Team", StringComparison.OrdinalIgnoreCase) >= 0
+                || objective.IndexOf("yellow ?", StringComparison.OrdinalIgnoreCase) >= 0);
 
         public static string StepWinLine(MainGameColony colony)
         {
@@ -80,7 +96,7 @@ namespace GameDevTV.RTS.MainGame
                 4 => colony.SecondIceDrill()
                     ? "Windmill or Solar beside the Atmosphere Processor, then let time run (need materials saved during the run)."
                     : "Second aquifer finished on new ice.",
-                5 => "Storm: keep AIR > 0 for 2 shifts; stockpile helps Faith recover (+6 steady shifts).",
+                5 => "Storm: keep AIR > 0 for 2 weeks; stockpile helps Faith recover (+6 steady weeks).",
                 _ => "Hold the corporation contract."
             };
         }
@@ -95,10 +111,10 @@ namespace GameDevTV.RTS.MainGame
             double runway = colony.O2Runway();
 
             if (colony.Faith < 35)
-                sb.Append("Faith low — steady life-support shifts restore it; at 0, ")
+                sb.Append("Faith low — steady life-support weeks restore it; at 0, ")
                     .Append(reserve).Append("+ AIR may extend the contract. ");
             else if (colony.Faith < 55)
-                sb.Append("Faith falling on quiet shifts — run the processor and avoid deadline penalties. ");
+                sb.Append("Faith falling on quiet weeks — run the processor and avoid deadline penalties. ");
 
             if (colony.Satisfaction < MainGameData.WorkThreshold)
                 sb.Append("Crew STOPPED — Satisfaction under ").Append(MainGameData.WorkThreshold)
@@ -108,19 +124,19 @@ namespace GameDevTV.RTS.MainGame
                     .Append(" so the crew keeps working. ");
 
             if (colony.MainGameStep >= 4 && runway < 2.0 && runway < 1000)
-                sb.Append($"AIR runway under 2 shifts ({runway:0.0} shifts) — power processor & ice. ");
+                sb.Append($"AIR runway under 2 weeks ({runway:0.0} weeks) — power processor & ice. ");
 
             if (colony.IsSecondAquiferUnderConstruction()
                 && colony.TryGetSecondAquiferBuildWeeks(out int aqDone, out int aqTotal))
             {
-                float frac = MainGameTimeLapse.Instance != null ? MainGameTimeLapse.Instance.WeekProgress01 : 0f;
+                float frac = colony.SecondAquiferFrac();
                 sb.Append("Second aquifer ")
-                    .Append(MainGameColonyTime.FormatSiteProgress(aqDone, aqTotal, frac))
-                    .Append(" — clock runs colony days (2x/4x). ");
+                    .Append(MainGameColonyTime.FormatSiteProgress(aqDone, aqTotal, frac, colony.RealtimeClock))
+                    .Append(" — crews build 08:00-17:00 (10x/100x/1000x). ");
                 if (colony.Research != null
                     && !colony.Research.IsUnlocked(MainGameResearchId.FasterBuild)
                     && colony.Research.Active != MainGameResearchId.FasterBuild)
-                    sb.Append("Research Faster Build (−1 shift) if you have a research slot. ");
+                    sb.Append("Research Faster Build (−1 week) if you have a research slot. ");
             }
             else if (colony.MainGameStep == 4 && !colony.SecondIceDrill() && colony.Faith < 50)
                 sb.Append("Faith falling — finish the second aquifer before the auditor pulls out. ");
@@ -152,7 +168,7 @@ namespace GameDevTV.RTS.MainGame
         {
             if (colony == null) return "";
             int reserve = MainGameData.AirReserveFaithExtensionThreshold(colony.O2Need());
-            return "Steady shifts (+AIR, crew working) raise Faith again. With "
+            return "Steady weeks (+AIR, crew working) raise Faith again. With "
                 + reserve + "+ AIR in reserve, the auditor may extend the contract instead of pulling it.";
         }
 
@@ -178,6 +194,12 @@ namespace GameDevTV.RTS.MainGame
         {
             if (TrySecondIceHoldMessage(colony, finishedSearch: true, out string hold))
                 return hold;
+            // Step 4 find: do not reuse the opening "ice found" line — that hid that this is the second deposit.
+            if (colony != null
+                && colony.MainGameStep >= 4
+                && colony.SecondIceObjectiveFound
+                && !colony.SecondIceDrill())
+                return "Search complete — second ice found! Play Water Ice Aquifer and place it within 3 tiles of the new ice (not the first deposit).";
             if (!wantMoreSurvey)
                 return "Search complete — ice found! Play Water Ice Aquifer and place it within 3 tiles of the ice.";
             return "Search complete — play another Survey Team card to keep exploring.";

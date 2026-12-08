@@ -15,8 +15,9 @@ namespace GameDevTV.RTS.MainGame
     /// Tab enters on a colonist at this camp; Tab / Shift+Tab cycles; Esc returns to the tactical camera.
     /// The camera is a damped third-person follow of that colonist's map dot (<see cref="MainGameColonistDots"/>
     /// child "ColonistDot_{id}", whatever it renders: sphere or people model). When the dot is hidden inside a
-    /// building the camera holds outside that building ("door cam"). View only: jobs, staffing and the clock
-    /// rules are untouched. Number keys 1–4 set 0.5x / 1x / 2x / 4x in MainGame (also outside the mode).
+    /// building the camera holds outside that building ("door cam"), except Starship / Command Post interiors:
+    /// Tab opens the Enter Ship cutaway and highlights their bay (2026-12-07). View only: jobs, staffing and the
+    /// clock rules are untouched. Number keys 1–4 set 1x / 10x / 100x / 1000x in MainGame (also outside the mode).
     /// Cheap by design: no Find or allocation per frame — the dot, its renderers and the nameplate are cached
     /// and re-resolved only on enter, cycle, a roster change, or a 0.5 s check; label text rebuilds only on change.
     /// </summary>
@@ -171,22 +172,22 @@ namespace GameDevTV.RTS.MainGame
             return roster[next].Id;
         }
 
-        /// <summary>Number-row speed keys: 1 = 0.5x, 2 = 1x, 3 = 2x, 4 = 4x. Null for any other digit.</summary>
+        /// <summary>Number-row speed keys: 1 = 1x (real time), 2 = 10x, 3 = 100x, 4 = 1000x. Null for any other digit.</summary>
         public static MainGameTimeLapse.Speed? SpeedForDigit(int digit) => digit switch
         {
-            1 => MainGameTimeLapse.Speed.Slow,
-            2 => MainGameTimeLapse.Speed.Normal,
-            3 => MainGameTimeLapse.Speed.Fast,
-            4 => MainGameTimeLapse.Speed.Faster,
+            1 => MainGameTimeLapse.Speed.Normal,
+            2 => MainGameTimeLapse.Speed.Fast,
+            3 => MainGameTimeLapse.Speed.Faster,
+            4 => MainGameTimeLapse.Speed.Fastest,
             _ => null
         };
 
-        /// <summary>Apply a speed digit to the clock (same path as the HUD speed buttons). False if nothing changed.</summary>
+        /// <summary>Apply a speed digit as a jog begin (same path as holding a HUD speed button). False if nothing changed.</summary>
         public static bool TryApplySpeedDigit(MainGameTimeLapse clock, int digit)
         {
             var speed = SpeedForDigit(digit);
             if (clock == null || speed == null || clock.RunEnded) return false;
-            clock.SetSpeed(speed.Value);
+            clock.BeginJog(speed.Value, fromPointer: false);
             return true;
         }
 
@@ -230,6 +231,7 @@ namespace GameDevTV.RTS.MainGame
             switch (c.State)
             {
                 case ColonistState.Building:
+                    if (colony != null && colony.IsCableCrew(c)) return "Laying cable";
                     if (colony != null)
                         foreach (var s in colony.Board.Sites)
                             if (s.Tile == c.JobTile) return "Building " + MainGameData.Get(s.Id).DisplayName;
@@ -247,8 +249,8 @@ namespace GameDevTV.RTS.MainGame
             }
         }
 
-        public const string HintLine = "Tab next · Shift+Tab previous · F take control · click a card to build · hold right mouse to look · Esc back to map · Space pause · 1–4 speed";
-        public const string ControlHintLine = "WASD walk · time runs only while you move · click a card to build · Space pause · 1–4 speed · hold right mouse to look · F / Tab / Esc let go";
+        public const string HintLine = "Tab next · Shift+Tab previous · F take control · click a card to build · hold right mouse to look · Esc back to map · hold Space / 1–4 to jog time";
+        public const string ControlHintLine = "WASD walk · time runs only while you move · click a card to build · hold Space / 1–4 to jog time · hold right mouse to look · F / Tab / Esc let go";
 
         public const string PlacingHintLine = "Click a hex to build · right-click or Esc cancels · hold right mouse to look · the view is raised while you place";
 
@@ -618,8 +620,7 @@ namespace GameDevTV.RTS.MainGame
             var hud = MainGameHUD.Instance;
             if (hud != null && hud.BriefingBlocksClicks) return;
 
-            if (digit != 0)
-                TryApplySpeedDigit(MainGameTimeLapse.Instance, digit);
+            // Digits 1–4 / Space jog are owned by MainGameTimeLapse.HandleJogInput (hold-to-run).
 
             if (take && IsActive)
             {
@@ -714,15 +715,35 @@ namespace GameDevTV.RTS.MainGame
                 pi.PlaytestSetZoomDistance(FollowZoom);
             }
             ResolveDot();
-            if (dot != null && DotHidden()) SetInside(true);
+            bool shipCutaway = SyncShipCutaway(followed);
+            // Ship people use the Enter Ship panel; door-cam is for Habitat / other hulls only.
+            if (!shipCutaway && dot != null && DotHidden()) SetInside(true);
             ShowPlate(true);
             RefreshPlate(true);
+        }
+
+        /// <summary>
+        /// Tab onto a Starship-interior colonist: open the cutaway and highlight their bay.
+        /// Tab onto anyone else: close a cutaway that ride-along opened.
+        /// </summary>
+        bool SyncShipCutaway(MainGameColonist c)
+        {
+            if (colony != null && colony.TryShipInteriorBayFor(c, out int bay))
+            {
+                MainGameStarshipInteriorUI.OpenForSpectate(bay);
+                return true;
+            }
+            if (MainGameStarshipInteriorUI.IsOpen && MainGameStarshipInteriorUI.OpenedFromSpectate)
+                MainGameStarshipInteriorUI.Close();
+            return false;
         }
 
         void OnExited(bool restoreCamera)
         {
             StopLook(); // the tactical camera pose is rebuilt by PlayerInput next frame
             ReleaseControl(true);
+            if (MainGameStarshipInteriorUI.IsOpen && MainGameStarshipInteriorUI.OpenedFromSpectate)
+                MainGameStarshipInteriorUI.Close();
             var pi = PlayerInput.Instance;
             if (pi != null && savedZoom > 0f) pi.PlaytestSetZoomDistance(savedZoom);
             if (restoreCamera && pi != null && hasSavedFocus) pi.SpectateSetFocus(savedFocus);

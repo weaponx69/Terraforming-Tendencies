@@ -6,14 +6,12 @@ using UnityEngine.Rendering;
 namespace GameDevTV.RTS.MainGame
 {
     /// <summary>
-    /// Volunteer build look (Brian t64u, 2026-12-05). Visual only: nothing here is read by the sim.
-    /// While a MainGame building is under construction its real meshes stay hidden (as before). This adds,
-    /// under the building, a "BuildRise" child: a steel footprint frame, a material pile on the side facing the
-    /// Command Post (the stack shrinks as material is used), and copies of the building meshes (no colliders)
-    /// that appear part by part from the bottom up and rise with the EXISTING build progress
-    /// (<see cref="MainGameConstruction"/> Target01). At 100% the construction job swaps in the real building
-    /// and removes this object. The colonist dots read <see cref="TryGetSite"/> to haul from the pile.
-    /// Also owns the shared prop meshes/materials the colonists carry (crate, panel, torch, spark).
+    /// Volunteer build look (Brian t64u, 2026-12-05; t114u: no rising building). Visual only: nothing here is read by the sim.
+    /// While a MainGame building is under construction its real meshes stay hidden and only the black scaffold
+    /// plus this material pile are shown. The pile sits on the Command Post side and shrinks as material is used.
+    /// At 100% the construction job swaps in the finished building and removes this object. The colonist dots
+    /// read <see cref="TryGetSite"/> to haul from the pile. Also owns the shared prop meshes/materials the
+    /// colonists carry (crate, panel, torch, spark).
     /// </summary>
     public sealed class MainGameBuildRiseVisual : MonoBehaviour
     {
@@ -27,15 +25,11 @@ namespace GameDevTV.RTS.MainGame
         int tile = -1;
         Vector3 center;
         Vector3 pile;
-        Transform riseRoot;
-        readonly List<Renderer> proxies = new();
-        readonly List<float> revealAt = new();
         readonly List<Renderer> pileParts = new();
         float target;
         float shown;
         float applied = -1f;
         bool hasTarget;
-        bool shadowsOn;
 
         // ── Shared prop assets ──
         public static Mesh BoxMesh { get { EnsureAssets(); return boxMesh; } }
@@ -103,7 +97,7 @@ namespace GameDevTV.RTS.MainGame
 
         void Update()
         {
-            if (!hasTarget || riseRoot == null) return;
+            if (!hasTarget) return;
             float gap = target - shown;
             if (Mathf.Abs(gap) > 0.0001f)
                 shown = Mathf.MoveTowards(shown, target, Mathf.Max(0.03f, Mathf.Abs(gap) * 2f) * Time.unscaledDeltaTime);
@@ -114,20 +108,6 @@ namespace GameDevTV.RTS.MainGame
         void Apply(float p)
         {
             applied = p;
-            float u = Mathf.Clamp01((p - 0.04f) / 0.96f);
-            float s = Mathf.Lerp(0.08f, 1f, u * u * (3f - 2f * u));
-            riseRoot.localScale = new Vector3(1f, s, 1f);
-            bool shadows = p > 0.85f;
-            bool shadowFlip = shadows != shadowsOn;
-            shadowsOn = shadows;
-            for (int i = 0; i < proxies.Count; i++)
-            {
-                var r = proxies[i];
-                if (r == null) continue;
-                bool on = p >= revealAt[i];
-                if (r.enabled != on) r.enabled = on;
-                if (shadowFlip) r.shadowCastingMode = shadows ? ShadowCastingMode.On : ShadowCastingMode.Off;
-            }
             int keep = p >= 0.97f ? 0 : Mathf.Max(1, Mathf.CeilToInt((1f - p) * pileParts.Count));
             for (int i = 0; i < pileParts.Count; i++)
             {
@@ -141,78 +121,13 @@ namespace GameDevTV.RTS.MainGame
             EnsureAssets();
             tile = siteTile;
             center = building.position;
-            // World-aligned, unit-scale frame so the frame and pile sizes are plain game units.
+            // World-aligned, unit-scale, so the pile sizes are plain game units.
             transform.rotation = Quaternion.identity;
             Vector3 ls = building.lossyScale;
             float sc = Mathf.Abs(ls.x) > 1e-4f ? 1f / ls.x : 1f;
             transform.localScale = Vector3.one * sc;
 
-            // Mesh copies (LOD0 only), ordered bottom to top.
-            HashSet<Renderer> skip = null;
-            var lg = building.GetComponentInChildren<LODGroup>(true);
-            if (lg != null)
-            {
-                var lods = lg.GetLODs();
-                skip = new HashSet<Renderer>();
-                for (int l = 1; l < lods.Length; l++)
-                    foreach (var r in lods[l].renderers)
-                        if (r != null) skip.Add(r);
-            }
-            var src = new List<(Renderer r, Mesh m, float minY)>();
-            bool any = false;
-            Bounds all = new Bounds(center, Vector3.zero);
-            if (parts != null)
-            {
-                foreach (var r in parts)
-                {
-                    if (r == null || !(r is MeshRenderer) || (skip != null && skip.Contains(r))) continue;
-                    var mf = r.GetComponent<MeshFilter>();
-                    if (mf == null || mf.sharedMesh == null) continue;
-                    Bounds wb = WorldBounds(mf.sharedMesh.bounds, r.transform.localToWorldMatrix);
-                    if (!any) { all = wb; any = true; } else all.Encapsulate(wb);
-                    src.Add((r, mf.sharedMesh, wb.min.y));
-                }
-            }
-            src.Sort((a, b) => a.minY.CompareTo(b.minY));
-            float baseY = any ? all.min.y : center.y;
-            var rootGo = new GameObject("RiseMeshes") { layer = 2 };
-            riseRoot = rootGo.transform;
-            riseRoot.SetParent(transform, false);
-            riseRoot.position = new Vector3(center.x, baseY, center.z);
-            int n = src.Count;
-            for (int k = 0; k < n; k++)
-            {
-                var (r, mesh, _) = src[k];
-                var pgo = new GameObject("Rise_" + k) { layer = 2 };
-                var pt = pgo.transform;
-                pt.SetParent(r.transform, false);
-                pt.SetParent(riseRoot, true);
-                pgo.AddComponent<MeshFilter>().sharedMesh = mesh;
-                var mr = pgo.AddComponent<MeshRenderer>();
-                mr.sharedMaterials = r.sharedMaterials;
-                mr.shadowCastingMode = ShadowCastingMode.Off;
-                mr.lightProbeUsage = LightProbeUsage.Off;
-                mr.reflectionProbeUsage = ReflectionProbeUsage.Off;
-                mr.enabled = false;
-                proxies.Add(mr);
-                revealAt.Add(0.06f + 0.7f * k / Mathf.Max(1, n));
-            }
-
-            // Footprint frame: four low steel beams with corner posts.
             float gy = GroundAt(center, center.y);
-            float ex = any ? Mathf.Clamp(all.extents.x, 0.6f, 1.8f) : 1.4f;
-            float ez = any ? Mathf.Clamp(all.extents.z, 0.6f, 1.8f) : 1.4f;
-            Vector3 c = new Vector3(any ? all.center.x : center.x, gy, any ? all.center.z : center.z);
-            const float beam = 0.07f;
-            MakeBox(transform, c + new Vector3(0f, 0.035f, ez), new Vector3(ex * 2f, beam, beam), frameMat);
-            MakeBox(transform, c + new Vector3(0f, 0.035f, -ez), new Vector3(ex * 2f, beam, beam), frameMat);
-            MakeBox(transform, c + new Vector3(ex, 0.035f, 0f), new Vector3(beam, beam, ez * 2f), frameMat);
-            MakeBox(transform, c + new Vector3(-ex, 0.035f, 0f), new Vector3(beam, beam, ez * 2f), frameMat);
-            for (int i = 0; i < 4; i++)
-            {
-                float x = (i & 1) == 0 ? -ex : ex, z = (i & 2) == 0 ? -ez : ez;
-                MakeBox(transform, c + new Vector3(x, 0.14f, z), new Vector3(0.09f, 0.28f, 0.09f), bandMat);
-            }
 
             // Material pile on the Command Post side, outside the scaffold (reach 1.85).
             if (commandPost == null)
@@ -263,18 +178,6 @@ namespace GameDevTV.RTS.MainGame
         {
             float g = ColonyTileGrid.SampleGroundY(p);
             return Mathf.Abs(g - fallback) > 1.5f ? fallback : g;
-        }
-
-        static Bounds WorldBounds(Bounds b, Matrix4x4 m)
-        {
-            Vector3 c = b.center, e = b.extents;
-            var wb = new Bounds(m.MultiplyPoint3x4(c + new Vector3(-e.x, -e.y, -e.z)), Vector3.zero);
-            for (int i = 1; i < 8; i++)
-            {
-                var corner = c + new Vector3((i & 1) != 0 ? e.x : -e.x, (i & 2) != 0 ? e.y : -e.y, (i & 4) != 0 ? e.z : -e.z);
-                wb.Encapsulate(m.MultiplyPoint3x4(corner));
-            }
-            return wb;
         }
 
         static Renderer MakeBox(Transform parent, Vector3 worldPos, Vector3 size, Material mat) =>

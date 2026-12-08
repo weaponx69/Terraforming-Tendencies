@@ -21,12 +21,12 @@ namespace GameDevTV.RTS.MainGame
             return Mathf.Clamp(Mathf.FloorToInt(d) + 1, 1, 7);
         }
 
-        /// <summary>Build duration from data (stored as colony-weeks).</summary>
+        /// <summary>Build duration from data: stored in real weeks of 7 workdays (PK item 37, Brian t121u). "14 days (2 weeks)".</summary>
         public static string FormatBuildWeeks(int buildWeeks)
         {
             if (buildWeeks <= 0) return "0 days";
             int days = buildWeeks * (int)DaysPerWeek;
-            return FormatColonyDays(days);
+            return $"{days} workdays"; // PK item 37: 8 work hours each, 08:00-17:00
         }
 
         public static string FormatColonyDays(float days)
@@ -34,10 +34,10 @@ namespace GameDevTV.RTS.MainGame
             if (days < 0.05f) return "0 days";
             if (days < 1.05f) return Mathf.Approximately(days, 1f) ? "1 colony day" : $"{days:0.#} colony days";
             if (days < DaysPerWeek - 0.05f) return $"{days:0.#} colony days";
-            if (Mathf.Abs(days - DaysPerWeek) < 0.05f) return "1 colony shift";
+            if (Mathf.Abs(days - DaysPerWeek) < 0.05f) return "1 week";
             float weeks = days / DaysPerWeek;
             if (Mathf.Abs(weeks - Mathf.Round(weeks)) < 0.05f)
-                return weeks == 1 ? "1 colony shift" : $"{(int)Mathf.Round(weeks)} colony shifts";
+                return weeks == 1 ? "1 week" : $"{(int)Mathf.Round(weeks)} weeks";
             return $"{days:0.#} colony days";
         }
 
@@ -49,11 +49,14 @@ namespace GameDevTV.RTS.MainGame
             return Mathf.Max(0f, (weeksTotal - done) * DaysPerWeek);
         }
 
-        public static string FormatSiteProgress(int weeksDone, int weeksTotal, float weekProgress01)
+        public static string FormatSiteProgress(int weeksDone, int weeksTotal, float weekProgress01, bool workHours = false)
         {
             float left = SiteRemainingColonyDays(weeksDone, weeksTotal, weekProgress01);
             if (left <= 0.05f) return "finishing";
-            return $"{FormatColonyDays(left)} left";
+            if (workHours) // PK item 37: one stored day = one 8 h workday
+                return $"{MainGameWorkday.WorkLeftText(left * MainGameWorkday.WorkHoursPerShift)} of work left";
+            int d = Mathf.Max(1, Mathf.CeilToInt(left - 0.05f));
+            return d == 1 ? "1 day left" : $"{d} days left";
         }
     }
 }

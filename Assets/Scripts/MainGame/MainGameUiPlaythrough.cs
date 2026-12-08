@@ -121,7 +121,7 @@ namespace GameDevTV.RTS.MainGame
                 MainGameStarshipInteriorUI.Instance?.OnBayClicked(MainGameColony.HydroponicsKitBayIndex);
                 hydroFitOpen = true;
                 PlaytestHydroNote = $"fit started={colony.HydroRackBuilding} week={colony.Week}";
-                return Json("wait", "hydro_fit", 0, 0, 1500, "fit the Hydroponics Kit bay (8 Materials, 2 shifts)");
+                return Json("wait", "hydro_fit", 0, 0, 1500, "fit the Hydroponics Kit bay (8 Materials, 2 weeks)");
             }
             // PK 32 (a2) playtest hook (same off-by-default flag): once the first rack is online, fit the second rack and
             // then upgrade racks, each only when Materials stay above PlaytestHydroReserve after paying.

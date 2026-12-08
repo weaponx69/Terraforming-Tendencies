@@ -55,11 +55,11 @@ namespace GameDevTV.RTS.MainGame
         const float DomeInteriorR = 0.5f;
         const int IndoorPackSlots = 12;
         /// <summary>
-        /// Visual walk only (t62u): game units per colony-clock second. ~0.8 m/s on the 1.8 m suit
-        /// (slower than an Earth walk). Not a sim, survey, or production timer; week jumps still snap,
+        /// Walk pace (PK item 36): game units per second, 1 m/s (0.4 u/s) on the 1.8 m suit, real time
+        /// Survey and builder walks use it too (MainGameWalk); week jumps still snap,
         /// and 2x/4x still scale the glide through Time.deltaTime.
         /// </summary>
-        public const float VisualWalkSpeed = 0.32f;
+        public const float VisualWalkSpeed = MainGameWalk.WalkUnitsPerSecond; // 1 m/s (PK item 36)
         const float TargetRefreshSeconds = 0.25f;
 
         // ── Procedural walk and survey scan (visual only). Lengths are model metres (1.8 m suit model). ──
@@ -271,7 +271,9 @@ namespace GameDevTV.RTS.MainGame
             if (weekJump || Time.unscaledTime >= nextTargetRefresh)
             {
                 nextTargetRefresh = Time.unscaledTime + TargetRefreshSeconds;
-                RefreshTargets(ctrl, colony, snap: weekJump);
+                // PK item 37: at 100x/1000x the sim outpaces the capped visuals, so walkers snap to where the clock has them.
+                bool outpaced = MainGameTimeLapse.Instance != null && MainGameTimeLapse.Instance.SimOutpacesVisuals;
+                RefreshTargets(ctrl, colony, snap: weekJump || outpaced);
                 lastWeek = colony.Week;
             }
 
@@ -299,8 +301,14 @@ namespace GameDevTV.RTS.MainGame
         void UpdateWork(float dt)
         {
             int ctl = ControlledId;
+            bool onBreak = MainGameWorkday.OffDuty; // PK item 37: break, evening, night
             foreach (var d in dots.Values)
             {
+                if (onBreak) // PK item 37: the crew rests where they stand until the break ends
+                {
+                    if (d.Working || d.Carrying || d.HaulLeg != 0) StopWork(d);
+                    continue;
+                }
                 bool eligible = d.State == ColonistState.Building && d.Placed && !d.Indoor && d.Tile >= 0
                                 && d.ColonistId != ctl && d.T != null && d.Body != null;
                 if (!eligible)
@@ -516,7 +524,8 @@ namespace GameDevTV.RTS.MainGame
                 d.Tile = tile;
                 d.Slot = slot;
                 d.TileCenter = packOrigin;
-                if (!d.Placed || snap)
+                // HGW-39: a builder still walking out to a site keeps walking through an End Week jump.
+                if (!d.Placed || (snap && !colony.IsBuilderEnRoute(c)))
                 {
                     if (!d.T.gameObject.activeSelf) d.T.gameObject.SetActive(true);
                     d.T.position = target;

@@ -755,6 +755,9 @@ namespace GameDevTV.RTS.Units
         /// </summary>
         public void NotifyMainGamePowerLink()
         {
+            // t110s634: Power Cables use the ground-cable visual, not the Acts pressurized tubes.
+            if (GameDevTV.RTS.MainGame.MainGamePowerCableVisuals.IsPowerCableBuilding(this))
+                return;
             if (!TryGetComponent(out PowerNode _))
                 gameObject.AddComponent<PowerNode>();
             AutoConnectAdjacentPowerNodes();
@@ -779,6 +782,7 @@ namespace GameDevTV.RTS.Units
                 BaseBuilding other = neighbors[i];
                 if (other == null || other == this) continue;
                 if (other.Progress.State != BuildingProgress.BuildingState.Completed) continue;
+                if (GameDevTV.RTS.MainGame.MainGamePowerCableVisuals.IsPowerCableBuilding(other)) continue;
                 if (!other.TryGetComponent(out PowerNode otherNode)) continue;
                 if (myNode.ConnectedNodes.Contains(otherNode)) continue;
 

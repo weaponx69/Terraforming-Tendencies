@@ -33,7 +33,7 @@ namespace GameDevTV.RTS.MainGame
         bool aquiferProximityAtPlacement;
         bool aquiferProximityAtCompletion;
         bool hideMeshesUntilComplete;
-        MainGameBuildRiseVisual rise; // t64u: rising copy, frame and material pile (visual only)
+        MainGameBuildRiseVisual rise; // material pile for the haul loop (visual only; no rising building)
         MainGameSite cachedSite;
         bool siteCached;
         struct SavedRenderer
@@ -207,7 +207,7 @@ namespace GameDevTV.RTS.MainGame
             float target = Target01();
             if (hideMeshesUntilComplete)
             {
-                if (rise != null) rise.SetTarget(target); // t64u: the copy rises with the same progress value
+                if (rise != null) rise.SetTarget(target); // pile shrinks with progress
                 if (Ready(target))
                     Finish();
                 return;
@@ -231,7 +231,9 @@ namespace GameDevTV.RTS.MainGame
                 if (site == null) return 1f;
                 // No full crew on the pad yet: the scaffolding holds where it is.
                 var colony = MainGameController.Instance != null ? MainGameController.Instance.Colony : null;
-                if (colony != null && !colony.SiteCrewed(site))
+                if (colony != null && colony.RealtimeClock)
+                    return Mathf.Clamp01(site.WorkHours / MainGameColony.SiteWorkHoursTotal(site));
+                if (colony != null && !colony.SiteCrewOnSiteNow(site))
                     return Mathf.Clamp01(site.WeeksDone / (float)Mathf.Max(1, site.WeeksTotal));
                 return Mathf.Clamp01((site.WeeksDone + intra) / Mathf.Max(1, site.WeeksTotal));
             }
@@ -522,6 +524,9 @@ namespace GameDevTV.RTS.MainGame
                         Profiler.EndSample();
                     }
 
+                    if (MainGamePowerCableVisuals.IsPowerCableBuilding(building))
+                        MainGamePowerCableVisuals.HideLegacyMesh(building.gameObject);
+
                     Profiler.BeginSample("Complete Construction");
                     try
                     {
@@ -636,6 +641,10 @@ namespace GameDevTV.RTS.MainGame
                     {
                         Profiler.EndSample();
                     }
+
+                    if (building != null && building.BuildingSO != null
+                        && !MainGamePowerCableVisuals.IsPowerCableBuilding(building))
+                        MainGameRadioChatter.OnBuildingOnline(building.BuildingSO.Name);
                 }
 
                 Destroy(this);

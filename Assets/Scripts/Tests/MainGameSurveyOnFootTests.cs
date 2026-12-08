@@ -39,10 +39,15 @@ namespace GameDevTV.RTS.Tests
             float walk = 5f * Hex / MainGameSurveyMission.WalkSpeed;
             float expected = walk + 5f * MainGameSurveyMission.ScanSeconds + walk;
             Assert.AreEqual(expected, p.HomeAt, 1e-2f);
-            float days = p.HomeAt / MainGameSurveyMission.SecondsPerColonyDay;
+            Assert.AreEqual(MainGameSurveyMission.EstimateWalkSeconds(5), 2f * walk, 1e-2f);
+            Assert.AreEqual(108f, 2f * walk, 1f, "5 hexes out and back is ~108 m at 1 m/s = ~108 s");
+            // Only the scans are work (PK item 37): 5 hexes x 2 h = 10 work hours = 1.25 shifts; the walk costs none.
+            float days = MainGameSurveyMission.ScanSecondsTotal(p) / MainGameSurveyMission.SecondsPerColonyDay;
             Assert.AreEqual(MainGameSurveyMission.EstimateTripDays(5), days, 1e-2f);
-            Assert.Greater(days, 50f);
-            Assert.Less(days, 60f);
+            Assert.AreEqual(1.25f, days, 0.01f);
+            Assert.AreEqual(7200f, MainGameSurveyMission.ScanSeconds, 1e-4f, "2 work hours per hex, real hours at 1x");
+            Assert.AreEqual(0f, MainGameSurveyMission.ScanSecondsDoneAt(p, p.ArriveAt[0]), 1e-4f, "walking out earns no scan days");
+            Assert.AreEqual(MainGameSurveyMission.ScanSecondsTotal(p), MainGameSurveyMission.ScanSecondsDoneAt(p, p.HomeAt), 1e-3f);
         }
 
         [Test]
@@ -73,8 +78,9 @@ namespace GameDevTV.RTS.Tests
             c.StartMainGame();
             string text = c.ObjectiveText(out _, out bool wantSurvey);
             Assert.IsTrue(wantSurvey);
-            string len = MainGameSurveyMission.TripLengthText(MainGameSurveyMission.EstimateTripDays(MainGameSurveyMission.DefaultTileBudget));
-            Assert.AreEqual("about 8 weeks", len);
+            string len = MainGameSurveyMission.TripSummary(MainGameSurveyMission.DefaultTileBudget);
+            StringAssert.Contains("on foot there and back, plus 10 work hours of scanning", len);
+            StringAssert.DoesNotContain("weeks", len);
             StringAssert.Contains(len, text);
             StringAssert.DoesNotContain("(3 days)", text);
         }

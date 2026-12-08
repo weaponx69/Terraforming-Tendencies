@@ -21,7 +21,7 @@ namespace GameDevTV.RTS.MainGame
             if (!Application.isPlaying || !MainGameController.IsMainGamePlayScene()) return;
             if (Object.FindAnyObjectByType<BottomBarActionsUI>() != null) return;
 
-            EnsureEventSystem();
+            UiPlaythroughUtil.EnsureEventSystem();
 
             Canvas canvas = Object.FindAnyObjectByType<MainGameHUD>()?.GetComponentInChildren<Canvas>(true);
             if (canvas == null)
@@ -61,14 +61,6 @@ namespace GameDevTV.RTS.MainGame
             var bar = barGo.AddComponent<BottomBarActionsUI>();
             bar.ApplyMainGameCompactLayout();
             Debug.Log("[MainGameHandStripBootstrap] Created runtime card hand for MainGame scene.");
-        }
-
-        static void EnsureEventSystem()
-        {
-            if (Object.FindAnyObjectByType<EventSystem>() != null) return;
-            var go = new GameObject("EventSystem");
-            go.AddComponent<EventSystem>();
-            go.AddComponent<StandaloneInputModule>();
         }
 
         static void CreateCardSlot(Transform parent, int index)

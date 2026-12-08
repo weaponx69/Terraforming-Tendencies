@@ -116,7 +116,7 @@ namespace GameDevTV.RTS.MainGame
         public static int HydroUpgradeWeeks(int level) => level <= 1 ? MainGameData.HydroRackMk2BuildWeeks : MainGameData.HydroRackMk3BuildWeeks;
         public static string HydroLevelName(int level) => level >= 3 ? "Mk III" : level == 2 ? "Mk II" : "Mk I";
 
-        /// <summary>Trained-Grower meals a shift at a given level (35 / 45 / 55).</summary>
+        /// <summary>Trained-Grower meals a shift at a given level (40 / 55 / 65).</summary>
         public static int HydroBaseMeals(int level) =>
             level >= 3 ? MainGameData.HydroRackRationsMk3 : level == 2 ? MainGameData.HydroRackRationsMk2 : MainGameData.HydroRackRationsPerWeek;
 
@@ -367,12 +367,14 @@ namespace GameDevTV.RTS.MainGame
                 slot.Upgrading = false;
                 StaffHydroRack();
                 log?.Add($"Completed {name}");
+                MainGameRadioChatter.OnBuildingOnline(name, FirstCrew(HomeTileIndex(), ColonistState.Operating)
+                    ?? FirstCrew(HomeTileIndex(), ColonistState.Building));
             }
             else
             {
                 slot.Level = System.Math.Min(MainGameData.HydroRackMaxLevel, slot.Level + 1);
                 slot.Upgrading = false;
-                log?.Add($"{name} upgraded to {HydroLevelName(slot.Level)} ({HydroBaseMeals(slot.Level)} meals a shift at the Trained Grower baseline).");
+                log?.Add($"{name} upgraded to {HydroLevelName(slot.Level)} ({HydroBaseMeals(slot.Level)} meals a week at the Trained Grower baseline).");
             }
         }
 
@@ -401,6 +403,8 @@ namespace GameDevTV.RTS.MainGame
                 return;
             }
             c.TrySetState(ColonistState.Building, Week, home);
+            string rackName = HydroJobActive ? $"Hydroponics Rack {HydroJobRack() + 1}" : QuartersName(CrewQuartersJob());
+            MainGameRadioChatter.OnBuildCrewAssigned(new List<MainGameColonist> { c }, rackName);
         }
 
         // ── Operators ───────────────────────────────────────────────────────
@@ -464,6 +468,10 @@ namespace GameDevTV.RTS.MainGame
                 && (c.Has(ColonistTrait.Grower) || c.Has(ColonistTrait.Generalist));
         }
 
+        /// <summary>
+        /// Builder or Generalist currently fitting a Hydroponics Rack or Crew Quarters inside the ship
+        /// (JobTile is the Command Post). Not an outdoor pad crew — dots stay indoors / hidden.
+        /// </summary>
         public bool IsHydroRackBuilder(MainGameColonist c)
         {
             if (c == null || !ShipJobActive) return false; // a rack job or a Crew Quarters fit
@@ -473,10 +481,58 @@ namespace GameDevTV.RTS.MainGame
 
         public bool IsHydroJob(MainGameColonist c) => IsHydroRackOperator(c) || IsHydroRackBuilder(c);
 
+        /// <summary>
+        /// True when ride-along should show this colonist via the Starship cutaway (indoors on the Command Post /
+        /// ship job). Habitat Domes and outdoor EVA stay on the map / door-cam.
+        /// </summary>
+        public bool IsShipInteriorColonist(MainGameColonist c)
+        {
+            if (c == null || DotIsOutdoors(c)) return false;
+            if (IsHydroJob(c)) return true;
+            int home = HomeTileIndex();
+            if (home < 0) return false;
+            int tile = ColonistDotTile(c, DotHomeTile(c), DotRestTile(), -1);
+            return tile == home;
+        }
+
+        /// <summary>
+        /// Best cutaway bay for a ship-interior colonist. Returns false when they are not ship-interior.
+        /// Bay may still be a fallback (crew deck) when the job has no dedicated compartment.
+        /// </summary>
+        public bool TryShipInteriorBayFor(MainGameColonist c, out int bayIndex)
+        {
+            bayIndex = -1;
+            if (!IsShipInteriorColonist(c)) return false;
+
+            if (HydroJobActive && IsHydroRackBuilder(c))
+            {
+                int job = HydroJobRack();
+                if (job >= 0) { bayIndex = HydroBayIndexFor(job); return true; }
+            }
+            if (CrewQuartersJobActive && IsHydroRackBuilder(c))
+            {
+                int q = CrewQuartersJob();
+                if (ValidQuarters(q)) { bayIndex = CrewQuartersBayIndices[q]; return true; }
+            }
+            if (IsHydroRackOperator(c))
+            {
+                for (int r = 0; r < HydroRackCount; r++)
+                    if (HydroOperatorFor(r) == c) { bayIndex = HydroBayIndexFor(r); return true; }
+            }
+            if (c.State == ColonistState.Resting || c.State == ColonistState.Sick)
+            {
+                bayIndex = 7; // Rest Bay (mid deck, bay 2)
+                return true;
+            }
+            // Idle / research / default bunk: split crew deck by roster id.
+            bayIndex = (c.Id & 1) == 0 ? 5 : 6;
+            return true;
+        }
+
         // ── Yield ───────────────────────────────────────────────────────────
 
         /// <summary>
-        /// Meals a shift from a Hydroponics Rack. Trained Grower baseline is 35 at Mk I, 45 at Mk II and 55 at Mk III
+        /// Meals a shift from a Hydroponics Rack. Trained Grower baseline is 40 at Mk I, 55 at Mk II and 65 at Mk III
         /// (item 32 starting values); a Generalist grows half. Skill scales the same way as the Solar Greenhouse
         /// (Rookie x1/2, Trained x1, Veteran x1.5, Expert x2).
         /// </summary>
@@ -556,7 +612,7 @@ namespace GameDevTV.RTS.MainGame
                 if (!TryDrawHydroWater(water))
                 {
                     hydroRacks[r].NoWater = true;
-                    log?.Add($"Hydroponics Rack {r + 1} grew nothing — no water (it needs {water} a shift from the tanks or spare ice).");
+                    log?.Add($"Hydroponics Rack {r + 1} grew nothing — no water (it needs {water} a week from the tanks or spare ice).");
                     continue;
                 }
                 made += HydroYieldFor(op, level);
@@ -598,21 +654,21 @@ namespace GameDevTV.RTS.MainGame
                     : $"Hydroponics Rack {job + 1} is being upgraded to {HydroLevelName(hydroRacks[job].Level + 1)} (Enter Ship).";
             int kit = HydroNextKit();
             if (!AnyHydroRackComplete && kit >= 0)
-                return $"Click the Starship, then Enter Ship to build a Hydroponics Rack ({HydroFitCost(kit)} Materials, {HydroFitWeeks(kit)} shifts).";
+                return $"Click the Starship, then Enter Ship to build a Hydroponics Rack ({HydroFitCost(kit)} Materials, {HydroFitWeeks(kit)} weeks).";
             if (AnyHydroRackComplete && !IsHydroponicsPowered())
                 return "the Hydroponics Rack needs power.";
             if (AnyHydroRackComplete && ForecastHydroYield() == 0)
                 return "the Hydroponics Rack needs a Grower or Generalist on shift.";
             for (int r = 0; r < HydroRackCount; r++)
                 if (HydroRackNoWaterOf(r))
-                    return $"Hydroponics Rack {r + 1} has no water (it needs {HydroWaterFor(HydroRackLevelOf(r))} a shift) — keep an Ice Aquifer running so there is spare ice.";
+                    return $"Hydroponics Rack {r + 1} has no water (it needs {HydroWaterFor(HydroRackLevelOf(r))} a week) — keep an Ice Aquifer running so there is spare ice.";
             if (kit >= 0)
-                return $"Click the Starship, then Enter Ship to build a second Hydroponics Rack ({HydroFitCost(kit)} Materials, {HydroFitWeeks(kit)} shifts).";
+                return $"Click the Starship, then Enter Ship to build a second Hydroponics Rack ({HydroFitCost(kit)} Materials, {HydroFitWeeks(kit)} weeks).";
             int up = HydroNextUpgrade();
             if (up >= 0)
             {
                 int lv = HydroRackLevelOf(up);
-                return $"upgrade a Hydroponics Rack to {HydroLevelName(lv + 1)} (Enter Ship, {HydroUpgradeCost(lv)} Materials, {HydroUpgradeWeeks(lv)} shifts).";
+                return $"upgrade a Hydroponics Rack to {HydroLevelName(lv + 1)} (Enter Ship, {HydroUpgradeCost(lv)} Materials, {HydroUpgradeWeeks(lv)} weeks).";
             }
             return "";
         }
@@ -635,7 +691,7 @@ namespace GameDevTV.RTS.MainGame
                     int done = colony.HydroRackWeeksDoneOf(rack);
                     int total = System.Math.Max(1, colony.HydroRackWeeksTotalOf(rack));
                     return new StarshipBay(deck, bay, StarshipBayKind.HydroponicsKit,
-                        $"Hydro Rack {n}", $"Fitting · shift {done} of {total}",
+                        $"Hydro Rack {n}", $"Fitting · week {done} of {total}",
                         $"Builders are fitting the {Ordinal(rack)} colony-kit rack in this bay. Harvest starts when the work finishes, " +
                         "if a Grower is on shift and the ship has power.");
                 case MainGameHydroRackState.Complete:
@@ -646,20 +702,20 @@ namespace GameDevTV.RTS.MainGame
                     string power = colony != null && !colony.IsHydroponicsPowered()
                         ? "Unpowered — the rack needs a path from the Command Post to a power source."
                         : colony != null && colony.HydroRackNoWaterOf(rack)
-                            ? $"No water last shift — it needs {water} water a shift from the tanks or spare ice (have {colony.HydroWaterAvailable()})."
-                            : $"Needs a Grower on shift (a Generalist grows half). {HydroBaseMeals(level)} meals a shift at the Trained Grower baseline, using {water} water a shift (most of its water is recycled).";
+                            ? $"No water last week — it needs {water} water a week from the tanks or spare ice (have {colony.HydroWaterAvailable()})."
+                            : $"Needs a Grower on shift (a Generalist grows half). {HydroBaseMeals(level)} meals a week at the Trained Grower baseline, using {water} water a week (most of its water is recycled).";
                     string next;
                     if (upgrading)
-                        next = $" Being upgraded to {HydroLevelName(level + 1)} ({HydroBaseMeals(level + 1)} meals, {HydroWaterFor(level + 1)} water a shift); it keeps growing meanwhile.";
+                        next = $" Being upgraded to {HydroLevelName(level + 1)} ({HydroBaseMeals(level + 1)} meals, {HydroWaterFor(level + 1)} water a week); it keeps growing meanwhile.";
                     else if (level < MainGameData.HydroRackMaxLevel)
-                        next = $" Next: {HydroLevelName(level + 1)}, {HydroBaseMeals(level + 1)} meals, {HydroWaterFor(level + 1)} water a shift, {HydroUpgradeCost(level)} Materials, {HydroUpgradeWeeks(level)} shifts.";
+                        next = $" Next: {HydroLevelName(level + 1)}, {HydroBaseMeals(level + 1)} meals, {HydroWaterFor(level + 1)} water a week, {HydroUpgradeCost(level)} Materials, {HydroUpgradeWeeks(level)} weeks.";
                     else
                         next = " Fully upgraded.";
                     string sub = upgrading
-                        ? $"{HydroLevelName(level)} → {HydroLevelName(level + 1)} · shift {colony.HydroRackWeeksDoneOf(rack)} of {System.Math.Max(1, colony.HydroRackWeeksTotalOf(rack))}"
+                        ? $"{HydroLevelName(level)} → {HydroLevelName(level + 1)} · week {colony.HydroRackWeeksDoneOf(rack)} of {System.Math.Max(1, colony.HydroRackWeeksTotalOf(rack))}"
                         : colony != null && colony.HydroRackNoWaterOf(rack)
                             ? $"{HydroLevelName(level)} · no water"
-                            : $"{HydroLevelName(level)} · indoor farm · {water} water a shift";
+                            : $"{HydroLevelName(level)} · indoor farm · {water} water a week";
                     return new StarshipBay(deck, bay, StarshipBayKind.HydroponicsRack,
                         $"Hydro Rack {n}", sub,
                         $"The {Ordinal(rack)} hydroponics rack from the colony kit ({HydroLevelName(level)}). It grows food inside the ship, " +
@@ -669,8 +725,8 @@ namespace GameDevTV.RTS.MainGame
                     return new StarshipBay(deck, bay, StarshipBayKind.HydroponicsKit,
                         $"Hydro Kit {n}", "Ready to fit",
                         $"A hydroponics rack packed with the colony kit, already cleared and ready to fit in this bay. " +
-                        $"Click to start: {HydroFitCost(rack)} Materials, {HydroFitWeeks(rack)} shifts. " +
-                        $"A Grower on shift grows {HydroBaseMeals(1)} meals a shift (a Generalist grows half), using {HydroWaterFor(1)} water a shift. Needs power.");
+                        $"Click to start: {HydroFitCost(rack)} Materials, {HydroFitWeeks(rack)} weeks. " +
+                        $"A Grower on shift grows {HydroBaseMeals(1)} meals a week (a Generalist grows half), using {HydroWaterFor(1)} water a week. Needs power.");
             }
         }
     }

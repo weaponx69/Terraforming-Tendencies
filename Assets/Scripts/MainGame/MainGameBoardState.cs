@@ -31,6 +31,8 @@ namespace GameDevTV.RTS.MainGame
         public int WeeksTotal;
         /// <summary>Placement order (higher = the player's latest order; crews claim it first).</summary>
         public int Order;
+        /// <summary>PK item 37: work hours put in (real-time clock). One stored build week = 56 work hours.</summary>
+        public float WorkHours;
     }
 
     public sealed class MainGameBoardState

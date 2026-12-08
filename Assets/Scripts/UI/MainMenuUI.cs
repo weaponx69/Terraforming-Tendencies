@@ -159,7 +159,7 @@ namespace GameDevTV.RTS.UI
 
             var cam = Camera.main;
             if (!InPlayScene && cam != null) { cam.clearFlags = CameraClearFlags.SolidColor; cam.backgroundColor = MainMenuArt.DeepNavy; }
-            EnsureEventSystem();
+            UiPlaythroughUtil.EnsureEventSystem();
             Build();
             RefreshContinue();
             EventSystem.current?.SetSelectedGameObject(newGameButton != null ? newGameButton.gameObject : null);
@@ -378,14 +378,6 @@ namespace GameDevTV.RTS.UI
 
         // ---- build -----------------------------------------------------------------------------------------------
 
-        static void EnsureEventSystem()
-        {
-            if (Object.FindAnyObjectByType<EventSystem>() != null) return;
-            var go = new GameObject("EventSystem");
-            go.AddComponent<EventSystem>();
-            go.AddComponent<UnityEngine.InputSystem.UI.InputSystemUIInputModule>();
-        }
-
         void Build()
         {
             var cgo = new GameObject("Arcade Main Menu", typeof(RectTransform), typeof(Canvas), typeof(CanvasScaler), typeof(GraphicRaycaster));
@@ -561,7 +553,7 @@ namespace GameDevTV.RTS.UI
                 {
                     if (t.name == "Main") t.text = used ? info.colonyName.ToUpperInvariant() : "EMPTY SLOT";
                     if (t.name == "Sub") t.text = used
-                        ? $"Shift {info.shift}  ·  {info.status}  ·  saved {MainGameSaveSlots.SavedWhen(info)}"
+                        ? $"Week {info.shift}  ·  {info.status}  ·  saved {MainGameSaveSlots.SavedWhen(info)}"
                         : (forContinue ? "Nothing saved here" : "Start a new colony here");
                 }
                 slotCards[i].button.interactable = forContinue ? used : true;
@@ -588,7 +580,7 @@ namespace GameDevTV.RTS.UI
                 pendingOverwrite = slot;
                 var info = MainGameSaveSlots.Read(slot);
                 confirmText.text = $"Slot {slot + 1} already holds {(info != null ? info.colonyName : "a colony")}"
-                    + (info != null ? $" (shift {info.shift}, {info.status})" : "")
+                    + (info != null ? $" (week {info.shift}, {info.status})" : "")
                     + ".\nStarting a new game here replaces it.";
                 confirmModal.SetActive(true);
                 confirmModal.transform.SetAsLastSibling();

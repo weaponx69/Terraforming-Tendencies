@@ -3,6 +3,7 @@ using System.Text;
 using GameDevTV.RTS.MainGame;
 using TMPro;
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.UI;
 
 namespace GameDevTV.RTS.UI
@@ -30,6 +31,7 @@ namespace GameDevTV.RTS.UI
         Button fastButton;
         Button fasterButton;
         Image weekProgressFill;
+        MainGameTimelineUI timelineUi;
         ScrollRect statsScroll;
         RectTransform statsContent;
         GameObject rootPanel;
@@ -57,7 +59,7 @@ namespace GameDevTV.RTS.UI
         static float BannerHeight => MainGameUiLayout.BannerHeight;
         const float StatsHeaderHeight = 92f;
         static float BannerRightReserve => MainGameUiLayout.StatsPanelWidth + MainGameUiLayout.BannerRightReserveExtra;
-        const int HudLayoutVersion = 19;
+        const int HudLayoutVersion = 26;
         const float LeftHudInset = 22f;
         static float AboveCardDockY => MainGameUiLayout.AboveCardDockY;
         static int builtHudLayoutVersion;
@@ -89,6 +91,7 @@ namespace GameDevTV.RTS.UI
 
         void ClearBuiltUi()
         {
+            timelineUi = null;
             statsScroll = null;
             lastStatsScrollSet = -1f;
             statsUserScrolled = false;
@@ -253,7 +256,7 @@ namespace GameDevTV.RTS.UI
             complaintBubbleRt = (RectTransform)complaintBubble.transform;
             complaintBubbleRt.anchorMin = complaintBubbleRt.anchorMax = new Vector2(0f, 0f);
             complaintBubbleRt.pivot = new Vector2(0f, 0f);
-            complaintBubbleRt.anchoredPosition = new Vector2(LeftHudInset, AboveCardDockY + 84f + WeekReportHeight + 22f);
+            complaintBubbleRt.anchoredPosition = new Vector2(LeftHudInset, AboveCardDockY + 84f + MainGameRadioChatterUI.ReservedHeight + WeekReportHeight + 22f);
             complaintBubbleRt.sizeDelta = new Vector2(WeekReportWidth, 110f);
             complaintBubbleGroup = complaintBubble.AddComponent<CanvasGroup>();
             complaintBubbleGroup.blocksRaycasts = true;
@@ -326,6 +329,8 @@ namespace GameDevTV.RTS.UI
             if (complaintQueue.Count > ComplaintQueueMax)
                 complaintQueue.RemoveRange(ComplaintQueueMax, complaintQueue.Count - ComplaintQueueMax);
             RenderComplaintBubble();
+            var top = complaints[0];
+            MainGameRadioChatter.OnComplaint(top.Speaker, top.Role, top.Text);
         }
 
         void RenderComplaintBubble()
@@ -452,7 +457,7 @@ namespace GameDevTV.RTS.UI
             if (!won && !colony.ContractCancelled && !colony.ShuttleLanded && colony.ShuttleLandWeek >= 0)
             {
                 int w = Mathf.Max(0, colony.ShuttleLandWeek - colony.Week);
-                coming.Append(w == 1 ? "Shuttle in 1 shift" : $"Shuttle in {w} shifts");
+                coming.Append(w == 1 ? "Shuttle in 1 week" : $"Shuttle in {w} weeks");
             }
             // No "coming up" once the run is over, and none for a storm that already passed.
             bool stormAhead = colony.DustStormActive || colony.StormLandWeek >= colony.Week;
@@ -460,7 +465,7 @@ namespace GameDevTV.RTS.UI
             {
                 if (coming.Length > 0) coming.Append(" · ");
                 int w = Mathf.Max(0, colony.StormLandWeek - colony.Week);
-                coming.Append(colony.DustStormActive ? "DUST STORM" : w <= 0 ? "Storm this shift" : (w == 1 ? "Storm in 1 shift" : $"Storm in {w} shifts"));
+                coming.Append(colony.DustStormActive ? "DUST STORM" : w <= 0 ? "Storm this week" : (w == 1 ? "Storm in 1 week" : $"Storm in {w} weeks"));
             }
             string comingLine = coming.Length > 0
                 ? $"Coming up: {coming}"
@@ -475,8 +480,8 @@ namespace GameDevTV.RTS.UI
             var meters = new StringBuilder();
             meters.Append("SAT ").Append(colony.Satisfaction)
                 .Append(" · Faith ").Append(colony.Faith)
-                .Append(" · AIR ").Append(colony.Oxygen).Append('/').Append(need).Append(" a shift")
-                .Append(" · ").Append(runwayStr).Append(" shifts left")
+                .Append(" · AIR ").Append(colony.Oxygen).Append('/').Append(need).Append(" a week")
+                .Append(" · ").Append(runway > 1000 ? "inf" : (runway * MainGameColonyTime.DaysPerWeek).ToString("0")).Append(" days left")
                 .Append(" · beds ").Append(colony.TotalBeds()).Append('/').Append(colony.Colonists)
                 .Append(" · ").Append(PowerStatus(colony));
             meters.Append(FormatTypedStocks(colony));
@@ -491,7 +496,9 @@ namespace GameDevTV.RTS.UI
                 string activity = null;
                 var mission = MainGameSurveyMission.Instance;
                 if (mission != null && mission.IsSearching)
-                    activity = $"Surveying · day {Mathf.Min(mission.DaysElapsed, mission.DaysRequired):0}/{mission.DaysRequired:0}";
+                    activity = mission.TeamWalking
+                        ? "Surveying · on foot"
+                        : $"Surveying · scanning {Mathf.Min(mission.DaysElapsed, mission.DaysRequired) * MainGameWorkday.WorkHoursPerShift:0.#}/{mission.DaysRequired * MainGameWorkday.WorkHoursPerShift:0.#} work h";
                 string body = colony.StatsText(activity);
                 if (body != lastStatsSnapshot)
                 {
@@ -558,7 +565,7 @@ namespace GameDevTV.RTS.UI
                     string prog = mission.ProgressLine();
                     string next = mission.StepAdvancedSinceStart(colony) ? " " + MainGameGuidance.ActionHint(colony, out _, out _) : "";
                     hintText.text = MainGameUiText.SanitizeForTmp(paused
-                        ? $"{prog} — time is PAUSED. Hit 1x or Space to let the days run.{next}"
+                        ? $"{prog} — time is PAUSED. Hold 1x / Space (or 10x-1000x) like a jog to let the days run.{next}"
                         : $"{prog}.{next}");
                 }
                 else
@@ -588,13 +595,12 @@ namespace GameDevTV.RTS.UI
                 if (clock != null)
                 {
                     int w = MainGameController.Instance?.Colony?.Week ?? 0;
-                    int day = MainGameColonyTime.DayOfWeekDisplay(clock.WeekProgress01);
                     string plays = clock.RunEnded ? ""
-                        : clock.DayStepActive ? "  ·  Plays: one day passes"
+                        : clock.DayStepActive ? "  ·  Plays: one hour passes"
                         : clock.IsPaused ? $"  ·  Plays {clock.PlaysLeft}/{MainGamePlayBudget.Max}"
                         : "  ·  Plays free";
                     timeLabel.text = MainGameUiText.SanitizeForTmp(
-                        $"TIME  {clock.SpeedLabel()}   shift {w} · day {day}/7{plays}");
+                        $"TIME  {clock.SpeedLabel()}   {MainGameWorkday.HudText(w, clock.DayIndex, clock.HourOfDay)}{plays}");
                 }
                 else
                     timeLabel.text = MainGameUiText.SanitizeForTmp("TIME  —");
@@ -624,7 +630,7 @@ namespace GameDevTV.RTS.UI
                 endWeekButton.interactable = !MainGameController.Instance.Colony.ContractCancelled;
 
             HighlightSpeedButton(MainGameTimeLapse.Speed.Pause, pauseButton);
-            HighlightSpeedButton(MainGameTimeLapse.Speed.Slow, slowButton);
+            HighlightSpeedButton(MainGameTimeLapse.Speed.Fastest, slowButton);
             HighlightSpeedButton(MainGameTimeLapse.Speed.Normal, normalButton);
             HighlightSpeedButton(MainGameTimeLapse.Speed.Fast, fastButton);
             HighlightSpeedButton(MainGameTimeLapse.Speed.Faster, fasterButton);
@@ -633,6 +639,28 @@ namespace GameDevTV.RTS.UI
         static void SetSpeedInteractable(Button btn, bool interactable)
         {
             if (btn != null) btn.interactable = interactable;
+        }
+
+        /// <summary>Press-and-hold jog: advance only while the pointer is down on the speed button.</summary>
+        static void WireJogHold(Button btn, MainGameTimeLapse.Speed speed)
+        {
+            if (btn == null) return;
+            btn.onClick.RemoveAllListeners();
+            var et = btn.gameObject.GetComponent<EventTrigger>() ?? btn.gameObject.AddComponent<EventTrigger>();
+            et.triggers.Clear();
+            void Add(EventTriggerType type, System.Action action)
+            {
+                var entry = new EventTrigger.Entry { eventID = type };
+                entry.callback.AddListener(_ => action());
+                et.triggers.Add(entry);
+            }
+            Add(EventTriggerType.PointerDown, () => MainGameTimeLapse.Instance?.BeginJog(speed, fromPointer: true));
+            Add(EventTriggerType.PointerUp, () => MainGameTimeLapse.Instance?.EndJog());
+            Add(EventTriggerType.PointerExit, () =>
+            {
+                var clock = MainGameTimeLapse.Instance;
+                if (clock != null && clock.JogActive) clock.EndJog();
+            });
         }
 
         void HighlightSpeedButton(MainGameTimeLapse.Speed speed, Button btn)
@@ -652,6 +680,8 @@ namespace GameDevTV.RTS.UI
             var clock = MainGameTimeLapse.Instance;
             float p = clock != null ? clock.WeekProgress01 : 0f;
             weekProgressFill.rectTransform.anchorMax = new Vector2(Mathf.Clamp01(p), 1f);
+            var colony = MainGameController.Instance?.Colony;
+            timelineUi?.Refresh(colony, clock);
         }
 
         public bool ChromeRetracted => chromeRetracted;
@@ -779,7 +809,7 @@ namespace GameDevTV.RTS.UI
                 ToggleChromeRetracted, new Vector2(0f, 0.5f));
             chromeToggleLabel = chromeToggleButton.GetComponentInChildren<TextMeshProUGUI>();
 
-            chipEndWeekButton = MakeSizedButton(chromeChipGo.transform, "End Shift",
+            chipEndWeekButton = MakeSizedButton(chromeChipGo.transform, "End Week",
                 new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(122f, 0f), new Vector2(164f, 34f),
                 () => MainGameController.Instance?.EndWeek(), new Vector2(0f, 0.5f));
             // End Shift button removed (Brian t654u): shifts end when the week bar completes.
@@ -820,9 +850,14 @@ namespace GameDevTV.RTS.UI
 
         public void ShowOpeningBriefing()
         {
+            if (MainMenuUI.IsOpen) return;
             SetChromeRetracted(false);
-            if (MainGameController.Instance?.Colony != null)
-                briefing?.PresentOpening(MainGameController.Instance.Colony);
+            var colony = MainGameController.Instance?.Colony;
+            if (colony == null) return;
+            // HGW-32: opening is still the FIND ICE card (Continue). Weekly reports stay radio + timeline only.
+            var composed = MainGameWeekBriefing.Opening(colony);
+            DeliverMaraReportAudio(colony, composed, "mara-open", "Mara · open");
+            briefing?.PresentOpening(colony);
         }
 
         public void ShowWeekReport(List<string> log)
@@ -831,17 +866,38 @@ namespace GameDevTV.RTS.UI
             var colony = MainGameController.Instance?.Colony;
             if (colony == null) return;
 
-            if (ShouldDeferBriefingForArmedCard(colony))
+            var composed = briefing != null
+                ? briefing.ComposeForAudio(colony, log)
+                : MainGameWeekBriefing.Compose(colony, log, default);
+
+            // Crisis (contract cancel) still uses the full-screen cutscene that stops the clock.
+            if (composed.Tone == MainGameBriefingTone.Crisis)
             {
-                // Keep placement / survey armed — corner note only, clock keeps moving.
-                ShowNote(log);
+                if (ShouldDeferBriefingForArmedCard(colony))
+                {
+                    ShowNote(log);
+                    MainGameRadioChatter.OnMaraReport(composed, "mara-crisis-" + colony.Week);
+                    return;
+                }
+                if (weekReportText != null) weekReportText.text = "";
+                briefing?.Present(colony, log);
                 return;
             }
 
-            if (weekReportText != null)
-                weekReportText.text = "";
-            briefing?.Present(colony, log);
-            // Upgrade screen waits until Continue on the briefing (see PresentUpgradeIfPending).
+            // Normal week report: radio + timeline mark + corner note. Does not HoldForBriefing.
+            DeliverMaraReportAudio(colony, composed, "mara-week-" + colony.Week, "Mara · wk " + colony.Week);
+            ShowNote(log);
+            PresentUpgradeIfPending();
+        }
+
+        void DeliverMaraReportAudio(
+            MainGameColony colony, MainGameWeekBriefing composed, string key, string timelineLabel)
+        {
+            MainGameRadioChatter.OnMaraReport(composed, key);
+            var clock = MainGameTimeLapse.Instance;
+            double abs = MainGameTimeline.AbsoluteNow(colony, clock);
+            MainGameTimeline.RecordComms(key, timelineLabel, composed.Speaker, composed.Role, composed.Speech, abs);
+            timelineUi?.Refresh(colony, clock);
         }
 
         static bool ShouldDeferBriefingForArmedCard(MainGameColony colony)
@@ -861,7 +917,7 @@ namespace GameDevTV.RTS.UI
         {
             if (weekReportText == null) return;
             weekReportText.text = MainGameUiText.SanitizeForTmp(log == null || log.Count == 0
-                ? "Shift ended."
+                ? "Week ended."
                 : string.Join("\n", log));
             reportClearAt = Time.unscaledTime + 8f;
             weekReportText.gameObject.SetActive(true);
@@ -1011,23 +1067,24 @@ namespace GameDevTV.RTS.UI
             timeLabel = MakeBannerRow(bannerGo.transform, "TimeLabel", 14, 94f, 16f, false);
 
             const float speedTop = 112f;
-            const float speedStep = 48f;
-            var speedSize = new Vector2(42f, 26f);
+            const float speedStep = 54f;
+            var speedSize = new Vector2(50f, 26f); // PK item 37: II stop, hold 1x/10x/100x/1000x jog shuttle
             pauseButton = MakeCornerButton(bannerGo.transform, "II", new Vector2(0f, 1f), new Vector2(0f, 1f),
                 new Vector2(LeftHudInset, -speedTop), speedSize,
-                () => MainGameTimeLapse.Instance?.TogglePause());
-            slowButton = MakeCornerButton(bannerGo.transform, "0.5x", new Vector2(0f, 1f), new Vector2(0f, 1f),
-                new Vector2(LeftHudInset + speedStep, -speedTop), speedSize,
-                () => MainGameTimeLapse.Instance?.SetSpeed(MainGameTimeLapse.Speed.Slow));
+                () => MainGameTimeLapse.Instance?.EndJog());
             normalButton = MakeCornerButton(bannerGo.transform, "1x", new Vector2(0f, 1f), new Vector2(0f, 1f),
-                new Vector2(LeftHudInset + speedStep * 2f, -speedTop), speedSize,
-                () => MainGameTimeLapse.Instance?.SetSpeed(MainGameTimeLapse.Speed.Normal));
-            fastButton = MakeCornerButton(bannerGo.transform, "2x", new Vector2(0f, 1f), new Vector2(0f, 1f),
-                new Vector2(LeftHudInset + speedStep * 3f, -speedTop), speedSize,
-                () => MainGameTimeLapse.Instance?.SetSpeed(MainGameTimeLapse.Speed.Fast));
-            fasterButton = MakeCornerButton(bannerGo.transform, "4x", new Vector2(0f, 1f), new Vector2(0f, 1f),
-                new Vector2(LeftHudInset + speedStep * 4f, -speedTop), speedSize,
-                () => MainGameTimeLapse.Instance?.SetSpeed(MainGameTimeLapse.Speed.Faster));
+                new Vector2(LeftHudInset + speedStep, -speedTop), speedSize, () => { });
+            fastButton = MakeCornerButton(bannerGo.transform, "10x", new Vector2(0f, 1f), new Vector2(0f, 1f),
+                new Vector2(LeftHudInset + speedStep * 2f, -speedTop), speedSize, () => { });
+            fasterButton = MakeCornerButton(bannerGo.transform, "100x", new Vector2(0f, 1f), new Vector2(0f, 1f),
+                new Vector2(LeftHudInset + speedStep * 3f, -speedTop), speedSize, () => { });
+            // The old 0.5x button is now 1000x (field name kept for layout/bot references).
+            slowButton = MakeCornerButton(bannerGo.transform, "1000x", new Vector2(0f, 1f), new Vector2(0f, 1f),
+                new Vector2(LeftHudInset + speedStep * 4f, -speedTop), speedSize, () => { });
+            WireJogHold(normalButton, MainGameTimeLapse.Speed.Normal);
+            WireJogHold(fastButton, MainGameTimeLapse.Speed.Fast);
+            WireJogHold(fasterButton, MainGameTimeLapse.Speed.Faster);
+            WireJogHold(slowButton, MainGameTimeLapse.Speed.Fastest);
 
             // Week progress bar under the speed buttons.
             var barBgGo = new GameObject("WeekProgressBg");
@@ -1054,6 +1111,9 @@ namespace GameDevTV.RTS.UI
             fillRt.offsetMax = Vector2.zero;
             fillRt.pivot = new Vector2(0f, 0.5f);
 
+            // Full-width NLE-style timeline at the absolute bottom (cards sit above it).
+            timelineUi = MainGameTimelineUI.Build(rootPanel.transform);
+
             statsChromeGo = new GameObject("ColonyStats");
             statsChromeGo.transform.SetParent(rootPanel.transform, false);
             var statsGo = statsChromeGo;
@@ -1073,7 +1133,7 @@ namespace GameDevTV.RTS.UI
             if (statsPanelToggleLabel != null)
                 statsPanelToggleLabel.fontSize = 17f;
 
-            endWeekButton = MakeCornerButton(statsGo.transform, "End Shift", new Vector2(1f, 1f), new Vector2(1f, 1f),
+            endWeekButton = MakeCornerButton(statsGo.transform, "End Week", new Vector2(1f, 1f), new Vector2(1f, 1f),
                 new Vector2(-10f, -40f), new Vector2(176f, 46f),
                 () => MainGameController.Instance?.EndWeek());
             // End Shift button removed (Brian t654u): kept hidden so layout and bot references stay valid.
@@ -1184,12 +1244,12 @@ namespace GameDevTV.RTS.UI
             var weekReportBgRt = weekReportBg.rectTransform;
             weekReportBgRt.anchorMin = weekReportBgRt.anchorMax = new Vector2(0f, 0f);
             weekReportBgRt.pivot = new Vector2(0f, 0f);
-            weekReportBgRt.anchoredPosition = new Vector2(16f - 10f, AboveCardDockY + 76f + 8f - 7f);
+            weekReportBgRt.anchoredPosition = new Vector2(16f - 10f, AboveCardDockY + 76f + 8f - 7f + MainGameRadioChatterUI.ReservedHeight);
             weekReportBgRt.sizeDelta = new Vector2(WeekReportWidth + 20f, 40f);
             weekReportBgGo.SetActive(false);
 
             weekReportText = MakeLabel(rootPanel.transform, "WeekReport", 20, TextAlignmentOptions.BottomLeft,
-                new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(16f, AboveCardDockY + 76f + 8f), new Vector2(WeekReportWidth, WeekReportHeight));
+                new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(16f, AboveCardDockY + 76f + 8f + MainGameRadioChatterUI.ReservedHeight), new Vector2(WeekReportWidth, WeekReportHeight));
             weekReportText.overflowMode = TextOverflowModes.Overflow;
             weekReportText.color = new Color(1f, 1f, 1f, 1f);
             weekReportText.fontStyle = FontStyles.Bold;
@@ -1238,6 +1298,7 @@ namespace GameDevTV.RTS.UI
             ApplyChromeRetracted();
 
             RefreshTimeControls();
+            GameDevTV.RTS.MainGame.MainGameRadioChatterUI.Ensure(rootPanel.transform);
         }
 
         static TextMeshProUGUI MakeBannerRow(
@@ -1464,9 +1525,9 @@ namespace GameDevTV.RTS.UI
             Button btn = label switch
             {
                 "1x" => normalButton,
-                "2x" => fastButton,
-                "4x" => fasterButton,
-                "0.5x" => slowButton,
+                "10x" or "2x" => fastButton,
+                "100x" or "4x" => fasterButton,
+                "1000x" or "0.5x" => slowButton,
                 "Pause" or "||" => pauseButton,
                 _ => null
             };

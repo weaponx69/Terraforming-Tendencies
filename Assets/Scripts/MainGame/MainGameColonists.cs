@@ -84,6 +84,8 @@ namespace GameDevTV.RTS.MainGame
         public int HungryDaysThisWeek;
         /// <summary>Personal morale change waiting for the End Week satisfaction pass.</summary>
         public int PendingMorale;
+        /// <summary>HGW-39/41: real seconds (at 1x) this builder still has to walk to their build pad (0 = there).</summary>
+        public float WalkSecondsLeft;
 
         // Attributes (PK item 13). Rolled at arrival with type leanings; raised with Upgrade Points. 3 = neutral.
         /// <summary>Fatigue from each worked shift.</summary>
@@ -177,6 +179,7 @@ namespace GameDevTV.RTS.MainGame
                 IdleSinceWeek = week;
             State = next;
             JobTile = next == ColonistState.Building || next == ColonistState.Operating ? jobTile : -1;
+            WalkSecondsLeft = 0f;
             return true;
         }
 
@@ -191,6 +194,7 @@ namespace GameDevTV.RTS.MainGame
         {
             State = ColonistState.Idle;
             JobTile = -1;
+            WalkSecondsLeft = 0f;
             IdleSinceWeek = week;
             Morale = morale;
             Fatigue = 0;
@@ -536,7 +540,7 @@ namespace GameDevTV.RTS.MainGame
         }
 
         /// <summary>A build pad with a full crew advances. Instant pads need no crew.</summary>
-        public bool SiteCrewed(MainGameSite site)
+        public bool SiteCrewAssigned(MainGameSite site)
         {
             if (site == null) return false;
             var slots = BuildCrewFor(site.Id);
@@ -620,13 +624,18 @@ namespace GameDevTV.RTS.MainGame
                 }
                 picked.Add(c);
             }
+            bool walking = false;
             foreach (var c in picked)
+            {
                 c.TrySetState(ColonistState.Building, Week, site.Tile);
+                StampBuilderArrival(c, site.Tile);
+                if (c.WalkSecondsLeft > 0f) walking = true;
+            }
             siteWaitReason.Remove(site.Tile);
             string name = MainGameData.Get(site.Id).DisplayName;
             log?.Add(hadCrew
                 ? $"{NameList(picked)} joined the {name} crew."
-                : $"{NameList(picked)} started the {name}.");
+                : walking ? $"{NameList(picked)} set out for the {name}." : $"{NameList(picked)} started the {name}.");
             return true;
         }
 
@@ -662,7 +671,7 @@ namespace GameDevTV.RTS.MainGame
                 switch (c.State)
                 {
                     case ColonistState.Building:
-                        if (IsHydroRackBuilder(c)) break;
+                        if (IsHydroRackBuilder(c) || IsCableCrew(c)) break;
                         if (c.JobTile < 0 || !(SiteOnTile(c.JobTile) || RepairOnTile(c.JobTile)))
                             c.TrySetState(ColonistState.Idle, Week);
                         break;
@@ -718,6 +727,9 @@ namespace GameDevTV.RTS.MainGame
                 foreach (var s in order)
                     TryCrewSite(s, log);
             }
+
+            // PK 33: a paid Connect Power line takes builders after the pads, so builds are not starved.
+            TryCrewCableJob(log);
 
             // PK 25 (a): Regolith Processor shifts come after construction crews, so builds are not starved.
             StaffOperators(MainGameBuildingId.RegolithProcessor);
@@ -802,8 +814,10 @@ namespace GameDevTV.RTS.MainGame
                 if (s.Tile == tile) { site = s; break; }
             if (site == null) return "";
             string name = MainGameData.Get(id).DisplayName;
-            if (SiteCrewed(site))
-                return $"{NameList(CrewAt(tile, ColonistState.Building))} started the {name}.";
+            if (SiteCrewAssigned(site))
+                return SiteCrewOnSiteNow(site)
+                    ? $"{NameList(CrewAt(tile, ColonistState.Building))} started the {name}."
+                    : $"{NameList(CrewAt(tile, ColonistState.Building))} heading out to the {name}.";
             if (!ColonistsWorking)
                 return $"{name} placed — the crew is stopped until Satisfaction reaches {MainGameData.WorkThreshold}.";
             string need = SiteWaitingFor(tile);
@@ -834,17 +848,38 @@ namespace GameDevTV.RTS.MainGame
         }
 
         /// <summary>
-        /// Survey Team card: pick 2 volunteers and pack their rations before the card arms.
-        /// On failure nothing changes and <paramref name="why"/> says why.
+        /// True when a Survey Team card would be refused, with the same <paramref name="why"/>
+        /// the card would show. Does not change colony state (safe for HUD hints).
         /// </summary>
+        public bool TryExplainSurveyTeamBlock(int missionDays, out string why) =>
+            !CollectSurveyVolunteers(missionDays, out why, out _, out _);
+
         public bool TryReserveSurveyTeam(int missionDays, out string why)
         {
             ReleaseSurveyTeam();
             ReleaseStaleJobs();
+            if (!CollectSurveyVolunteers(missionDays, out why, out var eligible, out int rations))
+                return false;
+            int team = MainGameData.SurveyTeamSize;
+            eligible.Sort(CompareVolunteers);
+            var chosen = eligible.GetRange(0, team);
+            foreach (var c in chosen)
+                c.TrySetState(ColonistState.SuitingUp, Week);
+            ReservedRations = rations;
+            surveyReserved = true;
+            LastSurveyNote = $"{NameList(chosen)} volunteered for the Survey Team.";
+            why = "";
+            return true;
+        }
+
+        bool CollectSurveyVolunteers(int missionDays, out string why, out List<MainGameColonist> eligible, out int rations)
+        {
+            why = "";
+            rations = 0;
+            eligible = new List<MainGameColonist>();
             int days = Math.Max(1, missionDays);
             int team = MainGameData.SurveyTeamSize;
 
-            var eligible = new List<MainGameColonist>();
             var hungry = new List<MainGameColonist>();
             var thirsty = new List<MainGameColonist>();
             var tired = new List<MainGameColonist>();
@@ -901,21 +936,13 @@ namespace GameDevTV.RTS.MainGame
                 return false;
             }
 
-            int rations = team * days * MainGameData.RationsPerColonistPerDay;
+            rations = team * days * MainGameData.RationsPerColonistPerDay;
             if (AvailableRations < rations)
             {
                 why = $"Survey Team needs {rations} rations for {team} people × {days} days — you have {AvailableRations}.";
                 return false;
             }
 
-            eligible.Sort(CompareVolunteers);
-            var chosen = eligible.GetRange(0, team);
-            foreach (var c in chosen)
-                c.TrySetState(ColonistState.SuitingUp, Week);
-            ReservedRations = rations;
-            surveyReserved = true;
-            LastSurveyNote = $"{NameList(chosen)} volunteered for the Survey Team.";
-            why = "";
             return true;
         }
 
@@ -953,6 +980,30 @@ namespace GameDevTV.RTS.MainGame
 
         // ── Daily needs (counted per colony day, settled on End Week) ─────────────
 
+        /// <summary>One colony day of eating (one ration each; the hungriest eat first when short) and waste.</summary>
+        void EatAndWasteDay(List<MainGameColonist> order, ref int wasteProcessed, ref int daysOverWaste)
+        {
+            int eatPerDay = MainGameData.RationsPerColonistPerDay;
+            int wasteCap = WasteCapacityPerDay;
+            if (AvailableRations < Roster.Count * eatPerDay)
+            {
+                // Short day: whoever has gone hungriest eats first.
+                order.Sort((a, b) => a.HungryDaysThisWeek != b.HungryDaysThisWeek
+                    ? b.HungryDaysThisWeek.CompareTo(a.HungryDaysThisWeek)
+                    : a.Id.CompareTo(b.Id));
+            }
+            foreach (var c in order)
+            {
+                if (AvailableRations >= eatPerDay) Rations -= eatPerDay;
+                else c.HungryDaysThisWeek++;
+            }
+
+            int wasteToday = WasteBacklog + Roster.Count * MainGameData.WastePerColonistPerDay;
+            wasteProcessed += Math.Min(wasteCap, wasteToday);
+            WasteBacklog = Math.Max(0, wasteToday - wasteCap);
+            if (WasteBacklog > MainGameData.WasteStorage) daysOverWaste++;
+        }
+
         void SettleNeeds(List<string> log, bool crewWorking)
         {
             if (Roster.Count == 0) return;
@@ -960,7 +1011,7 @@ namespace GameDevTV.RTS.MainGame
             int days = (int)MainGameColonyTime.DaysPerWeek;
             foreach (var c in Roster)
             {
-                c.HungryDaysThisWeek = 0;
+                if (!RealtimeClock) c.HungryDaysThisWeek = 0; // real-time mode: counted day by day, reset when the week rolls
                 c.MissedRest = false;
                 c.CommonsDayOff = false;
                 c.HadDayOff = false;
@@ -990,30 +1041,18 @@ namespace GameDevTV.RTS.MainGame
             HarvestHydroRack(log, crewWorking);
 
             int eatPerDay = MainGameData.RationsPerColonistPerDay;
-            int wasteCap = WasteCapacityPerDay;
             int daysOverWaste = 0;
             int wasteProcessed = 0;
             var order = new List<MainGameColonist>(Roster);
-            for (int d = 0; d < days; d++)
+            if (RealtimeClock)
             {
-                if (AvailableRations < Roster.Count * eatPerDay)
-                {
-                    // Short day: whoever has gone hungriest eats first.
-                    order.Sort((a, b) => a.HungryDaysThisWeek != b.HungryDaysThisWeek
-                        ? b.HungryDaysThisWeek.CompareTo(a.HungryDaysThisWeek)
-                        : a.Id.CompareTo(b.Id));
-                }
-                foreach (var c in order)
-                {
-                    if (AvailableRations >= eatPerDay) Rations -= eatPerDay;
-                    else c.HungryDaysThisWeek++;
-                }
-
-                int wasteToday = WasteBacklog + Roster.Count * MainGameData.WastePerColonistPerDay;
-                wasteProcessed += Math.Min(wasteCap, wasteToday);
-                WasteBacklog = Math.Max(0, wasteToday - wasteCap);
-                if (WasteBacklog > MainGameData.WasteStorage) daysOverWaste++;
+                // PK item 37: eaten and wasted at each midnight already.
+                wasteProcessed = rtWasteForWeek;
+                daysOverWaste = rtOverWasteForWeek;
             }
+            else
+                for (int d = 0; d < days; d++)
+                    EatAndWasteDay(order, ref wasteProcessed, ref daysOverWaste);
 
             int hungryPeople = 0, worstDays = 0;
             foreach (var c in Roster)
@@ -1028,11 +1067,13 @@ namespace GameDevTV.RTS.MainGame
             if (hungryPeople > 0)
             {
                 log.Add($"Food short — {hungryPeople} colonist{(hungryPeople == 1 ? "" : "s")} went hungry up to {worstDays} day{(worstDays == 1 ? "" : "s")}.");
+                MainGameRadioChatter.OnLowFood(this);
             }
             else if (AvailableRations < weekNeed * 2)
             {
                 float weeks = AvailableRations / (float)weekNeed;
-                log.Add($"Rations low — {AvailableRations} left, about {weeks:0.#} shifts.");
+                log.Add($"Rations low — {AvailableRations} left, about {weeks:0.#} weeks.");
+                MainGameRadioChatter.OnLowFood(this);
             }
 
             SettleWater(log, wasteProcessed);
@@ -1064,7 +1105,7 @@ namespace GameDevTV.RTS.MainGame
                 if (used > 0)
                 {
                     commonsFaithGain = MainGameData.CommonsFaithGain;
-                    log.Add("The Commons filled this shift — Faith +1.");
+                    log.Add("The Commons filled this week — Faith +1.");
                 }
             }
 
@@ -1132,7 +1173,7 @@ namespace GameDevTV.RTS.MainGame
                 if (pick != null && pick.TrySetState(ColonistState.Sick, Week))
                 {
                     pick.SickWeeksLeft = 1;
-                    log.Add($"{pick.FirstName} is sick — waste piled up for {wasteWeeksOver} shifts.");
+                    log.Add($"{pick.FirstName} is sick — waste piled up for {wasteWeeksOver} weeks.");
                 }
             }
 
@@ -1166,7 +1207,7 @@ namespace GameDevTV.RTS.MainGame
                     }
                 }
                 if (resting.Count > 0)
-                    log.Add($"{NameList(resting)} {IsAre(resting)} resting this shift — worked too long.");
+                    log.Add($"{NameList(resting)} {IsAre(resting)} resting this week — worked too long.");
                 if (exhausted.Count > 0)
                     log.Add($"{NameList(exhausted)} {IsAre(exhausted)} exhausted — no free bed to rest in.");
             }
@@ -1235,11 +1276,13 @@ namespace GameDevTV.RTS.MainGame
                     thirstyPeople++;
                 }
                 log.Add($"Water short — {thirstyPeople} colonist{(thirstyPeople == 1 ? "" : "s")} went thirsty. No spare ice after the Atmosphere Processor.");
+                MainGameRadioChatter.OnLowWater(this);
             }
             else if (Water < start && Water < need)
             {
                 float weeks = Water / (float)Math.Max(1, need);
-                log.Add($"Water low — {Water} left, about {weeks:0.#} shifts.");
+                log.Add($"Water low — {Water} left, about {weeks:0.#} weeks.");
+                MainGameRadioChatter.OnLowWater(this);
             }
         }
 
@@ -1290,13 +1333,13 @@ namespace GameDevTV.RTS.MainGame
             if (food + yield < foodNeed)
             {
                 int shortMeals = foodNeed - food - yield;
-                Add(list, "food", 3, $"Food runs out this shift — {shortMeals} meal{(shortMeals == 1 ? "" : "s")} short. {Cap(FoodFix())}");
+                Add(list, "food", 3, $"Food runs out this week — {shortMeals} meal{(shortMeals == 1 ? "" : "s")} short. {Cap(FoodFix())}");
             }
             else if (foodNeed > yield)
             {
                 float weeks = food / (float)(foodNeed - yield);
                 if (weeks < 3f)
-                    Add(list, "food", weeks < 2f ? 2 : 1, $"Rations run out in about {weeks:0.#} shifts — {FoodFix()}");
+                    Add(list, "food", weeks < 2f ? 2 : 1, $"Rations run out in about {weeks:0.#} weeks — {FoodFix()}");
             }
             if (food + yield >= foodNeed && CountFinished(MainGameBuildingId.Greenhouse) > 0 && ForecastGreenhouseYield() == 0 && ColonistsWorking)
                 Add(list, "greenhouse", 1, "Solar Greenhouse will sit idle — no free Grower or Generalist.");
@@ -1317,13 +1360,13 @@ namespace GameDevTV.RTS.MainGame
             if (waterSupply < waterNeed)
             {
                 int dry = waterNeed - waterSupply;
-                Add(list, "water", 3, $"Water short this shift — {dry} colonist{(dry == 1 ? "" : "s")} will go thirsty. {Cap(waterFix)}");
+                Add(list, "water", 3, $"Water short this week — {dry} colonist{(dry == 1 ? "" : "s")} will go thirsty. {Cap(waterFix)}");
             }
             else if (waterMade < waterNeed)
             {
                 float weeks = (Water + spareIce * MainGameData.WaterPerIce) / (float)(waterNeed - waterMade);
                 if (weeks < 3f)
-                    Add(list, "water", weeks < 2f ? 2 : 1, $"Water runs low in about {weeks:0.#} shifts — {waterFix}");
+                    Add(list, "water", weeks < 2f ? 2 : 1, $"Water runs low in about {weeks:0.#} weeks — {waterFix}");
             }
 
             // Rest: a day off for everyone not resting, sick, or away on the survey.
@@ -1359,13 +1402,13 @@ namespace GameDevTV.RTS.MainGame
                 if (endOfWeek > MainGameData.WasteStorage)
                 {
                     if (wasteWeeksOver >= MainGameData.WasteSickWeeks - 1)
-                        Add(list, "waste", 3, $"Waste stays over {MainGameData.WasteStorage} again this shift — someone will fall sick. {Cap(WasteFix())}");
+                        Add(list, "waste", 3, $"Waste stays over {MainGameData.WasteStorage} again this week — someone will fall sick. {Cap(WasteFix())}");
                     else
-                        Add(list, "waste", 2, $"Waste passes {MainGameData.WasteStorage} this shift — morale will fall. {Cap(WasteFix())}");
+                        Add(list, "waste", 2, $"Waste passes {MainGameData.WasteStorage} this week — morale will fall. {Cap(WasteFix())}");
                 }
                 else if (WasteBacklog + netPerDay * days * 2 > MainGameData.WasteStorage)
                 {
-                    Add(list, "waste", 1, $"Waste reaches {MainGameData.WasteStorage} in about 2 shifts — {WasteFix()}");
+                    Add(list, "waste", 1, $"Waste reaches {MainGameData.WasteStorage} in about 2 weeks — {WasteFix()}");
                 }
             }
 
@@ -1380,9 +1423,9 @@ namespace GameDevTV.RTS.MainGame
                     if (cap < n2 * MainGameData.WastePerColonistPerDay) parts.Add($"waste {cap}/{n2 * MainGameData.WastePerColonistPerDay} a day");
                     int waterGap = n2 * MainGameData.WaterPerColonistPerWeek - waterMade;
                     if (waterGap > 0 && Water + spareIce * MainGameData.WaterPerIce < waterGap * 3)
-                        parts.Add($"water {waterMade}/{n2 * MainGameData.WaterPerColonistPerWeek} a shift");
+                        parts.Add($"water {waterMade}/{n2 * MainGameData.WaterPerColonistPerWeek} a week");
                     if (parts.Count > 0)
-                        Add(list, "shuttle", w == 1 ? 2 : 1, $"Shuttle lands in {w} shift{(w == 1 ? "" : "s")} with {MainGameData.MainGameShuttleSize} more — {string.Join(", ", parts)}.");
+                        Add(list, "shuttle", w == 1 ? 2 : 1, $"Shuttle lands in {w} week{(w == 1 ? "" : "s")} with {MainGameData.MainGameShuttleSize} more — {string.Join(", ", parts)}.");
                 }
             }
 
@@ -1391,7 +1434,7 @@ namespace GameDevTV.RTS.MainGame
             {
                 foreach (var site in Board.Sites)
                 {
-                    if (SiteCrewed(site)) continue;
+                    if (SiteCrewAssigned(site)) continue;
                     string need = SiteWaitingFor(site.Tile);
                     string name = MainGameData.Get(site.Id).DisplayName;
                     Add(list, "crew:" + site.Tile, 1, string.IsNullOrEmpty(need)
@@ -1425,13 +1468,13 @@ namespace GameDevTV.RTS.MainGame
             if (nearRefuse.Count > 0)
                 Add(list, "morale", 1, $"{NameList(nearRefuse)} {IsAre(nearRefuse)} close to refusing work — morale near {MainGameData.WorkThreshold}.");
             if (tired.Count > 0)
-                Add(list, "tired", Math.Min(3, tired.Count), $"{NameList(tired)} {IsAre(tired)} nearly worn out — {(tired.Count == 1 ? "rests" : "rest")} a shift soon.");
+                Add(list, "tired", Math.Min(3, tired.Count), $"{NameList(tired)} {IsAre(tired)} nearly worn out — {(tired.Count == 1 ? "rests" : "rest")} a week soon.");
             if (thirsty.Count > 0)
                 Add(list, "thirsty", Math.Min(3, 1 + thirsty.Count / 4), $"{NameList(thirsty)} {IsAre(thirsty)} thirsty — they won't volunteer.");
             if (hungry.Count > 0)
                 Add(list, "hungry", Math.Min(3, 1 + hungry.Count / 4), $"{NameList(hungry)} {IsAre(hungry)} hungry — they won't volunteer. {HungerFix()}");
             if (sick.Count > 0)
-                Add(list, "sick", 1, $"{NameList(sick)} {IsAre(sick)} sick this shift — off all jobs.");
+                Add(list, "sick", 1, $"{NameList(sick)} {IsAre(sick)} sick this week — off all jobs.");
 
             list.Sort((a, b) => b.Severity.CompareTo(a.Severity));
             return list;
@@ -1515,17 +1558,34 @@ namespace GameDevTV.RTS.MainGame
             if (finished > 0 && ColonistsWorking && grown == 0)
                 return "The Solar Greenhouse needs a Grower or Generalist on shift.";
             if (food + grown >= need && finished > 0)
-                return "Food from the Solar Greenhouse is counted when the shift ends.";
+                return "Food from the Solar Greenhouse is counted when the week ends.";
             if (finished > 0)
-                return $"The Solar Greenhouse grows {grown} meal{(grown == 1 ? "" : "s")} a shift; the colony needs {need}. Build another.";
+                return $"The Solar Greenhouse grows {grown} meal{(grown == 1 ? "" : "s")} a week; the colony needs {need}. Build another.";
             bool building = false;
             foreach (var s in Board.Sites)
                 if (s.Id == MainGameBuildingId.Greenhouse) { building = true; break; }
             if (building)
                 return "A Solar Greenhouse is still building — harvest comes when it finishes.";
             if (Unlocked.Contains(MainGameBuildingId.Greenhouse))
-                return "Build a Solar Greenhouse.";
+                return StarvingGreenhouseLine;
             return "The Solar Greenhouse card unlocks when the beds goal is done.";
+        }
+
+        public const string StarvingGreenhouseLine =
+            "Crew is starving: play the Solar Greenhouse card (+70 meals/wk). Racks alone can't feed the shuttle crew.";
+
+        /// <summary>Food grown a week is below what the crew eats (or someone is hungry), the Greenhouse card is
+        /// unlocked, and no Greenhouse is built or building. Drives the plain "play the Solar Greenhouse" hint.</summary>
+        public bool NeedsGreenhouseForFood()
+        {
+            if (!Unlocked.Contains(MainGameBuildingId.Greenhouse)) return false;
+            if (CountFinished(MainGameBuildingId.Greenhouse) > 0) return false;
+            foreach (var s in Board.Sites)
+                if (s.Id == MainGameBuildingId.Greenhouse) return false;
+            int need = Roster.Count * MainGameData.RationsPerColonistPerDay * (int)MainGameColonyTime.DaysPerWeek;
+            bool hungry = false;
+            foreach (var c in Roster) if (c.Hungry) { hungry = true; break; }
+            return hungry || ForecastFoodYield() < need;
         }
 
         string FoodFix()
@@ -1601,10 +1661,11 @@ namespace GameDevTV.RTS.MainGame
             int days = (int)MainGameColonyTime.DaysPerWeek;
             int weekNeed = Math.Max(1, Roster.Count * MainGameData.RationsPerColonistPerDay * days);
             float weeks = AvailableRations / (float)weekNeed;
-            sb.Append("NEEDS · Food ").Append(AvailableRations).Append(" (").Append(weeks.ToString("0.#")).Append(" shifts)")
+            // Brian t121u: meters read in days (weekly use / 7).
+            sb.Append("NEEDS · Food ").Append(AvailableRations).Append(" (").Append((weeks * days).ToString("0")).Append(" days)")
                 .Append(" · Water ").Append(Water).Append(" (")
-                .Append((Water / (float)Math.Max(1, Roster.Count * MainGameData.WaterPerColonistPerWeek)).ToString("0.#"))
-                .Append(" shifts)")
+                .Append((Water / (float)Math.Max(1, Roster.Count * MainGameData.WaterPerColonistPerWeek) * days).ToString("0"))
+                .Append(" days)")
                 .Append(" · Rest ").Append(Roster.Count).Append('/').Append(Roster.Count)
                 .Append(" · Waste ").Append(WasteBacklog).Append('/').Append(MainGameData.WasteStorage)
                 .AppendLine();
@@ -1709,7 +1770,8 @@ namespace GameDevTV.RTS.MainGame
 
         /// <summary>
         /// Item 27: is this colonist's dot outdoors (EVA) right now? True for a build or repair pad, the Survey
-        /// Team (suiting up and on the trail), and operating an outdoor plant. Everything else (idle, resting,
+        /// Team (suiting up and on the trail), and operating an outdoor plant. Ship-interior fits (Hydroponics
+        /// Rack / Crew Quarters on the Command Post tile) stay inside the hull. Everything else (idle, resting,
         /// sick, researching, a greenhouse or lab shift) is inside a pressurized building, so the dot is hidden.
         /// </summary>
         public bool DotIsOutdoors(MainGameColonist c)
@@ -1718,6 +1780,8 @@ namespace GameDevTV.RTS.MainGame
             switch (c.State)
             {
                 case ColonistState.Building:
+                    // PK item 35: ship-interior builds have no walk and are not EVA pad work.
+                    return !IsHydroRackBuilder(c);
                 case ColonistState.Surveying:
                 case ColonistState.SuitingUp:
                     return true;
@@ -1741,10 +1805,17 @@ namespace GameDevTV.RTS.MainGame
                 {
                     case ColonistState.Building:
                     {
+                        if (IsHydroRackBuilder(c))
+                        {
+                            label = HydroJobActive
+                                ? $"Fitting Hydroponics Rack {HydroJobRack() + 1} (inside)"
+                                : $"Fitting {QuartersName(CrewQuartersJob())} (inside)";
+                            break;
+                        }
                         string site = "a pad";
                         foreach (var s in Board.Sites)
                             if (s.Tile == c.JobTile) { site = MainGameData.Get(s.Id).DisplayName; break; }
-                        label = RepairJobLabel(c.JobTile) ?? "Building " + site;
+                        label = IsCableCrew(c) ? "Laying cable to the " + CableJobTargetName() : (RepairJobLabel(c.JobTile) ?? "Building " + site);
                         break;
                     }
                     case ColonistState.Operating:
@@ -1848,8 +1919,8 @@ namespace GameDevTV.RTS.MainGame
                 int shortMeals = foodNeed - food - yield;
                 string grown = yield > 0 ? $" and we grow {yield}" : "";
                 string text = food <= 0
-                    ? $"We're out of food. We eat {foodNeed} meals a shift{grownPhrase} and we're {shortMeals} short. {Cap(FoodFix())}"
-                    : $"Food runs out this shift. We have {food} rations{grown}, we eat {foodNeed} a shift, so we're {shortMeals} meals short. {Cap(FoodFix())}";
+                    ? $"We're out of food. We eat {foodNeed} meals a week{grownPhrase} and we're {shortMeals} short. {Cap(FoodFix())}"
+                    : $"Food runs out this week. We have {food} rations{grown}, we eat {foodNeed} a week, so we're {shortMeals} meals short. {Cap(FoodFix())}";
                 list.Add(MakeComplaint("food", 2, FoodSpeaker(), text));
             }
             else if (foodNeed > yield)
@@ -1857,7 +1928,7 @@ namespace GameDevTV.RTS.MainGame
                 float weeks = food / (float)(foodNeed - yield);
                 if (weeks <= 3f)
                     list.Add(MakeComplaint("food", 1, FoodSpeaker(),
-                        $"We've got about {weeks:0.#} shifts of food left ({food} rations, we eat {foodNeed} a shift{(yield > 0 ? $", we grow {yield}" : "")}). {Cap(FoodFix())}"));
+                        $"We've got about {weeks:0.#} weeks of food left ({food} rations, we eat {foodNeed} a week{(yield > 0 ? $", we grow {yield}" : "")}). {Cap(FoodFix())}"));
             }
 
             int beds = TotalBeds();
@@ -1874,7 +1945,7 @@ namespace GameDevTV.RTS.MainGame
                 int arriving = n + MainGameData.MainGameShuttleSize;
                 if (w >= 0 && w <= 3 && beds < arriving)
                 {
-                    string when = w <= 0 ? "this shift" : $"in {w} shift{(w == 1 ? "" : "s")}";
+                    string when = w <= 0 ? "this week" : $"in {w} week{(w == 1 ? "" : "s")}";
                     list.Add(MakeComplaint("beds", 1, BedSpeaker(),
                         $"The shuttle lands {when} with {MainGameData.MainGameShuttleSize} more people. We only have {beds} beds for {arriving}. {bedFix}"));
                 }
@@ -1954,18 +2025,18 @@ namespace GameDevTV.RTS.MainGame
             {
                 if (who.State == ColonistState.Building)
                     return MakeComplaint("overtime", 2, who,
-                        $"I'm working overtime {job}: fatigue {who.Fatigue}, we rest at {limit}, but the build has to finish first.{others} Give the next build to someone fresher so I can take a shift off.");
+                        $"I'm working overtime {job}: fatigue {who.Fatigue}, we rest at {limit}, but the build has to finish first.{others} Give the next build to someone fresher so I can take a day off.");
                 var relief = FindShiftRelief(who);
                 string dome = BedFix().TrimEnd('.');
                 string fix = relief != null
-                    ? $"Free up a bed ({dome}) so {relief.FirstName} can take my shift."
+                    ? $"Free up a bed ({dome}) so {relief.FirstName} can take my week."
                     : $"We need a free bed ({dome}) and another {need} for {ShiftNoun(who)}.";
                 return MakeComplaint("overtime", 2, who,
                     $"I'm working overtime {job}: fatigue {who.Fatigue}, we rest at {limit}, but there's nowhere to rest: {resting} of us fill all {beds} beds and bunks.{others} {fix}");
             }
 
             return MakeComplaint("overtime", 1, who,
-                $"After this shift I'll be into overtime {job} (fatigue {who.Fatigue}, we rest at {limit}), and there's no free {need} to take over my shift.{others} Keep another {need} free for the rotation.");
+                $"After this week I'll be into overtime {job} (fatigue {who.Fatigue}, we rest at {limit}), and there's no free {need} to take over my week.{others} Keep another {need} free for the rotation.");
         }
 
         // ── Shift skill and automatic rotation (Brian t612u / t614u) ─────────────
@@ -2063,11 +2134,11 @@ namespace GameDevTV.RTS.MainGame
 
         string RotationNote(MainGameColonist from, MainGameColonist to)
         {
-            string job = ShiftNoun(from).Replace("my shift", "the shift");
+            string job = ShiftNoun(from).Replace("my week", "the week");
             // ShiftNoun uses the worker's current state; the tired one is already idle, so pass the relief once they are on the job.
             if (to.State == ColonistState.Researching) job = "research";
             else if (to.State == ColonistState.Operating && to.JobTile >= 0 && to.JobTile < Board.Tiles.Count)
-                job = $"the {MainGameData.Get(Board.At(to.JobTile).Building).DisplayName} shift";
+                job = $"the {MainGameData.Get(Board.At(to.JobTile).Building).DisplayName} week";
             bool greenhouse = to.State == ColonistState.Operating && to.JobTile >= 0 && to.JobTile < Board.Tiles.Count
                 && Board.At(to.JobTile).Building == MainGameBuildingId.Greenhouse;
             string role = greenhouse && !to.Has(ColonistTrait.Grower) ? "Generalist" : RoleName(to.Traits);
@@ -2080,17 +2151,17 @@ namespace GameDevTV.RTS.MainGame
                 int y = GreenhouseYieldFor(to);
                 bool cover = !to.Has(ColonistTrait.Grower);
                 result = cover
-                    ? $"Yield is {y} meals a shift — a Generalist covers at half a Grower's output."
-                    : $"Yield is {y} meals a shift.";
+                    ? $"Yield is {y} meals a week — a Generalist covers at half a Grower's output."
+                    : $"Yield is {y} meals a week.";
             }
             else
             {
                 int fat = ShiftFatigueFor(to);
                 result = fat < MainGameData.WorkFatiguePerWeek
-                    ? $"They tire more slowly ({fat} fatigue a shift)."
+                    ? $"They tire more slowly ({fat} fatigue a week)."
                     : fat > MainGameData.WorkFatiguePerWeek
-                        ? $"They tire faster ({fat} fatigue a shift)."
-                        : $"They tire at the usual rate ({fat} fatigue a shift).";
+                        ? $"They tire faster ({fat} fatigue a week)."
+                        : $"They tire at the usual rate ({fat} fatigue a week).";
             }
             return $"{who} took over {job} from {tired}. {result}";
         }
@@ -2237,7 +2308,7 @@ namespace GameDevTV.RTS.MainGame
             crewRequestArriveWeek = Week + MainGameData.CrewRequestArrivalWeeks;
             int beds = TotalBeds();
             int after = Roster.Count + 1;
-            message = $"A new {SkillTitle(MainGameData.ColonistSkillVeteran)} {RoleName(trait)}, {name}, lands in {MainGameData.CrewRequestArrivalWeeks} shifts. Beds {after}/{beds} after.";
+            message = $"A new {SkillTitle(MainGameData.ColonistSkillVeteran)} {RoleName(trait)}, {name}, lands in {MainGameData.CrewRequestArrivalWeeks} weeks. Beds {after}/{beds} after.";
             LastCrewRequestNote = message;
             return true;
         }
@@ -2251,7 +2322,7 @@ namespace GameDevTV.RTS.MainGame
             if (CrewRequestPending)
             {
                 int w = CrewRequestWeeksLeft;
-                string when = w <= 0 ? "this shift" : $"in {w} shift{(w == 1 ? "" : "s")}";
+                string when = w <= 0 ? "this week" : $"in {w} week{(w == 1 ? "" : "s")}";
                 return $"{crewRequestName} ({RoleName(crewRequestTrait)}) is already on the way, landing {when}.";
             }
             if (extraCrewTotal >= CrewRequestCap)
@@ -2271,7 +2342,7 @@ namespace GameDevTV.RTS.MainGame
             {
                 float weeks = food / (float)(foodNeed - yield);
                 if (food + yield < foodNeed || weeks < 3f)
-                    return $"Food would last only {(food + yield < foodNeed ? 0 : weeks):0.#} shifts with one more person ({food} rations, the colony would eat {foodNeed} a shift). Build a Solar Greenhouse first.";
+                    return $"Food would last only {(food + yield < foodNeed ? 0 : weeks):0.#} weeks with one more person ({food} rations, the colony would eat {foodNeed} a week). Build a Solar Greenhouse first.";
             }
             int have = GetStock(MainGameResourceId.Minerals);
             if (have < MainGameData.CrewRequestMaterialsCost)
@@ -2331,10 +2402,10 @@ namespace GameDevTV.RTS.MainGame
         string ShiftNoun(MainGameColonist worker)
         {
             if (worker.State == ColonistState.Researching) return "research";
-            if (IsHydroRackOperator(worker)) return "the Hydroponics Rack shift";
+            if (IsHydroRackOperator(worker)) return "the Hydroponics Rack week";
             if (worker.State == ColonistState.Operating && worker.JobTile >= 0 && worker.JobTile < Board.Tiles.Count)
-                return $"the {MainGameData.Get(Board.At(worker.JobTile).Building).DisplayName} shift";
-            return "my shift";
+                return $"the {MainGameData.Get(Board.At(worker.JobTile).Building).DisplayName} week";
+            return "my week";
         }
 
         string JobPhrase(MainGameColonist worker)
@@ -2345,6 +2416,7 @@ namespace GameDevTV.RTS.MainGame
                 case ColonistState.Operating:
                     return "on " + ShiftNoun(worker);
                 case ColonistState.Building:
+                    if (IsCableCrew(worker)) return "laying cable";
                     foreach (var site in Board.Sites)
                         if (site.Tile == worker.JobTile)
                             return $"building the {MainGameData.Get(site.Id).DisplayName}";

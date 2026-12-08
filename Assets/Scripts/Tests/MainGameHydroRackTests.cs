@@ -51,6 +51,24 @@ namespace GameDevTV.RTS.Tests
         }
 
         [Test]
+        public void HydroFitBuilder_StaysIndoors_NotEvaAtThePad()
+        {
+            var c = MainGameColony.CreateLanding();
+            c.StartMainGame();
+            c.BuilderTravelEnabled = true;
+            Assert.IsTrue(c.TryStartHydroRackFit(out string reason), reason);
+            c.TryCrewHydroFit(null);
+            MainGameColonist builder = null;
+            foreach (var p in c.Roster)
+                if (c.IsHydroRackBuilder(p)) { builder = p; break; }
+            Assert.IsNotNull(builder, "a Builder or Generalist should be fitting the rack inside the ship");
+            Assert.AreEqual(c.DotHomeTile(), builder.JobTile);
+            Assert.AreEqual(0f, builder.WalkSecondsLeft, "ship-interior fits have no walk");
+            Assert.IsFalse(c.DotIsOutdoors(builder), "fitting a Hydroponics Rack is inside the hull, not EVA");
+            Assert.IsFalse(c.IsBuilderEnRoute(builder));
+        }
+
+        [Test]
         public void TryStart_RefusesWithoutMaterials_AndRefusesASecondFit()
         {
             var c = MainGameColony.CreateLanding();
@@ -85,8 +103,8 @@ namespace GameDevTV.RTS.Tests
             Assert.AreEqual(MainGameHydroRackState.Complete, c.HydroRackState, string.Join(" | ", log2));
             StringAssert.Contains("Completed Hydroponics Rack", string.Join(" | ", log2));
             // Finishes this shift and is harvested this shift with a landing Grower (Trained = 35).
-            Assert.AreEqual(startFood - 168 + 35, c.Rations, string.Join(" | ", log2));
-            StringAssert.Contains("+35 rations from the Hydroponics Rack", string.Join(" | ", log2));
+            Assert.AreEqual(startFood - 168 + 40, c.Rations, string.Join(" | ", log2));
+            StringAssert.Contains("+40 rations from the Hydroponics Rack", string.Join(" | ", log2));
             Assert.IsNotNull(c.HydroOperator());
             Assert.IsTrue(c.HydroOperator().Has(ColonistTrait.Grower));
         }
@@ -94,8 +112,8 @@ namespace GameDevTV.RTS.Tests
         [Test]
         public void Yield_GeneralistGrowsHalf_UnpoweredGrowsNothing()
         {
-            Assert.AreEqual(35, MainGameColony.HydroYieldForTrait(ColonistTrait.Grower, MainGameData.ColonistSkillTrained));
-            Assert.AreEqual(17, MainGameColony.HydroYieldForTrait(ColonistTrait.Generalist, MainGameData.ColonistSkillTrained));
+            Assert.AreEqual(40, MainGameColony.HydroYieldForTrait(ColonistTrait.Grower, MainGameData.ColonistSkillTrained));
+            Assert.AreEqual(20, MainGameColony.HydroYieldForTrait(ColonistTrait.Generalist, MainGameData.ColonistSkillTrained));
 
             var c = MainGameColony.CreateLanding();
             c.StartMainGame();
@@ -173,14 +191,14 @@ namespace GameDevTV.RTS.Tests
         public void YieldTable_ByLevel_GrowerGeneralistAndSkill()
         {
             int T = MainGameData.ColonistSkillTrained;
-            Assert.AreEqual(35, MainGameColony.HydroYieldForTrait(ColonistTrait.Grower, T, 1));
-            Assert.AreEqual(45, MainGameColony.HydroYieldForTrait(ColonistTrait.Grower, T, 2));
-            Assert.AreEqual(55, MainGameColony.HydroYieldForTrait(ColonistTrait.Grower, T, 3));
-            Assert.AreEqual(17, MainGameColony.HydroYieldForTrait(ColonistTrait.Generalist, T, 1));
-            Assert.AreEqual(22, MainGameColony.HydroYieldForTrait(ColonistTrait.Generalist, T, 2));
-            Assert.AreEqual(27, MainGameColony.HydroYieldForTrait(ColonistTrait.Generalist, T, 3));
-            Assert.AreEqual(110, MainGameColony.HydroYieldForTrait(ColonistTrait.Grower, MainGameData.ColonistSkillExpert, 3));
-            Assert.AreEqual(27, MainGameColony.HydroYieldForTrait(ColonistTrait.Grower, MainGameData.ColonistSkillRookie, 3));
+            Assert.AreEqual(40, MainGameColony.HydroYieldForTrait(ColonistTrait.Grower, T, 1));
+            Assert.AreEqual(55, MainGameColony.HydroYieldForTrait(ColonistTrait.Grower, T, 2));
+            Assert.AreEqual(65, MainGameColony.HydroYieldForTrait(ColonistTrait.Grower, T, 3));
+            Assert.AreEqual(20, MainGameColony.HydroYieldForTrait(ColonistTrait.Generalist, T, 1));
+            Assert.AreEqual(27, MainGameColony.HydroYieldForTrait(ColonistTrait.Generalist, T, 2));
+            Assert.AreEqual(32, MainGameColony.HydroYieldForTrait(ColonistTrait.Generalist, T, 3));
+            Assert.AreEqual(130, MainGameColony.HydroYieldForTrait(ColonistTrait.Grower, MainGameData.ColonistSkillExpert, 3));
+            Assert.AreEqual(32, MainGameColony.HydroYieldForTrait(ColonistTrait.Grower, MainGameData.ColonistSkillRookie, 3));
         }
 
         [Test]
@@ -269,14 +287,14 @@ namespace GameDevTV.RTS.Tests
             var op = c.HydroOperatorFor(0);
             int food = c.Rations;
             c.EndWeek();
-            Assert.AreEqual(1, c.HydroRackLevelOf(0), "one shift in, still Mk I");
+            Assert.AreEqual(1, c.HydroRackLevelOf(0), "one week in, still Mk I");
             Assert.AreEqual(food - 84 + MainGameColony.HydroYieldFor(op, 1), c.Rations, "it keeps growing at the old level while the builders work");
             var log = c.EndWeek();
             Assert.AreEqual(2, c.HydroRackLevelOf(0), string.Join(" | ", log));
             StringAssert.Contains("upgraded to Mk II", string.Join(" | ", log));
             Assert.IsFalse(c.HydroRackUpgradingOf(0));
 
-            // Mk III: 12 Materials, 3 shifts, 55 meals at the Trained baseline.
+            // Mk III: 12 Materials, 3 shifts, 65 meals at the Trained baseline.
             have = c.GetStock(MainGameResourceId.Minerals);
             Assert.IsTrue(c.TryStartHydroRackUpgrade(0, out reason), reason);
             Assert.AreEqual(have - MainGameData.HydroRackMk3MineralCost, c.GetStock(MainGameResourceId.Minerals));
@@ -358,7 +376,7 @@ namespace GameDevTV.RTS.Tests
             var bay = StarshipInteriorLayout.Effective(MainGameColony.HydroponicsKitBayIndex, c);
             Assert.AreEqual(StarshipBayKind.HydroponicsRack, bay.Kind);
             StringAssert.Contains("Mk I", bay.Sub);
-            StringAssert.Contains("Next: Mk II, 45 meals, 2 water a shift, 8 Materials, 2 shifts", bay.Description);
+            StringAssert.Contains("Next: Mk II, 55 meals, 2 water a week, 8 Materials, 2 weeks", bay.Description);
             Assert.IsTrue(c.TryStartHydroRackUpgrade(0, out _));
             bay = StarshipInteriorLayout.Effective(MainGameColony.HydroponicsKitBayIndex, c);
             StringAssert.Contains("Mk I → Mk II", bay.Sub);
@@ -409,7 +427,7 @@ namespace GameDevTV.RTS.Tests
             Assert.IsTrue(log.Exists(l => l.Contains("no water")), string.Join("\n", log));
             var bay = MainGameColony.DescribeHydroBay(c, 0);
             StringAssert.Contains("no water", bay.Sub);
-            StringAssert.Contains("No water last shift", bay.Description);
+            StringAssert.Contains("No water last week", bay.Description);
             StringAssert.Contains("no water", c.HydroFoodFix());
             c.DebugSetWater(5);
             Assert.Greater(c.HarvestHydroRack(log, true), 0, "back to growing once there is water");

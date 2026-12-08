@@ -30,6 +30,16 @@ namespace GameDevTV.RTS.UI.Containers
         private Button enterShipButton; // PK item 30 (a)
         private readonly System.Collections.Generic.List<Button> crewTypeButtons = new();
         private bool pickingCrew;
+        // PK 33: Connect Power
+        private Button connectButton;
+        private TextMeshProUGUI connectLabel;
+        private Button confirmButton;
+        private TextMeshProUGUI confirmLabel;
+        private Button cancelButton;
+        private TextMeshProUGUI connectInfo;
+        private MainGameCablePlan connectPlan;
+        private int connectTile = -1;
+        private bool previewingConnect;
         private Canvas rootCanvas;
         private bool built;
 
@@ -106,7 +116,10 @@ namespace GameDevTV.RTS.UI.Containers
                 : "Demolish";
 
             pickingCrew = false;
+            previewingConnect = false;
+            MainGameConnectPowerVisuals.ClearRoute();
             RefreshCrewRequestButtons();
+            RefreshConnectPower();
 
             panelRt.gameObject.SetActive(true);
             PositionNear(screenPosition);
@@ -117,6 +130,8 @@ namespace GameDevTV.RTS.UI.Containers
         {
             target = null;
             pickingCrew = false;
+            previewingConnect = false;
+            MainGameConnectPowerVisuals.ClearRoute();
             if (panelRt != null)
                 panelRt.gameObject.SetActive(false);
         }
@@ -174,7 +189,7 @@ namespace GameDevTV.RTS.UI.Containers
             if (col.CrewRequestPending)
             {
                 int w = col.CrewRequestWeeksLeft;
-                string when = w <= 0 ? "this shift" : $"in {w} shift{(w == 1 ? "" : "s")}";
+                string when = w <= 0 ? "this week" : $"in {w} week{(w == 1 ? "" : "s")}";
                 requestButton.interactable = false;
                 requestLabel.text = $"{col.CrewRequestName} arriving {when}";
                 return;
@@ -205,6 +220,98 @@ namespace GameDevTV.RTS.UI.Containers
                     label.text = $"{typeName} — {reason}";
                 crewTypeButtons[i].interactable = string.IsNullOrEmpty(reason);
             }
+        }
+
+        MainGameColony ConnectColony => MainGameController.IsActive ? MainGameController.Instance.Colony : null;
+
+        /// <summary>Connect Power button, the progress line, or the route preview with Confirm / Cancel.</summary>
+        void RefreshConnectPower()
+        {
+            if (connectButton == null) return;
+            var col = ConnectColony;
+            connectTile = -1;
+            bool showButton = false, showInfo = false;
+            string info = "";
+            if (col != null && target != null && !pickingCrew
+                && MainGameController.Instance.TryResolveBuildingTile(target, out connectTile))
+            {
+                if (previewingConnect && connectPlan != null)
+                {
+                    showInfo = true;
+                    var src = col.Board.At(connectPlan.Source).Building;
+                    info = $"<b>{connectPlan.Route.Count} tiles · {connectPlan.Cost} Materials · about {connectPlan.Shifts} weeks</b>\n"
+                        + $"A crew of {MainGameColony.ConnectPowerCrewSize} builders lays {MainGameColony.ConnectPowerTilesPerShift} tiles a week, starting at the {MainGameData.Get(src).DisplayName}. The route is the yellow line."
+                        + (connectPlan.CampOnly ? "\nNo generator yet, so this ties to the Command Post's camp power." : "");
+                }
+                else if (col.TryGetCableProgress(connectTile, out int laid, out int total))
+                {
+                    showInfo = true;
+                    info = MainGameColony.CableProgressText(laid, total);
+                }
+                else if (col.NeedsPowerConnection(connectTile))
+                {
+                    showButton = true;
+                }
+                else
+                {
+                    // PK 33: when already in reach (or still building), say so — do not hide quietly.
+                    info = col.ConnectPowerMenuHint(connectTile);
+                    showInfo = !string.IsNullOrEmpty(info);
+                }
+            }
+            connectButton.gameObject.SetActive(showButton && !previewingConnect);
+            connectInfo.gameObject.SetActive(showInfo);
+            if (showInfo) connectInfo.text = info;
+            confirmButton.gameObject.SetActive(previewingConnect);
+            cancelButton.gameObject.SetActive(previewingConnect);
+            if (previewingConnect && connectPlan != null) confirmLabel.text = $"Confirm — {connectPlan.Cost} Materials";
+            if (previewingConnect)
+            {
+                if (repairButton != null) repairButton.gameObject.SetActive(false);
+                if (demolishButton != null) demolishButton.gameObject.SetActive(false);
+                if (titleText != null) titleText.text = "Connect Power";
+            }
+        }
+
+        void OnConnectPowerClicked()
+        {
+            var col = ConnectColony;
+            if (col == null || connectTile < 0) return;
+            if (!col.PlanConnectPower(connectTile, out var plan, out string reason))
+            {
+                connectInfo.gameObject.SetActive(true);
+                connectInfo.text = reason;
+                if (panelRt != null) LayoutRebuilder.ForceRebuildLayoutImmediate(panelRt);
+                return;
+            }
+            connectPlan = plan;
+            previewingConnect = true;
+            MainGameConnectPowerVisuals.ShowRoute(MainGameController.Instance, plan);
+            RefreshConnectPower();
+            if (panelRt != null) LayoutRebuilder.ForceRebuildLayoutImmediate(panelRt);
+        }
+
+        void OnConnectConfirmClicked()
+        {
+            var col = ConnectColony;
+            if (col == null || connectTile < 0) { Hide(); return; }
+            col.TryStartConnectPower(connectTile, out string message);
+            GameDevTV.RTS.UI.MainGameHUD.Instance?.PrependNote(message);
+            Hide();
+        }
+
+        void OnConnectCancelClicked()
+        {
+            previewingConnect = false;
+            MainGameConnectPowerVisuals.ClearRoute();
+            if (target != null && titleText != null)
+                titleText.text = target.ResolvedBuildingSO != null ? target.ResolvedBuildingSO.Name : target.name;
+            bool canRepair = target != null && target.Progress.State == BuildingProgress.BuildingState.Completed
+                && target.CurrentHealth < target.MaxHealth;
+            if (repairButton != null) repairButton.gameObject.SetActive(canRepair);
+            if (demolishButton != null) demolishButton.gameObject.SetActive(true);
+            RefreshConnectPower();
+            if (panelRt != null) LayoutRebuilder.ForceRebuildLayoutImmediate(panelRt);
         }
 
         void OnEnterShipClicked()
@@ -364,6 +471,31 @@ namespace GameDevTV.RTS.UI.Containers
             requestButton.onClick.AddListener(OnRequestCrewClicked);
             requestLabel.text = "Request crew";
             requestButton.gameObject.SetActive(false);
+
+            connectInfo = CreateLabel(panelGo.transform, "Connect Info", font, 13f, FontStyles.Normal);
+            connectInfo.textWrappingMode = TextWrappingModes.Normal;
+            connectInfo.color = new Color(1f, 0.9f, 0.5f, 1f);
+            connectInfo.GetComponent<LayoutElement>().preferredHeight = 78f;
+            connectInfo.gameObject.SetActive(false);
+
+            connectButton = CreateMenuButton(panelGo.transform, "Connect Power Button", out connectLabel, font);
+            connectButton.onClick.AddListener(OnConnectPowerClicked);
+            connectLabel.text = "Connect Power";
+            connectLabel.fontStyle = FontStyles.Bold;
+            connectLabel.color = new Color(1f, 0.85f, 0.25f, 1f);
+            connectButton.gameObject.SetActive(false);
+
+            confirmButton = CreateMenuButton(panelGo.transform, "Confirm Connect Button", out confirmLabel, font);
+            confirmButton.onClick.AddListener(OnConnectConfirmClicked);
+            confirmLabel.text = "Confirm";
+            confirmLabel.fontStyle = FontStyles.Bold;
+            confirmLabel.color = new Color(0.55f, 1f, 0.6f, 1f);
+            confirmButton.gameObject.SetActive(false);
+
+            cancelButton = CreateMenuButton(panelGo.transform, "Cancel Connect Button", out var cancelLabel, font);
+            cancelButton.onClick.AddListener(OnConnectCancelClicked);
+            cancelLabel.text = "Cancel";
+            cancelButton.gameObject.SetActive(false);
 
             var types = new[]
             {

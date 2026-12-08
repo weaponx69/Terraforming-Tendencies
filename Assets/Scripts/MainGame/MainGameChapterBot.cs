@@ -93,7 +93,7 @@ namespace GameDevTV.RTS.MainGame
         public static string Report()
         {
             var sb = new StringBuilder();
-            sb.AppendLine($"shifts={Shifts}");
+            sb.AppendLine($"weeks={Shifts}");
             foreach (var kv in Errors) sb.AppendLine($"ERR {kv.Value}: {kv.Key}");
             foreach (var kv in Lint) sb.AppendLine($"LINT {kv.Value}: {kv.Key}");
             foreach (var e in Events) sb.AppendLine("EVENT " + e);
@@ -241,7 +241,7 @@ namespace GameDevTV.RTS.MainGame
             if (cont != null) { cont.onClick.Invoke(); return "act:continue"; }
             // Play like a person: Next shift lets the clock run (days off, builds and rest happen on clock days).
             // Pressing only Pause + End Shift leaves the Deep-Core build and crew mood stuck (see PK proposed item, GB-46).
-            var pause = Find(s => s == "Next shift");
+            var pause = Find(s => s == "Next week");
             if (pause != null)
             {
                 if (shotReportWeek != c.Week)
@@ -396,11 +396,11 @@ namespace GameDevTV.RTS.MainGame
                 var ih = fresh;
                 seenImpending.Add(ih);
                 HazardLog.Add($"w{c.Week} IMPENDING {ih.Kind} in {ih.ShiftsLeft} ({ih.Source})");
-                Events.Add($"w{c.Week} IMPENDING {ih.Kind} in {ih.ShiftsLeft} shifts from {ih.Source}");
+                Events.Add($"w{c.Week} IMPENDING {ih.Kind} in {ih.ShiftsLeft} weeks from {ih.Source}");
                 if (!impendingShot)
                 {
                     impendingShot = true;
-                    hud?.ShowNote(new List<string> { $"Impending {MainGameHazardData.HazardName(ih.Kind)} in {ih.ShiftsLeft} shifts: the price of the {ih.Source}." });
+                    hud?.ShowNote(new List<string> { $"Impending {MainGameHazardData.HazardName(ih.Kind)} in {ih.ShiftsLeft} weeks: the price of the {ih.Source}." });
                     return $"SHOT:impending_{ih.Kind}_w{c.Week}";
                 }
             }
@@ -412,7 +412,7 @@ namespace GameDevTV.RTS.MainGame
                     var crew = c.CrewAt(t.Index, ColonistState.Building);
                     if (crew.Count == 0) continue;
                     repairShot = true;
-                    string line = $"{crew[0].Name} is repairing the {MainGameData.Get(t.Building).DisplayName} after the {MainGameHazardData.HazardName((MainGameHazard)t.BrokenBy)}: {t.RepairLeft} shift{(t.RepairLeft == 1 ? "" : "s")} left.";
+                    string line = $"{crew[0].Name} is repairing the {MainGameData.Get(t.Building).DisplayName} after the {MainGameHazardData.HazardName((MainGameHazard)t.BrokenBy)}: {t.RepairLeft} week{(t.RepairLeft == 1 ? "" : "s")} left.";
                     Events.Add($"w{c.Week} REPAIR {line}");
                     hud?.ShowNote(new List<string> { line });
                     return $"SHOT:repair_w{c.Week}";

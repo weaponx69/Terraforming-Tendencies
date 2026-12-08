@@ -579,7 +579,7 @@ namespace GameDevTV.RTS.Player
         }
 
         /// <summary>
-        /// Under Colony Acts, terraforming buildings generate on week spend.
+        /// Under Colony Acts, terraforming buildings generate on shift spend.
         /// Config Temperature/Atmosphere/WaterGeneration are amounts <b>per week</b>
         /// (× efficiency × adjacency combo), applied once per spent week.
         /// </summary>
@@ -1132,7 +1132,7 @@ namespace GameDevTV.RTS.Player
         }
 
         /// <summary>
-        /// Dry-run of weekly climate rates (applied on week spend) + on-place geology/pair pulses.
+        /// Dry-run of weekly climate rates (applied on shift spend) + on-place geology/pair pulses.
         /// </summary>
         private static void FillClimateNumbers(
             PlacementComboPreview preview, BuildingSO building, string tag, Vector3 worldPos)

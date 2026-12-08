@@ -223,7 +223,7 @@ namespace GameDevTV.RTS.MainGame
                     int done = colony.CrewQuartersWeeksDoneOf(q);
                     int total = System.Math.Max(1, colony.CrewQuartersWeeksTotalOf(q));
                     return new StarshipBay(deck, bay, StarshipBayKind.CrewQuartersKit,
-                        QuartersName(q), $"Fitting · shift {done} of {total}",
+                        QuartersName(q), $"Fitting · week {done} of {total}",
                         $"Builders have carried the crates out and are fitting {per} bunks in this bay. The bunks count as beds when the work finishes.");
                 case MainGameHydroRackState.Complete:
                     return new StarshipBay(deck, bay, StarshipBayKind.CrewQuarters,
@@ -234,7 +234,7 @@ namespace GameDevTV.RTS.MainGame
                     return new StarshipBay(deck, bay, StarshipBayKind.CrewQuartersKit,
                         CrewQuartersBayName(q), $"Fit {per} bunks",
                         $"Leftover colony-kit crates fill this bay. Builders can carry them out and fit {per} bunks. " +
-                        $"Click to start: {MainGameData.CrewQuartersMineralCost} Materials, {MainGameData.CrewQuartersBuildWeeks} shifts, " +
+                        $"Click to start: {MainGameData.CrewQuartersMineralCost} Materials, {MainGameData.CrewQuartersBuildWeeks} weeks, " +
                         $"with a Builder or Generalist inside the ship, one ship job at a time. The bunks count as beds like Habitat beds.");
             }
         }

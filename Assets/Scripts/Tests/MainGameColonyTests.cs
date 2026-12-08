@@ -591,7 +591,7 @@ namespace GameDevTV.RTS.Tests
             StringAssert.Contains("12 people · working", stats);
             StringAssert.Contains("→ Find ice", stats);
             StringAssert.Contains("Beds " + MainGameData.ShipStartBunks + "/" + MainGameData.BedsGoal, stats);
-            StringAssert.Contains("Air 50 · need 6/shift", stats);
+            StringAssert.Contains("Air 50 · need 6/week", stats);
             StringAssert.Contains("No build on the board.", stats);
         }
 
@@ -620,7 +620,7 @@ namespace GameDevTV.RTS.Tests
             c.DebugPlaceComplete(1, MainGameBuildingId.Habitat);
             c.DebugPlaceComplete(2, MainGameBuildingId.Habitat);
             string stats = c.StatsText();
-            // Two Habitats (20) plus the ship's 12 bunks = 32, which meets the 30-bed goal (t89u).
+            // Two Habitats (20) plus the ship's 12 bunks = 32, which meets the 20-bed goal (back to 20, Brian t136u).
             StringAssert.Contains("→ Beds 32/" + MainGameData.BedsGoal, stats);
             StringAssert.Contains("32 are ready", stats);
             StringAssert.Contains("✓ Find ice", stats);
@@ -777,11 +777,11 @@ namespace GameDevTV.RTS.Tests
 
                 clock.TickPendingDayStep();
                 Assert.IsTrue(clock.DayStepActive);
-                Assert.AreEqual(MainGameTimeLapse.Speed.Normal, clock.CurrentSpeed);
-                clock.NotePlay(); // free while the day runs
+                Assert.AreEqual(MainGameTimeLapse.Speed.Fastest, clock.CurrentSpeed, "PK item 37: the step runs one hour at 1000x");
+                clock.NotePlay(); // free while the step runs
                 Assert.AreEqual(0, clock.PlaysLeft);
 
-                float day = MainGameTimeLapse.SecondsPerColonyDay;
+                float day = MainGameTimeLapse.PlayStepSeconds;
                 clock.AdvancePlayClock(day * 0.5f);
                 Assert.IsTrue(clock.DayStepActive);
                 clock.AdvancePlayClock(day * 0.6f);
@@ -1484,6 +1484,42 @@ namespace GameDevTV.RTS.Tests
         }
 
         [Test]
+        public void TryExplainSurveyTeamBlock_DoesNotChangeState()
+        {
+            var c = MainGameColony.CreateLanding();
+            c.DebugSetRoster(new[] { ("Ava Reyes", ColonistTrait.Surveyor), ("Malik Haddad", ColonistTrait.Surveyor) });
+            foreach (var p in c.Roster) p.Hungry = true;
+            Assert.IsTrue(c.TryExplainSurveyTeamBlock(3, out string why));
+            StringAssert.Contains("hungry", why);
+            Assert.AreEqual(0, c.SurveyTeam().Count);
+            Assert.IsTrue(c.TryExplainSurveyTeamBlock(3, out _));
+        }
+
+        [Test]
+        public void Guidance_SurveyBlockedByHunger_HintLeadsWithBlocker()
+        {
+            var c = MainGameColony.CreateLanding();
+            c.DebugSetRoster(new[] { ("Ava Reyes", ColonistTrait.Surveyor), ("Malik Haddad", ColonistTrait.Surveyor) });
+            foreach (var p in c.Roster) p.Hungry = true;
+            string hint = MainGameGuidance.ActionHint(c, out _, out _);
+            StringAssert.StartsWith("DO THIS: No volunteers", hint);
+            StringAssert.Contains("hungry", hint);
+            StringAssert.DoesNotContain("DO THIS: FIND ICE FIRST", hint);
+            StringAssert.Contains("Then:", hint);
+        }
+
+        [Test]
+        public void Guidance_SurveyBlockedByRations_HintLeadsWithBlocker()
+        {
+            var c = MainGameColony.CreateLanding();
+            c.DebugSetRations(0);
+            string hint = MainGameGuidance.ActionHint(c, out _, out _);
+            StringAssert.Contains("DO THIS: Survey Team needs 6 rations", hint);
+            StringAssert.Contains("you have 0", hint);
+            StringAssert.Contains("Then:", hint);
+        }
+
+        [Test]
         public void SurveyTeam_OnlyOneFree_SaysWho()
         {
             var c = MainGameColony.CreateLanding();
@@ -1588,7 +1624,7 @@ namespace GameDevTV.RTS.Tests
             lush.DebugPlaceComplete(6, MainGameBuildingId.Commons);
             var log = lush.EndWeek();
             plain.EndWeek();
-            Assert.IsTrue(log.Exists(l => l.Contains("The Commons filled this shift — Faith +1.")));
+            Assert.IsTrue(log.Exists(l => l.Contains("The Commons filled this week — Faith +1.")));
             Assert.AreEqual(1, log.FindAll(l => l.Contains("Faith +1")).Count, "Faith gain is capped at +1 even with two Commons");
             Assert.AreEqual(plain.Faith + MainGameData.CommonsFaithGain, lush.Faith);
             Assert.AreEqual(plain.Satisfaction + (MainGameData.CommonsDayOffMoraleGain - MainGameData.DayOffMoraleGain),
@@ -1764,19 +1800,19 @@ namespace GameDevTV.RTS.Tests
         {
             var c = MainGameColony.CreateLanding();
             c.DebugSetRations(80);
-            Assert.IsTrue(HasAlert(c, "Food runs out this shift — 4 meals short."));
+            Assert.IsTrue(HasAlert(c, "Food runs out this week — 4 meals short."));
             c.DebugSetRations(200);
-            Assert.IsTrue(HasAlert(c, "Rations run out in about 2.4 shifts"));
+            Assert.IsTrue(HasAlert(c, "Rations run out in about 2.4 weeks"));
         }
 
         [Test]
         public void Alerts_WasteAndShuttle_WarnAhead()
         {
             var c = Crowd(20);
-            Assert.IsTrue(HasAlert(c, "Waste passes 40 this shift"));
+            Assert.IsTrue(HasAlert(c, "Waste passes 40 this week"));
             var s = MainGameColony.CreateLanding();
             s.DebugScheduleShuttle(s.Week + 1);
-            Assert.IsTrue(HasAlert(s, "Shuttle lands in 1 shift with 6 more — waste 12/18 a day"));
+            Assert.IsTrue(HasAlert(s, "Shuttle lands in 1 week with 6 more — waste 12/18 a day"));
         }
 
         static MainGameColony.ColonistComplaint Complaint(MainGameColony c, string key) =>
@@ -1800,7 +1836,7 @@ namespace GameDevTV.RTS.Tests
             var food = Complaint(c, "food");
             Assert.IsNotNull(food);
             Assert.AreEqual(1, food.Level);
-            StringAssert.Contains("about 2.4 shifts of food left (200 rations, we eat 84 a shift)", food.Text);
+            StringAssert.Contains("about 2.4 weeks of food left (200 rations, we eat 84 a week)", food.Text);
             Assert.IsFalse(string.IsNullOrEmpty(food.Speaker));
             StringAssert.StartsWith(food.Speaker + " (", food.Line);
         }
@@ -1824,7 +1860,7 @@ namespace GameDevTV.RTS.Tests
             var beds = Complaint(c, "beds");
             Assert.IsNotNull(beds);
             Assert.AreEqual(1, beds.Level);
-            StringAssert.Contains("The shuttle lands in 2 shifts with 6 more people. We only have 12 beds for 18.", beds.Text);
+            StringAssert.Contains("The shuttle lands in 2 weeks with 6 more people. We only have 12 beds for 18.", beds.Text);
         }
 
         [Test]
@@ -1866,7 +1902,7 @@ namespace GameDevTV.RTS.Tests
             Assert.IsNotNull(ot);
             Assert.AreEqual(1, ot.Level);
             Assert.AreEqual(w.Name, ot.Speaker);
-            StringAssert.Contains("After this shift I'll be into overtime on the Atmosphere Processor shift (fatigue 70, we rest at 80), and there's no free Engineer to take over my shift.", ot.Text);
+            StringAssert.Contains("After this week I'll be into overtime on the Atmosphere Processor week (fatigue 70, we rest at 80), and there's no free Engineer to take over my week.", ot.Text);
         }
 
         [Test]
@@ -1896,7 +1932,7 @@ namespace GameDevTV.RTS.Tests
             Assert.IsNotNull(ot);
             Assert.AreEqual(2, ot.Level);
             Assert.AreEqual(w.Name, ot.Speaker);
-            StringAssert.Contains("I'm working overtime on the Atmosphere Processor shift: fatigue 85, we rest at 80, but there's nowhere to rest: 12 of us fill all 12 beds and bunks.", ot.Text);
+            StringAssert.Contains("I'm working overtime on the Atmosphere Processor week: fatigue 85, we rest at 80, but there's nowhere to rest: 12 of us fill all 12 beds and bunks.", ot.Text);
             w.Fatigue = 20; // rested
             Assert.IsNull(Complaint(c, "overtime"));
         }
@@ -1925,9 +1961,9 @@ namespace GameDevTV.RTS.Tests
             c.EndWeek();
             Assert.AreEqual(ColonistState.Operating, relief.State);
             Assert.AreNotEqual(ColonistState.Operating, w.State);
-            StringAssert.Contains("took over the Atmosphere Processor shift", c.LastRotationNote);
+            StringAssert.Contains("took over the Atmosphere Processor week", c.LastRotationNote);
             StringAssert.Contains("Veteran Engineer, skill 3", c.LastRotationNote);
-            StringAssert.Contains("tire more slowly (10 fatigue a shift)", c.LastRotationNote);
+            StringAssert.Contains("tire more slowly (10 fatigue a week)", c.LastRotationNote);
         }
 
         [Test]
@@ -1960,7 +1996,7 @@ namespace GameDevTV.RTS.Tests
             c.EndWeek();
             Assert.AreEqual(ColonistState.Operating, cover.State);
             StringAssert.Contains("Generalist covers at half a Grower's output", c.LastRotationNote);
-            StringAssert.Contains("Yield is 35 meals a shift", c.LastRotationNote);
+            StringAssert.Contains("Yield is 35 meals a week", c.LastRotationNote);
         }
 
         [Test]
@@ -2006,7 +2042,7 @@ namespace GameDevTV.RTS.Tests
             c.DebugSetRations(400);
             Assert.IsTrue(c.TryRequestCrew(ColonistTrait.Engineer, out string booked));
             StringAssert.Contains("Veteran Engineer", booked);
-            StringAssert.Contains("lands in 2 shifts", booked);
+            StringAssert.Contains("lands in 2 weeks", booked);
             Assert.AreEqual(c.GetStock(MainGameResourceId.Minerals), MainGameData.StartingMinerals - MainGameData.CrewRequestMaterialsCost);
             int before = c.Roster.Count;
             c.EndWeek();
@@ -2019,7 +2055,7 @@ namespace GameDevTV.RTS.Tests
             StringAssert.Contains("landed and is ready for the rotation", c.LastCrewRequestNote);
             var food = Complaint(c, "food");
             Assert.IsNotNull(food);
-            StringAssert.Contains("we eat 133 a shift", food.Text);
+            StringAssert.Contains("we eat 133 a week", food.Text);
         }
 
         [Test]
@@ -2096,7 +2132,7 @@ namespace GameDevTV.RTS.Tests
             var log = new List<string>
             {
                 "Tomas and Lena started the Habitat Domes.",
-                "Heads up: Water runs low in about 1.5 shifts — ice above 8 can be refined into water."
+                "Heads up: Water runs low in about 1.5 weeks — ice above 8 can be refined into water."
             };
             var before = new MainGameWeekMemory { Satisfaction = 80, Faith = 80, Oxygen = 40, Step = 0, Storm = false };
             var briefing = MainGameWeekBriefing.Compose(c, log, before);
@@ -2239,8 +2275,8 @@ namespace GameDevTV.RTS.Tests
             }
             Assert.IsNotNull(atPlant, "an Engineer runs the Atmosphere Processor");
             Assert.IsNotNull(atGreenhouse, "a Grower runs the Greenhouse");
-            Assert.IsTrue(c.DotIsOutdoors(atPlant), "Atmosphere Processor shift is EVA");
-            Assert.IsFalse(c.DotIsOutdoors(atGreenhouse), "Greenhouse shift is indoors");
+            Assert.IsTrue(c.DotIsOutdoors(atPlant), "Atmosphere Processor week is EVA");
+            Assert.IsFalse(c.DotIsOutdoors(atGreenhouse), "Greenhouse week is indoors");
         }
 
         [Test]
@@ -2258,10 +2294,10 @@ namespace GameDevTV.RTS.Tests
             foreach (var p in c.Roster) Assert.IsTrue(p.Hungry);
             Assert.IsFalse(c.TryReserveSurveyTeam(3, out string why));
             StringAssert.Contains("hungry", why);
-            StringAssert.Contains("grows 70 meals a shift", why);
+            StringAssert.Contains("grows 70 meals a week", why);
             StringAssert.Contains("needs 84", why);
             StringAssert.Contains("Build another", why);
-            Assert.IsTrue(HasAlert(c, "grows 70 meals a shift"));
+            Assert.IsTrue(HasAlert(c, "grows 70 meals a week"));
         }
 
         [Test]
@@ -2501,6 +2537,38 @@ namespace GameDevTV.RTS.Tests
             string msg = MainGameGuidance.SurveyCompleteHint(c, wantMoreSurvey: true);
             StringAssert.Contains("play another Survey Team card to keep exploring", msg);
             Assert.IsNull(MainGameGuidance.SurveyTeamHoldWarning(c));
+        }
+
+        [Test]
+        public void SurveyCompleteHint_Step4SecondIceFound_NamesTheNewDepositNotTheFirst()
+        {
+            var c = MainGameColony.CreateLanding();
+            c.StartMainGame();
+            c.DebugSetProgress(4, 12);
+            SeedFirstAndSecondIce(c);
+            c.RevealIceTilesForSurvey(new List<int> { 10 });
+            Assert.IsTrue(c.SecondIceObjectiveFound);
+            Assert.IsTrue(c.ShouldShowAquiferGhost(10));
+
+            string msg = MainGameGuidance.SurveyCompleteHint(c, wantMoreSurvey: false);
+            StringAssert.Contains("second ice found", msg);
+            StringAssert.Contains("new ice", msg);
+            StringAssert.DoesNotContain("second ice stays locked", msg);
+        }
+
+        [Test]
+        public void AquiferCoversBoardIce_OnlyWhenAquiferIsWithinHarvestOfThatPad()
+        {
+            var c = MainGameColony.CreateLanding();
+            c.StartMainGame();
+            c.SetDistanceFn((a, b) => System.Math.Abs(a - b));
+            while (c.Board.Tiles.Count < 24)
+                c.Board.Tiles.Add(new MainGameTile { Index = c.Board.Tiles.Count });
+            SeedFirstAndSecondIce(c, first: 2, second: 10);
+            c.DebugPlaceComplete(4, MainGameBuildingId.Aquifer); // reaches first ice (dist 2), not second (dist 6)
+            Assert.IsTrue(MainGameRevealGhosts.AquiferCoversBoardIce(c, 2));
+            Assert.IsFalse(MainGameRevealGhosts.AquiferCoversBoardIce(c, 10),
+                "first aquifer must not suppress the second-ice ghost when it is out of harvest range");
         }
 
         [Test]
@@ -2903,16 +2971,17 @@ namespace GameDevTV.RTS.Tests
             {
                 if (c.Board.At(i).Building == MainGameBuildingId.None) { tile = i; break; }
             }
+            var log = new System.Collections.Generic.List<string>();
+            // Ship's 12 bunks alone are short of the 20-bed goal (Brian t136u).
+            Assert.Less(c.BaseBeds(), MainGameData.BedsGoal);
+            c.StoryCheck(log);
+            Assert.AreEqual(3, c.MainGameStep);
             c.DebugPlaceComplete(tile, MainGameBuildingId.Habitat);
             c.Board.At(tile).UpgradeTier = 2;
             Assert.AreEqual(18 + MainGameData.ShipStartBunks, c.TotalBeds());
             Assert.AreEqual(10 + MainGameData.ShipStartBunks, c.BaseBeds());
             Assert.AreEqual(8, c.TotalBeds() - c.BaseBeds(), "the upgrade bonus is in TotalBeds but not in BaseBeds");
-            var log = new System.Collections.Generic.List<string>();
-            c.StoryCheck(log);
-            // Ship's 12 bunks + one Habitat = 22 base beds, short of 30 (t89u). The +8 upgrade bonus must not clear the gate.
-            Assert.AreEqual(3, c.MainGameStep);
-            GiveTwoHabitats(c);
+            // The gate reads BaseBeds: 12 + one Habitat = 22 clears 20.
             Assert.GreaterOrEqual(c.BaseBeds(), MainGameData.BedsGoal);
             c.StoryCheck(log);
             Assert.AreEqual(4, c.MainGameStep);
@@ -2936,7 +3005,7 @@ namespace GameDevTV.RTS.Tests
             Assert.IsTrue(c.TryUpgradeBuilding(tile, out string note));
             Assert.AreEqual(4, c.IceConsumedFor(t));
             Assert.AreEqual(16, c.OxygenProducedFor(t));
-            StringAssert.Contains("12 air a shift (ice use stays 4) → 16 air a shift (ice use stays 4)", note);
+            StringAssert.Contains("12 air a week (ice use stays 4) → 16 air a week (ice use stays 4)", note);
             StringAssert.Contains("ice use stays 4", note);
             Assert.AreEqual(4, MainGameData.Get(MainGameBuildingId.Oxygen).IceConsumedPerWeek);
         }
@@ -3181,7 +3250,7 @@ namespace GameDevTV.RTS.Tests
             System.Action hold = () => c.DebugSetClimate(0.07f, -48f, 0f); // meets warming, polar and Armstrong at once
             hold();
             c.EndWeek();
-            Assert.AreEqual(1, c.TerraformMilestone, "one goal per shift");
+            Assert.AreEqual(1, c.TerraformMilestone, "one goal per week");
             Assert.AreEqual("terraform:warming", c.PeekPendingUpgradeJuncture());
             Assert.AreEqual(MainGameWorksData.LandingYear + 12, c.Year);
             StringAssert.Contains("Year 2196", c.JunctureHeading("terraform:warming"));
@@ -3191,7 +3260,7 @@ namespace GameDevTV.RTS.Tests
             {
                 hold();
                 c.EndWeek();
-                Assert.AreEqual(1, c.TerraformMilestone, "pacing: the next goal waits " + MainGameWorksData.MinShiftsPerGoal + " shifts");
+                Assert.AreEqual(1, c.TerraformMilestone, "pacing: the next goal waits " + MainGameWorksData.MinShiftsPerGoal + " weeks");
                 StringAssert.Contains("counts in", c.LastTerraformNote);
             }
             hold();
@@ -3443,12 +3512,12 @@ namespace GameDevTV.RTS.Tests
                 c.EndWeek();
                 shifts++;
                 if (c.TerraformMilestone > g)
-                    log.AppendLine($"shift {shifts}: {MainGameWorksData.Goals[g].Title} — {c.TerraformMetersLine()}");
+                    log.AppendLine($"week {shifts}: {MainGameWorksData.Goals[g].Title} — {c.TerraformMetersLine()}");
                 while (c.HasPendingUpgradeJuncture) c.AcknowledgeUpgradeJuncture();
                 Assert.IsFalse(c.ContractCancelled, c.ContractMessage);
             }
-            UnityEngine.Debug.Log("[FullChapter] " + shifts + " shifts\n" + log);
-            Assert.IsTrue(c.LivingPlanetWon, $"no win after {shifts} shifts at goal {c.TerraformMilestone}: {c.TerraformMetersLine()}\n{log}");
+            UnityEngine.Debug.Log("[FullChapter] " + shifts + " weeks\n" + log);
+            Assert.IsTrue(c.LivingPlanetWon, $"no win after {shifts} weeks at goal {c.TerraformMilestone}: {c.TerraformMetersLine()}\n{log}");
             Assert.AreEqual(MainGameWorksData.Goals.Length, c.TerraformMilestone);
             Assert.AreEqual(MainGameWorksData.LandingYear + 12 * MainGameWorksData.Goals.Length, c.Year);
             Assert.IsTrue(c.Breathable);
@@ -4446,30 +4515,30 @@ namespace GameDevTV.RTS.Tests
             foreach (var s in c.PlanetSectors) if (s.Founded && !s.IsHome) outpostEat += s.Crew.Count * 7;
             int foodWant = (people + 3) * 7 + outpostEat;
             if (Building(c, MainGameBuildingId.Greenhouse) * MainGameData.GreenhouseRationsPerWeek * 9 / 10 < foodWant && Place(c, MainGameBuildingId.Greenhouse))
-                notes.AppendLine($"shift {shift}: Greenhouse #{Building(c, MainGameBuildingId.Greenhouse)} (people {people})");
+                notes.AppendLine($"week {shift}: Greenhouse #{Building(c, MainGameBuildingId.Greenhouse)} (people {people})");
             // Air: one processor (and its Windmill) per 24 breathers; ice for them.
             int procs = Building(c, MainGameBuildingId.Oxygen);
             if (procs * 12 < (people + 3) * MainGameData.O2PerColonist + 2 && mats() >= 14 + 18)
             {
-                if (Place(c, MainGameBuildingId.Oxygen)) { Place(c, MainGameBuildingId.WindTurbine); notes.AppendLine($"shift {shift}: Processor #{procs + 1}"); }
+                if (Place(c, MainGameBuildingId.Oxygen)) { Place(c, MainGameBuildingId.WindTurbine); notes.AppendLine($"week {shift}: Processor #{procs + 1}"); }
             }
             int iceNeed = Building(c, MainGameBuildingId.Oxygen) * 4 + System.Math.Max(0, people - 12 - people * 7 / 20) / 2 + 1;
             int iceLeft = 0;
             foreach (var t in c.Board.Tiles) if (t.Feature == MainGameFeature.Ice) iceLeft += t.DepositLeft;
             if (Building(c, MainGameBuildingId.Aquifer) * 8 < iceNeed && iceLeft > 0 && Place(c, MainGameBuildingId.Aquifer))
-                notes.AppendLine($"shift {shift}: Aquifer #{Building(c, MainGameBuildingId.Aquifer)} (ice left on the map {iceLeft})");
+                notes.AppendLine($"week {shift}: Aquifer #{Building(c, MainGameBuildingId.Aquifer)} (ice left on the map {iceLeft})");
             // Beds and waste: domes for the next ship, until the win population has room.
             bool wasteShort = c.WasteCapacityPerDay < people + 2;
             if ((c.FreeBeds < 3 && c.PopulationTotal < MainGameWorksData.WinPopulation + 3 || wasteShort) && Place(c, MainGameBuildingId.Habitat))
-                notes.AppendLine($"shift {shift}: Habitat #{Building(c, MainGameBuildingId.Habitat)} (beds {c.TotalBeds()}, people {people})");
+                notes.AppendLine($"week {shift}: Habitat #{Building(c, MainGameBuildingId.Habitat)} (beds {c.TotalBeds()}, people {people})");
             if (Building(c, MainGameBuildingId.Commons) * MainGameData.CommonsRestSeats < people - 6 && c.Satisfaction < 70 && Place(c, MainGameBuildingId.Commons))
-                notes.AppendLine($"shift {shift}: Commons #{Building(c, MainGameBuildingId.Commons)}");
+                notes.AppendLine($"week {shift}: Commons #{Building(c, MainGameBuildingId.Commons)}");
             // Camps: the Highlands trade route for Materials; a polar camp for the release stations.
             if (!c.PlanetSectors[highlands].Founded && c.WhyCannotFoundCamp(highlands).Length == 0 && c.TryFoundCamp(highlands))
-                notes.AppendLine($"shift {shift}: founded Tharsis Highlands");
+                notes.AppendLine($"week {shift}: founded Tharsis Highlands");
             else if (c.PlanetSectors[highlands].Founded && !c.PlanetSectors[polar].Founded && c.Built(MainGamePlanetProject.NanorodLoft) + c.Queued(MainGamePlanetProject.NanorodLoft) > 0
                 && c.WhyCannotFoundCamp(polar).Length == 0 && c.TryFoundCamp(polar))
-                notes.AppendLine($"shift {shift}: founded the polar camp");
+                notes.AppendLine($"week {shift}: founded the polar camp");
             foreach (var s in c.PlanetSectors)
                 if (s.Founded && !s.IsHome && s.Crew.Count > 0 && s.Rations < s.Crew.Count * 7 * 2 && c.AvailableRations > foodWant)
                     c.TrySendSupplies(s.Index);
@@ -4502,7 +4571,7 @@ namespace GameDevTV.RTS.Tests
                 if (!Want(pr)) continue;
                 if (mats() - MainGameWorksData.Def(pr).Cost < 0) return;
                 string why = c.WhyCannotStartProject(pr);
-                if (why.Length == 0) { c.TryStartProject(pr); notes.AppendLine($"shift {shift}: started {MainGameWorksData.Def(pr).Name}"); continue; }
+                if (why.Length == 0) { c.TryStartProject(pr); notes.AppendLine($"week {shift}: started {MainGameWorksData.Def(pr).Name}"); continue; }
                 if (why.Contains("Materials")) return;
             }
         }
@@ -4544,16 +4613,16 @@ namespace GameDevTV.RTS.Tests
                 minRations = System.Math.Min(minRations, c.Rations);
                 minAir = System.Math.Min(minAir, c.Oxygen);
                 if (c.TerraformMilestone > g)
-                    goals.AppendLine($"shift {shifts}: {MainGameWorksData.Goals[g].Title} — {c.TerraformMetersLine()} · Materials {c.GetStock(MainGameResourceId.Minerals)}");
+                    goals.AppendLine($"week {shifts}: {MainGameWorksData.Goals[g].Title} — {c.TerraformMetersLine()} · Materials {c.GetStock(MainGameResourceId.Minerals)}");
                 while (c.HasPendingUpgradeJuncture) c.AcknowledgeUpgradeJuncture();
             }
             int iceLeft = 0;
             foreach (var t in c.Board.Tiles) if (t.Feature == MainGameFeature.Ice) iceLeft += t.DepositLeft;
             var report = new System.Text.StringBuilder();
-            report.AppendLine($"{(c.LivingPlanetWon ? "WON" : "NOT WON")} after {shifts} shifts at goal {c.TerraformMilestone}/{MainGameWorksData.Goals.Length}: {c.TerraformMetersLine()}");
+            report.AppendLine($"{(c.LivingPlanetWon ? "WON" : "NOT WON")} after {shifts} weeks at goal {c.TerraformMilestone}/{MainGameWorksData.Goals.Length}: {c.TerraformMetersLine()}");
             report.AppendLine($"People {c.PopulationTotal} (settlers {c.SettlersLanded}, born {c.BornOnMars}, retired {c.Retirements}); min satisfaction {minSat}; min rations {minRations}; min air {minAir}; Materials {c.GetStock(MainGameResourceId.Minerals)}; mine left {mineLeft[0]}; ice left {iceLeft}");
             report.AppendLine($"Buildings: GH {c.CountFinished(MainGameBuildingId.Greenhouse)}, Hab {c.CountFinished(MainGameBuildingId.Habitat)}, Proc {c.CountFinished(MainGameBuildingId.Oxygen)}, Aq {c.CountFinished(MainGameBuildingId.Aquifer)}, Commons {c.CountFinished(MainGameBuildingId.Commons)}");
-            foreach (var kv in fails) report.AppendLine($"FAIL POINT {kv.Key}: {kv.Value.Count} shifts, first at {kv.Value[0]}" + (kv.Value.Count > 1 ? $", last at {kv.Value[kv.Value.Count - 1]}" : ""));
+            foreach (var kv in fails) report.AppendLine($"FAIL POINT {kv.Key}: {kv.Value.Count} weeks, first at {kv.Value[0]}" + (kv.Value.Count > 1 ? $", last at {kv.Value[kv.Value.Count - 1]}" : ""));
             report.AppendLine("GOALS\n" + goals);
             report.AppendLine("BUILDS\n" + notes);
             LastUnassistedReport = report.ToString();
@@ -4942,7 +5011,7 @@ namespace GameDevTV.RTS.Tests
             d.DebugSetWater(200);
             d.DebugSetIce(9);
             d.EndWeek();
-            Assert.AreEqual(0, d.GetStock(MainGameResourceId.Methane), "4 ice to the processor this shift, 4 kept for its next");
+            Assert.AreEqual(0, d.GetStock(MainGameResourceId.Methane), "4 ice to the processor this week, 4 kept for its next");
             Assert.AreEqual(10, d.GetStock(MainGameResourceId.Co2));
         }
 
@@ -5060,7 +5129,7 @@ namespace GameDevTV.RTS.Tests
             var c = HazardColony();
             StringAssert.Contains("6% cave-in", c.CardRiskText(MainGameBuildingId.RegolithProcessor));
             StringAssert.Contains("natural hazards", c.CardRiskText(MainGameBuildingId.RegolithProcessor));
-            StringAssert.Contains("announced 3 shifts ahead", c.ProjectRiskText(MainGamePlanetProject.CometImport));
+            StringAssert.Contains("announced 3 weeks ahead", c.ProjectRiskText(MainGamePlanetProject.CometImport));
             int high = SectorIndex(MainGameSectorSpecialty.MineralHighlands);
             StringAssert.Contains("stranded crew", c.TripRiskText(high, false));
         }
@@ -5111,7 +5180,7 @@ namespace GameDevTV.RTS.Tests
             crew[0].Skill = MainGameData.ColonistSkillVeteran;
             c.DebugSetHazardRoll(() => 0.99);
             c.EndWeek();
-            Assert.IsFalse(t.Broken, "a Veteran repairs 2 shifts of damage in one");
+            Assert.IsFalse(t.Broken, "a Veteran repairs 2 weeks of damage in one");
         }
 
         [Test]
@@ -5126,7 +5195,7 @@ namespace GameDevTV.RTS.Tests
             Assert.AreEqual(1, c.ImpendingHazards.Count);
             Assert.AreEqual(MainGameHazardData.ImpendingLeadShifts, c.ImpendingHazards[0].ShiftsLeft);
             Assert.IsFalse(c.Board.At(tile).Broken, "nothing breaks yet");
-            StringAssert.Contains("Impending meteorite impact in 3 shifts", c.StatsText());
+            StringAssert.Contains("Impending meteorite impact in 3 weeks", c.StatsText());
             bool voiced = false;
             foreach (var k in c.ForecastComplaints()) if (k.Key.StartsWith("impending")) voiced = true;
             Assert.IsTrue(voiced, "a colonist voices the coming hazard");
@@ -5175,7 +5244,7 @@ namespace GameDevTV.RTS.Tests
             var log = c.EndWeek();
             Assert.AreEqual(0, site.WeeksDone, "no construction during the storm");
             StringAssert.Contains("sheltering", string.Join(" ", log));
-            Assert.AreEqual(0, c.HazardPauseShifts, "the storm lifts after one shift");
+            Assert.AreEqual(0, c.HazardPauseShifts, "the storm lifts after one week");
         }
 
         [Test]
@@ -5250,9 +5319,9 @@ namespace GameDevTV.RTS.Tests
             Assert.AreEqual(3, c.StrainOf(MainGameRiskCategory.Habitat));
             c.DebugTickHazards(null); // the shift of the play
             c.DebugTickHazards(null); // quiet shift 1: held
-            Assert.AreEqual(3, c.StrainOf(MainGameRiskCategory.Habitat), "held through the first quiet shift");
+            Assert.AreEqual(3, c.StrainOf(MainGameRiskCategory.Habitat), "held through the first quiet week");
             c.DebugTickHazards(null); // quiet shift 2: the first point falls
-            Assert.AreEqual(2, c.StrainOf(MainGameRiskCategory.Habitat), "after 2 quiet shifts one point a shift falls");
+            Assert.AreEqual(2, c.StrainOf(MainGameRiskCategory.Habitat), "after 2 quiet weeks one point a week falls");
             c.DebugTickHazards(null);
             Assert.AreEqual(1, c.StrainOf(MainGameRiskCategory.Habitat));
             // A new play resets the quiet count.

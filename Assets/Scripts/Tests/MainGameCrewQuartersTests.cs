@@ -101,7 +101,7 @@ namespace GameDevTV.RTS.Tests
         }
 
         [Test]
-        public void BedsGoal_CountsShipBunks_ThreeBaysReachThirty()
+        public void BedsGoal_CountsShipBunks_TwoBaysReachTwenty()
         {
             var c = NewColony();
             Assert.Less(c.BaseBeds(), MainGameData.BedsGoal);
@@ -112,15 +112,15 @@ namespace GameDevTV.RTS.Tests
             c.TryStartCrewQuartersFit(1, out _);
             for (int i = 0; i < 4 && c.ShipJobActive; i++) c.EndWeek();
             Assert.AreEqual(24, c.BaseBeds());
-            Assert.Less(c.BaseBeds(), MainGameData.BedsGoal, "12 + two bays = 24 is still short of 30");
+            Assert.GreaterOrEqual(c.BaseBeds(), MainGameData.BedsGoal, "12 + two bays = 24 clears the 20-bed goal");
             c.TryStartCrewQuartersFit(2, out _);
             for (int i = 0; i < 4 && c.ShipJobActive; i++) c.EndWeek();
-            Assert.GreaterOrEqual(c.BaseBeds(), MainGameData.BedsGoal, "12 + three bays = 30 clears the beds goal");
+            Assert.GreaterOrEqual(c.BaseBeds(), MainGameData.BedsGoal, "12 + three bays = 30 also clears it");
             // Two Habitat Domes (20) on top of the ship's 12 also clear it; one Dome (22) does not.
             var d = NewColony();
             d.DebugPlaceComplete(5, MainGameBuildingId.Habitat);
             Assert.AreEqual(22, d.BaseBeds());
-            Assert.Less(d.BaseBeds(), MainGameData.BedsGoal);
+            Assert.GreaterOrEqual(d.BaseBeds(), MainGameData.BedsGoal, "one Dome (22) clears the 20-bed goal");
             d.DebugPlaceComplete(6, MainGameBuildingId.Habitat);
             Assert.AreEqual(32, d.BaseBeds());
             Assert.GreaterOrEqual(d.BaseBeds(), MainGameData.BedsGoal);

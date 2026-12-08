@@ -80,9 +80,26 @@ namespace GameDevTV.RTS.UI
         public void Present(MainGameColony colony, List<string> log)
         {
             if (colony == null || card == null) return;
+            Show(colony, ComposeForAudio(colony, log), shiftChoices: true);
+        }
+
+        /// <summary>Build the Mara week line and advance week-memory without opening the card.</summary>
+        public MainGameWeekBriefing ComposeForAudio(MainGameColony colony, List<string> log)
+        {
             var before = memoryReady
                 ? memory
                 : new MainGameWeekMemory
+                {
+                    Satisfaction = colony != null ? colony.Satisfaction : 0,
+                    Faith = colony != null ? colony.Faith : 0,
+                    Oxygen = colony != null ? colony.Oxygen : 0,
+                    Step = colony != null ? colony.MainGameStep : 0,
+                    Storm = colony != null && colony.DustStormActive
+                };
+            var briefing = MainGameWeekBriefing.Compose(colony, log, before);
+            if (colony != null)
+            {
+                memory = new MainGameWeekMemory
                 {
                     Satisfaction = colony.Satisfaction,
                     Faith = colony.Faith,
@@ -90,7 +107,9 @@ namespace GameDevTV.RTS.UI
                     Step = colony.MainGameStep,
                     Storm = colony.DustStormActive
                 };
-            Show(colony, MainGameWeekBriefing.Compose(colony, log, before), shiftChoices: true);
+                memoryReady = true;
+            }
+            return briefing;
         }
 
         void Show(MainGameColony colony, MainGameWeekBriefing briefing, bool shiftChoices)
@@ -128,7 +147,7 @@ namespace GameDevTV.RTS.UI
         void ApplyChoiceButtons()
         {
             bool two = shiftChoiceMode;
-            string primary = gameOver ? "New game" : two ? "Next shift" : "Continue";
+            string primary = gameOver ? "New game" : two ? "Next week" : "Continue";
             SetPrimaryButton(cardContinueButton, cardContinueLabel, primary, two ? 168f : 140f);
             SetPrimaryButton(cutsceneContinueButton, cutsceneContinueLabel, primary, two ? 168f : 140f);
             SetPauseVisible(cardPauseButton, two);
@@ -273,7 +292,7 @@ namespace GameDevTV.RTS.UI
         static void AddSpeedButtons(Transform panel, RectTransform[] into)
         {
             if (panel == null || into == null) return;
-            string[] labels = { "1x", "2x", "4x" };
+            string[] labels = { "1x", "10x", "100x" };
             // Left of Pause (-194): 1x / 2x / 4x, 56px wide.
             float[] x = { -470f, -406f, -342f };
             for (int i = 0; i < 3; i++)

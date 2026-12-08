@@ -430,7 +430,7 @@ namespace GameDevTV.RTS.MainGame
             if (!TryPayUpgrade(DeepCoreUpgradeTier, out note)) return false;
             int before = MineHarvestFor();
             DeepCoreUpgradeTier++;
-            note = $"Deep-Core Mining Laser upgraded: {before} → {MineHarvestFor()} Materials a shift.";
+            note = $"Deep-Core Mining Laser upgraded: {before} → {MineHarvestFor()} Materials a week.";
             RememberUpgradeNote(note);
             return true;
         }
@@ -534,7 +534,7 @@ namespace GameDevTV.RTS.MainGame
                 MainGameBuildingId.Habitat => $"{BedsFor(t)} beds",
                 MainGameBuildingId.Commons => $"{CommonsSeatsFor(t)} day-off seats",
                 MainGameBuildingId.Solar or MainGameBuildingId.WindTurbine => $"{PowerFor(t)} power",
-                MainGameBuildingId.Oxygen => $"{OxygenProducedFor(t)} air a shift (ice use stays {IceConsumedFor(t)})",
+                MainGameBuildingId.Oxygen => $"{OxygenProducedFor(t)} air a week (ice use stays {IceConsumedFor(t)})",
                 _ => "tier " + t.UpgradeTier
             };
         }

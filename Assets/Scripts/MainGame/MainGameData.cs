@@ -45,7 +45,7 @@ namespace GameDevTV.RTS.MainGame
         /// Ship bunks count. Raised from 20 to 30 on 2026-12-05 (Brian t89u). Habitat upgrade bonuses do not count
         /// (<see cref="MainGameColony.BaseBeds"/>).
         /// </summary>
-        public const int BedsGoal = 30;
+        public const int BedsGoal = 20;
         public const int MainGameShuttleWeeks = 3;
         public const int MainGameShuttleSize = 6;
         public const int MainGameStormWeeks = 2;
@@ -269,16 +269,16 @@ namespace GameDevTV.RTS.MainGame
         /// <summary>PK item 32 (a): first ship Hydroponics Rack. Starting values, tune after Play. Trained Grower baseline; a Generalist grows half.</summary>
         public const int HydroRackMineralCost = 8;
         public const int HydroRackBuildWeeks = 2;
-        public const int HydroRackRationsPerWeek = 35;
+        public const int HydroRackRationsPerWeek = 40;
         /// <summary>PK item 32 (a2), Brian t79u; yields retuned t79s475 (Mk II 45, Mk III 55). Costs unchanged.</summary>
         public const int HydroRack2MineralCost = 10;
         public const int HydroRack2BuildWeeks = 2;
         public const int HydroRackMk2MineralCost = 8;
         public const int HydroRackMk2BuildWeeks = 2;
-        public const int HydroRackRationsMk2 = 45;
+        public const int HydroRackRationsMk2 = 55;
         public const int HydroRackMk3MineralCost = 12;
         public const int HydroRackMk3BuildWeeks = 3;
-        public const int HydroRackRationsMk3 = 55;
+        public const int HydroRackRationsMk3 = 65;
         public const int HydroRackMaxLevel = 3;
         // PK item 32 (a3) rack water (APPROVED 2026-12-05, Brian t81u). Hydroponics recirculates its nutrient water and
         // condenses most transpiration back, so each rack only needs a small top-up a shift. One unit is one colonist-week

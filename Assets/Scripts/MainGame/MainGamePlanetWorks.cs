@@ -771,7 +771,7 @@ namespace GameDevTV.RTS.MainGame
             {
                 Name = "People", Now = $"{PopulationTotal}", Target = $"{MainGameWorksData.WinPopulation}",
                 Progress = Mathf.Clamp01(PopulationTotal / (float)MainGameWorksData.WinPopulation), Met = PopulationTotal >= MainGameWorksData.WinPopulation,
-                Pushers = $"A colony ship lands every {MainGamePopulationData.ShipEveryShifts} shifts if there are free beds and food (build Habitat Domes and Greenhouses); children are born at each 12-year skip. Growth stops at the next population goal."
+                Pushers = $"A colony ship lands every {MainGamePopulationData.ShipEveryShifts} weeks if there are free beds and food (build Habitat Domes and Greenhouses); children are born at each 12-year skip. Growth stops at the next population goal."
             });
             return L;
         }
@@ -903,7 +903,7 @@ namespace GameDevTV.RTS.MainGame
             var d = MainGameWorksData.Def(p);
             TrySpendStock(MainGameResourceId.Minerals, d.Cost);
             worksJobs.Add(new MainGameWorksJob { Project = p, ShiftsLeft = d.Shifts });
-            LastPlanetNote = $"{d.Name} started: {d.Shifts} shifts, {d.Cost} Materials. {d.Effect}.";
+            LastPlanetNote = $"{d.Name} started: {d.Shifts} weeks, {d.Cost} Materials. {d.Effect}.";
             string projectHazard = RollProjectRisk(p);
             if (projectHazard.Length > 0) LastPlanetNote += " " + projectHazard;
             log?.Add(LastPlanetNote);
@@ -1102,7 +1102,7 @@ namespace GameDevTV.RTS.MainGame
                     Rations = Rations / 2;
                 else
                     s.Rations /= 2;
-                log?.Add($"The Hellas camp flooded: half its food is lost and it stops work for {MainGameWorksData.FloodShifts} shifts.");
+                log?.Add($"The Hellas camp flooded: half its food is lost and it stops work for {MainGameWorksData.FloodShifts} weeks.");
                 parts.Add("Hellas flooded");
             }
         }
@@ -1154,8 +1154,8 @@ namespace GameDevTV.RTS.MainGame
             if (s.IsHome) return "The home camp has no trade goods.";
             string goods = TradeGoodsText(source);
             return s.RouteTarget >= 0
-                ? $"Trade: {s.Def.Name} ships {goods} a shift to {planetSectors[s.RouteTarget].Def.Name}."
-                : $"Trade: {s.Def.Name} keeps its {goods} a shift.";
+                ? $"Trade: {s.Def.Name} ships {goods} a week to {planetSectors[s.RouteTarget].Def.Name}."
+                : $"Trade: {s.Def.Name} keeps its {goods} a week.";
         }
 
         void Deliver(int target, int mats, int ice, int rations)
@@ -1244,7 +1244,7 @@ namespace GameDevTV.RTS.MainGame
                 "thaw" => $"Reach 0°C with 1% standing water (now {T}, {W}).",
                 "plants" => $"Reach 5°C and seed plants (now {T}). Seed microbes, then lichen, then plants.",
                 "living" => $"A living planet: {MainGameWorksData.WinAtmosphere:0.00} atm (now {P}), {MainGameWorksData.WinTemperature:0}°C (now {T}), {MainGameWorksData.WinWater:0}% water (now {W}), {MainGameWorksData.WinPlantCover:0}% plants (now {C}), breathable O2 {MainGameWorksData.BreathableOxygen:0}% (now {O}), {MainGameWorksData.WinPopulation} people (now {PopulationTotal}).",
-                _ when key.StartsWith("pop") => $"{MainGameWorksData.Goals[index].Title} (now {PopulationTotal}). Build Habitat Domes and Greenhouses: colony ships land every {MainGamePopulationData.ShipEveryShifts} shifts, and children are born across the 12-year skips.",
+                _ when key.StartsWith("pop") => $"{MainGameWorksData.Goals[index].Title} (now {PopulationTotal}). Build Habitat Domes and Greenhouses: colony ships land every {MainGamePopulationData.ShipEveryShifts} weeks, and children are born across the 12-year skips.",
                 _ => key.StartsWith("air") ? $"{MainGameWorksData.Goals[index].Title} (now {P})."
                     : key.StartsWith("water") ? $"{MainGameWorksData.Goals[index].Title} (now {W})."
                     : key.StartsWith("oxygen") ? $"{MainGameWorksData.Goals[index].Title} (now {O})."

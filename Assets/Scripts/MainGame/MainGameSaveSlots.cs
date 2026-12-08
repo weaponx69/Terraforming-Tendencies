@@ -137,12 +137,12 @@ namespace GameDevTV.RTS.MainGame
                 PendingLoad = info.snapshot;
                 // A slot saved at an outpost reloads that outpost's map flavor (PK item 18).
                 MainGameCampFlavor.Current = MainGameCampFlavor.FromSnapshot(info.snapshot);
-                PendingNotice = $"Welcome back to {info.colonyName}, shift {info.shift}. The clock is paused; press Space or 1x when you're ready.";
+                PendingNotice = $"Welcome back to {info.colonyName}, week {info.shift}. The clock is paused; press Space or 1x when you're ready.";
             }
             else
             {
                 PendingLoad = null;
-                PendingNotice = $"Slot {slot + 1} ({info.colonyName}, shift {info.shift}) has no saved colony yet, so this run starts the prologue fresh in that slot.";
+                PendingNotice = $"Slot {slot + 1} ({info.colonyName}, week {info.shift}) has no saved colony yet, so this run starts the prologue fresh in that slot.";
             }
             return true;
         }
@@ -170,7 +170,7 @@ namespace GameDevTV.RTS.MainGame
             info.hasSnapshot = true;
             info.snapshot = snapshot;
             bool ok = Write(ActiveSlot, info);
-            if (ok) Debug.Log($"[MainGameSaveSlots] Saved slot {ActiveSlot + 1} ({reason}): shift {info.shift}, step {info.step}.");
+            if (ok) Debug.Log($"[MainGameSaveSlots] Saved slot {ActiveSlot + 1} ({reason}): week {info.shift}, step {info.step}.");
             return ok;
         }
 
@@ -202,7 +202,7 @@ namespace GameDevTV.RTS.MainGame
         public static string Describe(MainGameSlotInfo info)
         {
             if (info == null) return "Empty";
-            return $"{info.colonyName}  ·  Shift {info.shift}  ·  {info.status}";
+            return $"{info.colonyName}  ·  Week {info.shift}  ·  {info.status}";
         }
 
         public static string SavedWhen(MainGameSlotInfo info)

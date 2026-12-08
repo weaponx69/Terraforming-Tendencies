@@ -126,9 +126,18 @@ namespace GameDevTV.RTS.UI
             // Build sliders when opening — catches late UI / domain reload cases.
             if (isPaused)
             {
-                EnsureVolumeControls();
-                EnsureResearchLadder();
-                RefreshResearchLadder();
+                // The optional extras must never stop the menu from opening: an exception here used to leave
+                // isPaused flipped with the panel hidden, so the next Esc/Menu click just "closed" a menu that never showed.
+                try
+                {
+                    EnsureVolumeControls();
+                    EnsureResearchLadder();
+                    RefreshResearchLadder();
+                }
+                catch (System.Exception e)
+                {
+                    Debug.LogException(e);
+                }
             }
             else
             {
@@ -146,8 +155,9 @@ namespace GameDevTV.RTS.UI
             {
                 if (isPaused)
                 {
-                    // Autosave on opening the pause menu (PK item 16).
-                    MainGameSaveSlots.SaveNow("pause menu");
+                    // Autosave on opening the pause menu (PK item 16). A failed save must not block the menu or the pause.
+                    try { MainGameSaveSlots.SaveNow("pause menu"); }
+                    catch (System.Exception e) { Debug.LogException(e); }
                     mainGamePausedForThisMenu = !clock.IsPaused;
                     OpenedWhileRunning = mainGamePausedForThisMenu;
                     if (mainGamePausedForThisMenu)
@@ -488,6 +498,7 @@ namespace GameDevTV.RTS.UI
                 PositionVolumeRoot(existing as RectTransform);
                 musicSlider ??= existing.Find("Music Row/Slider")?.GetComponent<Slider>();
                 sfxSlider ??= existing.Find("SFX Row/Slider")?.GetComponent<Slider>();
+                EnsureRadioToggle(existing, existing.GetComponentInChildren<TextMeshProUGUI>(true)?.font);
                 LayoutMenuButtonsAroundVolume(host);
                 return;
             }
@@ -527,6 +538,7 @@ namespace GameDevTV.RTS.UI
             {
                 AudioManager.Instance?.SetSfxVolume(v);
             });
+            EnsureRadioToggle(root.transform, font);
 
             LayoutMenuButtonsAroundVolume(host);
         }
@@ -539,7 +551,7 @@ namespace GameDevTV.RTS.UI
         {
             if (host == null) return;
             string[] names = { "Resume Button", "Save Button", "Load Button", "Quit Button" };
-            float[] ys = { 28f, -20f, -80f, -140f };
+            float[] ys = { 8f, -40f, -100f, -160f };
             for (int i = 0; i < names.Length; i++)
             {
                 var t = host.Find(names[i]) as RectTransform;
@@ -561,6 +573,78 @@ namespace GameDevTV.RTS.UI
             }
         }
 
+        static Toggle radioToggle;
+
+        static void EnsureRadioToggle(Transform host, TMP_FontAsset font)
+        {
+            if (host == null) return;
+            var existing = host.Find("Radio Row");
+            if (existing != null)
+            {
+                radioToggle = existing.GetComponentInChildren<Toggle>(true);
+                if (radioToggle != null)
+                    radioToggle.SetIsOnWithoutNotify(MainGameRadioChatter.Enabled);
+                PositionVolumeRoot(host as RectTransform ?? host.GetComponent<RectTransform>());
+                return;
+            }
+
+            var row = new GameObject("Radio Row", typeof(RectTransform));
+            row.transform.SetParent(host, false);
+            var rowLe = row.AddComponent<LayoutElement>();
+            rowLe.minHeight = 28f;
+            rowLe.preferredHeight = 30f;
+            var hlg = row.AddComponent<HorizontalLayoutGroup>();
+            hlg.spacing = 10f;
+            hlg.childAlignment = TextAnchor.MiddleLeft;
+            hlg.childControlWidth = true;
+            hlg.childControlHeight = true;
+            hlg.childForceExpandWidth = false;
+            hlg.childForceExpandHeight = true;
+
+            var labelGo = new GameObject("Label", typeof(RectTransform));
+            labelGo.transform.SetParent(row.transform, false);
+            var labelLe = labelGo.AddComponent<LayoutElement>();
+            labelLe.minWidth = 120f;
+            labelLe.preferredWidth = 140f;
+            var labelTmp = labelGo.AddComponent<TextMeshProUGUI>();
+            if (font != null) labelTmp.font = font;
+            labelTmp.text = "Radio chatter";
+            labelTmp.fontSize = 16f;
+            labelTmp.alignment = TextAlignmentOptions.MidlineLeft;
+            labelTmp.color = Color.white;
+            labelTmp.raycastTarget = false;
+
+            var toggleGo = new GameObject("Toggle", typeof(RectTransform));
+            toggleGo.transform.SetParent(row.transform, false);
+            var toggleLe = toggleGo.AddComponent<LayoutElement>();
+            toggleLe.minWidth = 28f;
+            toggleLe.preferredWidth = 28f;
+            toggleLe.minHeight = 28f;
+            var bg = new GameObject("Background", typeof(RectTransform), typeof(Image));
+            bg.transform.SetParent(toggleGo.transform, false);
+            var bgRt = bg.GetComponent<RectTransform>();
+            bgRt.anchorMin = bgRt.anchorMax = new Vector2(0.5f, 0.5f);
+            bgRt.sizeDelta = new Vector2(22f, 22f);
+            var bgImg = bg.GetComponent<Image>();
+            bgImg.color = new Color(0.12f, 0.14f, 0.18f, 0.95f);
+            var check = new GameObject("Checkmark", typeof(RectTransform), typeof(Image));
+            check.transform.SetParent(bg.transform, false);
+            var checkRt = check.GetComponent<RectTransform>();
+            checkRt.anchorMin = Vector2.zero;
+            checkRt.anchorMax = Vector2.one;
+            checkRt.offsetMin = new Vector2(4f, 4f);
+            checkRt.offsetMax = new Vector2(-4f, -4f);
+            var checkImg = check.GetComponent<Image>();
+            checkImg.color = new Color(0.35f, 0.8f, 0.55f, 1f);
+            var toggle = toggleGo.AddComponent<Toggle>();
+            toggle.targetGraphic = bgImg;
+            toggle.graphic = checkImg;
+            toggle.isOn = MainGameRadioChatter.Enabled;
+            toggle.onValueChanged.AddListener(v => { MainGameRadioChatter.Enabled = v; });
+            radioToggle = toggle;
+            PositionVolumeRoot(host as RectTransform ?? host.GetComponent<RectTransform>());
+        }
+
         private static void PositionVolumeRoot(RectTransform rootRt)
         {
             if (rootRt == null) return;
@@ -568,7 +652,7 @@ namespace GameDevTV.RTS.UI
             rootRt.anchorMin = new Vector2(0.5f, 1f);
             rootRt.anchorMax = new Vector2(0.5f, 1f);
             rootRt.pivot = new Vector2(0.5f, 1f);
-            rootRt.sizeDelta = new Vector2(260f, 96f);
+            rootRt.sizeDelta = new Vector2(260f, 128f);
             rootRt.anchoredPosition = new Vector2(0f, -52f);
             rootRt.localScale = Vector3.one;
         }
