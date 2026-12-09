@@ -965,6 +965,12 @@ namespace GameDevTV.RTS.UI
         static string PowerStatus(MainGameColony colony)
         {
             if (colony == null) return "—";
+            // Brian t261u: the Starship battery is always shown beside the power state.
+            return PowerSourceStatus(colony) + " · " + colony.ShipBatteryStatus();
+        }
+
+        static string PowerSourceStatus(MainGameColony colony)
+        {
             int processors = 0;
             int powered = 0;
             foreach (var t in colony.Board.Tiles)

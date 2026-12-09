@@ -94,7 +94,7 @@ namespace GameDevTV.RTS.MainGame
                     : "Atmosphere Processor finished and powered.",
                 3 => $"{MainGameData.BedsGoal} beds (ship bunks plus Habitat Domes or Crew Quarters) ready before the shuttle — second ice stays hidden until then.",
                 4 => colony.SecondIceDrill()
-                    ? "Windmill or Solar beside the Atmosphere Processor, then let time run (need materials saved during the run)."
+                    ? "Storm power for the Atmosphere Processor: Solar or Windmill within 2 hexes, or move the Kilopower beside it (take it down to pack it), or run a cable from it."
                     : "Second aquifer finished on new ice.",
                 5 => "Storm: keep AIR > 0 for 2 weeks; stockpile helps Faith recover (+6 steady weeks).",
                 _ => "Hold the corporation contract."
@@ -140,6 +140,9 @@ namespace GameDevTV.RTS.MainGame
             }
             else if (colony.MainGameStep == 4 && !colony.SecondIceDrill() && colony.Faith < 50)
                 sb.Append("Faith falling — finish the second aquifer before the auditor pulls out. ");
+
+            if (colony.MainGameStep == 4 && colony.StormPowerGraceLeft >= 0 && colony.SecondIceDrill() && !colony.PowerBesideOxygen())
+                sb.Append($"CONTRACT AT RISK: no storm power for the processor, {colony.StormPowerGraceLeft} week(s) left. ");
 
             if (colony.DustStormActive)
                 sb.Append("STORM: Solar off — Windmill must power the processor. ");

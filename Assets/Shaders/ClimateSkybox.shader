@@ -72,8 +72,13 @@ Shader "Hidden/TT/ClimateSkybox"
                     sunDir = sunDir / sunLen;
 
                 float mu = saturate(dot(dir, sunDir));
-                float sun = smoothstep(1.0 - _SunSize * 0.55, 1.0 - _SunSize * 0.08, mu);
-                col += _SunColor * sun * 2.4;
+                // PK 'Real sun': a crisp sun disc (_SunSize 0.045 = ~2.5 deg radius) with a soft corona, not a wide blob.
+                float ang = acos(mu);
+                float rad = max(_SunSize * 0.96, 0.005);
+                float disc = 1.0 - smoothstep(rad * 0.82, rad, ang);
+                float corona = exp(-ang / (rad * 2.4));
+                col = lerp(col, _SunColor * 1.5, disc);
+                col += _SunColor * corona * 0.35 * (1.0 - disc);
 
                 // Bloom around the sun at the horizon: blue on barren Mars, warm on a living world.
                 float horizon = saturate(1.0 - abs(elev) * 2.8);

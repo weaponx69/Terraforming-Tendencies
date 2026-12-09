@@ -1793,6 +1793,21 @@ namespace GameDevTV.RTS.MainGame
             }
         }
 
+        /// <summary>
+        /// PK "Idle crew go aboard" (Brian t284u). Visual rule, derived from state and the clock so it needs no save
+        /// field: a colonist with no job (Idle) is aboard the Starship, and crew that work outdoors (a build pad or an
+        /// outdoor plant) walk back aboard when they are off shift (break, evening, night). Aboard = drawn inside the
+        /// Command Post (hidden); the colonist still counts in every colony total. A new job flips this and they walk out.
+        /// The Survey Team keeps its own on-foot timeline.
+        /// </summary>
+        public bool DotGoesAboard(MainGameColonist c, bool offDuty)
+        {
+            if (c == null) return false;
+            if (c.State == ColonistState.Idle) return true;
+            if (c.State == ColonistState.Surveying || c.State == ColonistState.SuitingUp) return false;
+            return offDuty && DotIsOutdoors(c);
+        }
+
         /// <summary>Who is on which job, grouped (one short line per job).</summary>
         void AppendJobs(StringBuilder sb)
         {

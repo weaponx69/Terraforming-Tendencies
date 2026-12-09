@@ -125,6 +125,12 @@ namespace GameDevTV.RTS.MainGame
         public bool secondIceObjectiveFound;
         public bool dustStormActive;
         public int energy;
+        /// <summary>Starship battery charge (2026-12-09). -1 = a save from before the battery: load with a full charge.</summary>
+        public int shipBattery = -1;
+        public bool shipBatteryLowWarned;
+        public bool shipBatteryEmptyNoted;
+        /// <summary>Step 4 storm-power warning: end-of-week checks left before the contract is cancelled (-1 = no warning). Brian t294u.</summary>
+        public int stormPowerGraceLeft = -1;
         public int shuttleLandWeek = -1;
         public bool shuttleLanded;
         public int stormLandWeek = -1;

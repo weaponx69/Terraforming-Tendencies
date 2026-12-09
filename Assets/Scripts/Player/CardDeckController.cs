@@ -667,6 +667,10 @@ namespace GameDevTV.RTS.Player
         /// MainGame hand = scan card (when needed) + unlocked Unreal-mapped buildings only.
         /// </summary>
         /// <returns>True when the seated hand actually changed.</returns>
+        /// <summary>Step 1 keeps the hand on the Ice Aquifer: typed mine cards wait for the first finished aquifer.</summary>
+        public static bool DeferTypedMines(MainGameColony colony) =>
+            colony != null && colony.MainGameStep == 1 && colony.FinishedAquiferCount() < 1;
+
         public bool RebuildMainGameHand(MainGameColony colony)
         {
             if (masterDeck.Count == 0)
@@ -826,9 +830,7 @@ namespace GameDevTV.RTS.Player
 
             // Typed mines for Survey-uncovered deposits (individual resources).
             // Step 1: keep the hand on the Ice Aquifer — iron/gas mines confuse that beat.
-            bool deferTypedMines = colony != null
-                && colony.MainGameStep == 1
-                && colony.FinishedAquiferCount() < 1;
+            bool deferTypedMines = DeferTypedMines(colony);
             if (colony != null && !deferTypedMines)
             {
                 foreach (var res in colony.KnownResources)

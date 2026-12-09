@@ -114,16 +114,38 @@ namespace GameDevTV.RTS.MainGame
         /// <summary>
         /// MainGame keeps wrap ghosts — streamer only enables tiles near the camera (no full 9× planet).
         /// </summary>
-        /// <summary>Slice: drop per-building shadow cost on flat colony view.</summary>
+        /// <summary>
+        /// Building shadows. PK 'Real sun' (t271u): solid building meshes cast sun shadows again so the moving sun
+        /// sweeps shadows across the colony; overlays (vision/range discs, lines, transparent ghosts) stay shadowless.
+        /// </summary>
         public static void ApplyBuildingVisuals(GameObject root)
         {
             if (root == null) return;
             foreach (var r in root.GetComponentsInChildren<Renderer>(true))
             {
                 if (r == null) continue;
-                r.shadowCastingMode = ShadowCastingMode.Off;
-                r.receiveShadows = false;
+                bool solid = (r is MeshRenderer || r is SkinnedMeshRenderer) && !IsOverlayRenderer(r);
+                r.shadowCastingMode = solid ? ShadowCastingMode.On : ShadowCastingMode.Off;
+                r.receiveShadows = solid;
             }
+        }
+
+        static bool IsOverlayRenderer(Renderer r)
+        {
+            string n = r.gameObject.name;
+            if (n.IndexOf("Vision", System.StringComparison.OrdinalIgnoreCase) >= 0
+                || n.IndexOf("Range", System.StringComparison.OrdinalIgnoreCase) >= 0
+                || n.IndexOf("Select", System.StringComparison.OrdinalIgnoreCase) >= 0
+                || n.IndexOf("Indicator", System.StringComparison.OrdinalIgnoreCase) >= 0
+                || n.IndexOf("Ghost", System.StringComparison.OrdinalIgnoreCase) >= 0
+                || n.IndexOf("Highlight", System.StringComparison.OrdinalIgnoreCase) >= 0
+                || n.IndexOf("Marker", System.StringComparison.OrdinalIgnoreCase) >= 0)
+                return true;
+            var m = r.sharedMaterial;
+            if (m == null) return true;
+            if (m.renderQueue >= 2450) return true; // transparent / overlay
+            string sh = m.shader != null ? m.shader.name : "";
+            return sh.Contains("Unlit") || sh.Contains("CurvedWorld");
         }
 
         static void EnsureMainGameSunlight()

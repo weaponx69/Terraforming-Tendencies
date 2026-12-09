@@ -3,8 +3,10 @@ using UnityEngine;
 namespace GameDevTV.RTS.MainGame
 {
     /// <summary>
-    /// Audio-only radio driver. COMMS subtitle box removed (owner: audio is enough).
-    /// Still calls <see cref="MainGameRadioChatter.Tick"/> so voice clips play.
+    /// Radio driver. The general COMMS subtitle box stays removed (owner: audio is enough), but colonist nags
+    /// (t295u: processor unpowered, low air, low food) show their line briefly in the HUD corner note, so players
+    /// without sound still get it. Calls <see cref="MainGameRadioChatter.Tick"/> so voice clips play, and asks
+    /// <see cref="MainGameColonistVoice.Poll"/> about once a second of real time.
     /// </summary>
     public class MainGameRadioChatterUI : MonoBehaviour
     {
@@ -12,6 +14,7 @@ namespace GameDevTV.RTS.MainGame
         public const float ReservedHeight = 0f;
 
         static MainGameRadioChatterUI instance;
+        float nextPoll;
 
         public static void Ensure(Transform hudRoot)
         {
@@ -33,7 +36,15 @@ namespace GameDevTV.RTS.MainGame
         void Update()
         {
             if (!MainGameRadioChatter.Enabled || !MainGameController.IsActive) return;
-            MainGameRadioChatter.Tick();
+            var ctrl = MainGameController.Instance;
+            if (ctrl != null && ctrl.Colony != null && Time.unscaledTime >= nextPoll)
+            {
+                nextPoll = Time.unscaledTime + MainGameColonistVoice.PollSeconds;
+                MainGameColonistVoice.Poll(ctrl.Colony);
+            }
+            var line = MainGameRadioChatter.Tick();
+            if (line != null && line.Nag)
+                GameDevTV.RTS.UI.MainGameHUD.Instance?.PrependNote(line.Display);
         }
 
         void OnDestroy()

@@ -97,6 +97,8 @@ namespace GameDevTV.RTS.UI
         {
             // Autosave on going back to the main menu (PK item 16).
             MainGameSaveSlots.SaveNow("main menu");
+            // The menu picks Continue or New Game next; until then nothing owns the slot.
+            MainGameSaveSlots.RunOwnsSlot = false;
             PrepareSceneReload();
             if (!reloadPending)
             {
@@ -110,6 +112,7 @@ namespace GameDevTV.RTS.UI
         {
             SceneManager.sceneLoaded -= OnReloaded;
             reloadPending = false;
+            MainGameSaveSlots.SceneReloadPending = false;
             ReplayStartupHelpers();
             Spawn();
         }
@@ -302,6 +305,7 @@ namespace GameDevTV.RTS.UI
         static void ReloadForContinue()
         {
             IsOpen = false;
+            if (MainGameSaveSlots.PendingLoad != null) MainGameSaveSlots.RunOwnsSlot = false;
             PrepareSceneReload();
             SceneManager.sceneLoaded += OnReloadedForContinue;
             SceneManager.LoadScene(SceneManager.GetActiveScene().name);
@@ -328,6 +332,8 @@ namespace GameDevTV.RTS.UI
         /// <summary>Everything that outlives a scene load and would carry the old run into the new one.</summary>
         static void PrepareSceneReload()
         {
+            // The old scene runs one more frame: it must not apply the pending Continue or autosave (Brian t259u).
+            MainGameSaveSlots.SceneReloadPending = true;
             // The survey mission outlives the scene; a team still out would walk tile numbers from the old board.
             GameDevTV.RTS.MainGame.MainGameSurveyMission.Instance?.AbortForPlaytest();
             DropPersistentPlanet();
@@ -354,6 +360,7 @@ namespace GameDevTV.RTS.UI
         static void OnReloadedForContinue(Scene scene, LoadSceneMode mode)
         {
             SceneManager.sceneLoaded -= OnReloadedForContinue;
+            MainGameSaveSlots.SceneReloadPending = false;
             ReplayStartupHelpers();
         }
 

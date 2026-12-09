@@ -41,6 +41,35 @@ namespace GameDevTV.RTS.MainGame
         /// <summary>Continue: the snapshot the controller applies once the board is ready (PK item 16).</summary>
         public static MainGameGameSnapshot PendingLoad;
 
+        /// <summary>
+        /// True from the moment a reload of the game scene is asked for until the new scene has loaded. The old scene still
+        /// runs one more frame: it must not apply a pending Continue (the reloaded scene would then start fresh) or save.
+        /// </summary>
+        public static bool SceneReloadPending;
+
+        /// <summary>
+        /// True once this run owns the active slot: it started it (New Game, Restart), loaded its snapshot, or continued a
+        /// slot that had no snapshot. A run that was meant to load a slot but didn't must never autosave over it (Brian t259u).
+        /// </summary>
+        public static bool RunOwnsSlot;
+
+        /// <summary>A pending Continue may be applied in this scene (not while the scene is about to reload).</summary>
+        public static bool LoadMayApplyNow => PendingLoad != null && !SceneReloadPending;
+
+        /// <summary>The controller calls this once a Continue snapshot has been applied.</summary>
+        public static void MarkLoadApplied() => RunOwnsSlot = true;
+
+        /// <summary>Whether SaveNow may write the active slot now, and if not, why.</summary>
+        public static bool CanSaveNow(out string why)
+        {
+            why = null;
+            if (!IsValidSlot(ActiveSlot)) why = "no active slot";
+            else if (SceneReloadPending) why = "the scene is reloading";
+            else if (PendingLoad != null) why = "the slot's save has not been loaded yet";
+            else if (!RunOwnsSlot) why = "this run did not load or start the slot, so its save is kept";
+            return why == null;
+        }
+
         /// <summary>Automation (playtest bot, tests) sets this to skip the menu overlay when the scene boots.</summary>
         public static bool SkipMenuOnBoot;
 
@@ -117,6 +146,7 @@ namespace GameDevTV.RTS.MainGame
             };
             Write(slot, info);
             ActiveSlot = slot;
+            RunOwnsSlot = true;
             MainGameCampFlavor.Current = MainGameSectorSpecialty.HomeCamp;
             PendingNotice = null;
             PendingLoad = null;
@@ -135,6 +165,7 @@ namespace GameDevTV.RTS.MainGame
             if (info.hasSnapshot && info.snapshot != null && info.snapshot.colony != null)
             {
                 PendingLoad = info.snapshot;
+                RunOwnsSlot = false;
                 // A slot saved at an outpost reloads that outpost's map flavor (PK item 18).
                 MainGameCampFlavor.Current = MainGameCampFlavor.FromSnapshot(info.snapshot);
                 PendingNotice = $"Welcome back to {info.colonyName}, week {info.shift}. The clock is paused; press Space or 1x when you're ready.";
@@ -142,6 +173,7 @@ namespace GameDevTV.RTS.MainGame
             else
             {
                 PendingLoad = null;
+                RunOwnsSlot = true;
                 PendingNotice = $"Slot {slot + 1} ({info.colonyName}, week {info.shift}) has no saved colony yet, so this run starts the prologue fresh in that slot.";
             }
             return true;
@@ -153,7 +185,11 @@ namespace GameDevTV.RTS.MainGame
         /// </summary>
         public static bool SaveNow(string reason)
         {
-            if (!IsValidSlot(ActiveSlot) || PendingLoad != null) return false;
+            if (!CanSaveNow(out string why))
+            {
+                if (IsValidSlot(ActiveSlot)) Debug.Log($"[MainGameSaveSlots] Not saving slot {ActiveSlot + 1} ({reason}): {why}.");
+                return false;
+            }
             var ctrl = MainGameController.Instance;
             if (ctrl == null || !ctrl.TryCaptureSnapshot(out var snapshot)) return false;
             var colony = ctrl.Colony;

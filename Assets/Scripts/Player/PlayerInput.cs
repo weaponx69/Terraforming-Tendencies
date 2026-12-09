@@ -3299,6 +3299,10 @@ namespace GameDevTV.RTS.Player
             }
         }
 
+        /// <summary>True when a placement runs owner-scoped (pays and records on the MainGame board) rather than per selected unit.</summary>
+        public static bool UseOwnerScopedPlacement(int selectedCommandables, bool cardTilePlace, bool mainGameActive) =>
+            selectedCommandables == 0 || (cardTilePlace && mainGameActive);
+
         private void ActivateAction(RaycastHit hit)
         {
             var prologue = MainGameController.Instance;
@@ -3412,7 +3416,9 @@ namespace GameDevTV.RTS.Player
             }
 
             // Colony Acts: no UCC hub. Owner-scoped commands (card place, etc.) run without a selected unit.
-            if (abstractCommandables.Count == 0)
+            // MainGame card placement always takes this path: with a unit or the Command Post selected it used to go to the
+            // unit loop below, which spawned the building but never told the colony board (Brian t259u: mine cards hidden).
+            if (UseOwnerScopedPlacement(abstractCommandables.Count, cardTilePlace, MainGameController.IsActive))
             {
                 CommandContext ownerContext = new(Owner.Player1, null, hit);
                 // Validate before committing MainGame sim occupancy (avoids stuck pads).

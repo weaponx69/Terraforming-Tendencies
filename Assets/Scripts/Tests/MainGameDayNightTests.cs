@@ -19,10 +19,26 @@ namespace GameDevTV.RTS.Tests
             Assert.Greater(noon, 0.95f);
             Assert.Less(midnight, 0.35f);
             Assert.Greater(midnight, 0.15f);
-            Assert.Greater(elevNoon, 80f);
+            Assert.Greater(elevNoon, 60f);
+            Assert.Less(elevNoon, 80f, "noon sun stays below zenith so buildings keep a shadow");
             Assert.Less(elevMid, -80f);
             Assert.Less(Mathf.Abs(elevDusk), 8f);
             Assert.Greater(duskWarm, 0.5f, "sunset should warm the horizon");
+        }
+
+        [Test]
+        public void SunRisesEastAndSetsWest()
+        {
+            MainGameDayNight.Evaluate(6f, out _, out _, out float e6, out float y6);
+            MainGameDayNight.Evaluate(18f, out _, out _, out float e18, out float y18);
+            MainGameDayNight.Evaluate(9f, out _, out _, out float e9, out float y9);
+            Vector3 rise = MainGameDayNight.SunDirection(e6, y6);
+            Vector3 set = MainGameDayNight.SunDirection(e18, y18);
+            Assert.Greater(rise.x, 0.9f, "sunrise in the east (+x)");
+            Assert.Less(set.x, -0.9f, "sunset in the west (-x)");
+            Assert.Greater(MainGameDayNight.SunDirection(e9, y9).y, 0.4f, "mid-morning sun is up");
+            Assert.Greater(MainGameDayNight.SunVisibility(30f), 0.99f);
+            Assert.Less(MainGameDayNight.SunVisibility(-10f), 0.01f);
         }
 
         [Test]

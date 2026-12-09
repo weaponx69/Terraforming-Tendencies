@@ -7,7 +7,7 @@ namespace GameDevTV.RTS.UI
         public const float CardHeight = 244f;
         public const float CardSpacing = 10f;
         /// <summary>NLE-style timeline strip height at the absolute bottom of the HUD.</summary>
-        public const float TimelineStripHeight = 56f;
+        public const float TimelineStripHeight = 76f; // + HOLD SPEED row (t271u)
         /// <summary>Gap between the top of the timeline strip and the card dock.</summary>
         public const float CardAboveTimelineGap = 8f;
         /// <summary>Card dock sits above the timeline strip (video-editor layout).</summary>

@@ -10,7 +10,7 @@ namespace GameDevTV.RTS.MainGame
     /// <summary>
     /// <c>MainGame.unity</c> ships without a pause menu (no <see cref="PauseMenuUI"/>, no Menu Button), so Esc and the
     /// Menu button did nothing. Build the same menu at runtime: a Menu button (top right), and a panel with the
-    /// volume sliders, the research ladder, Resume and Quit. <see cref="PauseMenuUI"/> does the rest.
+    /// volume sliders, Resume, Save, Main Menu and Quit (no research list since Brian t259u). <see cref="PauseMenuUI"/> does the rest.
     /// </summary>
     public static class MainGamePauseMenuBootstrap
     {
@@ -36,7 +36,7 @@ namespace GameDevTV.RTS.MainGame
                 new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(1f, 1f),
                 new Vector2(-16f, -16f), new Vector2(190f, 44f), null, 22f);
 
-            // Full-screen dim host ("Content"). PauseMenuUI hangs the research ladder off it.
+            // Full-screen dim host ("Content").
             var content = new GameObject("Content", typeof(RectTransform), typeof(Image));
             content.transform.SetParent(canvas.transform, false);
             var contentRt = content.GetComponent<RectTransform>();
@@ -64,7 +64,7 @@ namespace GameDevTV.RTS.MainGame
                 Vector2.zero, new Vector2(200f, 34f), null, 20f);
 
             // Save and Main Menu (PK item 16). Own names so PauseMenuUI's old Acts save wiring leaves them alone;
-            // Resume sits at y 28 and Quit at y -140 once the volume block lays the panel out.
+            // PauseMenuUI stacks every button under the volume block with an even gap.
             Button save = null;
             save = MakeButton(box.transform, "Save Slot Button", "Save",
                 new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),

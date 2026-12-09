@@ -172,6 +172,8 @@ namespace GameDevTV.RTS.MainGame
             CaptureCrewQuartersInto(s);
             CaptureReactorsInto(s);
             CaptureConnectPowerInto(s);
+            CaptureShipBattery(s);
+            CaptureStormPower(s);
             return s;
         }
 
@@ -242,6 +244,8 @@ namespace GameDevTV.RTS.MainGame
             ShuttleLandWeek = s.shuttleLandWeek;
             ShuttleLanded = s.shuttleLanded;
             StormLandWeek = s.stormLandWeek;
+            ApplyShipBattery(s);
+            ApplyStormPower(s);
             materialsMinePending = s.materialsMinePending;
 
             Unlocked.Clear();

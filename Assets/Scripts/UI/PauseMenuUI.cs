@@ -131,8 +131,8 @@ namespace GameDevTV.RTS.UI
                 try
                 {
                     EnsureVolumeControls();
-                    EnsureResearchLadder();
-                    RefreshResearchLadder();
+                    // Brian t259u: no research list on the pause menu. The Research card opens the HUD research picker.
+                    SetResearchLadderVisible(false);
                 }
                 catch (System.Exception e)
                 {
@@ -182,15 +182,9 @@ namespace GameDevTV.RTS.UI
         /// </summary>
         public void OpenResearchPick()
         {
-            researchPickPending = true;
-            if (!isPaused)
-                TogglePause();
-            else
-            {
-                EnsureResearchLadder();
-                RefreshResearchLadder();
-            }
-            SetResearchLadderVisible(MainGameController.IsActive);
+            // The pause menu no longer lists research (Brian t259u); hand the pick to the HUD research picker.
+            MainGameHUD.Instance?.EnsureResearchPicker();
+            MainGameResearchPickerUI.Instance?.Open();
         }
 
         void EnsureResearchLadder()
@@ -547,18 +541,28 @@ namespace GameDevTV.RTS.UI
         /// Scene buttons all sit at center (0,0) and stack on top of each other / the volume plate.
         /// Nudge them into a vertical stack under the volume block.
         /// </summary>
+        /// <summary>Pause menu button order, top to bottom. Missing or hidden ones are skipped.</summary>
+        public static readonly string[] MenuButtonOrder =
+            { "Resume Button", "Save Button", "Save Slot Button", "Load Button", "Main Menu Button", "Quit Button" };
+
+        /// <summary>Gap between pause menu buttons, and the top of the first one (centre-anchored, 300x400 panel).</summary>
+        public const float MenuButtonGap = 14f;
+        public const float MenuButtonsTopY = 6f;
+
         private static void LayoutMenuButtonsAroundVolume(Transform host)
         {
             if (host == null) return;
-            string[] names = { "Resume Button", "Save Button", "Load Button", "Quit Button" };
-            float[] ys = { 8f, -40f, -100f, -160f };
-            for (int i = 0; i < names.Length; i++)
+            // Every button present and shown, top to bottom, with the same gap between each (Brian t259u).
+            float y = MenuButtonsTopY;
+            foreach (var name in MenuButtonOrder)
             {
-                var t = host.Find(names[i]) as RectTransform;
-                if (t == null) continue;
+                var t = host.Find(name) as RectTransform;
+                if (t == null || !t.gameObject.activeSelf) continue;
                 t.anchorMin = t.anchorMax = new Vector2(0.5f, 0.5f);
                 t.pivot = new Vector2(0.5f, 0.5f);
-                t.anchoredPosition = new Vector2(0f, ys[i]);
+                float h = t.sizeDelta.y > 0f ? t.sizeDelta.y : 34f;
+                t.anchoredPosition = new Vector2(0f, y - h * 0.5f);
+                y -= h + MenuButtonGap;
             }
 
             // Keep title as a header strip, not a full-panel stretch that fights siblings.

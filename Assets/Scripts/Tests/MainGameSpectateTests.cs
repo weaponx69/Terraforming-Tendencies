@@ -230,7 +230,7 @@ namespace GameDevTV.RTS.Tests
             StringAssert.Contains("Idle", outside);
             StringAssert.Contains("Esc back to map", outside);
             string inside = MainGameSpectate.NameplateText(colony, c, true, "Command Post");
-            StringAssert.Contains(c.FirstName + " is inside the Command Post", inside);
+            StringAssert.Contains(c.FirstName + " is inside the Starship", inside); // t284u follow-up: the Command Post is the Starship
         }
 
         [Test]

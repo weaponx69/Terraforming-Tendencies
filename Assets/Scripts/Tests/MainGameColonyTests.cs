@@ -2265,6 +2265,29 @@ namespace GameDevTV.RTS.Tests
         }
 
         [Test]
+        public void Dots_IdleAndOffShiftCrewGoAboardTheShip()
+        {
+            var c = MainGameColony.CreateLanding();
+            c.DebugSetRoster(new[] { ("Tomas Okafor", ColonistTrait.Builder), ("Lena Petrova", ColonistTrait.Builder),
+                ("Ava Reyes", ColonistTrait.Surveyor), ("Malik Haddad", ColonistTrait.Surveyor) });
+            c.Unlocked.Add(MainGameBuildingId.Habitat);
+            c.SetSupplyDistanceFn(_ => 0);
+            c.DebugSetOxygen(100);
+            foreach (var p in c.Roster) Assert.IsTrue(c.DotGoesAboard(p, false), "no job: aboard " + p.Name);
+
+            Assert.IsTrue(c.TryPlace(5, MainGameBuildingId.Habitat, out _));
+            Assert.AreEqual(ColonistState.Building, c.Roster[0].State);
+            Assert.IsFalse(c.DotGoesAboard(c.Roster[0], false), "on a pad during work hours: outside");
+            Assert.IsTrue(c.DotGoesAboard(c.Roster[0], true), "off shift: back aboard");
+            Assert.IsTrue(c.DotGoesAboard(c.Roster[2], false), "still no job: aboard");
+
+            // The Survey Team keeps its own on-foot timeline.
+            Assert.IsTrue(c.TryReserveSurveyTeam(3, out _));
+            Assert.IsFalse(c.DotGoesAboard(c.Roster[2], true));
+            Assert.AreEqual(4, c.Roster.Count, "aboard colonists still count");
+        }
+
+        [Test]
         public void Dots_Item27_OperatorsAreOutdoorsOnlyAtOutdoorPlants()
         {
             Assert.IsTrue(MainGameColony.IsOutdoorOperatorBuilding(MainGameBuildingId.Oxygen));
@@ -5457,6 +5480,448 @@ namespace GameDevTV.RTS.Tests
             e.ApplySnapshot(snap, null);
             Assert.AreEqual(0, e.StrainOf(MainGameRiskCategory.Mining));
             Assert.AreEqual(0, e.TripStrainOf(1));
+        }
+        // ---------------- Brian t259u: saves that didn't start where he left off; mine cards that never showed ----------------
+
+        [Test]
+        public void SaveSlots_ContinueThatReloadsTheScene_NeverOverwritesTheSlot()
+        {
+            string tmp = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "tt-slots-" + System.Guid.NewGuid().ToString("N"));
+            var oldRoot = MainGameSaveSlots.RootOverride;
+            int oldActive = MainGameSaveSlots.ActiveSlot;
+            bool oldOwns = MainGameSaveSlots.RunOwnsSlot, oldReload = MainGameSaveSlots.SceneReloadPending;
+            MainGameSaveSlots.RootOverride = tmp;
+            try
+            {
+                System.IO.Directory.CreateDirectory(tmp);
+                var saved = new MainGameSlotInfo { colonyName = "Colony 1", step = 6, shift = 15, status = "Prologue", hasSnapshot = true, snapshot = new MainGameGameSnapshot() };
+                string path = System.IO.Path.Combine(tmp, "slot_1.json");
+                System.IO.File.WriteAllText(path, JsonUtility.ToJson(saved));
+                string before = System.IO.File.ReadAllText(path);
+
+                Assert.IsTrue(MainGameSaveSlots.BeginContinue(0));
+                Assert.IsFalse(MainGameSaveSlots.RunOwnsSlot, "a Continue owns the slot only once its save is applied");
+                Assert.IsFalse(MainGameSaveSlots.CanSaveNow(out _), "nothing saves before the load");
+                Assert.IsTrue(MainGameSaveSlots.LoadMayApplyNow);
+
+                // Continue on another seed asks for a scene reload; the old scene's last frame must leave the load alone.
+                MainGameSaveSlots.SceneReloadPending = true;
+                Assert.IsFalse(MainGameSaveSlots.LoadMayApplyNow, "the old scene must not take the pending load");
+                Assert.IsFalse(MainGameSaveSlots.CanSaveNow(out _));
+                MainGameSaveSlots.SceneReloadPending = false;
+                Assert.IsTrue(MainGameSaveSlots.LoadMayApplyNow, "the reloaded scene applies it");
+
+                // If a run still comes up without the load (the old bug), the pause-menu autosave keeps the slot as it was.
+                MainGameSaveSlots.PendingLoad = null;
+                Assert.IsFalse(MainGameSaveSlots.CanSaveNow(out string why));
+                StringAssert.Contains("did not load", why);
+                Assert.IsFalse(MainGameSaveSlots.SaveNow("pause menu"));
+                Assert.AreEqual(before, System.IO.File.ReadAllText(path), "slot file untouched");
+
+                MainGameSaveSlots.MarkLoadApplied();
+                Assert.IsTrue(MainGameSaveSlots.CanSaveNow(out _), "a run that loaded its slot saves as before");
+            }
+            finally
+            {
+                MainGameSaveSlots.PendingNotice = null;
+                MainGameSaveSlots.PendingLoad = null;
+                MainGameSaveSlots.ActiveSlot = oldActive;
+                MainGameSaveSlots.RunOwnsSlot = oldOwns;
+                MainGameSaveSlots.SceneReloadPending = oldReload;
+                MainGameSaveSlots.RootOverride = oldRoot;
+                try { if (System.IO.Directory.Exists(tmp)) System.IO.Directory.Delete(tmp, true); } catch { }
+            }
+        }
+
+        [Test]
+        public void SaveSlots_NewGameAndMetadataOnlyContinue_OwnTheSlot()
+        {
+            string tmp = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "tt-slots-" + System.Guid.NewGuid().ToString("N"));
+            var oldRoot = MainGameSaveSlots.RootOverride;
+            int oldActive = MainGameSaveSlots.ActiveSlot;
+            bool oldOwns = MainGameSaveSlots.RunOwnsSlot, oldReload = MainGameSaveSlots.SceneReloadPending;
+            MainGameSaveSlots.RootOverride = tmp;
+            try
+            {
+                MainGameSaveSlots.SceneReloadPending = false;
+                MainGameSaveSlots.RunOwnsSlot = false;
+                MainGameSaveSlots.StartNew(2);
+                Assert.IsTrue(MainGameSaveSlots.RunOwnsSlot);
+                Assert.IsTrue(MainGameSaveSlots.CanSaveNow(out _));
+                MainGameSaveSlots.RunOwnsSlot = false;
+                Assert.IsTrue(MainGameSaveSlots.BeginContinue(2), "metadata-only slot");
+                Assert.IsTrue(MainGameSaveSlots.RunOwnsSlot, "a slot with no snapshot starts fresh in that slot");
+                MainGameSaveSlots.ActiveSlot = -1;
+                Assert.IsFalse(MainGameSaveSlots.CanSaveNow(out _), "no slot, no save");
+            }
+            finally
+            {
+                MainGameSaveSlots.PendingNotice = null;
+                MainGameSaveSlots.PendingLoad = null;
+                MainGameSaveSlots.ActiveSlot = oldActive;
+                MainGameSaveSlots.RunOwnsSlot = oldOwns;
+                MainGameSaveSlots.SceneReloadPending = oldReload;
+                MainGameSaveSlots.RootOverride = oldRoot;
+                try { if (System.IO.Directory.Exists(tmp)) System.IO.Directory.Delete(tmp, true); } catch { }
+            }
+        }
+
+        [Test]
+        public void CardPlacement_WithSomethingSelected_StillGoesThroughTheColonyBoard()
+        {
+            Assert.IsTrue(GameDevTV.RTS.Player.PlayerInput.UseOwnerScopedPlacement(0, false, false));
+            Assert.IsTrue(GameDevTV.RTS.Player.PlayerInput.UseOwnerScopedPlacement(1, true, true),
+                "a MainGame card placed with the Command Post or a colonist selected must still be recorded on the board");
+            Assert.IsFalse(GameDevTV.RTS.Player.PlayerInput.UseOwnerScopedPlacement(1, false, true), "unit orders stay per unit");
+            Assert.IsFalse(GameDevTV.RTS.Player.PlayerInput.UseOwnerScopedPlacement(2, true, false), "outside MainGame nothing changes");
+        }
+
+        [Test]
+        public void MineCards_ShowOnceTheFirstAquiferIsOnTheBoard()
+        {
+            var c = MainGameColony.CreateLanding();
+            c.StartMainGame();
+            c.Board.At(2).Feature = MainGameFeature.Ice;
+            c.Board.At(2).DepositLeft = 40;
+            c.Board.At(2).Revealed = true;
+            c.StoryCheck(new System.Collections.Generic.List<string>());
+            Assert.AreEqual(1, c.MainGameStep);
+            Assert.IsTrue(GameDevTV.RTS.Player.CardDeckController.DeferTypedMines(c), "step 1 with no aquifer keeps mine cards back");
+            c.SetDistanceFn((a, b) =>
+            {
+                if (a == b) return 0;
+                if ((a == 3 && b == 2) || (a == 2 && b == 3)) return 1;
+                return 99;
+            });
+            Assert.IsTrue(c.TryPlaceImmediate(3, MainGameBuildingId.Aquifer, out _));
+            Assert.AreEqual(1, c.FinishedAquiferCount());
+            Assert.IsFalse(GameDevTV.RTS.Player.CardDeckController.DeferTypedMines(c), "after the first aquifer the mine cards come in");
+            Assert.IsFalse(GameDevTV.RTS.Player.CardDeckController.DeferTypedMines(null));
+        }
+        // ---------------- Starship battery (Brian t261u, approved 2026-12-09) ----------------
+
+        [Test]
+        public void ShipBattery_DrainsOneAWeekPerBuildingItPowers()
+        {
+            var c = ProcessorOnlineNoMine();
+            Assert.AreEqual(MainGameData.ShipBatteryStart, c.ShipBattery, "a new run starts full");
+            Assert.IsTrue(c.IsPowered(4), "the ship powers the processor while it has charge");
+            Assert.AreEqual(1, c.ShipBatteryLoad());
+            Assert.AreEqual(MainGameData.ShipBatteryStart, c.ShipBatteryWeeksLeft());
+            c.EndWeek();
+            Assert.AreEqual(MainGameData.ShipBatteryStart - 1, c.ShipBattery);
+            StringAssert.Contains("wk left", c.ShipBatteryStatus());
+        }
+
+        [Test]
+        public void ShipBattery_GeneratorInReach_TakesTheBuildingOffTheBattery()
+        {
+            var c = ProcessorOnlineNoMine();
+            c.Board.At(5).Building = MainGameBuildingId.WindTurbine;
+            c.SetDistanceFn((a, b) =>
+            {
+                if (a == b) return 0;
+                if ((a == 3 && b == 2) || (a == 2 && b == 3)) return 1;
+                if ((a == 4 && b == 5) || (a == 5 && b == 4)) return 1;
+                return 99;
+            });
+            Assert.AreEqual(0, c.ShipBatteryLoad());
+            c.EndWeek();
+            Assert.AreEqual(MainGameData.ShipBatteryStart, c.ShipBattery, "no drain while a Windmill powers it");
+            StringAssert.Contains("no draw", c.ShipBatteryStatus());
+        }
+
+        [Test]
+        public void ShipBattery_WarnsOnceWhenLow_ThenRunsOutAndStopsPowering()
+        {
+            var c = ProcessorOnlineNoMine();
+            c.DebugSetShipBattery(MainGameData.ShipBatteryLowWeeks + 1);
+            var log = c.EndWeek();
+            Assert.Contains(MainGameData.ShipBatteryLowNote, log);
+            var log2 = c.EndWeek();
+            CollectionAssert.DoesNotContain(log2, MainGameData.ShipBatteryLowNote, "the low warning shows once");
+            for (int i = 0; i < MainGameData.ShipBatteryLowWeeks + 2 && c.ShipBattery > 0; i++)
+                log2 = c.EndWeek();
+            Assert.AreEqual(0, c.ShipBattery);
+            Assert.Contains(MainGameData.ShipBatteryEmptyNote, log2);
+            Assert.IsFalse(c.ShipBatteryOnline);
+            Assert.IsFalse(c.IsPowered(4), "with the battery empty and no generator the processor goes dark");
+            Assert.AreEqual("Ship battery empty", c.ShipBatteryStatus());
+            var log3 = c.EndWeek();
+            CollectionAssert.DoesNotContain(log3, MainGameData.ShipBatteryEmptyNote, "the empty note shows once");
+            Assert.AreEqual(0, c.ShipBattery);
+        }
+
+        [Test]
+        public void ShipBattery_InAStorm_PowersNothingAndDoesNotDrain()
+        {
+            var c = ProcessorOnlineNoMine();
+            c.DebugSetShipBattery(10);
+            c.DebugForceStorm(true);
+            Assert.IsFalse(c.ShipBatteryOnline);
+            Assert.IsFalse(c.IsPowered(4), "the camp is dark in the storm, battery or not");
+            Assert.AreEqual(0, c.ShipBatteryLoad());
+            c.EndWeek();
+            Assert.AreEqual(10, c.ShipBattery);
+            StringAssert.Contains("storm", c.ShipBatteryStatus());
+            c.DebugForceStorm(false);
+            Assert.IsTrue(c.IsPowered(4), "after the storm the remaining charge powers it again");
+        }
+
+        [Test]
+        public void ShipBattery_SaveRoundTrip_AndOlderSavesLoadFull()
+        {
+            var c = ProcessorOnlineNoMine();
+            c.DebugSetShipBattery(MainGameData.ShipBatteryLowWeeks + 1);
+            c.EndWeek(); // shows the low warning
+            int left = c.ShipBattery;
+            var snap = c.CaptureSnapshot(i => new Vector2Int(i, 0));
+            var back = JsonUtility.FromJson<MainGameColonySnapshot>(JsonUtility.ToJson(snap));
+            Assert.AreEqual(left, back.shipBattery);
+            var d = MainGameColony.CreateLanding();
+            d.StartMainGame();
+            d.ApplySnapshot(back, t => t.index);
+            Assert.AreEqual(left, d.ShipBattery);
+            d.SetDistanceFn((a, b) => a == b ? 0 : ((a == 3 && b == 2) || (a == 2 && b == 3)) ? 1 : 99);
+            var log = d.EndWeek();
+            CollectionAssert.DoesNotContain(log, MainGameData.ShipBatteryLowNote, "the low warning flag is saved too");
+
+            var old = JsonUtility.FromJson<MainGameColonySnapshot>(JsonUtility.ToJson(snap).Replace("\"shipBattery\":" + left, "\"shipBatteryX\":0"));
+            Assert.AreEqual(-1, old.shipBattery, "older JSON has no battery field");
+            var e = MainGameColony.CreateLanding();
+            e.StartMainGame();
+            e.DebugSetShipBattery(3);
+            e.ApplySnapshot(old, t => t.index);
+            Assert.AreEqual(MainGameData.ShipBatteryStart, e.ShipBattery, "a save from before the battery loads with a full charge");
+        }
+
+        // ── Step 4 storm power: grace period and every way to fix it (Brian t294u) ─────────────────────────────
+
+        /// <summary>
+        /// A step-4 colony on a straight line of 30 tiles (distance = |a - b|): Command Post 0, a finished Atmosphere Processor on 2
+        /// and a finished second Ice Aquifer on 26 beside the new ice on 25, so the second drill is done and the processor has no power.
+        /// </summary>
+        static MainGameColony StormStep4(int week, int materials)
+        {
+            var c = MainGameColony.CreateLanding();
+            while (c.Board.Tiles.Count < 30)
+                c.Board.Tiles.Add(new MainGameTile { Index = c.Board.Tiles.Count });
+            c.SetDistanceFn((a, b) => System.Math.Abs(a - b));
+            c.StartMainGame();
+            c.DebugSetProgress(4, week);
+            c.Unlocked.Add(MainGameBuildingId.Solar);
+            c.Unlocked.Add(MainGameBuildingId.WindTurbine);
+            c.Board.At(20).Feature = MainGameFeature.Ice;
+            c.Board.At(20).DepositLeft = 40;
+            c.Board.At(20).Revealed = true;
+            c.Board.FirstIceTiles.Clear();
+            c.Board.FirstIceTiles.Add(20);
+            c.Board.At(25).Feature = MainGameFeature.Ice;
+            c.Board.At(25).DepositLeft = 40;
+            c.Board.At(25).Revealed = true;
+            c.RefreshSecondIceTiles();
+            c.DebugPlaceComplete(2, MainGameBuildingId.Oxygen);
+            c.DebugPlaceComplete(26, MainGameBuildingId.Aquifer);
+            int have = c.GetStock(MainGameResourceId.Minerals);
+            if (have > materials) c.TrySpendStock(MainGameResourceId.Minerals, have - materials);
+            Assert.IsTrue(c.SecondIceDrill(), "setup: the second drill is done");
+            Assert.IsFalse(c.PowerBesideOxygen(), "setup: nothing powers the processor");
+            return c;
+        }
+
+        /// <summary>No way left to power the processor: the tiles beside it are taken, so there is no pad and no legal Kilopower hex.</summary>
+        static MainGameColony StormStep4NoWayOut(int week)
+        {
+            var c = StormStep4(week, 4);
+            c.DebugPlaceComplete(1, MainGameBuildingId.Greenhouse);
+            c.DebugPlaceComplete(3, MainGameBuildingId.Greenhouse);
+            c.DebugPlaceComplete(4, MainGameBuildingId.Greenhouse);
+            return c;
+        }
+
+        [Test]
+        public void StormPower_Week11Case_FourMaterials_MineIncomeLater_FarKilopower_IsNotCancelled()
+        {
+            // Brian's 2026-12-09 run: 4 Materials when the second aquifer finished, +12 from the mine later that week,
+            // and the Kilopower Unit 12 hexes from the processor.
+            var c = StormStep4(11, 4);
+            c.DebugPlaceComplete(14, MainGameBuildingId.Kilopower);
+            var snap = c.CaptureSnapshot(i => new Vector2Int(i, 0));
+            snap.deepCoreUpgradeTier = 1;
+            c.ApplySnapshot(snap, t => t.index);
+            c.RegisterMineSource(MainGameResourceId.Minerals, want => want);
+            Assert.AreEqual(12, c.MineHarvestFor());
+            Assert.AreEqual(4, c.GetStock(MainGameResourceId.Minerals));
+            Assert.AreEqual(12, c.PendingMineralIncome());
+            Assert.AreEqual(12, System.Math.Abs(14 - 2), "the Kilopower is 12 hexes away");
+            Assert.IsFalse(c.PowerBesideOxygen());
+
+            var log = new List<string>();
+            c.StoryCheck(log);
+
+            Assert.IsFalse(c.ContractCancelled, c.ContractMessage);
+            Assert.AreEqual(4, c.MainGameStep, "still on step 4 until the processor is powered");
+            Assert.AreEqual(-1, c.StormPowerGraceLeft, "a fix is open, so there is nothing to warn about yet");
+            Assert.IsTrue(c.ReadyForStormChapter());
+            Assert.IsTrue(c.CanAffordStormPowerOption(out var cheapest));
+            Assert.AreEqual(MainGameBuildingId.Solar, cheapest);
+            Assert.IsTrue(c.StormPowerForecast().PlacePad);
+        }
+
+        [Test]
+        public void StormPower_PendingMineIncome_CountsTowardASolarArray()
+        {
+            var c = StormStep4(11, 4);
+            Assert.IsFalse(c.CanAffordStormPowerOption(out _), "4 Materials, no mine");
+            c.RegisterMineSource(MainGameResourceId.Minerals, want => want);
+            Assert.AreEqual(c.MineHarvestFor(), c.PendingMineralIncome());
+            Assert.IsTrue(c.CanAffordStormPowerOption(out _), "4 + the week's mine income buys a Solar Array");
+            c.DebugSetCrew(0, MainGameData.FaithStart);
+            Assert.AreEqual(0, c.PendingMineralIncome(), "a stopped crew mines nothing");
+        }
+
+        [Test]
+        public void StormPower_OwnedKilopower_CountsOnlyWhenALegalTileBesideTheProcessorExists()
+        {
+            // Pad free but unaffordable (4 Materials): the Kilopower is the only way, and only tile 4 (4 hexes from the Command Post) is far enough.
+            var c = StormStep4(11, 4);
+            c.DebugPlaceComplete(14, MainGameBuildingId.Kilopower);
+            c.DebugPlaceComplete(1, MainGameBuildingId.Greenhouse);
+            c.DebugPlaceComplete(3, MainGameBuildingId.Greenhouse);
+            Assert.IsTrue(c.CanMoveKilopowerBesideProcessor(out int tile));
+            Assert.AreEqual(4, tile);
+            Assert.IsFalse(c.StormPowerForecast().PlacePad, "4 Materials do not buy Solar");
+            Assert.IsTrue(c.ReadyForStormChapter());
+
+            // A Habitat 3 hexes from tile 4 puts it inside the Kilopower's 4-tile exclusion ring: no legal hex, no way out.
+            c.DebugPlaceComplete(7, MainGameBuildingId.Habitat);
+            Assert.IsFalse(c.CanMoveKilopowerBesideProcessor(out _), "radiation rule: a Kilopower may not sit within 4 of a Habitat");
+            Assert.IsFalse(c.ReadyForStormChapter());
+        }
+
+        [Test]
+        public void StormPower_Kilopower_RespectsHullFogAndTakenTiles()
+        {
+            var c = StormStep4(11, 4);
+            c.DebugPlaceComplete(14, MainGameBuildingId.Kilopower);
+            c.DebugPlaceComplete(1, MainGameBuildingId.Greenhouse);
+            c.DebugPlaceComplete(3, MainGameBuildingId.Greenhouse);
+            Assert.IsTrue(c.CanMoveKilopowerBesideProcessor(out _));
+            c.HullBlocked = i => i == 4;
+            Assert.IsFalse(c.CanMoveKilopowerBesideProcessor(out _), "the Starship hull is not a legal site");
+            c.HullBlocked = null;
+            c.Board.At(4).Revealed = false;
+            c.Board.At(4).Feature = MainGameFeature.Minerals;
+            Assert.IsFalse(c.CanMoveKilopowerBesideProcessor(out _), "an unsurveyed pad is not a legal site");
+        }
+
+        [Test]
+        public void StormPower_CableFromAGenerator_CountsWhenAffordable()
+        {
+            var c = StormStep4(11, 100);
+            c.DebugPlaceComplete(14, MainGameBuildingId.Kilopower);
+            Assert.IsTrue(c.PlanConnectPower(2, out var plan, out string why), why);
+            Assert.IsTrue(c.StormPowerForecast().Cable, "100 Materials pay for the cable run");
+            Assert.AreEqual(plan.Cost, c.StormPowerForecast().CableCost);
+
+            var broke = StormStep4(11, 0);
+            broke.DebugPlaceComplete(14, MainGameBuildingId.Kilopower);
+            Assert.IsFalse(broke.StormPowerForecast().Cable, "no Materials, no cable");
+
+            var noGenerator = StormStep4(11, 100);
+            Assert.IsFalse(noGenerator.StormPowerForecast().Cable, "a cable needs a generator to start from");
+        }
+
+        [Test]
+        public void StormPower_HasStormPowerPad_SkipsTheSameTilesPlacementSkips()
+        {
+            var c = StormStep4(11, 100);
+            Assert.IsTrue(c.HasStormPowerPad());
+            Assert.IsTrue(c.Preview(3, MainGameBuildingId.Solar, out _));
+            c.HullBlocked = i => i == 1 || i == 3 || i == 4;
+            Assert.IsFalse(c.Preview(3, MainGameBuildingId.Solar, out _), "placement refuses hull hexes");
+            Assert.IsFalse(c.HasStormPowerPad(), "so the pad check does too");
+            c.HullBlocked = null;
+            Assert.IsTrue(c.HasStormPowerPad());
+            c.Board.At(1).Revealed = false; c.Board.At(1).DepositLeft = 40;
+            c.Board.At(3).Revealed = false; c.Board.At(3).DepositLeft = 40;
+            c.Board.At(4).Revealed = false; c.Board.At(4).DepositLeft = 40;
+            Assert.IsFalse(c.Preview(3, MainGameBuildingId.Solar, out _), "placement refuses an unsurveyed deposit");
+            Assert.IsFalse(c.HasStormPowerPad());
+        }
+
+        [Test]
+        public void StormPower_NoWayOut_WarnsFirst_ThenCancelsAtTheEndOfTheFollowingWeek()
+        {
+            var c = StormStep4NoWayOut(11);
+            c.DebugSetCrew(MainGameData.SatisfactionStart, MainGameData.FaithStart);
+            c.DebugSetOxygen(400);
+            Assert.IsFalse(c.ReadyForStormChapter());
+            Assert.IsTrue(MainGameNoPowerMarker.ShowsFor(c, 2), "the pulsing NO POWER marker is up the whole time");
+
+            var log = c.EndWeek();
+            Assert.IsFalse(c.ContractCancelled, "the second drill finishing no longer cancels on the spot: " + c.ContractMessage);
+            Assert.AreEqual(1, c.StormPowerGraceLeft, "one more end-of-week check to go");
+            Assert.IsTrue(log.Exists(l => l.StartsWith("WARNING") && l.Contains("week") && l.Contains("Kilopower")), string.Join("\n", log));
+            Assert.IsTrue(MainGameNoPowerMarker.ShowsFor(c, 2));
+
+            c.DebugSetOxygen(400);
+            c.EndWeek();
+            Assert.IsTrue(c.ContractCancelled, "still no storm power at the end of the following week");
+            StringAssert.Contains("storm power", c.ContractMessage);
+            StringAssert.Contains("Kilopower", c.ContractMessage);
+        }
+
+        [Test]
+        public void StormPower_FixedDuringTheGraceWeek_ClearsTheWarningAndMovesOn()
+        {
+            var c = StormStep4NoWayOut(11);
+            var log = new List<string>();
+            c.StoryCheck(log);
+            Assert.AreEqual(2, c.StormPowerGraceLeft);
+            Assert.IsTrue(log.Exists(l => l.StartsWith("WARNING")));
+            Assert.IsFalse(c.ContractCancelled);
+
+            c.DebugPlaceComplete(3, MainGameBuildingId.Solar);
+            c.StoryCheck(new List<string>());
+            Assert.IsFalse(c.ContractCancelled);
+            Assert.AreEqual(5, c.MainGameStep, "powered: the storm chapter begins");
+            Assert.AreEqual(-1, c.StormPowerGraceLeft);
+        }
+
+        [Test]
+        public void StormPower_ObjectiveText_ListsTheOptionsAndTheCountdown()
+        {
+            var c = StormStep4(11, 100);
+            string open = c.ObjectiveText(out var suggest, out _);
+            StringAssert.Contains("Solar", open);
+            StringAssert.Contains("Windmill", open);
+            StringAssert.Contains("Kilopower", open);
+            StringAssert.Contains("cable", open);
+            Assert.AreNotEqual(MainGameBuildingId.None, suggest, "Materials in hand: suggest the cheapest power building");
+
+            var risk = StormStep4NoWayOut(11);
+            risk.StoryCheck(new List<string>());
+            string warn = risk.ObjectiveText(out _, out _);
+            StringAssert.Contains("CONTRACT AT RISK", warn);
+            StringAssert.Contains("2 weeks left", warn);
+            StringAssert.Contains("Kilopower", warn);
+            StringAssert.Contains("take it down to pack it", warn);
+            StringAssert.StartsWith("The corporation cancelled the contract", MainGameColony.StormPowerCancelMessage);
+        }
+
+        [Test]
+        public void StormPower_GraceCountdown_IsSaved()
+        {
+            var c = StormStep4NoWayOut(11);
+            c.StoryCheck(new List<string>());
+            Assert.AreEqual(2, c.StormPowerGraceLeft);
+            var snap = JsonUtility.FromJson<MainGameColonySnapshot>(JsonUtility.ToJson(c.CaptureSnapshot(i => new Vector2Int(i, 0))));
+            var d = StormStep4NoWayOut(11);
+            d.ApplySnapshot(snap, t => t.index);
+            Assert.AreEqual(2, d.StormPowerGraceLeft);
+            var old = JsonUtility.FromJson<MainGameColonySnapshot>("{}");
+            Assert.AreEqual(-1, old.stormPowerGraceLeft, "older slots have no warning running");
         }
     }
 }

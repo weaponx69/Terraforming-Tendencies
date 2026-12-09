@@ -104,6 +104,28 @@ namespace GameDevTV.RTS.Tests
         }
 
         [Test]
+        public void HoldSpeeds_MatchRealTimeTargets()
+        {
+            Assert.AreEqual(10000f, MainGameTimeLapse.MultiplierFor(MainGameTimeLapse.Speed.Warp));
+            Assert.AreEqual(100000f, MainGameTimeLapse.MultiplierFor(MainGameTimeLapse.Speed.Hyper));
+            // 10,000x: one game day (24 h) in about 8.6 real s; 100,000x: one game week (7 days) in about 6 real s.
+            Assert.AreEqual(8.64f, MainGameTimeLapse.SecondsPerDay / 10000f, 0.01f);
+            Assert.AreEqual(6.05f, MainGameTimeLapse.SecondsPerWeekNormal / 100000f, 0.05f);
+            Assert.AreEqual("10,000x", GameDevTV.RTS.UI.MainGameTimelineUI.SpeedText(MainGameTimeLapse.Speed.Warp));
+            Assert.AreEqual("100,000x", GameDevTV.RTS.UI.MainGameTimelineUI.SpeedText(MainGameTimeLapse.Speed.Hyper));
+        }
+
+        public void HoldRun_NeverRunsBackward()
+        {
+            var go = new GameObject("TLHoldClock");
+            var clock = go.AddComponent<MainGameTimeLapse>();
+            Assert.IsFalse(clock.BeginJogTo(MainGameTimeLapse.Speed.Fastest, clock.AbsoluteGameSeconds - 3600));
+            Assert.IsFalse(clock.JogActive);
+            Assert.Less(clock.JogStopAbsolute, 0);
+            Object.DestroyImmediate(go);
+        }
+
+        [Test]
         public void Jump_ChunkConstantsAreSafe()
         {
             Assert.LessOrEqual(MainGameTimeLapse.JumpMaxHoursPerFrame, 12);

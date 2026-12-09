@@ -23,6 +23,8 @@ namespace GameDevTV.RTS.MainGame
             public string Key;
             /// <summary>HGW-40 / t123u: Resources/Audio/Comms/{VoiceId}__{slot} clip. Subtitles still use Text.</summary>
             public string VoiceId;
+            /// <summary>t295u: a colonist nag (processor unpowered, low air, low food). Shown as a brief subtitle and dropped while paused.</summary>
+            public bool Nag;
             public string Display => $"[{Name}, {Role}]: {Text}";
         }
 
@@ -63,6 +65,24 @@ namespace GameDevTV.RTS.MainGame
         };
 
         public static Func<float> Now = () => Time.unscaledTime;
+
+        // t295u: colonist nags. Real-time cooldowns per issue (unscaled, so 10x..100,000x never speeds them up).
+        public const float NagProcessorCooldown = 60f;
+        public const float NagProcessorUrgentCooldown = 45f;
+        public const float NagAirCooldown = 75f;
+        public const float NagFoodCooldown = 90f;
+        /// <summary>No two nag lines closer than this, whatever the issue, so three problems do not chatter back to back.</summary>
+        public const float NagGlobalGapSeconds = 15f;
+
+        /// <summary>True while the game clock is paused. Tests replace it.</summary>
+        public static Func<bool> IsPaused = () =>
+        {
+            var tl = MainGameTimeLapse.Instance;
+            return tl != null && tl.IsPaused;
+        };
+
+        static readonly Dictionary<string, float> nagLast = new();
+        static float lastNagAt = -1000f;
 
         static readonly List<Line> queue = new();
         static readonly Dictionary<string, float> recent = new();
@@ -108,9 +128,16 @@ namespace GameDevTV.RTS.MainGame
             nextFreeAt = -1000f;
             lastComplaintRadio = -1000f;
             lastIdleRadio = -1000f;
+            nagLast.Clear();
+            lastNagAt = -1000f;
             StopVoice();
             LineShown = null;
             Now = () => Time.unscaledTime;
+            IsPaused = () =>
+            {
+                var tl = MainGameTimeLapse.Instance;
+                return tl != null && tl.IsPaused;
+            };
             enabledCached = 1;
         }
 
@@ -149,6 +176,12 @@ namespace GameDevTV.RTS.MainGame
         public static Line Tick()
         {
             if (!Enabled || queue.Count == 0) return null;
+            // t295u: a nag never speaks while the clock is paused; one that is still queued when the player pauses is dropped.
+            if (queue.Exists(l => l.Nag) && IsPaused())
+            {
+                queue.RemoveAll(l => l.Nag);
+                if (queue.Count == 0) return null;
+            }
             if (Now() < nextFreeAt) return null;
             if (Now() - lastShownAt < MinGapSeconds) return null;
             var line = queue[0];
@@ -459,19 +492,68 @@ namespace GameDevTV.RTS.MainGame
                 $"Copy that — power is through to the {t}.");
         }
 
-        public static void OnLowAir(MainGameColony col)
+        /// <summary>
+        /// t295u: true when a nag for <paramref name="issue"/> may be queued now (not paused, issue cooldown over,
+        /// global gap over). Stamps both clocks when it returns true.
+        /// </summary>
+        public static bool TryStartNag(string issue, float cooldown)
+        {
+            if (!Enabled || string.IsNullOrEmpty(issue)) return false;
+            if (IsPaused()) return false;
+            float now = Now();
+            if (nagLast.TryGetValue(issue, out float last) && now - last < cooldown) return false;
+            if (now - lastNagAt < NagGlobalGapSeconds) return false;
+            for (int i = 0; i < queue.Count; i++)
+                if (queue[i].Nag) return false; // one nag waiting is enough
+            nagLast[issue] = now;
+            lastNagAt = now;
+            return true;
+        }
+
+        static bool PushNag(string issue, float cooldown, Priority prio, string key, MainGameColonist who, params string[] lines)
+        {
+            if (!TryStartNag(issue, cooldown)) return false;
+            int before = queue.Count;
+            FromColonistVoice(prio, key, who, null, lines);
+            if (queue.Count == before) return false;
+            for (int i = 0; i < queue.Count; i++)
+                if (queue[i].Key == key) queue[i].Nag = true;
+            return true;
+        }
+
+        /// <summary>
+        /// t295u (Brian: the colonists should nag that the Atmosphere Processor is not powered). Same condition as the
+        /// NO POWER marker. <paramref name="urgent"/> is the CONTRACT AT RISK grace period.
+        /// </summary>
+        public static bool OnProcessorUnpowered(MainGameColony col, bool urgent)
         {
             var who = First(col, c => c.Has(ColonistTrait.Engineer));
-            FromColonist(Priority.Warning, "low-air", who,
+            if (urgent)
+                return PushNag("processor-urgent", NagProcessorUrgentCooldown, Priority.Warning, "no-power-urgent", who,
+                    "Processor unpowered! Contract at risk!",
+                    "Power the processor, or we lose the contract!",
+                    "Contract at risk! Get power to the processor!",
+                    "Running out of time! Power the processor!");
+            return PushNag("processor", NagProcessorCooldown, Priority.Warning, "no-power", who,
+                "Command, the processor has no power.",
+                "The processor is dark. It needs power.",
+                "No power on the processor, Command.",
+                "No power, no air. Power the processor.");
+        }
+
+        public static bool OnLowAir(MainGameColony col)
+        {
+            var who = First(col, c => c.Has(ColonistTrait.Engineer));
+            return PushNag("air", NagAirCooldown, Priority.Warning, "low-air", who,
                 "Air reserves low! We need the processor running.",
                 "Command, oxygen is critical. Get the Atmosphere Processor on line.",
                 "Copy, we're short on air. Ice and power to the processor, now.");
         }
 
-        public static void OnLowFood(MainGameColony col)
+        public static bool OnLowFood(MainGameColony col)
         {
             var who = First(col, c => c.Has(ColonistTrait.Grower));
-            FromColonist(Priority.Warning, "low-food", who,
+            return PushNag("food", NagFoodCooldown, Priority.Warning, "low-food", who,
                 "Food stores are low. We'll feel it next week if this holds.",
                 "Command, rations are getting thin. We need a grow rack or greenhouse.",
                 "Copy, kitchen's light. Advise on food production.");

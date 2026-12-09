@@ -6,6 +6,9 @@ namespace GameDevTV.RTS.MainGame
     /// Stronger day/night driven by the real-time colony clock (<see cref="MainGameTimeLapse.HourOfDay"/>).
     /// Climate still owns barren→blue colours; this multiplies brightness, rotates the sun, warms dusk, and
     /// drives camp-lamp brightness so night stays playable.
+    /// PK 'Real sun' (t271u): a real sun. It rises in the east, arcs over the colony (peak below zenith so noon
+    /// still throws shadows) and sets in the west, with a crisp sun disc in the sky (ClimateSkybox); at 10x-1000x the sun
+    /// and the shadows sweep faster, so the speed-up reads on screen.
     /// </summary>
     public static class MainGameDayNight
     {
@@ -13,6 +16,8 @@ namespace GameDevTV.RTS.MainGame
         public const float NoonDayFactor = 1f;
         public const float BaseSunIntensity = 1.05f;
         public const float StormDayMul = 0.65f;
+        /// <summary>Highest sun of the day (degrees). Below 90 so buildings keep a noon shadow.</summary>
+        public const float NoonElevationDeg = 68f;
 
         public static float LastDayFactor { get; private set; } = 1f;
         public static float LastDuskWarm { get; private set; }
@@ -23,10 +28,12 @@ namespace GameDevTV.RTS.MainGame
         public static void Evaluate(float hourOfDay, out float dayFactor, out float duskWarm, out float elevationDeg, out float yawDeg)
         {
             float hour = Mathf.Repeat(hourOfDay, 24f);
-            // Elevation: 0° at 06:00 / 18:00, +90° at noon, −90° at midnight.
+            // Elevation: 0° at 06:00 / 18:00, NoonElevationDeg at noon, −90° at midnight.
             float elevNorm = Mathf.Sin((hour - 6f) / 12f * Mathf.PI);
-            elevationDeg = elevNorm * 90f;
-            yawDeg = hour / 24f * 360f - 90f;
+            elevationDeg = elevNorm * (elevNorm >= 0f ? NoonElevationDeg : 90f);
+            // Azimuth: due east (+x) at 06:00, north (+z, behind the default camera) at noon, due west at 18:00,
+            // so morning shadows fall west, noon shadows run away from the camera, evening shadows fall east.
+            yawDeg = Mathf.Repeat(90f - (hour - 6f) / 12f * 180f, 360f);
 
             float day01 = Mathf.SmoothStep(0f, 1f, elevNorm * 0.5f + 0.5f);
             dayFactor = Mathf.Lerp(MidnightDayFactor, NoonDayFactor, day01);
@@ -37,9 +44,24 @@ namespace GameDevTV.RTS.MainGame
         }
 
         /// <summary>After climate paints base sky/ambient, fold in the clock and dust-storm darkening.</summary>
+        static Color baseAmbSky, baseAmbEq, baseAmbGround;
+        static bool haveBaseAmbient;
+
         public static void ApplyAfterClimate(float skyProgress, Color zenith, Color horizon, Color sunset)
+            => ApplyAfterClimate(skyProgress, zenith, horizon, sunset, climateJustPainted: true);
+
+        static void ApplyAfterClimate(float skyProgress, Color zenith, Color horizon, Color sunset, bool climateJustPainted)
         {
             if (!MainGameController.IsActive) return;
+            // Climate paints the base ambient only when the planet look changes; the per-frame tick must not
+            // fold the night into last frame's already-darkened ambient (it used to collapse to black by afternoon).
+            if (climateJustPainted || !haveBaseAmbient)
+            {
+                baseAmbSky = RenderSettings.ambientSkyColor;
+                baseAmbEq = RenderSettings.ambientEquatorColor;
+                baseAmbGround = RenderSettings.ambientGroundColor;
+                haveBaseAmbient = true;
+            }
 
             float hour = 8f;
             bool storm = false;
@@ -56,7 +78,7 @@ namespace GameDevTV.RTS.MainGame
             LastSunElevation = elev;
             LastSunYaw = yaw;
 
-            ApplySun(elev, yaw, dayFactor);
+            ApplySun(elev, yaw, dayFactor, duskWarm, storm);
             ApplyAmbientAndSky(skyProgress, zenith, horizon, sunset, dayFactor, duskWarm);
             MainGameCampLights.SetNightBrightness(1f - dayFactor);
         }
@@ -70,38 +92,57 @@ namespace GameDevTV.RTS.MainGame
                 sky,
                 GameDevTV.RTS.Environment.ClimateVisualStages.SkyZenith(sky),
                 GameDevTV.RTS.Environment.ClimateVisualStages.SkyHorizon(sky),
-                GameDevTV.RTS.Environment.ClimateVisualStages.SkySunset(sky));
+                GameDevTV.RTS.Environment.ClimateVisualStages.SkySunset(sky),
+                climateJustPainted: false);
         }
 
-        static void ApplySun(float elevationDeg, float yawDeg, float dayFactor)
+        static Light FindSunLight()
         {
             Light sun = RenderSettings.sun;
-            if (sun == null || sun.type != LightType.Directional)
+            if (sun != null && sun.type == LightType.Directional) return sun;
+            foreach (var l in Object.FindObjectsByType<Light>(FindObjectsInactive.Exclude))
             {
-                foreach (var l in Object.FindObjectsByType<Light>(FindObjectsInactive.Exclude))
-                {
-                    if (l == null || l.type != LightType.Directional) continue;
-                    sun = l;
-                    break;
-                }
+                if (l == null || l.type != LightType.Directional) continue;
+                return l;
             }
-            if (sun == null) return;
+            return null;
+        }
 
+        /// <summary>Direction toward the sun in the sky (y up) for an elevation / azimuth in degrees.</summary>
+        public static Vector3 SunDirection(float elevationDeg, float yawDeg)
+        {
             float elevRad = elevationDeg * Mathf.Deg2Rad;
             float yawRad = yawDeg * Mathf.Deg2Rad;
-            // Direction toward the sun in the sky (y up).
-            Vector3 toSun = new Vector3(
+            var toSun = new Vector3(
                 Mathf.Sin(yawRad) * Mathf.Cos(elevRad),
                 Mathf.Sin(elevRad),
                 Mathf.Cos(yawRad) * Mathf.Cos(elevRad));
-            if (toSun.sqrMagnitude < 1e-6f) toSun = Vector3.up;
-            sun.transform.rotation = Quaternion.LookRotation(-toSun.normalized);
+            return toSun.sqrMagnitude < 1e-6f ? Vector3.up : toSun.normalized;
+        }
+
+        /// <summary>Sun light 0..1 from elevation: full above ~12°, fades through the horizon, off below −4°.</summary>
+        public static float SunVisibility(float elevationDeg) => Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(-4f, 12f, elevationDeg));
+
+        static void ApplySun(float elevationDeg, float yawDeg, float dayFactor, float duskWarm, bool storm)
+        {
+            Light sun = FindSunLight();
+            if (sun == null) return;
+
+            Vector3 toSun = SunDirection(elevationDeg, yawDeg);
+            sun.transform.rotation = Quaternion.LookRotation(-toSun);
             RenderSettings.sun = sun;
 
-            float intensity = BaseSunIntensity * Mathf.Lerp(0.05f, 1f, dayFactor);
-            if (elevationDeg < -2f) intensity = Mathf.Min(intensity, BaseSunIntensity * 0.08f);
+            float vis = SunVisibility(elevationDeg);
+            float intensity = BaseSunIntensity * Mathf.Lerp(0.0f, 1.1f, vis) * (storm ? StormDayMul : 1f);
             sun.intensity = intensity;
-            sun.enabled = true;
+            sun.enabled = intensity > 0.002f;
+            // Mars daylight is a pale butterscotch white; it goes amber as the sun nears the horizon.
+            Color noonCol = new Color(1f, 0.95f, 0.86f);
+            Color lowCol = new Color(1f, 0.66f, 0.42f);
+            sun.color = Color.Lerp(noonCol, lowCol, Mathf.Clamp01(duskWarm * 1.1f));
+            if (sun.shadows == LightShadows.None) sun.shadows = LightShadows.Soft;
+            sun.shadowStrength = storm ? 0.55f : 0.85f;
+
         }
 
         static void ApplyAmbientAndSky(float skyProgress, Color zenith, Color horizon, Color sunset, float dayFactor, float duskWarm)
@@ -109,11 +150,15 @@ namespace GameDevTV.RTS.MainGame
             Color nightZenith = new Color(0.05f, 0.06f, 0.14f);
             Color nightHorizon = new Color(0.07f, 0.08f, 0.16f);
             Color nightGround = new Color(0.04f, 0.04f, 0.07f);
+            // Night ambient: cool and dim but readable (starlight + Phobos), never black.
+            Color nightAmbSky = new Color(0.20f, 0.22f, 0.34f);
+            Color nightAmbEq = new Color(0.17f, 0.17f, 0.26f);
+            Color nightAmbGround = new Color(0.10f, 0.09f, 0.12f);
 
-            float ambMul = Mathf.Lerp(0.28f, 1f, dayFactor);
-            Color skyA = Color.Lerp(nightZenith, RenderSettings.ambientSkyColor, dayFactor) * ambMul;
-            Color eqA = Color.Lerp(nightHorizon, RenderSettings.ambientEquatorColor, dayFactor) * ambMul;
-            Color grA = Color.Lerp(nightGround, RenderSettings.ambientGroundColor, dayFactor) * ambMul;
+            float ambMul = Mathf.Lerp(0.75f, 1f, dayFactor);
+            Color skyA = Color.Lerp(nightAmbSky, baseAmbSky, dayFactor) * ambMul;
+            Color eqA = Color.Lerp(nightAmbEq, baseAmbEq, dayFactor) * ambMul;
+            Color grA = Color.Lerp(nightAmbGround, baseAmbGround, dayFactor) * ambMul;
             if (duskWarm > 0.01f)
             {
                 eqA = Color.Lerp(eqA, sunset, duskWarm * 0.5f);

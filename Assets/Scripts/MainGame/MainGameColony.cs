@@ -293,6 +293,8 @@ namespace GameDevTV.RTS.MainGame
             KnownResources.Clear();
             ClearMineSources();
             materialsProducerTipShown = false;
+            ResetShipBattery();
+            StormPowerGraceLeft = -1;
             foreach (var id in MainGameResourceIdUtil.All)
                 stocks[id] = 0;
             AddStock(MainGameResourceId.Minerals, MainGameData.StartingMinerals);
@@ -471,7 +473,15 @@ namespace GameDevTV.RTS.MainGame
         /// </summary>
         public Func<int, bool> HullBlocked;
 
-        public bool Preview(int tile, MainGameBuildingId id, out string reason)
+        public bool Preview(int tile, MainGameBuildingId id, out string reason) =>
+            PreviewCore(tile, id, false, false, false, out reason);
+
+        /// <summary>
+        /// The placement rules. <paramref name="forecast"/> asks "could the player place this if they had the Materials, had it
+        /// unlocked, and (for the Kilopower) first took the deployed one down?" — used by the storm-power check so the contract
+        /// is never judged impossible on a tile placement itself would refuse, nor possible on one it would accept.
+        /// </summary>
+        bool PreviewCore(int tile, MainGameBuildingId id, bool ignoreCost, bool ignoreUnlock, bool assumeKilopowerPacked, out string reason)
         {
             var cell = Board.At(tile);
             if (cell.Building != MainGameBuildingId.None || SiteOnTile(tile))
@@ -494,12 +504,12 @@ namespace GameDevTV.RTS.MainGame
                 reason = "The Starship Command Post is here.";
                 return false;
             }
-            if (id == MainGameBuildingId.Kilopower && !KilopowerInCargo)
+            if (id == MainGameBuildingId.Kilopower && !KilopowerInCargo && !assumeKilopowerPacked)
             {
                 reason = ReactorSitingReason(tile, id);
                 return false;
             }
-            if (!Unlocked.Contains(id))
+            if (!ignoreUnlock && !Unlocked.Contains(id))
             {
                 reason = "Not yet: finish the objective at the top first";
                 return false;
@@ -511,7 +521,7 @@ namespace GameDevTV.RTS.MainGame
                 return false;
             }
             // PK 32 (b): reactor exclusion rings (reactors keep clear of homes and the ship, and homes keep clear of reactors).
-            string sitingReason = ReactorSitingReason(tile, id);
+            string sitingReason = ReactorSitingReason(tile, id, assumeKilopowerPacked);
             if (sitingReason != null)
             {
                 reason = sitingReason;
@@ -561,7 +571,7 @@ namespace GameDevTV.RTS.MainGame
                 }
             }
             int mineralCost = MainGameData.MineralCost(id);
-            if (mineralCost > 0 && GetStock(MainGameResourceId.Minerals) < mineralCost)
+            if (!ignoreCost && mineralCost > 0 && GetStock(MainGameResourceId.Minerals) < mineralCost)
             {
                 reason = $"Need {mineralCost} materials (have {GetStock(MainGameResourceId.Minerals)})";
                 return false;
@@ -854,49 +864,8 @@ namespace GameDevTV.RTS.MainGame
             return false;
         }
 
-        /// <summary>Empty build hex within power reach of a finished Atmosphere Processor (unlock not required).</summary>
-        public bool HasStormPowerPad()
-        {
-            if (!TryGetOxygenProcessorTile(out int oxygenTile)) return false;
-            int reach = 2;
-            if (Research != null && Research.IsUnlocked(MainGameResearchId.LongerPowerReach))
-                reach = 3;
-            for (int i = 0; i < Board.Tiles.Count; i++)
-            {
-                var cell = Board.At(i);
-                if (cell.Building != MainGameBuildingId.None || SiteOnTile(i)) continue;
-                if (Dist(i, oxygenTile) <= reach) return true;
-            }
-            return false;
-        }
-
-        public bool CanAffordStormPowerOption(out MainGameBuildingId cheapest)
-        {
-            cheapest = MainGameBuildingId.None;
-            int minerals = GetStock(MainGameResourceId.Minerals);
-            int solarCost = MainGameData.MineralCost(MainGameBuildingId.Solar);
-            int windCost = MainGameData.MineralCost(MainGameBuildingId.WindTurbine);
-            bool affordSolar = minerals >= solarCost;
-            bool affordWind = minerals >= windCost;
-            if (affordSolar && (!affordWind || solarCost <= windCost))
-            {
-                cheapest = MainGameBuildingId.Solar;
-                return true;
-            }
-            if (affordWind)
-            {
-                cheapest = MainGameBuildingId.WindTurbine;
-                return true;
-            }
-            return false;
-        }
-
-        /// <summary>Player may finish step 4 and enter the storm chapter (built power or still able to place it).</summary>
-        public bool ReadyForStormChapter()
-        {
-            if (PowerBesideOxygen()) return true;
-            return HasStormPowerPad() && CanAffordStormPowerOption(out _);
-        }
+        // Storm power for the Atmosphere Processor: HasStormPowerPad, CanAffordStormPowerOption, ReadyForStormChapter and the
+        // grace period live in MainGameStormPower.cs (Brian t294u).
 
         public string ObjectiveText(out MainGameBuildingId suggestBuild, out bool wantDrone)
         {
@@ -959,18 +928,8 @@ namespace GameDevTV.RTS.MainGame
                     {
                         if (!PowerBesideOxygen())
                         {
-                            if (!ReadyForStormChapter())
-                            {
-                                int need = Mathf.Min(
-                                    MainGameData.MineralCost(MainGameBuildingId.Solar),
-                                    MainGameData.MineralCost(MainGameBuildingId.WindTurbine));
-                                int have = GetStock(MainGameResourceId.Minerals);
-                                if (!HasStormPowerPad())
-                                    return "Second drill online — free a tile within 2 hex of the Atmosphere Processor for storm power, or the contract fails.";
-                                return $"Second drill online — need {need} materials for storm power (have {have}). Survey mines and build before the week ends.";
-                            }
-                            suggestBuild = MainGameBuildingId.WindTurbine;
-                            return "Second drill online. Place Windmill or Solar within 2 hex of the Atmosphere Processor, then let time run.";
+                            // Brian t294u: list every way to secure the processor; warn (with a countdown) when none is open.
+                            return StormPowerObjective(out suggestBuild);
                         }
                         if (IsSecondAquiferUnderConstruction())
                             return "One aquifer is online; the second is still building — run 2x/4x until the pad finishes.";
@@ -1506,8 +1465,8 @@ namespace GameDevTV.RTS.MainGame
             // PowerFor: upgrades count, and a scrammed reactor (PK 32 (b)) makes nothing.
             if (b != MainGameBuildingId.None && PowerFor(Board.At(tile)) > 0)
                 return true;
-            // Camp is a virtual source until storm.
-            return !SolarDarkened;
+            // Camp is a virtual source until the storm, and only while the Starship battery has charge (Brian t261u).
+            return ShipBatteryOnline;
         }
 
         public bool AquiferReachesIce(int aquiferTile)
@@ -1785,6 +1744,9 @@ namespace GameDevTV.RTS.MainGame
             // 4b) Daily needs: food, a day off, waste (counted per colony day). Fatigue, rest, sickness.
             SettleNeeds(log, crewWorking);
 
+            // 4c) Starship battery (Brian t261u): drain for the buildings it powered this week; no drain in a storm.
+            SettleShipBattery(log);
+
             // 5) Shuttle
             if (!ShuttleLanded && ShuttleLandWeek >= 0 && Week + 1 >= ShuttleLandWeek)
             {
@@ -1838,7 +1800,9 @@ namespace GameDevTV.RTS.MainGame
                 return log;
             }
 
-            StoryCheck(log);
+            stormGraceEndOfWeekPass = true;
+            try { StoryCheck(log); }
+            finally { stormGraceEndOfWeekPass = false; }
             stepMarked = MainGameStep;
             if (TerraformChapterActive)
             {
@@ -2040,13 +2004,12 @@ namespace GameDevTV.RTS.MainGame
                         {
                             if (!PowerBesideOxygen())
                             {
-                                if (!ReadyForStormChapter())
-                                {
-                                    CancelContract(
-                                        "The corporation cancelled the contract. There was no way to storm-proof the Atmosphere Processor.");
-                                }
+                                // Brian t294u: never cancel on the spot. While a way to power the processor is still open the
+                                // player stays on this step; with none open they get a warning and one more week.
+                                RunStormPowerGrace(log);
                                 break;
                             }
+                            StormPowerGraceLeft = -1;
                             if (StormLandWeek < 0)
                                 StormLandWeek = Week + MainGameData.MainGameStormWeeks;
                             MainGameStep = 5;

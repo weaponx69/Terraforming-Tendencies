@@ -463,14 +463,17 @@ namespace GameDevTV.RTS.MainGame
             bool surveyOut = mission != null && mission.IsSearching;
 
             int cpTile = colony.DotHomeTile();
+            bool offDuty = MainGameWorkday.OffDuty; // break, evening, night: outdoor crew go back aboard
             slotCounter.Clear();
             alive.Clear();
             foreach (var c in colony.Roster)
             {
                 alive.Add(c.Id);
                 int home = colony.DotHomeTile(c);
-                int tile = colony.ColonistDotTile(c, home, rest, trail);
-                bool outdoors = colony.DotIsOutdoors(c);
+                // PK "Idle crew go aboard" (t284u): no job, or off shift at an outdoor post: walk to the Starship and go in.
+                bool aboard = colony.DotGoesAboard(c, offDuty);
+                int tile = aboard ? cpTile : colony.ColonistDotTile(c, home, rest, trail);
+                bool outdoors = !aboard && colony.DotIsOutdoors(c);
                 bool indoor = !outdoors;
                 // Only visible (EVA) dots take a ring slot; hidden indoor ones use a fixed spot from their id.
                 int slot = c.Id % IndoorPackSlots;

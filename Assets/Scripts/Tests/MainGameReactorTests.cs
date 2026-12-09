@@ -333,5 +333,28 @@ namespace GameDevTV.RTS.Tests
             Assert.IsTrue(fromOld.Unlocked.Contains(MainGameBuildingId.PowerCable));
             for (int i = 0; i < fromOld.Board.Tiles.Count; i++) Assert.IsFalse(fromOld.IsScrammed(i));
         }
+    
+        [Test]
+        public void NoPowerMarker_ShowsOverProcessorWithoutStormPower_HidesWhenPowered()
+        {
+            var c = Line();
+            Assert.IsFalse(MainGameNoPowerMarker.ShowsFor(c, 2), "no processor yet");
+            c.DebugPlaceComplete(2, MainGameBuildingId.Oxygen);
+            Assert.IsFalse(c.PowerBesideOxygen());
+            Assert.IsTrue(MainGameNoPowerMarker.ShowsFor(c, 2), "processor with no storm-proof power: marker");
+            c.DebugPlaceComplete(3, MainGameBuildingId.Solar);
+            Assert.IsTrue(c.PowerBesideOxygen(), "solar next to the processor");
+            Assert.IsFalse(MainGameNoPowerMarker.ShowsFor(c, 2), "powered: no marker");
+        }
+
+        [Test]
+        public void NoPowerMarker_PulseRunsAtAboutOneAndAQuarterHz_OnRealTime()
+        {
+            float period = 1f / MainGameNoPowerMarker.PulseHz;
+            Assert.That(MainGameNoPowerMarker.PulseHz, Is.InRange(1f, 1.5f));
+            Assert.AreEqual(MainGameNoPowerMarker.PulseWave(0.3f), MainGameNoPowerMarker.PulseWave(0.3f + period), 1e-3f);
+            Assert.That(MainGameNoPowerMarker.PulseWave(period * 0.25f), Is.GreaterThan(0.99f));
+            Assert.That(MainGameNoPowerMarker.PulseWave(period * 0.75f), Is.LessThan(0.01f));
+        }
     }
 }

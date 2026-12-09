@@ -23,7 +23,10 @@ namespace GameDevTV.RTS.MainGame
             Normal = 2,
             Fast = 3,
             Faster = 4,
-            Fastest = 5
+            Fastest = 5,
+            // Timeline hold only (Brian t281u): much faster hold speeds.
+            Warp = 6,
+            Hyper = 7
         }
 
         // ── PK item 37 (Brian t122u): 1x is real time. The colony clock counts game seconds on a 24 h day and a
@@ -123,6 +126,8 @@ namespace GameDevTV.RTS.MainGame
             Speed.Fast => 10f,
             Speed.Faster => 100f,
             Speed.Fastest => 1000f,
+            Speed.Warp => 10000f,
+            Speed.Hyper => 100000f,
             _ => 1f
         };
 
@@ -354,8 +359,25 @@ namespace GameDevTV.RTS.MainGame
 
             // PK item 37 (t122u): game seconds = real seconds x speed. A long frame is capped so a hitch at 1000x
             // cannot swallow hours. Walking, scanning and building all read GameDelta.
-            float real = Mathf.Min(Time.unscaledDeltaTime, 0.1f);
+            // A long frame is capped at 0.1 s so a hitch cannot swallow hours. The timeline-hold speeds
+            // (10,000x / 100,000x) keep real time instead (up to 0.25 s) so they stay 10,000x / 100,000x when the
+            // frame rate dips; the hour loop below still ticks the colony once per game hour.
+            float realCap = jogStopAbs >= 0 && mult > 1000f ? 0.25f : 0.1f;
+            float real = Mathf.Min(Time.unscaledDeltaTime, realCap);
             GameDelta = real * mult;
+            // Timeline hold (PK 'Time bar hold-to-run'): run at the picked speed but stop exactly on the target.
+            if (jogStopAbs >= 0)
+            {
+                double remain = jogStopAbs - AbsoluteGameSeconds;
+                if (remain <= 0.01)
+                {
+                    GameDelta = 0f;
+                    EndJog();
+                    WeekProgress01 = Mathf.Clamp01((float)(weekAccum / SecondsPerWeekNormal));
+                    return;
+                }
+                if (GameDelta > remain) GameDelta = (float)remain;
+            }
             var weekSw = Stopwatch.StartNew();
             AdvanceGameSeconds(GameDelta);
             AdvancePlayClock(GameDelta);
@@ -368,6 +390,31 @@ namespace GameDevTV.RTS.MainGame
                 MainGameConstruction.RequestTimeLapseTick();
                 MainGameConstruction.TickAllFromTimeLapse();
             }
+            if (jogStopAbs >= 0 && AbsoluteGameSeconds >= jogStopAbs - 0.01)
+                EndJog();
+        }
+
+        double jogStopAbs = -1;
+        /// <summary>Absolute colony time a timeline hold is running to, or -1.</summary>
+        public double JogStopAbsolute => jogStopAbs;
+
+        /// <summary>
+        /// Timeline hold (t271u): run forward at <paramref name="speed"/> and stop on <paramref name="absoluteTarget"/>.
+        /// Forward only: a target at or behind now does nothing. Returns true while the clock is running there.
+        /// </summary>
+        public bool BeginJogTo(Speed speed, double absoluteTarget)
+        {
+            if (absoluteTarget <= AbsoluteGameSeconds + 0.5)
+            {
+                if (jogStopAbs >= 0) EndJog();
+                return false;
+            }
+            if (jumpActive) CancelJump();
+            if (!jogHeld || jogSource != JogSource.Pointer || CurrentSpeed != speed)
+                BeginJog(speed, fromPointer: true);
+            if (!jogHeld) return false;
+            jogStopAbs = absoluteTarget;
+            return true;
         }
 
         /// <summary>Hold-to-run jog shuttle (HUD speed buttons + Space / 1–4). Release pauses.</summary>
@@ -384,6 +431,7 @@ namespace GameDevTV.RTS.MainGame
             if (briefingHold && BriefingStillVisible()) return;
             if (GameDevTV.RTS.UI.PauseMenuUI.IsOpen || GameDevTV.RTS.UI.MainMenuUI.IsOpen) return;
             jogHeld = true;
+            jogStopAbs = -1; // BeginJogTo sets its stop after this
             jogSource = fromPointer ? JogSource.Pointer : JogSource.Keyboard;
             SetSpeed(speed);
         }
@@ -392,6 +440,7 @@ namespace GameDevTV.RTS.MainGame
         public void EndJog()
         {
             jogSource = JogSource.None;
+            jogStopAbs = -1;
             if (runEnded)
             {
                 jogHeld = false;
@@ -454,6 +503,7 @@ namespace GameDevTV.RTS.MainGame
             {
                 jogHeld = false;
                 jogSource = JogSource.None;
+                jogStopAbs = -1;
             }
             if (speed != Speed.Pause)
             {
@@ -706,6 +756,8 @@ namespace GameDevTV.RTS.MainGame
                 Speed.Fast => "JOG 10x",
                 Speed.Faster => "JOG 100x",
                 Speed.Fastest => "JOG 1000x",
+                Speed.Warp => "JOG 10,000x",
+                Speed.Hyper => "JOG 100,000x",
                 _ => "JOG 1x"
             };
         }

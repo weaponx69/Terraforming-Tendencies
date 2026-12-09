@@ -1434,15 +1434,19 @@ namespace GameDevTV.RTS.MainGame
         {
             var snap = MainGameSaveSlots.PendingLoad;
             if (snap == null || !syncedFromPlanet || Colony == null) return;
+            // Continue on another seed reloads the scene. This scene has one frame left: applying here used to null the
+            // pending load, so the reloaded scene started a fresh run and the next autosave replaced the slot (Brian t259u).
+            if (!MainGameSaveSlots.LoadMayApplyNow) return;
             MainGameSaveSlots.PendingLoad = null;
             try
             {
                 ApplyLoadedSnapshot(snap);
+                MainGameSaveSlots.MarkLoadApplied();
             }
             catch (System.Exception e)
             {
                 Debug.LogError($"[MainGameController] Load failed: {e}");
-                MainGameSaveSlots.PendingNotice = "Part of that save couldn't be loaded, so the colony may be missing something. The Console has the details.";
+                MainGameSaveSlots.PendingNotice = "Part of that save couldn't be loaded, so the colony may be missing something. Autosave is off for this run so the slot keeps its save. The Console has the details.";
             }
         }
 

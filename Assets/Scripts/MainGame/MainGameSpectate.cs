@@ -257,8 +257,13 @@ namespace GameDevTV.RTS.MainGame
         public static string NameplateText(MainGameColony colony, MainGameColonist c, bool insideBuilding, string buildingName, bool controlling = false, bool placing = false)
         {
             if (c == null) return "";
+            // Brian t284u follow-up: the Command Post is drawn as the Starship, so the ride-along plate says "Starship".
+            string shownBuilding = buildingName == "Command Post" && GameDevTV.RTS.Units.StarshipCommandPostMesh.UseStarship
+                ? "Starship" : buildingName;
             string doing = insideBuilding
-                ? $"{c.FirstName} is inside the {(string.IsNullOrEmpty(buildingName) ? "building" : buildingName)}"
+                ? $"{c.FirstName} is inside the {(string.IsNullOrEmpty(shownBuilding) ? "building" : shownBuilding)}"
+                    + (c.State == ColonistState.Idle ? " (waiting for work)"
+                        : (c.State == ColonistState.Building || c.State == ColonistState.Operating) && MainGameWorkday.OffDuty ? " (off shift)" : "")
                 : JobLabel(colony, c);
             string head = controlling ? "You control " : "Riding with ";
             return $"<b>{head}{c.Name}</b>  ·  {doing}\n<size=13><color=#9FB3C8>{(placing ? PlacingHintLine : controlling ? ControlHintLine : HintLine)}</color></size>";

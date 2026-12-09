@@ -144,9 +144,9 @@ namespace GameDevTV.RTS.MainGame
         }
 
         /// <summary>Reactor siting rules for Preview. Null when allowed.</summary>
-        string ReactorSitingReason(int tile, MainGameBuildingId id)
+        string ReactorSitingReason(int tile, MainGameBuildingId id, bool assumeKilopowerPacked = false)
         {
-            if (id == MainGameBuildingId.Kilopower && !KilopowerInCargo)
+            if (id == MainGameBuildingId.Kilopower && !KilopowerInCargo && !assumeKilopowerPacked)
                 return "The cargo hold carried one Kilopower Unit, and it is already deployed.";
             if (IsReactor(id))
             {
@@ -438,7 +438,8 @@ namespace GameDevTV.RTS.MainGame
             $"<b>Kilopower Unit</b> · reactor tier 1\nFrom the landing cargo hold: <b>0 Materials</b>, {MainGameData.KilopowerBuildWeeks} weeks to haul out and berm.\n"
             + $"<b>Power {MainGameData.KilopowerPowerOutput}</b>, storm-proof and night-proof. Outdoors only. One unit.\n"
             + RingLine(MainGameBuildingId.Kilopower)
-            + $"Power reaches 2 tiles: right-click a building and choose Connect Power to have a crew cable it. Rare dust-storm scram ({MainGameData.KilopowerScramPercent}%); an Engineer restarts it.";
+            + $"Power reaches 2 tiles: right-click a building and choose Connect Power to have a crew cable it. Rare dust-storm scram ({MainGameData.KilopowerScramPercent}%); an Engineer restarts it.\n"
+            + "The Starship's battery runs out (1 a week per powered building); build this before it does.";
 
         public static string ColonyReactorCardText() =>
             $"<b>Colony Reactor</b> · reactor tier 3\nCosts <b>{MainGameData.ColonyReactorMineralCost} Materials</b>, {MainGameData.ColonyReactorBuildWeeks} weeks to build.\n"

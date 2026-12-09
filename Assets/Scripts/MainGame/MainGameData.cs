@@ -75,6 +75,19 @@ namespace GameDevTV.RTS.MainGame
         public const int StartingMinerals = 108;
         /// <summary>Engineers warn when current Materials only cover this many more needed buildings.</summary>
         public const int MaterialsWarnBuildingLimit = 2;
+        /// <summary>
+        /// Starship battery (Brian t261u, approved 2026-12-09): starting charge in building-weeks. Sized so the Atmosphere
+        /// Processor plus the first Hydroponics Rack (2 a week) run about 8 weeks, long enough to build and cable the
+        /// Kilopower from the landing hand; the processor alone runs about 16. No recharge.
+        /// </summary>
+        public const int ShipBatteryStart = 16;
+        /// <summary>Drain per colony week for each building the battery powers (the ship rooms count as one).</summary>
+        public const int ShipBatteryDrainPerBuilding = 1;
+        /// <summary>The one-time low warning shows at this many weeks left (the Kilopower takes about 4 to place, berm and cable).</summary>
+        public const int ShipBatteryLowWeeks = 4;
+        public const string ShipBatteryLowNote = "Ship battery running low — build the Kilopower Unit to keep the processor running.";
+        public const string ShipBatteryEmptyNote = "Ship battery empty — the Starship no longer powers buildings. Only Solar, Windmills and reactors (in reach or by cable) power them now.";
+
         /// <summary>Camp grid fill per End Week while storm has not darkened camp.</summary>
         public const int CampEnergyGeneration = 8;
         /// <summary>Orbital Scan spend from the energy pool (not minerals).</summary>
