@@ -50,6 +50,7 @@ namespace GameDevTV.RTS.EditorTools
                     Debug.Log("[InputSystemHealthGuard] Re-registered the Input System settings asset " + AssetPath + ".");
                 }
 
+                RemoveLeftoverBotDevices();
                 SessionState.SetInt(ReloadCountKey, 0);
             }
             catch (System.Exception e)
@@ -64,6 +65,34 @@ namespace GameDevTV.RTS.EditorTools
                 Debug.LogWarning("[InputSystemHealthGuard] The Input System failed to start (" + e.GetType().Name + "). Reloading scripts to recover it.");
                 EditorUtility.RequestScriptReload();
             }
+        }
+
+        /// <summary>
+        /// The blind playtest harness adds a fake "BlindBotMouse"/"BlindBotKeyboard" when the Input System has no mouse.
+        /// If a run is cut short they stay behind and become Mouse.current, so a real mouse click in the Game view goes nowhere.
+        /// Remove them whenever no bot is running, and say so if the real mouse is missing (only a Unity restart brings it back).
+        /// </summary>
+        static void RemoveLeftoverBotDevices()
+        {
+            if (GameDevTV.RTS.Diagnostics.BlindUiBot.Instance != null) return;
+            var devices = InputSystem.devices;
+            int removed = 0;
+            for (int i = devices.Count - 1; i >= 0; i--)
+            {
+                if (devices[i].name.StartsWith("BlindBot"))
+                {
+                    InputSystem.RemoveDevice(devices[i]);
+                    removed++;
+                }
+            }
+            if (removed > 0)
+                Debug.LogWarning("[InputSystemHealthGuard] Removed " + removed + " leftover playtest-bot input device(s) so the real mouse and keyboard drive the game.");
+
+            bool realMouse = false;
+            foreach (var d in InputSystem.devices)
+                if (d is Mouse && d.native) { realMouse = true; break; }
+            if (!realMouse && !Application.isBatchMode)
+                Debug.LogError("[InputSystemHealthGuard] Unity's Input System has no real mouse, so clicks in the Game view will not work. Restart Unity (through the Terraforming Tendencies launcher) to get it back.");
         }
     }
 }

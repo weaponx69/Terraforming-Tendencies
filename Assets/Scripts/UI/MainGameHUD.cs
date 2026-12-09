@@ -547,7 +547,11 @@ namespace GameDevTV.RTS.UI
             if (weekReportText != null && !weekReportText.gameObject.activeSelf && !BriefingBlocksClicks
                 && !colony.ContractCancelled)
             {
-                var fresh = colony.TakeNewAlerts(1);
+                // One-time tip: build a materials producer as soon as one can be built (Brian 2026-12-09).
+                string materialsTip = colony.TakeMaterialsProducerTip();
+                if (!string.IsNullOrEmpty(materialsTip))
+                    ShowNote(new List<string> { materialsTip });
+                var fresh = string.IsNullOrEmpty(materialsTip) ? colony.TakeNewAlerts(1) : new List<string>();
                 if (fresh.Count > 0)
                     ShowNote(fresh);
             }

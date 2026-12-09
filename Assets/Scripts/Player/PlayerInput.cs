@@ -89,6 +89,17 @@ namespace GameDevTV.RTS.Player
         /// <summary>Smoothed altitude for MainGame zoom + tilt (scroll only moves <see cref="targetZoomDistance"/>).</summary>
         float smoothedZoomDistance;
         Vector3 mainGameOrbitBack = new(0f, 0f, -1f);
+
+        // Hold-right-mouse mouse look in the tactical MainGame view (Brian 2026-12-09).
+        /// <summary>Right-mouse movement past this (pixels, at 96 dpi) is a look drag, not a right-click. Spectate uses 5.</summary>
+        public const float RightLookDragThresholdPx = 6f;
+        const float RightLookDegPerPixel = 0.15f; // same as the spectate mouselook
+        bool rightLookPressed;
+        bool rightLookEngaged;
+        bool rightLookSuppressRelease;
+        bool rightLookCursorLocked;
+        Vector2 rightLookPressPos;
+        float rightLookPitchOffsetDeg;
         private float maxRotationAmount;
         private HashSet<AbstractUnit> aliveUnits = new(100);
         private HashSet<AbstractUnit> addedUnits = new(24);
@@ -557,6 +568,23 @@ namespace GameDevTV.RTS.Player
                 : Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(MainGameHorizonLookFromZoomIn01, 1f, zoomIn01));
             float eyeLift = Mathf.Lerp(0f, 22f, zoomIn01) * Mathf.Clamp01(1f - zoomIn01) * horizon;
             Vector3 camPos = anchor + Vector3.up * (lift + eyeLift) - back * pull;
+            // Hold-right mouse look pitch (Brian 2026-12-09): tilt the camera up/down around the anchor,
+            // keeping the slant distance, within the spectate elevation limits (4-80 deg).
+            if (!Mathf.Approximately(rightLookPitchOffsetDeg, 0f))
+            {
+                float vert = lift + eyeLift;
+                float radius = Mathf.Sqrt(vert * vert + pull * pull);
+                if (radius > 0.01f)
+                {
+                    float baseElev = Mathf.Atan2(vert, pull) * Mathf.Rad2Deg;
+                    float elev = RightLookElevationDeg(baseElev, rightLookPitchOffsetDeg);
+                    rightLookPitchOffsetDeg = elev - baseElev;
+                    float rad = elev * Mathf.Deg2Rad;
+                    camPos = anchor + Vector3.up * (radius * Mathf.Sin(rad)) - back * (radius * Mathf.Cos(rad));
+                    float floor = ColonyTileGrid.SampleGroundY(camPos) + 0.6f;
+                    if (camPos.y < floor) camPos.y = floor;
+                }
+            }
             Vector3 padLook = anchor + Vector3.up * (bootCampCenter ? 0.2f : 0.75f);
             Vector3 horizonLook = anchor + back * Mathf.Lerp(6f, 48f, zoomIn01) + Vector3.up * Mathf.Lerp(0.5f, 4f, zoomIn01);
             Vector3 lookAt = Vector3.Lerp(padLook, horizonLook, horizon);
@@ -1155,6 +1183,7 @@ namespace GameDevTV.RTS.Player
         private void OnDestroy()
         {
             if (Instance == this) Instance = null;
+            if (rightLookCursorLocked) SetRightLookCursorLock(false);
             Bus<UnitSelectedEvent>.OnEvent[Owner.Player1] -= HandleUnitSelected;
             Bus<UnitDeselectedEvent>.OnEvent[Owner.Player1] -= HandleUnitDeselected;
             Bus<UnitSpawnEvent>.OnEvent[Owner.Player1] -= HandleUnitSpawn;
@@ -1376,6 +1405,7 @@ namespace GameDevTV.RTS.Player
             HandleZooming();
             HandleRotation();
             HandleGhost();
+            TickRightMouseLook();
             HandleRightClick();
             HandleDragSelect();
         }
@@ -2837,6 +2867,116 @@ namespace GameDevTV.RTS.Player
             return new Bounds(anchoredPos, sizeDelta);
         }
 
+        /// <summary>Drag threshold in pixels, scaled by screen DPI (96 dpi = 1x), clamped to 0.75x-2.5x.</summary>
+        public static float RightLookThresholdPx(float dpi)
+        {
+            if (dpi <= 1f || float.IsNaN(dpi)) return RightLookDragThresholdPx;
+            return RightLookDragThresholdPx * Mathf.Clamp(dpi / 96f, 0.75f, 2.5f);
+        }
+
+        /// <summary>True once the pointer has moved far enough from the right-press point to count as a look drag.</summary>
+        public static bool IsRightLookDrag(float movedPx, float dpi) => movedPx >= RightLookThresholdPx(dpi);
+
+        /// <summary>Camera elevation (deg above the horizon) after a look offset, kept inside the spectate limits (4-80).</summary>
+        public static float RightLookElevationDeg(float baseElevationDeg, float offsetDeg)
+        {
+            float lo = MainGameSpectate.PitchMinDeg;
+            float hi = MainGameSpectate.PitchMaxDeg;
+            float e = Mathf.Clamp(baseElevationDeg + offsetDeg, lo, hi);
+            // A base pose already outside the limits is not pushed further out.
+            if (baseElevationDeg < lo) e = Mathf.Clamp(baseElevationDeg + offsetDeg, baseElevationDeg, lo);
+            if (baseElevationDeg > hi) e = Mathf.Clamp(baseElevationDeg + offsetDeg, hi, baseElevationDeg);
+            return e;
+        }
+
+        bool RightLookBlocked()
+        {
+            if (!MainGameDirectCamera) return true;
+            if (MainGameSpectate.IsActive) return true; // ride-along has its own right-mouse mouselook
+            if (PlanetHorizonFromZoom.PlanetoidView) return true;
+            if (PauseMenuUI.IsOpen || MainMenuUI.IsOpen) return true;
+            var hud = MainGameHUD.Instance;
+            if (hud != null && hud.BriefingBlocksClicks) return true;
+            var scan = MainGameDroneScan.Instance;
+            if (scan != null && (scan.ScanMode || scan.AwaitingMarkPick)) return true; // right-click undoes a Survey trail point
+            return false;
+        }
+
+        void SetRightLookCursorLock(bool on)
+        {
+            if (rightLookCursorLocked == on) return;
+            rightLookCursorLocked = on;
+            Cursor.lockState = on ? CursorLockMode.Locked : CursorLockMode.None;
+            Cursor.visible = !on;
+        }
+
+        /// <summary>
+        /// Hold right mouse and move past the threshold: orbit the tactical camera (yaw + pitch).
+        /// A quick right press and release stays a normal right-click. Runs before HandleRightClick.
+        /// </summary>
+        void TickRightMouseLook()
+        {
+            var mouse = Mouse.current;
+            if (mouse == null) return;
+
+            if (!rightLookPressed && mouse.rightButton.wasPressedThisFrame
+                && !RightLookBlocked() && !PointerOverGameplayHud())
+            {
+                rightLookPressed = true;
+                rightLookEngaged = false;
+                rightLookPressPos = mouse.position.ReadValue();
+            }
+
+            if (!rightLookPressed)
+            {
+                if (rightLookCursorLocked) SetRightLookCursorLock(false);
+                return;
+            }
+
+            if (RightLookBlocked())
+            {
+                rightLookPressed = false;
+                rightLookEngaged = false;
+                SetRightLookCursorLock(false);
+                return;
+            }
+
+            if (!mouse.rightButton.isPressed)
+            {
+                // Release after a look drag: swallow this release so no context menu / cancel / move order fires.
+                if (rightLookEngaged) rightLookSuppressRelease = true;
+                rightLookPressed = false;
+                rightLookEngaged = false;
+                SetRightLookCursorLock(false);
+                return;
+            }
+
+            if (!rightLookEngaged)
+            {
+                float moved = Vector2.Distance(mouse.position.ReadValue(), rightLookPressPos);
+                if (IsRightLookDrag(moved, Screen.dpi))
+                {
+                    rightLookEngaged = true;
+                    SetRightLookCursorLock(true);
+                }
+            }
+
+            if (rightLookEngaged)
+            {
+                Vector2 d = mouse.delta.ReadValue();
+                if (d.sqrMagnitude > 0.0001f)
+                {
+                    Vector3 back = mainGameOrbitBack;
+                    back.y = 0f;
+                    if (back.sqrMagnitude < 0.0001f) back = Vector3.back;
+                    back = Quaternion.Euler(0f, d.x * RightLookDegPerPixel, 0f) * back.normalized;
+                    mainGameOrbitBack = back.normalized;
+                    rightLookPitchOffsetDeg -= d.y * RightLookDegPerPixel;
+                    ReleaseMainGameBootFraming();
+                }
+            }
+        }
+
         private void HandleRightClick()
         {
             // PK item 28: right mouse is mouselook while riding along (no building menu / move order on release).
@@ -2845,6 +2985,12 @@ namespace GameDevTV.RTS.Player
             if (MainGameController.IsActive
                 && GameDevTV.RTS.Environment.PlanetHorizonFromZoom.PlanetoidView)
                 return;
+            // Hold-right look drag: the release is not a right-click (no menu, no placement cancel, no move order).
+            if (rightLookSuppressRelease)
+            {
+                rightLookSuppressRelease = false;
+                if (Mouse.current.rightButton.wasReleasedThisFrame) return;
+            }
             if (Mouse.current.rightButton.wasReleasedThisFrame && (ghostInstance != null || PlacementGhostActive))
             {
                 CancelPlacement();
@@ -3872,8 +4018,8 @@ namespace GameDevTV.RTS.Player
             return moveAmount;
         }
 
+        public void PlaytestCancelPlacement() => CancelPlacement(); // used by MainGameSpectate in player builds too
 #if UNITY_EDITOR
-        public void PlaytestCancelPlacement() => CancelPlacement();
 
         /// <summary>CLI playthrough: place the active card ghost at a board tile (mines need deposit pads).</summary>
         public bool EditorPlaytestPlaceAtTile(int tileIndex)

@@ -180,6 +180,23 @@ namespace GameDevTV.RTS.Tests
             c.StoryCheck(new System.Collections.Generic.List<string>());
             Assert.AreEqual(1, c.MainGameStep);
             Assert.IsTrue(c.Unlocked.Contains(MainGameBuildingId.Aquifer));
+            // Brian 2026-12-08: the Atmosphere Processor unlocks together with the Ice Aquifer when ice is found.
+            Assert.IsTrue(c.Unlocked.Contains(MainGameBuildingId.Oxygen));
+        }
+
+        [Test]
+        public void RevealIceTilesForSurvey_Step0_IceBesideTrail_AdvancesStoryAndUnlocksAquiferAndProcessor()
+        {
+            var c = MainGameColony.CreateLanding();
+            c.StartMainGame();
+            c.Board.At(4).Feature = MainGameFeature.Ice;
+            c.Board.At(4).DepositLeft = 300;
+            Assert.IsFalse(c.Unlocked.Contains(MainGameBuildingId.Aquifer));
+            c.RevealIceTilesForSurvey(new[] { 4 });
+            Assert.IsTrue(c.Board.At(4).Revealed);
+            Assert.AreEqual(1, c.MainGameStep);
+            Assert.IsTrue(c.Unlocked.Contains(MainGameBuildingId.Aquifer));
+            Assert.IsTrue(c.Unlocked.Contains(MainGameBuildingId.Oxygen));
         }
 
         [Test]
@@ -2393,6 +2410,41 @@ namespace GameDevTV.RTS.Tests
             c.Board.At(10).Revealed = false;
             Assert.IsTrue(c.ShouldHoldSecondaryIce(10));
             Assert.IsFalse(c.ShouldShowAquiferGhost(10));
+        }
+
+        [Test]
+        public void MaterialsProducerTip_WhenMineralsFoundAndNoneBuilt_ShowsOnce()
+        {
+            var c = MainGameColony.CreateLanding();
+            c.StartMainGame();
+            Assert.IsNull(MainGameGuidance.MaterialsProducerTip(c), "no Minerals found yet, so no Deep-Core card");
+            c.MarkResourceKnown(MainGameResourceId.Minerals);
+            string tip = c.TakeMaterialsProducerTip();
+            StringAssert.Contains("Tip: Build a Deep-Core Mining Laser", tip);
+            StringAssert.Contains("materials keep coming in", tip);
+            Assert.IsNull(c.TakeMaterialsProducerTip(), "one-time tip must not repeat");
+        }
+
+        [Test]
+        public void MaterialsProducerTip_NotWhenDeepCoreBuiltOrBuildingOrUnaffordable()
+        {
+            var building = MainGameColony.CreateLanding();
+            building.StartMainGame();
+            building.MarkResourceKnown(MainGameResourceId.Minerals);
+            building.NotifyMineConstructionStarted(MainGameResourceId.Minerals);
+            Assert.IsNull(building.TakeMaterialsProducerTip(), "Deep-Core already being built");
+
+            var built = MainGameColony.CreateLanding();
+            built.StartMainGame();
+            built.MarkResourceKnown(MainGameResourceId.Minerals);
+            built.RegisterMineSource(MainGameResourceId.Minerals, want => want);
+            Assert.IsNull(built.TakeMaterialsProducerTip(), "Deep-Core already finished");
+
+            var poor = MainGameColony.CreateLanding();
+            poor.StartMainGame();
+            poor.MarkResourceKnown(MainGameResourceId.Minerals);
+            DrainMaterialsTo(poor, MainGameData.MineMineralCost - 1);
+            Assert.IsNull(poor.TakeMaterialsProducerTip(), "cannot afford the Deep-Core yet");
         }
 
         [Test]

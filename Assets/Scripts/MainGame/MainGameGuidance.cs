@@ -176,7 +176,7 @@ namespace GameDevTV.RTS.MainGame
         {
             return newStep switch
             {
-                1 => "Ice found. The corporation unlocked Ice Aquifer cards.",
+                1 => "Ice found. The corporation unlocked Ice Aquifer and Atmosphere Processor cards.",
                 2 => "First drill online. Build and power the Atmosphere Processor, then a Deep-Core Mining Laser.",
                 3 => $"Deep-Core is online. Fit more bunks in the ship or place Habitat Domes until you have {MainGameData.BedsGoal} beds for the shuttle crew. Second ice stays hidden until those beds are ready.",
                 4 => "Shuttle window handled. Survey and drill the second ice field.",
@@ -184,6 +184,35 @@ namespace GameDevTV.RTS.MainGame
                 6 => "Storm survived. Contract complete.",
                 _ => "Objective updated."
             };
+        }
+
+        /// <summary>
+        /// One-time materials tip (Brian 2026-12-09): the player should build a building that makes
+        /// Materials as soon as one can be built. The Deep-Core Mining Laser card joins the hand when a
+        /// Minerals deposit is uncovered (held back on step 1 until the first Ice Aquifer, like the hand);
+        /// the Regolith Processor card comes from research. Returns the tip text, or null when no
+        /// producer is available yet, one is already built or being built, or it is not affordable.
+        /// </summary>
+        public static string MaterialsProducerTip(MainGameColony colony)
+        {
+            if (colony == null || colony.ContractCancelled) return null;
+
+            bool deepCoreDeferred = colony.MainGameStep == 1 && colony.FinishedAquiferCount() < 1;
+            bool deepCoreCard = colony.KnowsResource(MainGameResourceId.Minerals) && !deepCoreDeferred;
+            if (colony.HasFinishedMaterialsMine() || colony.MaterialsMineUnderConstruction) return null;
+
+            int regolith = colony.RegolithProcessorCount;
+            foreach (var site in colony.Board.Sites)
+                if (site.Id == MainGameBuildingId.RegolithProcessor) regolith++;
+            if (regolith > 0) return null;
+
+            int stock = colony.GetStock(MainGameResourceId.Minerals);
+            if (deepCoreCard && stock >= MainGameData.MineMineralCost)
+                return $"Tip: Build a Deep-Core Mining Laser on the Minerals pad now ({MainGameData.MineMineralCost} materials) so materials keep coming in (+{MainGameData.MineHarvestPerWeek} a week).";
+            if (colony.Unlocked.Contains(MainGameBuildingId.RegolithProcessor)
+                && stock >= MainGameData.RegolithProcessorMineralCost)
+                return $"Tip: Build a Regolith Processor now ({MainGameData.RegolithProcessorMineralCost} materials) so materials keep coming in (+{MainGameData.RegolithProcessorMaterialsPerWeek} a week).";
+            return null;
         }
 
         /// <summary>

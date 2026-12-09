@@ -178,19 +178,23 @@ namespace GameDevTV.RTS.MainGame
                     int d = col.Dist(cables[i], cables[j]);
                     if (d > 0 && d <= reach) edges.Add((cables[i], cables[j], d));
                 }
+            // Cable reach (Brian t256u): Connect Power only lays cable tiles where the line would otherwise break, so a
+            // short run can be a single cable tile that sits within power reach of BOTH the source and the building.
+            // Each cable therefore links to every power endpoint it reaches (sources: camp / generators; consumers),
+            // not just its single nearest building, so the drawn cord runs all the way from source to building.
+            // While a crew is still laying toward a building, that building is left unlinked so the cord grows as
+            // tiles go down instead of jumping ahead to it.
+            int layingTo = col.CableJobActive ? col.CableJobTarget : -1;
             foreach (int c in cables)
             {
-                int best = -1, bestD = int.MaxValue;
                 foreach (int t in terminals)
                 {
                     int d = col.Dist(c, t);
                     if (d <= 0 || d > reach) continue;
-                    if (d < bestD) { bestD = d; best = t; }
-                }
-                if (best >= 0)
-                {
-                    edges.Add((c, best, bestD));
-                    if (!nodes.Contains(best)) nodes.Add(best);
+                    if (!IsPowerEndpoint(col, t)) continue;
+                    if (t == layingTo) continue;
+                    edges.Add((c, t, d));
+                    if (!nodes.Contains(t)) nodes.Add(t);
                 }
             }
             edges.Sort((x, y) => x.d.CompareTo(y.d));
@@ -226,6 +230,16 @@ namespace GameDevTV.RTS.MainGame
                 AddMeshChild(root.transform, "Cable", tube, tubeTris, tubeNorm, CableMat());
             if (stakeV.Count > 0)
                 AddMeshChild(root.transform, "Stakes", stakeV, stakeT, stakeN, SteelMat());
+        }
+
+        /// <summary>A building the ground cable should visibly plug into: the camp, a generator, or a power consumer.</summary>
+        static bool IsPowerEndpoint(MainGameColony col, int tile)
+        {
+            var b = col.Board.At(tile).Building;
+            if (b == MainGameBuildingId.None || b == MainGameBuildingId.PowerCable) return false;
+            if (b == MainGameBuildingId.CommandPost) return true;
+            var info = MainGameData.Get(b);
+            return info.PowerOutput > 0 || info.NeedsPower;
         }
 
         static Vector3 Attach(MainGameController ctrl, MainGameColony col, int tile, int from, bool isCable)
@@ -500,6 +514,7 @@ namespace GameDevTV.RTS.MainGame
             mesh.SetVertices(v);
             mesh.SetTriangles(t, 0);
             mesh.SetNormals(n);
+            mesh.RecalculateBounds();
             go.AddComponent<MeshFilter>().sharedMesh = mesh;
             var r = go.AddComponent<MeshRenderer>();
             r.sharedMaterial = mat;

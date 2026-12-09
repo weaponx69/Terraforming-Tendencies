@@ -1,5 +1,6 @@
 using NUnit.Framework;
 using GameDevTV.RTS.MainGame;
+using GameDevTV.RTS.Player;
 using UnityEngine;
 
 namespace GameDevTV.RTS.Tests
@@ -174,6 +175,38 @@ namespace GameDevTV.RTS.Tests
             Assert.IsTrue(MainGameSpectate.IsLookDrag(5f));
             Assert.IsTrue(MainGameSpectate.IsLookDrag(20f));
         }
+
+        [Test]
+        public void RightMouseLook_QuickRightClickStaysAClick_DragPastSixPxLooks()
+        {
+            // 96 dpi: threshold is 6 px from the right-press point.
+            Assert.AreEqual(6f, PlayerInput.RightLookThresholdPx(96f), 0.001f);
+            Assert.IsFalse(PlayerInput.IsRightLookDrag(0f, 96f));
+            Assert.IsFalse(PlayerInput.IsRightLookDrag(5.9f, 96f));
+            Assert.IsTrue(PlayerInput.IsRightLookDrag(6f, 96f));
+            Assert.IsTrue(PlayerInput.IsRightLookDrag(40f, 96f));
+        }
+
+        [Test]
+        public void RightMouseLook_ThresholdScalesWithDpiWithinLimits()
+        {
+            Assert.AreEqual(6f, PlayerInput.RightLookThresholdPx(0f), 0.001f, "unknown dpi uses 96");
+            Assert.AreEqual(12f, PlayerInput.RightLookThresholdPx(192f), 0.001f);
+            Assert.AreEqual(15f, PlayerInput.RightLookThresholdPx(480f), 0.001f, "capped at 2.5x");
+            Assert.AreEqual(4.5f, PlayerInput.RightLookThresholdPx(48f), 0.001f, "floored at 0.75x");
+        }
+
+        [Test]
+        public void RightMouseLook_PitchStaysInsideSpectateElevationLimits()
+        {
+            Assert.AreEqual(40f, PlayerInput.RightLookElevationDeg(30f, 10f), 0.001f);
+            Assert.AreEqual(MainGameSpectate.PitchMinDeg, PlayerInput.RightLookElevationDeg(30f, -80f), 0.001f);
+            Assert.AreEqual(MainGameSpectate.PitchMaxDeg, PlayerInput.RightLookElevationDeg(30f, 90f), 0.001f);
+            // A base pose already below the floor is not lifted unless the player looks up.
+            Assert.AreEqual(2f, PlayerInput.RightLookElevationDeg(2f, -5f), 0.001f);
+            Assert.AreEqual(3f, PlayerInput.RightLookElevationDeg(2f, 1f), 0.001f);
+        }
+
 
         [Test]
         public void TakeControl_NameplateSaysYouControl()

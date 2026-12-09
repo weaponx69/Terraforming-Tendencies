@@ -54,6 +54,9 @@ namespace GameDevTV.RTS.MainGame
         readonly List<(MainGameResourceId type, Func<int, int> take)> mineSources = new();
         bool materialsMinePending;
 
+        /// <summary>One-time materials-producer tip shown this run (not saved; Brian 2026-12-09).</summary>
+        bool materialsProducerTipShown;
+
         Func<int, int, int> _dist = (a, b) => a == b ? 0 : 99;
         Func<int, int> _supply;
 
@@ -216,6 +219,19 @@ namespace GameDevTV.RTS.MainGame
                 : $"Engineers: we only have materials for about {afford} more buildings (have {have}). Build a Deep-Core Mining Laser on the Minerals pad before we run out.";
         }
 
+        /// <summary>
+        /// The one-time "Tip: Build a Deep-Core Mining Laser..." line, or null. Marks it shown when returned,
+        /// so it never repeats this run.
+        /// </summary>
+        public string TakeMaterialsProducerTip()
+        {
+            if (materialsProducerTipShown) return null;
+            string tip = MainGameGuidance.MaterialsProducerTip(this);
+            if (tip == null) return null;
+            materialsProducerTipShown = true;
+            return tip;
+        }
+
         public string MaterialsReserveNote(int spend)
         {
             if (spend <= 0 || HasFinishedMaterialsMine() || materialsMinePending) return "";
@@ -276,6 +292,7 @@ namespace GameDevTV.RTS.MainGame
             Unlocked.Clear();
             KnownResources.Clear();
             ClearMineSources();
+            materialsProducerTipShown = false;
             foreach (var id in MainGameResourceIdUtil.All)
                 stocks[id] = 0;
             AddStock(MainGameResourceId.Minerals, MainGameData.StartingMinerals);
@@ -767,6 +784,20 @@ namespace GameDevTV.RTS.MainGame
                 RefreshSecondIceTiles();
                 MainGameController.Instance?.RefreshHandUnlocks();
             }
+            // Ice found beside the survey trail (not on it) used to be revealed here without a story
+            // check, so step 0 never advanced and the Ice Aquifer card stayed locked.
+            if (lit.Count > 0)
+            {
+                int stepBefore = MainGameStep;
+                var storyLog = new List<string>();
+                StoryCheck(storyLog);
+                if (MainGameStep != stepBefore)
+                {
+                    if (storyLog.Count > 0)
+                        GameDevTV.RTS.UI.MainGameHUD.Instance?.ShowNote(storyLog);
+                    MainGameController.Instance?.RefreshHandUnlocks();
+                }
+            }
         }
 
         /// <summary>
@@ -879,7 +910,7 @@ namespace GameDevTV.RTS.MainGame
                         + $" (on foot: {MainGameSurveyMission.TripSummary(MainGameSurveyMission.DefaultTileBudget)}). Orbital Scan points to the nearest ice.";
                 case 1:
                     suggestBuild = MainGameBuildingId.Aquifer;
-                    return $"Build Ice Aquifer within 3 of ice ({MainGameData.MineralCost(MainGameBuildingId.Aquifer)} materials, {MainGameColonyTime.FormatBuildWeeks(MainGameData.Get(MainGameBuildingId.Aquifer).BuildWeeks)} build)";
+                    return $"Build Ice Aquifer within 3 of ice ({MainGameData.MineralCost(MainGameBuildingId.Aquifer)} materials, {MainGameColonyTime.FormatBuildWeeks(MainGameData.Get(MainGameBuildingId.Aquifer).BuildWeeks)} build). The Atmosphere Processor card is unlocked too: build it now or after the drill, but it only makes air once it is powered and has ice from an aquifer.";
                 case 2:
                     if (AnyPoweredOxygen() && !HasFinishedMaterialsMine())
                     {
@@ -1951,6 +1982,8 @@ namespace GameDevTV.RTS.MainGame
                             if (Board.FirstIceTiles.Count == 0)
                                 PopulateFirstIceTiles();
                             Unlocked.Add(MainGameBuildingId.Aquifer);
+                            // Brian 2026-12-08: the Atmosphere Processor unlocks with the Ice Aquifer when ice is found.
+                            Unlocked.Add(MainGameBuildingId.Oxygen);
                             MainGameStep = 1;
                             log.Add(MainGameGuidance.StepAdvancedNarration(MainGameStep));
                             advanced = true;
