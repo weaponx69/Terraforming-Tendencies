@@ -31,6 +31,13 @@ namespace GameDevTV.RTS.UI
         string lastJobFingerprint = "";
         double spanStart;
         double spanEnd;
+        // Scrolling window (Brian t408u, 2026-12-11): the bar scrolls so NOW never gets closer to the right end than
+        // 1 - WindowPinFrac of the bar. Before NOW reaches that point the window is the old week 0..1 view. While a hold is
+        // in progress the window stays put (the target under the cursor never slides away); on release it eases forward.
+        const float WindowPinFrac = 0.6f;
+        const float WindowMaxFrac = 0.85f;
+        double winStart;
+        bool winInit;
         MainGameColony cachedColony;
         MainGameTimeLapse cachedClock;
         bool holding;
@@ -388,7 +395,7 @@ namespace GameDevTV.RTS.UI
             if (holdTargetAbs > now + 0.5)
             {
                 bool running = clock.BeginJogTo(RunSpeed, holdTargetAbs);
-                if (running) holdRan = true;
+                if (running) { holdRan = true; MainGameCameraTeach.NoteTimelineHold(); } // first-run teaching, step 3 (Brian t407u)
                 msg = running
                     ? $"Running to {Stamp(holdTargetAbs)} at {SpeedText(RunSpeed)} - release to stop"
                     : "Time can't run right now";
@@ -475,6 +482,18 @@ namespace GameDevTV.RTS.UI
         void LateUpdate()
         {
             if (cachedClock == null || playheadRt == null) return;
+            if (spanEnd > spanStart + 1)
+            {
+                double len = spanEnd - spanStart;
+                double before = winStart;
+                UpdateWindow(MainGameTimeline.AbsoluteNow(cachedColony, cachedClock), Time.unscaledDeltaTime);
+                if (winStart != before)
+                {
+                    spanStart = winStart;
+                    spanEnd = winStart + len;
+                    ApplyMarkPositions();
+                }
+            }
             UpdatePlayheadPosition(cachedClock);
             UpdateTargetMarker();
         }
@@ -487,8 +506,8 @@ namespace GameDevTV.RTS.UI
             MainGameTimeline.Collect(colony, clock, marks);
 
             double now = MainGameTimeline.AbsoluteNow(colony, clock);
-            int week = colony != null ? colony.Week : 0;
-            spanStart = week * (double)MainGameTimeLapse.SecondsPerWeekNormal;
+            UpdateWindow(now, 0f);
+            spanStart = winStart;
             spanEnd = spanStart + MainGameTimeLapse.SecondsPerWeekNormal;
             for (int i = 0; i < marks.Count; i++)
             {
@@ -497,13 +516,11 @@ namespace GameDevTV.RTS.UI
                     continue;
                 if (marks[i].AbsoluteSeconds > spanEnd)
                     spanEnd = marks[i].AbsoluteSeconds + MainGameTimeLapse.SecondsPerHour;
-                if (kind == MainGameTimeline.MarkKind.Comms && marks[i].AbsoluteSeconds < spanStart
-                    && marks[i].AbsoluteSeconds > spanStart - MainGameTimeLapse.SecondsPerDay)
-                    spanStart = marks[i].AbsoluteSeconds;
             }
             if (spanEnd <= spanStart + 1) spanEnd = spanStart + MainGameTimeLapse.SecondsPerWeekNormal;
 
             UpdatePlayheadPosition(clock);
+            ApplyMarkPositions();
 
             var fp = new System.Text.StringBuilder(128);
             stale.Clear();
@@ -535,6 +552,41 @@ namespace GameDevTV.RTS.UI
                 lastJobFingerprint = nextFp;
                 if (jobLabel != null && !holding && !clock.JumpActive && Time.unscaledTime >= holdMessageUntil)
                     jobLabel.text = MainGameUiText.SanitizeForTmp(IdleHint(nearest));
+            }
+        }
+
+        /// <summary>Slide the visible window so NOW keeps room ahead of it. UI only: no clock or sim state is touched.</summary>
+        void UpdateWindow(double now, float dt)
+        {
+            double desired = System.Math.Max(0.0, now - WindowPinFrac * (double)MainGameTimeLapse.SecondsPerWeekNormal);
+            if (!winInit || now < winStart - 1.0)
+            {
+                winStart = desired; // first frame, new run or load: no animation
+                winInit = true;
+                return;
+            }
+            if (holding || desired <= winStart) return;
+            double eased = winStart + (desired - winStart) * (dt <= 0f ? 1.0 : 1.0 - System.Math.Exp(-8.0 * dt));
+            double keepOnScreen = now - WindowMaxFrac * (double)MainGameTimeLapse.SecondsPerWeekNormal;
+            winStart = System.Math.Min(desired, System.Math.Max(eased, keepOnScreen));
+        }
+
+        /// <summary>Place every job / comms mark for the current window; marks that slid off the left are hidden.</summary>
+        void ApplyMarkPositions()
+        {
+            if (spanEnd <= spanStart + 1) return;
+            foreach (var kv in jobButtons)
+            {
+                var btn = kv.Value;
+                if (btn == null || !markTimes.TryGetValue(kv.Key, out double t)) continue;
+                float t01 = (float)((t - spanStart) / (spanEnd - spanStart));
+                bool visible = t01 >= 0f;
+                if (btn.gameObject.activeSelf != visible) btn.gameObject.SetActive(visible);
+                if (!visible) continue;
+                var rt = btn.GetComponent<RectTransform>();
+                t01 = Mathf.Clamp01(t01);
+                rt.anchorMin = new Vector2(t01, 0.15f);
+                rt.anchorMax = new Vector2(t01, 0.85f);
             }
         }
 

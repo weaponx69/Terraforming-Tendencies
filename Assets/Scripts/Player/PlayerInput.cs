@@ -2958,6 +2958,7 @@ namespace GameDevTV.RTS.Player
                 {
                     rightLookEngaged = true;
                     SetRightLookCursorLock(true);
+                    GameDevTV.RTS.UI.MainGameCameraTeach.NoteRightLook(); // first-run camera teaching (Brian t406u)
                 }
             }
 
@@ -3267,6 +3268,7 @@ namespace GameDevTV.RTS.Player
                     }
 
                     best.Select();
+                    GameDevTV.RTS.UI.MainGameCameraTeach.NoteSelect(); // first-run teaching (Brian t410u)
                     // HGW-34 (t99u): "Click the Starship" — left-click opens Enter Ship, including while paused.
                     if (best is BaseBuilding starship
                         && Mouse.current != null
@@ -3494,6 +3496,7 @@ namespace GameDevTV.RTS.Player
                     }
                 }
 
+                if (activeCommand is BuildBuildingCommand) GameDevTV.RTS.UI.MainGameCameraTeach.NoteBuildPlaced(); // first-run teaching (Brian t410u)
                 activeCommand.Handle(ownerContext);
                 AudioManager.Instance?.PlayPlaceClickSound();
 
@@ -3564,6 +3567,7 @@ namespace GameDevTV.RTS.Player
                     Vector2 delta = Mouse.current.delta.ReadValue();
                     if (delta.sqrMagnitude > 0.0001f)
                     {
+                        GameDevTV.RTS.UI.MainGameCameraTeach.NoteMiddleDrag(delta.magnitude); // first-run camera teaching (Brian t406u)
                         float panScale = MiddleMousePanScale();
                         Vector3 move = GlobePanAxes(delta, panScale);
                         ReleaseMainGameBootFraming();
@@ -3710,6 +3714,7 @@ namespace GameDevTV.RTS.Player
                 
                 // Invert scroll so scrolling up zooms in. A fixed step of 2.0 units per notch times ZoomSpeed
                 targetZoomDistance -= scrollSign * cameraConfig.ZoomSpeed * 2.0f;
+                GameDevTV.RTS.UI.MainGameCameraTeach.NoteZoomScroll(); // first-run teaching (Brian t410u)
                 ReleaseMainGameBootFraming();
             }
             
@@ -3850,6 +3855,9 @@ namespace GameDevTV.RTS.Player
         }
 
         /// <summary>Hold WASD / arrows — smooth pan across the full torus patch (MainGame).</summary>
+        const float StrategyCameraSpeedBoost = 2f; // faster camera (Brian t392u)
+        const float StrategyCameraFastBoost = 3f; // Shift held while panning with the keys
+
         void HandleMainGameContinuousPan()
         {
             if (GetCameraFollowTransform() == null) return;
@@ -3861,8 +3869,12 @@ namespace GameDevTV.RTS.Player
             // MainGame: edge-pan off — EdgePanSize (550px) swallows the hand strip and feels like "mouse pans the map".
             if (move.sqrMagnitude < 0.0001f) return;
 
-            float scale = MiddleMousePanScale() * Time.unscaledDeltaTime * 16f;
-            Vector3 delta = GlobePanAxes(move, scale);
+            // Faster camera (Skillendary feedback, Brian t392u 2026-12-10): keyboard pan 2x, or 3x while Shift is held.
+            bool fastBoost = Keyboard.current != null && Keyboard.current.shiftKey.isPressed;
+            float scale = MiddleMousePanScale() * Time.unscaledDeltaTime * 16f * (fastBoost ? StrategyCameraFastBoost : StrategyCameraSpeedBoost);
+            // Brian t389u (2026-12-10): keys move the view, not the ground. GlobePanAxes is built for the
+            // middle-mouse grab (drag the ground), so W used to pull the strategy camera back; flip the keys only.
+            Vector3 delta = GlobePanAxes(-move, scale);
             ReleaseMainGameBootFraming();
             PanCameraFocus(delta);
         }

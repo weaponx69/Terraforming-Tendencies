@@ -569,7 +569,7 @@ namespace GameDevTV.RTS.UI
                     string prog = mission.ProgressLine();
                     string next = mission.StepAdvancedSinceStart(colony) ? " " + MainGameGuidance.ActionHint(colony, out _, out _) : "";
                     hintText.text = MainGameUiText.SanitizeForTmp(paused
-                        ? $"{prog} — time is PAUSED. Hold 1x / Space (or 10x-1000x) like a jog to let the days run.{next}"
+                        ? $"{prog} — time is PAUSED. Hold the mouse on the timeline at the bottom (or hold Space, which runs at the HOLD SPEED you picked, or 1-4) to let the days run.{next}"
                         : $"{prog}.{next}");
                 }
                 else
@@ -1095,6 +1095,10 @@ namespace GameDevTV.RTS.UI
             WireJogHold(fastButton, MainGameTimeLapse.Speed.Fast);
             WireJogHold(fasterButton, MainGameTimeLapse.Speed.Faster);
             WireJogHold(slowButton, MainGameTimeLapse.Speed.Fastest);
+            // Removed top time-jog row (Brian t403u, 2026-12-10): the bottom timeline is the one time control.
+            // Buttons are hidden, not deleted, so layout/bot references stay valid. Keyboard Space / 1-4 jog is unchanged.
+            foreach (var b in new[] { pauseButton, normalButton, fastButton, fasterButton, slowButton })
+                if (b != null) b.gameObject.SetActive(false);
 
             // Week progress bar under the speed buttons.
             var barBgGo = new GameObject("WeekProgressBg");
@@ -1242,6 +1246,11 @@ namespace GameDevTV.RTS.UI
             hintRt.anchorMax = new Vector2(1f, 1f);
             hintRt.offsetMin = new Vector2(10f, 6f);
             hintRt.offsetMax = new Vector2(-10f, -6f);
+
+            // First-run camera teaching bar (middle-mouse pan, right-mouse look); Brian t406u, 2026-12-10.
+            var camTeachGo = new GameObject("CameraTeach", typeof(RectTransform));
+            camTeachGo.transform.SetParent(rootPanel.transform, false);
+            camTeachGo.AddComponent<MainGameCameraTeach>().Build();
 
             // Week notes sit fully ABOVE the yellow hint bar (bar spans AboveCardDockY..+76).
             // Bottom-aligned so extra lines grow upward, never down into the bar.

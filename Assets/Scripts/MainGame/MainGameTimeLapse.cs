@@ -466,8 +466,11 @@ namespace GameDevTV.RTS.MainGame
             if (kb.digit4Key.isPressed || kb.numpad4Key.isPressed) keySpeed = Speed.Fastest;
             else if (kb.digit3Key.isPressed || kb.numpad3Key.isPressed) keySpeed = Speed.Faster;
             else if (kb.digit2Key.isPressed || kb.numpad2Key.isPressed) keySpeed = Speed.Fast;
-            else if (kb.digit1Key.isPressed || kb.numpad1Key.isPressed || kb.spaceKey.isPressed)
+            else if (kb.digit1Key.isPressed || kb.numpad1Key.isPressed)
                 keySpeed = Speed.Normal;
+            else if (kb.spaceKey.isPressed)
+                // Brian t411u (2026-12-11): held Space runs at the HOLD SPEED picked on the bottom timeline (was 1x).
+                keySpeed = GameDevTV.RTS.UI.MainGameTimelineUI.RunSpeed;
 
             if (keySpeed != null)
             {
@@ -750,7 +753,7 @@ namespace GameDevTV.RTS.MainGame
             }
             return CurrentSpeed switch
             {
-                Speed.Pause => "PAUSED (hold 1x / Space to jog)",
+                Speed.Pause => "PAUSED (hold the bottom timeline or Space to run time at the HOLD SPEED)",
                 Speed.Slow => "JOG 1x",
                 Speed.Normal => "JOG 1x",
                 Speed.Fast => "JOG 10x",
