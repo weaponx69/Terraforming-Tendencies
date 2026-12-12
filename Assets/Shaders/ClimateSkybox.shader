@@ -55,7 +55,9 @@ Shader "Hidden/TT/ClimateSkybox"
                 float3 col;
                 if (elev >= 0.0)
                 {
-                    float t = pow(saturate(elev), 0.55);
+                    // Mars reference pass (2026-12-11): a thinner horizon band, so the soft rose at the
+                    // horizon gives way to the pale blue sooner instead of a long grey-mauve blend.
+                    float t = pow(saturate(elev), 0.4);
                     col = lerp(_HorizonColor, _ZenithColor, t);
                 }
                 else

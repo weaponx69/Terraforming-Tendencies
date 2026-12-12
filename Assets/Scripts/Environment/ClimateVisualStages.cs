@@ -266,9 +266,11 @@ namespace GameDevTV.RTS.Environment
                 RenderSettings.fogStartDistance = Mathf.Lerp(280f, 40f, sky);
                 RenderSettings.fogEndDistance = Mathf.Lerp(1100f, 220f, sky);
                 // Warm the barren ambient (the old 0.55/0.52/0.48 read as grey) and carry it to a blue sky at the win.
-                RenderSettings.ambientSkyColor = Color.Lerp(new Color(0.72f, 0.55f, 0.38f), new Color(0.42f, 0.62f, 0.92f), sky);
-                RenderSettings.ambientEquatorColor = Color.Lerp(new Color(0.62f, 0.45f, 0.32f), new Color(0.50f, 0.68f, 0.58f), sky);
-                RenderSettings.ambientGroundColor = Color.Lerp(new Color(0.42f, 0.28f, 0.18f), new Color(0.24f, 0.38f, 0.20f), sky);
+                // Mars reference pass: sky fill a touch rosier, horizon fill warm rust, bounce from the ground a deeper
+                // rust-umber so shadows in the gullies read rich instead of grey.
+                RenderSettings.ambientSkyColor = Color.Lerp(new Color(0.68f, 0.56f, 0.50f), new Color(0.42f, 0.62f, 0.92f), sky);
+                RenderSettings.ambientEquatorColor = Color.Lerp(new Color(0.62f, 0.42f, 0.29f), new Color(0.50f, 0.68f, 0.58f), sky);
+                RenderSettings.ambientGroundColor = Color.Lerp(new Color(0.36f, 0.21f, 0.13f), new Color(0.24f, 0.38f, 0.20f), sky);
                 ApplyRuntimeSkybox(sky, zenith, horizon, sunset);
                 // Day/night multiplies brightness and moves the sun; climate still owns barren→blue.
                 GameDevTV.RTS.MainGame.MainGameDayNight.ApplyAfterClimate(sky, zenith, horizon, sunset);
@@ -313,12 +315,15 @@ namespace GameDevTV.RTS.Environment
         public static float SkyProgress(float look, float air01, float water01) =>
             Mathf.Clamp01(Mathf.Clamp01(look) * 0.70f + Mathf.Clamp01(air01) * 0.18f + Mathf.Clamp01(water01) * 0.12f);
 
-        /// <summary>Zenith colour: butterscotch, then hazy pink-tan, pale blue, then a clear Earth blue.</summary>
+        /// <summary>
+        /// Zenith colour. Brian's Mars reference (t419u sprint, 2026-12-11): a soft pale dusty blue overhead above a
+        /// dusty-rose horizon. Then a cleaner pale blue, pale blue, and a clear Earth blue at the win.
+        /// </summary>
         public static Color SkyZenith(float progress)
         {
             progress = Mathf.Clamp01(progress);
-            var barren = new Color(0.82f, 0.58f, 0.30f);   // dusty butterscotch
-            var haze = new Color(0.80f, 0.52f, 0.46f);     // hazy pink-tan
+            var barren = new Color(0.55f, 0.65f, 0.82f);   // pale dusty blue (reference photo)
+            var haze = new Color(0.60f, 0.69f, 0.84f);     // cleaner pale blue
             var pale = new Color(0.58f, 0.74f, 0.90f);     // pale blue
             var clear = new Color(0.22f, 0.50f, 0.88f);    // clear Earth-like blue
             if (progress < 0.33f) return Color.Lerp(barren, haze, progress / 0.33f);
@@ -329,9 +334,9 @@ namespace GameDevTV.RTS.Environment
         public static Color SkyHorizon(float progress)
         {
             progress = Mathf.Clamp01(progress);
-            // Barren horizon is a little cooler than the zenith so a faint blue can show at sunset; later it goes pale cyan.
-            var barren = new Color(0.78f, 0.62f, 0.48f);
-            var haze = new Color(0.82f, 0.60f, 0.55f);
+            // Reference photo: a soft dusty-rose / peach band at the horizon fading up into the pale blue; later pale cyan.
+            var barren = new Color(0.92f, 0.66f, 0.58f);
+            var haze = new Color(0.86f, 0.68f, 0.64f);
             var pale = new Color(0.70f, 0.82f, 0.92f);
             var clear = new Color(0.62f, 0.80f, 0.96f);
             if (progress < 0.33f) return Color.Lerp(barren, haze, progress / 0.33f);

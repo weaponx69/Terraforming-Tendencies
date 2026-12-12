@@ -60,10 +60,10 @@ namespace GameDevTV.RTS.MainGame
         {
             new() { Id = MainGameResearchId.ScienceLab, Name = "Science Lab", Tier = MainGameTechTier.Survival, Points = 2,
                 Unlocks = new[] { MainGameBuildingId.ScienceLab }, What = "Science Lab building: a Scientist on shift makes research points" },
-            new() { Id = MainGameResearchId.FasterBuild, Name = "Faster Build", Tier = MainGameTechTier.Survival, Points = 2, What = "Builds take 1 week less" },
+            new() { Id = MainGameResearchId.FasterBuild, Name = "Faster Build", Tier = MainGameTechTier.Survival, Points = 2, What = "Builds need 25% fewer crew-hours" },
             new() { Id = MainGameResearchId.LongerPowerReach, Name = "Longer Power Reach", Tier = MainGameTechTier.Survival, Points = 3, What = "Power reaches 3 tiles" },
             new() { Id = MainGameResearchId.ExtraScanType, Name = "Extra Scan Type", Tier = MainGameTechTier.Survival, Points = 2, What = "Scans name deposit types" },
-            new() { Id = MainGameResearchId.ExtendedSurvey, Name = "Extended Survey", Tier = MainGameTechTier.Survival, Points = 2, What = "Long surveys cost fewer days" },
+            new() { Id = MainGameResearchId.ExtendedSurvey, Name = "Extended Survey", Tier = MainGameTechTier.Survival, Points = 2, What = "EVA suits carry 25% more suit-hours for long surveys" },
             new() { Id = MainGameResearchId.RegolithProcessing, Name = "Regolith Processing", Tier = MainGameTechTier.Isru, Points = 6, NeedsLab = true,
                 AnyOf = new[] { MainGameResearchId.ScienceLab },
                 Unlocks = new[] { MainGameBuildingId.RegolithProcessor }, What = "Regolith Processor: Materials and iron from the soil" },
@@ -224,6 +224,7 @@ namespace GameDevTV.RTS.MainGame
             if (reason != null) return false;
             Active = id;
             WeeksRemaining = PointsFor(id);
+            LabHours = 0f;
             curiosityProgress = 0;
             return true;
         }
@@ -257,6 +258,25 @@ namespace GameDevTV.RTS.MainGame
 
         public void TickWeek(List<string> log) => TickWeek(log, 1);
 
+        /// <summary>Part C: lab-hours worked toward the next research point.</summary>
+        public float LabHours { get; private set; }
+
+        /// <summary>
+        /// Part C (2026-12-11): staffed Scientists add lab-hours (one each per work hour); every
+        /// <see cref="MainGameData.LabHoursPerResearchPoint"/> (16) lab-hours is one research point.
+        /// </summary>
+        public void AddLabHours(float hours, List<string> log)
+        {
+            if (Active == MainGameResearchId.None || WeeksRemaining <= 0 || hours <= 0f) return;
+            LabHours += hours;
+            while (LabHours + 1e-4f >= MainGameData.LabHoursPerResearchPoint && Active != MainGameResearchId.None)
+            {
+                LabHours -= MainGameData.LabHoursPerResearchPoint;
+                TickWeek(log, 1);
+            }
+            if (Active == MainGameResearchId.None) LabHours = 0f;
+        }
+
         /// <summary>PK 26: spend this shift's research points on the active node.</summary>
         public void TickWeek(List<string> log, int points)
         {
@@ -277,6 +297,7 @@ namespace GameDevTV.RTS.MainGame
             s.researchActive = (int)Active;
             s.researchWeeksRemaining = WeeksRemaining;
             s.researchCuriosityProgress = curiosityProgress;
+            s.researchLabHours = LabHours;
         }
 
         /// <summary>Load (PK item 16).</summary>
@@ -287,18 +308,17 @@ namespace GameDevTV.RTS.MainGame
             Active = (MainGameResearchId)s.researchActive;
             WeeksRemaining = s.researchWeeksRemaining;
             curiosityProgress = s.researchCuriosityProgress;
+            LabHours = System.Math.Max(0f, s.researchLabHours);
         }
 
-        /// <summary>Colony days charged per Survey Team hex beyond the card budget (min 0.25).</summary>
-        public float SurveyOverageDaysPerHex()
-        {
-            // PK 26: only the four original projects count, so the new tree nodes do not change survey costs.
-            int legacy = 0;
-            foreach (var id in unlocked) if ((int)id >= 1 && (int)id <= 4) legacy++;
-            float days = Mathf.Max(0.25f, 1f - legacy * 0.18f);
-            if (IsUnlocked(MainGameResearchId.ExtendedSurvey))
-                days *= 0.75f;
-            return days;
-        }
+        /// <summary>
+        /// Part C (2026-12-11): the colony-day penalty for Survey Team hexes over the card budget is gone (always 0).
+        /// The trail is limited by <see cref="EvaSuitHours"/> instead. Kept for the survey paint code that reads it.
+        /// </summary>
+        public float SurveyOverageDaysPerHex() => 0f;
+
+        /// <summary>Part C: suit-hours the Survey Team carries per sortie (Extended Survey: +25%).</summary>
+        public float EvaSuitHours() =>
+            MainGameData.SurveyEvaSuitHours * (IsUnlocked(MainGameResearchId.ExtendedSurvey) ? 1.25f : 1f);
     }
 }

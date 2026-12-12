@@ -8,7 +8,12 @@ namespace GameDevTV.RTS.MainGame
     /// only bridges the landing until a real generator is up. Each powered building the battery is actually powering
     /// drains it by one a colony week (the ship rooms count as one). Buildings a real generator reaches (directly or by
     /// cable) cost the battery nothing. At zero the ship stops being a power source, like the camp in a dust storm today.
-    /// It does not recharge. In a storm the camp is dark: the battery powers nothing and does not drain.
+    /// In a storm the camp is dark: the battery powers nothing and does not drain.
+    /// Starship hookup (Brian t480u/t481u, approved 2026-12-11): once the Starship is cabled to a real generator
+    /// (Connect Power on the ship), the ship rooms drain nothing and spare generator power recharges the battery by
+    /// one building-week per spare power unit a week, up to ShipBatteryStart. Spare power is the output of the generators
+    /// on the ship's grid minus one unit for each finished power-needing building on that grid (and one for the ship rooms
+    /// once a Hydroponics Rack is fitted).
     /// </summary>
     public sealed partial class MainGameColony
     {
@@ -55,6 +60,58 @@ namespace GameDevTV.RTS.MainGame
             return n;
         }
 
+        /// <summary>The Command Post is wired to a real generator (directly in reach or by cable).</summary>
+        public bool ShipOnGeneratorPower()
+        {
+            int home = HomeTileIndex();
+            return home >= 0 && Board.At(home).Building == MainGameBuildingId.CommandPost && HasGeneratorPath(home);
+        }
+
+        /// <summary>Generator output on the ship's grid minus what that grid's buildings use (1 each), never below 0.</summary>
+        public int ShipSparePower()
+        {
+            int home = HomeTileIndex();
+            if (home < 0 || !HasGeneratorPath(home)) return 0;
+            int reach = PowerReach();
+            var q = new Queue<int>();
+            var seen = new HashSet<int> { home };
+            q.Enqueue(home);
+            int output = 0, used = AnyHydroRackComplete ? 1 : 0;
+            while (q.Count > 0)
+            {
+                int cur = q.Dequeue();
+                var ct = Board.At(cur);
+                if (cur != home)
+                {
+                    if (IsGeneratorNow(ct)) output += PowerFor(ct);
+                    else if (MainGameData.Get(ct.Building).NeedsPower) used++;
+                }
+                foreach (var t in Board.Tiles)
+                {
+                    if (t.Building == MainGameBuildingId.None || t.Broken || seen.Contains(t.Index)) continue;
+                    if (Dist(cur, t.Index) > reach || SiteOnTile(t.Index)) continue;
+                    seen.Add(t.Index);
+                    q.Enqueue(t.Index);
+                }
+            }
+            return Math.Max(0, output - used);
+        }
+
+        /// <summary>Weeks of charge the next End Week adds (0 when full, off the grid, or nothing spare).</summary>
+        public int ShipRechargePerWeek() =>
+            ShipBattery >= MainGameData.ShipBatteryStart ? 0 : ShipSparePower() * MainGameData.ShipBatteryRechargePerSparePower;
+
+        /// <summary>Right-click menu line for the Starship: battery and where its power comes from.</summary>
+        string StarshipPowerMenuLine(int tile)
+        {
+            if (cableJob != null && cableJob.Target == tile) return CableProgressTextFor(tile);
+            string s = ShipBatteryStatus();
+            if (ShipOnGeneratorPower()) return s;
+            return AnyGeneratorOnBoard()
+                ? s + "\nNot on generator power yet: choose Connect Power to run a cable to a generator."
+                : s + "\nBuild a Kilopower Unit, Windmill or Solar Array, then Connect Power here to run the ship off it.";
+        }
+
         public int ShipBatteryDrainPerWeek() => ShipBatteryLoad() * MainGameData.ShipBatteryDrainPerBuilding;
 
         /// <summary>Whole weeks of charge left at today's draw, or -1 when nothing is drawing.</summary>
@@ -68,6 +125,16 @@ namespace GameDevTV.RTS.MainGame
         /// <summary>HUD text: "Ship battery 9 wk left (56%)", "Ship battery empty", and so on.</summary>
         public string ShipBatteryStatus()
         {
+            if (ShipOnGeneratorPower())
+            {
+                if (ShipBattery >= MainGameData.ShipBatteryStart)
+                    return $"Ship battery 100% (full, on generator power)";
+                int up = ShipRechargePerWeek();
+                string state = up > 0 ? $"recharging +{up} wk a week" : "on generator power, no spare power to recharge";
+                return ShipBattery <= 0
+                    ? $"Ship battery empty ({state})"
+                    : $"Ship battery {ShipBatteryPercent}% ({state})";
+            }
             if (ShipBattery <= 0) return "Ship battery empty";
             if (SolarDarkened) return $"Ship battery {ShipBatteryPercent}% (offline in the storm)";
             int weeks = ShipBatteryWeeksLeft();
@@ -79,7 +146,17 @@ namespace GameDevTV.RTS.MainGame
         /// <summary>End Week: drain for the week just run, then the one-time low and empty notes.</summary>
         void SettleShipBattery(List<string> log)
         {
+            int up = ShipRechargePerWeek();
             int d = ShipBatteryDrainPerWeek();
+            if (up > 0)
+            {
+                int before = ShipBattery;
+                ShipBattery = Math.Min(MainGameData.ShipBatteryStart, ShipBattery + up);
+                if (ShipBattery > 0) shipBatteryEmptyNoted = false;
+                if (ShipBattery > MainGameData.ShipBatteryLowWeeks) shipBatteryLowWarned = false;
+                if (before < MainGameData.ShipBatteryStart && ShipBattery >= MainGameData.ShipBatteryStart)
+                    log?.Add(MainGameData.ShipBatteryFullNote);
+            }
             if (d <= 0) return;
             ShipBattery = Math.Max(0, ShipBattery - d);
             if (ShipBattery == 0)

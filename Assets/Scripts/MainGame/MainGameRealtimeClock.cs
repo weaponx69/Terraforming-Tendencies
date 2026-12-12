@@ -26,14 +26,20 @@ namespace GameDevTV.RTS.MainGame
         int rtHours, rtBreathed, rtWasteProcessed, rtDaysOverWaste;
         bool rtAirCritical, rtProcessorProduced;
 
-        public static float SiteWorkHoursTotal(MainGameSite s) => Mathf.Max(1, s.WeeksTotal) * WorkHoursPerBuildWeek;
+        /// <summary>Part C: crew-hours the pad needs (Materials x 2 + 8; set at placement, else worked out from the building).</summary>
+        public static float SiteWorkHoursTotal(MainGameSite s)
+        {
+            if (s == null) return 1f;
+            if (s.CrewHoursTotal > 0f) return s.CrewHoursTotal;
+            return Mathf.Max(1f, MainGameData.CrewHoursFor(s.Id));
+        }
 
         /// <summary>Progress 0-1 through the current build "week" of work (for the old weekly displays).</summary>
         public float SiteIntraFrac(MainGameSite s)
         {
             if (!RealtimeClock || s == null)
                 return MainGameTimeLapse.Instance != null ? MainGameTimeLapse.Instance.WeekProgress01 : 0f;
-            return Mathf.Clamp01(s.WorkHours / WorkHoursPerBuildWeek - s.WeeksDone);
+            return Mathf.Clamp01(s.WorkHours / SiteWorkHoursTotal(s));
         }
 
         public float SecondAquiferFrac()
@@ -134,12 +140,16 @@ namespace GameDevTV.RTS.MainGame
                 {
                     var s = Board.Sites[i];
                     if (!SiteCrewed(s)) continue;
-                    s.WorkHours += 1f;
-                    s.WeeksDone = Math.Min(s.WeeksTotal, (int)(s.WorkHours / WorkHoursPerBuildWeek + 1e-4f));
+                    s.WorkHours += SiteCrewRate(s); // Part C: one crew-hour per builder on the pad
                     if (s.WorkHours + 1e-3f < SiteWorkHoursTotal(s)) continue;
+                    s.WeeksDone = s.WeeksTotal;
                     CompleteSite(s, rtLog);
                     finished = true;
                 }
+                // Part C: ship fits, repairs and research also run hour by hour in work hours.
+                if (TickShipFitsHour(rtLog)) finished = true;
+                TickRepairsHour(rtLog);
+                TickResearchHour(rtLog);
                 if (finished) AssignJobs(null);
             }
 

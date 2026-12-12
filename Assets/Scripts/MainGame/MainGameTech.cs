@@ -48,27 +48,50 @@ namespace GameDevTV.RTS.MainGame
             return null;
         }
 
-        /// <summary>Points this shift: 1 from the landing kit's field bench, +3 per powered lab with a Scientist on shift, +1 per powered lab without one.</summary>
-        public int ResearchPointsPerShift()
+        /// <summary>
+        /// Part C (2026-12-11): Scientists on research right now — the field-bench researcher plus a Scientist on shift
+        /// in each powered Science Lab. Each works one lab-hour per work hour.
+        /// </summary>
+        public int StaffedScientists()
         {
-            int pts = MainGameData.ResearchFieldBenchPoints;
+            int n = CountState(ColonistState.Researching);
             foreach (var t in Board.Tiles)
             {
                 if (t.Building != MainGameBuildingId.ScienceLab || t.Broken) continue;
                 if (!IsPowered(t.Index)) continue;
-                pts += FirstCrew(t.Index, ColonistState.Operating) != null
-                    ? MainGameData.ScienceLabPointsWithScientist
-                    : MainGameData.ScienceLabPointsUnstaffed;
+                n += CountCrew(t.Index, ColonistState.Operating);
             }
-            return pts;
+            return n;
+        }
+
+        /// <summary>Research points a full week of work hours makes now: staffed Scientists x 56 / 16 (rounded down).</summary>
+        public int ResearchPointsPerShift() =>
+            (int)(StaffedScientists() * WorkHoursPerBuildWeek / MainGameData.LabHoursPerResearchPoint);
+
+        /// <summary>Part C: one work hour in the labs (real-time clock).</summary>
+        void TickResearchHour(List<string> log)
+        {
+            if (Research == null || Research.Active == MainGameResearchId.None) return;
+            WireResearchGate();
+            int before = Research.WeeksRemaining;
+            Research.AddLabHours(StaffedScientists(), log);
+            ResearchPointsLastShift += Math.Max(0, before - Research.WeeksRemaining);
+            ApplyResearchUnlocks(log);
         }
 
         void TickResearch(List<string> log)
         {
             if (Research == null) return;
             WireResearchGate();
-            ResearchPointsLastShift = Research.Active != MainGameResearchId.None ? ResearchPointsPerShift() : 0;
-            Research.TickWeek(log, ResearchPointsLastShift);
+            if (RealtimeClock)
+            {
+                ApplyResearchUnlocks(log); // research already ran hour by hour
+                ResearchPointsLastShift = 0;
+                return;
+            }
+            int before = Research.WeeksRemaining;
+            Research.AddLabHours(StaffedScientists() * WorkHoursPerBuildWeek, log);
+            ResearchPointsLastShift = Math.Max(0, before - Research.WeeksRemaining);
             ApplyResearchUnlocks(log);
         }
 
@@ -179,23 +202,23 @@ namespace GameDevTV.RTS.MainGame
         }
 
         public static string ScienceLabCardText() =>
-            $"<b>Science Lab</b>\nCosts <b>{MainGameData.ScienceLabMineralCost} Materials</b>, {MainGameData.Get(MainGameBuildingId.ScienceLab).BuildWeeks} weeks to build.\n"
-            + $"With a Scientist on shift: <b>+{MainGameData.ScienceLabPointsWithScientist} research points</b> a week (+{MainGameData.ScienceLabPointsUnstaffed} without one).\n"
+            $"<b>Science Lab</b>\nCosts <b>{MainGameData.ScienceLabMineralCost} Materials</b>, {MainGameData.BuildTimeText(MainGameBuildingId.ScienceLab)}.\n"
+            + $"A Scientist on shift makes <b>1 research point every {MainGameData.LabHoursPerResearchPoint:0} lab-hours</b> (2 workdays).\n"
             + "Needed for ISRU and Industry research. Needs power.";
 
         public static string SabatierPlantCardText() =>
-            $"<b>Sabatier Plant</b>\nCosts <b>{MainGameData.SabatierMineralCost} Materials</b>, {MainGameData.Get(MainGameBuildingId.SabatierPlant).BuildWeeks} weeks to build.\n"
+            $"<b>Sabatier Plant</b>\nCosts <b>{MainGameData.SabatierMineralCost} Materials</b>, {MainGameData.BuildTimeText(MainGameBuildingId.SabatierPlant)}.\n"
             + $"Each week turns <b>{MainGameData.SabatierCo2PerWeek} CO2 + {MainGameData.SabatierIcePerWeek} ice</b> into <b>+{MainGameData.SabatierMethanePerWeek} methane and +{MainGameData.SabatierOxidizerPerWeek} oxygen fuel</b>.\n"
             + "Never takes the ice the Atmosphere Processor or drinking water needs. The pressurized rover and the hopper burn this fuel (Mobility research).\n"
             + "Needs power and an Engineer or Generalist on shift. Feed it with CO2 Collectors.";
 
         public static string SmallReactorCardText() =>
-            $"<b>Small Nuclear Reactor</b> · reactor tier 2\nCosts <b>{MainGameData.SmallReactorMineralCost} Materials</b>, {MainGameData.Get(MainGameBuildingId.SmallReactor).BuildWeeks} weeks to build.\n"
+            $"<b>Small Nuclear Reactor</b> · reactor tier 2\nCosts <b>{MainGameData.SmallReactorMineralCost} Materials</b>, {MainGameData.BuildTimeText(MainGameBuildingId.SmallReactor)}.\n"
             + $"<b>Power {MainGameData.SmallReactorPowerOutput}</b>: a compact fission plant that keeps working in dust storms and at night. No crew.\n"
             + RingLine(MainGameBuildingId.SmallReactor)
             + $"Power reaches 2 tiles (right-click a building, Connect Power, and a crew cables it). Rare dust-storm scram ({MainGameData.SmallReactorScramPercent}%); an Engineer restarts it.";
 
-        public static string ScienceLabBadgeText() => $"+{MainGameData.ScienceLabPointsWithScientist}\nresearch\na week";
+        public static string ScienceLabBadgeText() => $"1 pt per\n{MainGameData.LabHoursPerResearchPoint:0} lab-h\na Scientist";
         public static string SabatierBadgeText() => $"+{MainGameData.SabatierMethanePerWeek} CH4\n+{MainGameData.SabatierOxidizerPerWeek} O2 fuel";
         public static string SmallReactorBadgeText() => "+POWER\nstorm-\nproof";
     }

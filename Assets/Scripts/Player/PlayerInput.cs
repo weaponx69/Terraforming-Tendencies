@@ -277,6 +277,10 @@ namespace GameDevTV.RTS.Player
             float panScale = MiddleMousePanScale();
             float pixelGain = placementFraming ? 0.0038f : 0.0018f;
             float settle = placementFraming ? 18f : 12f;
+            // Adaptive gain: the fixed gain closed the last ~100 px at a fraction of a pixel per pass, so the view crept for
+            // many seconds after arriving. Double the gain while the error is not shrinking, halve it if it overshoots.
+            float gainMul = 1f;
+            float prevErr = float.MaxValue;
             for (int i = 0; i < maxPasses; i++)
             {
                 SyncMainGameDirectCameraPose();
@@ -285,13 +289,20 @@ namespace GameDevTV.RTS.Player
                 float dx = Screen.width * 0.5f - screen.x;
                 float dy = Screen.height * 0.5f - screen.y;
                 if (Mathf.Abs(dx) < settle && Mathf.Abs(dy) < settle) break;
+                float err = Mathf.Max(Mathf.Abs(dx), Mathf.Abs(dy));
+                if (placementFraming && prevErr < float.MaxValue)
+                {
+                    if (err > prevErr * 1.1f) gainMul = Mathf.Max(1f, gainMul * 0.5f);
+                    else if (err > prevErr * 0.8f) gainMul = Mathf.Min(64f, gainMul * 2f);
+                }
+                prevErr = err;
                 Vector2 pan = new Vector2(dx, dy);
                 if (pan.sqrMagnitude > 1f)
                 {
                     float urgency = placementFraming
-                        ? Mathf.Clamp(Mathf.Max(Mathf.Abs(dx), Mathf.Abs(dy)) / 180f, 1f, 3.5f)
+                        ? Mathf.Clamp(err / 180f, 1f, 3.5f)
                         : 1f;
-                    Vector3 delta = GlobePanAxes(pan, panScale * pixelGain * urgency);
+                    Vector3 delta = GlobePanAxes(pan, panScale * pixelGain * urgency * gainMul);
                     PanCameraFocus(delta);
                 }
             }
@@ -316,6 +327,13 @@ namespace GameDevTV.RTS.Player
             Instance.BeginCameraFly(worldPosition, durationSeconds, hold);
         }
 
+        /// <summary>How many tile-snap ticks the placement ghost has played (playtest / test probe).</summary>
+        public static int TileSnapTicks;
+
+        /// <summary>The snap tick plays only when the ghost's final cell this frame differs from last frame's final cell.</summary>
+        public static bool SnapTickDue(Vector2Int? finalCellLastFrame, Vector2Int? finalCellNow) =>
+            finalCellNow.HasValue && (!finalCellLastFrame.HasValue || finalCellLastFrame.Value != finalCellNow.Value);
+
         Coroutine activeCameraFly;
 
         void BeginCameraFly(Vector3 worldPosition, float durationSeconds, float holdSeconds = 0f)
@@ -328,6 +346,9 @@ namespace GameDevTV.RTS.Player
         IEnumerator CameraFlyRoutine(Vector3 targetWorld, float durationSeconds, float holdSeconds = 0f)
         {
             Vector3 start = cameraTarget.position;
+            // Frame the real point (ground height), not the camera target's height: centring the flattened point left the
+            // pad ~120 px off centre, which the old per-frame nudge then crept out for seconds after arriving.
+            Vector3 frameWorld = targetWorld;
             targetWorld.y = start.y;
             durationSeconds = Mathf.Max(0.08f, durationSeconds);
             float elapsed = 0f;
@@ -345,7 +366,7 @@ namespace GameDevTV.RTS.Player
             if (MainGameDirectCamera)
             {
                 SyncMainGameDirectCameraPose();
-                NudgeWorldPointToScreenCenter(targetWorld, maxPasses: 6, placementFraming: true);
+                NudgeWorldPointToScreenCenter(frameWorld, maxPasses: 48, placementFraming: true);
             }
 
             float held = 0f;
@@ -521,9 +542,9 @@ namespace GameDevTV.RTS.Player
                 SyncMainGameDirectCameraPose();
                 if (mainGameBootCampFrameUntil > Time.unscaledTime && mainGameBootCampWorld != default)
                     NudgeWorldPointToScreenCenter(mainGameBootCampWorld, maxPasses: 2, placementFraming: true);
-                else if ((mainGameHandCardFrameUntil > Time.unscaledTime || PlacementGhostActive)
-                         && mainGameHandCardFrameWorld != default)
-                    NudgeWorldPointToScreenCenter(mainGameHandCardFrameWorld, maxPasses: 2, placementFraming: true);
+                // Hand-card framing is done once, when the fly arrives (CameraFlyRoutine). It used to keep nudging every frame
+                // while the ghost was up, which crept the view for seconds after arriving and pulled it back whenever the
+                // player panned or zoomed near the ghost (Brian t467u).
             }
             SyncMainGameClipPlanes();
         }
@@ -606,6 +627,12 @@ namespace GameDevTV.RTS.Player
         void ReleaseMainGameBootFraming()
         {
             if (mainGameBootCampFrameUntil > 0f) mainGameBootCampFrameUntil = 0f;
+            // Player camera input always wins over an automatic fly (it used to fight the fly's lerp every frame).
+            if (activeCameraFly != null)
+            {
+                StopCoroutine(activeCameraFly);
+                activeCameraFly = null;
+            }
         }
 
         /// <summary>Zoom-in fraction where the free MainGame camera starts easing toward the horizon look.</summary>
@@ -1601,6 +1628,8 @@ namespace GameDevTV.RTS.Player
             }
 
             int joinCount = 0;
+            // Last frame's FINAL ghost cell: the snap tick compares against this, after every override below has run.
+            Vector2Int? stickyAtFrameStart = tileGhostStickyCell;
 
             bool isCommandPostGhost = activeCommand is BuildBuildingCommand cpGhostBbc
                 && BuildingSiteRegistry.IsCommandPostBuilding(cpGhostBbc.Building);
@@ -1613,7 +1642,6 @@ namespace GameDevTV.RTS.Player
             }
             else if (cardTilePlace)
             {
-                Vector2Int? previousSticky = tileGhostStickyCell;
                 // Mines lock to the deposit under the cursor before occupied-cell push.
                 // The push was kicking the laser off the ghost's pad, then the short snap
                 // could not reach back, so every click said it could not be placed.
@@ -1666,13 +1694,6 @@ namespace GameDevTV.RTS.Player
                             tileGhostStickyCell.Value, Owner.Player1);
                     }
                 }
-
-                // Tick when the ghost settles on a new grid cell (louder when joining a neighbor).
-                if (tileGhostStickyCell.HasValue
-                    && (!previousSticky.HasValue || previousSticky.Value != tileGhostStickyCell.Value))
-                {
-                    AudioManager.Instance.PlayTileSnapSound(joining: joinCount > 0);
-                }
             }
 
             Vector3 snapTarget = ColonyTileGrid.ApplyGroundY(hitPos.Value);
@@ -1686,9 +1707,25 @@ namespace GameDevTV.RTS.Player
                 && prologueSnapId != MainGameBuildingId.CommandPost)
             {
                 float snapRadius = ColonyTileGrid.TileSize * 1.85f;
-                if (MainGameRevealGhostPad.TryGetPadNear(snapTarget, snapRadius, out int suggestPad, out _)
-                    && prologueColony.Preview(suggestPad, prologueSnapId, out _)
-                    && MainGameController.Instance.TryGetCell(suggestPad, out Vector2Int suggestCell))
+                // Hysteresis (Brian t467u/t468u): a ghost already sitting on a suggest pad lets go only past a wider ring, so a
+                // pointer hovering on the edge of the catch ring cannot flip the ghost between the pad and the cursor cell.
+                bool heldPad = false;
+                int suggestPad = -1;
+                Vector2Int suggestCell = default;
+                if (stickyAtFrameStart.HasValue
+                    && MainGameRevealGhostPad.TryGetPadNear(snapTarget, snapRadius * 1.4f, out int widePad, out _, prologueSnapBbc.Building.Name)
+                    && prologueColony.Preview(widePad, prologueSnapId, out _)
+                    && MainGameController.Instance.TryGetCell(widePad, out Vector2Int wideCell)
+                    && wideCell == stickyAtFrameStart.Value)
+                {
+                    heldPad = true;
+                    suggestPad = widePad;
+                    suggestCell = wideCell;
+                }
+                if (heldPad
+                    || (MainGameRevealGhostPad.TryGetPadNear(snapTarget, snapRadius, out suggestPad, out _, prologueSnapBbc.Building.Name)
+                        && prologueColony.Preview(suggestPad, prologueSnapId, out _)
+                        && MainGameController.Instance.TryGetCell(suggestPad, out suggestCell)))
                 {
                     tileGhostStickyCell = suggestCell;
                     snapTarget = ColonyTileGrid.CellToWorldOnHighestGround(suggestCell);
@@ -1717,6 +1754,15 @@ namespace GameDevTV.RTS.Player
                         int iceAnchor = onIceHex
                             ? aquiferSnapTile
                             : aquiferColony.NearestRevealedIceTile(aquiferSnapTile);
+                        // Step 4: the second aquifer belongs beside the NEW ice. The nearest revealed ice can be the first
+                        // deposit, which can never accept it, so the ghost stayed on a hex that refused to build (Brian t466u).
+                        if (!onIceHex && aquiferColony.MainGameStep >= 4 && aquiferColony.SecondIceObjectiveFound
+                            && !aquiferColony.SecondIceDrill())
+                        {
+                            int newIce = aquiferColony.SecondIceTargetTile();
+                            if (newIce >= 0 && aquiferColony.Board.At(newIce).Revealed)
+                                iceAnchor = newIce;
+                        }
                         if (iceAnchor >= 0
                             && aquiferColony.TryFindAquiferPadNearIce(iceAnchor, out int padTile)
                             && MainGameController.Instance.TryGetCell(padTile, out Vector2Int padCell))
@@ -1727,6 +1773,17 @@ namespace GameDevTV.RTS.Player
                         }
                     }
                 }
+            }
+
+            // Tick once, when the ghost's FINAL cell differs from last frame's final cell (louder when joining a neighbor).
+            // It used to tick before the ghost-pad / aquifer overrides ran: the raw snap left the pad's cell every frame while
+            // the pointer sat near a ghost, then the override put it back, so the tick fired every frame (Brian t467u).
+            // No ticks while the camera flies: the ground sweeps under a parked pointer, which is not the player moving the ghost.
+            if (cardTilePlace && !isCommandPostGhost && activeCameraFly == null
+                && SnapTickDue(stickyAtFrameStart, tileGhostStickyCell))
+            {
+                TileSnapTicks++;
+                AudioManager.Instance.PlayTileSnapSound(joining: joinCount > 0);
             }
 
             if (MainGameController.IsActive && tileGhostStickyCell.HasValue)
@@ -1964,11 +2021,12 @@ namespace GameDevTV.RTS.Player
                     return string.IsNullOrEmpty(reason) ? "Can't place here." : reason;
                 }
                 int cost = MainGameData.MineralCost(id);
-                int weeks = MainGameData.Get(id).BuildWeeks + MainGameData.HaulWeeks(colony.SupplyDistance(tile));
+                float crewHours = colony.CrewHoursForJob(id);
+                string time = MainGameData.BuildTimeText(crewHours, MainGameColony.BuildCrewSize(id));
                 string reserve = colony.MaterialsReserveNote(cost);
                 if (cost <= 0)
-                    return weeks > 0 ? $"Can build · {weeks} week{(weeks == 1 ? "" : "s")}." : "Can build.";
-                string line = $"Can build · {cost} materials (have {have}) · {weeks} week{(weeks == 1 ? "" : "s")}.";
+                    return crewHours > 0f ? $"Can build · {time}." : "Can build.";
+                string line = $"Can build · {cost} materials (have {have}) · {time}.";
                 return string.IsNullOrEmpty(reserve) ? line : line + " " + reserve;
             }
 

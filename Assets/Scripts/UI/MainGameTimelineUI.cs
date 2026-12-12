@@ -53,7 +53,12 @@ namespace GameDevTV.RTS.UI
         readonly Dictionary<string, double> markTimes = new();
 
         /// <summary>Speed a timeline hold runs the clock at (picked on the strip's HOLD SPEED row).</summary>
-        public static MainGameTimeLapse.Speed RunSpeed { get; private set; } = MainGameTimeLapse.Speed.Fastest;
+        /// <summary>
+        /// Default hold speed (Brian t495u, 2026-12-12): 10x, so holding the bar lets you watch the Survey Team walk out
+        /// (a 5-hex walk takes ~5.4 s). 100x, 1000x, 10,000x and 100,000x stay one click away on the strip.
+        /// </summary>
+        public const MainGameTimeLapse.Speed DefaultRunSpeed = MainGameTimeLapse.Speed.Fast;
+        public static MainGameTimeLapse.Speed RunSpeed { get; private set; } = DefaultRunSpeed;
         public static readonly MainGameTimeLapse.Speed[] RunSpeeds =
         {
             MainGameTimeLapse.Speed.Normal, MainGameTimeLapse.Speed.Fast,

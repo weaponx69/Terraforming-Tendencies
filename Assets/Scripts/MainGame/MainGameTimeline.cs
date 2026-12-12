@@ -211,7 +211,7 @@ namespace GameDevTV.RTS.MainGame
             {
                 var s = colony.Board.Sites[i];
                 if (s == null || s.Id == MainGameBuildingId.None) continue;
-                float left = MainGameColony.SiteWorkHoursTotal(s) - s.WorkHours;
+                float left = (MainGameColony.SiteWorkHoursTotal(s) - s.WorkHours) / System.Math.Max(1, MainGameColony.BuildCrewSize(s.Id));
                 if (left < 0.05f) continue;
                 // Uncrewed sites still show an ETA once crew can work; jump only progresses while crewed.
                 double eta = ProjectWorkHours(now, left);

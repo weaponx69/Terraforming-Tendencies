@@ -21,7 +21,7 @@ namespace GameDevTV.RTS.Tests
             c.DebugPlaceComplete(3, MainGameBuildingId.Oxygen);
             c.DebugSetIce(20);
             if (addSite)
-                c.Board.Sites.Add(new MainGameSite { Tile = SiteTile, Id = MainGameBuildingId.Habitat, WeeksDone = 0, WeeksTotal = 4 });
+                c.Board.Sites.Add(new MainGameSite { Tile = SiteTile, Id = MainGameBuildingId.Habitat, WeeksDone = 0, WeeksTotal = 2 });
             c.AssignJobs(null);
             return c;
         }
@@ -48,7 +48,9 @@ namespace GameDevTV.RTS.Tests
             Assert.IsTrue(c.SiteCrew(SiteTile).Count > 0);
             var b = c.SiteCrew(SiteTile)[0];
             Assert.IsTrue(c.IsBuilderEnRoute(b));
-            Assert.AreEqual(21.7f, b.WalkSecondsLeft, 0.2f);
+            float lift = MainGameColony.BuilderLiftExitSeconds; // PK 42A follow-up: the crew lift ride down comes first
+            Assert.Greater(lift, 0f);
+            Assert.AreEqual(21.7f + lift, b.WalkSecondsLeft, 0.2f);
 
             c.EndWeek();
             Assert.AreEqual(0, c.Board.Sites[0].WeeksDone, "crew still walking: no progress");
@@ -59,7 +61,8 @@ namespace GameDevTV.RTS.Tests
         public void TimerTicksOnceCrewHasWalked()
         {
             var c = Colony(true, 2);
-            c.AdvanceBuilderWalk(10f);
+            float lift = MainGameColony.BuilderLiftExitSeconds;
+            c.AdvanceBuilderWalk(10f + lift);
             Assert.AreEqual(BuilderSiteStatus.CrewEnRoute, c.SiteStatus(c.Board.Sites[0]));
             c.AdvanceBuilderWalk(12f);
             Assert.AreEqual(BuilderSiteStatus.Working, c.SiteStatus(c.Board.Sites[0]));
@@ -76,8 +79,8 @@ namespace GameDevTV.RTS.Tests
             var c = Colony(true, 1);
             var site = c.Board.Sites[0];
             Assert.AreEqual(BuilderSiteStatus.CrewEnRoute, c.SiteStatus(site));
-            c.AdvanceBuilderWalk(11f);
-            Assert.AreEqual(BuilderSiteStatus.Working, c.SiteStatus(site), "~11 s for one hex");
+            c.AdvanceBuilderWalk(11f + MainGameColony.BuilderLiftExitSeconds);
+            Assert.AreEqual(BuilderSiteStatus.Working, c.SiteStatus(site), "~11 s for one hex, after the lift ride down");
             c.EndWeek();
             Assert.AreEqual(1, c.Board.Sites[0].WeeksDone);
         }
@@ -85,15 +88,15 @@ namespace GameDevTV.RTS.Tests
         [Test]
         public void RealtimeSiteGainsOneWorkHourPerWorkHour()
         {
-            // PK item 37 (t122u): a 1-week site is 7 workdays = 56 work hours; nights and the break don't count.
+            // Part C (2026-12-11): each builder on the pad adds one crew-hour per work hour; a Habitat is 32 crew-hours.
             var c = Colony(true, 1);
             c.RealtimeClock = true;
             var site = c.Board.Sites[0];
-            int total = site.WeeksTotal;
-            c.AdvanceBuilderWalk(11f);
+            int total = 2;
+            c.AdvanceBuilderWalk(11f + MainGameColony.BuilderLiftExitSeconds);
             for (int h = 0; h < 24; h++) c.TickHour(h);
-            Assert.AreEqual(8f, site.WorkHours, 1e-3f, "one day = 8 work hours");
-            for (int day = 1; day < 7 * total && c.Board.Sites.Contains(site); day++)
+            Assert.AreEqual(16f, site.WorkHours, 1e-3f, "one day = 8 work hours x 2 builders");
+            for (int day = 1; day < total + 1 && c.Board.Sites.Contains(site); day++)
                 for (int h = 0; h < 24; h++) c.TickHour(h);
             Assert.IsFalse(c.Board.Sites.Contains(site), "finished on the last workday");
         }
@@ -103,7 +106,7 @@ namespace GameDevTV.RTS.Tests
         {
             var c = Colony(true, 2, addSite: false);
             foreach (var p in c.Roster) p.Morale = 0; // nobody will take the job
-            c.Board.Sites.Add(new MainGameSite { Tile = SiteTile, Id = MainGameBuildingId.Habitat, WeeksDone = 0, WeeksTotal = 4 });
+            c.Board.Sites.Add(new MainGameSite { Tile = SiteTile, Id = MainGameBuildingId.Habitat, WeeksDone = 0, WeeksTotal = 2 });
             c.AssignJobs(null);
             var site = c.Board.Sites[0];
             Assert.AreEqual(BuilderSiteStatus.WaitingForCrew, c.SiteStatus(site));
@@ -178,5 +181,43 @@ namespace GameDevTV.RTS.Tests
             Assert.AreEqual(0f, c.SiteCrew(SiteTile)[0].WalkSecondsLeft, 1e-4f);
             Assert.AreEqual(BuilderSiteStatus.Working, c.SiteStatus(site));
         }
-    }
+    
+        // ── PK 42A follow-up (Brian t517u, 2026-12-12): the builder's trip includes the crew lift ride down ──
+
+        [Test]
+        public void LiftRide_IsPartOfTheTrip_FromTheSameLiftTiming()
+        {
+            var l = new StarshipCrewLift();
+            Assert.AreEqual(l.TravelSeconds * 2f + l.HatchWalkSeconds + l.DwellSeconds * 2f + l.GroundStepSeconds,
+                MainGameColony.BuilderLiftExitSeconds, 1e-4f, "cage up + hatch/bridge + dwell + ride down + dwell + step off");
+            var c = Colony(true, 2);
+            Assert.AreEqual(c.BuilderWalkSeconds(c.SiteCrew(SiteTile)[0], SiteTile) + MainGameColony.BuilderLiftExitSeconds,
+                c.SiteCrew(SiteTile)[0].WalkSecondsLeft, 1e-3f);
+        }
+
+        [Test]
+        public void WhileBuilderRidesTheLiftDown_ConstructionDoesNotTick_ThenStartsOnArrival()
+        {
+            var c = Colony(true, 2);
+            c.RealtimeClock = true;
+            var site = c.Board.Sites[0];
+            float lift = MainGameColony.BuilderLiftExitSeconds;
+            // Still on the lift: no progress.
+            for (float t = 0f; t < lift - 0.5f; t += 0.5f) c.AdvanceBuilderWalk(0.5f);
+            Assert.AreEqual(BuilderSiteStatus.CrewEnRoute, c.SiteStatus(site));
+            for (int h = 0; h < 3; h++) c.TickHour(h);
+            Assert.AreEqual(0f, site.WorkHours, 1e-6f, "construction stays at 0 while the builder rides down");
+            c.EndWeek();
+            Assert.AreEqual(0, site.WeeksDone);
+
+            // Landed, still walking to the site.
+            c.AdvanceBuilderWalk(5f);
+            Assert.AreEqual(BuilderSiteStatus.CrewEnRoute, c.SiteStatus(site));
+            // Arrived: construction begins normally.
+            c.AdvanceBuilderWalk(20f);
+            Assert.AreEqual(BuilderSiteStatus.Working, c.SiteStatus(site));
+            c.TickHour(8); // 08:00-09:00, a work hour
+            Assert.Greater(site.WorkHours, 0f, "construction ticks once the builder is on the pad");
+        }
+}
 }

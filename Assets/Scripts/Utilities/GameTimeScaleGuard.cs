@@ -28,6 +28,9 @@ namespace GameDevTV.RTS.Utilities
 
         public static bool IsIntentionalPauseOverlayActive()
         {
+            // The title menu holds the MainGame clock at timeScale 0 while it is open.
+            if (MainMenuUI.IsOpen) return true;
+
             // MainGame banner II / Space pause drives Time.timeScale — not an orphan.
             if (MainGameController.IsActive
                 && MainGameTimeLapse.Instance != null

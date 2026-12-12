@@ -20,6 +20,31 @@ namespace GameDevTV.RTS.MainGame
         public const float NoonElevationDeg = 68f;
 
         public static float LastDayFactor { get; private set; } = 1f;
+
+        // Next-sprint backlog (Brian t419u): the dust storm is visible. StormBlend eases 0..1 on real time so the
+        // amber haze, dimmer sun and closer fog ramp in when the storm hits and clear when it ends. Every value is a
+        // lerp from the climate look, so at 0 the Barren..Living climate look is restored exactly.
+        public static float StormBlend { get; private set; }
+        public const float StormRampInSeconds = 4f;
+        public const float StormRampOutSeconds = 6f;
+        public const float StormFogStart = 6f;
+        public const float StormFogEnd = 170f;
+        /// <summary>Extra sun dimming in a full storm on top of StormDayMul (the disc is a dull smudge behind the dust).</summary>
+        public const float StormSunExtraMul = 0.75f;
+        static readonly Color StormDust = new Color(0.70f, 0.47f, 0.30f);
+        static readonly Color StormSunColor = new Color(1f, 0.70f, 0.42f);
+        static float lastStormTick = -1f;
+        static float baseFogStart = -1f, baseFogEnd = -1f;
+
+        static float UpdateStormBlend(bool storm)
+        {
+            float now = Time.unscaledTime;
+            float dt = lastStormTick < 0f ? 0f : Mathf.Clamp(now - lastStormTick, 0f, 0.25f);
+            lastStormTick = now;
+            float rate = 1f / (storm ? StormRampInSeconds : StormRampOutSeconds);
+            StormBlend = Mathf.MoveTowards(StormBlend, storm ? 1f : 0f, rate * dt);
+            return StormBlend;
+        }
         public static float LastDuskWarm { get; private set; }
         public static float LastSunElevation { get; private set; }
         public static float LastSunYaw { get; private set; }
@@ -62,6 +87,11 @@ namespace GameDevTV.RTS.MainGame
                 baseAmbGround = RenderSettings.ambientGroundColor;
                 haveBaseAmbient = true;
             }
+            if (climateJustPainted || baseFogEnd < 0f)
+            {
+                baseFogStart = RenderSettings.fogStartDistance;
+                baseFogEnd = RenderSettings.fogEndDistance;
+            }
 
             float hour = 8f;
             bool storm = false;
@@ -71,15 +101,16 @@ namespace GameDevTV.RTS.MainGame
             if (colony != null) storm = colony.DustStormActive;
 
             Evaluate(hour, out float dayFactor, out float duskWarm, out float elev, out float yaw);
-            if (storm) dayFactor *= StormDayMul;
+            float stormW = UpdateStormBlend(storm);
+            dayFactor *= Mathf.Lerp(1f, StormDayMul, stormW);
 
             LastDayFactor = dayFactor;
             LastDuskWarm = duskWarm;
             LastSunElevation = elev;
             LastSunYaw = yaw;
 
-            ApplySun(elev, yaw, dayFactor, duskWarm, storm);
-            ApplyAmbientAndSky(skyProgress, zenith, horizon, sunset, dayFactor, duskWarm);
+            ApplySun(elev, yaw, dayFactor, duskWarm, stormW);
+            ApplyAmbientAndSky(skyProgress, zenith, horizon, sunset, dayFactor, duskWarm, stormW);
             MainGameCampLights.SetNightBrightness(1f - dayFactor);
         }
 
@@ -123,7 +154,7 @@ namespace GameDevTV.RTS.MainGame
         /// <summary>Sun light 0..1 from elevation: full above ~12°, fades through the horizon, off below −4°.</summary>
         public static float SunVisibility(float elevationDeg) => Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(-4f, 12f, elevationDeg));
 
-        static void ApplySun(float elevationDeg, float yawDeg, float dayFactor, float duskWarm, bool storm)
+        static void ApplySun(float elevationDeg, float yawDeg, float dayFactor, float duskWarm, float storm)
         {
             Light sun = FindSunLight();
             if (sun == null) return;
@@ -133,19 +164,19 @@ namespace GameDevTV.RTS.MainGame
             RenderSettings.sun = sun;
 
             float vis = SunVisibility(elevationDeg);
-            float intensity = BaseSunIntensity * Mathf.Lerp(0.0f, 1.1f, vis) * (storm ? StormDayMul : 1f);
+            float intensity = BaseSunIntensity * Mathf.Lerp(0.0f, 1.1f, vis) * Mathf.Lerp(1f, StormDayMul * StormSunExtraMul, storm);
             sun.intensity = intensity;
             sun.enabled = intensity > 0.002f;
             // Mars daylight is a pale butterscotch white; it goes amber as the sun nears the horizon.
-            Color noonCol = new Color(1f, 0.95f, 0.86f);
+            Color noonCol = new Color(1f, 0.93f, 0.82f); // Mars reference pass: a touch warmer so sunlit faces read terracotta
             Color lowCol = new Color(1f, 0.66f, 0.42f);
-            sun.color = Color.Lerp(noonCol, lowCol, Mathf.Clamp01(duskWarm * 1.1f));
+            sun.color = Color.Lerp(Color.Lerp(noonCol, lowCol, Mathf.Clamp01(duskWarm * 1.1f)), StormSunColor, storm * 0.7f);
             if (sun.shadows == LightShadows.None) sun.shadows = LightShadows.Soft;
-            sun.shadowStrength = storm ? 0.55f : 0.85f;
+            sun.shadowStrength = Mathf.Lerp(0.85f, 0.45f, storm);
 
         }
 
-        static void ApplyAmbientAndSky(float skyProgress, Color zenith, Color horizon, Color sunset, float dayFactor, float duskWarm)
+        static void ApplyAmbientAndSky(float skyProgress, Color zenith, Color horizon, Color sunset, float dayFactor, float duskWarm, float storm)
         {
             Color nightZenith = new Color(0.05f, 0.06f, 0.14f);
             Color nightHorizon = new Color(0.07f, 0.08f, 0.16f);
@@ -165,6 +196,15 @@ namespace GameDevTV.RTS.MainGame
                 skyA = Color.Lerp(skyA, Color.Lerp(skyA, sunset, 0.35f), duskWarm * 0.35f);
             }
 
+            if (storm > 0.001f)
+            {
+                // Dust scatters the light: a warm ochre fill from every side, flatter shadows.
+                Color stormAmb = StormDust * Mathf.Lerp(0.5f, 0.95f, dayFactor);
+                skyA = Color.Lerp(skyA, stormAmb, storm * 0.55f);
+                eqA = Color.Lerp(eqA, stormAmb, storm * 0.6f);
+                grA = Color.Lerp(grA, stormAmb * 0.6f, storm * 0.4f);
+            }
+
             RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Trilight;
             RenderSettings.ambientSkyColor = skyA;
             RenderSettings.ambientEquatorColor = eqA;
@@ -173,7 +213,18 @@ namespace GameDevTV.RTS.MainGame
             Color z = Color.Lerp(nightZenith, zenith, Mathf.Lerp(0.35f, 1f, dayFactor));
             Color h = Color.Lerp(nightHorizon, horizon, Mathf.Lerp(0.4f, 1f, dayFactor));
             if (duskWarm > 0.01f) h = Color.Lerp(h, sunset, duskWarm * 0.55f);
+            if (storm > 0.001f)
+            {
+                Color dust = StormDust * Mathf.Lerp(0.45f, 1f, dayFactor);
+                h = Color.Lerp(h, dust, storm * 0.85f);
+                z = Color.Lerp(z, dust * 0.88f, storm * 0.75f);
+            }
             RenderSettings.fogColor = h;
+            if (baseFogEnd > 0f)
+            {
+                RenderSettings.fogStartDistance = Mathf.Lerp(baseFogStart, StormFogStart, storm);
+                RenderSettings.fogEndDistance = Mathf.Lerp(baseFogEnd, StormFogEnd, storm);
+            }
 
             GameDevTV.RTS.Environment.ClimateVisualStages.ApplyRuntimeSkybox(skyProgress, z, h, sunset);
             var mat = RenderSettings.skybox;

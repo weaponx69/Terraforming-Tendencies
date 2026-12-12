@@ -40,6 +40,8 @@ namespace GameDevTV.RTS.UI.Containers
         private MainGameCablePlan connectPlan;
         private int connectTile = -1;
         private bool previewingConnect;
+        private string connectNote = ""; // t476u: why Confirm was refused (stays until the menu closes)
+        private float nextConnectInfoRefresh;
         private Canvas rootCanvas;
         private bool built;
 
@@ -84,7 +86,22 @@ namespace GameDevTV.RTS.UI.Containers
             }
 
             if (target == null)
+            {
                 Hide();
+                return;
+            }
+
+            // t476u: keep the cable status line live while the menu is open (walking, off duty, rolling out, done).
+            if (!previewingConnect && !pickingCrew && Time.unscaledTime >= nextConnectInfoRefresh)
+            {
+                nextConnectInfoRefresh = Time.unscaledTime + 0.5f;
+                string before = connectInfo != null && connectInfo.gameObject.activeSelf ? connectInfo.text : null;
+                bool buttonBefore = connectButton != null && connectButton.gameObject.activeSelf;
+                RefreshConnectPower();
+                string after = connectInfo != null && connectInfo.gameObject.activeSelf ? connectInfo.text : null;
+                if ((before != after || buttonBefore != connectButton.gameObject.activeSelf) && panelRt != null)
+                    LayoutRebuilder.ForceRebuildLayoutImmediate(panelRt);
+            }
         }
 
         public void Show(BaseBuilding building, Vector2 screenPosition)
@@ -117,7 +134,11 @@ namespace GameDevTV.RTS.UI.Containers
 
             pickingCrew = false;
             previewingConnect = false;
+            connectNote = "";
             MainGameConnectPowerVisuals.ClearRoute();
+            // t475u: the Starship can't be demolished; every other building gets Demolish back (a Connect Power
+            // preview used to hide it for the rest of the session).
+            demolishButton.gameObject.SetActive(CanDemolishTarget());
             RefreshCrewRequestButtons();
             RefreshConnectPower();
 
@@ -129,6 +150,7 @@ namespace GameDevTV.RTS.UI.Containers
         public void Hide()
         {
             target = null;
+            connectNote = "";
             pickingCrew = false;
             previewingConnect = false;
             MainGameConnectPowerVisuals.ClearRoute();
@@ -145,10 +167,14 @@ namespace GameDevTV.RTS.UI.Containers
 
         private void OnDemolishClicked()
         {
+            if (!CanDemolishTarget()) return;
             var b = target;
             Hide();
             b?.TryDemolish(refund: true);
         }
+
+        /// <summary>t475u: the Starship (Command Post) is never offered Demolish.</summary>
+        bool CanDemolishTarget() => target != null && !IsMainGameCommandPost();
 
         bool IsMainGameCommandPost()
         {
@@ -239,24 +265,32 @@ namespace GameDevTV.RTS.UI.Containers
                 {
                     showInfo = true;
                     var src = col.Board.At(connectPlan.Source).Building;
-                    info = $"<b>{connectPlan.Route.Count} tiles · {connectPlan.Cost} Materials · about {connectPlan.Shifts} weeks</b>\n"
-                        + $"A crew of {MainGameColony.ConnectPowerCrewSize} builders lays {MainGameColony.ConnectPowerTilesPerShift} tiles a week, starting at the {MainGameData.Get(src).DisplayName}. The route is the yellow line."
+                    info = $"<b>{connectPlan.Route.Count} tiles · {connectPlan.Cost} Materials · {MainGameWalk.DurationText(connectPlan.Seconds)} of work</b>\n"
+                        + $"A crew of {MainGameColony.ConnectPowerCrewSize} builders walks out and rolls the cable out at {MainGameColony.CableSpoolMetersPerSecond:0.#} m/s, starting at the {MainGameData.Get(src).DisplayName}. The route is the yellow line."
                         + (connectPlan.CampOnly ? "\nNo generator yet, so this ties to the Command Post's camp power." : "");
                 }
                 else if (col.TryGetCableProgress(connectTile, out int laid, out int total))
                 {
                     showInfo = true;
-                    info = MainGameColony.CableProgressText(laid, total);
+                    info = col.CableProgressTextFor(connectTile);
                 }
                 else if (col.NeedsPowerConnection(connectTile))
                 {
                     showButton = true;
+                    // The Starship also shows its battery line (other buildings return nothing here).
+                    info = col.ConnectPowerMenuHint(connectTile);
+                    showInfo = !string.IsNullOrEmpty(info);
                 }
                 else
                 {
                     // PK 33: when already in reach (or still building), say so — do not hide quietly.
                     info = col.ConnectPowerMenuHint(connectTile);
                     showInfo = !string.IsNullOrEmpty(info);
+                }
+                if (!previewingConnect && !string.IsNullOrEmpty(connectNote))
+                {
+                    showInfo = true;
+                    info = string.IsNullOrEmpty(info) || info == connectNote ? connectNote : connectNote + "\n" + info;
                 }
             }
             connectButton.gameObject.SetActive(showButton && !previewingConnect);
@@ -295,23 +329,33 @@ namespace GameDevTV.RTS.UI.Containers
         {
             var col = ConnectColony;
             if (col == null || connectTile < 0) { Hide(); return; }
-            col.TryStartConnectPower(connectTile, out string message);
+            bool ok = col.TryStartConnectPower(connectTile, out string message);
             GameDevTV.RTS.UI.MainGameHUD.Instance?.PrependNote(message);
-            Hide();
+            // t476u: never close quietly. A refusal stays on screen with its reason; a start shows the live crew status
+            // (the Connect Power button is gone while the job runs, so it can't be confirmed twice).
+            connectNote = ok ? "" : "Can't start: " + message;
+            ExitConnectPreview();
         }
 
-        void OnConnectCancelClicked()
+        void ExitConnectPreview()
         {
             previewingConnect = false;
+            connectPlan = null;
             MainGameConnectPowerVisuals.ClearRoute();
             if (target != null && titleText != null)
                 titleText.text = target.ResolvedBuildingSO != null ? target.ResolvedBuildingSO.Name : target.name;
             bool canRepair = target != null && target.Progress.State == BuildingProgress.BuildingState.Completed
                 && target.CurrentHealth < target.MaxHealth;
             if (repairButton != null) repairButton.gameObject.SetActive(canRepair);
-            if (demolishButton != null) demolishButton.gameObject.SetActive(true);
+            if (demolishButton != null) demolishButton.gameObject.SetActive(CanDemolishTarget());
             RefreshConnectPower();
             if (panelRt != null) LayoutRebuilder.ForceRebuildLayoutImmediate(panelRt);
+        }
+
+        void OnConnectCancelClicked()
+        {
+            connectNote = "";
+            ExitConnectPreview();
         }
 
         void OnEnterShipClicked()

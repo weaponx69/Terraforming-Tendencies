@@ -155,7 +155,7 @@ namespace GameDevTV.RTS.Tests
             loaded.ApplySnapshot(JsonUtility.FromJson<MainGameColonySnapshot>(JsonUtility.ToJson(snap)), t => t.index);
             Assert.AreEqual(MainGameHydroRackState.Complete, loaded.CrewQuartersStateOf(0));
             Assert.AreEqual(MainGameHydroRackState.Building, loaded.CrewQuartersStateOf(1));
-            Assert.AreEqual(1, loaded.CrewQuartersWeeksDoneOf(1));
+            Assert.AreEqual(MainGameColony.CrewQuartersCrewHours / 2, loaded.CrewQuartersWeeksDoneOf(1));
             Assert.AreEqual(18, loaded.ShipBunks());
             Assert.IsTrue(loaded.CrewQuartersJobActive);
 

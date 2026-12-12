@@ -77,7 +77,7 @@ namespace GameDevTV.RTS.MainGame
         {
             var info = MainGameData.Get(MainGameBuildingId.RegolithProcessor);
             return $"<b>Regolith Processor</b>\n"
-                + $"Costs <b>{MainGameData.RegolithProcessorMineralCost} Materials</b>, {info.BuildWeeks} weeks to build.\n"
+                + $"Costs <b>{MainGameData.RegolithProcessorMineralCost} Materials</b>, {MainGameData.BuildTimeText(MainGameBuildingId.RegolithProcessor)}.\n"
                 + $"Makes <b>+{MainGameData.RegolithProcessorMaterialsPerWeek} Materials</b> and +{MainGameData.RegolithProcessorIronPerWeek} iron every week from the iron-rich soil.\n"
                 + "Any empty hex at any camp — no deposit needed.\n"
                 + "Needs power (dark in a dust storm unless a Windmill is within 2 tiles) and a Hauler or Generalist on shift.";

@@ -496,7 +496,9 @@ namespace GameDevTV.RTS.UI
                 string activity = null;
                 var mission = MainGameSurveyMission.Instance;
                 if (mission != null && mission.IsSearching)
-                    activity = mission.TeamWalking
+                    activity = mission.TeamOnBreak
+                        ? "Surveying · on break aboard the ship"
+                        : mission.TeamWalking
                         ? "Surveying · on foot"
                         : $"Surveying · scanning {Mathf.Min(mission.DaysElapsed, mission.DaysRequired) * MainGameWorkday.WorkHoursPerShift:0.#}/{mission.DaysRequired * MainGameWorkday.WorkHoursPerShift:0.#} work h";
                 string body = colony.StatsText(activity);
@@ -1081,7 +1083,7 @@ namespace GameDevTV.RTS.UI
             var speedSize = new Vector2(50f, 26f); // PK item 37: II stop, hold 1x/10x/100x/1000x jog shuttle
             pauseButton = MakeCornerButton(bannerGo.transform, "II", new Vector2(0f, 1f), new Vector2(0f, 1f),
                 new Vector2(LeftHudInset, -speedTop), speedSize,
-                () => MainGameTimeLapse.Instance?.EndJog());
+                () => MainGameTimeLapse.Instance?.ManualPause());
             normalButton = MakeCornerButton(bannerGo.transform, "1x", new Vector2(0f, 1f), new Vector2(0f, 1f),
                 new Vector2(LeftHudInset + speedStep, -speedTop), speedSize, () => { });
             fastButton = MakeCornerButton(bannerGo.transform, "10x", new Vector2(0f, 1f), new Vector2(0f, 1f),

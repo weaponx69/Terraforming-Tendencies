@@ -13,8 +13,10 @@ namespace GameDevTV.RTS.MainGame
     /// </summary>
     public static class MainGamePowerCableVisuals
     {
-        const float CableRadius = 0.03f;      // 6 cm diameter
-        const float CableHover = 0.032f;      // sit just above the dirt
+        // Brian t419u: the whole AP-to-Kilopower run must read from the strategy camera. A thicker high-vis jacket
+        // that rides a little higher, so the terrain mesh never swallows a stretch of it.
+        const float CableRadius = 0.075f;     // 15 cm (drawn bigger than life so it reads from the overview)
+        const float CableHover = 0.09f;       // sit just above the dirt
         const float SampleStep = 0.4f;
         const float StakeEvery = 2.8f;
         const int TubeSides = 8;
@@ -23,6 +25,21 @@ namespace GameDevTV.RTS.MainGame
 
         static GameObject root;
         static GameObject spoolGo;
+        // Brian t419u: visible cable laying. The stretch the crew is laying this week unrolls from the spool as the
+        // work hours pass (visual only; the sim still lays the tiles at End Week), and the rest of the route shows
+        // as a faint dashed guide so the player sees where the line is going.
+        static GameObject growGo, guideGo;
+        static Mesh growMesh;
+        static readonly List<int> routeBuf = new();
+        static readonly List<Vector3> growPath = new();
+        static readonly List<Vector3> guidePath = new();
+        static int growLaid = -1, growTarget = -1, growCount = -1;
+        static float growShown = -1f;
+        static Vector3 growTip, growAhead;
+        static bool haveGrowTip;
+        static Material guideMat;
+        /// <summary>Metres-ish ahead of the cable end where a crew member pulls the next length to.</summary>
+        const float PullAhead = 1.8f;
         public static int LastHideCount;
         static Material cableMat, steelMat, spoolCableMat;
         static Mesh spoolMesh;
@@ -41,6 +58,7 @@ namespace GameDevTV.RTS.MainGame
 
         public static void Clear()
         {
+            ClearGrowth();
             if (root != null) Object.Destroy(root);
             root = null;
             if (spoolGo != null) Object.Destroy(spoolGo);
@@ -134,8 +152,10 @@ namespace GameDevTV.RTS.MainGame
                 {
                     Bounds b = col.bounds;
                     var ray = new Ray(new Vector3(p.x, b.max.y + 25f, p.z), Vector3.down);
+                    // Brian t478u: the collision mesh sits up to ~1.2 units under the drawn ground, which buried the cable,
+                    // the spool and the route guide. Use the drawn surface (what buildings and crew stand on) when higher.
                     if (col.Raycast(ray, out RaycastHit hit, b.size.y + 50f))
-                        return hit.point.y;
+                        return Mathf.Max(hit.point.y, ColonyTileGrid.SampleGroundY(p));
                 }
             }
             return ColonyTileGrid.SampleGroundY(p);
@@ -546,6 +566,245 @@ namespace GameDevTV.RTS.MainGame
             pos.y = TerrainY(pos);
             spoolGo.transform.position = pos;
             spoolGo.transform.rotation = Quaternion.LookRotation(aim.normalized, Vector3.up);
+            if (haveGrowTip) PlaceSpoolAtTip();
+        }
+
+        // ── Visible laying (Brian t419u) ────────────────────────────────────
+
+        // t461u: the whole run (source plug, route tiles, building plug) as one ground path. The spool tip is a point on
+        // it that follows the colony's real-time job progress, so the yellow cable grows at the spool speed.
+        static readonly List<Vector3> fullPath = new();
+        static readonly List<float> fullCum = new();
+        static readonly List<float> tileArc = new();
+        static readonly List<Vector3> subBuf = new();
+        static int fullKey;
+        static float fullLen;
+
+        /// <summary>Where the cable end is right now and a point a little further along the run (crew spots).</summary>
+        public static bool TryGetCableWorkSpots(out Vector3 tip, out Vector3 ahead)
+        {
+            tip = growTip;
+            ahead = growAhead;
+            return haveGrowTip && growGo != null;
+        }
+
+        /// <summary>Each frame from MainGameController.LateUpdate: grow the cable to the job's real-time progress and keep the spool on its end.</summary>
+        public static void Tick(MainGameController ctrl)
+        {
+            var col = ctrl != null ? ctrl.Colony : null;
+            if (col == null || !MainGameController.IsActive || !col.CableJobActive
+                || !col.TryGetCableRoute(routeBuf, out int laid) || routeBuf.Count == 0
+                || !col.TryGetCableLay(out _, out float u))
+            {
+                ClearGrowth();
+                return;
+            }
+            int target = col.CableJobTarget;
+            int key = target * 397 ^ routeBuf.Count * 31 ^ routeBuf[0];
+            if (growGo == null || key != fullKey)
+            {
+                fullKey = key;
+                BuildFullPath(ctrl, col, target);
+                growLaid = -1;
+                growShown = -1f;
+            }
+            if (fullPath.Count < 2) return;
+
+            float arcLaid = laid > 0 ? tileArc[Mathf.Min(laid, tileArc.Count) - 1] : 0f;
+            float arcTip = Mathf.Max(ArcAt(u, routeBuf.Count), arcLaid);
+            if (growMesh != null && laid == growLaid && Mathf.Abs(arcTip - growShown) < 0.02f) return;
+            growLaid = laid;
+            growShown = arcTip;
+
+            growTip = PointAtArc(arcTip);
+            float aheadArc = Mathf.Min(fullLen, arcTip + PullAhead);
+            growAhead = PointAtArc(aheadArc);
+            if ((growAhead - growTip).sqrMagnitude < 1e-4f)
+                growAhead = growTip + (growTip - PointAtArc(Mathf.Max(0f, arcTip - PullAhead))).normalized * 0.5f;
+            haveGrowTip = true;
+
+            if (growGo == null)
+            {
+                growGo = new GameObject("Power Cable Being Laid");
+                growMesh = new Mesh { name = "CableBeingLaid" };
+                growGo.AddComponent<MeshFilter>().sharedMesh = growMesh;
+                var r = growGo.AddComponent<MeshRenderer>();
+                r.sharedMaterial = CableMat();
+                r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
+            }
+            var v = new List<Vector3>(); var t = new List<int>(); var n = new List<Vector3>();
+            SubPath(arcLaid, arcTip, subBuf);
+            if (arcTip - arcLaid > 0.03f && subBuf.Count >= 2) AddTube(v, t, n, subBuf, CableRadius, TubeSides);
+            growMesh.Clear();
+            growMesh.SetVertices(v);
+            growMesh.SetTriangles(t, 0);
+            growMesh.SetNormals(n);
+            growMesh.RecalculateBounds();
+            SubPath(arcTip, fullLen, subBuf);
+            BuildGuide(subBuf);
+            PlaceSpoolAtTip();
+        }
+
+        static void PlaceSpoolAtTip()
+        {
+            if (spoolGo == null || !haveGrowTip) return;
+            var aim = growAhead - growTip;
+            aim.y = 0f;
+            if (aim.sqrMagnitude < 1e-4f) aim = spoolGo.transform.forward;
+            var pos = growTip;
+            pos.y = TerrainY(pos);
+            spoolGo.transform.position = pos;
+            spoolGo.transform.rotation = Quaternion.LookRotation(aim.normalized, Vector3.up);
+        }
+
+        static void BuildFullPath(MainGameController ctrl, MainGameColony col, int target)
+        {
+            fullPath.Clear();
+            fullCum.Clear();
+            tileArc.Clear();
+            var pts = new List<Vector3>();
+            var idx = new List<int>();
+            int src = NearestSource(col, routeBuf[0]);
+            if (src >= 0) { pts.Add(Attach(ctrl, col, src, routeBuf[0], false)); idx.Add(-1); }
+            for (int i = 0; i < routeBuf.Count; i++) { pts.Add(OnGround(TileWorld(ctrl, routeBuf[i]))); idx.Add(i); tileArc.Add(0f); }
+            if (target >= 0) { pts.Add(Attach(ctrl, col, target, routeBuf[routeBuf.Count - 1], false)); idx.Add(-1); }
+            float acc = 0f;
+            for (int i = 0; i < pts.Count; i++)
+            {
+                if (i == 0)
+                {
+                    fullPath.Add(pts[0]);
+                    fullCum.Add(0f);
+                }
+                else
+                {
+                    var seg = new List<Vector3>();
+                    SampleGround(pts[i - 1], pts[i], seg);
+                    FlattenPath(seg);
+                    for (int k = 1; k < seg.Count; k++)
+                    {
+                        acc += Vector3.Distance(fullPath[fullPath.Count - 1], seg[k]);
+                        fullPath.Add(seg[k]);
+                        fullCum.Add(acc);
+                    }
+                }
+                if (idx[i] >= 0) tileArc[idx[i]] = acc;
+            }
+            fullLen = acc;
+        }
+
+        /// <summary>Arc length along the run for a roll-out fraction. Tile k is down at u = (k+1)/n; the last tile goes down with the final hookup.</summary>
+        static float ArcAt(float u, int n)
+        {
+            u = Mathf.Clamp01(u);
+            if (u >= 1f) return fullLen;
+            float x = u * n;
+            int j = Mathf.Min((int)x, n - 1);
+            float f = x - j;
+            float a0 = j == 0 ? 0f : tileArc[j - 1];
+            float a1 = j == n - 1 ? fullLen : tileArc[j];
+            return Mathf.Lerp(a0, a1, f);
+        }
+
+        static Vector3 PointAtArc(float a)
+        {
+            if (fullPath.Count == 0) return Vector3.zero;
+            a = Mathf.Clamp(a, 0f, fullLen);
+            for (int i = 1; i < fullCum.Count; i++)
+            {
+                if (fullCum[i] < a) continue;
+                float seg = fullCum[i] - fullCum[i - 1];
+                return Vector3.Lerp(fullPath[i - 1], fullPath[i], seg > 1e-5f ? (a - fullCum[i - 1]) / seg : 0f);
+            }
+            return fullPath[fullPath.Count - 1];
+        }
+
+        static void SubPath(float a, float b, List<Vector3> into)
+        {
+            into.Clear();
+            if (b < a) b = a;
+            into.Add(PointAtArc(a));
+            for (int i = 0; i < fullCum.Count; i++)
+                if (fullCum[i] > a + 1e-4f && fullCum[i] < b - 1e-4f) into.Add(fullPath[i]);
+            into.Add(PointAtArc(b));
+        }
+
+        /// <summary>Faint dashed guide from the cable end to the building (the part not rolled out yet).</summary>
+        static void BuildGuide(List<Vector3> pts)
+        {
+            if (pts.Count < 2 || PathLength(pts) < 0.1f)
+            {
+                if (guideGo != null) guideGo.SetActive(false);
+                return;
+            }
+            if (guideGo == null)
+            {
+                guideGo = new GameObject("Power Cable Route Guide");
+                var lr = guideGo.AddComponent<LineRenderer>();
+                lr.useWorldSpace = true;
+                lr.widthMultiplier = 0.16f;
+                lr.numCapVertices = 2;
+                lr.textureMode = LineTextureMode.Tile;
+                lr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                lr.receiveShadows = false;
+                lr.sharedMaterial = GuideMat();
+                lr.startColor = lr.endColor = new Color(1f, 0.82f, 0.2f, 0.55f);
+            }
+            guideGo.SetActive(true);
+            var line = guideGo.GetComponent<LineRenderer>();
+            var lift = new Vector3[pts.Count];
+            for (int i = 0; i < pts.Count; i++) lift[i] = pts[i] + Vector3.up * 0.06f;
+            line.positionCount = lift.Length;
+            line.SetPositions(lift);
+            if (line.sharedMaterial != null) line.sharedMaterial.mainTextureScale = new Vector2(1f / 0.9f, 1f);
+        }
+
+        static Material GuideMat()
+        {
+            if (guideMat != null) return guideMat;
+            // Dashes: a 2-texel texture, half opaque, tiled along the line.
+            var tex = new Texture2D(4, 1, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Repeat, filterMode = FilterMode.Point, hideFlags = HideFlags.HideAndDontSave };
+            tex.SetPixels(new[] { Color.white, Color.white, Color.clear, Color.clear });
+            tex.Apply(false, true);
+            guideMat = new Material(Shader.Find("Sprites/Default")) { name = "CableRouteGuide", hideFlags = HideFlags.HideAndDontSave };
+            guideMat.mainTexture = tex;
+            return guideMat;
+        }
+
+        static int NearestSource(MainGameColony col, int tile)
+        {
+            int best = -1, bestD = int.MaxValue, reach = Reach(col);
+            foreach (var t in col.Board.Tiles)
+            {
+                if (t.Broken || t.Building == MainGameBuildingId.None || t.Building == MainGameBuildingId.PowerCable) continue;
+                bool source = t.Building == MainGameBuildingId.CommandPost || MainGameData.Get(t.Building).PowerOutput > 0;
+                if (!source) continue;
+                int d = col.Dist(tile, t.Index);
+                if (d <= 0 || d > reach || d >= bestD) continue;
+                best = t.Index;
+                bestD = d;
+            }
+            return best;
+        }
+
+        static float PathLength(List<Vector3> path)
+        {
+            float l = 0f;
+            for (int i = 1; i < path.Count; i++) l += Vector3.Distance(path[i - 1], path[i]);
+            return l;
+        }
+
+        static void ClearGrowth()
+        {
+            haveGrowTip = false;
+            growLaid = growTarget = growCount = -1;
+            growShown = -1f;
+            if (growGo != null) Object.Destroy(growGo);
+            growGo = null;
+            if (growMesh != null) Object.Destroy(growMesh);
+            growMesh = null;
+            if (guideGo != null) Object.Destroy(guideGo);
+            guideGo = null;
         }
 
         static Mesh SpoolMesh()
@@ -633,9 +892,21 @@ namespace GameDevTV.RTS.MainGame
 
         // ── Materials ───────────────────────────────────────────────────────
 
-        static Material CableMat() => cableMat ??= Lit("GroundCable", new Color(0.07f, 0.07f, 0.08f, 1f), 0.55f, 0.38f);
+        // Brian t419u: high-vis amber jacket (was near-black, lost on the rust ground), with a faint glow so it still reads at night.
+        static Material CableMat() => cableMat ??= Glow(Lit("GroundCable", new Color(1f, 0.86f, 0.10f, 1f), 0.05f, 0.5f), new Color(0.32f, 0.25f, 0.02f));
         static Material SpoolCableMat() => spoolCableMat ??= Lit("SpoolCable", new Color(0.09f, 0.09f, 0.10f, 1f), 0.45f, 0.32f);
         static Material SteelMat() => steelMat ??= Lit("CableStakeSteel", new Color(0.68f, 0.69f, 0.71f, 1f), 0.45f, 0.4f);
+
+        static Material Glow(Material m, Color emission)
+        {
+            if (m != null && m.HasProperty("_EmissionColor"))
+            {
+                m.EnableKeyword("_EMISSION");
+                m.SetColor("_EmissionColor", emission);
+                m.globalIlluminationFlags = MaterialGlobalIlluminationFlags.None;
+            }
+            return m;
+        }
 
         static Material Lit(string name, Color color, float metallic, float smoothness)
         {

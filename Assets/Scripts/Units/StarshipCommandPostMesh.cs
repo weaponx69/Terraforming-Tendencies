@@ -116,7 +116,165 @@ namespace GameDevTV.RTS.Units
             if (f == null) return false;
             Vector3 m = ToShip(f, world);
             float mg = marginWorld / WorldPerShipMeter(f);
-            return m.x > AftX - 0.6f - mg && m.x < TipX + mg && Mathf.Abs(m.z) < RadiusAt(m.x) + mg;
+            return InHullM(m.x, m.z, mg);
+        }
+
+        static bool InHullM(float x, float z, float mg) =>
+            x > AftX - 0.6f - mg && x < TipX + mg && Mathf.Abs(z) < RadiusAt(x) + mg;
+
+        /// <summary>True when the straight ship-metre segment (x0,z0)-(x1,z1) touches the hull grown by <paramref name="mg"/> metres.</summary>
+        static bool SegmentHitsHull(float x0, float z0, float x1, float z1, float mg, bool vis = false)
+        {
+            float len = Mathf.Sqrt((x1 - x0) * (x1 - x0) + (z1 - z0) * (z1 - z0));
+            int n = Mathf.Max(2, Mathf.CeilToInt(len / 0.3f));
+            for (int i = 0; i <= n; i++)
+            {
+                float u = i / (float)n;
+                if (InWalkM(vis, Mathf.Lerp(x0, x1, u), Mathf.Lerp(z0, z1, u), mg)) return true;
+            }
+            return false;
+        }
+
+        /// <summary>PK 42B: inside the visual footprint (hull, flaps, crew lift tower, airbags) in ship metres.</summary>
+        static bool InVisualM(float x, float z, float mg) =>
+            x > AftX - 0.6f - mg && x < TipX + mg && Mathf.Abs(z) < VisualHalfWidth(x) + mg;
+
+        static bool InWalkM(bool vis, float x, float z, float mg) => vis ? InVisualM(x, z, mg) : InHullM(x, z, mg);
+
+        /// <summary>How far (world units) a detour waypoint stands off the hull.</summary>
+        public const float RouteClearWorld = 0.7f;
+
+        /// <summary>
+        /// Walk-around route (Brian t495u): if the straight line <paramref name="a"/> to <paramref name="b"/> would pass under the
+        /// hull, <paramref name="via"/> gets the shortest chain of perimeter waypoints (each <paramref name="clearWorld"/> off the
+        /// hull) that keeps the walker outside it. Empty when the straight line is already clear (or the ship is not seated).
+        /// </summary>
+        /// <remarks>PK 42B: <paramref name="visualFootprint"/> routes round the whole visual footprint (flaps, lift tower,
+        /// airbags) for every outdoor walker; if an end sits inside it, falls back to the hull-only route.</remarks>
+        public static void RouteAroundHull(Transform cp, Vector3 a, Vector3 b, List<Vector3> via, float clearWorld = RouteClearWorld, bool visualFootprint = false)
+        {
+            if (via == null) return;
+            via.Clear();
+            var f = Frame(cp);
+            if (cp == null || f == null) return;
+            float wpm = WorldPerShipMeter(f);
+            Vector3 ma = ToShip(f, a), mb = ToShip(f, b);
+            float cm = clearWorld / wpm;
+            float tight = 0.14f / wpm; // just past the 0.12 world-unit margin InsideHull callers hide crew with
+            bool vis = visualFootprint;
+            if (!SegmentHitsHull(ma.x, ma.z, mb.x, mb.z, tight, vis)) return;
+
+            var nx = new List<float> { ma.x, mb.x };
+            var nz = new List<float> { ma.z, mb.z };
+            AppendRoutingRing(cm, nx, nz, vis); // PK 42A fix: a dense, ordered ring round the hull; neighbours always connect
+            int ringN = nx.Count - 2;
+
+            int n = nx.Count;
+            var dist = new float[n];
+            var prev = new int[n];
+            var done = new bool[n];
+            // Walkers sway up to ~0.4 world units off the route, so first try to keep the route well clear of the hull;
+            // if an end sits too close for that (a tile beside the ship), settle for a tighter pass.
+            float[,] margins = { { cm * 0.9f, cm * 0.6f }, { tight, cm * 0.6f } };
+            float endMg = margins[0, 0], ringMg = margins[0, 1];
+            for (int pass = 0; pass < 2; pass++)
+            {
+                endMg = margins[pass, 0]; ringMg = margins[pass, 1];
+                for (int i = 0; i < n; i++) { dist[i] = float.PositiveInfinity; prev[i] = -1; done[i] = false; }
+                dist[0] = 0f;
+                for (int iter = 0; iter < n; iter++)
+                {
+                    int u = -1;
+                    for (int i = 0; i < n; i++)
+                        if (!done[i] && (u < 0 || dist[i] < dist[u])) u = i;
+                    if (u < 0 || float.IsPositiveInfinity(dist[u])) break;
+                    done[u] = true;
+                    if (u == 1) break;
+                    for (int v = 0; v < n; v++)
+                    {
+                        if (done[v]) continue;
+                        float dx = nx[v] - nx[u], dz = nz[v] - nz[u];
+                        float w = Mathf.Sqrt(dx * dx + dz * dz);
+                        if (dist[u] + w >= dist[v]) continue;
+                        bool endEdge = u < 2 || v < 2;
+                        int ru = u - 2, rv = v - 2;
+                        bool ringNeighbour = !endEdge && ringN > 1 && ((ru + 1) % ringN == rv || (rv + 1) % ringN == ru);
+                        if (!ringNeighbour && SegmentHitsHull(nx[u], nz[u], nx[v], nz[v], endEdge ? endMg : ringMg, vis)) continue;
+                        dist[v] = dist[u] + w;
+                        prev[v] = u;
+                    }
+                }
+                if (prev[1] >= 0) break;
+            }
+            if (prev[1] < 0)
+            {
+                if (vis) RouteAroundHull(cp, a, b, via, clearWorld, false); // PK 42B: an end inside the flaps / lift / airbags
+                return; // no way round (an end sits inside the hull): leave the straight line
+            }
+            var chain = new List<int>();
+            for (int k = prev[1]; k >= 2; k = prev[k]) chain.Add(k);
+            chain.Reverse();
+            // String-pull: drop ring nodes the walker does not need (keep only the corners that really bend the route).
+            var pull = new List<int> { 0 };
+            chain.Add(1);
+            chain.Insert(0, 0);
+            int cur = 0;
+            while (cur < chain.Count - 1)
+            {
+                int far = chain.Count - 1;
+                while (far > cur + 1)
+                {
+                    int u = chain[cur], v = chain[far];
+                    bool endEdge = u < 2 || v < 2;
+                    if (!SegmentHitsHull(nx[u], nz[u], nx[v], nz[v], endEdge ? endMg : ringMg, vis)) break;
+                    far--;
+                }
+                pull.Add(chain[far]);
+                cur = far;
+            }
+            foreach (int k in pull)
+            {
+                if (k < 2) continue;
+                Vector3 w = FromShip(f, new Vector3(nx[k], 0f, nz[k]));
+                w.y = a.y;
+                via.Add(w);
+            }
+        }
+
+        /// <summary>
+        /// Walkable ring round the hull grown by <paramref name="cm"/> ship metres, as ordered (x, z) nodes: found by marching
+        /// out from the hull centre at 180 headings, plus the aft corners. Consecutive nodes always connect, so a route can
+        /// always follow the ring round either end (PK 42A fix: the old sparse ring lost its links at the nose and sent
+        /// walkers the long way round).
+        /// </summary>
+        static void AppendRoutingRing(float cm, List<float> nx, List<float> nz, bool vis = false)
+        {
+            float xc = (AftX + TipX) * 0.5f;
+            var pts = new List<(float ang, float x, float z)>();
+            const int steps = 180;
+            float far = (TipX - AftX) + Radius + cm + 10f;
+            for (int i = 0; i < steps; i++)
+            {
+                float ang = i * Mathf.PI * 2f / steps;
+                float dx = Mathf.Cos(ang), dz = Mathf.Sin(ang);
+                float lo = 0f, hi = far;
+                for (int k = 0; k < 22; k++)
+                {
+                    float mid = (lo + hi) * 0.5f;
+                    if (InWalkM(vis, xc + dx * mid, dz * mid, cm)) lo = mid; else hi = mid;
+                }
+                hi += 0.02f;
+                pts.Add((ang, xc + dx * hi, dz * hi));
+            }
+            float xa = AftX - 0.6f - cm - 0.02f, za = (vis ? Mathf.Max(Radius, VisualHalfWidth(AftX)) : Radius) + cm + 0.02f;
+            foreach (float sz in new[] { 1f, -1f })
+            {
+                float ang = Mathf.Atan2(sz * za, xa - xc);
+                if (ang < 0f) ang += Mathf.PI * 2f;
+                pts.Add((ang, xa, sz * za));
+            }
+            pts.Sort((p, q) => p.ang.CompareTo(q.ang));
+            foreach (var pt in pts) { nx.Add(pt.x); nz.Add(pt.z); }
         }
 
         /// <summary>A cell is "under the hull" when its centre is within this many world units of the hull footprint.</summary>
@@ -332,6 +490,166 @@ namespace GameDevTV.RTS.Units
         /// <summary>Standing height near the ship. The ship lies straight on the ground now (no pad), so: the terrain.</summary>
         public static float PadGroundY(Transform cp, Vector3 world, float terrainY) => terrainY;
 
+        // ── PK 42A: the moving crew lift cage and the airlock / lift anchors (ship metres → world) ──
+
+        /// <summary>Height (ship metres) of the cage floor docked at the ground.</summary>
+        public const float CageBottomY = 0.1f;
+        /// <summary>Height (ship metres) of the airlock door sill and bridge deck (~4.3 m), where the cage floor docks at the top.</summary>
+        public static readonly float CageTopY = SillPoint().y;
+        public const string CrewLiftCageName = "CrewLiftCage";
+        static Mesh cageMesh;
+
+        static Vector3 SillPoint() => new Vector3(0f, AxisY, 0f) + Dir(DoorAngle) * Radius - Dir(DoorAngle + 90f) * 1.1f;
+
+        /// <summary>The movable cage mesh (origin = centre of the cage floor), same look as the old baked cage.</summary>
+        public static Mesh CageMesh
+        {
+            get
+            {
+                if (cageMesh != null) return cageMesh;
+                var b = new Builder(SubCount);
+                b.Box(Dark, new Vector3(0f, -0.04f, 0f), Quaternion.identity, new Vector3(CageHalf + 0.04f, 0.04f, CageHalf + 0.04f)); // floor
+                for (int sx = -1; sx <= 1; sx += 2)
+                    for (int sz = -1; sz <= 1; sz += 2)
+                        b.Beam(White, new Vector3(sx * CageHalf, 0f, sz * CageHalf), new Vector3(sx * CageHalf, CageHeight - 0.1f, sz * CageHalf), 0.06f);
+                b.Box(White, new Vector3(0f, CageHeight - 0.1f, 0f), Quaternion.identity, new Vector3(CageHalf + 0.05f, 0.06f, CageHalf + 0.05f));
+                b.Box(Glow, new Vector3(0f, CageHeight - 0.18f, 0f), Quaternion.identity, new Vector3(0.35f, 0.03f, 0.35f));
+                b.Beam(Dark, new Vector3(-CageHalf, 1.0f, CageHalf), new Vector3(CageHalf, 1.0f, CageHalf), 0.045f); // hull-side rail
+            b.Box(Dark, new Vector3(0f, -0.1f, 0f), Quaternion.identity, new Vector3(CageHalf + 0.1f, 0.03f, CageHalf + 0.1f)); // thicker dark floor slab edge
+                for (int sx = -1; sx <= 1; sx += 2) { // side rails; the hull side (top) and the front (ground) stay open
+                    b.Beam(Dark, new Vector3(sx * CageHalf, 1.0f, -CageHalf), new Vector3(sx * CageHalf, 1.0f, CageHalf), 0.045f);
+                b.Beam(Dark, new Vector3(sx * CageHalf, 0.12f, -CageHalf), new Vector3(sx * CageHalf, 0.12f, CageHalf), 0.035f); // low side rail / kick plate
+                b.Box(White, new Vector3(sx * (CageHalf + 0.02f), 0.5f, 0f), Quaternion.identity, new Vector3(0.015f, 0.5f, CageHalf)); // solid side panel so the cage reads at any height
+                }
+                cageMesh = b.ToMesh("StarshipCrewLiftCage");
+                return cageMesh;
+            }
+        }
+
+        /// <summary>The CrewLiftCage child of the ship visual (created on first use). Null when the ship mesh is not on <paramref name="cp"/>.</summary>
+        public static Transform EnsureCrewLiftCage(Transform cp)
+        {
+            var f = Frame(cp);
+            if (f == null || f == cp && !HasShipMesh(cp)) return null;
+            return EnsureCrewLiftCageOn(f);
+        }
+
+        static bool HasShipMesh(Transform t)
+        {
+            var mf = t != null ? t.GetComponent<MeshFilter>() : null;
+            return mf != null && mesh != null && mf.sharedMesh == mesh;
+        }
+
+        /// <summary>Create (or find) the cage under the ship's Site Mesh transform, parked at the ground.</summary>
+        public static Transform EnsureCrewLiftCageOn(Transform frame)
+        {
+            if (frame == null) return null;
+            var t = frame.Find(CrewLiftCageName);
+            if (t == null)
+            {
+                var go = new GameObject(CrewLiftCageName);
+                go.layer = frame.gameObject.layer;
+                t = go.transform;
+                t.SetParent(frame, false);
+                go.AddComponent<MeshFilter>().sharedMesh = CageMesh;
+                var mr = go.AddComponent<MeshRenderer>();
+                mr.sharedMaterials = Materials;
+                PlaceCage(t, 0f);
+            }
+            if (!t.gameObject.activeSelf) t.gameObject.SetActive(true); // PK 42A fix: never leave the cage hidden
+            return t;
+        }
+
+        /// <summary>Tests only: replaces the terrain height lookup (world point to ground y) used by the lift cage and the ground anchors.</summary>
+        public static System.Func<Vector3, float> GroundSamplerOverride;
+
+        static float SampleGround(Vector3 w) =>
+            GroundSamplerOverride != null ? GroundSamplerOverride(w) : GameDevTV.RTS.Player.ColonyTileGrid.SampleGroundY(w);
+
+        /// <summary>The cage floor sits this far (ship metres) above the highest ground under it (its slab reaches 0.13 below the floor).</summary>
+        public const float CageGroundClearance = 0.16f;
+
+        /// <summary>
+        /// PK 42A fix (Brian t522u, "the elevator goes underground, it doesn't stop"): height (ship metres, in the tilted ship frame) of the
+        /// cage floor docked at the ground. The ship tilts only along its own axis, so the terrain across the tower footprint can sit
+        /// above the frame's y = 0.1 plane (the fixed old bottom); the cage then parked below the surface. Now the floor docks just above
+        /// the highest terrain sample under the cage (centre and four corners). Clamped to a sane range.
+        /// </summary>
+        public static float CageBottomYFor(Transform frame)
+        {
+            if (frame == null) return CageBottomY;
+            float best = float.NegativeInfinity;
+            for (int i = 0; i < 5; i++)
+            {
+                float dx = i == 0 ? 0f : ((i & 1) == 0 ? -CageHalf : CageHalf);
+                float dz = i == 0 ? 0f : ((i & 2) == 0 ? -CageHalf : CageHalf);
+                Vector3 w = FromShip(frame, new Vector3(dx, 0f, TowerZ + dz));
+                float g = SampleGround(w);
+                if (float.IsNaN(g) || float.IsInfinity(g) || Mathf.Abs(g - w.y) > 6f) continue;
+                best = Mathf.Max(best, ToShip(frame, new Vector3(w.x, g, w.z)).y);
+            }
+            if (float.IsNegativeInfinity(best)) return CageBottomY;
+            return Mathf.Clamp(best + CageGroundClearance, -1.5f, CageTopY - 1f);
+        }
+
+        /// <summary>Cage floor height (ship metres) at <paramref name="t01"/>: ground dock (on the terrain) to bridge dock.</summary>
+        public static float CageHeightAt(Transform frame, float t01) =>
+            Mathf.Lerp(CageBottomYFor(frame), CageTopY, Mathf.Clamp01(t01));
+
+        static void PlaceCage(Transform cage, float t01)
+        {
+            float y = CageHeightAt(cage.parent, t01);
+            cage.localPosition = Turn(new Vector3(0f, y, TowerZ) * MeterToLocal);
+            cage.localRotation = Quaternion.identity;
+            cage.localScale = Vector3.one;
+        }
+
+        /// <summary>Move the cage: 0 = docked at the ground, 1 = docked at the airlock bridge.</summary>
+        public static void SetCrewLiftHeight(Transform cp, float t01)
+        {
+            var cage = EnsureCrewLiftCage(cp);
+            if (cage != null) PlaceCage(cage, t01);
+        }
+
+        static Vector3 ShipPoint(Transform cp, Vector3 m)
+        {
+            var f = Frame(cp);
+            return f != null ? FromShip(f, m) : m * WorldPerMeter;
+        }
+
+        /// <summary>Just inside the upper airlock hatch, at sill height (colonists wait here, hidden, for the cage).</summary>
+        public static Vector3 AirlockHatchSpot(Transform cp) => ShipPoint(cp, new Vector3(0f, CageTopY, SillPoint().z + 0.35f));
+        /// <summary>On the railed bridge between the hatch and the lift tower.</summary>
+        public static Vector3 BridgeSpot(Transform cp) => ShipPoint(cp, new Vector3(0f, CageTopY, (SillPoint().z + TowerZ + TowerHalf) * 0.5f));
+        /// <summary>Centre of the cage floor docked at the bridge.</summary>
+        public static Vector3 CageTopSpot(Transform cp) => ShipPoint(cp, new Vector3(0f, CageTopY, TowerZ));
+        /// <summary>Centre of the cage floor docked at the ground.</summary>
+        public static Vector3 CageBottomSpot(Transform cp) => ShipPoint(cp, new Vector3(0f, CageBottomYFor(Frame(cp)), TowerZ));
+        /// <summary>Cage floor at height <paramref name="t01"/>, rider <paramref name="slot"/> 0/1 side by side.</summary>
+        public static Vector3 CageFloorSpot(Transform cp, float t01, int slot)
+        {
+            float y = CageHeightAt(Frame(cp), t01);
+            float x = (slot & 1) == 0 ? -0.32f : 0.32f;
+            return ShipPoint(cp, new Vector3(x, y, TowerZ - 0.1f));
+        }
+        /// <summary>On Mars right outside the open front of the cage (ground height sampled), where outdoor walks start and end.</summary>
+        public static Vector3 GroundExitSpot(Transform cp) => GroundAt(ShipPoint(cp, new Vector3(0f, 0f, TowerZ - TowerHalf - 1.0f)));
+        /// <summary>Where boarding colonists wait their turn at the tower base: a short line out from the cage front.</summary>
+        public static Vector3 LiftQueueSpot(Transform cp, int k)
+        {
+            k = Mathf.Clamp(k, 0, 11);
+            float x = (k % 2 == 0 ? -1f : 1f) * (0.45f + (k / 2) * 0.15f);
+            float z = TowerZ - TowerHalf - 1.0f - (k / 2) * 0.9f;
+            return GroundAt(ShipPoint(cp, new Vector3(x, 0f, z)));
+        }
+
+        static Vector3 GroundAt(Vector3 w)
+        {
+            float g = SampleGround(w);
+            if (!float.IsNaN(g) && !float.IsInfinity(g) && Mathf.Abs(g - w.y) < 3f) w.y = g;
+            return w;
+        }
+
         /// <summary>Standing spot <paramref name="slot"/> in front of the crew lift cage (ground level, world).</summary>
         public static Vector3 DoorSpot(Transform cp, int slot)
         {
@@ -341,7 +659,7 @@ namespace GameDevTV.RTS.Units
             float z = TowerZ - TowerHalf - 1.0f - row * 0.95f;
             var f = Frame(cp);
             Vector3 w = FromShip(f, new Vector3(x, 0f, z));
-            float g = GameDevTV.RTS.Player.ColonyTileGrid.SampleGroundY(w);
+            float g = SampleGround(w);
             if (!float.IsNaN(g) && !float.IsInfinity(g)) w.y = g;
             return w;
         }
@@ -667,7 +985,7 @@ namespace GameDevTV.RTS.Units
             // Bridge from the sill to the crew lift tower.
             Vector3 sill = Axis(0f) + Dir(DoorAngle) * Radius - Dir(DoorAngle + 90f) * 1.1f;
             float deckY = sill.y;
-            float bridgeIn = sill.z + 0.1f, bridgeOut = TowerZ - TowerHalf;
+            float bridgeIn = sill.z + 0.1f, bridgeOut = TowerZ + TowerHalf; // PK 42A: stops at the tower; the docked cage floor is the rest of the deck
             b.Box(Dark, new Vector3(0f, deckY - 0.08f, (bridgeIn + bridgeOut) * 0.5f), Quaternion.identity,
                 new Vector3(0.85f, 0.08f, (bridgeIn - bridgeOut) * 0.5f));
             for (int s = -1; s <= 1; s += 2)
@@ -677,8 +995,9 @@ namespace GameDevTV.RTS.Units
                 b.Beam(Steel, new Vector3(s * 0.85f, deckY, bridgeIn - 0.3f), new Vector3(s * 0.85f, deckY + 1.05f, bridgeIn - 0.3f), 0.035f);
             }
 
-            // Lift tower: 4 posts, braced bays, a cage at the bottom, cables and a work lamp.
-            float topY = deckY + 1.15f;
+            // Lift tower: 4 posts, braced bays, guide cables and a work lamp. PK 42A: the cage itself is its own moving
+            // child object (CrewLiftCage, see EnsureCrewLiftCage), so the tower is tall enough for it to dock at the bridge.
+            float topY = deckY + CageHeight + 0.35f;
             for (int sx = -1; sx <= 1; sx += 2)
                 for (int sz = -1; sz <= 1; sz += 2)
                     b.Beam(Steel, new Vector3(sx * TowerHalf, 0f, TowerZ + sz * TowerHalf), new Vector3(sx * TowerHalf, topY, TowerZ + sz * TowerHalf), 0.08f);
@@ -696,16 +1015,10 @@ namespace GameDevTV.RTS.Units
                     b.Beam(Steel, new Vector3(sx * TowerHalf, y0, TowerZ - TowerHalf), new Vector3(sx * TowerHalf, y, TowerZ + TowerHalf), 0.03f);
                 b.Beam(Steel, new Vector3(-TowerHalf, y0, TowerZ + TowerHalf), new Vector3(TowerHalf, y, TowerZ + TowerHalf), 0.03f);
             }
-            b.Box(Dark, new Vector3(0f, deckY - 0.08f, TowerZ), Quaternion.identity, new Vector3(TowerHalf, 0.06f, TowerHalf));
             b.Box(Dark, new Vector3(0f, 0.05f, TowerZ), Quaternion.identity, new Vector3(CageHalf + 0.3f, 0.05f, CageHalf + 0.3f));
-            for (int sx = -1; sx <= 1; sx += 2)
-                for (int sz = -1; sz <= 1; sz += 2)
-                    b.Beam(White, new Vector3(sx * CageHalf, 0.1f, TowerZ + sz * CageHalf), new Vector3(sx * CageHalf, CageHeight, TowerZ + sz * CageHalf), 0.045f);
-            b.Box(White, new Vector3(0f, CageHeight, TowerZ), Quaternion.identity, new Vector3(CageHalf + 0.05f, 0.06f, CageHalf + 0.05f));
-            b.Box(Glow, new Vector3(0f, CageHeight - 0.08f, TowerZ), Quaternion.identity, new Vector3(0.35f, 0.03f, 0.35f));
-            b.Beam(White, new Vector3(-CageHalf, 1.1f, TowerZ + CageHalf), new Vector3(CageHalf, 1.1f, TowerZ + CageHalf), 0.03f);
+            // Guide cables run the full height so they stay clean whatever height the cage is at.
             for (int s = -1; s <= 1; s += 2)
-                b.Beam(Dark, new Vector3(s * 0.35f, CageHeight + 0.06f, TowerZ), new Vector3(s * 0.35f, topY, TowerZ), 0.015f);
+                b.Beam(Dark, new Vector3(s * 0.35f, 0.1f, TowerZ + 0.02f), new Vector3(s * 0.35f, topY, TowerZ + 0.02f), 0.015f);
             b.Box(Glow, new Vector3(0f, topY + 0.15f, TowerZ - TowerHalf), Quaternion.identity, new Vector3(0.3f, 0.09f, 0.09f));
 
             // No solar arrays on the stock ship (Brian t101u) and no comms / radar dish (t99u).

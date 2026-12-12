@@ -125,7 +125,8 @@ namespace GameDevTV.RTS.MainGame
                     weeksDone = site.WeeksDone,
                     weeksTotal = site.WeeksTotal,
                     order = site.Order,
-                    workHours = site.WorkHours
+                    workHours = site.WorkHours,
+                    crewHoursTotal = site.CrewHoursTotal
                 });
             }
             s.firstIceTiles.AddRange(Board.FirstIceTiles);
@@ -221,7 +222,8 @@ namespace GameDevTV.RTS.MainGame
                     WeeksDone = ss.weeksDone,
                     WeeksTotal = ss.weeksTotal,
                     Order = ss.order,
-                    WorkHours = ss.workHours > 0f ? ss.workHours : ss.weeksDone * WorkHoursPerBuildWeek
+                    WorkHours = ss.workHours > 0f ? ss.workHours : ss.weeksDone * WorkHoursPerBuildWeek,
+                    CrewHoursTotal = ss.crewHoursTotal
                 });
             }
             Board.FirstIceTiles.Clear();

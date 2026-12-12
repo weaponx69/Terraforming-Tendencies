@@ -16,6 +16,9 @@ namespace GameDevTV.RTS.Units
         public const int Glass = 3;
         public const int Trim = 4;
 
+        /// <summary>Atmosphere Processor vent stack position (mesh XZ) and lamp top; SmokestackVisuals aims its plume here.</summary>
+        public static readonly Vector2 OxygenVentXZ = new Vector2(0.05f, 0.2f);
+
         public static Mesh Build(string buildingName)
         {
             var d = new Draft();
@@ -308,18 +311,109 @@ namespace GameDevTV.RTS.Units
 
         static void OxygenProcessor(Draft d)
         {
-            // Plant hall plus two oxygen tanks. Footprint stays inside one hex.
-            d.Disc(Vector3.zero, 1.75f, 0.05f, 24, Hull);
-            d.Box(new Vector3(0f, 0.55f, 0.05f), new Vector3(1.7f, 0.95f, 1.15f), Steel);
-            d.Box(new Vector3(0f, 0.62f, 0.64f), new Vector3(0.7f, 0.42f, 0.06f), Glass);
-            d.Box(new Vector3(0f, 1.08f, 0.05f), new Vector3(1.75f, 0.08f, 1.2f), Trim);
-            d.Cylinder(new Vector3(-1.05f, 0.85f, -0.15f), 0.34f, 1.55f, 14, Vector3.up, Glass);
-            d.Cylinder(new Vector3(1.05f, 0.85f, -0.15f), 0.34f, 1.55f, 14, Vector3.up, Glass);
-            d.Cylinder(new Vector3(-1.05f, 1.68f, -0.15f), 0.38f, 0.08f, 14, Vector3.up, Steel);
-            d.Cylinder(new Vector3(1.05f, 1.68f, -0.15f), 0.38f, 0.08f, 14, Vector3.up, Steel);
-            d.Box(new Vector3(0f, 1.45f, -0.15f), new Vector3(1.7f, 0.1f, 0.12f), Steel);
-            d.Cylinder(new Vector3(0f, 1.35f, -0.85f), 0.16f, 1.5f, 10, Vector3.up, Trim);
-            d.Box(new Vector3(0.85f, 0.35f, 0.55f), new Vector3(0.45f, 0.28f, 0.4f), Pit);
+            // Mars ISRU atmosphere plant on a steel skid: dust-filtered intake louvers feeding a
+            // staged compressor drum, a cryo separator under the vent stack, white insulated pressure
+            // vessels, a dark radiator panel, amber hazard accents and a status lamp on the stack.
+            // Footprint (pad disc, 3.5 m) and overall height (2.1 m) match the old model exactly.
+            // Slots: Hull gunmetal frame, Steel white insulated, Pit dark anodized, Glass lamp, Trim amber.
+            const float deck = 0.22f;
+            // Leveled footing pad (the placement code seats a building by its mesh bounds, so nothing goes below y = 0).
+            d.Disc(Vector3.zero, 1.75f, 0.05f, 28, Hull);
+
+            // Skid: footing plates, rails, cross members and a dark deck plate.
+            for (int sx = -1; sx <= 1; sx += 2)
+                for (int sz = -1; sz <= 1; sz += 2)
+                    d.Box(new Vector3(sx * 1.28f, 0.07f, sz * 0.78f), new Vector3(0.42f, 0.04f, 0.42f), Steel);
+            d.Box(new Vector3(0f, 0.07f, 0.78f), new Vector3(0.5f, 0.04f, 0.3f), Steel);
+            d.Box(new Vector3(0f, 0.07f, -0.78f), new Vector3(0.5f, 0.04f, 0.3f), Steel);
+            d.Box(new Vector3(0f, 0.16f, 0.82f), new Vector3(2.9f, 0.12f, 0.12f), Hull);
+            d.Box(new Vector3(0f, 0.16f, -0.82f), new Vector3(2.9f, 0.12f, 0.12f), Hull);
+            for (int i = 0; i < 5; i++)
+                d.Box(new Vector3(-1.38f + i * 0.69f, 0.15f, 0f), new Vector3(0.1f, 0.1f, 1.7f), Hull);
+            d.Box(new Vector3(0f, deck - 0.02f, 0f), new Vector3(2.9f, 0.04f, 1.74f), Pit);
+            for (int i = 0; i < 7; i++)
+                d.Box(new Vector3(-1.2f + i * 0.4f, 0.12f, 0.9f), new Vector3(0.2f, 0.03f, 0.03f), Trim);
+
+            // Intake: gunmetal housing with dark filter panels and angled louver slats on two faces.
+            var hc = new Vector3(-1f, deck + 0.37f, 0.4f);
+            d.Box(hc, new Vector3(0.9f, 0.74f, 0.9f), Hull);
+            d.Box(new Vector3(-1f, 0.58f, 0.86f), new Vector3(0.7f, 0.55f, 0.03f), Pit);
+            d.Box(new Vector3(-1.46f, 0.58f, 0.4f), new Vector3(0.03f, 0.55f, 0.7f), Pit);
+            var tiltFront = Quaternion.Euler(35f, 0f, 0f);
+            var tiltSide = Quaternion.Euler(0f, 0f, 35f);
+            for (int i = 0; i < 6; i++)
+            {
+                float y = 0.34f + i * 0.095f;
+                d.OrientedBox(new Vector3(-1f, y, 0.9f), new Vector3(0.72f, 0.03f, 0.15f), tiltFront, Hull);
+                d.OrientedBox(new Vector3(-1.5f, y, 0.4f), new Vector3(0.15f, 0.03f, 0.72f), tiltSide, Hull);
+            }
+            d.Box(new Vector3(-1f, 0.27f, 0.87f), new Vector3(0.9f, 0.035f, 0.025f), Trim);
+
+            // Staged compressor drum on top of the housing.
+            d.Cylinder(new Vector3(-1f, 1.23f, 0.6f), 0.27f, 0.3f, 14, Vector3.forward, Steel);
+            d.Cylinder(new Vector3(-1f, 1.23f, 0.3f), 0.22f, 0.26f, 14, Vector3.forward, Steel);
+            d.Cylinder(new Vector3(-1f, 1.23f, 0.04f), 0.17f, 0.22f, 14, Vector3.forward, Steel);
+            d.Cylinder(new Vector3(-1f, 1.23f, 0.45f), 0.29f, 0.04f, 14, Vector3.forward, Trim);
+            d.Cylinder(new Vector3(-1f, 1.23f, 0.165f), 0.24f, 0.035f, 14, Vector3.forward, Trim);
+            d.Box(new Vector3(-1f, 0.99f, 0.3f), new Vector3(0.5f, 0.06f, 0.9f), Hull);
+
+            // Cryo separator (Sabatier / electrolysis stage) under the vent stack.
+            d.Box(new Vector3(0.05f, deck + 0.3f, 0.2f), new Vector3(0.5f, 0.6f, 0.5f), Steel);
+            d.Box(new Vector3(0.05f, 0.31f, 0.2f), new Vector3(0.53f, 0.05f, 0.53f), Trim);
+            d.Box(new Vector3(0.05f, 0.8f, 0.2f), new Vector3(0.56f, 0.04f, 0.56f), Hull);
+            d.Box(new Vector3(-0.04f, 0.6f, 0.455f), new Vector3(0.09f, 0.06f, 0.02f), Glass);
+            d.Box(new Vector3(0.16f, 0.6f, 0.455f), new Vector3(0.09f, 0.06f, 0.02f), Glass);
+            d.Box(new Vector3(0.06f, 0.5f, 0.455f), new Vector3(0.32f, 0.1f, 0.02f), Pit);
+
+            // Vent stack with hazard bands, braces and the status lamp on top (top = 2.1 m).
+            d.Cylinder(new Vector3(0.05f, 1.42f, 0.2f), 0.07f, 1.2f, 12, Vector3.up, Steel);
+            d.Cylinder(new Vector3(0.05f, 1.3f, 0.2f), 0.09f, 0.07f, 12, Vector3.up, Trim);
+            d.Cylinder(new Vector3(0.05f, 1.75f, 0.2f), 0.09f, 0.07f, 12, Vector3.up, Trim);
+            d.Cylinder(new Vector3(0.05f, 2.04f, 0.2f), 0.105f, 0.05f, 12, Vector3.up, Hull);
+            d.Cylinder(new Vector3(0.05f, 2.075f, 0.2f), 0.045f, 0.05f, 10, Vector3.up, Glass);
+            d.Beam(new Vector3(0.05f, 1.45f, 0.2f), new Vector3(0.3f, 0.82f, 0.45f), 0.025f, Hull);
+            d.Beam(new Vector3(0.05f, 1.45f, 0.2f), new Vector3(-0.2f, 0.82f, -0.05f), 0.025f, Hull);
+
+            // Spherical cryo tank on legs, front right.
+            var sc = new Vector3(0.95f, 0.94f, 0.55f);
+            d.Sphere(sc, 0.42f, 18, 10, Steel);
+            d.Cylinder(sc, 0.428f, 0.05f, 18, Vector3.up, Trim);
+            d.Cylinder(sc + new Vector3(0f, 0.43f, 0f), 0.06f, 0.1f, 8, Vector3.up, Hull);
+            d.Cylinder(sc + new Vector3(0f, 0.49f, 0f), 0.075f, 0.03f, 8, Vector3.up, Trim);
+            for (int sx = -1; sx <= 1; sx += 2)
+                for (int sz = -1; sz <= 1; sz += 2)
+                    d.Beam(sc + new Vector3(sx * 0.21f, -0.3f, sz * 0.21f), new Vector3(sc.x + sx * 0.32f, deck, sc.z + sz * 0.32f), 0.05f, Hull);
+
+            // Horizontal pressure vessel on saddles, back right.
+            var tc = new Vector3(0.45f, 0.72f, -0.62f);
+            d.Cylinder(tc, 0.34f, 1.1f, 18, Vector3.right, Steel);
+            d.DomeCap(tc + new Vector3(0.55f, 0f, 0f), 0.34f, Vector3.right, 18, 6, Steel);
+            d.DomeCap(tc + new Vector3(-0.55f, 0f, 0f), 0.34f, Vector3.left, 18, 6, Steel);
+            d.Cylinder(tc, 0.35f, 0.05f, 18, Vector3.right, Trim);
+            d.Box(new Vector3(0.1f, deck + 0.1f, -0.62f), new Vector3(0.1f, 0.2f, 0.5f), Hull);
+            d.Box(new Vector3(0.8f, deck + 0.1f, -0.62f), new Vector3(0.1f, 0.2f, 0.5f), Hull);
+
+            // Radiator panel: dark anodized plate with ribs, leaned back, on struts.
+            var rrot = Quaternion.Euler(-20f, 0f, 0f);
+            var rc = new Vector3(-1f, 0.75f, -0.66f);
+            d.OrientedBox(rc, new Vector3(0.85f, 1f, 0.04f), rrot, Pit);
+            for (int i = 0; i < 7; i++)
+                d.OrientedBox(rc + rrot * new Vector3(-0.375f + i * 0.125f, 0f, 0.05f), new Vector3(0.03f, 0.96f, 0.07f), rrot, Hull);
+            d.OrientedBox(rc + rrot * new Vector3(0f, 0.5f, 0.05f), new Vector3(0.9f, 0.04f, 0.08f), rrot, Hull);
+            d.Beam(new Vector3(-1.3f, deck, -0.95f), rc + rrot * new Vector3(-0.3f, 0.2f, -0.02f), 0.04f, Hull);
+            d.Beam(new Vector3(-0.7f, deck, -0.95f), rc + rrot * new Vector3(0.3f, 0.2f, -0.02f), 0.04f, Hull);
+            d.Cylinder(rc + rrot * new Vector3(0f, 0.52f, 0.06f), 0.035f, 0.88f, 8, Vector3.right, Steel);
+
+            // Insulated process lines with amber valve collars.
+            d.Cylinder(new Vector3(-1f, 1.23f, -0.31f), 0.045f, 0.55f, 8, Vector3.forward, Steel);
+            d.Cylinder(new Vector3(-0.44f, 1.23f, 0.36f), 0.045f, 0.68f, 8, Vector3.right, Steel);
+            d.Cylinder(new Vector3(-0.1f, 1.015f, 0.36f), 0.045f, 0.43f, 8, Vector3.up, Steel);
+            d.Box(new Vector3(-0.1f, 1.23f, 0.36f), new Vector3(0.1f, 0.1f, 0.1f), Hull);
+            d.Cylinder(new Vector3(-0.1f, 0.92f, 0.36f), 0.065f, 0.05f, 8, Vector3.up, Trim);
+            d.Cylinder(new Vector3(0.49f, 0.62f, 0.5f), 0.04f, 0.38f, 8, Vector3.right, Steel);
+            d.Cylinder(new Vector3(0.46f, 0.62f, 0.5f), 0.065f, 0.06f, 8, Vector3.right, Trim);
+            d.Cylinder(new Vector3(0.15f, 0.72f, -0.165f), 0.04f, 0.23f, 8, Vector3.forward, Steel);
+            d.Cylinder(new Vector3(0.15f, 0.72f, -0.12f), 0.065f, 0.05f, 8, Vector3.forward, Trim);
         }
 
         static void HabitatShell(Draft d, Vector3 origin, float radius, float skirt, int slices, int stacks, bool door, float doorYaw)
@@ -491,6 +585,56 @@ namespace GameDevTV.RTS.Units
                 for (int i = start; i < verts.Count; i++)
                 {
                     verts[i] = mid + rot * (verts[i] - mid);
+                    normals[i] = rot * normals[i];
+                }
+            }
+
+            public void OrientedBox(Vector3 center, Vector3 size, Quaternion rot, int sub)
+            {
+                int start = verts.Count;
+                Box(center, size, sub);
+                for (int i = start; i < verts.Count; i++)
+                {
+                    verts[i] = center + rot * (verts[i] - center);
+                    normals[i] = rot * normals[i];
+                }
+            }
+
+            public void Sphere(Vector3 center, float radius, int slices, int stacks, int sub)
+            {
+                int start = verts.Count;
+                for (int y = 0; y <= stacks; y++)
+                {
+                    float phi = ((y / (float)stacks) - 0.5f) * Mathf.PI;
+                    float rr = Mathf.Cos(phi) * radius;
+                    float yy = Mathf.Sin(phi) * radius;
+                    for (int x = 0; x <= slices; x++)
+                    {
+                        float theta = (x / (float)slices) * Mathf.PI * 2f;
+                        Vector3 p = center + new Vector3(Mathf.Cos(theta) * rr, yy, Mathf.Sin(theta) * rr);
+                        verts.Add(p);
+                        normals.Add((p - center).normalized);
+                    }
+                }
+                int stride = slices + 1;
+                for (int y = 0; y < stacks; y++)
+                for (int x = 0; x < slices; x++)
+                {
+                    int i = start + y * stride + x;
+                    tris[sub].Add(i); tris[sub].Add(i + stride); tris[sub].Add(i + 1);
+                    tris[sub].Add(i + 1); tris[sub].Add(i + stride); tris[sub].Add(i + stride + 1);
+                }
+            }
+
+            /// <summary>Hemispherical end cap whose pole points along <paramref name="dir"/>.</summary>
+            public void DomeCap(Vector3 center, float radius, Vector3 dir, int slices, int stacks, int sub)
+            {
+                int start = verts.Count;
+                Hemisphere(center, radius, slices, stacks, sub);
+                Quaternion rot = Quaternion.FromToRotation(Vector3.up, dir.normalized);
+                for (int i = start; i < verts.Count; i++)
+                {
+                    verts[i] = center + rot * (verts[i] - center);
                     normals[i] = rot * normals[i];
                 }
             }

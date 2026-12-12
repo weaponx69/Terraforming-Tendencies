@@ -218,16 +218,16 @@ namespace GameDevTV.RTS.UI
             return UiPlaythroughUtil.TryScreenCenter(rt, out screenBottomLeft);
         }
 
-        /// <summary>Hide the card. Default is Pause (stay paused): used by load and by the opening briefing.</summary>
-        public void Dismiss() => CloseReport(runNext: false);
+        /// <summary>Hide the card and give the clock back at the speed it had (1x on a new run): used by load and by the opening briefing.</summary>
+        public void Dismiss() => CloseReport(runNext: false, pause: false);
 
         /// <summary>Pause-choice (t691u): close the report and leave the clock paused.</summary>
-        public void DismissPaused() => CloseReport(runNext: false);
+        public void DismissPaused() => CloseReport(runNext: false, pause: true);
 
         /// <summary>Pause-choice (t691u): close the report and run the clock into the next shift.</summary>
-        public void DismissAndRunNextShift() => CloseReport(runNext: true);
+        public void DismissAndRunNextShift() => CloseReport(runNext: true, pause: false);
 
-        void CloseReport(bool runNext)
+        void CloseReport(bool runNext, bool pause)
         {
             if (gameOver) return;
             if (card != null) card.SetActive(false);
@@ -235,16 +235,14 @@ namespace GameDevTV.RTS.UI
             shiftChoiceMode = false;
             var clock = MainGameTimeLapse.Instance;
             if (runNext) clock?.ArmRunWhenHoldReleases();
-            else
-            {
-                // Opening / Pause / load: do not resume when an Upgrade screen is not waiting.
-            }
+            else if (pause) clock?.MarkPauseChoice(); // the report's Pause button: stays paused through a waiting Upgrade screen
             // An Upgrade screen that is waiting takes over the hold, so the clock never ticks between the two.
             MainGameHUD.Instance?.PresentUpgradeIfPending();
             if (MainGameHUD.Instance == null || !MainGameHUD.Instance.BriefingBlocksClicks)
             {
                 if (runNext) clock?.ReleaseBriefingHoldAndRun();
-                else clock?.ReleaseBriefingHoldPaused();
+                else if (pause) clock?.ReleaseBriefingHoldPaused();
+                else clock?.ReleaseBriefingHold(); // opening briefing / load: the clock runs at 1x (Brian t481u)
             }
         }
 
@@ -333,7 +331,7 @@ namespace GameDevTV.RTS.UI
             if (!gameOver)
             {
                 if (shiftChoiceMode) DismissAndRunNextShift();
-                else DismissPaused();
+                else Dismiss(); // opening briefing: Continue starts the clock at 1x
                 return;
             }
 

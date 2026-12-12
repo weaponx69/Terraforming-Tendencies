@@ -168,7 +168,7 @@ namespace GameDevTV.RTS.MainGame
                 RunOwnsSlot = false;
                 // A slot saved at an outpost reloads that outpost's map flavor (PK item 18).
                 MainGameCampFlavor.Current = MainGameCampFlavor.FromSnapshot(info.snapshot);
-                PendingNotice = $"Welcome back to {info.colonyName}, week {info.shift}. The clock is paused; press Space or 1x when you're ready.";
+                PendingNotice = $"Welcome back to {info.colonyName}, week {info.shift}. The clock is running at 1x; press Space to pause.";
             }
             else
             {

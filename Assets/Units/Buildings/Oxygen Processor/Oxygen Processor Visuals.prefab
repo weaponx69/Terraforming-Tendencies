@@ -1,6 +1,6 @@
 %YAML 1.1
 %TAG !u! tag:unity3d.com,2011:
---- !u!1 &2595850435611690952
+--- !u!1 &1048545832505688073
 GameObject:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
@@ -8,150 +8,9 @@ GameObject:
   m_PrefabAsset: {fileID: 0}
   serializedVersion: 6
   m_Component:
-  - component: {fileID: 2994398032375324829}
-  - component: {fileID: 8741250658672354495}
-  - component: {fileID: 747873501555348051}
-  - component: {fileID: 785219842989219631}
-  - component: {fileID: 3289805880170723667}
-  - component: {fileID: 6349139624708938673}
-  m_Layer: 0
-  m_Name: Oxygen Processor Visuals
-  m_TagString: Untagged
-  m_Icon: {fileID: 0}
-  m_NavMeshLayer: 0
-  m_StaticEditorFlags: 0
-  m_IsActive: 1
---- !u!4 &2994398032375324829
-Transform:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 2595850435611690952}
-  serializedVersion: 2
-  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 0, y: 0, z: 0}
-  m_LocalScale: {x: 1, y: 1, z: 1}
-  m_ConstrainProportionsScale: 0
-  m_Children:
-  - {fileID: 4298289074325210233}
-  m_Father: {fileID: 0}
-  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
---- !u!65 &8741250658672354495
-BoxCollider:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 2595850435611690952}
-  m_Material: {fileID: 0}
-  m_IncludeLayers:
-    serializedVersion: 2
-    m_Bits: 0
-  m_ExcludeLayers:
-    serializedVersion: 2
-    m_Bits: 0
-  m_LayerOverridePriority: 0
-  m_IsTrigger: 0
-  m_ProvidesContacts: 0
-  m_Enabled: 1
-  serializedVersion: 3
-  m_Size: {x: 3.5, y: 2.05, z: 3.5}
-  m_Center: {x: 0, y: 1.0749999, z: 0}
---- !u!208 &747873501555348051
-NavMeshObstacle:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 2595850435611690952}
-  m_Enabled: 1
-  serializedVersion: 3
-  m_Shape: 1
-  m_Extents: {x: 1.75, y: 1.025, z: 1.6}
-  m_MoveThreshold: 0.1
-  m_Carve: 1
-  m_CarveOnlyStationary: 1
-  m_Center: {x: 0, y: 1, z: 0}
-  m_TimeToStationary: 0.5
---- !u!114 &785219842989219631
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 2595850435611690952}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: f482ed22270e671aa9e352d65ac6818c, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: MainGame::GameDevTV.RTS.Units.OxygenProcessor
-  <IsSelected>k__BackingField: 0
-  <CurrentHealth>k__BackingField: 0
-  <MaxHealth>k__BackingField: 0
-  <Owner>k__BackingField: 1
-  <IsVisible>k__BackingField: 1
-  _availableCommands: []
-  <UnitSO>k__BackingField: {fileID: 11400000, guid: 10f3120128edcf16ea43e76a99ab6451, type: 2}
-  selectionIndicator: {fileID: 0}
-  VisionTransform: {fileID: 0}
-  <CurrentQueueStartTime>k__BackingField: 0
-  <SOBeingBuilt>k__BackingField: {fileID: 0}
-  <MainRenderer>k__BackingField: {fileID: 3572616506533501583}
-  <Progress>k__BackingField:
-    <StartTime>k__BackingField: 0
-    <Completion>k__BackingField: 1
-    <State>k__BackingField: 2
-  <BuildingSO>k__BackingField: {fileID: 0}
-  primaryMaterial: {fileID: 0}
-  navMeshObstacle: {fileID: 0}
-  oxygenPerTick: 0.08
-  tickRate: 1
---- !u!114 &3289805880170723667
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 2595850435611690952}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: ad48e05667fc989f8b03f308a83109c0, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: MainGame::GameDevTV.RTS.Units.SmokestackVisuals
-  width: 3.5
-  height: 2.05
-  depth: 3.2
-  visualPrefab: {fileID: 2923835387982969138, guid: a6b20632faf8896c286abaa5b7931934, type: 3}
-  ghostColor: {r: 0.45, g: 0.47, b: 0.5, a: 0.75}
-  finalColor: {r: 0.4, g: 0.42, b: 0.45, a: 1}
-  smokeEmissionRate: 6
-  smokeSpeed: 0.6
---- !u!114 &6349139624708938673
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 2595850435611690952}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 1a1bc5a4e8f2762ba9217499671e400f, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: MainGame::GameDevTV.RTS.UI.Components.UnpoweredIndicator
-  visualIndicator: {fileID: 0}
-  heightOffset: 4
---- !u!1 &6024337918086085817
-GameObject:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
-  m_Component:
-  - component: {fileID: 4298289074325210233}
-  - component: {fileID: 5764427023779163300}
-  - component: {fileID: 3572616506533501583}
+  - component: {fileID: 4655727025687131589}
+  - component: {fileID: 8564064367010978416}
+  - component: {fileID: 9134094163562359423}
   m_Layer: 0
   m_Name: Building Mesh
   m_TagString: Untagged
@@ -159,13 +18,13 @@ GameObject:
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
   m_IsActive: 1
---- !u!4 &4298289074325210233
+--- !u!4 &4655727025687131589
 Transform:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 6024337918086085817}
+  m_GameObject: {fileID: 1048545832505688073}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
   m_LocalPosition: {x: 0, y: 0, z: 0}
@@ -174,21 +33,21 @@ Transform:
   m_Children: []
   m_Father: {fileID: 2994398032375324829}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
---- !u!33 &5764427023779163300
+--- !u!33 &8564064367010978416
 MeshFilter:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 6024337918086085817}
+  m_GameObject: {fileID: 1048545832505688073}
   m_Mesh: {fileID: 4300000, guid: db1c79bbc65188ea5a6c809873d8a6bf, type: 2}
---- !u!23 &3572616506533501583
+--- !u!23 &9134094163562359423
 MeshRenderer:
   m_ObjectHideFlags: 0
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 6024337918086085817}
+  m_GameObject: {fileID: 1048545832505688073}
   m_Enabled: 1
   m_CastShadows: 1
   m_ReceiveShadows: 1
@@ -235,3 +94,144 @@ MeshRenderer:
   m_SortingOrder: 0
   m_MaskInteraction: 0
   m_AdditionalVertexStreams: {fileID: 0}
+--- !u!1 &2595850435611690952
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 2994398032375324829}
+  - component: {fileID: 8741250658672354495}
+  - component: {fileID: 747873501555348051}
+  - component: {fileID: 785219842989219631}
+  - component: {fileID: 3289805880170723667}
+  - component: {fileID: 6349139624708938673}
+  m_Layer: 0
+  m_Name: Oxygen Processor Visuals
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!4 &2994398032375324829
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 2595850435611690952}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children:
+  - {fileID: 4655727025687131589}
+  m_Father: {fileID: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!65 &8741250658672354495
+BoxCollider:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 2595850435611690952}
+  m_Material: {fileID: 0}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_LayerOverridePriority: 0
+  m_IsTrigger: 0
+  m_ProvidesContacts: 0
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Size: {x: 3.5, y: 2.0500002, z: 3.5}
+  m_Center: {x: 0, y: 1.075, z: 0}
+--- !u!208 &747873501555348051
+NavMeshObstacle:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 2595850435611690952}
+  m_Enabled: 1
+  serializedVersion: 3
+  m_Shape: 1
+  m_Extents: {x: 1.75, y: 1.025, z: 1.6}
+  m_MoveThreshold: 0.1
+  m_Carve: 1
+  m_CarveOnlyStationary: 1
+  m_Center: {x: 0, y: 1, z: 0}
+  m_TimeToStationary: 0.5
+--- !u!114 &785219842989219631
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 2595850435611690952}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: f482ed22270e671aa9e352d65ac6818c, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: MainGame::GameDevTV.RTS.Units.OxygenProcessor
+  <IsSelected>k__BackingField: 0
+  <CurrentHealth>k__BackingField: 0
+  <MaxHealth>k__BackingField: 0
+  <Owner>k__BackingField: 1
+  <IsVisible>k__BackingField: 1
+  _availableCommands: []
+  <UnitSO>k__BackingField: {fileID: 11400000, guid: 10f3120128edcf16ea43e76a99ab6451, type: 2}
+  selectionIndicator: {fileID: 0}
+  VisionTransform: {fileID: 0}
+  <CurrentQueueStartTime>k__BackingField: 0
+  <SOBeingBuilt>k__BackingField: {fileID: 0}
+  <MainRenderer>k__BackingField: {fileID: 9134094163562359423}
+  <Progress>k__BackingField:
+    <StartTime>k__BackingField: 0
+    <Completion>k__BackingField: 1
+    <State>k__BackingField: 2
+  <BuildingSO>k__BackingField: {fileID: 0}
+  primaryMaterial: {fileID: 0}
+  navMeshObstacle: {fileID: 0}
+  oxygenPerTick: 0.08
+  tickRate: 1
+--- !u!114 &3289805880170723667
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 2595850435611690952}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: ad48e05667fc989f8b03f308a83109c0, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: MainGame::GameDevTV.RTS.Units.SmokestackVisuals
+  width: 3.5
+  height: 2.05
+  depth: 3.2
+  visualPrefab: {fileID: 2923835387982969138, guid: a6b20632faf8896c286abaa5b7931934, type: 3}
+  ghostColor: {r: 0.45, g: 0.47, b: 0.5, a: 0.75}
+  finalColor: {r: 0.4, g: 0.42, b: 0.45, a: 1}
+  smokeEmissionRate: 6
+  smokeSpeed: 0.6
+--- !u!114 &6349139624708938673
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 2595850435611690952}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 1a1bc5a4e8f2762ba9217499671e400f, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: MainGame::GameDevTV.RTS.UI.Components.UnpoweredIndicator
+  visualIndicator: {fileID: 0}
+  heightOffset: 4

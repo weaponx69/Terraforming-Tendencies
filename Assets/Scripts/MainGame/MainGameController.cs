@@ -954,6 +954,9 @@ namespace GameDevTV.RTS.MainGame
             Debug.Log($"[MainGameController] Seeded MainGame ice deposit at tile {best}.");
         }
 
+        /// <summary>True only for a layout ice pad the player has not uncovered yet; an uncovered pad is never re-hidden or refilled.</summary>
+        public static bool OpeningIcePadMayBeSeeded(MainGameTile pad) => pad != null && !pad.Revealed;
+
         /// <summary>Step-0 ice must live on the landing hydrology cell, not scatter fallbacks far from camp.</summary>
         void EnforceOpeningIceInCorridor(int homeIndex, System.Collections.Generic.List<int> iceTiles)
         {
@@ -990,9 +993,15 @@ namespace GameDevTV.RTS.MainGame
 
             int primaryIndex = RegisterBoardCell(layout.IcePrimary, MainGameBuildingId.None);
             var primaryPad = Colony.Board.At(primaryIndex);
-            primaryPad.Feature = MainGameFeature.Ice;
-            primaryPad.DepositLeft = 300;
-            primaryPad.Revealed = false;
+            // Brian t466u: this runs again every time the hand is rebuilt at step 4 (Orbital Scan card -> EnsureMinimumIceDeposits).
+            // Resetting a pad the survey had already uncovered hid the freshly found second ice again (and refilled a
+            // tapped first ice), so its ghost stayed up while every hex beside it failed "within 3 tiles of revealed ice".
+            if (OpeningIcePadMayBeSeeded(primaryPad))
+            {
+                primaryPad.Feature = MainGameFeature.Ice;
+                primaryPad.DepositLeft = 300;
+                primaryPad.Revealed = false;
+            }
             int secondaryIndex = RegisterBoardCell(layout.IceSecondary, MainGameBuildingId.None);
             var secondaryPad = Colony.Board.At(secondaryIndex);
             if (secondaryPad.Feature != MainGameFeature.Ice
@@ -1442,6 +1451,7 @@ namespace GameDevTV.RTS.MainGame
             {
                 ApplyLoadedSnapshot(snap);
                 MainGameSaveSlots.MarkLoadApplied();
+                MainGameRevealGhosts.RefreshIceGhostsForRevealedPads(); // ghosts follow the loaded board: covered or still-hidden ice keeps none
             }
             catch (System.Exception e)
             {
@@ -1546,7 +1556,7 @@ namespace GameDevTV.RTS.MainGame
             MainGameCampFlavor.Current = MainGamePlanetData.Sectors[index].Specialty;
             MainGameDepositSeed.PendingSeed = seed;
             MainGameSaveSlots.PendingLoad = next;
-            MainGameSaveSlots.PendingNotice = $"You are at the {name} camp. The clock is paused; the other camps keep working on their own.";
+            MainGameSaveSlots.PendingNotice = $"You are at the {name} camp. The clock runs at 1x (Space pauses); the other camps keep working on their own.";
             Debug.Log($"[MainGameController] Camp switch to {name} (seed {seed}, fresh {next.colony.freshCampPending}).");
             GameDevTV.RTS.UI.MainMenuUI.ReloadForCampSwitch();
             return true;
@@ -1756,7 +1766,16 @@ namespace GameDevTV.RTS.MainGame
                 // Second-ice aquifer ghost: re-seat when the find flag is set (mesh-pivot AquiferCovers used to skip it).
                 if (Colony != null && Colony.MainGameStep >= 4 && Colony.SecondIceObjectiveFound
                     && !Colony.SecondIceDrill())
+                {
+                    // Found-but-still-hidden ice pad (Brian t466u): uncover it so the ghost's hexes pass the ice-range rule.
+                    int healedIce = Colony.HealFoundSecondIce();
+                    if (healedIce >= 0)
+                    {
+                        MainGameVisionThrottle.QueueSurveyFog(this, new List<int> { healedIce });
+                        MainGameIceMarkers.Instance?.OnTileRevealed(healedIce);
+                    }
                     MainGameRevealGhosts.RefreshIceGhostsForRevealedPads();
+                }
                 if (!deck.RebuildMainGameHand(Colony))
                     return;
                 GameDevTV.RTS.UI.MainGameHUD.Instance?.Refresh(Colony);
@@ -1776,6 +1795,8 @@ namespace GameDevTV.RTS.MainGame
 
             MainGameGroundVisualTuning.Tick();
             MainGameDayNight.Tick();
+            MainGameDustStormVisuals.Tick();
+            MainGamePowerCableVisuals.Tick(this);
 
             // Stacking risk: a play or a quiet shift changed the strain, so hand cards show the new chance.
             if (Colony.ConsumeStrainDirty()) RefreshHandUnlocks();

@@ -259,6 +259,9 @@ namespace GameDevTV.RTS.Player
             return rawCell;
         }
 
+        /// <summary>Cells exactly <paramref name="radius"/> hexes from <paramref name="center"/>.</summary>
+        public static IEnumerable<Vector2Int> HexRing(Vector2Int center, int radius) => CellsInRing(center, radius);
+
         private static IEnumerable<Vector2Int> CellsInRing(Vector2Int center, int radius)
         {
             if (radius <= 0)

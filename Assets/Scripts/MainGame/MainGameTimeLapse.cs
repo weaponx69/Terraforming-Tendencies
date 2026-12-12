@@ -10,7 +10,9 @@ namespace GameDevTV.RTS.MainGame
     /// so animations, building, movement, and week ticks all share one clock.
     /// Each colony week is <see cref="MainGameColonyTime.DaysPerWeek"/> colony days on the bar
     /// (survey overage + build progress); End Week still closes whole weeks for economy.
-    /// Default: <b>paused</b> (timeScale 0). Space toggles pause.
+    /// Default: <b>running at 1x</b> (Brian t479u/t481u, 2026-12-11: the game just runs; nothing starts paused). Space toggles
+    /// pause / 1x, a manual pause stays until the player resumes, and modals (briefings, Upgrade, planet map, pause menu)
+    /// hold the clock and give it back at the speed it had (1x unless the player had paused it).
     /// </summary>
     public class MainGameTimeLapse : MonoBehaviour
     {
@@ -48,11 +50,21 @@ namespace GameDevTV.RTS.MainGame
         public static float GameDelta { get; private set; }
         public bool SimOutpacesVisuals => MultiplierFor(CurrentSpeed) > VisualTimeScaleCap;
 
-        public Speed CurrentSpeed { get; private set; } = Speed.Pause;
+        /// <summary>The speed a run starts at and returns to when nothing is holding the clock (Brian t481u).</summary>
+        public const Speed DefaultSpeed = Speed.Normal;
+
+        public Speed CurrentSpeed { get; private set; } = DefaultSpeed;
+        /// <summary>True when the player paused on purpose (Space, II, the report's Pause). Modals never set it, so they resume 1x.</summary>
+        public bool ManuallyPaused => manualPaused;
         public float WeekProgress01 { get; private set; }
 
         Speed speedBeforePause = Speed.Normal;
         Speed speedBeforeBriefing = Speed.Pause;
+        bool manualPaused;
+        /// <summary>A 10x/100x/1000x hold started from a manual pause: letting go goes back to the pause.</summary>
+        bool returnToPauseAfterJog;
+        Speed speedBeforeOverlay = DefaultSpeed;
+        bool mainMenuFrozen;
         double weekAccum = NewRunStartSeconds;
         /// <summary>0-6: which day of the week the clock is in.</summary>
         public int DayIndex => Mathf.Clamp((int)(weekAccum / SecondsPerDay), 0, (int)MainGameColonyTime.DaysPerWeek - 1);
@@ -174,6 +186,7 @@ namespace GameDevTV.RTS.MainGame
             {
                 stayPausedAfterBriefing = false;
                 runWhenHoldReleases = false;
+                manualPaused = true;
                 CurrentSpeed = Speed.Pause;
                 ApplyTimeScale();
                 GameDevTV.RTS.UI.MainGameHUD.Instance?.RefreshTimeControls();
@@ -181,17 +194,24 @@ namespace GameDevTV.RTS.MainGame
             }
             stayPausedAfterBriefing = false;
             runWhenHoldReleases = false;
-            Speed resume = speedBeforeBriefing != Speed.Pause
-                ? speedBeforeBriefing
-                : speedBeforePause != Speed.Pause ? speedBeforePause : Speed.Normal;
-            SetSpeed(resume);
+            // Back to what the player had: a manual pause stays paused, anything else runs (1x unless a faster speed was set).
+            SetSpeed(manualPaused ? Speed.Pause : RunnableSpeedBeforeHold());
         }
 
-        /// <summary>Close the Upgrade screen: the clock stays paused so the shift report and the changes can be read.</summary>
+        /// <summary>The running speed a released hold goes back to. A jog hold (10x+ while a button was held) goes back to 1x.</summary>
+        Speed RunnableSpeedBeforeHold()
+        {
+            Speed s = speedBeforeBriefing != Speed.Pause ? speedBeforeBriefing
+                : speedBeforePause != Speed.Pause ? speedBeforePause : DefaultSpeed;
+            return s == Speed.Slow ? Speed.Normal : s;
+        }
+
+        /// <summary>Close the Upgrade screen and stay paused (legacy). A manual pause from now on, so nothing resumes it.</summary>
         public void ReleaseBriefingHoldStayPaused()
         {
             if (runEnded) return;
             runWhenHoldReleases = false;
+            manualPaused = true;
             if (briefingHold) stayPausedAfterBriefing = true;
             ReleaseBriefingHold();
             if (!IsPaused && !runEnded)
@@ -207,6 +227,7 @@ namespace GameDevTV.RTS.MainGame
         {
             runWhenHoldReleases = false;
             stayPausedAfterBriefing = true;
+            manualPaused = true;
             if (briefingHold) ReleaseBriefingHold();
             else if (!runEnded)
             {
@@ -223,20 +244,28 @@ namespace GameDevTV.RTS.MainGame
             stayPausedAfterBriefing = false;
             runWhenHoldReleases = false;
             briefingHold = false;
-            Speed resume = speedBeforeBriefing != Speed.Pause
-                ? speedBeforeBriefing
-                : speedBeforePause != Speed.Pause ? speedBeforePause : Speed.Normal;
-            SetSpeed(resume);
+            manualPaused = false;
+            SetSpeed(RunnableSpeedBeforeHold());
+        }
+
+        /// <summary>The report's Pause button while an Upgrade screen is still waiting: remember it as a manual pause.</summary>
+        public void MarkPauseChoice()
+        {
+            if (!runEnded) manualPaused = true;
         }
 
         /// <summary>Remember Next shift if an Upgrade screen takes over the hold after the report closes.</summary>
-        public void ArmRunWhenHoldReleases() => runWhenHoldReleases = !runEnded;
+        public void ArmRunWhenHoldReleases()
+        {
+            runWhenHoldReleases = !runEnded;
+            if (!runEnded) manualPaused = false;
+        }
 
-        /// <summary>Upgrade Done: run the clock only if the report's Next shift armed it; otherwise stay paused (t672u / t691u).</summary>
+        /// <summary>Upgrade Done: Next shift runs; otherwise the clock goes back to what the player had (1x, or paused if they paused it).</summary>
         public void ReleaseBriefingHoldHonoringChoice()
         {
             if (runWhenHoldReleases) ReleaseBriefingHoldAndRun();
-            else ReleaseBriefingHoldStayPaused();
+            else ReleaseBriefingHold(); // resumes at the speed the player had; a manual pause (the report's Pause) stays paused
         }
 
         /// <summary>Contract cancelled. Pause stays on; speed and Space cannot resume the run.</summary>
@@ -256,8 +285,9 @@ namespace GameDevTV.RTS.MainGame
         {
             runEnded = false;
             briefingHold = false;
-            // Keep Playing (Brian t654u): the colony carries on, but the clock stays paused until the player runs it.
-            CurrentSpeed = Speed.Pause;
+            // Keep Playing: the colony carries on at 1x (Brian t481u: no paused starts).
+            manualPaused = false;
+            CurrentSpeed = DefaultSpeed;
             ApplyTimeScale();
             GameDevTV.RTS.UI.MainGameHUD.Instance?.RefreshTimeControls();
         }
@@ -265,7 +295,7 @@ namespace GameDevTV.RTS.MainGame
         /// <summary>Save (PK item 16): how far into the current shift the clock is.</summary>
         internal float SavedWeekAccum => (float)weekAccum;
 
-        /// <summary>Load (PK item 16): same plays and shift progress, clock paused, no briefing hold.</summary>
+        /// <summary>Load (PK item 16): same plays and shift progress, clock running at 1x (Brian t481u), no briefing hold.</summary>
         internal void RestoreFromSave(int playsLeft, float savedWeekAccum, bool ended)
         {
             runEnded = ended;
@@ -281,7 +311,9 @@ namespace GameDevTV.RTS.MainGame
             if (saved > 0.0 && saved < 200.0) saved = saved / 20.0 * SecondsPerWeekNormal;
             weekAccum = System.Math.Max(0.0, System.Math.Min(saved, SecondsPerWeekNormal * 0.999));
             WeekProgress01 = Mathf.Clamp01((float)(weekAccum / SecondsPerWeekNormal));
-            CurrentSpeed = Speed.Pause;
+            manualPaused = ended;
+            returnToPauseAfterJog = false;
+            CurrentSpeed = ended ? Speed.Pause : DefaultSpeed;
             speedBeforePause = Speed.Normal;
             speedBeforeBriefing = Speed.Pause;
             ApplyTimeScale();
@@ -296,7 +328,9 @@ namespace GameDevTV.RTS.MainGame
             ResetPlayBudget();
             weekAccum = NewRunStartSeconds;
             WeekProgress01 = 0f;
-            CurrentSpeed = Speed.Pause;
+            manualPaused = false;
+            returnToPauseAfterJog = false;
+            CurrentSpeed = DefaultSpeed;
             speedBeforePause = Speed.Normal;
             speedBeforeBriefing = Speed.Pause;
             CancelJump();
@@ -310,7 +344,7 @@ namespace GameDevTV.RTS.MainGame
         void Awake()
         {
             Instance = this;
-            CurrentSpeed = Speed.Pause;
+            CurrentSpeed = DefaultSpeed;
             speedBeforePause = Speed.Normal;
             ApplyTimeScale();
         }
@@ -332,6 +366,20 @@ namespace GameDevTV.RTS.MainGame
         void Update()
         {
             if (!MainGameController.IsActive) return;
+
+            // The title menu sits over the game scene: the colony clock waits for LAND / Continue.
+            if (GameDevTV.RTS.UI.MainMenuUI.IsOpen)
+            {
+                mainMenuFrozen = true;
+                GameDelta = 0f;
+                if (Time.timeScale != 0f) Time.timeScale = 0f;
+                return;
+            }
+            if (mainMenuFrozen)
+            {
+                mainMenuFrozen = false;
+                ApplyTimeScale();
+            }
 
             // Week report dismissed but latch stuck — otherwise 1x/2x and the week bar never move.
             if (briefingHold && !runEnded && !BriefingStillVisible())
@@ -411,7 +459,7 @@ namespace GameDevTV.RTS.MainGame
             }
             if (jumpActive) CancelJump();
             if (!jogHeld || jogSource != JogSource.Pointer || CurrentSpeed != speed)
-                BeginJog(speed, fromPointer: true);
+                BeginJog(speed, fromPointer: true, holdOnly: true);
             if (!jogHeld) return false;
             jogStopAbs = absoluteTarget;
             return true;
@@ -421,7 +469,7 @@ namespace GameDevTV.RTS.MainGame
         public bool JogActive => jogHeld;
 
         /// <summary>Start advancing at <paramref name="speed"/> while the control is held.</summary>
-        public void BeginJog(Speed speed, bool fromPointer = false)
+        public void BeginJog(Speed speed, bool fromPointer = false, bool holdOnly = false)
         {
             if (runEnded || speed == Speed.Pause)
             {
@@ -430,25 +478,39 @@ namespace GameDevTV.RTS.MainGame
             }
             if (briefingHold && BriefingStillVisible()) return;
             if (GameDevTV.RTS.UI.PauseMenuUI.IsOpen || GameDevTV.RTS.UI.MainMenuUI.IsOpen) return;
+            // 1x just resumes. A faster hold from a manual pause goes back to the pause when released; otherwise it returns to 1x.
+            if (!jogHeld) returnToPauseAfterJog = manualPaused && (holdOnly || speed != Speed.Normal);
             jogHeld = true;
             jogStopAbs = -1; // BeginJogTo sets its stop after this
             jogSource = fromPointer ? JogSource.Pointer : JogSource.Keyboard;
             SetSpeed(speed);
         }
 
-        /// <summary>Release the jog shuttle — clock returns to pause.</summary>
+        bool OverlayHoldsClock => briefingHold || GameDevTV.RTS.UI.PauseMenuUI.IsOpen || GameDevTV.RTS.UI.MainMenuUI.IsOpen;
+
+        /// <summary>Release the jog shuttle: the clock goes back to 1x (or to the manual pause it was held from). A modal keeps it stopped.</summary>
         public void EndJog()
         {
             jogSource = JogSource.None;
             jogStopAbs = -1;
-            if (runEnded)
+            bool wasJog = jogHeld;
+            jogHeld = false;
+            if (runEnded) return;
+            if (!wasJog && IsPaused)
             {
-                jogHeld = false;
+                GameDevTV.RTS.UI.MainGameHUD.Instance?.RefreshTimeControls();
                 return;
             }
-            jogHeld = false;
-            if (!IsPaused) SetSpeed(Speed.Pause);
-            else GameDevTV.RTS.UI.MainGameHUD.Instance?.RefreshTimeControls();
+            if (OverlayHoldsClock)
+            {
+                // A report or menu took over mid-hold: stop without calling it a manual pause; its release restores the speed.
+                if (!IsPaused) { CurrentSpeed = Speed.Pause; ApplyTimeScale(); }
+                GameDevTV.RTS.UI.MainGameHUD.Instance?.RefreshTimeControls();
+                return;
+            }
+            bool back = returnToPauseAfterJog;
+            returnToPauseAfterJog = false;
+            SetSpeed(back ? Speed.Pause : DefaultSpeed);
         }
 
         void HandleJogInput()
@@ -468,9 +530,12 @@ namespace GameDevTV.RTS.MainGame
             else if (kb.digit2Key.isPressed || kb.numpad2Key.isPressed) keySpeed = Speed.Fast;
             else if (kb.digit1Key.isPressed || kb.numpad1Key.isPressed)
                 keySpeed = Speed.Normal;
-            else if (kb.spaceKey.isPressed)
-                // Brian t411u (2026-12-11): held Space runs at the HOLD SPEED picked on the bottom timeline (was 1x).
-                keySpeed = GameDevTV.RTS.UI.MainGameTimelineUI.RunSpeed;
+            else if (kb.spaceKey.wasPressedThisFrame && jogSource != JogSource.Pointer)
+            {
+                // Brian t481u: Space toggles pause / 1x (it no longer runs the clock only while held).
+                TogglePause();
+                return;
+            }
 
             if (keySpeed != null)
             {
@@ -481,15 +546,60 @@ namespace GameDevTV.RTS.MainGame
                 EndJog();
         }
 
+        /// <summary>Space: pause when running, back to 1x when paused (Brian t481u). Does nothing while a report or menu owns the clock.</summary>
         public void TogglePause()
         {
             if (runEnded) return;
             if (briefingHold && BriefingStillVisible()) return;
-            // Jog-shuttle model: II stops. A second tap while paused starts a short 1x jog latch
-            // only via BeginJog from buttons/keys — II itself only stops.
-            if (jogHeld || !IsPaused)
-                EndJog();
+            if (GameDevTV.RTS.UI.PauseMenuUI.IsOpen || GameDevTV.RTS.UI.MainMenuUI.IsOpen) return;
+            if (IsPaused && !jogHeld)
+            {
+                SetSpeed(DefaultSpeed);
+                return;
+            }
+            ManualPause();
+        }
+
+        /// <summary>The player pauses on purpose (II button, Space). It stays paused through reports and menus until they resume.</summary>
+        public void ManualPause()
+        {
+            if (runEnded) return;
+            if (briefingHold && BriefingStillVisible()) return;
+            returnToPauseAfterJog = false;
+            SetSpeed(Speed.Pause);
+        }
+
+        /// <summary>A menu (Esc pause menu) stops the clock without it counting as a manual pause.</summary>
+        public void PauseForOverlay()
+        {
+            if (runEnded) return;
+            if (dayStepActive)
+            {
+                // The day step was cut short: same as before, the budget refills and the clock stays paused.
+                dayStepActive = false;
+                plays.Refill();
+                manualPaused = true;
+            }
+            else if (!IsPaused)
+            {
+                if (jogHeld && returnToPauseAfterJog) manualPaused = true;
+                speedBeforeOverlay = jogHeld || CurrentSpeed == Speed.Slow ? DefaultSpeed : CurrentSpeed;
+            }
+            jogHeld = false;
+            jogSource = JogSource.None;
+            jogStopAbs = -1;
+            returnToPauseAfterJog = false;
+            CurrentSpeed = Speed.Pause;
+            ApplyTimeScale();
             GameDevTV.RTS.UI.MainGameHUD.Instance?.RefreshTimeControls();
+        }
+
+        /// <summary>The menu closed: back to the speed the clock had, or still paused if the player had paused it.</summary>
+        public void ResumeAfterOverlay()
+        {
+            if (runEnded || briefingHold) return;
+            Speed back = speedBeforeOverlay != Speed.Pause ? speedBeforeOverlay : DefaultSpeed;
+            SetSpeed(manualPaused ? Speed.Pause : back);
         }
 
         public void SetSpeed(Speed speed)
@@ -502,6 +612,7 @@ namespace GameDevTV.RTS.MainGame
                 plays.Refill();
             }
             dayStepPending = false;
+            manualPaused = speed == Speed.Pause;
             if (speed == Speed.Pause)
             {
                 jogHeld = false;
@@ -571,6 +682,7 @@ namespace GameDevTV.RTS.MainGame
                 {
                     dayStepActive = false;
                     plays.Refill();
+                    manualPaused = true; // a paused play step: the clock waits for the player again
                     CurrentSpeed = Speed.Pause;
                     ApplyTimeScale();
                     GameDevTV.RTS.UI.MainGameHUD.Instance?.RefreshTimeControls();
@@ -654,6 +766,7 @@ namespace GameDevTV.RTS.MainGame
             jumpTargetAbs = absoluteSeconds;
             jumpActive = true;
             // Hold visuals paused while the sim catches up in chunks.
+            manualPaused = true;
             CurrentSpeed = Speed.Pause;
             ApplyTimeScale();
             GameDevTV.RTS.UI.MainGameHUD.Instance?.RefreshTimeControls();
@@ -677,6 +790,7 @@ namespace GameDevTV.RTS.MainGame
             if (survey != null && survey.IsSearching)
                 survey.AdvanceClock(step);
             colony?.AdvanceBuilderWalk(step);
+            if (colony != null && colony.AdvanceCableJob(step)) MainGameController.Instance?.StoryCheckAndAnnounce();
         }
 
         void TickJumpCatchUp()
@@ -733,6 +847,7 @@ namespace GameDevTV.RTS.MainGame
         {
             jumpActive = false;
             jumpTargetAbs = -1;
+            manualPaused = true;
             CurrentSpeed = Speed.Pause;
             ApplyTimeScale();
             plays.Refill();
@@ -753,9 +868,9 @@ namespace GameDevTV.RTS.MainGame
             }
             return CurrentSpeed switch
             {
-                Speed.Pause => "PAUSED (hold the bottom timeline or Space to run time at the HOLD SPEED)",
-                Speed.Slow => "JOG 1x",
-                Speed.Normal => "JOG 1x",
+                Speed.Pause => "PAUSED (press Space or 1x to resume)",
+                Speed.Slow => "1x",
+                Speed.Normal => "1x",
                 Speed.Fast => "JOG 10x",
                 Speed.Faster => "JOG 100x",
                 Speed.Fastest => "JOG 1000x",

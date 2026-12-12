@@ -29,12 +29,39 @@ namespace GameDevTV.RTS.MainGame
         void StampBuilderArrival(MainGameColonist c, int tile)
         {
             c.WalkSecondsLeft = BuilderWalkSeconds(c, tile);
+            // PK 42A follow-up (Brian t517u): builders are idle (aboard the Starship) when they take the job, so the trip
+            // starts with the crew lift ride down from the upper airlock. Same ride length the lift visuals use.
+            if (c.WalkSecondsLeft > 0f) c.WalkSecondsLeft += BuilderLiftExitSeconds;
+        }
+
+        /// <summary>Colony seconds for one builder to leave by the upper airlock and step off the crew lift (0 without the Starship).</summary>
+        public static float BuilderLiftExitSeconds => GameDevTV.RTS.Units.StarshipCommandPostMesh.UseStarship
+            ? StarshipCrewLift.Defaults.ExitDownSeconds(1) : 0f;
+
+        bool buildersWereOffDuty;
+
+        /// <summary>
+        /// Back on duty after a break: builders still on their way walked back aboard for the break, so they come down the
+        /// crew lift again before the rest of their walk.
+        /// </summary>
+        void AddLiftRideAfterBreak()
+        {
+            bool off = MainGameWorkday.OffDuty;
+            bool resumed = buildersWereOffDuty && !off;
+            buildersWereOffDuty = off;
+            if (!resumed || BuilderLiftExitSeconds <= 0f) return;
+            if (MainGameTimeLapse.Instance != null && MainGameTimeLapse.Instance.SimOutpacesVisuals) return;
+            foreach (var c in Roster)
+                if (c.State == ColonistState.Building && c.WalkSecondsLeft > 0f && !IsHydroRackBuilder(c))
+                    c.WalkSecondsLeft += BuilderLiftExitSeconds;
         }
 
         /// <summary>Walk the crews on their way: <paramref name="scaledSeconds"/> is frame time with the game speed applied.</summary>
         public void AdvanceBuilderWalk(float scaledSeconds)
         {
-            if (!BuilderTravelEnabled || scaledSeconds <= 0f || MainGameWorkday.OffDuty) return;
+            if (!BuilderTravelEnabled || scaledSeconds <= 0f) return;
+            AddLiftRideAfterBreak();
+            if (MainGameWorkday.OffDuty) return;
             foreach (var c in Roster)
                 if (c.WalkSecondsLeft > 0f)
                     c.WalkSecondsLeft = c.State == ColonistState.Building ? Math.Max(0f, c.WalkSecondsLeft - scaledSeconds) : 0f;

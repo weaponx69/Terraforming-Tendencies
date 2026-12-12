@@ -125,12 +125,17 @@ namespace GameDevTV.RTS.MainGame
             }
             slot.State = MainGameHydroRackState.Building;
             slot.Done = 0;
-            slot.Total = ApplyFasterBuild(MainGameData.CrewQuartersBuildWeeks);
+            slot.Total = ApplyFasterBuildCrewHours(CrewQuartersCrewHours);
             TryCrewHydroFit(null);
             return true;
         }
 
-        public void TickCrewQuarters(List<string> log, bool advance)
+        /// <summary>Part C: crew-hours to fit one Crew Quarters bay (Materials x 2 + 8).</summary>
+        public static int CrewQuartersCrewHours => (int)MainGameData.BuildCrewHours(MainGameData.CrewQuartersMineralCost);
+
+        public void TickCrewQuarters(List<string> log, bool advance) => TickCrewQuartersBy(log, advance, -1);
+
+        void TickCrewQuartersBy(List<string> log, bool advance, int crewHours)
         {
             int job = CrewQuartersJob();
             if (job < 0) return;
@@ -147,7 +152,7 @@ namespace GameDevTV.RTS.MainGame
                     log?.Add($"{name} waited — needs a Builder or Generalist inside the ship.");
                 return;
             }
-            if (advance) slot.Done++;
+            if (advance) slot.Done += crewHours >= 0 ? crewHours : (slot.Total + MainGameData.CrewQuartersBuildWeeks - 1) / MainGameData.CrewQuartersBuildWeeks;
             if (slot.Done < slot.Total) return;
             slot.Done = slot.Total;
             slot.State = MainGameHydroRackState.Complete;
@@ -197,6 +202,7 @@ namespace GameDevTV.RTS.MainGame
                 slot.Done = q < s.crewQuartersWeeksDone.Length ? s.crewQuartersWeeksDone[q] : 0;
                 slot.Total = q < s.crewQuartersWeeksTotal.Length ? s.crewQuartersWeeksTotal[q] : 0;
                 if (slot.State == MainGameHydroRackState.ReadyToFit) { slot.Done = 0; slot.Total = 0; }
+                if (slot.State == MainGameHydroRackState.Building) MigrateFitWeeks(ref slot.Done, ref slot.Total, CrewQuartersCrewHours);
                 // One ship job at a time, even from a hand-edited slot.
                 if (slot.State == MainGameHydroRackState.Building)
                 {
@@ -234,7 +240,7 @@ namespace GameDevTV.RTS.MainGame
                     return new StarshipBay(deck, bay, StarshipBayKind.CrewQuartersKit,
                         CrewQuartersBayName(q), $"Fit {per} bunks",
                         $"Leftover colony-kit crates fill this bay. Builders can carry them out and fit {per} bunks. " +
-                        $"Click to start: {MainGameData.CrewQuartersMineralCost} Materials, {MainGameData.CrewQuartersBuildWeeks} weeks, " +
+                        $"Click to start: {MainGameData.CrewQuartersMineralCost} Materials, {MainGameData.BuildTimeText(CrewQuartersCrewHours, 1)}, " +
                         $"with a Builder or Generalist inside the ship, one ship job at a time. The bunks count as beds like Habitat beds.");
             }
         }

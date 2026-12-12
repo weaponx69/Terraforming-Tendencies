@@ -147,6 +147,12 @@ namespace GameDevTV.RTS.Player
             if (!MainGameCardMap.TryGetMainGameId(building, out var id) || id == MainGameBuildingId.None)
                 return false;
 
+            // The card's own suggest ghost is where the player is meant to build: fly to IT. The tile search below picks the
+            // nearest legal hex to the anchor instead, which is a different hex from the ghost, so the view centred a hex the
+            // ghost was not on and the pointer parked there sat on the edge of the ghost's catch ring (Brian t467u).
+            if (TryResolveOwnGhostWorld(colony, ctrl, building, id, out world))
+                return true;
+
             if (TryGetMainGamePlacementTile(building, out int placementTile)
                 && ctrl.TryGetCell(placementTile, out Vector2Int placeCell))
             {
@@ -187,6 +193,36 @@ namespace GameDevTV.RTS.Player
             }
 
             return false;
+        }
+
+        static bool TryResolveOwnGhostWorld(MainGameColony colony, MainGameController ctrl, BuildingSO building,
+            MainGameBuildingId id, out Vector3 world)
+        {
+            world = default;
+            if (id == MainGameBuildingId.CommandPost) return false;
+            int secondIce = colony.MainGameStep >= 4 ? colony.SecondIceTargetTile() : -1;
+            int anchorTile = PlacementAnchor(colony, id, secondIce);
+            Vector3 anchorWorld = anchorTile >= 0 && ctrl.TryGetCell(anchorTile, out Vector2Int anchorCell)
+                ? ColonyTileGrid.CellToWorldOnHighestGround(anchorCell)
+                : PlayerInput.GetCameraFocusPosition();
+            var pads = Object.FindObjectsByType<MainGameRevealGhostPad>(FindObjectsInactive.Exclude);
+            float bestSq = float.MaxValue;
+            bool found = false;
+            for (int i = 0; i < pads.Length; i++)
+            {
+                var pad = pads[i];
+                if (pad == null || pad.BoardTileIndex < 0 || !pad.IsGhostFor(building.Name)) continue;
+                if (!colony.Preview(pad.BoardTileIndex, id, out _)) continue;
+                if (id == MainGameBuildingId.Aquifer && !colony.CanPlaceAquiferPad(pad.BoardTileIndex)) continue;
+                if (!ctrl.TryGetCell(pad.BoardTileIndex, out Vector2Int padCell)) continue;
+                Vector3 padWorld = ColonyTileGrid.CellToWorldOnHighestGround(padCell);
+                float sq = ColonyTileGrid.HorizontalDistSq(anchorWorld, padWorld);
+                if (sq >= bestSq) continue;
+                bestSq = sq;
+                world = padWorld;
+                found = true;
+            }
+            return found;
         }
 
         static bool TryResolveAquiferIceFallback(MainGameColony colony, MainGameController ctrl, out Vector3 world)

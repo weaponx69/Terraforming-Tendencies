@@ -40,6 +40,8 @@ namespace GameDevTV.RTS.MainGame
         public int order;
         /// <summary>PK item 37: work hours put in. Absent (0) in older saves = weeksDone x 56.</summary>
         public float workHours;
+        /// <summary>Part C: crew-hours the job needs. Absent (0) in older saves = worked out from the building.</summary>
+        public float crewHoursTotal;
     }
 
     [Serializable]
@@ -112,6 +114,10 @@ namespace GameDevTV.RTS.MainGame
     [Serializable]
     public class MainGameColonySnapshot
     {
+        /// <summary>Part C (2026-12-11): tile repairs are stored in crew-hours (older saves stored weeks).</summary>
+        public bool repairsInCrewHours;
+        /// <summary>Part C: research lab-hours toward the next point.</summary>
+        public float researchLabHours;
         // Core
         public int week;
         public int oxygen;
@@ -269,6 +275,8 @@ namespace GameDevTV.RTS.MainGame
         public int cableJobTarget = -1;
         public int[] cableJobRoute;
         public int cableJobLaid;
+        /// <summary>Work seconds into the cable job (t461u). -1 in older slots, which then resume from the laid tiles.</summary>
+        public float cableJobElapsed = -1f;
     }
 
     /// <summary>One world building, so the map shows what the colony owns after a load.</summary>

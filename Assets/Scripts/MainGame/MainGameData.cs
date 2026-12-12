@@ -85,6 +85,9 @@ namespace GameDevTV.RTS.MainGame
         public const int ShipBatteryDrainPerBuilding = 1;
         /// <summary>The one-time low warning shows at this many weeks left (the Kilopower takes about 4 to place, berm and cable).</summary>
         public const int ShipBatteryLowWeeks = 4;
+        /// <summary>Starship hookup (Brian 2026-12-11): building-weeks of charge per spare power unit per colony week.</summary>
+        public const int ShipBatteryRechargePerSparePower = 1;
+        public const string ShipBatteryFullNote = "Ship battery fully recharged from generator power.";
         public const string ShipBatteryLowNote = "Ship battery running low — build the Kilopower Unit to keep the processor running.";
         public const string ShipBatteryEmptyNote = "Ship battery empty — the Starship no longer powers buildings. Only Solar, Windmills and reactors (in reach or by cable) power them now.";
 
@@ -273,6 +276,7 @@ namespace GameDevTV.RTS.MainGame
         /// <summary>Bunks one fitted Crew Quarters bay adds (cargo bay unloaded and fitted with bunks).</summary>
         public const int CrewQuartersBunksPerBay = 6;
         public const int CrewQuartersMineralCost = 8;
+        /// <summary>Legacy week count (no longer the timer): ship fits take <see cref="BuildCrewHours"/> of their Materials.</summary>
         public const int CrewQuartersBuildWeeks = 2;
         /// <summary>Landing ration crates. One ration per colonist per colony day.</summary>
         public const int LandingRations = 1000;
@@ -362,15 +366,57 @@ namespace GameDevTV.RTS.MainGame
             _ => new(MainGameBuildingId.None, "", 0, 0, 0, false, 0, 0, 0)
         };
 
-        /// <summary>
-        /// Extra weeks to haul crew and materials from the nearest finished building.
-        /// The first two hexes are free. After that, one week per two hexes.
-        /// </summary>
-        public static int HaulWeeks(int hexDistance)
+        // ── Part C realistic job rates (APPROVED 2026-12-11, Brian). Builders walk out in real time, so the old
+        // HaulWeeks distance penalty is gone. A job is a pile of crew-hours; every crew member on it does one an hour
+        // in work hours (08:00-12:00, 13:00-17:00). ──
+        /// <summary>Crew-hours per Material in a building or ship fit (Materials x 2 + 8).</summary>
+        public const float CrewHoursPerMaterial = 2f;
+        /// <summary>Fixed crew-hours on every build: site prep, hookup and checkout.</summary>
+        public const float CrewHoursBase = 8f;
+        /// <summary>The Kilopower comes from the cargo hold (0 Materials) but takes about 3 workdays with 2 builders to haul out and berm.</summary>
+        public const float KilopowerCrewHours = 48f;
+        /// <summary>Faster Build research: builds need this share of their crew-hours.</summary>
+        public const float FasterBuildCrewHoursMult = 0.75f;
+        /// <summary>Research: lab-hours a staffed Scientist works per research point (2 workdays).</summary>
+        public const float LabHoursPerResearchPoint = 16f;
+        /// <summary>Hazard repairs in crew-hours (quick / default / major), worked by 1-2 crew.</summary>
+        public const int QuickRepairCrewHours = 8;
+        public const int DefaultRepairCrewHours = 16;
+        public const int MajorRepairCrewHours = 24;
+        public const int MaxRepairCrew = 2;
+        /// <summary>Survey Team EVA limit: suit air, water and rations for one sortie, in suit-hours (walk out + scan + walk back).</summary>
+        public const float SurveyEvaSuitHours = 8f;
+        /// <summary>Safety reserve the team keeps in the suits; a trail must fit inside the limit minus this.</summary>
+        public const float SurveyEvaReserveHours = 0.5f;
+
+        /// <summary>Crew-hours for a job costing <paramref name="materials"/> Materials: Materials x 2 + 8.</summary>
+        public static float BuildCrewHours(int materials) => Math.Max(0, materials) * CrewHoursPerMaterial + CrewHoursBase;
+
+        /// <summary>Crew-hours to build <paramref name="id"/> (0 for instant pads such as the Command Post).</summary>
+        public static float CrewHoursFor(MainGameBuildingId id)
         {
-            if (hexDistance <= 2) return 0;
-            return (hexDistance - 2 + 1) / 2;
+            if (id == MainGameBuildingId.None || Get(id).BuildWeeks <= 0) return 0f;
+            if (id == MainGameBuildingId.Kilopower) return KilopowerCrewHours;
+            return BuildCrewHours(MineralCost(id));
         }
+
+        /// <summary>"2.5 workdays" for <paramref name="crewHours"/> split over <paramref name="crew"/> people (8 work hours a day).</summary>
+        public static string WorkdaysText(float crewHours, int crew)
+        {
+            float days = crewHours / Math.Max(1, crew) / 8f;
+            string d = days.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture);
+            return days > 0.999f && days < 1.001f ? "1 workday" : d + " workdays";
+        }
+
+        /// <summary>"40 crew-hours (about 2.5 workdays with 2 builders)".</summary>
+        public static string BuildTimeText(float crewHours, int crew)
+        {
+            crew = Math.Max(1, crew);
+            return $"{Math.Round(crewHours)} crew-hours (about {WorkdaysText(crewHours, crew)} with {crew} builder{(crew == 1 ? "" : "s")})";
+        }
+
+        /// <summary>Card / tooltip build time for a building at its normal crew size.</summary>
+        public static string BuildTimeText(MainGameBuildingId id) => BuildTimeText(CrewHoursFor(id), MainGameColony.BuildCrewSize(id));
 
         /// <summary>Minerals spent when starting construction (0 = free / not buildable via hand).</summary>
         public static int MineralCost(MainGameBuildingId id) => id switch

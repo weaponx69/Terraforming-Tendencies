@@ -161,11 +161,11 @@ namespace GameDevTV.RTS.UI
                     mainGamePausedForThisMenu = !clock.IsPaused;
                     OpenedWhileRunning = mainGamePausedForThisMenu;
                     if (mainGamePausedForThisMenu)
-                        clock.SetSpeed(MainGameTimeLapse.Speed.Pause);
+                        clock.PauseForOverlay();
                 }
                 else if (mainGamePausedForThisMenu)
                 {
-                    clock.TogglePause();
+                    clock.ResumeAfterOverlay();
                     mainGamePausedForThisMenu = false;
                 }
             }

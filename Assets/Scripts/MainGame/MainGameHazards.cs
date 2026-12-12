@@ -111,11 +111,14 @@ namespace GameDevTV.RTS.MainGame
         public const int QuietShiftsBeforeDecay = 2;
 
         // Repair shifts with one Engineer or Builder on it; a Veteran or Expert repairs 2 a shift.
-        public const int CaveInRepair = 3;
-        public const int MeteoriteRepair = 3;
-        public const int RoughLandingRepair = 3;
-        public const int DefaultRepair = 2;
-        public const int QuickRepair = 1; // crop wilt (replanting), power outage
+        // Part C (2026-12-11): repairs are crew-hours (major 24 / default 16 / quick 8), worked by 1-2 crew in work hours.
+        public const int CaveInRepair = MainGameData.MajorRepairCrewHours;
+        public const int MeteoriteRepair = MainGameData.MajorRepairCrewHours;
+        public const int RoughLandingRepair = MainGameData.MajorRepairCrewHours;
+        public const int DefaultRepair = MainGameData.DefaultRepairCrewHours;
+        public const int QuickRepair = MainGameData.QuickRepairCrewHours; // crop wilt (replanting), power outage
+        /// <summary>Rover / hopper repairs stay in weeks: one week per 8 crew-hours of the hazard.</summary>
+        public static int VehicleRepairWeeksFor(MainGameHazard h) => System.Math.Max(1, RepairShiftsFor(h) / MainGameData.QuickRepairCrewHours);
         public const int RadiationPauseShifts = 1;
         public const int CaveInRubbleMaterials = 6;
         public const int MeteoriteMaterialsLoss = 5;
@@ -345,7 +348,7 @@ namespace GameDevTV.RTS.MainGame
             string what = HazardName(r.Hazard);
             string s = r.Strong
                 ? $"Risk (strong card): {Pct(r.Chance)} chance of a {what}, announced {ImpendingLeadShifts} weeks ahead"
-                : $"Risk: {Pct(r.Chance)} {what} ({RepairShiftsFor(r.Hazard)}-week repair)";
+                : $"Risk: {Pct(r.Chance)} {what} ({RepairShiftsFor(r.Hazard)} crew-hour repair)";
             if (r.Strain > 0)
                 s += $" — up from {Pct(r.BaseChance)} (↑ {StrainName(r.Category)}; eases after {QuietShiftsBeforeDecay} quiet weeks)";
             if (withGeneral) s += " · " + GeneralRiskText();
@@ -542,7 +545,7 @@ namespace GameDevTV.RTS.MainGame
             NoteRisk(r, supplyRun ? "supply run" : "trip");
             AddStrainTo(tripStrain, TripRoute(VehicleFor(index) == MainGameVehicle.Hopper, supplyRun));
             if (HazardRoll() >= r.Chance) return "";
-            int repair = MainGameHazardData.RepairShiftsFor(r.Hazard);
+            int repair = MainGameHazardData.VehicleRepairWeeksFor(r.Hazard);
             bool hop = r.Hazard == MainGameHazard.RoughLanding;
             if (hop) HopperRepairShifts = Math.Max(HopperRepairShifts, repair);
             else RoverRepairShifts = Math.Max(RoverRepairShifts, repair);
@@ -713,23 +716,53 @@ namespace GameDevTV.RTS.MainGame
 
         const ColonistTrait RepairCrew = ColonistTrait.Engineer | ColonistTrait.Builder;
 
-        /// <summary>AssignJobs: one free Engineer (else Builder) takes each broken building, before new construction.</summary>
+        /// <summary>
+        /// AssignJobs: a free Engineer (else Builder) takes each broken building, before new construction. Part C: a
+        /// default or major repair (16+ crew-hours) takes a second crew member when one is free (1-2 crew).
+        /// </summary>
         void CrewRepairs()
         {
             foreach (var t in Board.Tiles)
             {
                 if (!t.Broken || t.RepairLeft <= 0) continue;
-                if (CountCrew(t.Index, ColonistState.Building) > 0) continue;
-                var who = PickFor(ColonistTrait.Engineer, null) ?? PickFor(ColonistTrait.Builder, null);
-                who?.TrySetState(ColonistState.Building, Week, t.Index);
+                int want = RepairCrewWanted(t.RepairLeft);
+                while (CountCrew(t.Index, ColonistState.Building) < want)
+                {
+                    var who = PickFor(ColonistTrait.Engineer, null) ?? PickFor(ColonistTrait.Builder, null);
+                    if (who == null || !who.TrySetState(ColonistState.Building, Week, t.Index)) break;
+                }
             }
         }
 
+        /// <summary>Part C: 1 crew on a quick repair (under 16 crew-hours left), 2 on default and major repairs.</summary>
+        public static int RepairCrewWanted(int crewHoursLeft) =>
+            crewHoursLeft >= MainGameData.DefaultRepairCrewHours ? MainGameData.MaxRepairCrew : 1;
+
+        /// <summary>Crew-hours the repair crew does in one work hour: 1 each, 2 for a Veteran or Expert.</summary>
         static int RepairRate(List<MainGameColonist> crew)
         {
+            int rate = 0;
             foreach (var c in crew)
-                if (c.Skill >= MainGameData.ColonistSkillVeteran) return 2;
-            return crew.Count > 0 ? 1 : 0;
+                rate += c.Skill >= MainGameData.ColonistSkillVeteran ? 2 : 1;
+            return rate;
+        }
+
+        /// <summary>Part C: one work hour of repairs (real-time clock).</summary>
+        void TickRepairsHour(List<string> log)
+        {
+            if (HazardPauseShifts > 0) return;
+            foreach (var t in Board.Tiles)
+            {
+                if (!t.Broken || t.RepairLeft <= 0) continue;
+                var crew = CrewAt(t.Index, ColonistState.Building);
+                int rate = RepairRate(crew);
+                if (rate <= 0) continue;
+                t.RepairLeft = Math.Max(0, t.RepairLeft - rate);
+                if (t.RepairLeft > 0) continue;
+                t.Broken = false;
+                t.BrokenBy = 0;
+                log?.Add($"{NameList(crew)} repaired the {MainGameData.Get(t.Building).DisplayName}. It is back online.");
+            }
         }
 
         void SettleRepairs(List<string> log, bool crewWorking)
@@ -751,7 +784,8 @@ namespace GameDevTV.RTS.MainGame
                     log?.Add($"{bname} is still broken — waiting for a free Engineer or Builder.");
                     continue;
                 }
-                t.RepairLeft = Math.Max(0, t.RepairLeft - rate);
+                // Weekly lump model (unit-test colonies only): legacy pacing, one workday (8 crew-hours) per crew a week.
+                t.RepairLeft = Math.Max(0, t.RepairLeft - rate * MainGameData.QuickRepairCrewHours);
                 if (t.RepairLeft == 0)
                 {
                     t.Broken = false;
@@ -759,7 +793,7 @@ namespace GameDevTV.RTS.MainGame
                     log?.Add($"{NameList(crew)} repaired the {bname}. It is back online.");
                 }
                 else
-                    log?.Add($"{NameList(crew)} repairing the {bname} — {t.RepairLeft} week{(t.RepairLeft == 1 ? "" : "s")} left.");
+                    log?.Add($"{NameList(crew)} repairing the {bname} — {t.RepairLeft} crew-hours left.");
             }
         }
 
@@ -819,7 +853,7 @@ namespace GameDevTV.RTS.MainGame
                 string bname = MainGameData.Get(t.Building).DisplayName;
                 string why = MainGameHazardData.HazardName((MainGameHazard)t.BrokenBy);
                 sb.AppendLine(crew.Count > 0
-                    ? $"{bname} offline ({why}): {NameList(crew)} repairing, {t.RepairLeft} week{(t.RepairLeft == 1 ? "" : "s")} left."
+                    ? $"{bname} offline ({why}): {NameList(crew)} repairing, {t.RepairLeft} crew-hours left."
                     : $"{bname} offline ({why}): waiting for a free Engineer or Builder.");
             }
             if (RoverRepairShifts > 0) sb.AppendLine($"Rover under repair: {RoverRepairShifts} week{(RoverRepairShifts == 1 ? "" : "s")}.");
@@ -837,7 +871,7 @@ namespace GameDevTV.RTS.MainGame
                 var crew = CrewAt(t.Index, ColonistState.Building);
                 if (crew.Count > 0)
                     list.Add(MakeComplaint("repair:" + t.Index, 1, crew[0],
-                        $"The {bname} is down after the {MainGameHazardData.HazardName((MainGameHazard)t.BrokenBy)}. I need {t.RepairLeft} more week{(t.RepairLeft == 1 ? "" : "s")} to fix it."));
+                        $"The {bname} is down after the {MainGameHazardData.HazardName((MainGameHazard)t.BrokenBy)}. We need {t.RepairLeft} more crew-hours to fix it."));
                 else
                     list.Add(MakeComplaint("repair:" + t.Index, 2, PickSpeaker(t.Index),
                         $"The {bname} is broken and nobody is fixing it. We need a free Engineer or Builder on it."));
@@ -873,6 +907,7 @@ namespace GameDevTV.RTS.MainGame
         void CaptureHazards(MainGameColonySnapshot snap)
         {
             snap.hazardsSaved = true;
+            snap.repairsInCrewHours = true;
             snap.hazardPauseShifts = HazardPauseShifts;
             snap.impendingHazards.Clear();
             foreach (var ih in impendingHazards)
@@ -888,7 +923,10 @@ namespace GameDevTV.RTS.MainGame
             if (snap == null) return;
             // Older saves: a broken tile with no repair count still gets fixed.
             foreach (var t in Board.Tiles)
+            {
                 if (t.Broken && t.RepairLeft <= 0) t.RepairLeft = MainGameHazardData.DefaultRepair;
+                else if (t.Broken && !snap.repairsInCrewHours) t.RepairLeft *= MainGameData.QuickRepairCrewHours; // Part C: old saves stored weeks
+            }
             if (!snap.hazardsSaved) return;
             HazardPauseShifts = Math.Max(0, snap.hazardPauseShifts);
             if (snap.impendingHazards != null)

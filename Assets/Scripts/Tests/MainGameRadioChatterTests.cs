@@ -1,5 +1,6 @@
 using GameDevTV.RTS.MainGame;
 using NUnit.Framework;
+using UnityEngine;
 
 namespace GameDevTV.RTS.Tests
 {
@@ -339,6 +340,47 @@ namespace GameDevTV.RTS.Tests
                         Assert.IsNotNull(clip, key + "_" + i + "__" + slot);
                         Assert.Less(clip.length, 4f, key + "_" + i + "__" + slot);
                     }
+        }
+        [Test]
+        public void QuindarTones_AreCleanApolloBeeps()
+        {
+            const int sr = 44100;
+            var intro = MainGameRadioChatter.CreateQuindarSamples(MainGameRadioChatter.QuindarIntroHz,
+                MainGameRadioChatter.QuindarSeconds, MainGameRadioChatter.QuindarFadeSeconds, sr);
+            var outro = MainGameRadioChatter.CreateQuindarSamples(MainGameRadioChatter.QuindarOutroHz,
+                MainGameRadioChatter.QuindarSeconds, MainGameRadioChatter.QuindarFadeSeconds, sr);
+            Assert.That(MainGameRadioChatter.QuindarSeconds, Is.InRange(0.18f, 0.22f));
+            Assert.AreEqual(Mathf.RoundToInt(sr * MainGameRadioChatter.QuindarSeconds), intro.Length);
+            foreach (var s in new[] { intro, outro })
+            {
+                Assert.Less(Mathf.Abs(s[0]), 1e-4f, "fades in from silence (no click)");
+                Assert.Less(Mathf.Abs(s[s.Length - 1]), 1e-4f, "fades out to silence (no click)");
+                float peak = 0f;
+                foreach (float v in s) peak = Mathf.Max(peak, Mathf.Abs(v));
+                Assert.That(peak, Is.InRange(0.45f, 0.5001f), "tasteful level, never clipping");
+                // 10 ms fade: 5 ms in, the envelope is about half way.
+                int f = Mathf.RoundToInt(sr * MainGameRadioChatter.QuindarFadeSeconds);
+                float early = 0f;
+                for (int i = 0; i < f / 4; i++) early = Mathf.Max(early, Mathf.Abs(s[i]));
+                Assert.Less(early, 0.1f, "soft attack");
+            }
+            Assert.AreEqual(2525f, CrossingHz(intro, sr), 12f, "intro is the 2525 Hz key-down tone");
+            Assert.AreEqual(2475f, CrossingHz(outro, sr), 12f, "outro is the 2475 Hz key-up tone");
+        }
+
+        static float CrossingHz(float[] s, int sr)
+        {
+            int a = s.Length / 10, b = s.Length - s.Length / 10, n = 0;
+            int first = -1, last = -1;
+            for (int i = a + 1; i < b; i++)
+                if ((s[i - 1] < 0f) != (s[i] < 0f))
+                {
+                    if (first < 0) first = i;
+                    last = i;
+                    n++;
+                }
+            if (n < 2) return 0f;
+            return (n - 1) / 2f / ((last - first) / (float)sr);
         }
     }
 }

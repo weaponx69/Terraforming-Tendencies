@@ -110,6 +110,39 @@ namespace GameDevTV.RTS.MainGame
 
         public static int HydroFitCost(int rack) => rack == 0 ? MainGameData.HydroRackMineralCost : MainGameData.HydroRack2MineralCost;
         public static int HydroFitWeeks(int rack) => rack == 0 ? MainGameData.HydroRackBuildWeeks : MainGameData.HydroRack2BuildWeeks;
+        /// <summary>Part C: crew-hours to fit a rack (Materials x 2 + 8).</summary>
+        public static int HydroFitCrewHours(int rack) => (int)MainGameData.BuildCrewHours(HydroFitCost(rack));
+        /// <summary>Part C: crew-hours to raise a rack from <paramref name="level"/>.</summary>
+        public static int HydroUpgradeCrewHours(int level) => (int)MainGameData.BuildCrewHours(HydroUpgradeCost(level));
+        /// <summary>Builders inside the ship on the current ship job (each adds one crew-hour per work hour).</summary>
+        public int ShipFitCrewRate()
+        {
+            int home = HomeTileIndex();
+            if (home < 0) return 0;
+            int n = 0;
+            foreach (var c in Roster)
+                if (c.State == ColonistState.Building && c.JobTile == home) n++;
+            return n;
+        }
+        int ApplyFasterBuildCrewHours(int crewHours) => (int)ApplyFasterBuildHours(crewHours);
+        /// <summary>Part C: one work hour of ship fitting (hydro rack or crew quarters). True when a job finished.</summary>
+        bool TickShipFitsHour(List<string> log)
+        {
+            if (HazardPauseShifts > 0 || !HydroFitCrewed()) return false;
+            int rate = ShipFitCrewRate();
+            if (rate <= 0) return false;
+            bool hydro = HydroJobActive, quarters = CrewQuartersJob() >= 0;
+            if (hydro) TickHydroRackBy(log, true, rate);
+            else if (quarters) TickCrewQuartersBy(log, true, rate);
+            return (hydro && !HydroJobActive) || (!hydro && quarters && CrewQuartersJob() < 0);
+        }
+        /// <summary>Legacy saves stored ship-fit weeks (1-4): convert to crew-hours, keeping the share done.</summary>
+        static void MigrateFitWeeks(ref int done, ref int total, int crewHours)
+        {
+            if (total <= 0 || total > 4) return;
+            done = crewHours * System.Math.Min(done, total) / total;
+            total = crewHours;
+        }
 
         /// <summary>Materials to raise a rack from <paramref name="level"/> to the next level.</summary>
         public static int HydroUpgradeCost(int level) => level <= 1 ? MainGameData.HydroRackMk2MineralCost : MainGameData.HydroRackMk3MineralCost;
@@ -183,6 +216,14 @@ namespace GameDevTV.RTS.MainGame
             }
             RestoreSlot(hydroRacks[0], s.hydroRackState, s.hydroRackWeeksDone, s.hydroRackWeeksTotal, s.hydroRackLevel, s.hydroRackUpgrading);
             RestoreSlot(hydroRacks[1], s.hydroRack2State, s.hydroRack2WeeksDone, s.hydroRack2WeeksTotal, s.hydroRack2Level, s.hydroRack2Upgrading);
+            for (int r = 0; r < HydroRackCount; r++)
+            {
+                var hs = hydroRacks[r];
+                if (hs.State == MainGameHydroRackState.Building)
+                    MigrateFitWeeks(ref hs.Done, ref hs.Total, HydroFitCrewHours(r));
+                else if (hs.State == MainGameHydroRackState.Complete && hs.Upgrading)
+                    MigrateFitWeeks(ref hs.Done, ref hs.Total, HydroUpgradeCrewHours(hs.Level));
+            }
             hydroRacks[0].NoWater = s.hydroRackNoWater && hydroRacks[0].State == MainGameHydroRackState.Complete;
             hydroRacks[1].NoWater = s.hydroRack2NoWater && hydroRacks[1].State == MainGameHydroRackState.Complete;
             // Never two ship jobs at once, even from a hand-edited slot: keep the first.
@@ -281,7 +322,7 @@ namespace GameDevTV.RTS.MainGame
             slot.Upgrading = false;
             slot.Level = 1;
             slot.Done = 0;
-            slot.Total = ApplyFasterBuild(HydroFitWeeks(rack));
+            slot.Total = ApplyFasterBuildCrewHours(HydroFitCrewHours(rack));
             TryCrewHydroFit(null);
             return true;
         }
@@ -331,12 +372,15 @@ namespace GameDevTV.RTS.MainGame
 
             slot.Upgrading = true;
             slot.Done = 0;
-            slot.Total = ApplyFasterBuild(HydroUpgradeWeeks(level));
+            slot.Total = ApplyFasterBuildCrewHours(HydroUpgradeCrewHours(level));
             TryCrewHydroFit(null);
             return true;
         }
 
-        public void TickHydroRack(List<string> log, bool advance)
+        public void TickHydroRack(List<string> log, bool advance) => TickHydroRackBy(log, advance, -1);
+
+        /// <summary>Part C: <paramref name="crewHours"/> &lt; 0 = a weekly lump (56 crew-hours per builder inside the ship).</summary>
+        void TickHydroRackBy(List<string> log, bool advance, int crewHours)
         {
             int job = HydroJobRack();
             if (job < 0) return;
@@ -356,7 +400,9 @@ namespace GameDevTV.RTS.MainGame
                 return;
             }
 
-            if (advance) slot.Done++;
+            // Weekly lump model (unit-test colonies only) keeps the legacy week pacing; the game ticks crew-hours hourly.
+            int legacyWeeks = slot.State == MainGameHydroRackState.Building ? HydroFitWeeks(job) : HydroUpgradeWeeks(slot.Level);
+            if (advance) slot.Done += crewHours >= 0 ? crewHours : (slot.Total + legacyWeeks - 1) / System.Math.Max(1, legacyWeeks);
             if (slot.Done < slot.Total) return;
 
             slot.Done = slot.Total;
@@ -691,7 +737,7 @@ namespace GameDevTV.RTS.MainGame
                     int done = colony.HydroRackWeeksDoneOf(rack);
                     int total = System.Math.Max(1, colony.HydroRackWeeksTotalOf(rack));
                     return new StarshipBay(deck, bay, StarshipBayKind.HydroponicsKit,
-                        $"Hydro Rack {n}", $"Fitting · week {done} of {total}",
+                        $"Hydro Rack {n}", $"Fitting · {done}/{total} crew-hours",
                         $"Builders are fitting the {Ordinal(rack)} colony-kit rack in this bay. Harvest starts when the work finishes, " +
                         "if a Grower is on shift and the ship has power.");
                 case MainGameHydroRackState.Complete:
@@ -708,11 +754,11 @@ namespace GameDevTV.RTS.MainGame
                     if (upgrading)
                         next = $" Being upgraded to {HydroLevelName(level + 1)} ({HydroBaseMeals(level + 1)} meals, {HydroWaterFor(level + 1)} water a week); it keeps growing meanwhile.";
                     else if (level < MainGameData.HydroRackMaxLevel)
-                        next = $" Next: {HydroLevelName(level + 1)}, {HydroBaseMeals(level + 1)} meals, {HydroWaterFor(level + 1)} water a week, {HydroUpgradeCost(level)} Materials, {HydroUpgradeWeeks(level)} weeks.";
+                        next = $" Next: {HydroLevelName(level + 1)}, {HydroBaseMeals(level + 1)} meals, {HydroWaterFor(level + 1)} water a week, {HydroUpgradeCost(level)} Materials, {MainGameData.BuildTimeText(HydroUpgradeCrewHours(level), 1)}.";
                     else
                         next = " Fully upgraded.";
                     string sub = upgrading
-                        ? $"{HydroLevelName(level)} → {HydroLevelName(level + 1)} · week {colony.HydroRackWeeksDoneOf(rack)} of {System.Math.Max(1, colony.HydroRackWeeksTotalOf(rack))}"
+                        ? $"{HydroLevelName(level)} → {HydroLevelName(level + 1)} · {colony.HydroRackWeeksDoneOf(rack)}/{System.Math.Max(1, colony.HydroRackWeeksTotalOf(rack))} crew-hours"
                         : colony != null && colony.HydroRackNoWaterOf(rack)
                             ? $"{HydroLevelName(level)} · no water"
                             : $"{HydroLevelName(level)} · indoor farm · {water} water a week";
@@ -725,7 +771,7 @@ namespace GameDevTV.RTS.MainGame
                     return new StarshipBay(deck, bay, StarshipBayKind.HydroponicsKit,
                         $"Hydro Kit {n}", "Ready to fit",
                         $"A hydroponics rack packed with the colony kit, already cleared and ready to fit in this bay. " +
-                        $"Click to start: {HydroFitCost(rack)} Materials, {HydroFitWeeks(rack)} weeks. " +
+                        $"Click to start: {HydroFitCost(rack)} Materials, {MainGameData.BuildTimeText(HydroFitCrewHours(rack), 1)}. " +
                         $"A Grower on shift grows {HydroBaseMeals(1)} meals a week (a Generalist grows half), using {HydroWaterFor(1)} water a week. Needs power.");
             }
         }

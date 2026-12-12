@@ -30,8 +30,11 @@ namespace GameDevTV.RTS.MainGame
         // A tile, its deposits and ghosts (and ice within HarvestRange) are found only when that scan ends. ──
 
         /// <summary>Scaled seconds a surveyor stands and scans at each trail tile (the scanner sweep).</summary>
-        /// <summary>PK item 37: 2 work hours of scanning per hex (an 11 m hex, sweep and sample) = 5 s at 1x.</summary>
-        public const float ScanHours = 2f;
+        /// <summary>
+        /// Brian t465u (2026-12-11): the team walks straight out at normal speed, scans for ice at the destination for about
+        /// an hour of work time, and walks straight back. Walking past a tile on the way scans nothing.
+        /// </summary>
+        public const float ScanHours = 1f;
         public const float ScanSeconds = ScanHours * MainGameWorkday.SecondsPerWorkHour;
         /// <summary>Side-by-side spacing of the two surveyors (game units, either side of the trail line).</summary>
         public const float SurveyorLaneOffset = 0.22f;
@@ -49,6 +52,12 @@ namespace GameDevTV.RTS.MainGame
 
         public enum FootPhase { WalkingOut, Scanning, WalkingHome, Home }
 
+        /// <summary>Walk-around hook: fills <c>via</c> with detour waypoints so the straight line a to b never passes under the Starship hull.</summary>
+        public delegate void RouteFn(Vector3 a, Vector3 b, List<Vector3> via);
+
+        /// <summary>Seconds the second surveyor steps out of the airlock behind the first (Brian t495u).</summary>
+        public const float SurveyorExitStagger = 2.2f;
+
         /// <summary>The on-foot timeline: door → each trail tile (walk, then scan) → door. Seconds are colony-clock (scaled) seconds.</summary>
         public sealed class FootPlan
         {
@@ -56,7 +65,14 @@ namespace GameDevTV.RTS.MainGame
             public readonly List<Vector3> Trail = new();
             public readonly List<float> ArriveAt = new();
             public readonly List<float> ScanEndAt = new();
+            /// <summary>Walk to Trail[i]: the previous spot, any hull-clearance waypoints, then the tile (never under the hull).</summary>
+            public readonly List<Vector3[]> Legs = new();
+            public readonly List<float> LegLen = new();
+            /// <summary>The walk home: last tile, any hull-clearance waypoints, the door.</summary>
+            public Vector3[] HomeLeg = System.Array.Empty<Vector3>();
+            public float HomeLen;
             public float HomeAt;
+            public RouteFn Router;
         }
 
         static float Flat(Vector3 a, Vector3 b)
@@ -66,9 +82,60 @@ namespace GameDevTV.RTS.MainGame
             return Vector3.Distance(a, b);
         }
 
-        public static FootPlan BuildFootPlan(Vector3 door, IList<Vector3> trail, float walkSpeed, float scanSeconds)
+        static readonly List<Vector3> viaScratch = new();
+
+        /// <summary>[a, hull-clearance waypoints…, b].</summary>
+        static Vector3[] MakeRoute(Vector3 a, Vector3 b, RouteFn router)
         {
-            var p = new FootPlan { Door = door };
+            viaScratch.Clear();
+            if (router != null) router(a, b, viaScratch);
+            var r = new Vector3[viaScratch.Count + 2];
+            r[0] = a;
+            for (int i = 0; i < viaScratch.Count; i++) r[i + 1] = viaScratch[i];
+            r[r.Length - 1] = b;
+            viaScratch.Clear();
+            return r;
+        }
+
+        static float RouteLen(Vector3[] r)
+        {
+            float len = 0f;
+            for (int i = 0; i + 1 < r.Length; i++) len += Flat(r[i], r[i + 1]);
+            return len;
+        }
+
+        /// <summary>Last heading of a route (the approach into its end).</summary>
+        static Vector3 LastDir(Vector3[] r)
+        {
+            for (int i = r.Length - 1; i > 0; i--)
+                if (Flat(r[i - 1], r[i]) > 1e-4f) return r[i] - r[i - 1];
+            return Vector3.forward;
+        }
+
+        /// <summary>The point <paramref name="dist"/> (flat game units) along the route, and the heading there.</summary>
+        static Vector3 PointAlongRoute(Vector3[] r, float dist, out Vector3 dir)
+        {
+            dir = Vector3.forward;
+            if (r == null || r.Length == 0) return Vector3.zero;
+            if (r.Length == 1) return r[0];
+            float rem = Mathf.Max(0f, dist);
+            for (int i = 0; i + 1 < r.Length; i++)
+            {
+                float seg = Flat(r[i], r[i + 1]);
+                if (seg > 1e-5f) dir = r[i + 1] - r[i];
+                if (rem <= seg || i == r.Length - 2)
+                {
+                    float u = seg > 1e-5f ? Mathf.Clamp01(rem / seg) : 1f;
+                    return Vector3.Lerp(r[i], r[i + 1], u);
+                }
+                rem -= seg;
+            }
+            return r[r.Length - 1];
+        }
+
+        public static FootPlan BuildFootPlan(Vector3 door, IList<Vector3> trail, float walkSpeed, float scanSeconds, RouteFn router = null)
+        {
+            var p = new FootPlan { Door = door, Router = router };
             float v = Mathf.Max(0.01f, walkSpeed);
             float t = 0f;
             Vector3 at = door;
@@ -76,15 +143,21 @@ namespace GameDevTV.RTS.MainGame
             {
                 for (int i = 0; i < trail.Count; i++)
                 {
-                    t += Flat(at, trail[i]) / v;
+                    var leg = MakeRoute(at, trail[i], router);
+                    float len = RouteLen(leg);
+                    p.Legs.Add(leg);
+                    p.LegLen.Add(len);
+                    t += len / v;
                     p.Trail.Add(trail[i]);
                     p.ArriveAt.Add(t);
-                    t += Mathf.Max(0f, scanSeconds);
+                    if (i == trail.Count - 1) t += Mathf.Max(0f, scanSeconds); // only the destination is scanned; the rest is walked straight through
                     p.ScanEndAt.Add(t);
                     at = trail[i];
                 }
             }
-            t += Flat(at, door) / v;
+            p.HomeLeg = MakeRoute(at, door, router);
+            p.HomeLen = RouteLen(p.HomeLeg);
+            t += p.HomeLen / v;
             p.HomeAt = t;
             return p;
         }
@@ -111,45 +184,45 @@ namespace GameDevTV.RTS.MainGame
             }
             Vector3 prev = p.Door;
             float prevT = 0f;
+            dir = Vector3.forward;
             for (int i = 0; i < p.Trail.Count; i++)
             {
                 if (t < p.ArriveAt[i])
                 {
                     float u = p.ArriveAt[i] > prevT ? Mathf.Clamp01((t - prevT) / (p.ArriveAt[i] - prevT)) : 1f;
-                    pos = Vector3.Lerp(prev, p.Trail[i], u);
-                    dir = p.Trail[i] - prev;
+                    pos = PointAlongRoute(p.Legs[i], u * p.LegLen[i], out dir);
                     tile = i;
                     return FootPhase.WalkingOut;
                 }
                 if (t < p.ScanEndAt[i])
                 {
                     pos = p.Trail[i];
-                    dir = p.Trail[i] - prev;
+                    dir = LastDir(p.Legs[i]);
                     tile = i;
                     scanT = t - p.ArriveAt[i];
                     return FootPhase.Scanning;
                 }
-                if (Flat(prev, p.Trail[i]) > 0.001f) dir = p.Trail[i] - prev;
+                if (Flat(prev, p.Trail[i]) > 0.001f) dir = LastDir(p.Legs[i]);
                 prev = p.Trail[i];
                 prevT = p.ScanEndAt[i];
             }
-            dir = p.Door - prev;
             if (t < p.HomeAt)
             {
                 float u = p.HomeAt > prevT ? Mathf.Clamp01((t - prevT) / (p.HomeAt - prevT)) : 1f;
-                pos = Vector3.Lerp(prev, p.Door, u);
+                pos = PointAlongRoute(p.HomeLeg, u * p.HomeLen, out dir);
                 return FootPhase.WalkingHome;
             }
             pos = p.Door;
+            dir = LastDir(p.HomeLeg);
             return FootPhase.Home;
         }
 
-        /// <summary>Colony days of scanning work for a <paramref name="tiles"/>-hex trail (the walk costs no colony days).</summary>
-        public static float EstimateTripDays(int tiles)
-        {
-            tiles = Mathf.Max(1, tiles);
-            return tiles * ScanSeconds / SecondsPerColonyDay;
-        }
+        /// <summary>Colony days of scanning work in a trip: the one scan at the destination (the walk costs no colony days).</summary>
+        public static float EstimateTripDays() => ScanSeconds / SecondsPerColonyDay;
+
+        /// <summary>"1 work hour" (the destination scan).</summary>
+        public static string ScanHoursText =>
+            Mathf.Approximately(ScanHours, 1f) ? "1 work hour" : MainGameWorkday.HoursText(ScanHours);
 
         /// <summary>Real seconds (at 1x) to walk a straight <paramref name="tiles"/>-hex trail out and back.</summary>
         public static float EstimateWalkSeconds(int tiles)
@@ -158,9 +231,50 @@ namespace GameDevTV.RTS.MainGame
             return MainGameWalk.SecondsForTiles(2f * tiles);
         }
 
-        /// <summary>"about 2 min on foot there and back, plus 10 work hours of scanning".</summary>
+        /// <summary>"about 2 min on foot there and back, plus 1 work hour of scanning at the destination".</summary>
         public static string TripSummary(int tiles) =>
-            $"{MainGameWalk.DurationText(EstimateWalkSeconds(tiles))} on foot there and back, plus {MainGameWorkday.HoursText(Mathf.Max(1, tiles) * ScanHours)} of scanning";
+            $"{MainGameWalk.DurationText(EstimateWalkSeconds(tiles))} on foot there and back, plus {ScanHoursText} of scanning at the destination"
+            + EvaSuffix(tiles);
+
+        // ── Part C (APPROVED 2026-12-11, Brian): no colony-day penalty for long trails. The EVA team carries a fixed
+        // budget of suit-hours (air, water, rations); a trail that needs more than that is cut back to what they can carry. ──
+
+        /// <summary>Suit-hours the EVA team carries this sortie (base 8; Extended Survey +25%).</summary>
+        public static float EvaSuitHoursLimit(MainGameColony colony) =>
+            colony?.Research != null ? colony.Research.EvaSuitHours() : MainGameData.SurveyEvaSuitHours;
+
+        /// <summary>Suit-hours a straight <paramref name="tiles"/>-hex trail needs: walk out and back plus the scan.</summary>
+        public static float EvaSuitHoursForTrip(int tiles) =>
+            EstimateWalkSeconds(tiles) / MainGameTimeLapse.SecondsPerHour + ScanHours;
+
+        /// <summary>True when the trail needs more suit-hours than the team carries (minus the safety reserve).</summary>
+        public static bool ExceedsEvaLimit(int tiles, float suitHours) =>
+            EvaSuitHoursForTrip(tiles) > suitHours - MainGameData.SurveyEvaReserveHours + 1e-4f;
+
+        /// <summary>Longest trail (tiles) that fits inside <paramref name="suitHours"/> with the safety reserve kept.</summary>
+        public static int MaxEvaTiles(float suitHours)
+        {
+            int n = 1;
+            while (n < 100000 && !ExceedsEvaLimit(n + 1, suitHours)) n++;
+            return n;
+        }
+
+        /// <summary>Player-facing warning for a trail over the EVA limit, or "".</summary>
+        public static string EvaLimitWarning(int tiles, float suitHours)
+        {
+            if (!ExceedsEvaLimit(tiles, suitHours)) return "";
+            return $"EVA limit: a {tiles}-hex trail needs {EvaSuitHoursForTrip(tiles):0.#} suit-hours, but the team carries {suitHours:0.#} " +
+                   $"(air, water and rations, keeping {MainGameData.SurveyEvaReserveHours:0.#} h in reserve). They will turn back after {MaxEvaTiles(suitHours)} hexes.";
+        }
+
+        static string EvaSuffix(int tiles)
+        {
+            float cap = EvaSuitHoursLimit(MainGameController.Instance != null ? MainGameController.Instance.Colony : null);
+            string warn = EvaLimitWarning(tiles, cap);
+            return string.IsNullOrEmpty(warn)
+                ? $" ({EvaSuitHoursForTrip(Mathf.Max(1, tiles)):0.#} of {cap:0.#} EVA suit-hours)"
+                : " — " + warn;
+        }
 
         /// <summary>Scaled seconds the plan spends scanning (the colony-day work).</summary>
         public static float ScanSecondsTotal(FootPlan p)
@@ -295,6 +409,15 @@ namespace GameDevTV.RTS.MainGame
         {
             if (IsSearching || path == null || path.Count == 0) return false;
 
+            // Part C: the team only goes as far as its suit-hours allow (no colony days are charged for long trails).
+            string evaWarn = null;
+            float evaCap = EvaSuitHoursLimit(MainGameController.Instance != null ? MainGameController.Instance.Colony : null);
+            if (ExceedsEvaLimit(path.Count, evaCap))
+            {
+                evaWarn = EvaLimitWarning(path.Count, evaCap);
+                path = path.GetRange(0, Mathf.Clamp(MaxEvaTiles(evaCap), 1, path.Count));
+            }
+
             searchPath.Clear();
             searchPath.AddRange(path);
             if (days <= 0)
@@ -304,6 +427,9 @@ namespace GameDevTV.RTS.MainGame
             dayAccum = 0f;
             revealedThrough = -1;
             scansDone = 0;
+            brk = BreakPhase.None;
+            ClearLiftLags();
+            BeginLiftExit();
             IsSearching = true;
 
             BuildWaypoints();
@@ -321,10 +447,12 @@ namespace GameDevTV.RTS.MainGame
             // move when time does (Space / speed buttons / the third-play day step).
             MainGameTimeLapse.RecordPlay();
             string searchHint =
-                $"Survey Team heading out on foot ({searchPath.Count} tiles): {MainGameWalk.DurationText(plan != null && plan.Trail.Count > 0 ? plan.HomeAt - ScanSecondsTotal(plan) : EstimateWalkSeconds(searchPath.Count))} walking there and back, plus {MainGameWorkday.HoursText(DaysRequired * MainGameWorkday.WorkHoursPerShift)} of scanning (4 h blocks with a break between). Finds show as they scan each tile.";
+                $"Survey Team heading out on foot ({searchPath.Count} tiles): {MainGameWalk.DurationText(plan != null && plan.Trail.Count > 0 ? plan.HomeAt - ScanSecondsTotal(plan) : EstimateWalkSeconds(searchPath.Count))} walking there and back, plus {ScanHoursText} of scanning at the destination (the team goes back aboard for breaks and the night). What is out there shows up when the scan ends.";
             string holdWarn = MainGameGuidance.SurveyTeamHoldWarning(ctrl != null ? ctrl.Colony : null);
             if (!string.IsNullOrEmpty(holdWarn))
                 searchHint = searchHint + " " + holdWarn;
+            if (!string.IsNullOrEmpty(evaWarn))
+                searchHint = evaWarn + " " + searchHint;
             ShowHint(searchHint);
             GameDevTV.RTS.UI.MainGameHUD.Instance?.Refresh(
                 MainGameController.Instance != null ? MainGameController.Instance.Colony : null);
@@ -343,8 +471,185 @@ namespace GameDevTV.RTS.MainGame
 
             // Colony days share Time.timeScale with the rest of the game: pause freezes the team, 2x/4x speed it up.
             if (Time.timeScale <= 0.01f) return;
-            if (MainGameWorkday.OffDuty) return; // PK item 37: the team works 08:00-12:00 and 13:00-17:00
-            AdvanceClock(MainGameTimeLapse.GameDelta); // colony clock seconds (1x = real time)
+            // PK item 37: the team works 08:00-12:00 and 13:00-17:00; off duty they go back aboard (see TickTeam).
+            TickTeam(MainGameTimeLapse.GameDelta, MainGameWorkday.OffDuty); // colony clock seconds (1x = real time)
+        }
+
+        // ── Breaks (Brian t465u): the team is never left standing on the dirt while the crew is off duty. At break, evening
+        // and night they walk back to the ship door and go aboard (hidden); when work starts they walk back out to
+        // the spot they left and the mission clock carries on from there. A team already walking home just finishes. ──
+        enum BreakPhase { None, GoingAboard, Aboard, ComingBack }
+        BreakPhase brk;
+        Vector3 brkFrom, brkTo, brkPos, brkReturn;
+        float brkT, brkLen, brkRouteLen;
+        Vector3[] brkRoute;
+
+        /// <summary>The team is walking to or from the ship, or aboard it, because the crew is off duty.</summary>
+        public bool TeamOnBreak => IsSearching && brk != BreakPhase.None;
+
+        /// <summary>The team is inside the ship (hidden).</summary>
+        public bool TeamAboard => IsSearching && brk == BreakPhase.Aboard;
+
+        // ── PK 42A follow-up (Brian t517u, 2026-12-12): the mission clock waits while the Survey Team rides the crew lift down.
+        // The wait is the ride length from StarshipCrewLift (the single source of truth, same timing the dots ride with), counted
+        // down in colony seconds by TickTeam. Time jumps (AdvanceClock from a playhead jump) skip the wait, like the visuals snap.
+        // 100x+ visuals snap too, so there is no wait then either. ──
+        float liftExitLeft;
+        float brkLiftExitLeft;
+
+        /// <summary>The Survey Team's ride down: both surveyors ride together, the second SurveyorExitStagger behind the first.</summary>
+        public static float SurveyLiftExitSeconds => GameDevTV.RTS.Units.StarshipCommandPostMesh.UseStarship
+            ? StarshipCrewLift.Defaults.ExitDownSeconds(2, SurveyorExitStagger) : 0f;
+
+        static bool LiftVisualsSnap => MainGameTimeLapse.Instance != null && MainGameTimeLapse.Instance.SimOutpacesVisuals;
+
+        /// <summary>Colony seconds the team still spends on the lift before this walk starts (0 = on the ground).</summary>
+        public float LiftExitLeft => brk != BreakPhase.None ? (brk == BreakPhase.ComingBack ? brkLiftExitLeft : 0f) : liftExitLeft;
+
+        /// <summary>The team is still on the lift coming down from the upper airlock: the walk (and reveals) have not started.</summary>
+        public bool TeamOnLift => IsSearching && LiftExitLeft > 0f;
+
+        void BeginLiftExit()
+        {
+            liftExitLeft = LiftVisualsSnap ? 0f : SurveyLiftExitSeconds;
+            brkLiftExitLeft = 0f;
+        }
+
+        /// <summary>Test hook: the team leaves by the crew lift, as it does when a real search starts.</summary>
+        public void DebugRideLiftDown() => BeginLiftExit();
+
+        // ── PK 42A (Brian t507u): the crew lift. Visual only: the dots ride each surveyor down the lift and then report the
+        // clock time they stepped off; that surveyor's pose then trails the mission clock by that much and catches up (on the
+        // walk back from a break, or over the first 5 minutes of the destination scan). Reveals, scans, EVA hours and
+        // completion still run off the one mission clock, so the survey timing is unchanged. ──
+        readonly float[] liftLag = { -1f, -1f };
+        readonly float[] brkLiftLag = { -1f, -1f };
+
+        /// <summary>The clock the current walk runs on: the break leg's own clock while on a break, else the mission clock.</summary>
+        public float LiftClock => brk != BreakPhase.None ? brkT : dayAccum;
+        /// <summary>The team is walking back out from a break (they came down the lift for it).</summary>
+        public bool TeamComingBack => IsSearching && brk == BreakPhase.ComingBack;
+
+        /// <summary>Surveyor <paramref name="lane"/> stepped off the lift <paramref name="seconds"/> into the current walk.</summary>
+        public void SetLaneLiftLag(int lane, float seconds)
+        {
+            int i = lane & 1;
+            if (brk != BreakPhase.None) brkLiftLag[i] = Mathf.Max(0f, seconds);
+            else liftLag[i] = Mathf.Max(0f, seconds);
+        }
+
+        public bool HasLaneLiftLag(int lane) => (brk != BreakPhase.None ? brkLiftLag[lane & 1] : liftLag[lane & 1]) >= 0f;
+
+        void ClearLiftLags()
+        {
+            liftLag[0] = liftLag[1] = -1f;
+            brkLiftLag[0] = brkLiftLag[1] = -1f;
+        }
+
+        static float EaseLag(FootPlan p, float t, float lag0)
+        {
+            float arrived = p.ArriveAt.Count > 0 ? p.ArriveAt[p.ArriveAt.Count - 1] : 0f;
+            float k = Mathf.Clamp01((t - arrived - lag0) / 300f);
+            return lag0 * (1f - Mathf.SmoothStep(0f, 1f, k));
+        }
+
+        /// <summary>One frame of colony time for the team: the mission clock in work hours, the walk to and from the ship otherwise.</summary>
+        public void TickTeam(float dt, bool offDuty)
+        {
+            if (!IsSearching || dt <= 0f) return;
+            if (plan == null) BuildPlan();
+            if (LiftVisualsSnap) { liftExitLeft = 0f; brkLiftExitLeft = 0f; }
+            if (offDuty)
+            {
+                // Already on the way home: finish the short walk instead of turning round for a break.
+                if (brk == BreakPhase.None && plan != null && CurrentPhase(out _) == FootPhase.WalkingHome)
+                {
+                    AdvanceClock(dt);
+                    return;
+                }
+                StepBreak(dt, true);
+                return;
+            }
+            if (brk != BreakPhase.None)
+            {
+                StepBreak(dt, false);
+                return;
+            }
+            if (liftExitLeft > 0f)
+            {
+                // Still riding down: the mission clock (walk, reveals, scans) waits for their boots to hit the ground.
+                float used = Mathf.Min(dt, liftExitLeft);
+                liftExitLeft -= used;
+                dt -= used;
+                if (dt <= 1e-5f) return;
+            }
+            AdvanceClock(dt);
+        }
+
+        void StepBreak(float dt, bool offDuty)
+        {
+            if (plan == null) return;
+            if (offDuty)
+            {
+                if (brk == BreakPhase.None && liftExitLeft > 0f)
+                {
+                    // Break starts before they were out of the lift: they stay aboard and ride down when work starts.
+                    brk = BreakPhase.Aboard;
+                    brkReturn = plan.Door;
+                    brkPos = plan.Door;
+                    return;
+                }
+                if (brk == BreakPhase.None)
+                {
+                    PoseAt(plan, dayAccum, out Vector3 here, out _, out _, out _);
+                    brkReturn = here;
+                    BeginBreakLeg(BreakPhase.GoingAboard, here, plan.Door);
+                }
+                else if (brk == BreakPhase.ComingBack)
+                    BeginBreakLeg(BreakPhase.GoingAboard, brkPos, plan.Door);
+                if (brk == BreakPhase.GoingAboard && StepBreakLeg(dt))
+                {
+                    brk = BreakPhase.Aboard;
+                    brkPos = plan.Door;
+                }
+                return;
+            }
+            if (brk == BreakPhase.GoingAboard || brk == BreakPhase.Aboard)
+                BeginBreakLeg(BreakPhase.ComingBack, brkPos, brkReturn);
+            if (brk == BreakPhase.ComingBack && brkLiftExitLeft > 0f)
+            {
+                float used = Mathf.Min(dt, brkLiftExitLeft);
+                brkLiftExitLeft -= used;
+                dt -= used;
+                if (dt <= 1e-5f) return;
+            }
+            if (brk == BreakPhase.ComingBack && StepBreakLeg(dt))
+            {
+                brk = BreakPhase.None;
+                liftExitLeft = 0f; // back at the spot; the outbound ride wait is over
+            }
+        }
+
+        void BeginBreakLeg(BreakPhase leg, Vector3 from, Vector3 to)
+        {
+            brk = leg;
+            brkLiftLag[0] = brkLiftLag[1] = -1f;
+            brkLiftExitLeft = leg == BreakPhase.ComingBack && !LiftVisualsSnap ? SurveyLiftExitSeconds : 0f;
+            brkFrom = brkPos = from;
+            brkTo = to;
+            brkT = 0f;
+            brkRoute = MakeRoute(from, to, plan != null ? plan.Router : null); // around the hull, never under it
+            brkRouteLen = RouteLen(brkRoute);
+            brkLen = brkRouteLen / Mathf.Max(0.01f, WalkSpeed);
+        }
+
+        /// <summary>Advance the current walk to or from the ship; true when it has arrived.</summary>
+        bool StepBreakLeg(float dt)
+        {
+            brkT += dt;
+            float u = brkLen <= 1e-4f ? 1f : Mathf.Clamp01(brkT / brkLen);
+            brkPos = brkRoute != null ? PointAlongRoute(brkRoute, u * brkRouteLen, out _) : Vector3.Lerp(brkFrom, brkTo, u);
+            return u >= 1f;
         }
 
         /// <summary>Move the team <paramref name="scaledSeconds"/> along the on-foot timeline: scans that finish reveal, home ends the mission.</summary>
@@ -352,6 +657,9 @@ namespace GameDevTV.RTS.MainGame
         {
             if (!IsSearching || scaledSeconds <= 0f) return;
             if (plan == null) BuildPlan();
+            brk = BreakPhase.None; // a time jump or a day step: the team is back at its spot
+            liftExitLeft = 0f;
+            brkLiftExitLeft = 0f;
             dayAccum += scaledSeconds;
             if (plan == null || plan.Trail.Count == 0)
             {
@@ -399,7 +707,10 @@ namespace GameDevTV.RTS.MainGame
             int stepBefore = colony != null ? colony.MainGameStep : -1;
             RevealPathThrough(pi);
             if (colony == null) return;
-            var one = new List<int> { searchPath[pi] };
+            // Walking past a tile only uncovers the ground (above). The scan at the destination is what finds ice and
+            // deposits, and its sweep covers the whole painted route (Brian t465u).
+            if (plan == null || k != plan.Trail.Count - 1) return;
+            var one = new List<int>(searchPath);
             MainGameResourceFog.RevealAlongSurveyPath(ctrl, one);
             MainGameResourceFog.FinishSurveyPathDismissals(ctrl, one);
             foreach (int tile in RevealIceDepositsNearPath(ctrl, one))
@@ -415,7 +726,7 @@ namespace GameDevTV.RTS.MainGame
                 GameDevTV.RTS.UI.MainGameHUD.Instance?.Refresh(colony);
             }
             if (!hadIce && hasIce)
-                ShowHint($"Survey Team found ice while scanning tile {k + 1} of {plan.Trail.Count}! They keep scanning, then walk home.");
+                ShowHint("Survey Team found ice at the survey spot! They are walking home now.");
         }
 
         void BuildPlan()
@@ -432,23 +743,138 @@ namespace GameDevTV.RTS.MainGame
                 if (ctrl != null && ctrl.Colony != null && ctrl.TryGetCell(ctrl.Colony.DotHomeTile(), out Vector2Int cell))
                     door = ColonyTileGrid.CellToWorldOnGround(cell);
             }
-            plan = BuildFootPlan(door, waypoints, WalkSpeed, ScanSeconds);
+            RouteFn router = dots != null ? (RouteFn)dots.RouteAroundHull : null; // Brian t495u: walk round the Starship, never under it
+            plan = BuildFootPlan(door, waypoints, WalkSpeed, ScanSeconds, router);
         }
 
         /// <summary>Surveyor <paramref name="lane"/> (0 or 1) on the timeline now. False when no team is out.</summary>
-        public bool TryGetSurveyorPose(int lane, out Vector3 pos, out bool scanning, out float scanT)
+        public bool TryGetSurveyorPose(int lane, out Vector3 pos, out bool scanning, out float scanT) =>
+            TryGetSurveyorPose(lane, out pos, out scanning, out scanT, out _);
+
+        // ── Autonomous surveyors (Brian t495u): the two walk as individuals, not twins on a rail. The second one steps out
+        // of the airlock SurveyorExitStagger seconds after the first, each drifts a little ahead or behind along the
+        // route, weaves with its own slow lateral sway, and at the destination they stand at different scan spots.
+        // Mission time (reveals, EVA hours, completion) still runs off the one dayAccum clock. ──
+
+        /// <summary>Seconds the second surveyor trails the first: the exit stagger, easing out over 5 minutes of scanning.</summary>
+        static float ExitLag(FootPlan p, float t)
+        {
+            float arrived = p.ArriveAt.Count > 0 ? p.ArriveAt[p.ArriveAt.Count - 1] : 0f;
+            float k = Mathf.Clamp01((t - arrived - SurveyorExitStagger) / 300f);
+            return SurveyorExitStagger * (1f - Mathf.SmoothStep(0f, 1f, k));
+        }
+
+        static bool WalkLegAt(FootPlan p, float t, out float start, out float end)
+        {
+            start = 0f;
+            end = 0f;
+            for (int i = 0; i < p.Trail.Count; i++)
+            {
+                if (t < p.ArriveAt[i]) { end = p.ArriveAt[i]; return true; }
+                if (t < p.ScanEndAt[i]) return false;
+                start = p.ScanEndAt[i];
+            }
+            if (t < p.HomeAt) { end = p.HomeAt; return true; }
+            return false;
+        }
+
+        /// <summary>Seconds a surveyor runs ahead (+) or behind (-) the team clock mid-leg; zero at both ends of the leg.</summary>
+        static float WalkDrift(FootPlan p, float t, int lane)
+        {
+            if (!WalkLegAt(p, t, out float start, out float end)) return 0f;
+            float dur = end - start;
+            if (dur < 1f) return 0f;
+            bool second = (lane & 1) == 1;
+            float u = Mathf.Clamp01((t - start) / dur);
+            float amp = Mathf.Min(1.2f, 0.05f * dur) * (second ? 1f : 0.7f);
+            float cycles = Mathf.Max(0.5f, dur / (second ? 19f : 26f));
+            return amp * Mathf.Sin(Mathf.PI * u) * Mathf.Sin(6.2832f * cycles * u + (second ? 1.7f : 0.3f));
+        }
+
+        /// <summary>Slow side-to-side sway (game units) of a surveyor off the route centre line at lane time <paramref name="t"/>.</summary>
+        public static float LateralSway(int lane, float t)
+        {
+            bool second = (lane & 1) == 1;
+            float sign = second ? 1f : -1f;
+            return sign * SurveyorLaneOffset * (1f + 0.45f * Mathf.Sin(0.21f * t + (second ? 2.1f : 0.4f)))
+                   + 0.05f * Mathf.Sin(0.083f * t + (second ? 0.9f : 3.3f));
+        }
+
+        /// <summary>Where a surveyor stands while scanning, in the approach frame (forward, side): two different spots round the tile.</summary>
+        static Vector2 ScanSpot(int lane) => (lane & 1) == 1 ? new Vector2(-0.20f, 0.20f) : new Vector2(0.14f, -0.30f);
+
+        /// <summary>
+        /// Surveyor pose with <paramref name="hidden"/> true while that surveyor is still inside the ship (the second one
+        /// before it steps out of the airlock) or the team is aboard for a break.
+        /// </summary>
+        public bool TryGetSurveyorPose(int lane, out Vector3 pos, out bool scanning, out float scanT, out bool hidden)
         {
             pos = default;
             scanning = false;
             scanT = 0f;
+            hidden = false;
             if (!IsSearching) return false;
             if (plan == null) BuildPlan();
             if (plan == null) return false;
-            var phase = PoseAt(plan, dayAccum, out pos, out Vector3 dir, out _, out scanT);
+            bool second = (lane & 1) == 1;
+            FootPhase phase;
+            Vector3 dir = Vector3.forward;
+            float laneT;
+            float spotW = 0f;
+            if (brk != BreakPhase.None)
+            {
+                float u = brkLen > 1e-4f ? Mathf.Clamp01(brkT / brkLen) : 1f;
+                float dist = u * brkRouteLen;
+                float bl = brk == BreakPhase.ComingBack ? brkLiftLag[lane & 1] : -1f;
+                if (bl >= 0f)
+                {
+                    // PK 42A: came down the lift; catch the lift ride up by the time they are back at the spot
+                    dist -= bl * WalkSpeed * (1f - u);
+                }
+                else if (second && brk == BreakPhase.ComingBack)
+                {
+                    // out of the airlock one behind the other, catching up the gap by the time they are back at the spot
+                    dist -= SurveyorExitStagger * WalkSpeed * (1f - u);
+                    if (dist < 0f) hidden = true;
+                }
+                pos = brkRoute != null ? PointAlongRoute(brkRoute, Mathf.Max(0f, dist), out dir) : brkPos;
+                if (brkRoute == null) dir = brkTo - brkFrom;
+                if (brk == BreakPhase.Aboard) { pos = brkPos; hidden = true; }
+                if (brk == BreakPhase.ComingBack && brkLiftExitLeft > 0f && bl < 0f) hidden = true; // still on the lift down
+                phase = FootPhase.WalkingOut;
+                laneT = brkT;
+            }
+            else
+            {
+                float ll = liftLag[lane & 1];
+                if (liftExitLeft > 0f) ll = -1f;
+                float t = dayAccum - (ll >= 0f ? EaseLag(plan, dayAccum, ll) : second ? ExitLag(plan, dayAccum) : 0f);
+                if (t < 0f) hidden = true; // still inside: steps out of the airlock a moment after the first surveyor
+                if (liftExitLeft > 0f) hidden = true; // still riding the crew lift down from the upper airlock
+                t = Mathf.Max(0f, t);
+                laneT = t + WalkDrift(plan, t, lane);
+                phase = PoseAt(plan, laneT, out pos, out dir, out _, out scanT);
+                if (plan.Trail.Count > 0)
+                {
+                    if (phase == FootPhase.Scanning) spotW = Mathf.SmoothStep(0f, 1f, scanT / 3f);
+                    else if (phase == FootPhase.WalkingHome) spotW = 1f - Mathf.SmoothStep(0f, 1f, (laneT - plan.ScanEndAt[plan.ScanEndAt.Count - 1]) / 3f);
+                }
+            }
             dir.y = 0f;
             if (dir.sqrMagnitude < 1e-6f) dir = Vector3.forward;
-            Vector3 side = Vector3.Cross(Vector3.up, dir.normalized);
-            pos += side * ((lane % 2 == 0 ? -1f : 1f) * SurveyorLaneOffset);
+            Vector3 fwd = dir.normalized;
+            Vector3 side = Vector3.Cross(Vector3.up, fwd);
+            Vector3 off = side * LateralSway(lane, laneT);
+            if (spotW > 0f && plan.Legs.Count > 0)
+            {
+                Vector3 af = LastDir(plan.Legs[plan.Legs.Count - 1]);
+                af.y = 0f;
+                af = af.sqrMagnitude < 1e-6f ? fwd : af.normalized;
+                Vector2 sp = ScanSpot(lane);
+                Vector3 spot = af * sp.x + Vector3.Cross(Vector3.up, af) * sp.y;
+                off = Vector3.Lerp(off, spot, spotW);
+            }
+            pos += off;
             scanning = phase == FootPhase.Scanning;
             return true;
         }
@@ -461,6 +887,23 @@ namespace GameDevTV.RTS.MainGame
         }
 
         public int PlanTileCount => plan != null ? plan.Trail.Count : searchPath.Count;
+
+        /// <summary>Test hook: put a ready-made on-foot plan in the field without a board (tiles are named 0…n-1).</summary>
+        public void DebugBeginOnPlan(FootPlan p)
+        {
+            searchPath.Clear();
+            planPathIndex.Clear();
+            for (int i = 0; i < p.Trail.Count; i++) { searchPath.Add(i); planPathIndex.Add(i); }
+            plan = p;
+            dayAccum = 0f;
+            scansDone = 0;
+            brk = BreakPhase.None;
+            DaysRequired = Mathf.Max(0.1f, ScanSecondsTotal(p) / SecondsPerColonyDay);
+            ClearLiftLags();
+            liftExitLeft = 0f;
+            brkLiftExitLeft = 0f;
+            IsSearching = true;
+        }
         public int ScansDone => scansDone;
 
         /// <summary>True once the step the team went out for has moved on (e.g. the ice was found on the way).</summary>
@@ -473,13 +916,19 @@ namespace GameDevTV.RTS.MainGame
             if (!IsSearching) return "";
             int total = Mathf.Max(1, Mathf.CeilToInt(DaysRequired * MainGameWorkday.WorkHoursPerShift));
             int day = Mathf.Clamp(Mathf.FloorToInt(DaysElapsed * MainGameWorkday.WorkHoursPerShift) + 1, 1, total);
+            switch (brk)
+            {
+                case BreakPhase.GoingAboard: return "Survey Team heading back to the ship for the break";
+                case BreakPhase.Aboard: return "Survey Team aboard the ship for the break — they head back out when work starts";
+                case BreakPhase.ComingBack: return "Survey Team heading back out to finish the scan";
+            }
             var phase = CurrentPhase(out int k);
             int n = PlanTileCount;
             return phase switch
             {
-                FootPhase.WalkingOut => $"Survey Team walking to tile {k + 1} of {n}",
-                FootPhase.Scanning => $"Survey Team scanning tile {k + 1} of {n} — work hour {day} of {total}",
-                FootPhase.WalkingHome => $"Survey Team walking home ({scansDone} of {n} tiles scanned)",
+                FootPhase.WalkingOut => $"Survey Team walking out to the survey spot ({k + 1} of {n} tiles)",
+                FootPhase.Scanning => $"Survey Team scanning for ice at the survey spot — work hour {day} of {total}",
+                FootPhase.WalkingHome => "Survey Team walking home",
                 _ => "Survey Team arriving home"
             };
         }
@@ -515,6 +964,7 @@ namespace GameDevTV.RTS.MainGame
         public void AbortForPlaytest()
         {
             IsSearching = false;
+            brk = BreakPhase.None;
             MainGameController.Instance?.Colony?.ReleaseSurveyTeam();
             searchPath.Clear();
             revealedThrough = -1;
@@ -556,6 +1006,8 @@ namespace GameDevTV.RTS.MainGame
             DaysElapsed = secondsPerDay > 0f ? dayAccum / secondsPerDay : 0f;
             revealedThrough = Mathf.Clamp(through, -1, searchPath.Count - 1);
             if (budget > 0) TileBudget = budget;
+            brk = BreakPhase.None;
+            ClearLiftLags();
             IsSearching = true;
             BuildWaypoints();
             BuildPlan();
@@ -616,6 +1068,7 @@ namespace GameDevTV.RTS.MainGame
         void CompleteSearch()
         {
             IsSearching = false;
+            brk = BreakPhase.None;
             var ctrl = MainGameController.Instance;
             ClearTeam();
             ctrl?.Colony?.ReleaseSurveyTeam();

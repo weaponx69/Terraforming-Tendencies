@@ -959,8 +959,10 @@ namespace GameDevTV.RTS.Environment
                     mat.SetTexture("_BaseMap", Config.AlbedoMap);
                     mat.SetTextureScale("_BaseMap", repeat);
                 }
+                // Mars reference pass (2026-12-11): warmer terracotta/ochre on the photo albedo (was 0.94/0.91/0.86).
+                // Terraforming still multiplies from this base (MainGamePlanetWorks far-ground tint), so Thaw/Wet/Living carry on.
                 var tint = mainGameSurface
-                    ? new Color(0.94f, 0.91f, 0.86f, 1f)
+                    ? new Color(0.97f, 0.86f, 0.77f, 1f)
                     : new Color(0.82f, 0.76f, 0.70f, 1f);
                 if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", tint);
                 else if (mat.HasProperty("_Color")) mat.SetColor("_Color", tint);

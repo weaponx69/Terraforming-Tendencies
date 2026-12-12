@@ -539,6 +539,12 @@ namespace GameDevTV.RTS.MainGame
                     reason = $"Ice Aquifer must be within {MainGameData.HarvestRange} tiles of revealed ice";
                     return false;
                 }
+                string takenReason = AquiferDepositTakenReason(tile);
+                if (takenReason.Length > 0)
+                {
+                    reason = takenReason;
+                    return false;
+                }
                 // Step 4+: wait for Survey to find the new ice, then place beside it.
                 if (MainGameStep >= 4 && !SecondIceDrill())
                 {
@@ -604,6 +610,7 @@ namespace GameDevTV.RTS.MainGame
                     Id = id,
                     WeeksDone = 0,
                     WeeksTotal = buildWeeks,
+                    CrewHoursTotal = CrewHoursForJob(id),
                     Order = ++siteOrderCounter
                 });
             }
@@ -617,6 +624,8 @@ namespace GameDevTV.RTS.MainGame
                     ? reserveNote
                     : LastPlacementNote + " " + reserveNote;
             }
+            if (id == MainGameBuildingId.Aquifer)
+                MainGameRevealGhosts.PruneCoveredIceGhosts();
             StoryCheck(new List<string>());
             reason = "";
             return true;
@@ -879,7 +888,7 @@ namespace GameDevTV.RTS.MainGame
                         + $" (on foot: {MainGameSurveyMission.TripSummary(MainGameSurveyMission.DefaultTileBudget)}). Orbital Scan points to the nearest ice.";
                 case 1:
                     suggestBuild = MainGameBuildingId.Aquifer;
-                    return $"Build Ice Aquifer within 3 of ice ({MainGameData.MineralCost(MainGameBuildingId.Aquifer)} materials, {MainGameColonyTime.FormatBuildWeeks(MainGameData.Get(MainGameBuildingId.Aquifer).BuildWeeks)} build). The Atmosphere Processor card is unlocked too: build it now or after the drill, but it only makes air once it is powered and has ice from an aquifer.";
+                    return $"Build Ice Aquifer within 3 of ice ({MainGameData.MineralCost(MainGameBuildingId.Aquifer)} materials, {MainGameData.BuildTimeText(MainGameBuildingId.Aquifer)}). The Atmosphere Processor card is unlocked too: build it now or after the drill, but it only makes air once it is powered and has ice from an aquifer.";
                 case 2:
                     if (AnyPoweredOxygen() && !HasFinishedMaterialsMine())
                     {
@@ -894,7 +903,7 @@ namespace GameDevTV.RTS.MainGame
                         return $"Build a Deep-Core Mining Laser on the Minerals pad ({MainGameData.MineMineralCost} materials, then +{MainGameData.MineHarvestPerWeek} materials a week).";
                     }
                     suggestBuild = MainGameBuildingId.Oxygen;
-                    return $"Build Atmosphere Processor ({MainGameData.MineralCost(MainGameBuildingId.Oxygen)} materials, {MainGameColonyTime.FormatBuildWeeks(MainGameData.Get(MainGameBuildingId.Oxygen).BuildWeeks)} build)";
+                    return $"Build Atmosphere Processor ({MainGameData.MineralCost(MainGameBuildingId.Oxygen)} materials, {MainGameData.BuildTimeText(MainGameBuildingId.Oxygen)})";
                 case 3:
                     suggestBuild = MainGameBuildingId.Habitat;
                     {
@@ -915,8 +924,7 @@ namespace GameDevTV.RTS.MainGame
                     {
                         if (TryGetSecondAquiferBuildWeeks(out int done, out int total))
                         {
-                            float frac = SecondAquiferFrac();
-                            string left = MainGameColonyTime.FormatSiteProgress(done, total, frac, RealtimeClock);
+                            string left = SecondAquiferProgressText() ?? "";
                             string pace = ColonistsWorking
                                 ? "Crews build 08:00-17:00; 10x/100x/1000x speed the clock. PAUSE freezes it."
                                 : "Crew stopped — raise Satisfaction so builds advance.";
@@ -1128,6 +1136,27 @@ namespace GameDevTV.RTS.MainGame
             return AquiferTileReachesNonFirstIce(cell);
         }
 
+        /// <summary>
+        /// Brian t466u: the find flag can be set while the new ice pad itself is still hidden on the board (an old save, or a
+        /// pad re-hidden after the find). The hand then offers the second Ice Aquifer and its ghost, but every spot beside the
+        /// ghost fails "within 3 tiles of revealed ice" because no revealed ice is near it. Once the flag says the ice was
+        /// found, the pad must be uncovered. Returns the tile it uncovered, or -1 when nothing needed fixing.
+        /// </summary>
+        public int HealFoundSecondIce()
+        {
+            if (MainGameStep < 4 || !SecondIceObjectiveFound || SecondIceDrill()) return -1;
+            RefreshSecondIceTiles();
+            if (AnyRevealedNonFirstIce()) return -1;
+            int ice = NewIceTile();
+            if (ice < 0) return -1;
+            var t = Board.At(ice);
+            t.Revealed = true;
+            t.Lit = true;
+            MainGameSearchedTiles.Instance?.ExtendForTiles(new List<int> { ice });
+            RefreshSecondIceTiles();
+            return ice;
+        }
+
         public int FinishedAquiferCount()
         {
             int n = 0;
@@ -1245,8 +1274,7 @@ namespace GameDevTV.RTS.MainGame
                 if (string.IsNullOrEmpty(name)) name = site.Id.ToString();
                 bool crewed = SiteCrewOnSiteNow(site);
                 string verb = !ColonistsWorking ? "Waiting on" : crewed ? "Building" : SiteCrewAssigned(site) ? "Crew en route:" : "Needs crew:";
-                string left = MainGameColonyTime.FormatSiteProgress(site.WeeksDone, site.WeeksTotal,
-                    RealtimeClock ? SiteIntraFrac(site) : crewed ? weekFrac : 0f, RealtimeClock);
+                string left = SiteProgressText(site);
                 sb.Append(verb).Append(' ').Append(name)
                     .Append(" · ").Append(left)
                     .AppendLine();
@@ -1402,13 +1430,44 @@ namespace GameDevTV.RTS.MainGame
         }
 
         /// <summary>
-        /// Build + haul weeks for a job. FasterBuild research −1 week (clamp ≥ 1 when &gt; 0).
+        /// Part C (2026-12-11): 1 when <paramref name="id"/> needs a build site, 0 for an instant pad. The real timer is
+        /// <see cref="CrewHoursForJob"/>; there is no haul penalty (builders walk out in real time).
         /// </summary>
-        public int WeeksForJob(MainGameBuildingId id, int tile)
+        public int WeeksForJob(MainGameBuildingId id, int tile) =>
+            MainGameData.CrewHoursFor(id) > 0f ? ApplyFasterBuild(Math.Max(1, MainGameData.Get(id).BuildWeeks)) : 0;
+
+        /// <summary>Crew-hours a new job needs: Materials x 2 + 8, less with Faster Build.</summary>
+        public float CrewHoursForJob(MainGameBuildingId id) => ApplyFasterBuildHours(MainGameData.CrewHoursFor(id));
+
+        /// <summary>Faster Build: builds need <see cref="MainGameData.FasterBuildCrewHoursMult"/> of their crew-hours.</summary>
+        public float ApplyFasterBuildHours(float crewHours)
         {
-            int weeks = MainGameData.Get(id).BuildWeeks
-                + MainGameData.HaulWeeks(SupplyDistance(tile));
-            return ApplyFasterBuild(weeks);
+            if (crewHours <= 0f) return 0f;
+            if (Research != null && Research.IsUnlocked(MainGameResearchId.FasterBuild))
+                return Math.Max(1f, (float)Math.Round(crewHours * MainGameData.FasterBuildCrewHoursMult));
+            return crewHours;
+        }
+
+        /// <summary>Crew-hours a pad gains each work hour: one per builder on it (at least 1 once crewed).</summary>
+        public int SiteCrewRate(MainGameSite site) =>
+            site == null ? 0 : Math.Max(1, CountCrew(site.Tile, ColonistState.Building));
+
+        /// <summary>"1 workday 4 h of work left" — wall-clock work time with the crew on (or due on) the pad.</summary>
+        public string SiteProgressText(MainGameSite site)
+        {
+            if (site == null) return "";
+            float left = SiteWorkHoursTotal(site) - site.WorkHours;
+            if (left <= 0.05f) return "finishing";
+            int crew = Math.Max(1, Math.Max(CountCrew(site.Tile, ColonistState.Building), BuildCrewSize(site.Id)));
+            return $"{MainGameWorkday.WorkLeftText(left / crew)} of work left";
+        }
+
+        /// <summary>Progress text for the second aquifer, or null.</summary>
+        public string SecondAquiferProgressText()
+        {
+            foreach (var s in Board.Sites)
+                if (s.Id == MainGameBuildingId.Aquifer && ReachesNewIce(s.Tile)) return SiteProgressText(s);
+            return null;
         }
 
         /// <summary>FasterBuild: −1 week when unlocked; leave 0 instant jobs alone; otherwise clamp ≥ 1.</summary>
@@ -1501,9 +1560,13 @@ namespace GameDevTV.RTS.MainGame
             int bestScore = int.MaxValue;
             for (int ring = 1; ring <= MainGameData.HarvestRange; ring++)
             {
-                for (int i = 0; i < Board.Tiles.Count; i++)
+                // Walk the hexes of the ring, not just the board's registered tiles: the board only holds cells that already
+                // carry a deposit, site or building, so the old scan could only ever offer a hex hiding another deposit
+                // (Brian t466u). TryGetTileIndex registers a plain empty hex on demand.
+                foreach (Vector2Int ringCell in ColonyTileGrid.HexRing(iceCell, ring))
                 {
-                    if (Dist(iceTile, i) != ring) continue;
+                    if (!ctrl.TryGetTileIndex(ColonyTileGrid.CellToWorld(ringCell, 0f), out int i)) continue;
+                    if (i < 0 || i >= Board.Tiles.Count || Dist(iceTile, i) > MainGameData.HarvestRange) continue;
                     if (!padOk(i)) continue;
                     if (!ctrl.TryGetCell(i, out Vector2Int padCell)) continue;
                     float padY = ColonyTileGrid.SampleGroundY(ColonyTileGrid.CellToWorld(padCell, 0f));
@@ -1521,15 +1584,27 @@ namespace GameDevTV.RTS.MainGame
         static bool CanSuggestAquiferPadTile(int padTile, int iceTile)
         {
             var colony = MainGameController.Instance?.Colony;
-            if (colony == null || padTile < 0 || iceTile < 0) return false;
-            var cell = colony.Board.At(padTile);
-            foreach (var s in colony.Board.Sites)
+            return colony != null && colony.CanSuggestAquiferPad(padTile, iceTile);
+        }
+
+        /// <summary>
+        /// A hex the Ice Aquifer ghost may sit on. Geometry plus the tile rules that placement itself checks first: the ghost
+        /// used to land on a hex that still hid another deposit, and building on it answered "Survey this spot first"
+        /// (Brian t466u).
+        /// </summary>
+        public bool CanSuggestAquiferPad(int padTile, int iceTile)
+        {
+            if (padTile < 0 || iceTile < 0 || padTile >= Board.Tiles.Count || iceTile >= Board.Tiles.Count) return false;
+            var cell = Board.At(padTile);
+            foreach (var s in Board.Sites)
             {
                 if (s.Tile == padTile) return false;
             }
             if (cell.Building != MainGameBuildingId.None) return false;
             if (cell.Feature == MainGameFeature.Ice || cell.Feature == MainGameFeature.Glacier) return false;
-            return colony.Dist(padTile, iceTile) <= MainGameData.HarvestRange;
+            if (IsUnsurveyedPadOrDeposit(padTile) || IsCableRouteTile(padTile)) return false;
+            if (HullBlocked != null && HullBlocked(padTile)) return false;
+            return Dist(padTile, iceTile) <= MainGameData.HarvestRange;
         }
 
         /// <summary>Tile rules for an aquifer pad (no mineral check — hand UI shows cost).</summary>
@@ -1539,7 +1614,10 @@ namespace GameDevTV.RTS.MainGame
             if (cell.Building != MainGameBuildingId.None || SiteOnTile(tile)) return false;
             if (!Unlocked.Contains(MainGameBuildingId.Aquifer)) return false;
             if (cell.Feature == MainGameFeature.Ice || cell.Feature == MainGameFeature.Glacier) return false;
+            if (IsUnsurveyedPadOrDeposit(tile) || IsCableRouteTile(tile)) return false;
+            if (HullBlocked != null && HullBlocked(tile)) return false;
             if (!HasIceInHarvestRange(tile)) return false;
+            if (AquiferDepositTakenReason(tile).Length > 0) return false;
             if (MainGameStep >= 4 && !SecondIceDrill())
             {
                 if (!SecondIceObjectiveFound) return false;
@@ -1569,9 +1647,6 @@ namespace GameDevTV.RTS.MainGame
             for (int i = Board.Sites.Count - 1; i >= 0; i--)
             {
                 var s = Board.Sites[i];
-                int want = WeeksForJob(s.Id, s.Tile);
-                if (want < s.WeeksTotal)
-                    s.WeeksTotal = Math.Max(want, s.WeeksDone);
                 // A pad advances only with a full crew on it.
                 if (!SiteCrewed(s))
                 {
@@ -1586,6 +1661,8 @@ namespace GameDevTV.RTS.MainGame
                     }
                     continue;
                 }
+                // The weekly lump model (unit-test colonies only; the game always runs the real-time clock, where pads
+                // finish on crew-hours in TickHour) keeps its legacy week count.
                 if (advance) s.WeeksDone++;
                 if (s.WeeksDone < s.WeeksTotal) continue;
                 CompleteSite(s, log);
@@ -1667,9 +1744,10 @@ namespace GameDevTV.RTS.MainGame
             SettleSites(log, advance: !RealtimeClock && crewWorking && HazardPauseShifts <= 0);
             SettleSites(log, advance: false);
             TickCableJob(log, crewWorking);
-            SettleRepairs(log, crewWorking);
-            TickHydroRack(log, advance: crewWorking && HazardPauseShifts <= 0);
-            TickCrewQuarters(log, advance: crewWorking && HazardPauseShifts <= 0);
+            SettleRepairs(log, crewWorking && !RealtimeClock);
+            // Part C: in real-time mode ship fits and repairs advance hour by hour (TickHour); End Week only settles.
+            TickHydroRack(log, advance: !RealtimeClock && crewWorking && HazardPauseShifts <= 0);
+            TickCrewQuarters(log, advance: !RealtimeClock && crewWorking && HazardPauseShifts <= 0);
             // PK 32 (b): reactor restarts, rare dust-storm scrams, caution-ring morale.
             SettleReactors(log, crewWorking);
 
@@ -2050,6 +2128,50 @@ namespace GameDevTV.RTS.MainGame
                 if (Dist(tile, t.Index) <= MainGameData.HarvestRange) return true;
             }
             return false;
+        }
+
+        /// <summary>
+        /// Brian t471u/t472u/t473u: one Ice Aquifer per ice deposit. The deposit an aquifer tile draws from is the nearest
+        /// revealed ice pad within harvest range (ties go to the lower index), so an aquifer between two deposits locks only
+        /// the one it is closest to. Returns -1 when no revealed ice is in range.
+        /// </summary>
+        public int ServedIceTile(int tile)
+        {
+            int best = -1, bestDist = int.MaxValue;
+            foreach (var t in Board.Tiles)
+            {
+                if (!t.Revealed || t.DepositLeft <= 0) continue;
+                if (t.Feature != MainGameFeature.Ice && t.Feature != MainGameFeature.Glacier) continue;
+                int d = Dist(tile, t.Index);
+                if (d > MainGameData.HarvestRange || d >= bestDist) continue;
+                best = t.Index;
+                bestDist = d;
+            }
+            return best;
+        }
+
+        /// <summary>True when an Ice Aquifer (finished, broken or still under construction) already serves this ice deposit.</summary>
+        public bool IceDepositHasAquifer(int iceTile)
+        {
+            if (iceTile < 0 || iceTile >= Board.Tiles.Count) return false;
+            foreach (var t in Board.Tiles)
+            {
+                if (t.Building == MainGameBuildingId.Aquifer && ServedIceTile(t.Index) == iceTile) return true;
+            }
+            foreach (var site in Board.Sites)
+            {
+                if (site.Id == MainGameBuildingId.Aquifer && ServedIceTile(site.Tile) == iceTile) return true;
+            }
+            return false;
+        }
+
+        /// <summary>The deposit a new Ice Aquifer on this tile would serve already has one. Empty string when the tile is open.</summary>
+        public string AquiferDepositTakenReason(int tile)
+        {
+            int ice = ServedIceTile(tile);
+            if (ice < 0 || !IceDepositHasAquifer(ice)) return "";
+            return "This ice deposit already has an Ice Aquifer. Pick a hex beside a different deposit"
+                + (MainGameStep >= 4 ? " (find new ice with Survey Team)." : ".");
         }
 
         public bool HasSurveyedIce() => AnyRevealedIce();

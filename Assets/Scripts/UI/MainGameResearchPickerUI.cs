@@ -148,13 +148,13 @@ namespace GameDevTV.RTS.UI
             if (hintLabel != null)
             {
                 hintLabel.text = canStart
-                    ? $"Tap a project to begin. +{pts} research pts a week (a Scientist in a Science Lab adds +{MainGameData.ScienceLabPointsWithScientist}). Time keeps running."
+                    ? $"Tap a project to begin. +{pts} research pts a week — each staffed Scientist makes 1 point per {MainGameData.LabHoursPerResearchPoint:0} lab-hours (2 workdays). Time keeps running."
                     : $"In progress: {MainGameResearch.DisplayName(research.Active)} — {research.WeeksRemaining} pts left at +{pts} a week";
             }
 
-            float overDays = research.SurveyOverageDaysPerHex();
+            float evaHours = research.EvaSuitHours();
             if (headerLabel != null)
-                headerLabel.text = $"Research tree  (survey overage: {overDays:0.##} day/hex)";
+                headerLabel.text = $"Research tree  (Survey Team EVA limit: {evaHours:0.#} suit-hours)";
 
             for (int i = 0; i < rowIds.Count; i++)
             {

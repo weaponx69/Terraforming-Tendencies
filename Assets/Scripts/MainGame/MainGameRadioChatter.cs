@@ -91,6 +91,19 @@ namespace GameDevTV.RTS.MainGame
         static float nextFreeAt = -1000f;
         static AudioClip squelch;
         static AudioSource voiceSource;
+        // Next-sprint backlog (Brian t419u): Apollo Quindar tones. 2525 Hz key-down beep before every crew
+        // transmission and 2475 Hz key-up beep after it, scheduled on the DSP clock so speech is never clipped.
+        static AudioSource quindarInSource, quindarOutSource;
+        static AudioClip quindarIntro, quindarOutro;
+        public const float QuindarIntroHz = 2525f;
+        public const float QuindarOutroHz = 2475f;
+        public const float QuindarSeconds = 0.2f;
+        public const float QuindarFadeSeconds = 0.01f;
+        /// <summary>Beep level relative to the voice (clip peak is 0.5), so it reads as radio, not a piercing alarm.</summary>
+        public const float QuindarLevel = 0.34f;
+        const float QuindarLead = 0.04f;
+        const float QuindarGapIn = 0.06f;
+        const float QuindarGapOut = 0.05f;
         static int enabledCached = -1;
         static float lastComplaintRadio = -1000f;
         static float lastIdleRadio = -1000f;
@@ -226,6 +239,31 @@ namespace GameDevTV.RTS.MainGame
             return clip;
         }
 
+        /// <summary>Quindar beep: a clean sine with a raised-cosine fade in and out (no click). Peak 0.5.</summary>
+        public static AudioClip CreateQuindarClip(string name, float hz, float seconds = QuindarSeconds,
+            float fade = QuindarFadeSeconds, int sampleRate = 44100)
+        {
+            var samples = CreateQuindarSamples(hz, seconds, fade, sampleRate);
+            var clip = AudioClip.Create(name, samples.Length, 1, sampleRate, false);
+            clip.SetData(samples, 0);
+            return clip;
+        }
+
+        public static float[] CreateQuindarSamples(float hz, float seconds, float fade, int sampleRate)
+        {
+            int n = Mathf.Max(2, Mathf.RoundToInt(sampleRate * seconds));
+            int f = Mathf.Clamp(Mathf.RoundToInt(sampleRate * fade), 1, n / 2);
+            var s = new float[n];
+            for (int i = 0; i < n; i++)
+            {
+                float env = 1f;
+                if (i < f) env = 0.5f - 0.5f * Mathf.Cos(Mathf.PI * i / f);
+                else if (i >= n - f) env = 0.5f - 0.5f * Mathf.Cos(Mathf.PI * (n - 1 - i) / f);
+                s[i] = Mathf.Sin(2f * Mathf.PI * hz * i / sampleRate) * env * 0.5f;
+            }
+            return s;
+        }
+
         public static string VoiceSlotFor(string name)
         {
             if (string.IsNullOrEmpty(name)) return "alan";
@@ -262,7 +300,10 @@ namespace GameDevTV.RTS.MainGame
         {
             try
             {
-                if (voiceSource != null && voiceSource.isPlaying) voiceSource.Stop();
+                // Stop() also cancels a PlayScheduled that has not started yet (isPlaying is false then).
+                if (voiceSource != null) voiceSource.Stop();
+                if (quindarInSource != null) quindarInSource.Stop();
+                if (quindarOutSource != null) quindarOutSource.Stop();
             }
             catch { /* edit-mode teardown */ }
         }
@@ -279,6 +320,17 @@ namespace GameDevTV.RTS.MainGame
             voiceSource.playOnAwake = false;
             voiceSource.spatialBlend = 0f;
             voiceSource.ignoreListenerPause = true; // comms tick on unscaled time, including while the clock is paused
+            quindarInSource = MakeToneSource(go);
+            quindarOutSource = MakeToneSource(go);
+        }
+
+        static AudioSource MakeToneSource(GameObject go)
+        {
+            var s = go.AddComponent<AudioSource>();
+            s.playOnAwake = false;
+            s.spatialBlend = 0f;
+            s.ignoreListenerPause = true;
+            return s;
         }
 
         public static AudioClip LoadVoiceClip(Line line)
@@ -303,11 +355,23 @@ namespace GameDevTV.RTS.MainGame
             if (clip != null)
             {
                 EnsureVoiceSource();
-                voiceSource.Stop();
+                StopVoice();
+                if (quindarIntro == null) quindarIntro = CreateQuindarClip("QuindarIntro2525", QuindarIntroHz);
+                if (quindarOutro == null) quindarOutro = CreateQuindarClip("QuindarOutro2475", QuindarOutroHz);
                 voiceSource.volume = vol;
                 voiceSource.clip = clip;
-                voiceSource.Play();
-                return clip.length;
+                quindarInSource.volume = vol * QuindarLevel;
+                quindarOutSource.volume = vol * QuindarLevel;
+                quindarInSource.clip = quindarIntro;
+                quindarOutSource.clip = quindarOutro;
+                // Beep, then the voice, then the key-up beep once the last word is out.
+                double t0 = AudioSettings.dspTime + QuindarLead;
+                double voiceAt = t0 + quindarIntro.length + QuindarGapIn;
+                double outroAt = voiceAt + clip.length + QuindarGapOut;
+                quindarInSource.PlayScheduled(t0);
+                voiceSource.PlayScheduled(voiceAt);
+                quindarOutSource.PlayScheduled(outroAt);
+                return (float)(outroAt - t0) + quindarOutro.length + QuindarLead;
             }
             PlayBlip();
             return 0.18f;

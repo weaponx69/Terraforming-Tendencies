@@ -501,6 +501,14 @@ namespace GameDevTV.RTS.UI.Components
                 weeks = projectCard.Shifts;
 
             string weekPart = weeks > 0 || !GameDevTV.RTS.MainGame.MainGameController.IsActive ? FormatWeekCost(weeks) : "Now";
+            // Part C (2026-12-11): MainGame build cards show crew-hours and workdays with the normal crew.
+            if (GameDevTV.RTS.MainGame.MainGameController.IsActive && command is BuildBuildingCommand bbc2 && bbc2.Building != null
+                && GameDevTV.RTS.MainGame.MainGameCardMap.TryGetMainGameId(bbc2.Building, out var mgId)
+                && GameDevTV.RTS.MainGame.MainGameData.CrewHoursFor(mgId) > 0f)
+            {
+                float ch = GameDevTV.RTS.MainGame.MainGameController.Instance?.Colony?.CrewHoursForJob(mgId) ?? GameDevTV.RTS.MainGame.MainGameData.CrewHoursFor(mgId);
+                weekPart = $"{System.Math.Round(ch)} crew-h";
+            }
             if (materialsCost > 0)
                 costLabel.text = $"{weekPart}\n{materialsCost} Mat";
             else

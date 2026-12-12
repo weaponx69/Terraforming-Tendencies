@@ -132,5 +132,15 @@ namespace GameDevTV.RTS.Tests
             Assert.LessOrEqual(MainGameTimeLapse.JumpMaxMsPerFrame, 4.0);
             Assert.Greater(MainGameTimeLapse.JumpMaxHoursPerFrame, 0);
         }
+
+        [Test]
+        public void HoldSpeed_DefaultsToTenTimes_SoTheSurveyWalkCanBeWatched()
+        {
+            Assert.AreEqual(MainGameTimeLapse.Speed.Fast, GameDevTV.RTS.UI.MainGameTimelineUI.DefaultRunSpeed);
+            Assert.AreEqual(10f, MainGameTimeLapse.MultiplierFor(GameDevTV.RTS.UI.MainGameTimelineUI.DefaultRunSpeed));
+            CollectionAssert.Contains(GameDevTV.RTS.UI.MainGameTimelineUI.RunSpeeds, MainGameTimeLapse.Speed.Fastest, "1000x is still one click away");
+            CollectionAssert.Contains(GameDevTV.RTS.UI.MainGameTimelineUI.RunSpeeds, MainGameTimeLapse.Speed.Hyper);
+        }
+
     }
 }

@@ -106,7 +106,8 @@ namespace GameDevTV.RTS.MainGame
         {
             var colony = ctrl != null ? ctrl.Colony : null;
             int target = colony != null ? colony.CableJobTarget : -1;
-            if (target < 0 || !colony.TryGetCableProgress(target, out int laid, out int total))
+            // t478u: the CONNECTING POWER marker over the building carries the status now; no second label.
+            if (target < 0 || MainGameNoPowerMarker.Running || !colony.TryGetCableProgress(target, out int laid, out int total))
             {
                 if (labelGo != null) Object.Destroy(labelGo);
                 labelGo = null;
@@ -129,7 +130,7 @@ namespace GameDevTV.RTS.MainGame
                 labelText.outlineColor = new Color(0.1f, 0.07f, 0f, 1f);
                 labelText.raycastTarget = false;
             }
-            labelText.text = MainGameColony.CableProgressText(laid, total);
+            labelText.text = colony.CableStatusText();
             labelGo.transform.position = TileWorld(ctrl, target) + Vector3.up * 9f;
         }
     }

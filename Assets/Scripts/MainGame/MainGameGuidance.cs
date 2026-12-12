@@ -68,8 +68,7 @@ namespace GameDevTV.RTS.MainGame
                 && colony.IsSecondAquiferUnderConstruction()
                 && colony.TryGetSecondAquiferBuildWeeks(out int aquiferDone, out int aquiferTotal))
             {
-                float frac = colony.SecondAquiferFrac();
-                string left = MainGameColonyTime.FormatSiteProgress(aquiferDone, aquiferTotal, frac, colony.RealtimeClock);
+                string left = colony.SecondAquiferProgressText() ?? "";
                 if (!lead.Contains(left))
                     return lead + $" Run 10x/100x/1000x so work hours pass — {left} (pause freezes progress)." + extra;
             }
@@ -129,9 +128,8 @@ namespace GameDevTV.RTS.MainGame
             if (colony.IsSecondAquiferUnderConstruction()
                 && colony.TryGetSecondAquiferBuildWeeks(out int aqDone, out int aqTotal))
             {
-                float frac = colony.SecondAquiferFrac();
                 sb.Append("Second aquifer ")
-                    .Append(MainGameColonyTime.FormatSiteProgress(aqDone, aqTotal, frac, colony.RealtimeClock))
+                    .Append(colony.SecondAquiferProgressText() ?? "")
                     .Append(" — crews build 08:00-17:00 (10x/100x/1000x). ");
                 if (colony.Research != null
                     && !colony.Research.IsUnlocked(MainGameResearchId.FasterBuild)

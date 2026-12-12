@@ -46,7 +46,7 @@ namespace GameDevTV.RTS.Tests
             Assert.AreEqual("", reason);
             Assert.AreEqual(MainGameHydroRackState.Building, c.HydroRackState);
             Assert.AreEqual(0, c.HydroRackWeeksDone);
-            Assert.AreEqual(MainGameData.HydroRackBuildWeeks, c.HydroRackWeeksTotal);
+            Assert.AreEqual(MainGameColony.HydroFitCrewHours(0), c.HydroRackWeeksTotal);
             Assert.AreEqual(have - MainGameData.HydroRackMineralCost, c.GetStock(MainGameResourceId.Minerals));
         }
 
@@ -96,7 +96,7 @@ namespace GameDevTV.RTS.Tests
 
             var log1 = c.EndWeek();
             Assert.AreEqual(MainGameHydroRackState.Building, c.HydroRackState, string.Join(" | ", log1));
-            Assert.AreEqual(1, c.HydroRackWeeksDone);
+            Assert.AreEqual(MainGameColony.HydroFitCrewHours(0) / 2, c.HydroRackWeeksDone);
             Assert.AreEqual(startFood - 84, c.Rations, "no harvest until the rack is finished");
 
             var log2 = c.EndWeek();
@@ -137,15 +137,15 @@ namespace GameDevTV.RTS.Tests
             c.EndWeek();
             var snap = c.CaptureSnapshot(i => new Vector2Int(i, 0));
             Assert.AreEqual((int)MainGameHydroRackState.Building, snap.hydroRackState);
-            Assert.AreEqual(1, snap.hydroRackWeeksDone);
+            Assert.AreEqual(MainGameColony.HydroFitCrewHours(0) / 2, snap.hydroRackWeeksDone);
 
             string json = JsonUtility.ToJson(snap);
             var loaded = MainGameColony.CreateLanding();
             loaded.StartMainGame();
             loaded.ApplySnapshot(JsonUtility.FromJson<MainGameColonySnapshot>(json), t => t.index);
             Assert.AreEqual(MainGameHydroRackState.Building, loaded.HydroRackState);
-            Assert.AreEqual(1, loaded.HydroRackWeeksDone);
-            Assert.AreEqual(2, loaded.HydroRackWeeksTotal);
+            Assert.AreEqual(MainGameColony.HydroFitCrewHours(0) / 2, loaded.HydroRackWeeksDone);
+            Assert.AreEqual(MainGameColony.HydroFitCrewHours(0), loaded.HydroRackWeeksTotal);
 
             // Old snapshots without the new fields default to ReadyToFit.
             var old = JsonUtility.FromJson<MainGameColonySnapshot>("{\"week\":3,\"rations\":900}");
@@ -218,7 +218,7 @@ namespace GameDevTV.RTS.Tests
             Assert.IsTrue(c.TryStartHydroRackFit(1, out reason), reason);
             Assert.AreEqual(before - MainGameData.HydroRack2MineralCost, c.GetStock(MainGameResourceId.Minerals));
             Assert.AreEqual(MainGameHydroRackState.Building, c.HydroRackStateOf(1));
-            Assert.AreEqual(MainGameData.HydroRack2BuildWeeks, c.HydroRackWeeksTotalOf(1));
+            Assert.AreEqual(MainGameColony.HydroFitCrewHours(1), c.HydroRackWeeksTotalOf(1));
             Assert.IsFalse(c.TryStartHydroRackFit(1, out reason));
             StringAssert.Contains("already being fitted", reason);
             FinishJob(c);
@@ -280,7 +280,7 @@ namespace GameDevTV.RTS.Tests
             Assert.IsTrue(c.TryStartHydroRackUpgrade(0, out reason), reason);
             Assert.AreEqual(have - MainGameData.HydroRackMk2MineralCost, c.GetStock(MainGameResourceId.Minerals));
             Assert.IsTrue(c.HydroRackUpgradingOf(0));
-            Assert.AreEqual(MainGameData.HydroRackMk2BuildWeeks, c.HydroRackWeeksTotalOf(0));
+            Assert.AreEqual(MainGameColony.HydroUpgradeCrewHours(1), c.HydroRackWeeksTotalOf(0));
             Assert.IsFalse(c.TryStartHydroRackUpgrade(0, out reason));
             StringAssert.Contains("already being upgraded", reason);
 
@@ -298,7 +298,7 @@ namespace GameDevTV.RTS.Tests
             have = c.GetStock(MainGameResourceId.Minerals);
             Assert.IsTrue(c.TryStartHydroRackUpgrade(0, out reason), reason);
             Assert.AreEqual(have - MainGameData.HydroRackMk3MineralCost, c.GetStock(MainGameResourceId.Minerals));
-            Assert.AreEqual(MainGameData.HydroRackMk3BuildWeeks, c.HydroRackWeeksTotalOf(0));
+            Assert.AreEqual(MainGameColony.HydroUpgradeCrewHours(2), c.HydroRackWeeksTotalOf(0));
             FinishJob(c);
             Assert.AreEqual(3, c.HydroRackLevelOf(0));
             Assert.IsFalse(c.CanUpgradeHydroRack(0));
@@ -334,7 +334,7 @@ namespace GameDevTV.RTS.Tests
             var snap = c.CaptureSnapshot(i => new Vector2Int(i, 0));
             Assert.AreEqual(2, snap.hydroRackLevel);
             Assert.AreEqual((int)MainGameHydroRackState.Building, snap.hydroRack2State);
-            Assert.AreEqual(1, snap.hydroRack2WeeksDone);
+            Assert.AreEqual(MainGameColony.HydroFitCrewHours(1) / 2, snap.hydroRack2WeeksDone);
 
             var loaded = MainGameColony.CreateLanding();
             loaded.StartMainGame();
@@ -342,8 +342,8 @@ namespace GameDevTV.RTS.Tests
             Assert.AreEqual(MainGameHydroRackState.Complete, loaded.HydroRackStateOf(0));
             Assert.AreEqual(2, loaded.HydroRackLevelOf(0));
             Assert.AreEqual(MainGameHydroRackState.Building, loaded.HydroRackStateOf(1));
-            Assert.AreEqual(1, loaded.HydroRackWeeksDoneOf(1));
-            Assert.AreEqual(MainGameData.HydroRack2BuildWeeks, loaded.HydroRackWeeksTotalOf(1));
+            Assert.AreEqual(MainGameColony.HydroFitCrewHours(1) / 2, loaded.HydroRackWeeksDoneOf(1));
+            Assert.AreEqual(MainGameColony.HydroFitCrewHours(1), loaded.HydroRackWeeksTotalOf(1));
 
             // A slot saved by step (a): first rack online, no level or second-rack fields.
             var old = JsonUtility.FromJson<MainGameColonySnapshot>("{\"week\":5,\"rations\":800,\"hydroRackState\":2,\"hydroRackWeeksDone\":2,\"hydroRackWeeksTotal\":2}");
@@ -376,7 +376,7 @@ namespace GameDevTV.RTS.Tests
             var bay = StarshipInteriorLayout.Effective(MainGameColony.HydroponicsKitBayIndex, c);
             Assert.AreEqual(StarshipBayKind.HydroponicsRack, bay.Kind);
             StringAssert.Contains("Mk I", bay.Sub);
-            StringAssert.Contains("Next: Mk II, 55 meals, 2 water a week, 8 Materials, 2 weeks", bay.Description);
+            StringAssert.Contains("Next: Mk II, 55 meals, 2 water a week, 8 Materials, 24 crew-hours", bay.Description);
             Assert.IsTrue(c.TryStartHydroRackUpgrade(0, out _));
             bay = StarshipInteriorLayout.Effective(MainGameColony.HydroponicsKitBayIndex, c);
             StringAssert.Contains("Mk I → Mk II", bay.Sub);

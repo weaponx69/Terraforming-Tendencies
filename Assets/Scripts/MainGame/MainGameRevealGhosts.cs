@@ -147,6 +147,7 @@ namespace GameDevTV.RTS.MainGame
             if (!MainGameController.IsActive || Instance == null) return;
             var colony = MainGameController.Instance?.Colony;
             if (colony == null) return;
+            PruneCoveredIceGhosts();
             for (int i = 0; i < colony.Board.Tiles.Count; i++)
                 Instance.TryEnsureIceAt(i);
         }
@@ -157,6 +158,30 @@ namespace GameDevTV.RTS.MainGame
         {
             MainGameBuildingRegistry.Invalidate();
             Instance?.RemoveAtCell(ColonyTileGrid.WorldToCell(world));
+            PruneCoveredIceGhosts();
+        }
+
+        /// <summary>
+        /// Brian t472u: the first Ice Aquifer ghost never went away, so a second aquifer could be built on the same deposit. Drops
+        /// every ice ghost whose deposit already has an Ice Aquifer built or under construction. Other deposits keep theirs.
+        /// </summary>
+        public static void PruneCoveredIceGhosts()
+        {
+            if (Instance == null || !MainGameController.IsActive) return;
+            var ctrl = MainGameController.Instance;
+            var colony = ctrl?.Colony;
+            if (colony == null) return;
+            var drop = new List<string>();
+            foreach (var kv in Instance.ghosts)
+            {
+                if (!kv.Key.StartsWith("ice:", System.StringComparison.Ordinal)) continue;
+                var parts = kv.Key.Split(':');
+                if (parts.Length != 3 || !int.TryParse(parts[1], out int cx) || !int.TryParse(parts[2], out int cy)) continue;
+                if (!ctrl.TryGetTileIndex(ColonyTileGrid.CellToWorld(new Vector2Int(cx, cy), 0f), out int iceTile)) continue;
+                // Covered by an aquifer, or no longer a ghost-worthy pad (a hidden second ice must not show one after a load).
+                if (colony.IceDepositHasAquifer(iceTile) || !colony.ShouldShowAquiferGhost(iceTile)) drop.Add(kv.Key);
+            }
+            foreach (string k in drop) Instance.RemoveGhostKey(k);
         }
 
         void SyncAlreadyRevealed()
@@ -333,23 +358,8 @@ namespace GameDevTV.RTS.MainGame
         /// True when a finished or in-progress Ice Aquifer already sits within harvest range of this ice pad.
         /// Uses colony board tiles — mesh pivots can land WorldToCell on a neighbor and wrongly hide the second-ice ghost.
         /// </summary>
-        public static bool AquiferCoversBoardIce(MainGameColony colony, int iceTile)
-        {
-            if (colony == null || iceTile < 0 || iceTile >= colony.Board.Tiles.Count) return false;
-            for (int i = 0; i < colony.Board.Tiles.Count; i++)
-            {
-                var t = colony.Board.At(i);
-                if (t.Building != MainGameBuildingId.Aquifer || t.Broken) continue;
-                if (colony.Dist(i, iceTile) <= MainGameData.HarvestRange) return true;
-            }
-            for (int i = 0; i < colony.Board.Sites.Count; i++)
-            {
-                var s = colony.Board.Sites[i];
-                if (s.Id != MainGameBuildingId.Aquifer) continue;
-                if (colony.Dist(s.Tile, iceTile) <= MainGameData.HarvestRange) return true;
-            }
-            return false;
-        }
+        public static bool AquiferCoversBoardIce(MainGameColony colony, int iceTile) =>
+            colony != null && colony.IceDepositHasAquifer(iceTile);
 
         static bool OccupiedBy(Vector2Int cell, BuildingSO building)
         {

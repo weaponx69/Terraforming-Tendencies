@@ -23,6 +23,16 @@ namespace GameDevTV.RTS.MainGame
 
         static readonly Color TextColor = new(1f, 0.86f, 0.2f, 1f);
         static readonly Color PlateColor = new(0.16f, 0.03f, 0.02f, 1f);
+        // Brian t478u: while a crew is on the line the marker turns into a CONNECTING POWER sign with the live crew status.
+        public const string ConnectingText = "CONNECTING POWER";
+        static readonly Color ConnectingTextColor = new(1f, 0.9f, 0.25f, 1f);
+        static readonly Color ConnectingPlateColor = new(0.04f, 0.1f, 0.24f, 1f);
+        /// <summary>True while a marker component is running (the old small cable label stands down).</summary>
+        public static bool Running { get; private set; }
+
+        /// <summary>Marker text for a building a cable crew is connecting: the headline plus the live status line.</summary>
+        public static string ConnectingLabel(MainGameColony colony) =>
+            ConnectingText + "\n<size=60%>" + (colony != null ? colony.CableStatusText() : "") + "</size>";
 
         readonly Dictionary<int, Marker> markers = new();
         readonly List<int> remove = new();
@@ -33,6 +43,7 @@ namespace GameDevTV.RTS.MainGame
             public GameObject Root;
             public TextMeshProUGUI Text;
             public UnityEngine.UI.Image Plate;
+            public bool Connecting;
         }
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
@@ -59,8 +70,11 @@ namespace GameDevTV.RTS.MainGame
         public static float PulseWave(float unscaledTime) =>
             0.5f + 0.5f * Mathf.Sin(unscaledTime * PulseHz * 2f * Mathf.PI);
 
+        void OnDisable() => Running = false;
+
         void Update()
         {
+            Running = true;
             if (!MainGameController.IsActive || MainGameController.Instance == null || MainGameController.Instance.Colony == null)
             {
                 HideAll();
@@ -81,7 +95,8 @@ namespace GameDevTV.RTS.MainGame
             var want = new HashSet<int>();
             foreach (var t in colony.Board.Tiles)
             {
-                if (!ShowsFor(colony, t.Index)) continue;
+                bool connecting = colony.CableJobActive && colony.CableJobTarget == t.Index;
+                if (!connecting && !ShowsFor(colony, t.Index)) continue;
                 if (!ctrl.TryGetCell(t.Index, out Vector2Int cell)) continue;
                 want.Add(t.Index);
                 if (!markers.TryGetValue(t.Index, out var m) || m.Root == null)
@@ -89,6 +104,13 @@ namespace GameDevTV.RTS.MainGame
                     m = Create();
                     markers[t.Index] = m;
                 }
+                if (m.Connecting != connecting)
+                {
+                    m.Connecting = connecting;
+                    m.Root.GetComponent<RectTransform>().sizeDelta = connecting ? new Vector2(500f, 70f) : new Vector2(150f, 40f);
+                    if (!connecting) m.Text.text = MarkerText;
+                }
+                if (connecting) m.Text.text = ConnectingLabel(colony);
                 Vector3 p = ColonyTileGrid.CellToWorldOnGround(cell);
                 p.y = RoofY(cell, p.y) + HeightAboveRoof;
                 m.Root.transform.position = p;
@@ -189,11 +211,12 @@ namespace GameDevTV.RTS.MainGame
                 }
                 float pulse = Mathf.Lerp(0.88f, 1.22f, w);
                 m.Root.transform.localScale = Vector3.one * (CanvasScale * distScale * pulse);
-                var c = TextColor;
-                c.a = Mathf.Lerp(0.55f, 1f, w);
+                var c = m.Connecting ? ConnectingTextColor : TextColor;
+                c.a = m.Connecting ? Mathf.Lerp(0.8f, 1f, w) : Mathf.Lerp(0.55f, 1f, w);
                 m.Text.color = c;
-                var pc = PlateColor;
-                pc.a = Mathf.Lerp(0.7f, 0.95f, w);
+                var pc = m.Connecting ? ConnectingPlateColor : PlateColor;
+                // t478u: the connecting sign stays see-through so the crew and cable below it can still be watched.
+                pc.a = m.Connecting ? 0.45f : Mathf.Lerp(0.7f, 0.95f, w);
                 m.Plate.color = pc;
             }
         }

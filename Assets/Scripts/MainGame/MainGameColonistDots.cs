@@ -105,6 +105,11 @@ namespace GameDevTV.RTS.MainGame
             public Transform[] Bones;
             public Renderer Scanner;
             public float Phase, MoveW, SpeedSm, AnimT, BodyOff, GroundY;
+            // Individual look (Brian t495u): every colonist gets their own cadence, sway and scanner-sweep seeds so a pair
+            // never moves in lockstep. Cadence is the stride-frequency multiplier (about 0.90-0.94 or 1.06-1.10).
+            public float Cadence = 1f, SwayMul = 1f, SweepFreq = 1f, SeedA, SeedB, ScanOff, FaceYaw;
+            public int Lane = -1;
+            public bool ScanSeen, FaceSeen;
             public bool HasGround;
             // Volunteer build loop (t64u, visual only): build at the pad, walk to the pile, carry a load back.
             public Vector3 WorkHome;
@@ -112,7 +117,38 @@ namespace GameDevTV.RTS.MainGame
             public float WorkTimer = 3f;
             public bool Working, Carrying;
             public Renderer ToolR, SparkR, CarryR;
+            // PK 42A crew lift: -1 none, 0 leaving the ship (hatch → bridge → cage → ground), 1 boarding (ground → cage → hatch).
+            public int LiftWay = -1;
+            public bool Elevated;        // on the bridge or the cage: feet follow the deck, not the Mars ground
+            public bool PendingEnter;    // walking to the line at the tower base to board
+            public bool AfterLiftCp;     // after the ride: hidden inside the Starship (else walk to AfterLift)
+            public bool SurveyExitDone;  // Survey Team: already came down the lift for this walk
+            public Vector3 AfterLift, LiftFrom, LiftLand;
+            // PK 42B: steered walk (route round the ship's footprint, look-ahead probes, personal space).
+            public readonly List<Vector3> Via = new List<Vector3>();
+            public int ViaAt, SteerSide = 1;
+            public Vector3 RouteTo;
+            public float SteerT;
+            public bool Steering, SteerGiveUp;
+            // PK 42C: this colonist's own brain output (visual only) and their idle habits.
+            public float BrainPace = 1f, Slouch, GlanceEvery = 8f, GlanceT = -1f, GlanceYaw, GlanceTarget;
+            public bool Chatty, HasBrain;
+            public ColonistBehaviour Behaviour;
+            public int ChatWith = -1;
+            public float ChatUntil, ChatCooldown;
+            public GameObject CueRoot;
+            public TMPro.TextMeshProUGUI CueText;
+            public UnityEngine.UI.Image CuePlate;
+            public string CueShown;
         }
+
+        // ── PK 42A (Brian t495u-t507u): the upper airlock hatch and the crew lift are the only way off and back onto the ship. ──
+        readonly StarshipCrewLift lift = new();
+        /// <summary>The crew lift state machine (cage height and the ride queue).</summary>
+        public StarshipCrewLift CrewLift => lift;
+        int liftQueueNext;
+        float lastCageT = -1f;
+        Transform lastCageCp;
 
         readonly Dictionary<int, Dot> dots = new();
         readonly Dictionary<int, Vector3> tileWorld = new();
@@ -277,21 +313,293 @@ namespace GameDevTV.RTS.MainGame
                 lastWeek = colony.Week;
             }
 
-            SyncSurveyTeam(colony);
             float dt = Time.deltaTime; // scaled: 0 while paused, faster at 2x/4x
+            if (dt > 0f) UpdateLift(dt);
+            SyncSurveyTeam(colony);
+            TickBrains(colony);
             if (dt <= 0f) return;
+            PrepareSteering();
             // Only walking dots need per-frame work; settled dots keep the position and visibility RefreshTargets gave them.
             foreach (var d in dots.Values)
             {
-                if (d.Progress >= 1f) continue;
-                d.Progress = Mathf.Min(1f, d.Progress + dt / d.Duration);
-                Vector3 p = Vector3.Lerp(d.From, d.To, d.Progress);
+                if (d.Progress >= 1f || d.LiftWay >= 0) continue;
+                if (!SteerWalk(d, dt, out Vector3 p))
+                {
+                    d.Progress = Mathf.Min(1f, d.Progress + dt / d.Duration);
+                    p = Vector3.Lerp(d.From, d.To, d.Progress);
+                }
                 d.T.position = p;
                 SetDotShown(d, !InsideCommandPost(p));
                 if (d.Progress >= 1f)
+                {
                     SetDotShown(d, !d.Indoor);
+                    if (d.PendingEnter) ArrivedAtLiftLine(d);
+                }
             }
             UpdateWork(dt);
+        }
+
+        // ── PK 42C: each colonist's own brain (visual layer: reads stats, never writes them) ──
+
+        readonly MainGameColonistBrain brain = new MainGameColonistBrain();
+        /// <summary>The per-colonist brain (3 Hz staggered decisions).</summary>
+        public MainGameColonistBrain Brain => brain;
+        const float SocialScanSeconds = 0.5f;
+        const float ChatRangeUnits = 2.2f;   // about 5.5 m
+        const float CueCanvasScale = 0.0042f;
+        float nextSocialScan;
+        readonly List<Dot> socialScratch = new List<Dot>();
+
+        /// <summary>Colonist ids chatting right now (pairs), for tests and diagnostics.</summary>
+        public int ChatPartner(int colonistId) => dots.TryGetValue(colonistId, out var d) ? d.ChatWith : -1;
+
+        void TickBrains(MainGameColony colony)
+        {
+            float now = Time.unscaledTime;
+            brain.Tick(colony.Roster, now, MainGameWorkday.OffDuty);
+            var ids = brain.DecidedThisTick;
+            for (int i = 0; i < ids.Count; i++)
+            {
+                if (!dots.TryGetValue(ids[i], out var d) || !brain.TryGet(ids[i], out var b)) continue;
+                d.Behaviour = b;
+                d.HasBrain = true;
+                d.BrainPace = b.Pace;
+                d.Slouch = b.Slouch;
+                d.GlanceEvery = b.GlanceEvery;
+                d.Chatty = b.Chatty;
+            }
+            bool outpaced = Outpaced();
+            if (!outpaced && now >= nextSocialScan)
+            {
+                nextSocialScan = now + SocialScanSeconds;
+                UpdateChats(now);
+            }
+            UpdateCues(outpaced);
+        }
+
+        bool CanChat(Dot d) =>
+            d.T != null && d.R != null && d.R.enabled && d.HasBrain && d.Progress >= 1f && d.LiftWay < 0 && !d.PendingEnter
+            && !d.Working && !d.Carrying && !d.Elevated && d.State != ColonistState.Surveying && d.State != ColonistState.Building
+            && d.ColonistId != ControlledId;
+
+        void EndChat(Dot d, float now)
+        {
+            if (d.ChatWith < 0) return;
+            float r = Frac(d.ColonistId * 0.31f + now * 0.013f);
+            d.ChatCooldown = now + Mathf.Lerp(25f, 45f, r);
+            d.ChatWith = -1;
+        }
+
+        void UpdateChats(float now)
+        {
+            socialScratch.Clear();
+            foreach (var d in dots.Values)
+            {
+                if (d.ChatWith >= 0)
+                {
+                    bool keep = now < d.ChatUntil && CanChat(d) && dots.TryGetValue(d.ChatWith, out var m) && m.ChatWith == d.ColonistId && CanChat(m);
+                    if (!keep) EndChat(d, now);
+                    continue;
+                }
+                if (CanChat(d) && d.Chatty && now >= d.ChatCooldown) socialScratch.Add(d);
+            }
+            for (int i = 0; i < socialScratch.Count; i++)
+            {
+                var a = socialScratch[i];
+                if (a.ChatWith >= 0) continue;
+                for (int j = i + 1; j < socialScratch.Count; j++)
+                {
+                    var b = socialScratch[j];
+                    if (b.ChatWith >= 0 || !MainGameColonistBrain.WantsChat(a.Behaviour, b.Behaviour)) continue;
+                    Vector3 off = a.T.position - b.T.position;
+                    off.y = 0f;
+                    if (off.sqrMagnitude > ChatRangeUnits * ChatRangeUnits) continue;
+                    float len = Mathf.Lerp(4f, 8f, Frac((a.ColonistId * 7 + b.ColonistId * 3) * 0.137f + now * 0.01f));
+                    a.ChatWith = b.ColonistId; b.ChatWith = a.ColonistId;
+                    a.ChatUntil = b.ChatUntil = now + len;
+                    break;
+                }
+            }
+        }
+
+        void UpdateCues(bool outpaced)
+        {
+            var cam = PlayerInput.Instance != null && PlayerInput.Instance.GameplayCamera != null ? PlayerInput.Instance.GameplayCamera : Camera.main;
+            foreach (var d in dots.Values)
+            {
+                string want = null;
+                bool chat = false;
+                if (!outpaced && d.HasBrain && d.T != null && d.R != null && d.R.enabled && d.Body != null)
+                {
+                    want = MainGameColonistBrain.CueText(d.Behaviour, d.PendingEnter || d.LiftWay == 1);
+                    if (want == null && d.ChatWith >= 0) { want = MainGameColonistBrain.ChatCue; chat = true; }
+                }
+                if (want == null)
+                {
+                    if (d.CueRoot != null && d.CueRoot.activeSelf) d.CueRoot.SetActive(false);
+                    continue;
+                }
+                if (d.CueRoot == null) CreateCue(d);
+                if (!d.CueRoot.activeSelf) d.CueRoot.SetActive(true);
+                if (d.CueShown != want)
+                {
+                    d.CueShown = want;
+                    d.CueText.text = want;
+                    d.CueText.color = chat ? new Color(0.12f, 0.16f, 0.24f, 1f) : new Color(1f, 0.86f, 0.2f, 1f);
+                    d.CuePlate.color = chat ? new Color(0.92f, 0.95f, 1f, 0.9f) : new Color(0.16f, 0.03f, 0.02f, 0.88f);
+                    d.CueRoot.GetComponent<RectTransform>().sizeDelta = new Vector2(Mathf.Max(70f, 17f * want.Length + 26f), 34f);
+                }
+                Vector3 head = d.Body.position + Vector3.up * 0.98f;
+                d.CueRoot.transform.position = head;
+                if (cam != null)
+                {
+                    d.CueRoot.transform.rotation = cam.transform.rotation;
+                    float dist = Vector3.Distance(cam.transform.position, head);
+                    d.CueRoot.transform.localScale = Vector3.one * (CueCanvasScale * Mathf.Clamp(dist / 6f, 0.8f, 6f));
+                }
+            }
+        }
+
+        void CreateCue(Dot d)
+        {
+            var root = new GameObject("ColonistCue_" + d.ColonistId);
+            root.transform.SetParent(dotsRoot, false);
+            var canvas = root.AddComponent<Canvas>();
+            canvas.renderMode = RenderMode.WorldSpace;
+            canvas.sortingOrder = 40;
+            root.GetComponent<RectTransform>().sizeDelta = new Vector2(120f, 34f);
+            root.transform.localScale = Vector3.one * CueCanvasScale;
+            var plateGo = new GameObject("Plate");
+            plateGo.transform.SetParent(root.transform, false);
+            var plate = plateGo.AddComponent<UnityEngine.UI.Image>();
+            plate.raycastTarget = false;
+            var prt = plate.rectTransform;
+            prt.anchorMin = Vector2.zero; prt.anchorMax = Vector2.one; prt.offsetMin = Vector2.zero; prt.offsetMax = Vector2.zero;
+            var textGo = new GameObject("Text");
+            textGo.transform.SetParent(root.transform, false);
+            var tmp = textGo.AddComponent<TMPro.TextMeshProUGUI>();
+            tmp.fontSize = 24f;
+            tmp.fontStyle = TMPro.FontStyles.Bold;
+            tmp.alignment = TMPro.TextAlignmentOptions.Center;
+            tmp.raycastTarget = false;
+            tmp.textWrappingMode = TMPro.TextWrappingModes.NoWrap;
+            var font = Resources.Load<TMPro.TMP_FontAsset>("Fonts & Materials/LiberationSans SDF");
+            if (font != null) tmp.font = font;
+            var trt = tmp.rectTransform;
+            trt.anchorMin = Vector2.zero; trt.anchorMax = Vector2.one; trt.offsetMin = Vector2.zero; trt.offsetMax = Vector2.zero;
+            d.CueRoot = root;
+            d.CueText = tmp;
+            d.CuePlate = plate;
+            d.CueShown = null;
+        }
+
+        // ── PK 42B: real floor, slope and obstacle sensing for outdoor walkers (visual layer; sim timing untouched) ──
+
+        /// <summary>Kill switch for the steered walk (false = the old straight glide).</summary>
+        public static bool SteerEnabled = true;
+        /// <summary>Starship footprint margin for the look-ahead probes (world units, ~0.25 m).</summary>
+        const float SteerHullMargin = 0.1f;
+        const float FootprintRefreshSeconds = 2f;
+        readonly List<WalkFootprint> footprints = new List<WalkFootprint>();
+        readonly List<(int id, Vector3 pos)> steerPeople = new List<(int, Vector3)>();
+        readonly List<Vector3> steerOthers = new List<Vector3>();
+        float nextFootprintRefresh;
+        Transform steerCp;
+        MainGameWalkSteering.GroundFn steerGround;
+        MainGameWalkSteering.BlockedFn steerHull;
+
+        /// <summary>Finished-building footprints the walkers steer round (read-only copy for tests and diagnostics).</summary>
+        public IReadOnlyList<WalkFootprint> WalkFootprints => footprints;
+
+        void PrepareSteering()
+        {
+            if (!SteerEnabled) return;
+            steerGround ??= p => PadGround(p, ColonyTileGrid.SampleGroundY(p));
+            steerHull ??= p => steerCp != null && GameDevTV.RTS.Units.StarshipCommandPostMesh.InsideVisualFootprint(steerCp, p, SteerHullMargin);
+            var cp = CpVisual();
+            steerCp = cp != null && GameDevTV.RTS.Units.StarshipCommandPostMesh.UseStarship ? cp : null;
+            if (Time.unscaledTime >= nextFootprintRefresh)
+            {
+                nextFootprintRefresh = Time.unscaledTime + FootprintRefreshSeconds;
+                RefreshFootprints(cp);
+            }
+            steerPeople.Clear();
+            foreach (var d in dots.Values)
+                if (d.T != null && d.R != null && d.R.enabled && !d.Indoor && !d.Elevated && d.LiftWay < 0)
+                    steerPeople.Add((d.ColonistId, d.T.position));
+        }
+
+        void RefreshFootprints(Transform cp)
+        {
+            footprints.Clear();
+            foreach (var bb in FindObjectsByType<GameDevTV.RTS.Units.BaseBuilding>(FindObjectsSortMode.None))
+            {
+                if (bb == null || !bb.isActiveAndEnabled) continue;
+                if (cp != null && (bb.transform == cp || cp.IsChildOf(bb.transform) || bb.transform.IsChildOf(cp))) continue;
+                if (bb.BuildingSO != null && bb.BuildingSO.Name.IndexOf("Command Post", System.StringComparison.OrdinalIgnoreCase) >= 0) continue;
+                if (bb.TryGetComponent<MainGameConstruction>(out var job) && !job.IsFinished) continue; // scaffolding: builders work in it
+                float baseY = bb.transform.position.y;
+                bool any = false;
+                Bounds b = default;
+                foreach (var r in bb.GetComponentsInChildren<MeshRenderer>(false))
+                {
+                    if (r == null || !r.enabled) continue;
+                    var rb = r.bounds;
+                    if (rb.min.y > baseY + 1.2f || rb.size.x > 12f || rb.size.z > 12f) continue; // labels, markers, cables
+                    if (!any) { b = rb; any = true; } else b.Encapsulate(rb);
+                }
+                if (!any) continue;
+                footprints.Add(new WalkFootprint(b.center, Mathf.Min(b.extents.x, 2.4f), Mathf.Min(b.extents.z, 2.4f)));
+            }
+        }
+
+        void PlanRoute(Dot d)
+        {
+            d.Via.Clear();
+            d.ViaAt = 0;
+            d.RouteTo = d.To;
+            if (steerCp != null)
+                GameDevTV.RTS.Units.StarshipCommandPostMesh.RouteAroundHull(steerCp, d.T.position, d.To, d.Via,
+                    GameDevTV.RTS.Units.StarshipCommandPostMesh.RouteClearWorld, visualFootprint: true);
+        }
+
+        /// <summary>
+        /// One frame of a steered walk at 1 m/s: follow the footprint route, probe ahead for the ship, buildings, steep
+        /// ground and other colonists. False for quick slot shuffles and 100x+ (those keep the straight glide).
+        /// </summary>
+        bool SteerWalk(Dot d, float dt, out Vector3 p)
+        {
+            p = default;
+            if (!SteerEnabled || d.Duration <= 0.35f || Outpaced() || d.T == null) { d.Steering = false; return false; }
+            if (!d.Steering || d.Progress <= 0f)
+            {
+                d.Steering = true;
+                d.SteerT = 0f;
+                d.SteerGiveUp = false;
+                PlanRoute(d);
+            }
+            else if ((d.RouteTo - d.To).sqrMagnitude > 1e-4f) PlanRoute(d);
+            d.SteerT += dt;
+            if (d.SteerT > d.Duration * 2.5f + 8f) d.SteerGiveUp = true; // never strand anyone: finish with the straight glide
+            Vector3 pos = d.T.position;
+            bool onVia = d.ViaAt < d.Via.Count;
+            Vector3 target = onVia ? d.Via[d.ViaAt] : d.To;
+            float step = VisualWalkSpeed * dt * (d.PendingEnter ? d.BrainPace : 1f); // PK 42C: own pace on their own walk aboard only
+            if (d.SteerGiveUp) p = Vector3.MoveTowards(pos, d.To, step);
+            else
+            {
+                steerOthers.Clear();
+                foreach (var o in steerPeople)
+                    if (o.id != d.ColonistId && (o.pos - pos).sqrMagnitude < 1.5f) steerOthers.Add(o.pos);
+                p = MainGameWalkSteering.Step(pos, target, step, steerGround, steerHull, footprints, steerOthers, ref d.SteerSide);
+            }
+            float fx = p.x - target.x, fz = p.z - target.z;
+            if (onVia && !d.SteerGiveUp && fx * fx + fz * fz < 0.3f * 0.3f) d.ViaAt++;
+            float ex = p.x - d.To.x, ez = p.z - d.To.z;
+            bool arrived = d.ViaAt >= d.Via.Count && ex * ex + ez * ez < 1e-6f || d.SteerGiveUp && (p - d.To).sqrMagnitude < 1e-6f;
+            if (arrived) { p = d.To; d.Steering = false; }
+            d.Progress = arrived ? 1f : Mathf.Clamp(d.SteerT / Mathf.Max(0.01f, d.Duration), 0.001f, 0.999f);
+            return true;
         }
 
         // ── Volunteer build loop (Brian t64u). Visual only: the colonist's state, tile and the build timing are
@@ -327,6 +635,13 @@ namespace GameDevTV.RTS.MainGame
                 if (d.Progress < 1f)
                 {
                     if (d.HaulLeg == 0 && d.Working) { d.Working = false; SyncWorkProps(d); }
+                    continue;
+                }
+                // Brian t419u: the cable crew works the cable end, pulls the next length out along the route, and
+                // comes back to stake it down, so the player sees colonists laying the line.
+                if (IsCableCrewDot(d) && MainGamePowerCableVisuals.TryGetCableWorkSpots(out Vector3 cableTip, out Vector3 cableAhead))
+                {
+                    UpdateCableWork(d, dt, cableTip, cableAhead);
                     continue;
                 }
                 switch (d.HaulLeg)
@@ -366,6 +681,56 @@ namespace GameDevTV.RTS.MainGame
                         break;
                 }
             }
+        }
+
+        static bool IsCableCrewDot(Dot d)
+        {
+            var ctrl = MainGameController.Instance;
+            var col = ctrl != null ? ctrl.Colony : null;
+            if (col == null || !col.CableJobActive) return false;
+            foreach (var c in col.Roster)
+                if (c != null && c.Id == d.ColonistId) return col.IsCableCrew(c);
+            return false;
+        }
+
+        /// <summary>
+        /// Visual only, tied to the job's real-time phase (t461u): at a hookup the crew stands at the cable end with the
+        /// tool out; while the spool rolls out they walk beside the cable end (one pulling the cable) at the spool speed.
+        /// When the job ends they are released and walk back to the ship like any idle crew.
+        /// </summary>
+        static void UpdateCableWork(Dot d, float dt, Vector3 tip, Vector3 ahead)
+        {
+            var ctrl = MainGameController.Instance;
+            var col = ctrl != null ? ctrl.Colony : null;
+            if (col == null || !col.TryGetCableLay(out var phase, out _)) return;
+            Vector3 fwd = ahead - tip;
+            fwd.y = 0f;
+            fwd = fwd.sqrMagnitude > 1e-4f ? fwd.normalized : Vector3.forward;
+            Vector3 side = Vector3.Cross(Vector3.up, fwd);
+            float s = ((d.ColonistId & 1) == 0 ? 1f : -1f) * 0.32f;
+            Vector3 spot = tip + side * s - fwd * 0.35f;
+            spot.y = tip.y + DotLift;
+            Vector3 off = spot - d.T.position;
+            off.y = 0f;
+            float flat = off.magnitude;
+            bool pulling = (d.ColonistId & 1) == 0;
+            if (phase == MainGameColony.CableLayPhase.Unspooling)
+            {
+                if (d.Working || d.Carrying != pulling) { d.Working = false; d.Carrying = pulling; SyncWorkProps(d); }
+                float speed = Mathf.Max(MainGameColony.CableSpoolUnitsPerSecond * 1.05f, Mathf.Min(0.9f, flat * 1.5f));
+                d.T.position = Vector3.MoveTowards(d.T.position, spot, speed * dt);
+                d.HaulLeg = 2;
+                return;
+            }
+            // Walking in, or a hookup at either end.
+            if (flat > 0.6f)
+            {
+                if (d.Working || d.Carrying) { d.Working = false; d.Carrying = false; SyncWorkProps(d); }
+                StartLeg(d, spot, 2);
+                return;
+            }
+            if (d.Carrying) { d.Carrying = false; SyncWorkProps(d); }
+            if (!d.Working && phase != MainGameColony.CableLayPhase.Walking) { d.Working = true; SyncWorkProps(d); }
         }
 
         static void StartLeg(Dot d, Vector3 to, int leg)
@@ -495,6 +860,7 @@ namespace GameDevTV.RTS.MainGame
                 }
                 if (c.Id == ControlledId) continue; // item 28 (d): the player is walking this one
                 if (surveyOut && c.State == ColonistState.Surveying) continue; // PK 31: placed by SyncSurveyTeam
+                if (c.State != ColonistState.Surveying) d.SurveyExitDone = false;
                 if (d.Placed && d.Tile == tile && d.Indoor == indoor && (indoor || d.Slot == slot)) continue;
                 if (!TryTileWorld(ctrl, tile, out Vector3 center)) continue;
 
@@ -521,6 +887,7 @@ namespace GameDevTV.RTS.MainGame
                 {
                     target = center + SlotOffset(slot) + Vector3.up * DotLift;
                 }
+                bool wasCp = d.Tile == cpTile;
                 bool wasIndoor = d.Indoor;
                 bool tileChanged = d.Tile != tile;
                 d.Indoor = indoor;
@@ -535,8 +902,38 @@ namespace GameDevTV.RTS.MainGame
                     d.From = d.To = target;
                     d.Progress = 1f;
                     d.Placed = true;
+                    CancelLift(d);
                     SetDotShown(d, outdoors);
                     StopWork(d);
+                    continue;
+                }
+                // PK 42A: mid-ride or walking to the lift line: finish that first, then go where they are needed now.
+                if (d.LiftWay >= 0 || d.PendingEnter)
+                {
+                    d.AfterLift = target;
+                    d.AfterLiftCp = indoor && isCp;
+                    continue;
+                }
+                bool liftOk = LiftReady();
+                // Leaving the Starship: out through the upper airlock hatch, across the bridge and down the lift.
+                if (liftOk && !indoor && wasIndoor && wasCp)
+                {
+                    StopWork(d);
+                    d.AfterLift = target;
+                    d.AfterLiftCp = false;
+                    d.LiftLand = GameDevTV.RTS.Units.StarshipCommandPostMesh.LiftQueueSpot(CpVisual(), d.ColonistId & 1);
+                    d.LiftWay = 0;
+                    lift.Request(d.ColonistId, StarshipCrewLift.Way.Exit);
+                    SetDotShown(d, false);
+                    continue;
+                }
+                // Going aboard: walk to the line at the tower base, ride up, cross the bridge and in through the hatch.
+                if (liftOk && indoor && isCp && !wasIndoor)
+                {
+                    StopWork(d);
+                    d.AfterLift = target;
+                    d.AfterLiftCp = true;
+                    BeginLiftLineWalk(d);
                     continue;
                 }
                 // Indoor to indoor (a new dome changes who lives where): move unseen, no walk across the dirt.
@@ -569,6 +966,7 @@ namespace GameDevTV.RTS.MainGame
                 if (!alive.Contains(id)) removeScratch.Add(id);
             foreach (var id in removeScratch)
             {
+                if (dots[id].CueRoot != null) Destroy(dots[id].CueRoot);
                 if (dots[id].T != null) Destroy(dots[id].T.gameObject);
                 dots.Remove(id);
             }
@@ -622,6 +1020,18 @@ namespace GameDevTV.RTS.MainGame
             return new Vector3(packOrigin.x + horiz.x, packOrigin.y + DotLift, packOrigin.z + horiz.z);
         }
 
+        /// <summary>
+        /// Brian t495u: waypoints that carry a walker round the Starship hull (never through it) between a and b;
+        /// empty when the straight line is clear.
+        /// </summary>
+        public void RouteAroundHull(Vector3 a, Vector3 b, List<Vector3> via)
+        {
+            via.Clear();
+            var cp = CpVisual();
+            if (cp == null || !GameDevTV.RTS.Units.StarshipCommandPostMesh.UseStarship) return;
+            GameDevTV.RTS.Units.StarshipCommandPostMesh.RouteAroundHull(cp, a, b, via);
+        }
+
         /// <summary>PK 31: where the Survey Team leaves from and comes back to (the Command Post door / airlock stair).</summary>
         public bool TryGetSurveyDoor(out Vector3 door)
         {
@@ -630,7 +1040,11 @@ namespace GameDevTV.RTS.MainGame
             var colony = ctrl != null ? ctrl.Colony : null;
             if (colony == null) return false;
             if (!TryTileWorld(ctrl, colony.DotHomeTile(), out Vector3 center)) return false;
-            door = CommandPostDoor(center, 0, out _);
+            CacheCommandPost();
+            // PK 42A fix (Brian t522u): the team's door is where they actually step off the crew lift, so walks start there.
+            door = GameDevTV.RTS.Units.StarshipCommandPostMesh.UseStarship && commandPostVisual != null
+                ? GameDevTV.RTS.Units.StarshipCommandPostMesh.GroundExitSpot(commandPostVisual) + Vector3.up * DotLift
+                : CommandPostDoor(center, 0, out _);
             return true;
         }
 
@@ -649,7 +1063,14 @@ namespace GameDevTV.RTS.MainGame
                 if (c.State != ColonistState.Surveying) continue;
                 int myLane = lane++;
                 if (c.Id == ctl || !dots.TryGetValue(c.Id, out var d) || d.T == null) continue;
-                if (!m.TryGetSurveyorPose(myLane, out Vector3 p, out bool scanning, out float scanT)) continue;
+                if (!m.TryGetSurveyorPose(myLane, out Vector3 p, out bool scanning, out float scanT, out bool hidden)) continue;
+                if (d.Lane != myLane)
+                {
+                    SeedIndividual(d, d.ColonistId, myLane); // own gait, cadence sign and scan-sweep offset per surveyor
+                    d.ScanSeen = false;
+                    d.FaceSeen = false;
+                }
+                if (SurveyLift(d, myLane, m)) continue; // PK 42A: coming down / going up the crew lift
                 p.y += DotLift - 0.2f; // plan points sit 0.2 above the ground; dots ride DotLift above it
                 if (!d.T.gameObject.activeSelf) d.T.gameObject.SetActive(true);
                 d.T.position = p;
@@ -657,9 +1078,222 @@ namespace GameDevTV.RTS.MainGame
                 d.Progress = 1f;
                 d.Placed = true;
                 d.Indoor = false;
-                SetDotShown(d, !InsideCommandPost(p));
-                if (scanning) d.AnimT = scanT; // start the scanner sweep cycle on arrival
+                SetDotShown(d, !hidden && !m.TeamAboard && !InsideCommandPost(p)); // aboard for a break (or not yet out of the airlock): out of sight
+                // Start each surveyor's scanner sweep on their own arrival, at their own offset (never one shared clock).
+                if (scanning && !d.ScanSeen) { d.AnimT = scanT + d.ScanOff; d.ScanSeen = true; }
+                else if (!scanning) d.ScanSeen = false;
             }
+        }
+
+        // ── PK 42A: crew lift traversal (visual layer; work, builder and survey timing are not touched) ──
+
+        bool LiftReady()
+        {
+            var cp = CpVisual();
+            return cp != null && GameDevTV.RTS.Units.StarshipCommandPostMesh.UseStarship
+                && GameDevTV.RTS.Units.StarshipCommandPostMesh.EnsureCrewLiftCage(cp) != null;
+        }
+
+        static bool Outpaced() => MainGameTimeLapse.Instance != null && MainGameTimeLapse.Instance.SimOutpacesVisuals;
+
+        void CancelLift(Dot d)
+        {
+            if (d.LiftWay >= 0 || lift.Has(d.ColonistId)) lift.Remove(d.ColonistId);
+            d.LiftWay = -1;
+            d.Elevated = false;
+            d.PendingEnter = false;
+        }
+
+        void BeginLiftLineWalk(Dot d)
+        {
+            var cp = CpVisual();
+            Vector3 q = GameDevTV.RTS.Units.StarshipCommandPostMesh.LiftQueueSpot(cp, (liftQueueNext++) % 6) + Vector3.up * DotLift;
+            d.PendingEnter = true;
+            d.From = d.T.position;
+            d.To = q;
+            d.Progress = 0f;
+            d.Duration = Mathf.Max(0.4f, Vector3.Distance(d.From, q) / (VisualWalkSpeed * Mathf.Clamp(d.BrainPace, 0.5f, 1f)));
+            SetDotShown(d, true);
+        }
+
+        void ArrivedAtLiftLine(Dot d)
+        {
+            d.PendingEnter = false;
+            if (!d.AfterLiftCp)
+            {
+                StartWalk(d, d.AfterLift); // called back out before boarding
+                return;
+            }
+            d.LiftFrom = d.T.position - Vector3.up * DotLift;
+            d.LiftWay = 1;
+            lift.Request(d.ColonistId, StarshipCrewLift.Way.Enter);
+        }
+
+        static void StartWalk(Dot d, Vector3 to)
+        {
+            d.From = d.T.position;
+            d.To = to;
+            d.Progress = 0f;
+            d.Duration = Mathf.Max(0.4f, Vector3.Distance(d.From, to) / VisualWalkSpeed);
+            SetDotShown(d, true);
+        }
+
+        /// <summary>World pose (dot height) of a rider: hatch, bridge, cage floor (moving), ground. False when not queued.</summary>
+        bool LiftPose(Dot d, Transform cp, out Vector3 p, out bool shown, out bool elevated)
+        {
+            p = d.T.position;
+            shown = false;
+            elevated = false;
+            if (cp == null || !lift.TryGet(d.ColonistId, out var way, out var leg, out float u, out int slot)) return false;
+            Vector3 hatch = GameDevTV.RTS.Units.StarshipCommandPostMesh.AirlockHatchSpot(cp);
+            Vector3 bridge = GameDevTV.RTS.Units.StarshipCommandPostMesh.BridgeSpot(cp);
+            Vector3 top = GameDevTV.RTS.Units.StarshipCommandPostMesh.CageFloorSpot(cp, 1f, slot);
+            Vector3 bot = GameDevTV.RTS.Units.StarshipCommandPostMesh.CageFloorSpot(cp, 0f, slot);
+            Vector3 cage = GameDevTV.RTS.Units.StarshipCommandPostMesh.CageFloorSpot(cp, lift.Pos, slot);
+            if (way == StarshipCrewLift.Way.Exit)
+            {
+                switch (leg)
+                {
+                    case StarshipCrewLift.Leg.Waiting: p = hatch; shown = false; elevated = true; break;
+                    case StarshipCrewLift.Leg.ToCage:
+                        p = u < 0.4f ? Vector3.Lerp(hatch, bridge, u / 0.4f) : Vector3.Lerp(bridge, top, (u - 0.4f) / 0.6f);
+                        shown = true; elevated = true; break;
+                    case StarshipCrewLift.Leg.OnCage: p = cage; shown = true; elevated = true; break;
+                    case StarshipCrewLift.Leg.OffCage: p = Vector3.Lerp(bot, d.LiftLand, u); shown = true; elevated = true; break;
+                    default: p = d.LiftLand; shown = true; break;
+                }
+            }
+            else
+            {
+                switch (leg)
+                {
+                    case StarshipCrewLift.Leg.Waiting: p = d.LiftFrom; shown = true; break;
+                    case StarshipCrewLift.Leg.ToCage: p = Vector3.Lerp(d.LiftFrom, bot, u); shown = true; elevated = true; break;
+                    case StarshipCrewLift.Leg.OnCage: p = cage; shown = true; elevated = true; break;
+                    case StarshipCrewLift.Leg.OffCage:
+                        p = u < 0.6f ? Vector3.Lerp(top, bridge, u / 0.6f) : Vector3.Lerp(bridge, hatch, (u - 0.6f) / 0.4f);
+                        shown = u < 0.92f; elevated = true; break;
+                    default: p = hatch; shown = false; elevated = true; break;
+                }
+            }
+            p += Vector3.up * DotLift;
+            return true;
+        }
+
+        void UpdateLift(float dt)
+        {
+            var cp = CpVisual();
+            bool ok = cp != null && GameDevTV.RTS.Units.StarshipCommandPostMesh.UseStarship;
+            if (!ok || Outpaced()) lift.Snap(); // 100x+ or no ship: everyone is already where they were going
+            else lift.Tick(dt);
+            if (ok && (cp != lastCageCp || Mathf.Abs(lift.Pos - lastCageT) > 1e-4f))
+            {
+                GameDevTV.RTS.Units.StarshipCommandPostMesh.SetCrewLiftHeight(cp, lift.Pos);
+                lastCageT = lift.Pos;
+                lastCageCp = cp;
+            }
+            var m = MainGameSurveyMission.Instance;
+            bool surveyOut = m != null && m.IsSearching;
+            foreach (var d in dots.Values)
+            {
+                if (d.LiftWay < 0 || d.T == null) continue;
+                if (surveyOut && d.State == ColonistState.Surveying) continue; // SyncSurveyTeam drives the Survey Team
+                if (!LiftPose(d, cp, out Vector3 p, out bool shown, out bool elev))
+                {
+                    d.LiftWay = -1;
+                    d.Elevated = false;
+                    continue;
+                }
+                d.T.position = p;
+                d.From = d.To = p;
+                d.Progress = 1f;
+                d.Elevated = elev;
+                SetDotShown(d, shown);
+                if (!lift.IsDone(d.ColonistId)) continue;
+                int way = d.LiftWay;
+                lift.Remove(d.ColonistId);
+                d.LiftWay = -1;
+                d.Elevated = false;
+                if (way == 0)
+                {
+                    if (d.AfterLiftCp) BeginLiftLineWalk(d); // sent back aboard while riding down
+                    else StartWalk(d, d.AfterLift);
+                }
+                else if (d.AfterLiftCp)
+                {
+                    d.T.position = d.From = d.To = d.AfterLift;
+                    SetDotShown(d, false);
+                }
+                else
+                {
+                    d.LiftLand = GameDevTV.RTS.Units.StarshipCommandPostMesh.LiftQueueSpot(cp, d.ColonistId & 1);
+                    d.LiftWay = 0; // called back out while riding up: straight back down
+                    lift.Request(d.ColonistId, StarshipCrewLift.Way.Exit);
+                }
+            }
+        }
+
+        /// <summary>Survey Team lift rides (PK 42A). True while the lift is placing this surveyor.</summary>
+        bool SurveyLift(Dot d, int lane, MainGameSurveyMission m)
+        {
+            var cp = CpVisual();
+            bool ok = cp != null && GameDevTV.RTS.Units.StarshipCommandPostMesh.UseStarship && !Outpaced() && LiftReady();
+            if (!ok)
+            {
+                if (d.LiftWay >= 0) CancelLift(d);
+                d.SurveyExitDone = true;
+                return false;
+            }
+            if (d.LiftWay < 0)
+            {
+                bool startOut = !m.TeamOnBreak && m.LiftClock < 60f;
+                bool backOut = m.TeamComingBack && m.LiftClock < 30f;
+                if (!d.SurveyExitDone && !m.TeamAboard && !m.HasLaneLiftLag(lane) && (startOut || backOut))
+                {
+                    d.LiftLand = GameDevTV.RTS.Units.StarshipCommandPostMesh.GroundExitSpot(cp); // PK 42A fix: step off where the walk starts
+                    d.LiftWay = 0;
+                    d.SurveyExitDone = true;
+                    lift.Request(d.ColonistId, StarshipCrewLift.Way.Exit, (lane & 1) == 1 ? MainGameSurveyMission.SurveyorExitStagger : 0f);
+                }
+                else if (m.TeamAboard && d.SurveyExitDone && d.R != null && d.R.enabled)
+                {
+                    d.LiftFrom = d.T.position - Vector3.up * DotLift;
+                    d.LiftWay = 1;
+                    d.SurveyExitDone = false;
+                    lift.Request(d.ColonistId, StarshipCrewLift.Way.Enter);
+                }
+                else
+                {
+                    if (!m.TeamAboard) d.SurveyExitDone = true;
+                    return false;
+                }
+            }
+            if (!LiftPose(d, cp, out Vector3 p, out bool shown, out bool elev))
+            {
+                d.LiftWay = -1;
+                d.Elevated = false;
+                return false;
+            }
+            if (lift.IsDone(d.ColonistId))
+            {
+                int way = d.LiftWay;
+                lift.Remove(d.ColonistId);
+                d.LiftWay = -1;
+                d.Elevated = false;
+                if (way == 0)
+                {
+                    m.SetLaneLiftLag(lane, m.LiftClock); // from the next frame the mission pose starts at the door and catches up
+                }
+            }
+            if (!d.T.gameObject.activeSelf) d.T.gameObject.SetActive(true);
+            d.T.position = p;
+            d.From = d.To = p;
+            d.Progress = 1f;
+            d.Placed = true;
+            d.Indoor = false;
+            d.Elevated = d.LiftWay >= 0 && elev;
+            SetDotShown(d, shown);
+            return true;
         }
 
         /// <summary>Item 27: a standing spot just outside the Command Post hull (suiting up at the door, or a pad when the camp has no dome).</summary>
@@ -792,7 +1426,49 @@ namespace GameDevTV.RTS.MainGame
                 AnimT = Frac(id * 0.37f) * 20f
             };
             SetupRig(dot, body.transform);
+            SeedIndividual(dot, id, -1);
             return dot;
+        }
+
+        /// <summary>
+        /// Brian t495u: give a colonist their own gait. Seeded from the ColonistId (so it is the same every run);
+        /// <paramref name="lane"/> 0/1 (Survey Team) forces opposite cadence signs so the two surveyors always differ.
+        /// </summary>
+        static void SeedIndividual(Dot d, int id, int lane)
+        {
+            Gait g = GaitFor(id, lane);
+            d.Cadence = g.Cadence;
+            d.SwayMul = g.SwayMul;
+            d.SweepFreq = g.SweepFreq;
+            d.SeedA = g.SeedA;
+            d.SeedB = g.SeedB;
+            d.ScanOff = g.ScanOffset;
+            d.Phase = g.Phase;
+            d.Lane = lane;
+        }
+
+        /// <summary>One colonist's own gait numbers (Brian t495u).</summary>
+        public readonly struct Gait
+        {
+            public readonly float Cadence, SwayMul, SweepFreq, SeedA, SeedB, ScanOffset, Phase;
+            public Gait(float cadence, float sway, float sweep, float seedA, float seedB, float scanOff, float phase)
+            { Cadence = cadence; SwayMul = sway; SweepFreq = sweep; SeedA = seedA; SeedB = seedB; ScanOffset = scanOff; Phase = phase; }
+        }
+
+        /// <summary>Gait for colonist <paramref name="id"/> (Survey Team lane 0/1, or -1): cadence off by 6-10 percent, own sway, head, sweep seeds and scan-cycle offset.</summary>
+        public static Gait GaitFor(int id, int lane)
+        {
+            float r1 = Frac(id * 0.7548777f + 0.21f), r2 = Frac(id * 0.5698403f + 0.67f);
+            float r3 = Frac(id * 0.6180340f + 0.11f), r4 = Frac(id * 0.3247180f + 0.43f);
+            float sign = lane >= 0 ? (lane % 2 == 0 ? 1f : -1f) : (r1 < 0.5f ? -1f : 1f);
+            return new Gait(
+                1f + sign * (0.06f + 0.04f * r2),
+                0.88f + 0.24f * r2,
+                0.9f + 0.2f * r4,
+                r3 * 6.2832f,
+                r4 * 6.2832f,
+                (lane >= 0 && lane % 2 == 1 ? 0.47f * ScanCycle : 0f) + r4 * 2.5f,
+                Frac(r1 + (lane >= 0 ? 0.5f * (lane % 2) : 0f)) * 6.2832f);
         }
 
         void ApplyStateLook(Dot d, ColonistState s)
@@ -851,6 +1527,49 @@ namespace GameDevTV.RTS.MainGame
                 {
                     var face = Quaternion.LookRotation(step / dist, Vector3.up);
                     d.Body.rotation = Quaternion.Slerp(d.Body.rotation, face, 1f - Mathf.Exp(-12f * use));
+                    d.FaceYaw = face.eulerAngles.y;
+                    d.FaceSeen = true;
+                }
+                else if (d.State == ColonistState.Surveying && d.FaceSeen)
+                {
+                    // Brian t495u: at the scan spot each surveyor angles their body differently, not both facing the same way.
+                    float yaw = d.FaceYaw + (d.Lane % 2 == 1 ? 1f : -1f) * (16f + 16f * Frac(d.ColonistId * 0.37f));
+                    d.Body.rotation = Quaternion.Slerp(d.Body.rotation, Quaternion.Euler(0f, yaw, 0f), 1f - Mathf.Exp(-3f * use));
+                }
+                else if (d.ChatWith >= 0 && dots.TryGetValue(d.ChatWith, out var mate) && mate.T != null)
+                {
+                    // PK 42C: chatting crewmates turn to face each other.
+                    Vector3 to = mate.T.position - pos;
+                    to.y = 0f;
+                    if (to.sqrMagnitude > 0.0001f)
+                    {
+                        var face = Quaternion.LookRotation(to, Vector3.up);
+                        d.Body.rotation = Quaternion.Slerp(d.Body.rotation, face, 1f - Mathf.Exp(-5f * use));
+                        d.FaceYaw = face.eulerAngles.y;
+                        d.FaceSeen = true;
+                    }
+                }
+                else if (!d.Working && d.State != ColonistState.Surveying && d.HasBrain && !Outpaced())
+                {
+                    // PK 42C: idle glances, each on their own clock (curious colonists look round more often).
+                    if (!d.FaceSeen) { d.FaceYaw = d.Body.eulerAngles.y; d.FaceSeen = true; }
+                    d.GlanceT -= use;
+                    if (d.GlanceT <= 0f)
+                    {
+                        float r = Frac(Mathf.Sin((d.ColonistId + 1) * 12.9898f + Time.time * 0.37f) * 43758.5453f);
+                        if (Mathf.Abs(d.GlanceTarget) < 1f)
+                        {
+                            d.GlanceTarget = ((r < 0.5f) ? -1f : 1f) * Mathf.Lerp(25f, 70f, Frac(r * 7.1f));
+                            d.GlanceT = Mathf.Lerp(1.5f, 3.2f, Frac(r * 3.3f));
+                        }
+                        else
+                        {
+                            d.GlanceTarget = 0f;
+                            d.GlanceT = d.GlanceEvery * Mathf.Lerp(0.7f, 1.3f, r);
+                        }
+                    }
+                    d.GlanceYaw = Mathf.Lerp(d.GlanceYaw, d.GlanceTarget, 1f - Mathf.Exp(-3f * use));
+                    d.Body.rotation = Quaternion.Slerp(d.Body.rotation, Quaternion.Euler(0f, d.FaceYaw + d.GlanceYaw * 0.6f, 0f), 1f - Mathf.Exp(-4f * use));
                 }
                 else if (d.Working)
                 {
@@ -879,7 +1598,12 @@ namespace GameDevTV.RTS.MainGame
                     d.Anim.speed = walking ? Mathf.Clamp(speed / ModelWalkSpeed, 0.5f, 2.5f) : 1f;
                 }
                 // Ground height only changes when the dot moves; re-check a few times a second for the rest.
-                if (dist > 0.00001f || !d.HasGround || ((frame + d.ColonistId) & 31) == 0)
+                if (d.Elevated)
+                {
+                    d.GroundY = pos.y - DotLift; // PK 42A: feet on the bridge deck / moving cage floor
+                    d.HasGround = true;
+                }
+                else if (dist > 0.00001f || !d.HasGround || ((frame + d.ColonistId) & 31) == 0)
                 {
                     float fallback = pos.y - DotLift;
                     float ground = ColonyTileGrid.SampleGroundY(pos);
@@ -940,7 +1664,7 @@ namespace GameDevTV.RTS.MainGame
             d.MoveW = Mathf.MoveTowards(d.MoveW, walking ? 1f : 0f, use * 7f);
             float runW = Sm(2.2f, 4.0f, d.SpeedSm); // walk pose below ~2.2 model m/s (a brisk controlled walk stays a walk)
             float spd = Mathf.Clamp01(0.50f + 0.50f * d.SpeedSm / 1.2f);
-            float amp = Mathf.Lerp(0.48f, 0.85f, runW) * spd;
+            float amp = Mathf.Lerp(0.48f, 0.85f, runW) * spd / Mathf.Max(0.5f, d.Cadence); // higher cadence = shorter stride, same planted feet
             if (walking && dist < 2f)
             {
                 // Stride matched to the real step length so the planted foot does not slide.
@@ -972,7 +1696,7 @@ namespace GameDevTV.RTS.MainGame
                 look = Env(tt, 8.7f, 9.4f, 10.3f, 11f) * idleW;
                 float wide = Env(tt, 0.2f, 1f, 3.8f, 4.4f);
                 float ground = Env(tt, 5.2f, 5.7f, 7.2f, 7.7f);
-                sweepYaw = ((wide * 0.8f + ground * 0.5f) * idleW + wm * 0.22f) * Mathf.Sin(t * 3f);
+                sweepYaw = ((wide * 0.8f + ground * 0.5f) * idleW + wm * 0.22f) * Mathf.Sin(t * 3f * d.SweepFreq + d.SeedA);
             }
 
             // Volunteer build (t64u): hammer swings standing, or crouch and weld; the crouch reuses the scan legs.
@@ -1007,22 +1731,26 @@ namespace GameDevTV.RTS.MainGame
             d.BodyOff = Mathf.Max(extA, extB) - (LegThigh + LegShin) + hang;
 
             // Torso and head.
-            float breath = Mathf.Sin(t * 1.7f);
+            float breath = Mathf.Sin(t * 1.7f + d.SeedB);
             float lean = Mathf.Lerp(0.05f, 0.30f, runW) * wm + 0.5f * crouch + 0.02f * breath * idleW;
-            float twist = (d.Carrying ? 0.04f : 0.14f) * Mathf.Sin(ph) * wm + 0.35f * sweepYaw;
-            float shift = 0.03f * Mathf.Sin(t * 0.5f + 1.3f) * idleW;
-            float headYaw = 0.35f * Mathf.Sin(t * 0.45f + 0.7f) * idleW + 0.4f * sweepYaw + 0.9f * look * Mathf.Sin(t * 1.6f);
+            float twist = (d.Carrying ? 0.04f : 0.14f) * d.SwayMul * Mathf.Sin(ph) * wm + 0.35f * sweepYaw;
+            float shift = 0.03f * Mathf.Sin(t * 0.5f + 1.3f + d.SeedB) * idleW;
+            float headYaw = 0.35f * Mathf.Sin(t * 0.45f + 0.7f + d.SeedA) * idleW + 0.4f * sweepYaw + 0.9f * look * Mathf.Sin(t * 1.6f + d.SeedA);
             float headPitch = -lean * 0.8f + (work ? 0.35f * idleW : 0f); // building: eyes on the work
+            // PK 42C: posture from the colonist's own state (tired / sick / low morale slouch; energetic stands tall).
+            lean += d.Slouch * (0.5f - 0.15f * wm);
+            headPitch += d.Slouch * 0.55f;
+            headYaw += d.GlanceYaw * Mathf.Deg2Rad * 0.4f * idleW;
 
             // Arms swing against the same-side leg; elbows bend more when running.
-            float armAmp = Mathf.Lerp(0.42f, 0.9f, runW) * spd * wm;
+            float armAmp = Mathf.Lerp(0.42f, 0.9f, runW) * spd * wm * d.SwayMul * (1f - 0.35f * d.Slouch);
             float elbow = -(Mathf.Lerp(0.3f, 1.35f, runW) * wm + 0.18f * idleW);
             float armAp = armAmp * sA + 0.04f * breath * idleW, armBp = armAmp * sB - 0.04f * breath * idleW;
             float foreA = elbow, foreB = elbow, armAy = 0f;
             if (survey)
             {
                 // Right hand holds the scanner out in front; the other arm braces on the knee while crouching.
-                armAp = -0.95f + 0.5f * look - 0.15f * crouch + 0.1f * Mathf.Sin(t * 1.7f) * idleW;
+                armAp = -0.95f + 0.5f * look - 0.15f * crouch + 0.1f * Mathf.Sin(t * 1.7f + d.SeedB) * idleW;
                 foreA = -0.55f + 0.3f * look + 0.2f * crouch;
                 armAy = sweepYaw;
                 armBp = Mathf.Lerp(armBp, -0.5f, crouch);
@@ -1047,6 +1775,15 @@ namespace GameDevTV.RTS.MainGame
                 armAp = -1.15f; armBp = -1.15f;
                 foreA = -0.75f; foreB = -0.75f;
                 armAy = 0f;
+            }
+
+            if (d.ChatWith >= 0 && !work && !survey && !d.Carrying)
+            {
+                // PK 42C: chatting: one hand talks, a small nod.
+                float g = Mathf.Sin(t * 2.3f + d.SeedA);
+                armAp = Mathf.Lerp(armAp, -0.75f + 0.3f * g, idleW);
+                foreA = Mathf.Lerp(foreA, -1.15f + 0.2f * g, idleW);
+                headPitch += 0.07f * Mathf.Sin(t * 3.1f + d.SeedB) * idleW;
             }
 
             var b = d.Bones;

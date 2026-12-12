@@ -12,7 +12,8 @@ namespace GameDevTV.RTS.MainGame
         public int Source;
         public readonly List<int> Route = new();
         public int Cost;
-        public int Shifts;
+        /// <summary>Work seconds once the crew is at the source: two hookups plus rolling the spool out (not the walk out).</summary>
+        public float Seconds;
         /// <summary>True when no generator exists yet, so the line ties to the Command Post's camp power.</summary>
         public bool CampOnly;
     }
@@ -27,8 +28,22 @@ namespace GameDevTV.RTS.MainGame
     {
         /// <summary>Materials a tile. The old card was 4 Materials per cable that reached 2 tiles.</summary>
         public const int ConnectPowerCostPerTile = MainGameData.PowerCableMineralCost / 2;
-        public const int ConnectPowerTilesPerShift = 3;
         public const int ConnectPowerCrewSize = 2;
+
+        // Brian t461u (2026-12-11): cable laying is velocity based, in colony time, not a weekly lump.
+        // The crew walks out, hooks up at the source (30 s), rolls the spool out at 0.7 m/s along the route, hooks up at
+        // the building (30 s), and the building has power the moment the second hookup is done.
+        public const float CableSpoolMetersPerSecond = 0.7f;
+        public const float CableSpoolUnitsPerSecond = CableSpoolMetersPerSecond / MainGameWalk.MetersPerUnit;
+        public const float CableHookupSeconds = 30f;
+
+        public enum CableLayPhase { None = 0, Walking = 1, SourceHookup = 2, Unspooling = 3, TargetHookup = 4 }
+
+        /// <summary>Seconds of work to roll out <paramref name="tiles"/> hexes of cable at the spool speed.</summary>
+        public static float CableUnspoolSeconds(int tiles) => Math.Max(0, tiles) * MainGameWalk.HexUnits / CableSpoolUnitsPerSecond;
+
+        /// <summary>Work seconds for a run of <paramref name="tiles"/> hexes: hookup, roll out, hookup (the walk out is extra).</summary>
+        public static float CableLaySeconds(int tiles) => CableUnspoolSeconds(tiles) + 2f * CableHookupSeconds;
         const int ConnectPowerMaxExpand = 3000;
 
         sealed class CableJob
@@ -37,6 +52,8 @@ namespace GameDevTV.RTS.MainGame
             public List<int> Route = new();
             public HashSet<int> RouteSet = new();
             public int Laid;
+            /// <summary>Work seconds spent so far (hookups and rolling out). Saved as cableJobElapsed.</summary>
+            public float Elapsed;
         }
 
         CableJob cableJob;
@@ -86,8 +103,74 @@ namespace GameDevTV.RTS.MainGame
             return atTile >= 0;
         }
 
+        /// <summary>Visual only (Brian t419u): copies the planned cable route, source end first. False with no job.</summary>
+        public bool TryGetCableRoute(List<int> into, out int laid)
+        {
+            laid = 0;
+            into?.Clear();
+            if (cableJob == null || into == null) return false;
+            into.AddRange(cableJob.Route);
+            laid = cableJob.Laid;
+            return true;
+        }
+
         public string CableProgressTextFor(int target) =>
-            TryGetCableProgress(target, out int l, out int t) ? CableProgressText(l, t) : "";
+            cableJob != null && cableJob.Target == target ? CableStatusText() : "";
+
+        bool CableCrewArrived()
+        {
+            foreach (var c in Roster)
+                if (IsCableCrew(c) && c.WalkSecondsLeft > 0f) return false;
+            return true;
+        }
+
+        /// <summary>Where the job is: walking out, a hookup, or rolling out (<paramref name="unspool01"/> is how much of the run is down).</summary>
+        public bool TryGetCableLay(out CableLayPhase phase, out float unspool01)
+        {
+            phase = CableLayPhase.None;
+            unspool01 = 0f;
+            if (cableJob == null) return false;
+            float u = CableUnspoolSeconds(cableJob.Route.Count);
+            float t = cableJob.Elapsed;
+            if (CableCrewCount() < ConnectPowerCrewSize || !CableCrewArrived()) phase = CableLayPhase.Walking;
+            else if (t < CableHookupSeconds) phase = CableLayPhase.SourceHookup;
+            else if (t < CableHookupSeconds + u) phase = CableLayPhase.Unspooling;
+            else phase = CableLayPhase.TargetHookup;
+            unspool01 = u <= 0f ? (t > 0f ? 1f : 0f) : Math.Min(1f, Math.Max(0f, (t - CableHookupSeconds) / u));
+            return true;
+        }
+
+        /// <summary>One line for the label and the building menu.</summary>
+        public string CableStatusText()
+        {
+            if (cableJob == null || !TryGetCableLay(out var phase, out _)) return "";
+            string name = CableJobTargetName();
+            int n = cableJob.Route.Count;
+            // t476u: say why nothing is moving, so a confirmed job never looks like it didn't take.
+            if (HazardPauseShifts > 0) return "Cable crew sheltering from the storm, laying resumes after it";
+            if (!ColonistsWorking) return $"Cable crew stopped until Satisfaction reaches {MainGameData.WorkThreshold}";
+            int crewNow = CableCrewCount();
+            if (crewNow < ConnectPowerCrewSize)
+                return $"Cable job waiting for a free builder ({crewNow}/{ConnectPowerCrewSize} crew)";
+            if (MainGameWorkday.OffDuty)
+                return phase == CableLayPhase.Walking
+                    ? "Cable crew off duty, they head out at the next work block"
+                    : "Cable crew off duty, laying resumes at the next work block";
+            switch (phase)
+            {
+                case CableLayPhase.Walking:
+                {
+                    float left = 0f;
+                    foreach (var c in Roster) if (IsCableCrew(c)) left = Math.Max(left, c.WalkSecondsLeft);
+                    return left > 0f
+                        ? $"Cable crew walking out to the power source ({MainGameWalk.DurationText(left)})"
+                        : "Cable crew walking out to the power source";
+                }
+                case CableLayPhase.SourceHookup: return "Hooking the cable up at the power source";
+                case CableLayPhase.Unspooling: return $"Rolling out cable {cableJob.Laid}/{n} tiles";
+                default: return $"Hooking the cable up at the {name}";
+            }
+        }
 
         /// <summary>Tiles a cable crew has reserved and not yet laid (nothing else may be placed there).</summary>
         public bool IsCableRouteTile(int tile)
@@ -109,10 +192,12 @@ namespace GameDevTV.RTS.MainGame
             return n;
         }
 
-        string CableJobTargetName() =>
-            cableJob != null && cableJob.Target >= 0 && cableJob.Target < Board.Tiles.Count
-                ? MainGameData.Get(Board.At(cableJob.Target).Building).DisplayName
-                : "building";
+        string CableJobTargetName()
+        {
+            if (cableJob == null || cableJob.Target < 0 || cableJob.Target >= Board.Tiles.Count) return "building";
+            var id = Board.At(cableJob.Target).Building;
+            return id == MainGameBuildingId.CommandPost ? "Starship" : MainGameData.Get(id).DisplayName;
+        }
 
         // ── Sources ─────────────────────────────────────────────────────────
 
@@ -180,8 +265,11 @@ namespace GameDevTV.RTS.MainGame
             if (tile < 0 || tile >= Board.Tiles.Count) return false;
             var t = Board.At(tile);
             if (t.Building == MainGameBuildingId.None || t.Broken || SiteOnTile(tile)) return false;
-            if (!MainGameData.Get(t.Building).NeedsPower) return false;
             if (cableJob != null && cableJob.Target == tile) return false;
+            // Starship power hookup (Brian t480u/t481u, approved 2026-12-11): the ship is a Connect Power target once a
+            // real generator exists and it is not yet on a generator path. The camp never counts as its own source.
+            if (t.Building == MainGameBuildingId.CommandPost) return AnyGeneratorOnBoard() && !HasGeneratorPath(tile);
+            if (!MainGameData.Get(t.Building).NeedsPower) return false;
             if (AnyGeneratorOnBoard()) return !GeneratorOrCampPath(tile, false);
             return !GeneratorOrCampPath(tile, true);
         }
@@ -200,6 +288,7 @@ namespace GameDevTV.RTS.MainGame
                 for (int i = 0; i < Board.Sites.Count; i++)
                     if (Board.Sites[i].Tile == tile) { id = Board.Sites[i].Id; break; }
             }
+            if (id == MainGameBuildingId.CommandPost && !site) return StarshipPowerMenuLine(tile);
             if (id == MainGameBuildingId.None || !MainGameData.Get(id).NeedsPower) return "";
             if (site || Board.At(tile).Building == MainGameBuildingId.None)
                 return "Finish construction first, then choose Connect Power.";
@@ -241,9 +330,15 @@ namespace GameDevTV.RTS.MainGame
                 reason = "Nothing to connect there.";
                 return false;
             }
-            if (!MainGameData.Get(Board.At(target).Building).NeedsPower)
+            bool starship = Board.At(target).Building == MainGameBuildingId.CommandPost;
+            if (!starship && !MainGameData.Get(Board.At(target).Building).NeedsPower)
             {
                 reason = "That building doesn't need a power line.";
+                return false;
+            }
+            if (starship && !AnyGeneratorOnBoard() && !(cableJob != null))
+            {
+                reason = "The Starship runs on its own battery until a generator exists. Build a Kilopower Unit, Windmill or Solar Array first.";
                 return false;
             }
             if (cableJob != null)
@@ -323,7 +418,7 @@ namespace GameDevTV.RTS.MainGame
                 if (d < bestD) { bestD = d; plan.Source = s; }
             }
             plan.Cost = plan.Route.Count * ConnectPowerCostPerTile;
-            plan.Shifts = (plan.Route.Count + ConnectPowerTilesPerShift - 1) / ConnectPowerTilesPerShift;
+            plan.Seconds = CableLaySeconds(plan.Route.Count);
             return true;
         }
 
@@ -369,9 +464,13 @@ namespace GameDevTV.RTS.MainGame
             }
             cableJob = new CableJob { Target = target, Route = new List<int>(plan.Route) };
             foreach (int t in cableJob.Route) cableJob.RouteSet.Add(t);
-            foreach (var c in crew) c.TrySetState(ColonistState.Building, Week, cableJob.Route[0]);
+            // Brian t476u/t477u: the crew really walks out to the source end before any cable goes down (the job used to
+            // start the hookup at once while the dots were still at the ship, so nobody was ever seen laying it).
+            foreach (var c in crew)
+                if (c.TrySetState(ColonistState.Building, Week, cableJob.Route[0])) StampBuilderArrival(c, cableJob.Route[0]);
+            lastCableStatus = CableStatusText();
             message = $"{NameList(crew)} head out to lay {plan.Route.Count} tiles of cable to the {CableJobTargetName()} "
-                + $"(~{plan.Shifts} week{(plan.Shifts == 1 ? "" : "s")}, {plan.Cost} Materials).";
+                + $"({MainGameWalk.DurationText(plan.Seconds)} of work once they reach the source, {plan.Cost} Materials).";
             MainGameRadioChatter.OnCableCrewOut(crew, CableJobTargetName(), plan.Route.Count);
             CableJobChanged?.Invoke();
             return true;
@@ -382,12 +481,12 @@ namespace GameDevTV.RTS.MainGame
         {
             if (cableJob == null) return;
             int need = ConnectPowerCrewSize - CableCrewCount();
-            int tile = cableJob.Route[Math.Min(cableJob.Laid, cableJob.Route.Count - 1)];
+            int tile = cableJob.Route[0]; // the crew stays on the line; the dots follow the cable end from here
             while (need > 0)
             {
                 var c = PickFor(BuilderSlot, null);
                 if (c == null) return;
-                c.TrySetState(ColonistState.Building, Week, tile);
+                if (c.TrySetState(ColonistState.Building, Week, tile)) StampBuilderArrival(c, tile);
                 need--;
             }
         }
@@ -398,10 +497,23 @@ namespace GameDevTV.RTS.MainGame
                 if (IsCableCrew(c)) c.TrySetState(ColonistState.Idle, Week);
         }
 
+        string lastCableStatus = "";
+
+        /// <summary>t476u: refresh the building label when the status line changes (walk done, off duty, waiting for crew).</summary>
+        public void PollCableStatus()
+        {
+            if (cableJob == null) { lastCableStatus = ""; return; }
+            string now = CableStatusText();
+            if (now == lastCableStatus) return;
+            lastCableStatus = now;
+            CableJobChanged?.Invoke();
+        }
+
         void EndCableJob()
         {
             ReleaseCableCrew();
             cableJob = null;
+            lastCableStatus = "";
             CableJobChanged?.Invoke();
         }
 
@@ -413,11 +525,14 @@ namespace GameDevTV.RTS.MainGame
             CableLaid?.Invoke(tile);
         }
 
+        /// <summary>
+        /// EndWeek pass: the week no longer lays cable (see <see cref="AdvanceCableJob"/>); it only cancels a job whose
+        /// building is gone and tops the crew up from idle builders.
+        /// </summary>
         void TickCableJob(List<string> log, bool advance)
         {
             if (cableJob == null) return;
             int target = cableJob.Target;
-            string name = CableJobTargetName();
             if (target < 0 || target >= Board.Tiles.Count || Board.At(target).Building == MainGameBuildingId.None)
             {
                 int unlaid = cableJob.Route.Count - cableJob.Laid;
@@ -429,30 +544,55 @@ namespace GameDevTV.RTS.MainGame
             if (CableCrewCount() < ConnectPowerCrewSize) TryCrewCableJob(log);
             if (!advance) return;
             if (HazardPauseShifts > 0)
-            {
                 log?.Add("Cable laying paused — the crew is sheltering from the solar radiation storm.");
-                return;
-            }
-            if (CableCrewCount() < ConnectPowerCrewSize)
+            else if (CableCrewCount() < ConnectPowerCrewSize)
+                log?.Add($"Cable crew waited — needs {ConnectPowerCrewSize} free builders ({CableStatusText()}).");
+        }
+
+        /// <summary>
+        /// Brian t461u: advance the cable job by <paramref name="seconds"/> of colony time (work hours only; the callers
+        /// skip breaks and nights). Walk out first, then 30 s hookup, roll the spool out at 0.7 m/s, 30 s hookup, power on.
+        /// Tiles go down as the spool passes them; the last one goes down with the final hookup so the building is
+        /// powered only once the crew has plugged it in. True when the job finished (the caller re-checks the story).
+        /// </summary>
+        public bool AdvanceCableJob(float seconds)
+        {
+            if (cableJob == null || seconds <= 0f) return false;
+            if (!ColonistsWorking || HazardPauseShifts > 0) return false;
+            int target = cableJob.Target;
+            if (target < 0 || target >= Board.Tiles.Count || Board.At(target).Building == MainGameBuildingId.None) return false;
+            if (CableCrewCount() < ConnectPowerCrewSize) TryCrewCableJob(null);
+            if (CableCrewCount() < ConnectPowerCrewSize || !CableCrewArrived()) return false;
+
+            int n = cableJob.Route.Count;
+            float spool = CableUnspoolSeconds(n);
+            float total = spool + 2f * CableHookupSeconds;
+            TryGetCableLay(out var phaseBefore, out _);
+            int laidBefore = cableJob.Laid;
+            cableJob.Elapsed = Math.Min(total, cableJob.Elapsed + seconds);
+
+            bool done = cableJob.Elapsed >= total - 1e-4f;
+            int want = 0;
+            if (cableJob.Elapsed > CableHookupSeconds)
+                want = (int)Math.Min(n, Math.Floor((cableJob.Elapsed - CableHookupSeconds) / spool * n + 1e-6));
+            if (!done) want = Math.Min(want, n - 1);
+            else want = n;
+            while (cableJob.Laid < want) LayCableOn(cableJob.Route[cableJob.Laid++]);
+
+            string name = CableJobTargetName();
+            if (done)
             {
-                log?.Add($"Cable crew waited — needs {ConnectPowerCrewSize} free builders ({CableProgressText(cableJob.Laid, cableJob.Route.Count)}).");
-                return;
-            }
-            int n = Math.Min(ConnectPowerTilesPerShift, cableJob.Route.Count - cableJob.Laid);
-            for (int i = 0; i < n; i++) LayCableOn(cableJob.Route[cableJob.Laid++]);
-            if (cableJob.Laid >= cableJob.Route.Count)
-            {
-                log?.Add($"{CableProgressText(cableJob.Laid, cableJob.Route.Count)} — the {name} is connected to power.");
+                rtLog.Add($"{CableProgressText(n, n)} — the {name} is connected to power.");
                 MainGameRadioChatter.OnPowerConnected(name);
                 EndCableJob();
                 AssignJobs(null);
-                return;
+                return true;
             }
-            int next = cableJob.Route[cableJob.Laid];
-            foreach (var c in Roster) if (IsCableCrew(c)) c.JobTile = next;
-            log?.Add($"{CableProgressText(cableJob.Laid, cableJob.Route.Count)} to the {name}.");
-            MainGameRadioChatter.OnCableProgress(name, cableJob.Laid, cableJob.Route.Count);
-            CableJobChanged?.Invoke();
+            TryGetCableLay(out var phaseNow, out _);
+            if (laidBefore * 2 < n && cableJob.Laid * 2 >= n)
+                MainGameRadioChatter.OnCableProgress(name, cableJob.Laid, n);
+            if (cableJob.Laid != laidBefore || phaseNow != phaseBefore) CableJobChanged?.Invoke();
+            return false;
         }
 
         // ── Save / reset ────────────────────────────────────────────────────
@@ -466,6 +606,7 @@ namespace GameDevTV.RTS.MainGame
             s.cableJobTarget = cableJob != null ? cableJob.Target : -1;
             s.cableJobRoute = cableJob != null ? cableJob.Route.ToArray() : new int[0];
             s.cableJobLaid = cableJob != null ? cableJob.Laid : 0;
+            s.cableJobElapsed = cableJob != null ? cableJob.Elapsed : -1f;
         }
 
         /// <summary>Old slots (no fields) load with no job. Tiles are mapped like the rest of the snapshot.</summary>
@@ -484,6 +625,12 @@ namespace GameDevTV.RTS.MainGame
                 job.RouteSet.Add(t);
             }
             job.Laid = Math.Clamp(s.cableJobLaid, 0, job.Route.Count - 1);
+            // Older slots (laid by the week) carry no elapsed time: start the roll-out where the tiles already are.
+            float spool = CableUnspoolSeconds(job.Route.Count);
+            job.Elapsed = s.cableJobElapsed >= 0f
+                ? s.cableJobElapsed
+                : (job.Laid > 0 ? CableHookupSeconds + spool * job.Laid / job.Route.Count : 0f);
+            job.Elapsed = Math.Min(job.Elapsed, spool + 2f * CableHookupSeconds - 1f);
             cableJob = job;
         }
     }

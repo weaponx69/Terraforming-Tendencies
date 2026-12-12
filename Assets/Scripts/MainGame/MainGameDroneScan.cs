@@ -323,7 +323,7 @@ namespace GameDevTV.RTS.MainGame
             {
                 int extra = n - maxPaintTiles;
                 ShowHint(n >= MinConfirmTiles
-                    ? $"Trail {n} ({maxPaintTiles} included, {extra} over) — {dayCost:0.##} day/hex over. Click [OK] (~{MainGameSurveyMission.SearchDaysForPath(n, maxPaintTiles, missionDays):0.#} search days)."
+                    ? $"Trail {n} ({maxPaintTiles} included, {extra} over) — {dayCost:0.##} day/hex over. Click [OK] ({MainGameSurveyMission.TripSummary(n)})."
                     : $"Trail {n} ({maxPaintTiles} included) — paint at least {MinConfirmTiles - n} more for [OK]; overage {dayCost:0.##} day/hex.");
                 return;
             }
@@ -541,7 +541,7 @@ namespace GameDevTV.RTS.MainGame
                 FlushPaintOverlayGpu();
                 if (route.Count >= MinConfirmTiles)
                     ShowHint(
-                        $"Trail {route.Count}/{maxPaintTiles} — keep painting, or click [OK] (~{MainGameSurveyMission.SearchDaysForPath(route.Count, maxPaintTiles, missionDays):0.#} search days).");
+                        $"Trail {route.Count}/{maxPaintTiles} — keep painting, or click [OK] ({MainGameSurveyMission.TripSummary(route.Count)}).");
                 else if (route.Count > 0)
                     ShowHint($"Trail {route.Count}/{maxPaintTiles} — paint at least {MinConfirmTiles} tiles for [OK].");
             }

@@ -326,7 +326,7 @@ namespace GameDevTV.RTS.UI
                     "plus any quarters you fit. They count as beds like Habitat beds. The cargo hold brought down the colony kit." +
                     "\n\nHover a bay to see what's inside. Click a Hydroponics " +
                     $"kit to fit a rack ({MainGameData.HydroRackMineralCost} and {MainGameData.HydroRack2MineralCost} Materials, 2 weeks), " +
-                    $"or a marked cargo bay to fit {MainGameData.CrewQuartersBunksPerBay} bunks ({MainGameData.CrewQuartersMineralCost} Materials, {MainGameData.CrewQuartersBuildWeeks} weeks). " +
+                    $"or a marked cargo bay to fit {MainGameData.CrewQuartersBunksPerBay} bunks ({MainGameData.CrewQuartersMineralCost} Materials, {MainGameData.BuildTimeText(MainGameColony.CrewQuartersCrewHours, 1)}). " +
                     "Click a fitted rack to upgrade it to Mk II or Mk III.";
                 infoStatus.text = "<color=#00C2FF><b>LOCKED</b></color> room  ·  <color=#FF6B1A><b>PACKED</b></color> cargo  ·  <color=#3DC463><b>KIT</b></color> ready to fit  ·  <color=#6FB8FF><b>BUNKS</b></color> fit quarters  ·  <color=#E63946><b>UNUSABLE</b></color>";
                 return;
@@ -358,7 +358,7 @@ namespace GameDevTV.RTS.UI
             if (bay.QuartersKit && colony != null && colony.CrewQuartersStateOf(quarters) == MainGameHydroRackState.Building)
                 return $"<color=#FFD23F><b>FITTING</b></color>  Week {colony.CrewQuartersWeeksDoneOf(quarters)} of {System.Math.Max(1, colony.CrewQuartersWeeksTotalOf(quarters))}";
             if (bay.QuartersKit)
-                return $"<color=#6FB8FF><b>CAN FIT BUNKS</b></color>  Click to start: {MainGameData.CrewQuartersMineralCost} Materials, {MainGameData.CrewQuartersBuildWeeks} weeks, +{MainGameData.CrewQuartersBunksPerBay} bunks";
+                return $"<color=#6FB8FF><b>CAN FIT BUNKS</b></color>  Click to start: {MainGameData.CrewQuartersMineralCost} Materials, {MainGameData.WorkdaysText(MainGameColony.CrewQuartersCrewHours, 1)}, +{MainGameData.CrewQuartersBunksPerBay} bunks";
             if (bay.Kind == StarshipBayKind.HydroponicsKit && colony != null && colony.HydroRackStateOf(rack) == MainGameHydroRackState.Building)
                 return $"<color=#FFD23F><b>FITTING</b></color>  Week {colony.HydroRackWeeksDoneOf(rack)} of {System.Math.Max(1, colony.HydroRackWeeksTotalOf(rack))}";
             if (bay.Kind == StarshipBayKind.HydroponicsKit)

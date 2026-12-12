@@ -56,13 +56,20 @@ namespace GameDevTV.RTS.MainGame
         {
             // PK item 36: builders walk in real time (Time.deltaTime already carries 2x/4x and is 0 while paused).
             if (MainGameController.IsActive && MainGameController.Instance != null && MainGameController.Instance.Colony != null)
-                MainGameController.Instance.Colony.AdvanceBuilderWalk(MainGameTimeLapse.GameDelta); // PK item 37: colony clock seconds
+            {
+                var rtColony = MainGameController.Instance.Colony;
+                rtColony.AdvanceBuilderWalk(MainGameTimeLapse.GameDelta); // PK item 37: colony clock seconds
+                // t461u: cable laying runs on colony seconds too, in work hours only.
+                if (MainGameTimeLapse.GameDelta > 0f && !MainGameWorkday.OffDuty && rtColony.AdvanceCableJob(MainGameTimeLapse.GameDelta))
+                    MainGameController.Instance.StoryCheckAndAnnounce();
+            }
 
             if (Time.unscaledTime < nextPoll) return;
             nextPoll = Time.unscaledTime + PollSeconds;
             var ctrl = MainGameController.Instance;
             var colony = ctrl != null ? ctrl.Colony : null;
             if (colony == null || !MainGameController.IsActive) { ClearAll(); return; }
+            colony.PollCableStatus(); // t476u: the cable label says when the crew is walking, off duty or short-handed
 
             foreach (var site in colony.Board.Sites)
             {

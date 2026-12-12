@@ -95,6 +95,7 @@ namespace GameDevTV.RTS.Units
                     shipFilter.sharedMesh = StarshipCommandPostMesh.Mesh;
                     ship.sharedMaterials = StarshipCommandPostMesh.Materials;
                     StarshipCommandPostMesh.Seat(ship.transform); // t72u: lie along the ground slope (visual only)
+                    StarshipCommandPostMesh.EnsureCrewLiftCageOn(ship.transform); // PK 42A: the moving crew lift cage
                     return;
                 }
             }
@@ -222,6 +223,7 @@ namespace GameDevTV.RTS.Units
                 if (n.Contains("label") || n.Contains("canvas") || n.Contains("vision")
                     || n.Contains("selection") || n.Contains("decal") || n.Contains("indicator"))
                     continue;
+                if (other.gameObject.name == StarshipCommandPostMesh.CrewLiftCageName) continue; // PK 42A: the moving crew lift cage stays visible
                 other.gameObject.SetActive(false);
             }
         }

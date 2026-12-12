@@ -128,7 +128,7 @@ namespace GameDevTV.RTS.UI
             if (heldClock)
             {
                 heldClock = false;
-                MainGameTimeLapse.Instance?.ReleaseBriefingHoldStayPaused();
+                MainGameTimeLapse.Instance?.ReleaseBriefingHold(); // back to 1x, or still paused if the player had paused (Brian t481u)
             }
             var c = Colony;
             if (c != null) MainGameHUD.Instance?.Refresh(c);

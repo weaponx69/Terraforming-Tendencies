@@ -104,7 +104,7 @@ namespace GameDevTV.RTS.MainGame
         {
             var info = MainGameData.Get(MainGameBuildingId.Co2Collector);
             return $"<b>CO2 Collector</b>\n"
-                + $"Costs <b>{MainGameData.Co2CollectorMineralCost} Materials</b>, {info.BuildWeeks} weeks to build.\n"
+                + $"Costs <b>{MainGameData.Co2CollectorMineralCost} Materials</b>, {MainGameData.BuildTimeText(MainGameBuildingId.Co2Collector)}.\n"
                 + $"Gathers <b>+{MainGameData.Co2CollectorPerWeek} CO2</b> every week from Mars's thin air (+{MainGameData.Co2CollectorPolarBonus} more at a polar camp).\n"
                 + "Any empty hex at any camp — no deposit needed. Mars has no gas wells.\n"
                 + "Needs power (dark in a dust storm unless a Windmill is within 2 tiles) and an Engineer or Generalist on shift.\n"

@@ -12,7 +12,7 @@ namespace GameDevTV.RTS.MainGame
     /// <summary>
     /// MainGame card builds finish over their build weeks on the colony clock.
     /// Every building stays on the pad under scaffolding until the weeks are done.
-    /// Farther hauls add weeks. Nothing rises out of the ground.
+    /// Part C: the job is crew-hours (no haul penalty). Nothing rises out of the ground.
     /// </summary>
     public class MainGameConstruction : MonoBehaviour
     {
@@ -416,15 +416,10 @@ namespace GameDevTV.RTS.MainGame
         {
             var colony = MainGameController.Instance?.Colony;
             if (colony == null || tile < 0) return;
-            int want = Mathf.Max(1, baseWeeks + MainGameData.HaulWeeks(colony.SupplyDistance(tile)));
-            want = colony.ApplyFasterBuild(want);
-            if (hasSite)
-            {
-                var site = GetSite();
-                if (site != null && want < site.WeeksTotal)
-                    site.WeeksTotal = Mathf.Max(want, site.WeeksDone);
-            }
-            else if (!haulSet)
+            // Part C (2026-12-11): no haul penalty — builders walk out in real time; site length is crew-hours.
+            int want = colony.ApplyFasterBuild(Mathf.Max(1, baseWeeks));
+            if (hasSite) return;
+            if (!haulSet)
             {
                 weeks = want;
                 haulSet = true;

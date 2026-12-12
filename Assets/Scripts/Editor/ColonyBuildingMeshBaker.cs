@@ -205,17 +205,33 @@ namespace GameDevTV.RTS
                 filter.sharedMesh = mesh;
                 renderer.sharedMaterials = new[]
                 {
-                    Mat("OxygenHull", new Color(0.72f, 0.76f, 0.78f), 0.2f, 0.4f, Color.black),
-                    Mat("OxygenSteel", new Color(0.42f, 0.48f, 0.52f), 0.7f, 0.5f, Color.black),
-                    Mat("OxygenPit", new Color(0.08f, 0.1f, 0.12f), 0.1f, 0.2f, Color.black),
-                    Mat("OxygenGlass", new Color(0.35f, 0.82f, 0.95f), 0.05f, 0.8f, new Color(0.04f, 0.28f, 0.4f)),
-                    Mat("OxygenTrim", new Color(0.9f, 0.5f, 0.16f), 0.25f, 0.4f, new Color(0.2f, 0.08f, 0.02f))
+                    // Slot 0 is dark gunmetal (SmokestackVisuals also swaps it to its dark-metal material on completion).
+                    Mat("OxygenHull", new Color(0.3f, 0.32f, 0.35f), 0.35f, 0.3f, Color.black),
+                    // White / silver insulated pressure vessels and process lines.
+                    Mat("OxygenSteel", new Color(0.86f, 0.9f, 0.97f), 0.1f, 0.45f, Color.black),
+                    // Dark anodized aluminum: radiator panel, louver voids, skid deck.
+                    Mat("OxygenPit", new Color(0.07f, 0.08f, 0.1f), 0.1f, 0.25f, Color.black),
+                    // Status lamp on the vent stack and reactor indicators.
+                    Mat("OxygenGlass", new Color(0.2f, 0.85f, 0.35f), 0.05f, 0.8f, new Color(0.2f, 1.1f, 0.4f)),
+                    // Amber industrial hazard accents.
+                    Mat("OxygenTrim", new Color(0.96f, 0.68f, 0.08f), 0.1f, 0.45f, Color.black)
                 };
+                // Mat() leaves old emission in place when the new one is black; only the lamp should glow.
+                foreach (var m in renderer.sharedMaterials)
+                {
+                    if (m == null || m.name == "OxygenGlass" || !m.HasProperty("_EmissionColor")) continue;
+                    m.SetColor("_EmissionColor", Color.black);
+                    m.DisableKeyword("_EMISSION");
+                    EditorUtility.SetDirty(m);
+                }
                 var box = root.GetComponent<BoxCollider>();
                 if (box != null)
                 {
-                    box.center = mesh.bounds.center;
-                    box.size = mesh.bounds.size;
+                    // Collider covers the visible plant only (pad top up), not the buried foundation drum.
+                    var mb = mesh.bounds;
+                    float minY = Mathf.Max(mb.min.y, 0.05f);
+                    box.center = new Vector3(mb.center.x, (minY + mb.max.y) * 0.5f, mb.center.z);
+                    box.size = new Vector3(mb.size.x, mb.max.y - minY, mb.size.z);
                 }
                 var building = root.GetComponent<BaseBuilding>();
                 if (building != null)
@@ -223,7 +239,7 @@ namespace GameDevTV.RTS
 
                 PrefabUtility.SaveAsPrefabAsset(root, path);
                 AssetDatabase.SaveAssets();
-                return "oxygen baked size=" + mesh.bounds.size;
+                return "oxygen baked size=" + mesh.bounds.size + " collider=" + (root.GetComponent<BoxCollider>() != null ? root.GetComponent<BoxCollider>().size.ToString() : "none");
             }
             finally
             {

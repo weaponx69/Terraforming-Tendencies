@@ -378,46 +378,14 @@ namespace GameDevTV.RTS.Tests
         }
 
         [Test]
-        public void HaulWeeks_GrowsWithDistance_CloserBuildingShortensTheJob()
+        public void NoHaulPenalty_SiteCrewHoursDoNotGrowWithDistance()
         {
-            Assert.AreEqual(0, MainGameData.HaulWeeks(1));
-            Assert.AreEqual(0, MainGameData.HaulWeeks(2));
-            Assert.AreEqual(1, MainGameData.HaulWeeks(4));
-            Assert.AreEqual(3, MainGameData.HaulWeeks(8));
-
+            // Part C (2026-12-11): HaulWeeks is gone; builders walk out in real time.
             var far = MainGameColony.CreateLanding();
             far.Unlocked.Add(MainGameBuildingId.Habitat);
-            far.SetDistanceFn((a, b) =>
-            {
-                if (a == b) return 0;
-                if ((a == 5 && b == 0) || (a == 0 && b == 5)) return 8;
-                if ((a == 5 && b == 4) || (a == 4 && b == 5)) return 2;
-                return 6;
-            });
+            far.SetSupplyDistanceFn(_ => 8);
             Assert.IsTrue(far.TryPlace(5, MainGameBuildingId.Habitat, out _));
-            int habitatWeeks = MainGameData.Get(MainGameBuildingId.Habitat).BuildWeeks;
-            Assert.AreEqual(habitatWeeks + MainGameData.HaulWeeks(8), far.Board.Sites[0].WeeksTotal);
-            far.EndWeek();
-            Assert.AreEqual(1, far.Board.Sites[0].WeeksDone);
-            Assert.AreEqual(habitatWeeks + MainGameData.HaulWeeks(8), far.Board.Sites[0].WeeksTotal);
-
-            far.DebugPlaceComplete(4, MainGameBuildingId.WindTurbine);
-            far.EndWeek();
-            Assert.AreEqual(0, far.Board.Sites.Count);
-            Assert.AreEqual(MainGameBuildingId.Habitat, far.Board.At(5).Building);
-
-            var near = MainGameColony.CreateLanding();
-            near.Unlocked.Add(MainGameBuildingId.Habitat);
-            near.DebugPlaceComplete(4, MainGameBuildingId.WindTurbine);
-            near.SetDistanceFn((a, b) =>
-            {
-                if (a == b) return 0;
-                if ((a == 5 && b == 4) || (a == 4 && b == 5)) return 2;
-                if ((a == 5 && b == 0) || (a == 0 && b == 5)) return 8;
-                return 6;
-            });
-            Assert.IsTrue(near.TryPlace(5, MainGameBuildingId.Habitat, out _));
-            Assert.AreEqual(MainGameData.Get(MainGameBuildingId.Habitat).BuildWeeks, near.Board.Sites[0].WeeksTotal);
+            Assert.AreEqual(MainGameData.CrewHoursFor(MainGameBuildingId.Habitat), far.Board.Sites[0].CrewHoursTotal, 1e-3f);
         }
 
         [Test]
@@ -626,7 +594,8 @@ namespace GameDevTV.RTS.Tests
             });
             string stats = c.StatsText();
             StringAssert.Contains("stopped", stats);
-            StringAssert.Contains("Waiting on Ice Aquifer · week 1 of 3 done", stats);
+            StringAssert.Contains("Waiting on Ice Aquifer · ", stats);
+            StringAssert.Contains("of work left", stats);
         }
 
         [Test]
@@ -1063,10 +1032,140 @@ namespace GameDevTV.RTS.Tests
             }
         }
 
-        // ---------------- Pause-choice (t691u): start paused; report Pause vs Next shift ----------------
+        // ---------------- Continuous 1x (Brian t481u, 2026-12-11) ----------------
 
         [Test]
-        public void PauseChoice_NewRunAndLoad_StartPaused()
+        public void ContinuousOneX_DefaultsToNormal_NotPaused()
+        {
+            var go = new GameObject("ContinuousOneXDefaultTest");
+            var previousScale = Time.timeScale;
+            try
+            {
+                var clock = go.AddComponent<MainGameTimeLapse>();
+                Assert.AreEqual(MainGameTimeLapse.Speed.Normal, MainGameTimeLapse.DefaultSpeed);
+                Assert.AreEqual(MainGameTimeLapse.Speed.Normal, clock.CurrentSpeed);
+                Assert.IsFalse(clock.IsPaused);
+                Assert.IsFalse(clock.ManuallyPaused);
+                Assert.AreEqual(1f, Time.timeScale);
+                Assert.AreEqual("1x", clock.SpeedLabel());
+            }
+            finally
+            {
+                Object.DestroyImmediate(go);
+                Time.timeScale = previousScale;
+            }
+        }
+
+        [Test]
+        public void ContinuousOneX_SpaceTogglesPauseAndOneX()
+        {
+            var go = new GameObject("ContinuousOneXSpaceTest");
+            var previousScale = Time.timeScale;
+            try
+            {
+                var clock = go.AddComponent<MainGameTimeLapse>();
+                clock.TogglePause();
+                Assert.AreEqual(MainGameTimeLapse.Speed.Pause, clock.CurrentSpeed);
+                Assert.IsTrue(clock.ManuallyPaused);
+                Assert.AreEqual(0f, Time.timeScale);
+                clock.TogglePause();
+                Assert.AreEqual(MainGameTimeLapse.Speed.Normal, clock.CurrentSpeed);
+                Assert.IsFalse(clock.ManuallyPaused);
+                Assert.AreEqual(1f, Time.timeScale);
+                clock.ManualPause(); // the II button
+                Assert.AreEqual(MainGameTimeLapse.Speed.Pause, clock.CurrentSpeed);
+                clock.SetSpeed(MainGameTimeLapse.Speed.Normal); // the 1x button
+                Assert.AreEqual(MainGameTimeLapse.Speed.Normal, clock.CurrentSpeed);
+            }
+            finally
+            {
+                Object.DestroyImmediate(go);
+                Time.timeScale = previousScale;
+            }
+        }
+
+        [Test]
+        public void ContinuousOneX_BriefingsAndMenusHoldThenResumeAtOneX_ManualPauseSticks()
+        {
+            var go = new GameObject("ContinuousOneXHoldTest");
+            var previousScale = Time.timeScale;
+            try
+            {
+                var clock = go.AddComponent<MainGameTimeLapse>();
+                // Opening briefing on a fresh run: held while open, 1x after Continue.
+                clock.HoldForBriefing(true);
+                Assert.AreEqual(MainGameTimeLapse.Speed.Pause, clock.CurrentSpeed);
+                Assert.AreEqual(0f, Time.timeScale);
+                clock.ReleaseBriefingHold();
+                Assert.AreEqual(MainGameTimeLapse.Speed.Normal, clock.CurrentSpeed);
+                Assert.AreEqual(1f, Time.timeScale);
+
+                // Esc pause menu: holds, then back to 1x.
+                clock.PauseForOverlay();
+                Assert.AreEqual(MainGameTimeLapse.Speed.Pause, clock.CurrentSpeed);
+                Assert.IsFalse(clock.ManuallyPaused, "a menu is not a manual pause");
+                clock.ResumeAfterOverlay();
+                Assert.AreEqual(MainGameTimeLapse.Speed.Normal, clock.CurrentSpeed);
+
+                // A manual pause survives a report and a menu.
+                clock.TogglePause();
+                clock.HoldForBriefing(true);
+                clock.ReleaseBriefingHold();
+                Assert.AreEqual(MainGameTimeLapse.Speed.Pause, clock.CurrentSpeed);
+                clock.ResumeAfterOverlay();
+                Assert.AreEqual(MainGameTimeLapse.Speed.Pause, clock.CurrentSpeed);
+                clock.TogglePause();
+                Assert.AreEqual(MainGameTimeLapse.Speed.Normal, clock.CurrentSpeed);
+
+                // The shift report's Pause still pauses; Next shift runs.
+                clock.HoldForBriefing(true);
+                clock.ReleaseBriefingHoldPaused();
+                Assert.AreEqual(MainGameTimeLapse.Speed.Pause, clock.CurrentSpeed);
+                clock.HoldForBriefing(true);
+                clock.ReleaseBriefingHoldAndRun();
+                Assert.AreEqual(MainGameTimeLapse.Speed.Normal, clock.CurrentSpeed);
+            }
+            finally
+            {
+                Object.DestroyImmediate(go);
+                Time.timeScale = previousScale;
+            }
+        }
+
+        [Test]
+        public void ContinuousOneX_FastHolds_ReturnToOneX_OrToTheManualPause()
+        {
+            var go = new GameObject("ContinuousOneXJogTest");
+            var previousScale = Time.timeScale;
+            try
+            {
+                var clock = go.AddComponent<MainGameTimeLapse>();
+                clock.BeginJog(MainGameTimeLapse.Speed.Faster, fromPointer: true);
+                Assert.AreEqual(MainGameTimeLapse.Speed.Faster, clock.CurrentSpeed);
+                clock.EndJog();
+                Assert.AreEqual(MainGameTimeLapse.Speed.Normal, clock.CurrentSpeed, "letting go of 100x goes back to 1x, not to pause");
+
+                clock.ManualPause();
+                clock.BeginJog(MainGameTimeLapse.Speed.Fast, fromPointer: true);
+                Assert.AreEqual(MainGameTimeLapse.Speed.Fast, clock.CurrentSpeed);
+                clock.EndJog();
+                Assert.AreEqual(MainGameTimeLapse.Speed.Pause, clock.CurrentSpeed, "a hold from a manual pause returns to the pause");
+
+                clock.BeginJog(MainGameTimeLapse.Speed.Normal, fromPointer: true); // the 1x button resumes
+                clock.EndJog();
+                Assert.AreEqual(MainGameTimeLapse.Speed.Normal, clock.CurrentSpeed);
+            }
+            finally
+            {
+                Object.DestroyImmediate(go);
+                Time.timeScale = previousScale;
+            }
+        }
+
+        // ---------------- Pause-choice (t691u): report Pause vs Next shift ----------------
+
+        [Test]
+        public void PauseChoice_NewRunAndLoad_StartAtOneX()
         {
             var go = new GameObject("PauseChoiceStartTest");
             var previousScale = Time.timeScale;
@@ -1074,13 +1173,18 @@ namespace GameDevTV.RTS.Tests
             {
                 var clock = go.AddComponent<MainGameTimeLapse>();
                 clock.SetSpeed(MainGameTimeLapse.Speed.Fast);
+                // Brian t481u: a new run (and a load) runs at 1x; nothing starts paused.
                 clock.ResetForNewRun();
-                Assert.AreEqual(MainGameTimeLapse.Speed.Pause, clock.CurrentSpeed);
-                Assert.AreEqual(0f, Time.timeScale);
+                Assert.AreEqual(MainGameTimeLapse.Speed.Normal, clock.CurrentSpeed);
+                Assert.AreEqual(1f, Time.timeScale);
                 clock.SetSpeed(MainGameTimeLapse.Speed.Fast);
                 clock.ResetForNewRun();
-                Assert.AreEqual(MainGameTimeLapse.Speed.Pause, clock.CurrentSpeed);
-                Assert.AreEqual(0f, Time.timeScale);
+                Assert.AreEqual(MainGameTimeLapse.Speed.Normal, clock.CurrentSpeed);
+                clock.SetSpeed(MainGameTimeLapse.Speed.Pause);
+                clock.ResetForNewRun(); // a manual pause does not carry into the next run
+                Assert.AreEqual(MainGameTimeLapse.Speed.Normal, clock.CurrentSpeed);
+                Assert.IsFalse(clock.ManuallyPaused);
+                Assert.AreEqual(1f, Time.timeScale);
             }
             finally
             {
@@ -1154,7 +1258,14 @@ namespace GameDevTV.RTS.Tests
                 clock.ReleaseBriefingHoldHonoringChoice();
                 Assert.AreEqual(MainGameTimeLapse.Speed.Normal, clock.CurrentSpeed);
 
+                // No Next shift armed: the Upgrade screen hands the clock back at 1x (Brian t481u) ...
                 clock.HoldForBriefing(true);
+                clock.ReleaseBriefingHoldHonoringChoice();
+                Assert.AreEqual(MainGameTimeLapse.Speed.Normal, clock.CurrentSpeed);
+
+                // ... unless the report's Pause was chosen.
+                clock.HoldForBriefing(true);
+                clock.MarkPauseChoice();
                 clock.ReleaseBriefingHoldHonoringChoice();
                 Assert.AreEqual(MainGameTimeLapse.Speed.Pause, clock.CurrentSpeed);
             }
@@ -1318,6 +1429,100 @@ namespace GameDevTV.RTS.Tests
             Assert.IsTrue(wantSurvey, "NewIceTile >= 0 must not skip to BUILD.");
             Assert.AreEqual(MainGameBuildingId.None, suggest);
             StringAssert.Contains("Survey Team", text);
+        }
+
+        static MainGameColony Step4BoardWithFoundSecondIce()
+        {
+            var c = MainGameColony.CreateLanding();
+            c.StartMainGame();
+            c.Unlocked.Add(MainGameBuildingId.Aquifer);
+            c.DebugSetProgress(4, 12);
+            c.SetDistanceFn((a, b) => System.Math.Abs(a - b));
+            while (c.Board.Tiles.Count < 24)
+                c.Board.Tiles.Add(new MainGameTile { Index = c.Board.Tiles.Count });
+            SeedFirstAndSecondIce(c, first: 2, second: 10);
+            return c;
+        }
+
+        [Test]
+        public void Step4_SecondAquifer_BesideFoundIce_PlacesAndFarFromItIsRefused()
+        {
+            var c = Step4BoardWithFoundSecondIce();
+            c.RevealIceTilesForSurvey(new List<int> { 10 });
+            Assert.IsTrue(c.SecondIceObjectiveFound);
+            Assert.IsTrue(c.Board.At(10).Revealed);
+            Assert.IsTrue(c.CanPlaceAquiferPad(11), "A hex beside the newly found ice takes the second aquifer.");
+            Assert.IsTrue(c.Preview(11, MainGameBuildingId.Aquifer, out string reason), reason);
+            Assert.IsFalse(c.Preview(4, MainGameBuildingId.Aquifer, out _), "Beside the first ice does not count as the new ice.");
+        }
+
+        [Test]
+        public void Step4_FoundButStillHiddenSecondIce_IsUncoveredSoTheGhostHexBuilds()
+        {
+            // Brian t466u: the find flag was set but the ice pad itself stayed hidden, so every hex beside the ghost said
+            // "must be within 3 tiles of revealed ice".
+            var c = Step4BoardWithFoundSecondIce();
+            c.RevealIceTilesForSurvey(new List<int> { 10 });
+            c.Board.At(10).Revealed = false;
+            Assert.IsTrue(c.SecondIceObjectiveFound);
+            Assert.IsFalse(c.Preview(11, MainGameBuildingId.Aquifer, out string before));
+            StringAssert.Contains("within 3 tiles", before);
+
+            Assert.AreEqual(10, c.HealFoundSecondIce());
+            Assert.IsTrue(c.Board.At(10).Revealed);
+            Assert.IsTrue(c.ShouldShowAquiferGhost(10));
+            Assert.IsTrue(c.Preview(11, MainGameBuildingId.Aquifer, out string after), after);
+            Assert.AreEqual(-1, c.HealFoundSecondIce(), "Nothing left to uncover the second time.");
+        }
+
+        [Test]
+        public void OpeningIcePad_UncoveredByTheSurvey_IsNeverReseededOrRehidden()
+        {
+            // Brian t466u: the Orbital Scan card rebuild re-ran the opening-ice setup and hid the found second ice again.
+            var hidden = new MainGameTile { Index = 1, Feature = MainGameFeature.Ice, DepositLeft = 300, Revealed = false };
+            var found = new MainGameTile { Index = 2, Feature = MainGameFeature.Ice, DepositLeft = 238, Revealed = true };
+            Assert.IsTrue(MainGameController.OpeningIcePadMayBeSeeded(hidden));
+            Assert.IsFalse(MainGameController.OpeningIcePadMayBeSeeded(found), "A pad the survey uncovered must stay uncovered.");
+            Assert.IsFalse(MainGameController.OpeningIcePadMayBeSeeded(null));
+        }
+
+        [Test]
+        public void GhostSnapTick_PlaysOnlyWhenTheFinalCellChanges()
+        {
+            // Brian t467u/t468u: the tick compared the raw snap cell, which left the ghost pad every frame while the pointer
+            // sat near a ghost, so it played every frame. It now compares final cell to final cell.
+            var pad = new Vector2Int(335, 125);
+            var other = new Vector2Int(334, 124);
+            Assert.IsFalse(GameDevTV.RTS.Player.PlayerInput.SnapTickDue(pad, pad), "Same final cell: silent.");
+            Assert.IsTrue(GameDevTV.RTS.Player.PlayerInput.SnapTickDue(pad, other), "A real move ticks once.");
+            Assert.IsTrue(GameDevTV.RTS.Player.PlayerInput.SnapTickDue(null, pad), "First cell ticks.");
+            Assert.IsFalse(GameDevTV.RTS.Player.PlayerInput.SnapTickDue(pad, null), "No cell: silent.");
+        }
+
+        [Test]
+        public void Step4_HealFoundSecondIce_LeavesAnUnfoundSecondIceHidden()
+        {
+            var c = Step4BoardWithFoundSecondIce();
+            Assert.IsFalse(c.SecondIceObjectiveFound);
+            Assert.AreEqual(-1, c.HealFoundSecondIce());
+            Assert.IsFalse(c.Board.At(10).Revealed, "Only a found second ice may be uncovered.");
+        }
+
+        [Test]
+        public void AquiferGhostHex_SkipsAHexThatStillHidesADeposit()
+        {
+            // Brian t466u: the ghost sat on a hex hiding another deposit; building there said "Survey this spot first".
+            var c = Step4BoardWithFoundSecondIce();
+            c.RevealIceTilesForSurvey(new List<int> { 10 });
+            c.Board.At(11).Feature = MainGameFeature.Minerals;
+            c.Board.At(11).DepositLeft = 50;
+            c.Board.At(11).Revealed = false;
+            Assert.IsFalse(c.CanSuggestAquiferPad(11, 10), "A hex hiding an unsurveyed deposit is not a ghost spot.");
+            Assert.IsFalse(c.CanPlaceAquiferPad(11));
+            Assert.IsTrue(c.CanSuggestAquiferPad(9, 10));
+            Assert.IsTrue(c.Preview(9, MainGameBuildingId.Aquifer, out string reason), reason);
+            Assert.IsFalse(c.CanSuggestAquiferPad(10, 10), "Never on the ice itself.");
+            Assert.IsFalse(c.CanSuggestAquiferPad(20, 10), "Never farther than the harvest range.");
         }
 
         [Test]
@@ -2630,6 +2835,43 @@ namespace GameDevTV.RTS.Tests
             StringAssert.Contains("new ice", msg);
             StringAssert.DoesNotContain("second ice stays locked", msg);
         }
+
+        // Brian t471u/t472u/t473u: one Ice Aquifer per deposit. Locks the deposit that was built on, never the other one.
+        [Test]
+        public void AquiferDeposit_BuiltOrBuildingLocksThatDepositOnly_OtherDepositStaysOpen()
+        {
+            var c = MainGameColony.CreateLanding();
+            c.StartMainGame();
+            c.SetDistanceFn((a, b) => System.Math.Abs(a - b));
+            while (c.Board.Tiles.Count < 30)
+                c.Board.Tiles.Add(new MainGameTile { Index = c.Board.Tiles.Count });
+            c.DebugSetProgress(4, 12);
+            c.Unlocked.Add(MainGameBuildingId.Aquifer);
+            SeedFirstAndSecondIce(c, first: 2, second: 20);
+            c.RevealIceTilesForSurvey(new List<int> { 20 });
+            Assert.IsTrue(c.Board.At(20).Revealed);
+
+            Assert.AreEqual("", c.AquiferDepositTakenReason(3), "Nothing built yet: both deposits are open.");
+            Assert.AreEqual("", c.AquiferDepositTakenReason(19));
+
+            c.DebugPlaceComplete(4, MainGameBuildingId.Aquifer); // beside the first deposit
+            Assert.IsTrue(c.IceDepositHasAquifer(2));
+            Assert.IsFalse(c.IceDepositHasAquifer(20), "The aquifer beside the first deposit must not lock the second.");
+            StringAssert.Contains("already has an Ice Aquifer", c.AquiferDepositTakenReason(3));
+            Assert.IsFalse(c.CanPlaceAquiferPad(3), "A second aquifer on the same deposit is refused.");
+            Assert.IsFalse(c.Preview(3, MainGameBuildingId.Aquifer, out string why));
+            StringAssert.Contains("already has an Ice Aquifer", why, "reason was: " + why);
+            Assert.AreEqual("", c.AquiferDepositTakenReason(19), "The other deposit stays open.");
+            Assert.IsTrue(c.CanPlaceAquiferPad(19), "A hex beside the other revealed deposit stays buildable.");
+            Assert.IsTrue(MainGameRevealGhosts.AquiferCoversBoardIce(c, 2));
+            Assert.IsFalse(MainGameRevealGhosts.AquiferCoversBoardIce(c, 20));
+
+            // A site still under construction locks its deposit the same way.
+            c.Board.Sites.Add(new MainGameSite { Tile = 21, Id = MainGameBuildingId.Aquifer, WeeksDone = 0, WeeksTotal = 2 });
+            Assert.IsTrue(c.IceDepositHasAquifer(20));
+            StringAssert.Contains("already has an Ice Aquifer", c.AquiferDepositTakenReason(19));
+        }
+
 
         [Test]
         public void AquiferCoversBoardIce_OnlyWhenAquiferIsWithinHarvestOfThatPad()
@@ -4450,7 +4692,7 @@ namespace GameDevTV.RTS.Tests
             Assert.Greater(green.g / green.r, damp.g / damp.r * 1.3f);
         }
         [Test]
-        public void Sky_GoesFromButterscotchToClearBlue()
+        public void Sky_GoesFromDustyRoseAndPaleBlueToClearBlue()
         {
             // Prologue / barren: warm dusty tan, more red than blue. Win: a clear blue, more blue than red.
             float barren = ClimateVisualStages.SkyProgress(0f, 0f, 0f);
@@ -4463,9 +4705,12 @@ namespace GameDevTV.RTS.Tests
             Color z0 = ClimateVisualStages.SkyZenith(0f);
             Color zMid = ClimateVisualStages.SkyZenith(0.5f);
             Color z1 = ClimateVisualStages.SkyZenith(1f);
-            Assert.Greater(z0.r, z0.b, "barren zenith is warm (butterscotch), not grey or blue");
-            Assert.Greater(z0.r, 0.7f);
-            Assert.Greater(z0.g, 0.45f);
+            // Brian's Mars reference (2026-12-11): pale dusty blue overhead, dusty rose at the horizon.
+            Color h0 = ClimateVisualStages.SkyHorizon(0f);
+            Assert.Greater(z0.b, z0.r, "barren zenith is a pale dusty blue (reference photo)");
+            Assert.Greater(z0.r, 0.5f, "barren zenith stays pale and dusty, not a deep blue");
+            Assert.Greater(h0.r, h0.b, "barren horizon is a warm dusty rose");
+            Assert.Greater(h0.r, z0.r, "horizon is warmer than the zenith (pink to pale blue)");
             Assert.Greater(z1.b, z1.r, "living zenith is a clear blue");
             Assert.Greater(z1.b, 0.7f);
             Assert.Greater(zMid.b, z0.b, "sky moves toward blue as the planet lives");
@@ -5015,18 +5260,18 @@ namespace GameDevTV.RTS.Tests
         {
             var c = PastPrologue();
             c.DebugSetRoster(new[] { ("Sci", ColonistTrait.Scientist), ("Eng", ColonistTrait.Engineer), ("Gen", ColonistTrait.Generalist) });
-            Assert.AreEqual(MainGameData.ResearchFieldBenchPoints, c.ResearchPointsPerShift());
+            Assert.AreEqual((int)(c.StaffedScientists() * 56f / MainGameData.LabHoursPerResearchPoint), c.ResearchPointsPerShift());
             c.Research.Grant(MainGameResearchId.ScienceLab);
             c.DebugPlaceComplete(3, MainGameBuildingId.ScienceLab);
-            Assert.AreEqual(1 + MainGameData.ScienceLabPointsUnstaffed, c.ResearchPointsPerShift(), "empty lab");
+            Assert.AreEqual(0, c.StaffedScientists(), "Part C: an empty lab makes no research");
             Assert.IsTrue(c.Research.TryBegin(MainGameResearchId.RegolithProcessing, out var why), why);
             c.EndWeek(); // first shift: field bench + empty lab; a Scientist takes the lab for the next shift
             Assert.IsTrue(c.Roster.Exists(o => o.State == ColonistState.Operating && o.JobTile == 3 && o.Has(ColonistTrait.Scientist)));
-            Assert.AreEqual(1 + MainGameData.ScienceLabPointsWithScientist, c.ResearchPointsPerShift());
+            Assert.AreEqual((int)(c.StaffedScientists() * 56f / MainGameData.LabHoursPerResearchPoint), c.ResearchPointsPerShift());
             c.EndWeek(); // 2 + 4 = 6 points = done
             Assert.IsTrue(c.Research.IsUnlocked(MainGameResearchId.RegolithProcessing));
             Assert.IsTrue(c.Unlocked.Contains(MainGameBuildingId.RegolithProcessor));
-            Assert.AreEqual(4, c.ResearchPointsLastShift);
+            Assert.Greater(c.ResearchPointsLastShift, 0);
         }
 
         [Test]
@@ -5224,13 +5469,13 @@ namespace GameDevTV.RTS.Tests
             Assert.AreEqual(0, c.CountFinished(MainGameBuildingId.RegolithProcessor), "offline until repaired");
             Assert.AreEqual(1, c.HazardCount(MainGameHazard.CaveIn));
             var crew = c.CrewAt(tile, ColonistState.Building);
-            Assert.AreEqual(1, crew.Count, "a free Engineer or Builder takes the repair");
+            Assert.That(crew.Count, Is.InRange(1, MainGameData.MaxRepairCrew), "1-2 free Engineers or Builders take the repair");
             Assert.IsTrue((crew[0].Traits & (ColonistTrait.Engineer | ColonistTrait.Builder)) != 0);
             crew[0].Skill = MainGameData.ColonistSkillTrained;
             StringAssert.Contains("Regolith Processor offline (cave-in)", c.StatsText());
             c.DebugSetHazardRoll(() => 0.99);
             c.EndWeek();
-            Assert.AreEqual(MainGameHazardData.CaveInRepair - 1, t.RepairLeft);
+            Assert.Less(t.RepairLeft, MainGameHazardData.CaveInRepair, "Part C: crew-hours come off each shift");
             int shifts = 1;
             while (t.Broken && shifts < 8) { c.EndWeek(); while (c.HasPendingUpgradeJuncture) c.AcknowledgeUpgradeJuncture(); shifts++; }
             Assert.IsFalse(t.Broken, "repaired");
@@ -5251,7 +5496,7 @@ namespace GameDevTV.RTS.Tests
             Assert.IsTrue(t.Broken);
             Assert.AreEqual(MainGameHazardData.DefaultRepair, t.RepairLeft);
             var crew = c.CrewAt(tile, ColonistState.Building);
-            Assert.AreEqual(1, crew.Count);
+            Assert.That(crew.Count, Is.InRange(1, MainGameData.MaxRepairCrew));
             crew[0].Skill = MainGameData.ColonistSkillVeteran;
             c.DebugSetHazardRoll(() => 0.99);
             c.EndWeek();
@@ -5297,7 +5542,7 @@ namespace GameDevTV.RTS.Tests
             Assert.AreEqual(MainGameHazardData.RoverTripChance * 0.5f, c.TripRisk(high, false).Chance, 1e-5f, "Sintered Roads halve vehicle breakdowns");
             c.DebugSetHazardRoll(() => 0.0);
             StringAssert.Contains("Vehicle breakdown", c.RollTripRisk(high, true));
-            Assert.AreEqual(MainGameHazardData.DefaultRepair, c.RoverRepairShifts);
+            Assert.AreEqual(MainGameHazardData.DefaultRepair / MainGameData.QuickRepairCrewHours, c.RoverRepairShifts, "vehicle repairs stay in weeks");
             c.AddStock(MainGameResourceId.Methane, 50);
             c.AddStock(MainGameResourceId.Oxidizer, 50);
             StringAssert.Contains("under repair", c.WhyNoTrip(high, false));

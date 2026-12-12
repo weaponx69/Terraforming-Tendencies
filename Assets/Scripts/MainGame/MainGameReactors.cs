@@ -435,21 +435,21 @@ namespace GameDevTV.RTS.MainGame
             + $"Caution <b>{ReactorCautionTiles(id)} tiles</b>: homes or workers inside lose <b>{ReactorCautionLoss(id)} Satisfaction</b> a week.\n";
 
         public static string KilopowerCardText() =>
-            $"<b>Kilopower Unit</b> · reactor tier 1\nFrom the landing cargo hold: <b>0 Materials</b>, {MainGameData.KilopowerBuildWeeks} weeks to haul out and berm.\n"
+            $"<b>Kilopower Unit</b> · reactor tier 1\nFrom the landing cargo hold: <b>0 Materials</b>, {MainGameData.BuildTimeText(MainGameBuildingId.Kilopower)} to haul out and berm.\n"
             + $"<b>Power {MainGameData.KilopowerPowerOutput}</b>, storm-proof and night-proof. Outdoors only. One unit.\n"
             + RingLine(MainGameBuildingId.Kilopower)
             + $"Power reaches 2 tiles: right-click a building and choose Connect Power to have a crew cable it. Rare dust-storm scram ({MainGameData.KilopowerScramPercent}%); an Engineer restarts it.\n"
             + "The Starship's battery runs out (1 a week per powered building); build this before it does.";
 
         public static string ColonyReactorCardText() =>
-            $"<b>Colony Reactor</b> · reactor tier 3\nCosts <b>{MainGameData.ColonyReactorMineralCost} Materials</b>, {MainGameData.ColonyReactorBuildWeeks} weeks to build.\n"
+            $"<b>Colony Reactor</b> · reactor tier 3\nCosts <b>{MainGameData.ColonyReactorMineralCost} Materials</b>, {MainGameData.BuildTimeText(MainGameBuildingId.ColonyReactor)}.\n"
             + $"<b>Power {MainGameData.ColonyReactorPowerOutput}</b>, storm-proof, for the industrial base. No crew.\n"
             + RingLine(MainGameBuildingId.ColonyReactor)
             + $"Rarer scram ({MainGameData.ColonyReactorScramPercent}%), but a restart takes {MainGameData.ColonyReactorRestartShifts} Engineer weeks.";
 
         public static string PowerCableCardText() =>
             $"<b>Power Cable</b> · laid by a crew\nNot a card any more. Right-click a building that needs power and choose <b>Connect Power</b>.\n"
-            + $"A crew of {ConnectPowerCrewSize} builders lays cable from the nearest source, {ConnectPowerTilesPerShift} tiles a week, at <b>{ConnectPowerCostPerTile} Materials a tile</b>. The route is shown first and you confirm.\n"
+            + $"A crew of {ConnectPowerCrewSize} builders lays cable from the nearest source, rolling the spool out at {CableSpoolMetersPerSecond:0.#} m/s with {CableHookupSeconds:0} s to hook up at each end, at <b>{ConnectPowerCostPerTile} Materials a tile</b>. The route is shown first and you confirm.\n"
             + "A cabled reactor keeps the building running in the dust storm. Buildings within 2 tiles of a source (3 with Longer Power Reach) connect free.";
 
         public static string KilopowerBadgeText() => $"+{MainGameData.KilopowerPowerOutput} POWER\nstorm-\nproof";
