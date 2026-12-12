@@ -1,4 +1,5 @@
 using GameDevTV.RTS.Player;
+using GameDevTV.RTS.MainGame;
 using GameDevTV.RTS.UI;
 using GameDevTV.RTS.UI.Containers;
 using UnityEngine;
@@ -17,6 +18,8 @@ namespace GameDevTV.RTS.Utilities
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         private static void Install()
         {
+            // Safe to call again (the main menu replays the startup helpers after a scene reload).
+            if (Object.FindObjectsByType<GameTimeScaleGuardRunner>(FindObjectsInactive.Include, FindObjectsSortMode.None).Length > 0) return;
             var go = new GameObject(nameof(GameTimeScaleGuardRunner));
             Object.DontDestroyOnLoad(go);
             go.hideFlags = HideFlags.HideAndDontSave;
@@ -25,6 +28,20 @@ namespace GameDevTV.RTS.Utilities
 
         public static bool IsIntentionalPauseOverlayActive()
         {
+            // The title menu holds the MainGame clock at timeScale 0 while it is open.
+            if (MainMenuUI.IsOpen) return true;
+
+            // MainGame banner II / Space pause drives Time.timeScale — not an orphan.
+            if (MainGameController.IsActive
+                && MainGameTimeLapse.Instance != null
+                && MainGameTimeLapse.Instance.IsPaused)
+            {
+                return true;
+            }
+
+            if (MainGameHUD.Instance != null && MainGameHUD.Instance.BriefingBlocksClicks)
+                return true;
+
             if (GenerationManager.Instance != null && GenerationManager.Instance.IsBetweenRounds)
             {
                 return true;

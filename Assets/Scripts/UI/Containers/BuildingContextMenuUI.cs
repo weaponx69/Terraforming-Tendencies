@@ -1,4 +1,6 @@
+using GameDevTV.RTS.Environment;
 using GameDevTV.RTS.Player;
+using GameDevTV.RTS.MainGame;
 using GameDevTV.RTS.Units;
 using GameDevTV.RTS.Utilities;
 using TMPro;
@@ -23,6 +25,23 @@ namespace GameDevTV.RTS.UI.Containers
         private TextMeshProUGUI repairLabel;
         private Button demolishButton;
         private TextMeshProUGUI demolishLabel;
+        private Button requestButton;
+        private TextMeshProUGUI requestLabel;
+        private Button enterShipButton; // PK item 30 (a)
+        private readonly System.Collections.Generic.List<Button> crewTypeButtons = new();
+        private bool pickingCrew;
+        // PK 33: Connect Power
+        private Button connectButton;
+        private TextMeshProUGUI connectLabel;
+        private Button confirmButton;
+        private TextMeshProUGUI confirmLabel;
+        private Button cancelButton;
+        private TextMeshProUGUI connectInfo;
+        private MainGameCablePlan connectPlan;
+        private int connectTile = -1;
+        private bool previewingConnect;
+        private string connectNote = ""; // t476u: why Confirm was refused (stays until the menu closes)
+        private float nextConnectInfoRefresh;
         private Canvas rootCanvas;
         private bool built;
 
@@ -67,7 +86,22 @@ namespace GameDevTV.RTS.UI.Containers
             }
 
             if (target == null)
+            {
                 Hide();
+                return;
+            }
+
+            // t476u: keep the cable status line live while the menu is open (walking, off duty, rolling out, done).
+            if (!previewingConnect && !pickingCrew && Time.unscaledTime >= nextConnectInfoRefresh)
+            {
+                nextConnectInfoRefresh = Time.unscaledTime + 0.5f;
+                string before = connectInfo != null && connectInfo.gameObject.activeSelf ? connectInfo.text : null;
+                bool buttonBefore = connectButton != null && connectButton.gameObject.activeSelf;
+                RefreshConnectPower();
+                string after = connectInfo != null && connectInfo.gameObject.activeSelf ? connectInfo.text : null;
+                if ((before != after || buttonBefore != connectButton.gameObject.activeSelf) && panelRt != null)
+                    LayoutRebuilder.ForceRebuildLayoutImmediate(panelRt);
+            }
         }
 
         public void Show(BaseBuilding building, Vector2 screenPosition)
@@ -89,10 +123,24 @@ namespace GameDevTV.RTS.UI.Containers
             if (canRepair)
                 repairLabel.text = "Repair (2 Mat)";
 
-            int cost = ReservedSiteBuildUtility.GetMaterialsCost(building.ResolvedBuildingSO);
-            float rate = building.Progress.State == BuildingProgress.BuildingState.Building ? 0.75f : 0.5f;
-            int refund = Mathf.Max(0, Mathf.RoundToInt(cost * rate));
-            demolishLabel.text = refund > 0 ? $"Demolish (+{refund} Mat)" : "Demolish";
+            int refund = MainGameController.IsActive
+                ? MainGameDemolish.EstimateRefund(building)
+                : EstimateActsRefund(building);
+            demolishLabel.text = refund > 0
+                ? MainGameController.IsActive
+                    ? $"Demolish (+{refund} materials)"
+                    : $"Demolish (+{refund} Mat)"
+                : "Demolish";
+
+            pickingCrew = false;
+            previewingConnect = false;
+            connectNote = "";
+            MainGameConnectPowerVisuals.ClearRoute();
+            // t475u: the Starship can't be demolished; every other building gets Demolish back (a Connect Power
+            // preview used to hide it for the rest of the session).
+            demolishButton.gameObject.SetActive(CanDemolishTarget());
+            RefreshCrewRequestButtons();
+            RefreshConnectPower();
 
             panelRt.gameObject.SetActive(true);
             PositionNear(screenPosition);
@@ -102,6 +150,10 @@ namespace GameDevTV.RTS.UI.Containers
         public void Hide()
         {
             target = null;
+            connectNote = "";
+            pickingCrew = false;
+            previewingConnect = false;
+            MainGameConnectPowerVisuals.ClearRoute();
             if (panelRt != null)
                 panelRt.gameObject.SetActive(false);
         }
@@ -115,9 +167,228 @@ namespace GameDevTV.RTS.UI.Containers
 
         private void OnDemolishClicked()
         {
+            if (!CanDemolishTarget()) return;
             var b = target;
             Hide();
             b?.TryDemolish(refund: true);
+        }
+
+        /// <summary>t475u: the Starship (Command Post) is never offered Demolish.</summary>
+        bool CanDemolishTarget() => target != null && !IsMainGameCommandPost();
+
+        bool IsMainGameCommandPost()
+        {
+            if (!MainGameController.IsActive || target == null) return false;
+            return BuildingSiteRegistry.IsCommandPostBuilding(target.ResolvedBuildingSO)
+                || (target.name != null && target.name.IndexOf("Command Post", System.StringComparison.OrdinalIgnoreCase) >= 0);
+        }
+
+        void RefreshCrewRequestButtons()
+        {
+            bool cp = IsMainGameCommandPost();
+            if (repairButton != null && pickingCrew) repairButton.gameObject.SetActive(false);
+            if (demolishButton != null && pickingCrew) demolishButton.gameObject.SetActive(false);
+            if (requestButton != null)
+                requestButton.gameObject.SetActive(cp && !pickingCrew);
+            if (enterShipButton != null)
+                enterShipButton.gameObject.SetActive(cp && !pickingCrew && StarshipCommandPostMesh.UseStarship);
+            for (int i = 0; i < crewTypeButtons.Count; i++)
+            {
+                if (crewTypeButtons[i] != null)
+                    crewTypeButtons[i].gameObject.SetActive(cp && pickingCrew);
+            }
+            if (!cp || requestLabel == null) return;
+
+            var col = MainGameController.Instance != null ? MainGameController.Instance.Colony : null;
+            if (col == null)
+            {
+                requestButton.interactable = false;
+                requestLabel.text = "Request crew";
+                return;
+            }
+            if (!col.ShuttleLanded)
+            {
+                requestButton.interactable = false;
+                requestLabel.text = "Request crew (after the shuttle lands)";
+                return;
+            }
+            if (col.CrewRequestPending)
+            {
+                int w = col.CrewRequestWeeksLeft;
+                string when = w <= 0 ? "this week" : $"in {w} week{(w == 1 ? "" : "s")}";
+                requestButton.interactable = false;
+                requestLabel.text = $"{col.CrewRequestName} arriving {when}";
+                return;
+            }
+            requestButton.interactable = true;
+            requestLabel.text = $"Request crew ({MainGameData.CrewRequestMaterialsCost} materials)";
+            if (pickingCrew) RefreshCrewTypeLabels(col);
+        }
+
+        void RefreshCrewTypeLabels(MainGameColony col)
+        {
+            var types = new[]
+            {
+                ColonistTrait.Builder, ColonistTrait.Engineer, ColonistTrait.Surveyor,
+                ColonistTrait.Scientist, ColonistTrait.Grower, ColonistTrait.Hauler, ColonistTrait.Generalist
+            };
+            for (int i = 0; i < crewTypeButtons.Count && i < types.Length; i++)
+            {
+                var label = crewTypeButtons[i].GetComponentInChildren<TextMeshProUGUI>();
+                if (label == null) continue;
+                var t = types[i];
+                string reason = col.CrewRequestRefusal(t);
+                string typeName = t.ToString();
+                int have = col.ExtraCrewOf(t);
+                if (string.IsNullOrEmpty(reason))
+                    label.text = $"{typeName} — {MainGameData.CrewRequestMaterialsCost} materials ({have}/{MainGameData.CrewRequestMaxPerType})";
+                else
+                    label.text = $"{typeName} — {reason}";
+                crewTypeButtons[i].interactable = string.IsNullOrEmpty(reason);
+            }
+        }
+
+        MainGameColony ConnectColony => MainGameController.IsActive ? MainGameController.Instance.Colony : null;
+
+        /// <summary>Connect Power button, the progress line, or the route preview with Confirm / Cancel.</summary>
+        void RefreshConnectPower()
+        {
+            if (connectButton == null) return;
+            var col = ConnectColony;
+            connectTile = -1;
+            bool showButton = false, showInfo = false;
+            string info = "";
+            if (col != null && target != null && !pickingCrew
+                && MainGameController.Instance.TryResolveBuildingTile(target, out connectTile))
+            {
+                if (previewingConnect && connectPlan != null)
+                {
+                    showInfo = true;
+                    var src = col.Board.At(connectPlan.Source).Building;
+                    info = $"<b>{connectPlan.Route.Count} tiles · {connectPlan.Cost} Materials · {MainGameWalk.DurationText(connectPlan.Seconds)} of work</b>\n"
+                        + $"A crew of {MainGameColony.ConnectPowerCrewSize} builders walks out and rolls the cable out at {MainGameColony.CableSpoolMetersPerSecond:0.#} m/s, starting at the {MainGameData.Get(src).DisplayName}. The route is the yellow line."
+                        + (connectPlan.CampOnly ? "\nNo generator yet, so this ties to the Command Post's camp power." : "");
+                }
+                else if (col.TryGetCableProgress(connectTile, out int laid, out int total))
+                {
+                    showInfo = true;
+                    info = col.CableProgressTextFor(connectTile);
+                }
+                else if (col.NeedsPowerConnection(connectTile))
+                {
+                    showButton = true;
+                    // The Starship also shows its battery line (other buildings return nothing here).
+                    info = col.ConnectPowerMenuHint(connectTile);
+                    showInfo = !string.IsNullOrEmpty(info);
+                }
+                else
+                {
+                    // PK 33: when already in reach (or still building), say so — do not hide quietly.
+                    info = col.ConnectPowerMenuHint(connectTile);
+                    showInfo = !string.IsNullOrEmpty(info);
+                }
+                if (!previewingConnect && !string.IsNullOrEmpty(connectNote))
+                {
+                    showInfo = true;
+                    info = string.IsNullOrEmpty(info) || info == connectNote ? connectNote : connectNote + "\n" + info;
+                }
+            }
+            connectButton.gameObject.SetActive(showButton && !previewingConnect);
+            connectInfo.gameObject.SetActive(showInfo);
+            if (showInfo) connectInfo.text = info;
+            confirmButton.gameObject.SetActive(previewingConnect);
+            cancelButton.gameObject.SetActive(previewingConnect);
+            if (previewingConnect && connectPlan != null) confirmLabel.text = $"Confirm — {connectPlan.Cost} Materials";
+            if (previewingConnect)
+            {
+                if (repairButton != null) repairButton.gameObject.SetActive(false);
+                if (demolishButton != null) demolishButton.gameObject.SetActive(false);
+                if (titleText != null) titleText.text = "Connect Power";
+            }
+        }
+
+        void OnConnectPowerClicked()
+        {
+            var col = ConnectColony;
+            if (col == null || connectTile < 0) return;
+            if (!col.PlanConnectPower(connectTile, out var plan, out string reason))
+            {
+                connectInfo.gameObject.SetActive(true);
+                connectInfo.text = reason;
+                if (panelRt != null) LayoutRebuilder.ForceRebuildLayoutImmediate(panelRt);
+                return;
+            }
+            connectPlan = plan;
+            previewingConnect = true;
+            MainGameConnectPowerVisuals.ShowRoute(MainGameController.Instance, plan);
+            RefreshConnectPower();
+            if (panelRt != null) LayoutRebuilder.ForceRebuildLayoutImmediate(panelRt);
+        }
+
+        void OnConnectConfirmClicked()
+        {
+            var col = ConnectColony;
+            if (col == null || connectTile < 0) { Hide(); return; }
+            bool ok = col.TryStartConnectPower(connectTile, out string message);
+            GameDevTV.RTS.UI.MainGameHUD.Instance?.PrependNote(message);
+            // t476u: never close quietly. A refusal stays on screen with its reason; a start shows the live crew status
+            // (the Connect Power button is gone while the job runs, so it can't be confirmed twice).
+            connectNote = ok ? "" : "Can't start: " + message;
+            ExitConnectPreview();
+        }
+
+        void ExitConnectPreview()
+        {
+            previewingConnect = false;
+            connectPlan = null;
+            MainGameConnectPowerVisuals.ClearRoute();
+            if (target != null && titleText != null)
+                titleText.text = target.ResolvedBuildingSO != null ? target.ResolvedBuildingSO.Name : target.name;
+            bool canRepair = target != null && target.Progress.State == BuildingProgress.BuildingState.Completed
+                && target.CurrentHealth < target.MaxHealth;
+            if (repairButton != null) repairButton.gameObject.SetActive(canRepair);
+            if (demolishButton != null) demolishButton.gameObject.SetActive(CanDemolishTarget());
+            RefreshConnectPower();
+            if (panelRt != null) LayoutRebuilder.ForceRebuildLayoutImmediate(panelRt);
+        }
+
+        void OnConnectCancelClicked()
+        {
+            connectNote = "";
+            ExitConnectPreview();
+        }
+
+        void OnEnterShipClicked()
+        {
+            if (!IsMainGameCommandPost()) return;
+            Hide();
+            MainGameStarshipInteriorUI.Open();
+        }
+
+        void OnRequestCrewClicked()
+        {
+            if (!IsMainGameCommandPost()) return;
+            pickingCrew = true;
+            if (titleText != null) titleText.text = "Request crew — pick a type";
+            RefreshCrewRequestButtons();
+            if (panelRt != null) LayoutRebuilder.ForceRebuildLayoutImmediate(panelRt);
+        }
+
+        void OnCrewTypeClicked(ColonistTrait trait)
+        {
+            var col = MainGameController.Instance != null ? MainGameController.Instance.Colony : null;
+            if (col == null) { Hide(); return; }
+            bool ok = col.TryRequestCrew(trait, out string message);
+            GameDevTV.RTS.UI.MainGameHUD.Instance?.PrependNote(message);
+            Hide();
+            if (!ok) return;
+        }
+
+        static int EstimateActsRefund(BaseBuilding building)
+        {
+            int cost = ReservedSiteBuildUtility.GetMaterialsCost(building.ResolvedBuildingSO);
+            float rate = building.Progress.State == BuildingProgress.BuildingState.Building ? 0.75f : 0.5f;
+            return Mathf.Max(0, Mathf.RoundToInt(cost * rate));
         }
 
         private bool IsPointerOverMenu()
@@ -169,29 +440,24 @@ namespace GameDevTV.RTS.UI.Containers
             if (built && panelRt != null) return;
             built = true;
 
-            Canvas mainCanvas = null;
+            // Dedicated overlay — never parent to a world-space mark canvas or another UI root.
+            rootCanvas = null;
             foreach (var c in Object.FindObjectsByType<Canvas>(FindObjectsInactive.Include))
             {
-                if (c != null && c.gameObject.name == "Runtime UI UGUI")
+                if (c != null && c.gameObject.name == "Building Context Menu Canvas"
+                    && c.renderMode == RenderMode.ScreenSpaceOverlay)
                 {
-                    mainCanvas = c;
+                    rootCanvas = c;
                     break;
                 }
             }
-            if (mainCanvas == null)
-                mainCanvas = Object.FindAnyObjectByType<Canvas>();
-
-            if (mainCanvas == null)
+            if (rootCanvas == null)
             {
                 var canvasGo = new GameObject("Building Context Menu Canvas", typeof(RectTransform), typeof(Canvas), typeof(CanvasScaler), typeof(GraphicRaycaster));
                 rootCanvas = canvasGo.GetComponent<Canvas>();
                 rootCanvas.renderMode = RenderMode.ScreenSpaceOverlay;
                 rootCanvas.sortingOrder = 1200;
                 DontDestroyOnLoad(canvasGo);
-            }
-            else
-            {
-                rootCanvas = mainCanvas;
             }
 
             TMP_FontAsset font = null;
@@ -231,6 +497,13 @@ namespace GameDevTV.RTS.UI.Containers
             titleText = CreateLabel(panelGo.transform, "Title", font, 16f, FontStyles.Bold);
             titleText.color = new Color(0.85f, 0.92f, 1f, 1f);
 
+            enterShipButton = CreateMenuButton(panelGo.transform, "Enter Ship Button", out var enterShipLabel, font);
+            enterShipButton.onClick.AddListener(OnEnterShipClicked);
+            enterShipLabel.text = "Enter Ship";
+            enterShipLabel.fontStyle = FontStyles.Bold;
+            enterShipLabel.color = new Color(1f, 0.82f, 0.25f, 1f);
+            enterShipButton.gameObject.SetActive(false);
+
             repairButton = CreateMenuButton(panelGo.transform, "Repair Button", out repairLabel, font);
             repairButton.onClick.AddListener(OnRepairClicked);
 
@@ -238,6 +511,53 @@ namespace GameDevTV.RTS.UI.Containers
             demolishButton.onClick.AddListener(OnDemolishClicked);
             demolishLabel.color = new Color(1f, 0.55f, 0.45f, 1f);
 
+            requestButton = CreateMenuButton(panelGo.transform, "Request Crew Button", out requestLabel, font);
+            requestButton.onClick.AddListener(OnRequestCrewClicked);
+            requestLabel.text = "Request crew";
+            requestButton.gameObject.SetActive(false);
+
+            connectInfo = CreateLabel(panelGo.transform, "Connect Info", font, 13f, FontStyles.Normal);
+            connectInfo.textWrappingMode = TextWrappingModes.Normal;
+            connectInfo.color = new Color(1f, 0.9f, 0.5f, 1f);
+            connectInfo.GetComponent<LayoutElement>().preferredHeight = 78f;
+            connectInfo.gameObject.SetActive(false);
+
+            connectButton = CreateMenuButton(panelGo.transform, "Connect Power Button", out connectLabel, font);
+            connectButton.onClick.AddListener(OnConnectPowerClicked);
+            connectLabel.text = "Connect Power";
+            connectLabel.fontStyle = FontStyles.Bold;
+            connectLabel.color = new Color(1f, 0.85f, 0.25f, 1f);
+            connectButton.gameObject.SetActive(false);
+
+            confirmButton = CreateMenuButton(panelGo.transform, "Confirm Connect Button", out confirmLabel, font);
+            confirmButton.onClick.AddListener(OnConnectConfirmClicked);
+            confirmLabel.text = "Confirm";
+            confirmLabel.fontStyle = FontStyles.Bold;
+            confirmLabel.color = new Color(0.55f, 1f, 0.6f, 1f);
+            confirmButton.gameObject.SetActive(false);
+
+            cancelButton = CreateMenuButton(panelGo.transform, "Cancel Connect Button", out var cancelLabel, font);
+            cancelButton.onClick.AddListener(OnConnectCancelClicked);
+            cancelLabel.text = "Cancel";
+            cancelButton.gameObject.SetActive(false);
+
+            var types = new[]
+            {
+                ColonistTrait.Builder, ColonistTrait.Engineer, ColonistTrait.Surveyor,
+                ColonistTrait.Scientist, ColonistTrait.Grower, ColonistTrait.Hauler, ColonistTrait.Generalist
+            };
+            crewTypeButtons.Clear();
+            foreach (var t in types)
+            {
+                var type = t;
+                var btn = CreateMenuButton(panelGo.transform, "Request " + t, out var lbl, font);
+                lbl.text = t.ToString();
+                btn.onClick.AddListener(() => OnCrewTypeClicked(type));
+                btn.gameObject.SetActive(false);
+                crewTypeButtons.Add(btn);
+            }
+
+            panelRt.sizeDelta = new Vector2(280f, 0f);
             panelGo.SetActive(false);
         }
 

@@ -13,6 +13,9 @@ namespace GameDevTV.RTS.Player
             public override bool CanApply()
             {
                 if (buildingToUnlock == null) return false;
+                // MainGame placement is gated by MainGameColony.Preview, not reserved sites.
+                if (GameDevTV.RTS.MainGame.MainGameController.IsActive)
+                    return true;
                 if (ColonyActManager.Instance != null)
                 {
                     if (!DiscoverySystem.IsBuildingGeologicallyAvailable(buildingToUnlock))
@@ -26,7 +29,8 @@ namespace GameDevTV.RTS.Player
 
             public override int GetMaterialsPlayCost()
             {
-                if (ColonyActManager.Instance != null)
+                // MainGame / Colony Acts: building cards are free to play from the hand.
+                if (ColonyActManager.Instance != null || GameDevTV.RTS.MainGame.MainGameController.IsActive)
                     return 0;
                 int fromBuilding = ReservedSiteBuildUtility.GetMaterialsCost(buildingToUnlock);
                 int fromCard = MaterialsCost;
@@ -70,6 +74,11 @@ namespace GameDevTV.RTS.Player
                     : string.Empty;
 
                 if (name.Contains("command post")) return "COMMAND POST";
+                if (name.Contains("regolith processor")) return "MATERIALS";
+                if (name.Contains("co2 collector")) return "CO2";
+                if (name.Contains("science lab")) return "RESEARCH";
+                if (name.Contains("sabatier")) return "FUEL";
+                if (name.Contains("nuclear reactor")) return "POWER";
                 if (name.Contains("algae") || name.Contains("oxygen processor") || name.Contains("atmosphere processor"))
                     return "OXYGEN";
                 if (name.Contains("ghg") || name.Contains("microbe") || name.Contains("geothermal"))

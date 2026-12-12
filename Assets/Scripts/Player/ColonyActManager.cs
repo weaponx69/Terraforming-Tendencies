@@ -210,11 +210,24 @@ namespace GameDevTV.RTS.Player
 
         private void Start()
         {
+            if (GameDevTV.RTS.MainGame.MainGameController.IsActive)
+            {
+                Debug.Log("[ColonyActManager] Archived: MainGame mode owns the run.");
+                return;
+            }
             if (!started && PlanetGenerator.Instance != null)
                 BeginRun();
         }
 
-        private void HandlePlanetGenerated() => BeginRun();
+        private void HandlePlanetGenerated()
+        {
+            if (GameDevTV.RTS.MainGame.MainGameController.IsActive)
+            {
+                Debug.Log("[ColonyActManager] Archived: MainGame mode owns the run.");
+                return;
+            }
+            BeginRun();
+        }
 
         private void HandleClimateChanged(Owner owner, float _)
         {
@@ -225,6 +238,12 @@ namespace GameDevTV.RTS.Player
 
         public void BeginRun()
         {
+            if (GameDevTV.RTS.MainGame.MainGameController.IsActive)
+            {
+                Debug.Log("[ColonyActManager] Archived: MainGame mode owns the run.");
+                return;
+            }
+
             if (SectorManager.Instance != null && SectorManager.Instance.Sectors.Count == 0)
                 SectorManager.Instance.InitializeSectors();
 
@@ -560,7 +579,7 @@ namespace GameDevTV.RTS.Player
         }
 
         /// <summary>
-        /// Under Colony Acts, terraforming buildings generate on week spend.
+        /// Under Colony Acts, terraforming buildings generate on shift spend.
         /// Config Temperature/Atmosphere/WaterGeneration are amounts <b>per week</b>
         /// (× efficiency × adjacency combo), applied once per spent week.
         /// </summary>
@@ -1113,7 +1132,7 @@ namespace GameDevTV.RTS.Player
         }
 
         /// <summary>
-        /// Dry-run of weekly climate rates (applied on week spend) + on-place geology/pair pulses.
+        /// Dry-run of weekly climate rates (applied on shift spend) + on-place geology/pair pulses.
         /// </summary>
         private static void FillClimateNumbers(
             PlacementComboPreview preview, BuildingSO building, string tag, Vector3 worldPos)

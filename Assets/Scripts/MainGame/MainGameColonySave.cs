@@ -1,0 +1,360 @@
+using System;
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace GameDevTV.RTS.MainGame
+{
+    /// <summary>
+    /// Full save and load, phase 1 (PK item 16, approved Brian t659u). Capture and restore the simulated colony.
+    /// Transient things are not saved: alerts and complaints already shown, notes, mine-source delegates (rebuilt
+    /// when mines finish), site wait reasons.
+    /// </summary>
+    public sealed partial class MainGameColony
+    {
+        readonly HashSet<int> surveyTrailTiles = new();
+
+        /// <summary>Tiles a Survey Team has walked (phase 2 of PK item 16), so a load can repaint trails and clear "?" marks.</summary>
+        public IReadOnlyCollection<int> SurveyTrailTiles => surveyTrailTiles;
+
+        /// <summary>After a load: put the terraform meters back into Supplies and the outdoor plants back on the map.</summary>
+        public void RestoreTerraformWorld()
+        {
+            SyncClimateToSupplies();
+            if (HasOutdoorPlants) TrySpawnOutdoorPlants();
+            UpdatePlanetLook();
+        }
+
+        public void NoteSurveyTrail(IReadOnlyList<int> tiles)
+        {
+            if (tiles == null) return;
+            for (int i = 0; i < tiles.Count; i++)
+                if (tiles[i] >= 0) surveyTrailTiles.Add(tiles[i]);
+        }
+
+        /// <param name="cellOf">Board index to hex cell, so a load can map tiles even if the board order differs.</param>
+        public MainGameColonySnapshot CaptureSnapshot(Func<int, Vector2Int?> cellOf)
+        {
+            var s = new MainGameColonySnapshot
+            {
+                week = Week,
+                oxygen = Oxygen,
+                iceStock = IceStock,
+                satisfaction = Satisfaction,
+                faith = Faith,
+                contractCancelled = ContractCancelled,
+                contractMessage = ContractMessage ?? "",
+                mainGameStep = MainGameStep,
+                stepMarked = stepMarked,
+                secondIceObjectiveFound = SecondIceObjectiveFound,
+                dustStormActive = DustStormActive,
+                energy = Energy,
+                shuttleLandWeek = ShuttleLandWeek,
+                shuttleLanded = ShuttleLanded,
+                stormLandWeek = StormLandWeek,
+                materialsMinePending = materialsMinePending,
+
+                rations = Rations,
+                reservedRations = ReservedRations,
+                wasteBacklog = WasteBacklog,
+                water = Water,
+                iceToWaterLastWeek = IceToWaterLastWeek,
+                waterMadeLastWeek = WaterMadeLastWeek,
+                crewRequestTrait = (int)crewRequestTrait,
+                crewRequestArriveWeek = crewRequestArriveWeek,
+                crewRequestName = crewRequestName ?? "",
+                extraCrewTotal = extraCrewTotal,
+                wasteWeeksOver = wasteWeeksOver,
+                commonsFaithGain = commonsFaithGain,
+                siteOrderCounter = siteOrderCounter,
+                shuttleArrivals = shuttleArrivals,
+                surveyReserved = surveyReserved,
+
+                upgradePoints = UpgradePoints,
+                deepCoreUpgradeTier = DeepCoreUpgradeTier,
+
+                terraformChapterActive = TerraformChapterActive,
+                terraformMilestone = TerraformMilestone,
+                planetAtmosphere = PlanetAtmosphere,
+                planetTemperature = PlanetTemperature,
+                planetWater = PlanetWater,
+                hasOutdoorPlants = HasOutdoorPlants,
+                iceHarvestedThisWeek = IceHarvestedThisWeek,
+                airProducedThisWeek = AirProducedThisWeek,
+                lastTerraformNote = LastTerraformNote ?? ""
+            };
+
+            CapturePlanet(s);
+            CaptureHazards(s);
+            foreach (var id in Unlocked) s.unlocked.Add((int)id);
+            foreach (var id in KnownResources) s.knownResources.Add((int)id);
+            foreach (var kv in stocks) s.stocks.Add(new MainGameIntPair { key = (int)kv.Key, value = kv.Value });
+            foreach (var kv in extraCrewByType) s.extraCrewByType.Add(new MainGameIntPair { key = (int)kv.Key, value = kv.Value });
+            s.pendingUpgradeJunctures.AddRange(pendingUpgradeJunctures);
+            s.offeredUpgradeJunctures.AddRange(offeredUpgradeJunctures);
+            foreach (var kv in upgradePointAwards) s.upgradePointAwards.Add(new MainGameStringIntPair { key = kv.Key, value = kv.Value });
+
+            foreach (var t in Board.Tiles)
+            {
+                var cell = cellOf?.Invoke(t.Index);
+                s.tiles.Add(new MainGameTileSave
+                {
+                    index = t.Index,
+                    hasCell = cell.HasValue,
+                    cellX = cell.HasValue ? cell.Value.x : 0,
+                    cellY = cell.HasValue ? cell.Value.y : 0,
+                    feature = (int)t.Feature,
+                    depositLeft = t.DepositLeft,
+                    revealed = t.Revealed,
+                    lit = t.Lit,
+                    building = (int)t.Building,
+                    broken = t.Broken,
+                    upgradeTier = t.UpgradeTier,
+                    repairLeft = t.RepairLeft,
+                    brokenBy = t.BrokenBy,
+                    trail = surveyTrailTiles.Contains(t.Index),
+                    scramLeft = t.ScramLeft,
+                    scrammedThisStorm = t.ScrammedThisStorm
+                });
+            }
+            foreach (var site in Board.Sites)
+            {
+                s.sites.Add(new MainGameSiteSave
+                {
+                    tile = site.Tile,
+                    id = (int)site.Id,
+                    weeksDone = site.WeeksDone,
+                    weeksTotal = site.WeeksTotal,
+                    order = site.Order,
+                    workHours = site.WorkHours,
+                    crewHoursTotal = site.CrewHoursTotal
+                });
+            }
+            s.firstIceTiles.AddRange(Board.FirstIceTiles);
+            s.secondIceTiles.AddRange(Board.SecondIceTiles);
+
+            foreach (var c in Roster)
+            {
+                s.roster.Add(new MainGameColonistSave
+                {
+                    id = c.Id,
+                    name = c.Name ?? "",
+                    traits = (int)c.Traits,
+                    morale = c.Morale,
+                    fatigue = c.Fatigue,
+                    skill = c.Skill,
+                    experience = c.Experience,
+                    upgradePoints = c.UpgradePoints,
+                    lastWorkedTile = c.LastWorkedTile,
+                    state = (int)c.State,
+                    jobTile = c.JobTile,
+                    idleSinceWeek = c.IdleSinceWeek,
+                    restWeeksLeft = c.RestWeeksLeft,
+                    sickWeeksLeft = c.SickWeeksLeft,
+                    hungry = c.Hungry,
+                    thirsty = c.Thirsty,
+                    missedRest = c.MissedRest,
+                    commonsDayOff = c.CommonsDayOff,
+                    hadDayOff = c.HadDayOff,
+                    hungryDaysThisWeek = c.HungryDaysThisWeek,
+                    pendingMorale = c.PendingMorale,
+                    endurance = c.Endurance,
+                    temperament = c.Temperament,
+                    sociability = c.Sociability,
+                    resilience = c.Resilience,
+                    curiosity = c.Curiosity,
+                    age = c.Age,
+                    walkSecondsLeft = c.WalkSecondsLeft
+                });
+            }
+
+            if (Research != null)
+                Research.CaptureInto(s);
+            CaptureHydroInto(s);
+            CaptureCrewQuartersInto(s);
+            CaptureReactorsInto(s);
+            CaptureConnectPowerInto(s);
+            CaptureShipBattery(s);
+            CaptureStormPower(s);
+            return s;
+        }
+
+        /// <summary>
+        /// Overwrite this colony with a snapshot. <paramref name="tileFor"/> maps a saved tile to a board index on this
+        /// board (it may add tiles); it returns -1 when the tile can't be placed. Safe to call twice.
+        /// </summary>
+        public void ApplySnapshot(MainGameColonySnapshot s, Func<MainGameTileSave, int> tileFor)
+        {
+            if (s == null) return;
+            var map = new Dictionary<int, int>();
+            surveyTrailTiles.Clear();
+            foreach (var ts in s.tiles)
+            {
+                int index = tileFor != null ? tileFor(ts) : ts.index;
+                if (index < 0) continue;
+                while (Board.Tiles.Count <= index)
+                    Board.Tiles.Add(new MainGameTile { Index = Board.Tiles.Count });
+                var t = Board.At(index);
+                t.Feature = (MainGameFeature)ts.feature;
+                t.DepositLeft = ts.depositLeft;
+                t.Revealed = ts.revealed;
+                t.Lit = ts.lit;
+                t.Building = (MainGameBuildingId)ts.building;
+                t.Broken = ts.broken;
+                t.UpgradeTier = ts.upgradeTier;
+                t.RepairLeft = ts.broken ? ts.repairLeft : 0;
+                t.BrokenBy = ts.broken ? ts.brokenBy : 0;
+                t.ScramLeft = MainGameColony.IsReactor(t.Building) ? System.Math.Max(0, ts.scramLeft) : 0;
+                t.ScrammedThisStorm = ts.scrammedThisStorm;
+                if (ts.trail) surveyTrailTiles.Add(index);
+                map[ts.index] = index;
+            }
+            int Map(int oldIndex) => oldIndex >= 0 && map.TryGetValue(oldIndex, out int n) ? n : -1;
+
+            Board.Sites.Clear();
+            foreach (var ss in s.sites)
+            {
+                int tile = Map(ss.tile);
+                if (tile < 0) continue;
+                Board.Sites.Add(new MainGameSite
+                {
+                    Tile = tile,
+                    Id = (MainGameBuildingId)ss.id,
+                    WeeksDone = ss.weeksDone,
+                    WeeksTotal = ss.weeksTotal,
+                    Order = ss.order,
+                    WorkHours = ss.workHours > 0f ? ss.workHours : ss.weeksDone * WorkHoursPerBuildWeek,
+                    CrewHoursTotal = ss.crewHoursTotal
+                });
+            }
+            Board.FirstIceTiles.Clear();
+            foreach (int i in s.firstIceTiles) { int n = Map(i); if (n >= 0) Board.FirstIceTiles.Add(n); }
+            Board.SecondIceTiles.Clear();
+            foreach (int i in s.secondIceTiles) { int n = Map(i); if (n >= 0) Board.SecondIceTiles.Add(n); }
+
+            Week = s.week;
+            Oxygen = s.oxygen;
+            IceStock = s.iceStock;
+            Satisfaction = s.satisfaction;
+            Faith = s.faith;
+            ContractCancelled = s.contractCancelled;
+            ContractMessage = s.contractMessage ?? "";
+            MainGameStep = s.mainGameStep;
+            stepMarked = s.stepMarked;
+            SecondIceObjectiveFound = s.secondIceObjectiveFound;
+            DustStormActive = s.dustStormActive;
+            Energy = s.energy;
+            ShuttleLandWeek = s.shuttleLandWeek;
+            ShuttleLanded = s.shuttleLanded;
+            StormLandWeek = s.stormLandWeek;
+            ApplyShipBattery(s);
+            ApplyStormPower(s);
+            materialsMinePending = s.materialsMinePending;
+
+            Unlocked.Clear();
+            foreach (int id in s.unlocked) Unlocked.Add((MainGameBuildingId)id);
+            // PK 26: the Regolith Processor and CO2 Collector moved behind research (no step-3 grant). See MigrateResearchTree.
+            bool hadRegolithCard = Unlocked.Contains(MainGameBuildingId.RegolithProcessor);
+            bool hadCo2Card = Unlocked.Contains(MainGameBuildingId.Co2Collector);
+            KnownResources.Clear();
+            foreach (int id in s.knownResources) KnownResources.Add((MainGameResourceId)id);
+            foreach (var kv in s.stocks) stocks[(MainGameResourceId)kv.key] = kv.value;
+            // PK 25 (b): Mars has no gas. Old Gas stock becomes Materials 1:1 and Gas is forgotten (no Gas Well card).
+            if (!MainGameMarsResources.GasOnPlanet)
+            {
+                int oldGas = GetStock(MainGameResourceId.Gas);
+                stocks[MainGameResourceId.Gas] = 0;
+                AddStock(MainGameResourceId.Minerals, oldGas);
+                KnownResources.Remove(MainGameResourceId.Gas);
+            }
+
+            Rations = s.rations;
+            ReservedRations = s.reservedRations;
+            WasteBacklog = s.wasteBacklog;
+            Water = s.water;
+            IceToWaterLastWeek = s.iceToWaterLastWeek;
+            WaterMadeLastWeek = s.waterMadeLastWeek;
+            crewRequestTrait = (ColonistTrait)s.crewRequestTrait;
+            crewRequestArriveWeek = s.crewRequestArriveWeek;
+            crewRequestName = s.crewRequestName ?? "";
+            extraCrewTotal = s.extraCrewTotal;
+            extraCrewByType.Clear();
+            foreach (var kv in s.extraCrewByType) extraCrewByType[(ColonistTrait)kv.key] = kv.value;
+            wasteWeeksOver = s.wasteWeeksOver;
+            commonsFaithGain = s.commonsFaithGain;
+            siteOrderCounter = s.siteOrderCounter;
+            shuttleArrivals = s.shuttleArrivals;
+            surveyReserved = s.surveyReserved;
+            siteWaitReason.Clear();
+
+            UpgradePoints = s.upgradePoints;
+            DeepCoreUpgradeTier = s.deepCoreUpgradeTier;
+            pendingUpgradeJunctures.Clear();
+            pendingUpgradeJunctures.AddRange(s.pendingUpgradeJunctures);
+            offeredUpgradeJunctures.Clear();
+            foreach (string j in s.offeredUpgradeJunctures) offeredUpgradeJunctures.Add(j);
+            upgradePointAwards.Clear();
+            foreach (var kv in s.upgradePointAwards)
+                if (!string.IsNullOrEmpty(kv.key)) upgradePointAwards[kv.key] = kv.value;
+
+            TerraformChapterActive = s.terraformChapterActive;
+            TerraformMilestone = s.terraformMilestone;
+            PlanetAtmosphere = s.planetAtmosphere;
+            PlanetTemperature = s.planetTemperature;
+            PlanetWater = s.planetWater;
+            HasOutdoorPlants = s.hasOutdoorPlants;
+            IceHarvestedThisWeek = s.iceHarvestedThisWeek;
+            AirProducedThisWeek = s.airProducedThisWeek;
+            LastTerraformNote = s.lastTerraformNote ?? "";
+            RestorePlanet(s);
+            RestoreHazards(s);
+
+            Roster.Clear();
+            foreach (var cs in s.roster)
+            {
+                var c = new MainGameColonist
+                {
+                    Id = cs.id,
+                    Name = cs.name ?? "",
+                    Traits = (ColonistTrait)cs.traits,
+                    Morale = cs.morale,
+                    Fatigue = cs.fatigue,
+                    Skill = cs.skill,
+                    Experience = cs.experience,
+                    UpgradePoints = Math.Max(0, cs.upgradePoints),
+                    LastWorkedTile = Map(cs.lastWorkedTile),
+                    IdleSinceWeek = cs.idleSinceWeek,
+                    RestWeeksLeft = cs.restWeeksLeft,
+                    SickWeeksLeft = cs.sickWeeksLeft,
+                    Hungry = cs.hungry,
+                    Thirsty = cs.thirsty,
+                    MissedRest = cs.missedRest,
+                    CommonsDayOff = cs.commonsDayOff,
+                    HadDayOff = cs.hadDayOff,
+                    HungryDaysThisWeek = cs.hungryDaysThisWeek,
+                    PendingMorale = cs.pendingMorale,
+                    Endurance = cs.endurance,
+                    Temperament = cs.temperament,
+                    Sociability = cs.sociability,
+                    Resilience = cs.resilience,
+                    Curiosity = cs.curiosity,
+                    Age = cs.age,
+                    WalkSecondsLeft = Math.Max(0f, cs.walkSecondsLeft)
+                };
+                c.RestoreStateFromSave((ColonistState)cs.state, Map(cs.jobTile));
+                Roster.Add(c);
+            }
+
+            Research ??= new MainGameResearch();
+            Research.RestoreFrom(s);
+            MigrateResearchTree(hadRegolithCard, hadCo2Card);
+            // Brian 2026-12-08: the Atmosphere Processor unlocks when ice is found (step 1+). Saves made
+            // under the old gate (after the finished aquifer) get the card on load.
+            if (MainGameStep >= 1)
+                Unlocked.Add(MainGameBuildingId.Oxygen);
+            RestoreHydroFrom(s);
+            RestoreCrewQuartersFrom(s);
+            RestoreReactorsFrom(s);
+            RestoreConnectPowerFrom(s, Map);
+        }
+    }
+}

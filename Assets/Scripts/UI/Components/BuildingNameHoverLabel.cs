@@ -1,3 +1,5 @@
+using GameDevTV.RTS.MainGame;
+using GameDevTV.RTS.UI;
 using GameDevTV.RTS.Units;
 using TMPro;
 using UnityEngine;
@@ -13,6 +15,38 @@ namespace GameDevTV.RTS.UI.Components
     public class BuildingNameHoverLabel : MonoBehaviour
     {
         private const float LabelFontSize = 14f;
+        // MainGame keeps nameplates always on (no per-frame hover raycasts) but capped:
+        // prefab scale 0.05 × 20pt drew 300-unit-wide names across the cards and side panel.
+        private const float MainGameLabelScale = 0.022f;
+        // Distance-scaled so names keep a readable on-screen size: 0.022 at ~30 m,
+        // never smaller than MinScale up close nor larger than MaxScale far away.
+        private const float ScalePerMeter = 0.022f / 30f;
+        private const float MainGameMinScale = 0.016f;
+        private const float MainGameMaxScale = 0.050f;
+        private static readonly System.Collections.Generic.List<Transform> mainGamePlates =
+            new System.Collections.Generic.List<Transform>(32);
+
+        /// <summary>Called by the MainGame HUD every few frames (these components stay disabled for FPS).</summary>
+        public static void TickMainGameNameplates()
+        {
+            if (mainGamePlates.Count == 0) return;
+            var cam = Camera.main;
+            if (cam == null) return;
+            Vector3 camPos = cam.transform.position;
+            for (int i = mainGamePlates.Count - 1; i >= 0; i--)
+            {
+                var t = mainGamePlates[i];
+                if (t == null) { mainGamePlates.RemoveAt(i); continue; }
+                if (!t.gameObject.activeInHierarchy) continue;
+                float dist = Vector3.Distance(camPos, t.position);
+                float s = Mathf.Clamp(dist * ScalePerMeter, MainGameMinScale, MainGameMaxScale);
+                // Bare "Building Label" roots sit under a 0.05 canvas already.
+                if (t.name != "Label Canvas") s /= 0.05f;
+                t.localScale = Vector3.one * s;
+            }
+        }
+        private const float MainGameLabelFontSize = 16f;
+        private bool mainGameStatic;
         private const float MaxHoverDistance = 120f;
 
         private BaseBuilding building;
@@ -29,6 +63,17 @@ namespace GameDevTV.RTS.UI.Components
         {
             if (building == null || IsGhostOrInvalid())
             {
+                enabled = false;
+                return;
+            }
+
+            // MainGame: N buildings × raycasts/frame was crushing Editor FPS.
+            // Cap the nameplate once, leave it on, and stop updating.
+            if (MainGameController.IsActive)
+            {
+                mainGameStatic = true;
+                CacheLabel();
+                ApplyMainGameCap();
                 enabled = false;
                 return;
             }
@@ -56,7 +101,33 @@ namespace GameDevTV.RTS.UI.Components
 
         private void OnDisable()
         {
+            if (mainGameStatic) return;
             SetVisible(false);
+        }
+
+        private void ApplyMainGameCap()
+        {
+            if (labelRoot == null) return;
+            // "Label Canvas" roots are the 0.05 world canvases; a bare "Building Label"
+            // sits under one already, so shrink it relative to that canvas.
+            labelRoot.transform.localScale = labelRoot.name == "Label Canvas"
+                ? Vector3.one * MainGameLabelScale
+                : Vector3.one * (MainGameLabelScale / 0.05f);
+            if (labelTmp != null)
+            {
+                labelTmp.enableAutoSizing = false;
+                labelTmp.fontSize = MainGameLabelFontSize;
+                labelTmp.fontSizeMin = MainGameLabelFontSize;
+                labelTmp.fontSizeMax = MainGameLabelFontSize;
+                labelTmp.textWrappingMode = TextWrappingModes.NoWrap;
+                labelTmp.raycastTarget = false;
+                labelTmp.outlineWidth = 0.2f;
+                labelTmp.outlineColor = new Color32(0, 0, 0, 255);
+            }
+            visible = true;
+            if (!labelRoot.activeSelf) labelRoot.SetActive(true);
+            if (!mainGamePlates.Contains(labelRoot.transform))
+                mainGamePlates.Add(labelRoot.transform);
         }
 
         private bool IsGhostOrInvalid()
@@ -84,6 +155,7 @@ namespace GameDevTV.RTS.UI.Components
             }
 
             ApplyFont();
+            labelRoot.transform.localScale = Vector3.one * 0.012f;
             if (labelRoot.GetComponentInParent<FaceCamera>() == null
                 && labelRoot.GetComponent<FaceCamera>() == null
                 && labelRoot.name == "Label Canvas")
@@ -113,7 +185,7 @@ namespace GameDevTV.RTS.UI.Components
         private bool IsPointerOverThisBuilding()
         {
             if (Camera.main == null) return false;
-            if (EventSystem.current != null && EventSystem.current.IsPointerOverGameObject())
+            if (UiPlaythroughUtil.PointerBlocksWorldInteraction())
                 return false;
 
             Ray ray = Camera.main.ScreenPointToRay(Input.mousePosition);

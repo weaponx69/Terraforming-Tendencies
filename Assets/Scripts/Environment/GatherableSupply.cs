@@ -293,6 +293,21 @@ namespace GameDevTV.RTS.Environment
                 culledVisuals.gameObject.SetActive(true);
             }
         }
+        static bool OverlapsMainGameHud(Vector3 screenPos)
+        {
+            // HUD canvases use 1920x1080 reference, match 0.5 (log blend of width/height).
+            float sw = Screen.width, sh = Screen.height;
+            if (sw <= 0f || sh <= 0f) return false;
+            float scale = Mathf.Pow(2f, Mathf.Lerp(Mathf.Log(sw / 1920f, 2f), Mathf.Log(sh / 1080f, 2f), 0.5f));
+            float pad = 22f * scale;
+            float bottomReserve = (GameDevTV.RTS.UI.MainGameUiLayout.AboveCardDockY + 76f) * scale + pad;
+            float rightReserve = (GameDevTV.RTS.UI.MainGameUiLayout.StatsPanelWidth + 24f) * scale + 50f * scale;
+            float topReserve = (GameDevTV.RTS.UI.MainGameUiLayout.BannerHeight + 12f) * scale + pad;
+            return screenPos.y < bottomReserve
+                || screenPos.x > sw - rightReserve
+                || screenPos.y > sh - topReserve;
+        }
+
         private void OnGUI()
         {
             if (Camera.main == null || Supply == null || !IsVisible) return;
@@ -305,6 +320,15 @@ namespace GameDevTV.RTS.Environment
             
             // If behind the camera, ignore
             if (screenPos.z < 0) return;
+
+            // OnGUI draws above every UGUI canvas, so in MainGame keep these names off
+            // the card dock / hint bar, the right stats panel and the top banner.
+            if (GameDevTV.RTS.MainGame.MainGameController.IsActive && OverlapsMainGameHud(screenPos))
+                return;
+            // Nor over the colonist speech bubble or the white notes (label box is 100 x 40).
+            if (GameDevTV.RTS.MainGame.MainGameController.IsActive
+                && GameDevTV.RTS.UI.MainGameHUD.OverlapsNotesOrComplaint(screenPos, 56f, 24f))
+                return;
 
             GUIStyle style = new GUIStyle();
             style.fontSize = 16;

@@ -35,7 +35,10 @@ namespace GameDevTV.RTS.Environment
             return name.Contains("mine")
                 || name.Contains("strip")
                 || name.Contains("deep-core mining laser")
-                || name.Contains("mining laser");
+                || name.Contains("mining laser")
+                || name.Contains("gas well")
+                || name.Contains("ore extractor")
+                || name.Contains("iron ore");
         }
 
         public static bool IsCommandBuilding(BuildingSO building)
@@ -213,8 +216,21 @@ namespace GameDevTV.RTS.Environment
             if (nearest != null)
             {
                 nearest.SetOccupied(building);
-                nearest.MarkerGO?.GetComponent<BuildingSiteMarker>()?.RefreshVisibility();
+                RefreshMarker(nearest);
             }
+        }
+
+        /// <summary>
+        /// Refresh a pad's marker. A destroyed marker is a Unity fake-null, which "?." does not catch
+        /// (MissingReferenceException when a camp switch destroys the scene, GB-46).
+        /// </summary>
+        static void RefreshMarker(BuildingSiteSlot site)
+        {
+            if (site == null) return;
+            var go = site.MarkerGO;
+            if (go == null) return;
+            var marker = go.GetComponent<BuildingSiteMarker>();
+            if (marker != null) marker.RefreshVisibility();
         }
 
         public static void ClearOccupancy(BaseBuilding building)
@@ -229,7 +245,7 @@ namespace GameDevTV.RTS.Environment
                     if (site != null && site.OccupyingBuilding == building)
                     {
                         site.ClearOccupancy();
-                        site.MarkerGO?.GetComponent<BuildingSiteMarker>()?.RefreshVisibility();
+                        RefreshMarker(site);
                     }
                 }
             }

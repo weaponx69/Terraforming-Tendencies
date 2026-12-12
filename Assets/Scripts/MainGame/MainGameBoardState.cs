@@ -1,0 +1,57 @@
+using System.Collections.Generic;
+
+namespace GameDevTV.RTS.MainGame
+{
+    public sealed class MainGameTile
+    {
+        public int Index;
+        public MainGameFeature Feature;
+        public int DepositLeft; // ice amount remaining
+        public bool Revealed;
+        public bool Lit; // reachable / power-lit ground for drone start
+        public MainGameBuildingId Building;
+        public bool Broken;
+        /// <summary>Finished-building upgrade tier (0–2). Ice Aquifer and the Command Post are never upgraded.</summary>
+        public int UpgradeTier;
+        /// <summary>Card hazards: shifts of repair left while <see cref="Broken"/> (one Engineer or Builder a shift).</summary>
+        public int RepairLeft;
+        /// <summary>The <see cref="MainGameHazard"/> that broke it (for the job list and crew lines).</summary>
+        public int BrokenBy;
+        /// <summary>PK 32 (b): shifts of Engineer restart left after a reactor scram (0 = running). Output is 0 meanwhile.</summary>
+        public int ScramLeft;
+        /// <summary>PK 32 (b): this reactor already scrammed during the current dust storm (at most once per storm).</summary>
+        public bool ScrammedThisStorm;
+    }
+
+    public sealed class MainGameSite
+    {
+        public int Tile;
+        public MainGameBuildingId Id;
+        public int WeeksDone;
+        public int WeeksTotal;
+        /// <summary>Placement order (higher = the player's latest order; crews claim it first).</summary>
+        public int Order;
+        /// <summary>Part C (2026-12-11): crew-hours put in. Each builder on the pad adds one per work hour.</summary>
+        public float WorkHours;
+        /// <summary>Part C: crew-hours the job needs (Materials x 2 + 8). 0 = work it out from <see cref="Id"/>.</summary>
+        public float CrewHoursTotal;
+    }
+
+    public sealed class MainGameBoardState
+    {
+        public readonly List<MainGameTile> Tiles = new();
+        public readonly List<MainGameSite> Sites = new();
+        public readonly HashSet<int> FirstIceTiles = new();
+        /// <summary>Non-first ice pads for step 4 (seeded or revealed after step 3).</summary>
+        public readonly HashSet<int> SecondIceTiles = new();
+
+        public MainGameTile At(int i) => Tiles[i];
+
+        public int NeighborDistance(int a, int b)
+        {
+            // Filled by controller using ColonyTileGrid / hex distance.
+            // For pure tests, inject via MainGameColony.SetDistanceFn.
+            return 0;
+        }
+    }
+}

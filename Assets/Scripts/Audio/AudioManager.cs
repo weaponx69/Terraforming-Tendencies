@@ -226,6 +226,12 @@ namespace GameDevTV.RTS.Audio
             PlaySfx(placeClickClip, 1.2f);
         }
 
+        /// <summary>Play a one-shot at the current SFX master volume (0 = muted).</summary>
+        public void PlaySfxClip(AudioClip clip, float volumeScale = 1f)
+        {
+            PlaySfx(clip, volumeScale);
+        }
+
         private void PlaySfx(AudioClip clip, float volumeScale = 1f)
         {
             EnsureSfxReady();

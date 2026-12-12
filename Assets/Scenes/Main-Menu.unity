@@ -1442,7 +1442,8 @@ MonoBehaviour:
   startButton: {fileID: 792431759}
   loadButton: {fileID: 1644839931}
   quitButton: {fileID: 214622857}
-  gameplaySceneName: Terraforming-Tendencies
+  gameplaySceneName: MainGame
+  titleFont: {fileID: 11400000, guid: de5a42f739cb1344b8c4fac04113013b, type: 2}
 --- !u!114 &1955635115
 MonoBehaviour:
   m_ObjectHideFlags: 0

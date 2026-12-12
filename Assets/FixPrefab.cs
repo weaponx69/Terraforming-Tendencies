@@ -1,3 +1,4 @@
+#if UNITY_EDITOR
 using UnityEditor;
 using UnityEngine;
 using GameDevTV.RTS.Units;
@@ -28,3 +29,4 @@ public class FixPrefab
     }
 }
 // Trigger compilation update 6.
+#endif

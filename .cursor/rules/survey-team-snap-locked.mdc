@@ -1,0 +1,55 @@
+---
+description: Locked Survey Team card hover-snap algorithm — do not change it.
+alwaysApply: true
+---
+
+# Survey Team card snap (LOCKED)
+
+The owner confirmed this algorithm **working on 2026-11-30**. It is **locked**. Do not change it, "improve" it, simplify it, or replace it. Do not rewrite the functions below to fix some other bug. If Survey Team aiming looks wrong, stop and ask the owner. Do not invent a new snap.
+
+Canonical code (do not replace):
+
+- `Assets/Scripts/MainGame/MainGameDroneScan.cs`
+- `Assets/Scripts/MainGame/MainGameIceMarkers.cs`
+
+Also read [`.cursor/rules/survey-team-no-camera-fly.mdc`](survey-team-no-camera-fly.mdc). Mechanics note: [`PROJECT_KNOWLEDGE.md`](../../PROJECT_KNOWLEDGE.md) **Survey Team card snap (locked)**.
+
+## Locked algorithm
+
+1. **Card click** (`ArmSurveyFromCard`): set `AwaitingMarkPick = true`, `ScanMode = false`, `CancelPaint()`, `pendingSurveySnapFrames = 0`. Call `PulseAllUnrevealedSurveyMarks()` **then** `PulseActiveSurveyObjectives()`. Then `TryHoverSnapSurveyTile`. If it finds a tile, set `selectedMarkGoal`, `pinSurveyPreviewToSelectedMark = true`, and call `DrawPinnedSurveyTargetLine()`. That line is a **hover preview, not a committed route**. Do **not** call `BeginPaintTowardMark`, `TickSurveyMarkPointerSnap`, `WarpCursorPosition`, or `SnapCursorToQuestionMarkOnCardArm` on the card click.
+
+2. **While waiting** (`Update` `if (AwaitingMarkPick)`): each frame, if `TryHoverSnapSurveyTile` returns a different tile than `selectedMarkGoal`, retarget `selectedMarkGoal`, keep `pinSurveyPreviewToSelectedMark = true`, and `PulseTileForSurvey` that tile. Do **not** warp. Do **not** call `BeginPaintTowardMark`. Keep the `return` so paint mode does not run yet. The line must **not** stay stuck on the first or closest `?`.
+
+3. **Select click and start the Survey Team (owner 2026-11-30 7:30 AM):** if `selectedMarkGoal >= 0` (the line is already snapped to a `?`), the click **selects** `selectedMarkGoal`. Do **not** let `TryHoverQuestionMarkTile` / `TryClickDeposit` / `TryClickIceMarker` pick a different nearby `?`. Only if nothing is snapped yet, try those click tests, else `selectedMarkGoal`. Then `lastCardSnapMark = pick`, `selectedMarkGoal = pick`, pin true, `surveyMarkLocked = true`, `pendingSurveySnapFrames = 0`, `pendingStartSearchOnSelectedMark = true`, `PulseTileForSurvey(pick)`, `DrawPinnedSurveyTargetLine()`. Set `droneTile` from `FindHomeLit`. Call `TrySendTeamToMark(pick)` so the camp-to-`?` trail is applied. When `ApplyMarkPath` finishes with a route that contains the target, call `ConfirmPaint(1)` so `StartSearch` runs. Keep `ScanMode = false` the whole time. **Do not** call `BeginPaintTowardMark`, `TickSurveyMarkPointerSnap`, or `WarpCursorPosition` on this click. A later click must **not** add a trail lag. While `surveyMarkLocked`, hover must **not** retarget `selectedMarkGoal`. If the path cannot reach the `?`, clear `pendingStartSearchOnSelectedMark` and `surveyMarkLocked`, keep `AwaitingMarkPick`, and do **not** enter paint. Do not start the search on a partial trail that does not include the selected `?`.
+
+Owner 2026-11-30 6:22 AM had this click call `BeginPaintTowardMark` + one-shot warp. That entered paint, auto-routed a path, and a second click added another trail lag. Owner 7:15 AM asked for select-only. Owner 7:30 AM: the click must **also start the Survey Team**, still without paint mode, warp, or an extra lag on a later click.
+
+4. **Line:** `LateUpdate` draws when `pinSurveyPreviewToSelectedMark && selectedMarkGoal >= 0 && !IsFlying && (ScanMode || AwaitingMarkPick)`. `UpdatePaintPreview` calls `DrawPinnedSurveyTargetLine()` **before** any `PointerBlocksWorldClick` hide. `DrawPinnedSurveyTargetLine` is a straight **2-point** line from camp `TileBandPoint` to `TryGetSurveyMarkWorld`, `widthMultiplier = 0.85f`, full-alpha `pinColor` (never a local named `color`). It stays visible, including over UI. `ApplyMarkPath` and the end of `BeginPaintTowardMark` call `DrawPinnedSurveyTargetLine()` when still pinned; otherwise `HidePaintPreview()`.
+
+**Ground highlight (owner 2026-11-30), not the `?` glyph:** Survey Team snap must not bob, enlarge, or ping the `?` marks. `PulseActiveSurveyObjectives` does not set `pulseAllUnrevealedMarks` or `pingUntil`. `PulseTileForSurvey` does not call `BeginIcePing` / `BeginDepositPing`; it calls `ShowSurveySnapGround(tileIndex)`. `DrawPinnedSurveyTargetLine` also calls `ShowSurveySnapGround(selectedMarkGoal)` after the 2-point line. `HidePaintPreview` calls `HideSurveySnapGround()`. The disc is a **blue** unlit cylinder on that hex (`CellToWorldOnHighestGround` + 0.08 y, scale 4 x 0.08 x 4, color `(0.18, 0.52, 1)`, **not** the yellow pin/PreviewOk / `?` color), **no collider**. Owner 2026-11-30 6:55 AM: yellow disc washed out the yellow `?`s. **No `?` bounces at all**, including the old ice idle bob and Orbital Scan extra ping height. `BeginIcePing` / `BeginDepositPing` may still exist, but IceMarkers LateUpdate keeps every ice `?` at `groundY + MarkerHeight` with `Vector3.one`. Do not put the survey snap highlight back on the `?`. Do not restore `?` bob.
+
+5. **Nearest `?` to the cursor:** `MainGameIceMarkers.TryGetNearestUnrevealedSurveyTileToScreen` uses `CollectUnrevealedSurveyTiles` + `TryGetSurveyMarkWorld` + `WorldToScreenPoint`, skips `screen.z < 0.01f`, and picks the smallest screen-pixel distance to the cursor (`SurveyCursorScreenPosition`). `TryHoverSnapSurveyTile` uses that, then falls back to `TryGetNearestSurveyBoardTile`. Do not remove `TryGetNearestSurveyBoardTile` or `TryGetNextSurveyBoardTile`.
+
+## Never
+
+- Auto-lock the nearest `?` as a committed route on the card click
+- Wait for a `?` click before drawing the first line
+- Freeze the line on the first / closest target while still awaiting a commit
+- Camera fly (`FlyCameraToNearestSurveyTarget` / `PlayerInput.FlyCameraToWorldPosition`) from the Survey Team card
+- Per-frame `TickSurveyMarkPointerSnap` or `WarpCursorPosition` while the mouse moves
+- `xdotool` or any OS pointer move inside the game snap
+- Hide the pinned line because UI is under the cursor, or because `ApplyMarkPath` ran
+- Call `BeginPaintTowardMark` on the card click
+- Leave `LateUpdate` requiring `ScanMode` before the hover line can draw
+- Run `PulseActiveSurveyObjectives` before `PulseAllUnrevealedSurveyMarks` on the card click (`PulseTileForSurvey` used to clear the all-`?` pulse; it now only shows the ground disc)
+- Bob, enlarge, or ping the `?` glyphs for any reason, including idle ice bob and Orbital Scan ping height (highlight the ground under the snapped `?` instead; ground disc is blue, not yellow)
+- Let a select click pick a different `?` than `selectedMarkGoal` while the line is already snapped
+- Call `BeginPaintTowardMark` or warp the mouse on the click that selects the snapped `?`
+- Enter `ScanMode` / rubber-band paint on that select click, or add a trail lag on a later click while still awaiting / selected
+- Select the snapped `?` without starting the Survey Team on the trail to it (owner 7:30 AM)
+- Retarget the line with hover after `surveyMarkLocked` is true
+- Start the search on a partial trail that does not include the selected `?`
+
+## If you touch these two scripts for any other reason
+
+Leave the locked functions and the control flow above unchanged. Do not "clean up" hover-snap. Do not restore older card-snap, auto-cycle, click-only, or per-frame warp behavior. Owner must explicitly unlock this before any of it changes.

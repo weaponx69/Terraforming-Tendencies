@@ -5,6 +5,7 @@ using GameDevTV.RTS.TechTree;
 using GameDevTV.RTS.Units;
 using GameDevTV.RTS.Player;
 using GameDevTV.RTS.Environment;
+using GameDevTV.RTS.MainGame;
 using GameDevTV.RTS.UI;
 using GameDevTV.RTS.Utilities;
 using TMPro;
@@ -30,8 +31,15 @@ namespace GameDevTV.RTS.UI.Components
         private Outline goalOutline;
         private TextMeshProUGUI goalBadge;
         private TextMeshProUGUI costLabel;
+        private TextMeshProUGUI effectLabel;
         private Color defaultButtonColor = Color.white;
         private string goalKey = string.Empty;
+        private bool picked;
+        private int slotHandIndex = -1;
+        private bool slotIsSurvey;
+
+        /// <summary>Hand index bound to this slot (UI playthrough).</summary>
+        public int HandIndexForPlaythrough => slotHandIndex;
 
         private static readonly string MATERIALS_FORMAT = "{0} Materials";
         private static readonly string DEPENDENCY_FORMAT_NO_COMMA = "<color=#AC0000>{0}</color>.";
@@ -42,6 +50,12 @@ namespace GameDevTV.RTS.UI.Components
             button = GetComponent<Button>();
             rectTransform = GetComponent<RectTransform>();
             buttonImage = GetComponent<Image>();
+            if (icon == null)
+            {
+                var iconT = transform.Find("Icon");
+                if (iconT != null)
+                    icon = iconT.GetComponent<Image>();
+            }
             if (buttonImage != null)
             {
                 defaultButtonColor = buttonImage.color;
@@ -76,14 +90,25 @@ namespace GameDevTV.RTS.UI.Components
         {
             if (button == null) return;
 
+            int reboundHand = -1;
+            if (command is BuildBuildingCommand bbcRebind && bbcRebind.HandIndex >= 0)
+                reboundHand = bbcRebind.HandIndex;
+            else if (command is PlayCardCommand pcRebind && pcRebind.HandIndex >= 0)
+                reboundHand = pcRebind.HandIndex;
+
             button.onClick.RemoveAllListeners();
             SetIcon(command.Icon);
             EnsureCardTextLayout();
             SetLabel(command.Name);
+            SetEffectTag(command);
             int cost = materialsCostOverride >= 0 ? materialsCostOverride : ResolveMaterialsCost(command);
             SetCost(command, cost);
             button.interactable = selectedUnits == null || selectedUnits.Any((unit) => !command.IsLocked(new CommandContext(unit, new RaycastHit())));
-            button.onClick.AddListener(onClick);
+            button.onClick.AddListener(() =>
+            {
+                ClickPulse();
+                onClick?.Invoke();
+            });
             isActive = true;
             if (buttonImage != null)
             {
@@ -95,6 +120,9 @@ namespace GameDevTV.RTS.UI.Components
                 buttonImage.raycastTarget = true;
             }
             ApplyGoalAccent(cardGoal);
+
+            if (reboundHand >= 0 && reboundHand == PlayerInput.PickedHandIndex)
+                SetPicked(true);
 
             if (command is BuildBuildingCommand buildCmd && buildCmd.Building != null)
             {
@@ -126,10 +154,53 @@ namespace GameDevTV.RTS.UI.Components
                     {
                         goalBadge.SetText($"+{score}");
                         goalBadge.fontSize = 14f;
-                        EnsureReadableBlackText(goalBadge);
                         ResetGoalBadgeLayout();
                     }
-                    EnsureReadableBlackText(goalBadge);
+                }
+            }
+
+            // PK 25 (a): the Regolith Processor card says what it makes, not a Combolands score.
+            if (GameDevTV.RTS.MainGame.MainGameController.IsActive && goalBadge != null
+                && command is BuildBuildingCommand rpCmd && rpCmd.Building != null
+                && GameDevTV.RTS.MainGame.MainGameCardMap.TryGetMainGameId(rpCmd.Building, out var rpId)
+                && rpId == GameDevTV.RTS.MainGame.MainGameBuildingId.RegolithProcessor)
+            {
+                goalBadge.gameObject.SetActive(true);
+                goalBadge.SetText(GameDevTV.RTS.MainGame.MainGameColony.RegolithProcessorBadgeText());
+                goalBadge.fontSize = 12f;
+            }
+
+            // PK 25 (b): the CO2 Collector card says what it gathers.
+            if (GameDevTV.RTS.MainGame.MainGameController.IsActive && goalBadge != null
+                && command is BuildBuildingCommand coCmd && coCmd.Building != null
+                && GameDevTV.RTS.MainGame.MainGameCardMap.TryGetMainGameId(coCmd.Building, out var coId)
+                && coId == GameDevTV.RTS.MainGame.MainGameBuildingId.Co2Collector)
+            {
+                goalBadge.gameObject.SetActive(true);
+                goalBadge.SetText(GameDevTV.RTS.MainGame.MainGameColony.Co2CollectorBadgeText());
+                goalBadge.fontSize = 12f;
+            }
+
+            // PK 26: research-tree building cards say what they make.
+            if (GameDevTV.RTS.MainGame.MainGameController.IsActive && goalBadge != null
+                && command is BuildBuildingCommand tCmd && tCmd.Building != null
+                && GameDevTV.RTS.MainGame.MainGameCardMap.TryGetMainGameId(tCmd.Building, out var tId))
+            {
+                string tb = tId switch
+                {
+                    GameDevTV.RTS.MainGame.MainGameBuildingId.ScienceLab => GameDevTV.RTS.MainGame.MainGameColony.ScienceLabBadgeText(),
+                    GameDevTV.RTS.MainGame.MainGameBuildingId.SabatierPlant => GameDevTV.RTS.MainGame.MainGameColony.SabatierBadgeText(),
+                    GameDevTV.RTS.MainGame.MainGameBuildingId.SmallReactor => GameDevTV.RTS.MainGame.MainGameColony.SmallReactorBadgeText(),
+                    GameDevTV.RTS.MainGame.MainGameBuildingId.Kilopower => GameDevTV.RTS.MainGame.MainGameColony.KilopowerBadgeText(),
+                    GameDevTV.RTS.MainGame.MainGameBuildingId.ColonyReactor => GameDevTV.RTS.MainGame.MainGameColony.ColonyReactorBadgeText(),
+                    GameDevTV.RTS.MainGame.MainGameBuildingId.PowerCable => GameDevTV.RTS.MainGame.MainGameColony.PowerCableBadgeText(),
+                    _ => null
+                };
+                if (tb != null)
+                {
+                    goalBadge.gameObject.SetActive(true);
+                    goalBadge.SetText(tb);
+                    goalBadge.fontSize = 12f;
                 }
             }
 
@@ -137,19 +208,22 @@ namespace GameDevTV.RTS.UI.Components
             {
                 try
                 {
-                    tooltip.SetText(GetTooltipText(command, cardGoal));
+                    tooltip.SetText(GetTooltipText(command, cardGoal) + MainGameRiskTooltip(command));
                 }
                 catch (System.Exception)
                 {
                     // Tooltip text component may not be properly set up — ignore
                 }
             }
+
+            RefreshCardTextContrast();
         }
 
         public void Disable()
         {
             SetIcon(null);
             SetLabel(null);
+            SetEffectTag(null);
             SetCost(null, -1);
             ClearGoalAccent();
             if (button != null)
@@ -158,6 +232,9 @@ namespace GameDevTV.RTS.UI.Components
                 button.onClick.RemoveAllListeners();
             }
             isActive = false;
+            SetPicked(false);
+            slotHandIndex = -1;
+            slotIsSurvey = false;
             CancelInvoke();
 
             // Empty slots should not leave opaque chrome boxes on screen.
@@ -211,27 +288,43 @@ namespace GameDevTV.RTS.UI.Components
                 label = labelGO.GetComponent<TextMeshProUGUI>();
             }
 
-            label.fontSize = 18f;
-            label.fontSizeMin = 18f;
-            label.fontSizeMax = 18f;
-            label.enableAutoSizing = false;
+            label.fontSize = 22f;
+            label.fontSizeMin = 16f;
+            label.fontSizeMax = 22f;
+            label.enableAutoSizing = true;
             label.alignment = TextAlignmentOptions.Bottom;
             label.color = Color.black;
             label.fontStyle = FontStyles.Bold;
             label.richText = true;
             label.raycastTarget = false;
             label.textWrappingMode = TextWrappingModes.Normal;
-            label.overflowMode = TextOverflowModes.Truncate;
-            label.margin = new Vector4(6f, 2f, 6f, 2f);
+            label.overflowMode = TextOverflowModes.Overflow;
+            label.margin = new Vector4(8f, 4f, 8f, 6f);
 
             RectTransform labelRt = label.rectTransform;
-            labelRt.anchorMin = new Vector2(0.06f, 0.10f);
-            labelRt.anchorMax = new Vector2(0.94f, 0.32f);
+            labelRt.anchorMin = new Vector2(0.04f, 0.02f);
+            labelRt.anchorMax = new Vector2(0.96f, 0.32f);
             labelRt.offsetMin = Vector2.zero;
             labelRt.offsetMax = Vector2.zero;
             labelRt.pivot = new Vector2(0.5f, 0f);
-            EnsureReadableBlackText(label);
+            RefreshCardTextContrast();
 
+            // Cosmetic fix (PK 26 brief): hand cards are cloned from a template, and this private field is not
+            // serialized, so a clone used to add a second "Cost" child on top of the copied one (two cost texts
+            // overlapping "1 colony shift"). Reuse the first "Cost" child and remove any extras.
+            if (costLabel == null || costLabel.transform.parent != transform)
+            {
+                costLabel = null;
+                for (int ci = transform.childCount - 1; ci >= 0; ci--)
+                {
+                    var child = transform.GetChild(ci);
+                    if (child.name != "Cost") continue;
+                    var tmp = child.GetComponent<TextMeshProUGUI>();
+                    if (costLabel == null && tmp != null) { costLabel = tmp; continue; }
+                    child.gameObject.SetActive(false);
+                    Destroy(child.gameObject);
+                }
+            }
             if (costLabel == null)
             {
                 GameObject costGO = new GameObject("Cost", typeof(TextMeshProUGUI));
@@ -240,35 +333,139 @@ namespace GameDevTV.RTS.UI.Components
             }
 
             // Top-left cost chip — always above the icon, hard to miss.
-            costLabel.fontSize = 18f;
+            costLabel.fontSize = 20f;
             costLabel.fontStyle = FontStyles.Bold;
             costLabel.alignment = TextAlignmentOptions.TopLeft;
             costLabel.color = Color.black;
             costLabel.richText = true;
             costLabel.raycastTarget = false;
             costLabel.margin = new Vector4(10f, 8f, 4f, 2f);
+            // "16 materials" used to break mid-word ("material / s") in the narrow chip.
+            costLabel.textWrappingMode = TextWrappingModes.Normal;
+            costLabel.enableAutoSizing = true;
+            costLabel.fontSizeMin = 12f;
+            costLabel.fontSizeMax = 20f;
+            costLabel.overflowMode = TextOverflowModes.Overflow;
             if (label != null && label.font != null) costLabel.font = label.font;
-            EnsureReadableBlackText(costLabel);
-
             RectTransform costRt = costLabel.rectTransform;
-            costRt.anchorMin = new Vector2(0.04f, 0.72f);
-            costRt.anchorMax = new Vector2(0.55f, 0.98f);
+            costRt.anchorMin = new Vector2(0.04f, 0.70f);
+            costRt.anchorMax = new Vector2(0.62f, 0.98f);
             costRt.offsetMin = Vector2.zero;
             costRt.offsetMax = Vector2.zero;
             costRt.pivot = new Vector2(0f, 1f);
+            label.transform.SetAsLastSibling();
             costLabel.transform.SetAsLastSibling();
         }
 
-        /// <summary>Black face text + soft light outline so it stays readable on tinted cards.</summary>
-        private static void EnsureReadableBlackText(TextMeshProUGUI tmp)
+        public void BindSlot(int handIndex, bool surveyCard)
+        {
+            slotHandIndex = handIndex;
+            slotIsSurvey = surveyCard;
+        }
+
+        public void RefreshPicked(int pickedHand, bool surveyLive)
+        {
+            bool on = isActive && slotHandIndex >= 0
+                && (slotHandIndex == pickedHand || (slotIsSurvey && surveyLive));
+            SetPicked(on);
+        }
+
+        void ClickPulse()
+        {
+            if (!isActive) return;
+            transform.localScale = new Vector3(1.12f, 1.14f, 1f);
+        }
+
+        public void SetPicked(bool value)
+        {
+            if (picked == value) return;
+            picked = value;
+            EnsureGoalOutline();
+            if (goalOutline != null)
+            {
+                goalOutline.enabled = value;
+                goalOutline.effectColor = new Color(1f, 0.82f, 0.15f, 1f);
+                goalOutline.effectDistance = new Vector2(4f, -4f);
+            }
+            if (!value)
+                transform.localScale = Vector3.one;
+        }
+
+        private void Update()
+        {
+            if (!picked)
+                return;
+            float bob = Mathf.Abs(Mathf.Sin(Time.unscaledTime * 6.5f));
+            float scale = 1.04f + bob * 0.08f;
+            transform.localScale = new Vector3(scale, scale + bob * 0.04f, 1f);
+        }
+
+        void RefreshCardTextContrast()
+        {
+            Color plate = buttonImage != null ? buttonImage.color : defaultButtonColor;
+            if (label != null) ApplyReadableCardText(label, plate);
+            if (costLabel != null) ApplyReadableCardText(costLabel, plate);
+            if (goalBadge != null) ApplyReadableCardText(goalBadge, plate);
+        }
+
+        /// <summary>Light text on dark card plates; dark text on pale plates.</summary>
+        static void ApplyReadableCardText(TextMeshProUGUI tmp, Color plateColor)
         {
             if (tmp == null) return;
-            tmp.color = Color.black;
+            float lum = 0.2126f * plateColor.r + 0.7152f * plateColor.g + 0.0722f * plateColor.b;
+            bool darkPlate = lum < 0.48f;
+            tmp.color = darkPlate ? new Color(0.97f, 0.98f, 1f, 1f) : new Color(0.08f, 0.08f, 0.1f, 1f);
             var outline = tmp.GetComponent<UnityEngine.UI.Outline>();
             if (outline == null) outline = tmp.gameObject.AddComponent<UnityEngine.UI.Outline>();
-            outline.effectColor = new Color(1f, 1f, 1f, 0.75f);
+            outline.effectColor = darkPlate
+                ? new Color(0f, 0f, 0f, 0.88f)
+                : new Color(1f, 1f, 1f, 0.78f);
             outline.effectDistance = new Vector2(1.2f, -1.2f);
             outline.enabled = true;
+        }
+
+        /// <summary>Clarity pass (t690u): a plain effect label (+heat, +air +water ...) above the name on planetary project cards.</summary>
+        private void SetEffectTag(BaseCommand command)
+        {
+            string tag = null;
+            if (command is PlayCardCommand pcc && CardDeckController.Instance != null
+                && pcc.HandIndex >= 0 && pcc.HandIndex < CardDeckController.Instance.Hand.Count
+                && CardDeckController.Instance.Hand[pcc.HandIndex] is PlanetProjectCardSO projectCard)
+                tag = MainGameWorksData.Def(projectCard.project).Tag;
+            if (string.IsNullOrEmpty(tag))
+            {
+                if (effectLabel != null) effectLabel.gameObject.SetActive(false);
+                return;
+            }
+            if (effectLabel == null)
+            {
+                var go = new GameObject("Effect Tag", typeof(RectTransform), typeof(Image));
+                go.transform.SetParent(transform, false);
+                var plate = go.GetComponent<Image>();
+                plate.color = new Color(0.05f, 0.28f, 0.12f, 0.92f);
+                plate.raycastTarget = false;
+                var rt = go.GetComponent<RectTransform>();
+                rt.anchorMin = new Vector2(0.06f, 0.33f); rt.anchorMax = new Vector2(0.94f, 0.47f);
+                rt.offsetMin = Vector2.zero; rt.offsetMax = Vector2.zero;
+                var tgo = new GameObject("Text", typeof(RectTransform), typeof(TextMeshProUGUI));
+                tgo.transform.SetParent(go.transform, false);
+                effectLabel = tgo.GetComponent<TextMeshProUGUI>();
+                var trt = effectLabel.rectTransform;
+                trt.anchorMin = Vector2.zero; trt.anchorMax = Vector2.one;
+                trt.offsetMin = new Vector2(3f, 0f); trt.offsetMax = new Vector2(-3f, 0f);
+                effectLabel.alignment = TextAlignmentOptions.Center;
+                effectLabel.fontStyle = FontStyles.Bold;
+                effectLabel.enableAutoSizing = true;
+                effectLabel.fontSizeMin = 8f; effectLabel.fontSizeMax = 15f;
+                effectLabel.textWrappingMode = TextWrappingModes.Normal;
+                effectLabel.overflowMode = TextOverflowModes.Overflow;
+                effectLabel.raycastTarget = false;
+                effectLabel.color = new Color(0.85f, 1f, 0.85f, 1f);
+                if (label != null && label.font != null) effectLabel.font = label.font;
+            }
+            effectLabel.text = tag;
+            effectLabel.transform.parent.gameObject.SetActive(true);
+            effectLabel.gameObject.SetActive(true);
         }
 
         private void SetLabel(string text)
@@ -294,20 +491,35 @@ namespace GameDevTV.RTS.UI.Components
             }
 
             costLabel.gameObject.SetActive(true);
-            int weeks = 1;
+            // PK item 37: only builds and projects carry a duration (Survey Team / Orbital Scan read "7 workdays" otherwise).
+            int weeks = GameDevTV.RTS.MainGame.MainGameController.IsActive ? 0 : 1;
             if (command is BuildBuildingCommand bbc && bbc.Building != null)
                 weeks = CardDeckController.GetWeekCost(bbc.Building);
+            else if (command is PlayCardCommand pcc && CardDeckController.Instance != null
+                && pcc.HandIndex >= 0 && pcc.HandIndex < CardDeckController.Instance.Hand.Count
+                && CardDeckController.Instance.Hand[pcc.HandIndex] is PlanetProjectCardSO projectCard)
+                weeks = projectCard.Shifts;
 
-            string weekPart = FormatWeekCost(weeks);
+            string weekPart = weeks > 0 || !GameDevTV.RTS.MainGame.MainGameController.IsActive ? FormatWeekCost(weeks) : "Now";
+            // Part C (2026-12-11): MainGame build cards show crew-hours and workdays with the normal crew.
+            if (GameDevTV.RTS.MainGame.MainGameController.IsActive && command is BuildBuildingCommand bbc2 && bbc2.Building != null
+                && GameDevTV.RTS.MainGame.MainGameCardMap.TryGetMainGameId(bbc2.Building, out var mgId)
+                && GameDevTV.RTS.MainGame.MainGameData.CrewHoursFor(mgId) > 0f)
+            {
+                float ch = GameDevTV.RTS.MainGame.MainGameController.Instance?.Colony?.CrewHoursForJob(mgId) ?? GameDevTV.RTS.MainGame.MainGameData.CrewHoursFor(mgId);
+                weekPart = $"{System.Math.Round(ch)} crew-h";
+            }
             if (materialsCost > 0)
                 costLabel.text = $"{weekPart}\n{materialsCost} Mat";
             else
                 costLabel.text = weekPart;
-            EnsureReadableBlackText(costLabel);
+            RefreshCardTextContrast();
         }
 
         private static string FormatWeekCost(int weeks)
         {
+            if (GameDevTV.RTS.MainGame.MainGameController.IsActive)
+                return GameDevTV.RTS.MainGame.MainGameColonyTime.FormatBuildWeeks(weeks);
             if (weeks <= 0) return "0 Weeks";
             if (weeks == 1) return "1 Week";
             return $"{weeks} Weeks";
@@ -347,7 +559,82 @@ namespace GameDevTV.RTS.UI.Components
             {
                 this.icon.sprite = icon;
                 this.icon.enabled = true;
+                this.icon.color = Color.white;
+                this.icon.preserveAspect = true;
+                this.icon.type = Image.Type.Simple;
             }
+        }
+
+        /// <summary>
+        /// MainGame hand: show the mineral price. Grey the card when short but keep clicks —
+        /// PlayBuildingCard shows the same failure message.
+        /// </summary>
+        public void ApplyMainGameMinerals(int cost, int have)
+        {
+            if (cost <= 0 || !isActive) return;
+            bool shortStock = have < cost;
+            if (costLabel != null)
+            {
+                costLabel.gameObject.SetActive(true);
+                costLabel.text = shortStock ? $"Need {cost}\nhave {have}" : $"{cost}\nmaterials";
+                costLabel.color = shortStock ? new Color(1f, 0.62f, 0.55f, 1f) : costLabel.color;
+            }
+            if (!shortStock)
+            {
+                if (button != null)
+                    button.interactable = true;
+                if (buttonImage != null)
+                {
+                    Color c = defaultButtonColor;
+                    c.a = Mathf.Clamp(c.a, 0.55f, 0.92f);
+                    if (c.a < 0.4f) c.a = 0.7f;
+                    buttonImage.color = c;
+                }
+                if (icon != null)
+                    icon.color = Color.white;
+                RefreshCardTextContrast();
+                return;
+            }
+
+            if (button != null)
+                button.interactable = true;
+            if (buttonImage != null)
+                buttonImage.color = new Color(0.38f, 0.38f, 0.42f, 0.92f);
+            if (icon != null)
+                icon.color = new Color(0.45f, 0.45f, 0.48f, 0.9f);
+            if (goalOutline != null)
+                goalOutline.effectColor = new Color(0.3f, 0.3f, 0.32f, 0.5f);
+            RefreshCardTextContrast();
+            if (tooltip != null)
+                tooltip.SetText($"Need {cost} materials to build this. You have {have}. Let time run while a mineral mine works, or place a cheaper Solar Array first.");
+        }
+
+        /// <summary>Card hazards (PK Card disasters): the card's risk on its face, under the cost (or the badge).</summary>
+        public void ApplyMainGameRisk(string shortRisk)
+        {
+            if (string.IsNullOrEmpty(shortRisk) || !isActive) return;
+            // Stacked risk (a raised chance, marked with an up arrow) is hotter and bold so it reads at a glance.
+            string line = shortRisk.Contains("↑")
+                ? $"\n<size=72%><color=#FF6A4A><b>{shortRisk}</b></color></size>"
+                : $"\n<size=72%><color=#FFB07A>{shortRisk}</color></size>";
+            if (costLabel != null && costLabel.gameObject.activeSelf && !costLabel.text.Contains("risk "))
+                costLabel.text += line;
+            else if (goalBadge != null && goalBadge.gameObject.activeSelf && !goalBadge.text.Contains("risk "))
+                goalBadge.text += line;
+        }
+
+        /// <summary>MainGame: minerals OK but placement rules block the card (e.g. second ice pad).</summary>
+        public void SetMainGameHandHint(string message)
+        {
+            if (string.IsNullOrEmpty(message) || !isActive) return;
+            if (tooltip != null)
+                tooltip.SetText(message);
+            if (button != null)
+                button.interactable = true;
+            if (buttonImage != null)
+                buttonImage.color = new Color(0.52f, 0.44f, 0.32f, 0.92f);
+            if (icon != null)
+                icon.color = new Color(0.95f, 0.9f, 0.78f, 0.95f);
         }
 
         private void ApplyGoalAccent(string goal)
@@ -362,11 +649,7 @@ namespace GameDevTV.RTS.UI.Components
             Color accent = TerraformingGoalColors.ForGoal(goalKey);
 
             if (label != null)
-            {
-                // Goal tint stays on the plate/outline — face text stays black for readability.
-                EnsureReadableBlackText(label);
                 label.richText = true;
-            }
 
             if (buttonImage != null)
             {
@@ -388,20 +671,19 @@ namespace GameDevTV.RTS.UI.Components
                 bool show = !string.IsNullOrEmpty(goalKey);
                 goalBadge.gameObject.SetActive(show);
                 if (show)
-                {
-                    EnsureReadableBlackText(goalBadge);
                     goalBadge.SetText(TerraformingGoalColors.ShortLabel(goalKey));
-                }
             }
+
+            RefreshCardTextContrast();
         }
 
         private void ClearGoalAccent()
         {
             goalKey = string.Empty;
-            if (label != null) EnsureReadableBlackText(label);
             if (buttonImage != null) buttonImage.color = defaultButtonColor;
             if (goalOutline != null) goalOutline.enabled = false;
             if (goalBadge != null) goalBadge.gameObject.SetActive(false);
+            RefreshCardTextContrast();
         }
 
         private void EnsureGoalOutline()
@@ -467,8 +749,48 @@ namespace GameDevTV.RTS.UI.Components
             rt.offsetMax = Vector2.zero;
         }
 
+        /// <summary>Card hazards (PK Card disasters): the card's risk, shown on hover after the prologue.</summary>
+        private static string MainGameRiskTooltip(BaseCommand command)
+        {
+            if (!GameDevTV.RTS.MainGame.MainGameController.IsActive) return "";
+            var colony = GameDevTV.RTS.MainGame.MainGameController.Instance.Colony;
+            if (colony == null) return "";
+            string risk = "";
+            if (command is BuildBuildingCommand rb && rb.Building != null)
+                risk = PlayerInput.MainGameRiskCaption(rb);
+            else if (command is PlayCardCommand rp && CardDeckController.Instance != null
+                     && rp.HandIndex >= 0 && rp.HandIndex < CardDeckController.Instance.Hand.Count
+                     && CardDeckController.Instance.Hand[rp.HandIndex] is PlanetProjectCardSO rpc)
+                risk = colony.ProjectRiskText(rpc.project);
+            return string.IsNullOrEmpty(risk) ? "" : "\n<color=#FF9A5A>" + risk + "</color>";
+        }
+
+        public static string MainGameRiskTooltipForTest(BaseCommand command) => MainGameRiskTooltip(command);
+
         private string GetTooltipText(BaseCommand command, string cardGoal)
         {
+            if (GameDevTV.RTS.MainGame.MainGameController.IsActive
+                && command is BuildBuildingCommand rpTip && rpTip.Building != null
+                && GameDevTV.RTS.MainGame.MainGameCardMap.TryGetMainGameId(rpTip.Building, out var rpTipId)
+                && rpTipId == GameDevTV.RTS.MainGame.MainGameBuildingId.RegolithProcessor)
+                return GameDevTV.RTS.MainGame.MainGameColony.RegolithProcessorCardText();
+            if (GameDevTV.RTS.MainGame.MainGameController.IsActive
+                && command is BuildBuildingCommand coTip && coTip.Building != null
+                && GameDevTV.RTS.MainGame.MainGameCardMap.TryGetMainGameId(coTip.Building, out var coTipId)
+                && coTipId == GameDevTV.RTS.MainGame.MainGameBuildingId.Co2Collector)
+                return GameDevTV.RTS.MainGame.MainGameColony.Co2CollectorCardText();
+            if (GameDevTV.RTS.MainGame.MainGameController.IsActive
+                && command is BuildBuildingCommand tTip && tTip.Building != null
+                && GameDevTV.RTS.MainGame.MainGameCardMap.TryGetMainGameId(tTip.Building, out var tTipId))
+            {
+                if (tTipId == GameDevTV.RTS.MainGame.MainGameBuildingId.ScienceLab) return GameDevTV.RTS.MainGame.MainGameColony.ScienceLabCardText();
+                if (tTipId == GameDevTV.RTS.MainGame.MainGameBuildingId.SabatierPlant) return GameDevTV.RTS.MainGame.MainGameColony.SabatierPlantCardText();
+                if (tTipId == GameDevTV.RTS.MainGame.MainGameBuildingId.SmallReactor) return GameDevTV.RTS.MainGame.MainGameColony.SmallReactorCardText();
+                if (tTipId == GameDevTV.RTS.MainGame.MainGameBuildingId.Kilopower) return GameDevTV.RTS.MainGame.MainGameColony.KilopowerCardText();
+                if (tTipId == GameDevTV.RTS.MainGame.MainGameBuildingId.ColonyReactor) return GameDevTV.RTS.MainGame.MainGameColony.ColonyReactorCardText();
+                if (tTipId == GameDevTV.RTS.MainGame.MainGameBuildingId.PowerCable) return GameDevTV.RTS.MainGame.MainGameColony.PowerCableCardText();
+            }
+
             string tooltipText = command.Name + "\n";
 
             BuildingSO building = null;
@@ -507,6 +829,13 @@ namespace GameDevTV.RTS.UI.Components
                     tooltipText += "<b>Combo:</b> Next to Water → housing card.\n";
                 else if (BuildingSiteRegistry.IsMineBuilding(building))
                     tooltipText += "Builds automatically on a matching discovered deposit.\n";
+            }
+            else if (command is PlayCardCommand projCmd && CardDeckController.Instance != null
+                && projCmd.HandIndex >= 0 && projCmd.HandIndex < CardDeckController.Instance.Hand.Count
+                && CardDeckController.Instance.Hand[projCmd.HandIndex] is PlanetProjectCardSO projTip)
+            {
+                var pd = MainGameWorksData.Def(projTip.project);
+                tooltipText = $"<b>{pd.Name}</b>  [{pd.Tag}]\n{pd.Effect}.\n{pd.Cost} Materials, {pd.Shifts} weeks.\n";
             }
             else if (!string.IsNullOrEmpty(cardGoal) && TerraformingGoalColors.IsSectorCompletionGoal(cardGoal))
             {
