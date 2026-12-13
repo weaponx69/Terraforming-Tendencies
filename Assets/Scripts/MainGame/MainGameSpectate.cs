@@ -115,6 +115,10 @@ namespace GameDevTV.RTS.MainGame
         bool lookPressOnUi;
         ClockGate gate;
         int controlledId = -1;
+        bool ctlIndoor; // PK 42D: possessed aboard the Starship, walking the 3D deck
+        bool shipLowerLatch; // followed colonist counted as on the lower deck (hysteresis on the stair)
+        bool shipFramed; // PK 42D: camera raised over the open cutaway
+        float shipZoomBefore = -1f;
         Vector3 ctlOrigin;
         float lookYaw, lookPitch, lookRadius, lookZoomRef;
         string insideName = "";
@@ -295,6 +299,14 @@ namespace GameDevTV.RTS.MainGame
 
             bool hidden = DotHidden();
             if (hidden != inside) SetInside(hidden);
+            var shipDots = MainGameColonistDots.Instance;
+            ApplyShipCutawayZoom(!inside && MainGameStarshipInterior.IsOpen && shipDots != null && shipDots.IsInShip(ColonistId));
+            // PK 42D v2: following someone on the lower deck, the upper deck lifts away so the view is not a ceiling.
+            Vector3 shipAt = Vector3.zero;
+            bool onShip = false;
+            if (MainGameStarshipInterior.IsOpen && shipDots != null) onShip = shipDots.TryShipSpot(ColonistId, out shipAt, out _);
+            if (onShip) shipLowerLatch = LowerDeckLatch(shipLowerLatch, shipAt.y);
+            MainGameStarshipInterior.ShowUpperDeck(!(onShip && shipLowerLatch));
             Vector3 target = inside ? doorPoint : DotGroundPoint();
             float k = focusPlaced ? 1f - Mathf.Exp(-FollowSharpness * Time.unscaledDeltaTime) : 1f;
             focus = Vector3.Lerp(focus, target, k);
@@ -336,6 +348,29 @@ namespace GameDevTV.RTS.MainGame
         }
 
         // ── Mouselook ─────────────────────────────────────────────────────────────────
+
+        /// <summary>Half-width (ship metres) of the dead band around the stair midpoint before the deck counts as changed.</summary>
+        public const float DeckLatchHysteresis = 0.35f;
+
+        /// <summary>Lower-deck latch with hysteresis: flips to lower only below the stair midpoint minus the band, back to upper only above it plus the band.</summary>
+        public static bool LowerDeckLatch(bool wasLower, float shipY)
+        {
+            float mid = (StarshipInteriorDeck.LowerY + StarshipInteriorDeck.UpperY) * 0.5f;
+            if (wasLower) return shipY <= mid + DeckLatchHysteresis;
+            return shipY < mid - DeckLatchHysteresis;
+        }
+
+        /// <summary>
+        /// Indoor F-control camera: keeps the camera on the open cutaway side of the hull. camShipZ / focusShipZ are
+        /// interior-local z (ship metres); the open side is the one the cutaway faces (z * far < 0).
+        /// Returns the camera z pushed out to at least <paramref name="margin"/> from the focus on the open side.
+        /// </summary>
+        public static float KeepCameraOnOpenSide(float camShipZ, float focusShipZ, float far, float margin)
+        {
+            float side = far >= 0f ? -1f : 1f; // open side sign in interior-local z
+            float limit = focusShipZ + side * margin;
+            return side < 0f ? Mathf.Min(camShipZ, limit) : Mathf.Max(camShipZ, limit);
+        }
 
         /// <summary>Pitch kept between <see cref="PitchMinDeg"/> and <see cref="PitchMaxDeg"/>.</summary>
         public static float ClampPitch(float pitchDeg) => Mathf.Clamp(pitchDeg, PitchMinDeg, PitchMaxDeg);
@@ -398,7 +433,32 @@ namespace GameDevTV.RTS.MainGame
                 }
             }
             if (lookEngaged) ApplyLook(pi, cam);
+            KeepIndoorCameraOnOpenSide(cam);
         }
+
+        /// <summary>
+        /// Walking aboard with the cutaway open (follow or F): if mouselook swung the camera round to the closed
+        /// side of the hull, ease it back onto the open cutaway side instead of letting it look through the shell.
+        /// Only acts once the camera has crossed past the followed colonist, so normal views are untouched.
+        /// </summary>
+        void KeepIndoorCameraOnOpenSide(Camera cam)
+        {
+            var inside = MainGameStarshipInterior.Current;
+            var dots = MainGameColonistDots.Instance;
+            if (inside == null || !MainGameStarshipInterior.IsOpen || dots == null || !dots.IsInShip(ColonistId)) { indoorCamFix = false; return; }
+            Vector3 c = inside.ToShip(cam.transform.position);
+            Vector3 f = inside.ToShip(PlayerInput.GetCameraFocusPosition());
+            float fixedZ = KeepCameraOnOpenSide(c.z, f.z, inside.Far, 1.5f);
+            if (Mathf.Approximately(fixedZ, c.z)) { indoorCamFix = false; return; }
+            float k = indoorCamFix ? 1f - Mathf.Exp(-6f * Time.unscaledDeltaTime) : 0f;
+            indoorCamFix = true;
+            c.z = Mathf.Lerp(c.z, fixedZ, Mathf.Max(k, 0.08f));
+            Vector3 pos = inside.ToWorld(c);
+            Vector3 look = PlayerInput.GetCameraFocusPosition() + Vector3.up * PivotLift - pos;
+            if (look.sqrMagnitude < 0.0001f) return;
+            cam.transform.SetPositionAndRotation(pos, Quaternion.LookRotation(look, Vector3.up));
+        }
+        bool indoorCamFix;
 
         static bool LookBlocked()
         {
@@ -509,8 +569,11 @@ namespace GameDevTV.RTS.MainGame
             var clock = MainGameTimeLapse.Instance;
             if (!IsActive || IsControlling || dots == null || dot == null || followed == null
                 || clock == null || clock.RunEnded || SurveyArmed()) return;
-            Vector3 p = inside ? doorPoint : dot.position;
-            p.y = GroundY(p, dot.position.y - DotGroundLift) + DotGroundLift;
+            // PK 42D: someone aboard stays aboard: the cutaway opens and they walk the deck where they stand.
+            bool aboard = dots.IsInShip(ColonistId) && MainGameStarshipInterior.OpenCutaway(true);
+            Vector3 p = aboard || !inside ? dot.position : doorPoint;
+            if (aboard) p = MainGameStarshipInterior.Current.ClampDotWorld(p, DotGroundLift);
+            else p.y = GroundY(p, dot.position.y - DotGroundLift) + DotGroundLift;
             if (commandPost == null)
             {
                 commandPost = GameDevTV.RTS.Units.StarshipCommandPostMesh.FindCommandPost(); // once, on a key press (t70u: by type; renamed in play)
@@ -518,6 +581,7 @@ namespace GameDevTV.RTS.MainGame
             if (!dots.BeginControl(ColonistId, p)) return;
             controlledId = ColonistId;
             ctlOrigin = p;
+            ctlIndoor = aboard;
             gate.Begin(clock.CurrentSpeed);
             IsControlling = true;
             RefreshPlate(true);
@@ -581,6 +645,13 @@ namespace GameDevTV.RTS.MainGame
             Vector3 dir = f * input.y + r * input.x;
             if (dir.sqrMagnitude > 1f) dir.Normalize();
             Vector3 np = dot.position + dir * (ControlWalkSpeed * Time.unscaledDeltaTime);
+            var ship = MainGameStarshipInterior.Current;
+            if (ctlIndoor && ship != null)
+            {
+                if (!MainGameStarshipInterior.IsOpen) MainGameStarshipInterior.OpenCutaway(true);
+                dots.MoveControlled(controlledId, ship.ClampStepWorld(dot.position, np, DotGroundLift), true); // clamped to the deck
+                return true;
+            }
             Vector3 off = np - ctlOrigin;
             off.y = 0f;
             if (off.sqrMagnitude > ControlRange * ControlRange)
@@ -694,6 +765,7 @@ namespace GameDevTV.RTS.MainGame
         void OnEntered(bool fresh)
         {
             if (IsControlling && controlledId != ColonistId) ReleaseControl(true);
+            if (!IsControlling) ctlIndoor = false;
             var ctrl = MainGameController.Instance;
             colony = ctrl != null ? ctrl.Colony : null;
             followed = null;
@@ -735,9 +807,11 @@ namespace GameDevTV.RTS.MainGame
         {
             if (colony != null && colony.TryShipInteriorBayFor(c, out int bay))
             {
-                MainGameStarshipInteriorUI.OpenForSpectate(bay);
+                // PK 42D: the 3D living deck, cut open; the 2D bay panel stays as the fallback without a Starship.
+                if (!MainGameStarshipInterior.OpenCutaway(true)) MainGameStarshipInteriorUI.OpenForSpectate(bay);
                 return true;
             }
+            if (MainGameStarshipInterior.IsOpen && MainGameStarshipInterior.OpenedBySpectate) MainGameStarshipInterior.CloseCutaway();
             if (MainGameStarshipInteriorUI.IsOpen && MainGameStarshipInteriorUI.OpenedFromSpectate)
                 MainGameStarshipInteriorUI.Close();
             return false;
@@ -747,6 +821,11 @@ namespace GameDevTV.RTS.MainGame
         {
             StopLook(); // the tactical camera pose is rebuilt by PlayerInput next frame
             ReleaseControl(true);
+            ctlIndoor = false;
+            shipFramed = false;
+            MainGameStarshipInterior.ShowUpperDeck(true);
+            shipZoomBefore = -1f;
+            if (MainGameStarshipInterior.IsOpen && MainGameStarshipInterior.OpenedBySpectate) MainGameStarshipInterior.CloseCutaway();
             if (MainGameStarshipInteriorUI.IsOpen && MainGameStarshipInteriorUI.OpenedFromSpectate)
                 MainGameStarshipInteriorUI.Close();
             var pi = PlayerInput.Instance;
@@ -876,6 +955,24 @@ namespace GameDevTV.RTS.MainGame
         /// Raise the camera to <see cref="DoorCamMinZoom"/> while the door cam is up, and hand the follow zoom back
         /// when the colonist leaves (unless the player scrolled, or a placement frame is in charge).
         /// </summary>
+        /// <summary>PK 42D: following someone on the open deck: lift the camera over the cut so it looks into the rooms, not at the hull wall.</summary>
+        void ApplyShipCutawayZoom(bool want)
+        {
+            var pi = PlayerInput.Instance;
+            if (pi == null || want == shipFramed) return;
+            shipFramed = want;
+            if (want)
+            {
+                float z = DoorCamZoomFor(pi.MainGameTargetZoom);
+                if (pi.MainGameTargetZoom < z - 1f) { shipZoomBefore = pi.MainGameTargetZoom; pi.SpectateGlideZoom(z); }
+            }
+            else if (shipZoomBefore > 0f)
+            {
+                pi.SpectateGlideZoom(shipZoomBefore);
+                shipZoomBefore = -1f;
+            }
+        }
+
         void ApplyDoorCamZoom(bool want)
         {
             var pi = PlayerInput.Instance;

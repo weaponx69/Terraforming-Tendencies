@@ -90,12 +90,15 @@ namespace GameDevTV.RTS.UI
 
             var chrome = gameObject.AddComponent<Image>();
             chrome.color = new Color(0.04f, 0.06f, 0.09f, 0.94f);
-            chrome.raycastTarget = false;
+            // The whole strip is a UI hit area (2026-12-12): gaps between the rows and the hint/speed row used to let
+            // clicks fall through to the world, so clicking the timebar over the Starship opened Enter Ship.
+            chrome.raycastTarget = true;
 
             weekRow = MakeRow("WeekRow", 4f, 10f, new Color(0.08f, 0.12f, 0.16f, 0.95f));
             jobRow = MakeRow("JobRow", 16f, 28f, new Color(0.06f, 0.09f, 0.12f, 0.96f));
             WireScrubSurface(weekRow.gameObject);
             WireScrubSurface(jobRow.gameObject);
+            WireScrubSurface(gameObject); // hold on the strip background works like the rows
 
             BuildPlayhead();
             BuildTargetMarker();
@@ -180,8 +183,8 @@ namespace GameDevTV.RTS.UI
         float holdMessageUntil;
 
         static string IdleHint(string nearest) => nearest != null
-            ? $"Hold the mouse on the timeline to run time to the cursor ({SpeedText(RunSpeed)}). Next: {nearest}"
-            : $"Hold the mouse on the timeline to run time to the cursor ({SpeedText(RunSpeed)}), or play a card";
+            ? $"Hold the bar to run time ({SpeedText(RunSpeed)})  -  Next: {nearest}"
+            : $"Hold the bar to run time ({SpeedText(RunSpeed)})";
 
         public static string SpeedText(MainGameTimeLapse.Speed sp) => sp switch
         {
@@ -268,7 +271,7 @@ namespace GameDevTV.RTS.UI
             if (jobLabel != null && !holding)
             {
                 jobLabel.text = MainGameUiText.SanitizeForTmp(
-                    $"Hold speed {SpeedText(sp)}: hold the mouse on the timeline and time runs to the cursor");
+                    $"Hold speed {SpeedText(sp)}");
                 holdMessageUntil = Time.unscaledTime + 3f;
             }
         }

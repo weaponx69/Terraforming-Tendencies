@@ -671,6 +671,30 @@ namespace GameDevTV.RTS.Player
                     cinemachineFollow.FollowOffset.z);
         }
 
+        /// <summary>Camera pose snapshot (focus, zoom, heading) so a temporary view can hand the colony view back (t559u).</summary>
+        public struct MainGameCameraPose { public bool Valid; public Vector3 Focus; public float Zoom; public Vector3 OrbitBack; }
+
+        public MainGameCameraPose CaptureMainGameCameraPose()
+        {
+            var t = GetCameraFollowTransform();
+            return new MainGameCameraPose
+            {
+                Valid = t != null,
+                Focus = t != null ? t.position : Vector3.zero,
+                Zoom = targetZoomDistance,
+                OrbitBack = mainGameOrbitBack,
+            };
+        }
+
+        /// <summary>Put the camera back exactly where <see cref="CaptureMainGameCameraPose"/> saw it (no fly, no camp re-frame).</summary>
+        public void RestoreMainGameCameraPose(MainGameCameraPose pose)
+        {
+            if (!pose.Valid) return;
+            SpectateSetFocus(pose.Focus);
+            if (pose.OrbitBack.sqrMagnitude > 0.01f) mainGameOrbitBack = pose.OrbitBack;
+            PlaytestSetZoomDistance(pose.Zoom);
+        }
+
         /// <summary>Playtest / CLI: frame a map point without fly tweens so UI marks land on-screen.</summary>
         public void FrameWorldPointForPlaytest(Vector3 world, float zoomDistance = 0f)
         {
@@ -1271,7 +1295,7 @@ namespace GameDevTV.RTS.Player
         private void HandleActionSelected(CommandSelectedEvent evt)
         {
             // PK item 30 (a): no outdoor placement while the Starship cutaway is open (cards stay visible).
-            if (GameDevTV.RTS.UI.MainGameStarshipInteriorUI.IsOpen && evt.Command != null && evt.Command.RequiresClickToActivate)
+            if ((GameDevTV.RTS.UI.MainGameStarshipInteriorUI.IsOpen || GameDevTV.RTS.UI.MainGameShipView3D.IsOpen) && evt.Command != null && evt.Command.RequiresClickToActivate)
             {
                 GameDevTV.RTS.UI.MainGameHUD.Instance?.PrependNote(GameDevTV.RTS.UI.MainGameStarshipInteriorUI.RefuseCardNote);
                 return;
@@ -3331,7 +3355,12 @@ namespace GameDevTV.RTS.Player
                     if (best is BaseBuilding starship
                         && Mouse.current != null
                         && (Mouse.current.position.ReadValue() - startingMousePosition).sqrMagnitude <= 16f * 16f)
-                        TryOpenMainGameStarshipMenu(starship, Mouse.current.position.ReadValue());
+                    {
+                        // PK 42D v4 (Brian t550u): left-click on the Starship goes straight inside (3D cutaway). Right-click
+                        // still opens the ship menu (Connect Power, Request crew, Enter Ship).
+                        if (!(IsMainGameStarship(starship) && GameDevTV.RTS.UI.MainGameShipView3D.TryOpen()))
+                            TryOpenMainGameStarshipMenu(starship, Mouse.current.position.ReadValue());
+                    }
                 }
             }
             else if (activeCommand != null

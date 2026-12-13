@@ -203,6 +203,9 @@ namespace GameDevTV.RTS.UI
 
         public static void Open()
         {
+            // PK 42D v4 (Brian t550u / t555u): Enter Ship opens the 3D cutaway; the flat map is only a fallback when
+            // there is no 3D Starship (old Command Post model).
+            if (MainGameShipView3D.TryOpen()) { if (IsOpen && Instance != null) Instance.Hide(); return; }
             if (!MainGameController.IsActive) return;
             EnsureInstance();
             Instance.Show(endSpectate: true, highlightBay: -1);
@@ -228,6 +231,7 @@ namespace GameDevTV.RTS.UI
 
         public static void Close()
         {
+            MainGameShipView3D.Close();
             if (Instance != null) Instance.Hide();
             IsOpen = false;
             OpenedFromSpectate = false;
@@ -236,6 +240,7 @@ namespace GameDevTV.RTS.UI
         /// <summary>Esc while the cutaway is up (pause menu closed): close it instead of opening the menu.</summary>
         public static bool ConsumeEscape()
         {
+            if (MainGameShipView3D.ConsumeEscape()) return true;
             if (!IsOpen || PauseMenuUI.IsOpen) return false;
             Close();
             return true;
@@ -343,7 +348,7 @@ namespace GameDevTV.RTS.UI
             infoStatus.text = StatusLine(bay, colony);
         }
 
-        static string StatusLine(StarshipBay bay, MainGameColony colony)
+        public static string StatusLine(StarshipBay bay, MainGameColony colony)
         {
             if (bay.Locked)
                 return "<color=#00C2FF><b>LOCKED</b></color>  Landing room, stays as it is";

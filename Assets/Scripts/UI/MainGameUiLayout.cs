@@ -4,7 +4,7 @@ namespace GameDevTV.RTS.UI
     public static class MainGameUiLayout
     {
         public const float CardWidth = 168f;
-        public const float CardHeight = 244f;
+        public const float CardHeight = 212f; // t559u declutter: was 244
         public const float CardSpacing = 10f;
         /// <summary>NLE-style timeline strip height at the absolute bottom of the HUD.</summary>
         public const float TimelineStripHeight = 76f; // + HOLD SPEED row (t271u)
@@ -18,13 +18,17 @@ namespace GameDevTV.RTS.UI
         public static float CardDockTopY => CardBottomMargin + CardHeight + CardDockPadding;
         public static float AboveCardDockY => CardDockTopY + HintGapAboveCards;
 
-        public const float BannerHeight = 158f;
+        public const float BannerHeight = 92f; // t559u declutter: slim resource bar (objective moved to the hint pill)
         public const float StatsPanelWidth = 304f;
         public const float StatsPanelHeight = 340f;
-        public const float StatsPanelCollapsedHeight = 56f;
+        public const float StatsPanelCollapsedHeight = 40f;
+        /// <summary>Width of the collapsed Details chip (t559u).</summary>
+        public const float StatsChipWidth = 156f;
+        /// <summary>Height of the single objective / hint pill above the card dock (t559u: was 76).</summary>
+        public const float HintBarHeight = 56f;
 
         /// <summary>Keep the stats stack above the yellow hint + card dock.</summary>
-        public static float StatsPanelBottomInset => AboveCardDockY + 58f;
+        public static float StatsPanelBottomInset => AboveCardDockY + HintBarHeight + 10f;
         public const float BannerRightReserveExtra = 12f;
     }
 }

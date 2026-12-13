@@ -624,7 +624,7 @@ namespace GameDevTV.RTS.Tests
             StringAssert.Contains("FIND ICE", briefing.Speech);
             StringAssert.Contains("Survey Team", briefing.Speech);
             StringAssert.Contains("Orbital Scan", briefing.Speech);
-            StringAssert.Contains("Click the Starship, then Enter Ship to build a Hydroponics Rack", briefing.Speech);
+            StringAssert.Contains("Click the Starship to go inside and build a Hydroponics Rack", briefing.Speech);
         }
 
         [Test]

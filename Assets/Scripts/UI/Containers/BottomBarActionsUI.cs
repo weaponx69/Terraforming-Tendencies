@@ -394,7 +394,8 @@ namespace GameDevTV.RTS.UI.Containers
 
             if (BuildingSiteSelectionController.IsSelecting) return;
 
-            HandleMouseWheelScroll();
+            // t562u: no card-strip scrolling (or wheel stealing) while the 3D Starship is open.
+            if (!ShipHudDeclutter.Active) HandleMouseWheelScroll();
 
             // Only rebuild when the hand actually changes — polling was fighting scroll
             // and recreating ScriptableObjects every half-second.
@@ -549,6 +550,8 @@ namespace GameDevTV.RTS.UI.Containers
             bool both = right > 0 && left > 0;
             float bh = both ? (h - 6f) * 0.5f : h;
 
+            // t562u: the More/Back arrows sit beside the dock, not in it; keep them off while inside the Starship.
+            if (ShipHudDeclutter.Active) { right = 0; left = 0; }
             PlaceMore(moreRightButton, moreRightLabel, right > 0,
                 new Vector2(x, both ? y + bh + 6f : y), new Vector2(w, bh), $"+{right}\nmore\n>>");
             PlaceMore(moreLeftButton, moreLeftLabel, left > 0,

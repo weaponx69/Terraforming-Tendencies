@@ -700,7 +700,7 @@ namespace GameDevTV.RTS.MainGame
                     : $"Hydroponics Rack {job + 1} is being upgraded to {HydroLevelName(hydroRacks[job].Level + 1)} (Enter Ship).";
             int kit = HydroNextKit();
             if (!AnyHydroRackComplete && kit >= 0)
-                return $"Click the Starship, then Enter Ship to build a Hydroponics Rack ({HydroFitCost(kit)} Materials, {HydroFitWeeks(kit)} weeks).";
+                return $"Click the Starship to go inside and build a Hydroponics Rack ({HydroFitCost(kit)} Materials, {HydroFitWeeks(kit)} weeks).";
             if (AnyHydroRackComplete && !IsHydroponicsPowered())
                 return "the Hydroponics Rack needs power.";
             if (AnyHydroRackComplete && ForecastHydroYield() == 0)
@@ -709,7 +709,7 @@ namespace GameDevTV.RTS.MainGame
                 if (HydroRackNoWaterOf(r))
                     return $"Hydroponics Rack {r + 1} has no water (it needs {HydroWaterFor(HydroRackLevelOf(r))} a week) — keep an Ice Aquifer running so there is spare ice.";
             if (kit >= 0)
-                return $"Click the Starship, then Enter Ship to build a second Hydroponics Rack ({HydroFitCost(kit)} Materials, {HydroFitWeeks(kit)} weeks).";
+                return $"Click the Starship to go inside and build a second Hydroponics Rack ({HydroFitCost(kit)} Materials, {HydroFitWeeks(kit)} weeks).";
             int up = HydroNextUpgrade();
             if (up >= 0)
             {

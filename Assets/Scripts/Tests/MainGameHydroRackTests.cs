@@ -165,7 +165,7 @@ namespace GameDevTV.RTS.Tests
             var list = c.ForecastComplaints();
             var food = list.Find(x => x.Key == "food");
             Assert.IsNotNull(food, list.Count == 0 ? "no complaints" : list[0].Text);
-            StringAssert.Contains("Click the Starship, then Enter Ship to build a Hydroponics Rack", food.Text);
+            StringAssert.Contains("Click the Starship to go inside and build a Hydroponics Rack", food.Text);
         }
 
         static void Fund(MainGameColony c, int n) => c.AddStock(MainGameResourceId.Minerals, n);

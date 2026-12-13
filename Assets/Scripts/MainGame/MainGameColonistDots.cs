@@ -63,8 +63,8 @@ namespace GameDevTV.RTS.MainGame
         const float TargetRefreshSeconds = 0.25f;
 
         // ── Procedural walk and survey scan (visual only). Lengths are model metres (1.8 m suit model). ──
-        const float LegThigh = 0.42f;
-        const float LegShin = 0.50f;
+        const float LegThigh = ColonistPoseMath.LegThigh;
+        const float LegShin = ColonistPoseMath.LegShin;
         const float PhasePerMetre = 1.366f;        // radians of gait per model metre at sin(amplitude) = 1: stance feet stay planted
         const float MaxCadence = 3.4f;             // cycles per real second; faster (4x clock) trades planting for no strobing
         const float LowGHang = 0.10f;              // extra model-metre lift at mid-step (floaty low-g bob)
@@ -99,6 +99,8 @@ namespace GameDevTV.RTS.MainGame
             public int ColonistId;
             public ColonistState State = (ColonistState)(-1);
             public bool Placed;
+            /// <summary>Placed straight aboard (new run, loaded game, time jump): take the seat at once instead of walking in from the hatch.</summary>
+            public bool SpawnAboard;
             /// <summary>Item 27: target is inside a pressurized building (renderer off, transform kept there).</summary>
             public bool Indoor;
             // Procedural rig (null Bones = Animator fallback).
@@ -134,6 +136,26 @@ namespace GameDevTV.RTS.MainGame
             public float BrainPace = 1f, Slouch, GlanceEvery = 8f, GlanceT = -1f, GlanceYaw, GlanceTarget;
             public bool Chatty, HasBrain;
             public ColonistBehaviour Behaviour;
+            // PK 42D: aboard the Starship, on the 3D living deck (ship metres).
+            public bool InShip;
+            public Vector3 ShipPos;
+            public StarshipRoom ShipRoom;
+            public int ShipSlot = -1;
+            public int ShipVer;
+            public bool ShipFaced;
+            public List<Renderer> SuitParts;   // PK 42D v2: indoor jumpsuit parts on the bones
+            public bool JumpsuitOn;
+            // PK 42D v3: sit and lie-down poses on the Starship furniture (visual only).
+            public bool SeatValid;
+            public StarshipSeat Seat;
+            public SeatPose PoseWant, PoseShown;   // wanted now / the one still drawn while it blends out
+            public float PoseW;                    // 0 standing / walking .. 1 fully seated or lying
+            public ColonistPoseMath.Pose PoseVals;
+            public float PoseYaw;
+            public Vector3 LieOffsetW;             // world offset from the dot root to where the lying body's soles go
+            public Quaternion LieRotW = Quaternion.identity, StandRot = Quaternion.identity;
+            public bool LieOverride;
+            public readonly List<Vector3> ShipPath = new List<Vector3>();
             public int ChatWith = -1;
             public float ChatUntil, ChatCooldown;
             public GameObject CueRoot;
@@ -206,6 +228,13 @@ namespace GameDevTV.RTS.MainGame
 
         void OnApplicationQuit() => quitting = true;
 
+        /// <summary>Destroy in Play, DestroyImmediate in EditMode tests (Destroy is refused there).</summary>
+        static void Kill(Object o)
+        {
+            if (o == null) return;
+            if (Application.isPlaying) Destroy(o); else DestroyImmediate(o);
+        }
+
         // ── Item 28 step (d): the player walks one colonist's dot. Visual only; the sim is untouched. ──
 
         /// <summary>Put the colonist's dot at <paramref name="position"/> (shown) and stop the AI walk.</summary>
@@ -235,6 +264,14 @@ namespace GameDevTV.RTS.MainGame
         {
             if (ControlledId == id) ControlledId = -1;
             if (!dots.TryGetValue(id, out var d) || d.T == null) return;
+            if (d.InShip)
+            {
+                // PK 42D: let go aboard: they stay on the deck and walk back to the room their brain picks.
+                d.From = d.To = d.T.position;
+                d.Progress = 1f;
+                d.ShipSlot = -1;
+                return;
+            }
             d.From = d.To = d.T.position;
             d.Progress = 1f;
             d.Tile = int.MinValue;
@@ -242,30 +279,30 @@ namespace GameDevTV.RTS.MainGame
             SetDotShown(d, true);
         }
 
-        void OnDestroy()
+        void OnKill()
         {
             if (Instance == this) { Instance = null; ControlledId = -1; }
             foreach (var d in dots.Values)
-                if (d.T != null) Destroy(d.T.gameObject);
+                if (d.T != null) Kill(d.T.gameObject);
             dots.Clear();
             if (stateMats != null)
                 foreach (var m in stateMats)
-                    if (m != null) Destroy(m);
+                    if (m != null) Kill(m);
             stateMats = null;
-            if (sphereMesh != null) Destroy(sphereMesh);
+            if (sphereMesh != null) Kill(sphereMesh);
             sphereMesh = null;
             if (bandMats != null)
                 foreach (var m in bandMats)
-                    if (m != null) Destroy(m);
+                    if (m != null) Kill(m);
             bandMats = null;
             modelMatSets = null;
             if (scannerMats != null)
                 foreach (var m in scannerMats)
-                    if (m != null) Destroy(m);
+                    if (m != null) Kill(m);
             scannerMats = null;
-            if (scannerMesh != null) Destroy(scannerMesh);
+            if (scannerMesh != null) Kill(scannerMesh);
             scannerMesh = null;
-            if (toolMesh != null) Destroy(toolMesh);
+            if (toolMesh != null) Kill(toolMesh);
             toolMesh = null;
         }
 
@@ -317,6 +354,7 @@ namespace GameDevTV.RTS.MainGame
             if (dt > 0f) UpdateLift(dt);
             SyncSurveyTeam(colony);
             TickBrains(colony);
+            UpdateShipInterior(dt);
             if (dt <= 0f) return;
             PrepareSteering();
             // Only walking dots need per-frame work; settled dots keep the position and visibility RefreshTargets gave them.
@@ -377,10 +415,183 @@ namespace GameDevTV.RTS.MainGame
             UpdateCues(outpaced);
         }
 
+        // ── PK 42D: aboard colonists on the 3D living deck (visual only) ──
+
+        int lastCpTile = int.MinValue;
+        readonly int[] roomFill = new int[8];
+
+        /// <summary>True while this colonist stands on the Starship's 3D deck.</summary>
+        public bool IsInShip(int colonistId) => dots.TryGetValue(colonistId, out var d) && d.InShip;
+
+        /// <summary>Ship-metre deck position of an aboard colonist (tests and diagnostics).</summary>
+        public bool TryShipSpot(int colonistId, out Vector3 shipPos, out StarshipRoom room)
+        {
+            shipPos = default; room = StarshipRoom.Airlock;
+            if (!dots.TryGetValue(colonistId, out var d) || !d.InShip) return false;
+            shipPos = d.ShipPos; room = d.ShipRoom;
+            return true;
+        }
+
+        void UpdateShipInterior(float dt)
+        {
+            var inside = MainGameStarshipInterior.Ensure();
+            if (inside == null)
+            {
+                foreach (var d in dots.Values)
+                    if (d.InShip) { d.InShip = false; d.Elevated = false; d.ShipPath.Clear(); SetJumpsuit(d, false); ClearPose(d); }
+                return;
+            }
+            System.Array.Clear(roomFill, 0, roomFill.Length);
+            bool open = MainGameStarshipInterior.IsOpen;
+            float far = inside.Far;
+            int ver = inside.Version;
+            float step = dt * VisualWalkSpeed / GameDevTV.RTS.Units.StarshipCommandPostMesh.WorldPerMeter;
+            foreach (var d in dots.Values)
+            {
+                if (d.T == null) continue;
+                if (d.ColonistId == ControlledId)
+                {
+                    if (!d.InShip) continue;
+                    Vector3 m = inside.ToShip(d.T.position - Vector3.up * DotLift);
+                    d.ShipPos = m;
+                    SetJumpsuit(d, true);
+                    d.ShipPath.Clear();
+                    d.ShipSlot = -1;
+                    d.Elevated = true;
+                    d.SeatValid = false;
+                    d.PoseWant = SeatPose.None; // the player took over: stand up at once (fades out in AnimateDot)
+                    continue;
+                }
+                bool aboard = d.Placed && d.Indoor && d.Tile == lastCpTile && d.LiftWay < 0 && !d.PendingEnter && d.Progress >= 1f;
+                if (!aboard)
+                {
+                    d.SpawnAboard = false;
+                    if (d.InShip) { d.InShip = false; d.Elevated = false; d.ShipPath.Clear(); }
+                    if (d.JumpsuitOn) SetJumpsuit(d, false);
+                    ClearPose(d); // left the ship: no furniture pose follows them out
+                    continue;
+                }
+                var want = d.HasBrain ? StarshipInteriorDeck.RoomFor(d.Behaviour.Aboard, d.ColonistId) : StarshipRoom.Lounge;
+                int slot = roomFill[(int)want]++;
+                if (!d.InShip || d.ShipVer != ver)
+                {
+                    EnterShip(d, want, slot, far, ver);
+                }
+                if (want != d.ShipRoom || slot != d.ShipSlot)
+                {
+                    d.ShipRoom = want;
+                    d.ShipSlot = slot;
+                    if (d.ChatWith >= 0) EndChat(d, Time.unscaledTime);
+                    StarshipInteriorDeck.PathTo(d.ShipPos, AssignSeat(d, want, slot, far), far, d.ShipPath);
+                    d.ShipFaced = false;
+                }
+                if (d.ShipPath.Count > 0 && dt > 0f)
+                {
+                    float s = step * Mathf.Clamp(d.HasBrain ? d.BrainPace : 1f, 0.5f, 1f);
+                    while (s > 0f && d.ShipPath.Count > 0)
+                    {
+                        Vector3 dv = d.ShipPath[0] - d.ShipPos;
+                        float len = dv.magnitude;
+                        if (len <= s) { d.ShipPos = d.ShipPath[0]; d.ShipPath.RemoveAt(0); s -= len; }
+                        else { d.ShipPos += dv / len * s; s = 0f; }
+                    }
+                }
+                SetJumpsuit(d, true);
+                Vector3 w = inside.ToWorld(d.ShipPos) + Vector3.up * DotLift;
+                d.T.position = w;
+                d.From = d.To = w;
+                d.Elevated = true;
+                if (!d.ShipFaced && d.ShipPath.Count == 0)
+                {
+                    // Arrived: turn to the room's table / sofa / cots (the idle pose then glances from there).
+                    Vector3 wl = inside.Root.TransformDirection(d.SeatValid ? d.Seat.Facing : StarshipInteriorDeck.FacePoint(d.ShipRoom, far) - d.ShipPos);
+                    wl.y = 0f;
+                    if (wl.sqrMagnitude > 1e-8f) { d.FaceYaw = Quaternion.LookRotation(wl.normalized, Vector3.up).eulerAngles.y; d.FaceSeen = true; }
+                    d.ShipFaced = true;
+                }
+                UpdatePose(d, inside.Root);
+                SetDotShown(d, open && (MainGameStarshipInterior.UpperDeckShown || StarshipInteriorDeck.DeckAtY(d.ShipPos.y) == 0));
+                if (d.SuitParts != null) ColonistJumpsuit.Apply(d.R, d.SuitParts, d.R.enabled, d.JumpsuitOn);
+            }
+        }
+
+        /// <summary>
+        /// Put a colonist on the 3D deck. In through the hatch when they arrive during play; a new run, a loaded game,
+        /// a cutaway side flip or a time jump seats them straight at their own spot (no one queues at the hatch on frame 0).
+        /// </summary>
+        void EnterShip(Dot d, StarshipRoom want, int slot, float far, int ver)
+        {
+            bool fresh = !d.InShip && !d.SpawnAboard && !Outpaced();
+            d.SpawnAboard = false;
+            d.InShip = true;
+            d.ShipVer = ver;
+            d.ShipPath.Clear();
+            Vector3 seatSpot = AssignSeat(d, want, slot, far);
+            d.ShipPos = fresh ? StarshipInteriorDeck.Entry(far) : seatSpot;
+            d.ShipRoom = fresh ? StarshipRoom.Airlock : want;
+            d.ShipSlot = fresh ? -1 : slot;
+            d.ShipFaced = false;
+        }
+
+        /// <summary>
+        /// PK 42D v3: give this colonist the seat or bed of their slot in the room (or none when the room has no more).
+        /// Returns the spot to walk to. The pose itself starts only once they have arrived and are not chatting.
+        /// </summary>
+        Vector3 AssignSeat(Dot d, StarshipRoom room, int slot, float far)
+        {
+            Vector3 spot = StarshipFurniture.Target(room, slot, far, out bool has, out StarshipSeat seat);
+            d.SeatValid = has;
+            d.Seat = seat;
+            if (has) d.PoseVals = seat.Pose == SeatPose.Lie ? ColonistPoseMath.Lie(seat) : ColonistPoseMath.Sit(seat);
+            else d.PoseWant = SeatPose.None;
+            return spot;
+        }
+
+        /// <summary>Arrived at the seat, not chatting, not walking, not possessed: sit or lie down. Anything else: stand up.</summary>
+        static void UpdatePose(Dot d, Transform shipRoot)
+        {
+            bool settled = d.SeatValid && d.ShipFaced && d.ShipPath.Count == 0 && d.ChatWith < 0 && d.ColonistId != ControlledId;
+            d.PoseWant = settled ? d.Seat.Pose : SeatPose.None;
+            if (!settled) return;
+            Vector3 fw = shipRoot.TransformDirection(d.Seat.Facing);
+            Vector3 flat = new Vector3(fw.x, 0f, fw.z);
+            if (flat.sqrMagnitude > 1e-8f) d.PoseYaw = Quaternion.LookRotation(flat.normalized, Vector3.up).eulerAngles.y;
+            if (d.Seat.Pose == SeatPose.Lie)
+            {
+                // Body root (the soles) so the head rests on the pillow, chest up, head toward the pillow.
+                d.LieOffsetW = shipRoot.TransformPoint(ColonistPoseMath.LieOrigin(d.Seat)) - d.T.position;
+                d.LieRotW = Quaternion.LookRotation(Vector3.up, fw.normalized);
+            }
+        }
+
+        /// <summary>Drop any furniture pose at once (left the ship, jumped in time).</summary>
+        static void ClearPose(Dot d)
+        {
+            d.SeatValid = false;
+            d.PoseWant = SeatPose.None;
+            d.PoseShown = SeatPose.None;
+            d.PoseW = 0f;
+        }
+
+        /// <summary>PK 42D v2: jumpsuit aboard, EVA suit outside (parts built on first use).</summary>
+        static void SetJumpsuit(Dot d, bool on)
+        {
+            if (d.Body == null || d.R == null) return;
+            if (on && d.SuitParts == null)
+                d.SuitParts = ColonistJumpsuit.Build(d.Body, d.ColonistId, d.R.sharedMaterials.Length > 0 ? d.R.sharedMaterials[0] : null);
+            bool want = on && ColonistJumpsuit.WearsJumpsuit(d.InShip);
+            if (want == d.JumpsuitOn && (d.SuitParts == null || d.SuitParts.Count == 0 || d.SuitParts[0] == null || d.SuitParts[0].enabled == (want && d.R.enabled))) return;
+            d.JumpsuitOn = want;
+            ColonistJumpsuit.Apply(d.R, d.SuitParts, d.R.enabled, want);
+        }
+
+        /// <summary>Wearing the indoor jumpsuit right now (tests and diagnostics).</summary>
+        public bool WearsJumpsuit(int colonistId) => dots.TryGetValue(colonistId, out var d) && d.JumpsuitOn;
+
         bool CanChat(Dot d) =>
             d.T != null && d.R != null && d.R.enabled && d.HasBrain && d.Progress >= 1f && d.LiftWay < 0 && !d.PendingEnter
-            && !d.Working && !d.Carrying && !d.Elevated && d.State != ColonistState.Surveying && d.State != ColonistState.Building
-            && d.ColonistId != ControlledId;
+            && !d.Working && !d.Carrying && (!d.Elevated || d.InShip) && d.State != ColonistState.Surveying && d.State != ColonistState.Building
+            && d.ColonistId != ControlledId && d.PoseWant != SeatPose.Lie;   // nobody chats from their bunk
 
         void EndChat(Dot d, float now)
         {
@@ -828,6 +1039,7 @@ namespace GameDevTV.RTS.MainGame
             bool surveyOut = mission != null && mission.IsSearching;
 
             int cpTile = colony.DotHomeTile();
+            lastCpTile = cpTile;
             bool offDuty = MainGameWorkday.OffDuty; // break, evening, night: outdoor crew go back aboard
             slotCounter.Clear();
             alive.Clear();
@@ -902,6 +1114,7 @@ namespace GameDevTV.RTS.MainGame
                     d.From = d.To = target;
                     d.Progress = 1f;
                     d.Placed = true;
+                    d.SpawnAboard = indoor && isCp; // frame 0: everyone starts at their own seat, not queued at the hatch
                     CancelLift(d);
                     SetDotShown(d, outdoors);
                     StopWork(d);
@@ -1316,6 +1529,7 @@ namespace GameDevTV.RTS.MainGame
             if (d.R != null && d.R.enabled != shown)
             {
                 d.R.enabled = shown;
+                if (d.SuitParts != null) ColonistJumpsuit.Apply(d.R, d.SuitParts, shown, d.JumpsuitOn);
                 SyncScanner(d);
                 SyncWorkProps(d);
             }
@@ -1407,7 +1621,7 @@ namespace GameDevTV.RTS.MainGame
             foreach (var t in body.GetComponentsInChildren<Transform>(true))
                 t.gameObject.layer = 2;
             foreach (var col in body.GetComponentsInChildren<Collider>(true))
-                Destroy(col);
+                Kill(col);
             var r = body.GetComponentInChildren<SkinnedMeshRenderer>(true);
             r.shadowCastingMode = ShadowCastingMode.Off;
             r.receiveShadows = false;
@@ -1490,11 +1704,14 @@ namespace GameDevTV.RTS.MainGame
         void LateUpdate()
         {
             if (quitting || colonistModel == null) return;
-            float dt = Time.deltaTime; // 0 while paused: animation and facing freeze with the colony clock
+            AnimateAll(Time.deltaTime, Time.unscaledDeltaTime, Time.frameCount);
+        }
+
+        void AnimateAll(float dt, float udt, int frame)
+        {
+            // dt is 0 while paused: animation and facing freeze with the colony clock.
             int ctl = ControlledId;    // the clock only runs while the player moves, so that colonist uses real time
             if (dt <= 0f && ctl < 0) return;
-            float udt = Time.unscaledDeltaTime;
-            int frame = Time.frameCount;
             if (animCam == null || Time.unscaledTime >= nextCamLook)
             {
                 nextCamLook = Time.unscaledTime + 1f;
@@ -1509,6 +1726,7 @@ namespace GameDevTV.RTS.MainGame
                 if (dt <= 0f && !isCtl) continue;
                 float use = isCtl ? udt : dt;
                 if (use <= 0f) continue;
+                if (d.LieOverride) { d.Body.rotation = d.StandRot; d.LieOverride = false; } // undo last frame's lying override before turning
                 Vector3 pos = d.T.position;
                 if (!d.HasLast)
                 {
@@ -1528,6 +1746,13 @@ namespace GameDevTV.RTS.MainGame
                     var face = Quaternion.LookRotation(step / dist, Vector3.up);
                     d.Body.rotation = Quaternion.Slerp(d.Body.rotation, face, 1f - Mathf.Exp(-12f * use));
                     d.FaceYaw = face.eulerAngles.y;
+                    d.FaceSeen = true;
+                }
+                else if (d.PoseWant != SeatPose.None)
+                {
+                    // PK 42D v3: seated or lying on their furniture: turn to face along it, no idle glances.
+                    d.Body.rotation = Quaternion.Slerp(d.Body.rotation, Quaternion.Euler(0f, d.PoseYaw, 0f), 1f - Mathf.Exp(-8f * use));
+                    d.FaceYaw = d.PoseYaw;
                     d.FaceSeen = true;
                 }
                 else if (d.State == ColonistState.Surveying && d.FaceSeen)
@@ -1581,7 +1806,7 @@ namespace GameDevTV.RTS.MainGame
                 }
                 if (d.Bones != null)
                 {
-                    AnimateDot(d, walking, dist, speed, use, frame);
+                    AnimateDot(d, walking, dist, speed, use, udt, frame);
                 }
                 else if (d.Anim != null)
                 {
@@ -1613,6 +1838,15 @@ namespace GameDevTV.RTS.MainGame
                     d.HasGround = true;
                 }
                 d.Body.position = new Vector3(pos.x, d.GroundY + d.BodyOff * ModelScale, pos.z);
+                if (d.PoseShown == SeatPose.Lie && d.PoseW > 0.001f)
+                {
+                    // Lying: the whole body goes horizontal onto the mattress, head on the pillow (blended from standing).
+                    float lw = Sm(0f, 1f, d.PoseW);
+                    d.StandRot = d.Body.rotation;
+                    d.Body.position = Vector3.Lerp(d.Body.position, d.T.position + d.LieOffsetW, lw);
+                    d.Body.rotation = Quaternion.Slerp(d.StandRot, d.LieRotW, lw);
+                    d.LieOverride = true;
+                }
                 if (d.SparkR != null)
                 {
                     bool sp = false;
@@ -1656,24 +1890,52 @@ namespace GameDevTV.RTS.MainGame
             return q;
         }
 
-        void AnimateDot(Dot d, bool walking, float dist, float speed, float use, int frame)
+        const float PoseInRate = 3.5f;   // per second: sitting down / lying down takes about 0.3 s
+        const float PoseOutRate = 5f;    // standing up when they walk, chat or are possessed: 0.2 s
+
+        /// <summary>
+        /// Is this colonist's body on screen? Aboard, the EVA suit mesh is switched off (forceRenderingOff makes its isVisible
+        /// always false), so the jumpsuit parts that ride the same bones decide. Reading the hidden suit made every indoor
+        /// colonist skip the walk pose (the 2026-12-12 "they never walk" bug).
+        /// </summary>
+        public static bool AnimVisible(bool suitVisible, bool jumpsuitOn, bool anyPartVisible) => jumpsuitOn ? anyPartVisible : suitVisible;
+
+        /// <summary>EditMode has no camera, so tests turn this on to run the pose code.</summary>
+        public static bool ForceAnimVisible;
+
+        static bool AnimVisible(Dot d)
+        {
+            if (ForceAnimVisible) return true;
+            bool anyPart = false;
+            if (d.JumpsuitOn && d.SuitParts != null)
+                for (int i = 0; i < d.SuitParts.Count && !anyPart; i++)
+                    anyPart = d.SuitParts[i] != null && d.SuitParts[i].enabled && d.SuitParts[i].isVisible;
+            return AnimVisible(d.R.isVisible, d.JumpsuitOn, anyPart);
+        }
+
+        void AnimateDot(Dot d, bool walking, float dist, float speed, float use, float udt, int frame)
         {
             float vm = speed / ModelScale; // model metres per second
             d.SpeedSm += (vm - d.SpeedSm) * (1f - Mathf.Exp(-14f * use));
             d.AnimT += use;
             d.MoveW = Mathf.MoveTowards(d.MoveW, walking ? 1f : 0f, use * 7f);
             float runW = Sm(2.2f, 4.0f, d.SpeedSm); // walk pose below ~2.2 model m/s (a brisk controlled walk stays a walk)
-            float spd = Mathf.Clamp01(0.50f + 0.50f * d.SpeedSm / 1.2f);
+            float spd = Mathf.Clamp01(0.72f + 0.28f * d.SpeedSm / 1.2f); // slow aboard paces still swing the limbs visibly
             float amp = Mathf.Lerp(0.48f, 0.85f, runW) * spd / Mathf.Max(0.5f, d.Cadence); // higher cadence = shorter stride, same planted feet
             if (walking && dist < 2f)
             {
                 // Stride matched to the real step length so the planted foot does not slide.
                 float adv = dist / ModelScale * (PhasePerMetre / Mathf.Max(0.2f, Mathf.Sin(amp)));
-                adv = Mathf.Min(adv, 6.2832f * MaxCadence * Time.unscaledDeltaTime);
+                adv = Mathf.Min(adv, 6.2832f * MaxCadence * udt);
                 d.Phase = Mathf.Repeat(d.Phase + adv, 6.2832f);
             }
+            // PK 42D v3: sit / lie pose weight (any furniture pose ends at once when they walk or the player takes over).
+            bool poseWant = d.PoseWant != SeatPose.None && !walking && d.ColonistId != ControlledId;
+            if (poseWant) d.PoseShown = d.PoseWant;
+            d.PoseW = Mathf.MoveTowards(d.PoseW, poseWant ? 1f : 0f, use * (poseWant ? PoseInRate : PoseOutRate));
+            if (d.PoseW <= 0f && !poseWant) d.PoseShown = SeatPose.None;
             // Off screen or far from the camera: keep the clocks, skip the bone writes.
-            if (!d.R.isVisible) return;
+            if (!AnimVisible(d)) return;
             if (animCam != null)
             {
                 float sq = (d.T.position - animCam.position).sqrMagnitude;
@@ -1784,6 +2046,23 @@ namespace GameDevTV.RTS.MainGame
                 armAp = Mathf.Lerp(armAp, -0.75f + 0.3f * g, idleW);
                 foreA = Mathf.Lerp(foreA, -1.15f + 0.2f * g, idleW);
                 headPitch += 0.07f * Mathf.Sin(t * 3.1f + d.SeedB) * idleW;
+            }
+
+            if (d.PoseW > 0.001f && d.PoseShown != SeatPose.None)
+            {
+                // Sit: thighs ~85 degrees forward, knees bent, torso upright. Lie: legs straight, arms relaxed. Blended from the walk values.
+                float w = Sm(0f, 1f, d.PoseW);
+                var pv = d.PoseVals;
+                p1A = Mathf.Lerp(p1A, pv.Thigh, w); p1B = Mathf.Lerp(p1B, pv.Thigh, w);
+                p2A = Mathf.Lerp(p2A, pv.Shin, w); p2B = Mathf.Lerp(p2B, pv.Shin, w);
+                lean = Mathf.Lerp(lean, pv.Lean + 0.015f * breath, w);
+                headPitch = Mathf.Lerp(headPitch, pv.Head, w);
+                twist = Mathf.Lerp(twist, 0f, w);
+                shift = Mathf.Lerp(shift, 0f, w);
+                armAp = Mathf.Lerp(armAp, pv.Arm, w); armBp = Mathf.Lerp(armBp, pv.Arm, w);
+                foreA = Mathf.Lerp(foreA, pv.Fore, w); foreB = Mathf.Lerp(foreB, pv.Fore, w);
+                armAy = Mathf.Lerp(armAy, 0f, w);
+                d.BodyOff = Mathf.Lerp(d.BodyOff, pv.BodyOff, w);
             }
 
             var b = d.Bones;
@@ -2054,6 +2333,118 @@ namespace GameDevTV.RTS.MainGame
         {
             int i = (int)s;
             return i >= 0 && i < 8 ? i : 0;
+        }
+
+        // ── Test and diagnostics hooks (EditMode tests drive the real pose code through these). ──
+
+        /// <summary>Tests: set the dots up without a running colony. Returns false when the colonist model is missing.</summary>
+        public bool DebugInit()
+        {
+            if (dotsRoot == null)
+            {
+                var root = new GameObject("Dots");
+                root.transform.SetParent(transform, false);
+                dotsRoot = root.transform;
+            }
+            Instance = this;
+            EnsureAssets();
+            return colonistModel != null && modelMatSets != null;
+        }
+
+        /// <summary>Tests: make a shown colonist dot at <paramref name="world"/>; returns false if the model rig did not set up.</summary>
+        public bool DebugAddDot(int id, Vector3 world)
+        {
+            if (!DebugInit()) return false;
+            var d = CreateDot(id);
+            if (d.Bones == null) return false;
+            dots[id] = d;
+            d.T.gameObject.SetActive(true);
+            d.T.position = world;
+            d.R.enabled = true;
+            d.Placed = true;
+            d.HasLast = false;
+            return true;
+        }
+
+        /// <summary>Tests: move the dot root (as the AI walk, the ship deck walk and the F key all do).</summary>
+        public void DebugMove(int id, Vector3 world) { if (dots.TryGetValue(id, out var d)) d.T.position = world; }
+
+        /// <summary>Tests: run the animation pass for <paramref name="dt"/> seconds (real and game time alike).</summary>
+        public void DebugAnimate(float dt) => AnimateAll(dt, dt, Time.frameCount + (++debugFrame));
+        int debugFrame;
+
+        public Transform[] DebugBones(int id) => dots.TryGetValue(id, out var d) ? d.Bones : null;
+        public Transform DebugBody(int id) => dots.TryGetValue(id, out var d) ? d.Body : null;
+        public Transform DebugRoot(int id) => dots.TryGetValue(id, out var d) ? d.T : null;
+        public List<Renderer> DebugSuitParts(int id) => dots.TryGetValue(id, out var d) ? d.SuitParts : null;
+        public Renderer DebugSuitRenderer(int id) => dots.TryGetValue(id, out var d) ? d.R : null;
+        public Quaternion[] DebugRestRotations() => restLocal;
+
+        /// <summary>Tests: put the dot aboard in a jumpsuit (as the ship code does).</summary>
+        public void DebugAboard(int id)
+        {
+            if (!dots.TryGetValue(id, out var d)) return;
+            d.InShip = true;
+            d.Elevated = true;
+            SetJumpsuit(d, true);
+        }
+
+        /// <summary>Tests: seat the dot on slot <paramref name="slot"/> of the room and mark it arrived (settled), like UpdateShipInterior does.</summary>
+        public bool DebugSeat(int id, StarshipRoom room, int slot, float far, Transform shipRoot)
+        {
+            if (!dots.TryGetValue(id, out var d)) return false;
+            Vector3 spot = AssignSeat(d, room, slot, far);
+            d.ShipRoom = room; d.ShipSlot = slot; d.ShipPos = spot;
+            d.ShipPath.Clear();
+            d.ShipFaced = true;
+            d.T.position = shipRoot.TransformPoint(spot) + Vector3.up * DotLift;
+            UpdatePose(d, shipRoot);
+            return d.SeatValid;
+        }
+
+        /// <summary>Tests: a fresh run's frame 0. Places colonists as RefreshTargets does (straight aboard) and enters them like UpdateShipInterior; returns each one's ship-metre spot.</summary>
+        public Vector3[] DebugFrameZeroAboard(int[] ids, float far, Transform shipRoot)
+        {
+            System.Array.Clear(roomFill, 0, roomFill.Length);
+            var res = new Vector3[ids.Length];
+            for (int i = 0; i < ids.Length; i++)
+            {
+                if (!DebugAddDot(ids[i], Vector3.zero)) return null;
+                var d = dots[ids[i]];
+                d.SpawnAboard = true;
+                var want = StarshipInteriorDeck.RoomFor(ColonistAboardSpot.Lounge, ids[i]);
+                int slot = roomFill[(int)want]++;
+                EnterShip(d, want, slot, far, 0);
+                d.T.position = shipRoot.TransformPoint(d.ShipPos) + Vector3.up * DotLift;
+                res[i] = d.ShipPos;
+                if (d.SeatValid) res[i] += Vector3.up * d.Seat.Top;
+            }
+            return res;
+        }
+
+        public bool DebugBoardAndSeat(int id, StarshipRoom room, int slot, float far, Transform shipRoot)
+        {
+            DebugAboard(id);
+            return DebugSeat(id, room, slot, far, shipRoot);
+        }
+
+        /// <summary>Tests: the dot's pose state.</summary>
+        public SeatPose DebugPose(int id, out float weight)
+        {
+            weight = 0f;
+            if (!dots.TryGetValue(id, out var d)) return SeatPose.None;
+            weight = d.PoseW;
+            return d.PoseShown;
+        }
+
+        public SeatPose DebugPoseWanted(int id) => dots.TryGetValue(id, out var d) ? d.PoseWant : SeatPose.None;
+
+        /// <summary>Tests: a chat partner is set (they stand up to talk).</summary>
+        public void DebugSetChat(int id, int with, Transform shipRoot)
+        {
+            if (!dots.TryGetValue(id, out var d)) return;
+            d.ChatWith = with;
+            UpdatePose(d, shipRoot);
         }
 
         void EnsureAssets()

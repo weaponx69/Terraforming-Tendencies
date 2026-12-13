@@ -34,6 +34,8 @@ namespace GameDevTV.RTS.UI.Containers
         private int lastSectorCount = -1;
         private int displayedFocusIndex = -1;
         private float focusShownAt = -999f;
+        private float navCheckAt;
+        private bool navShow = true;
 
         private struct SectorLabel
         {
@@ -109,7 +111,7 @@ namespace GameDevTV.RTS.UI.Containers
             currentSectorRt.anchorMax = new Vector2(0.5f, 1f);
             currentSectorRt.pivot = new Vector2(0.5f, 1f);
             currentSectorRt.sizeDelta = new Vector2(360f, 42f);
-            currentSectorRt.anchoredPosition = new Vector2(0f, -86f);
+            currentSectorRt.anchoredPosition = new Vector2(0f, -(MainGameUiLayout.BannerHeight + 16f));
             currentSectorGroup = hudGo.AddComponent<CanvasGroup>();
             currentSectorGroup.blocksRaycasts = false;
             currentSectorText = hudGo.AddComponent<TextMeshProUGUI>();
@@ -172,21 +174,21 @@ namespace GameDevTV.RTS.UI.Containers
         private void LayoutTopSectorChrome()
         {
             if (currentSectorRt != null)
-                currentSectorRt.anchoredPosition = new Vector2(0f, -86f);
+                currentSectorRt.anchoredPosition = new Vector2(0f, -(MainGameUiLayout.BannerHeight + 16f));
 
             if (navPrevRt != null)
             {
                 navPrevRt.anchorMin = new Vector2(0f, 1f);
                 navPrevRt.anchorMax = new Vector2(0f, 1f);
                 navPrevRt.pivot = new Vector2(0f, 1f);
-                navPrevRt.anchoredPosition = new Vector2(18f, -230f);
+                navPrevRt.anchoredPosition = new Vector2(18f, -(MainGameUiLayout.BannerHeight + 84f));
             }
             if (navNextRt != null)
             {
                 navNextRt.anchorMin = new Vector2(0f, 1f);
                 navNextRt.anchorMax = new Vector2(0f, 1f);
                 navNextRt.pivot = new Vector2(0f, 1f);
-                navNextRt.anchoredPosition = new Vector2(114f, -230f);
+                navNextRt.anchoredPosition = new Vector2(114f, -(MainGameUiLayout.BannerHeight + 84f));
             }
         }
 
@@ -195,11 +197,38 @@ namespace GameDevTV.RTS.UI.Containers
             EnsureUi();
             if (cam == null) cam = Camera.main;
             LayoutTopSectorChrome();
+            UpdateNavVisibility();
             RebuildLabelsIfNeeded();
             UpdateFocusFade();
             UpdateLabelPositions();
             UpdateCurrentSectorReadout();
             CullWorldLabelsOverActs();
+        }
+
+        /// <summary>
+        /// t559u declutter: in the colony game the Q / E buttons only show once the player has camps in 2+ sectors
+        /// (nothing to switch between before that). The Q / E keys keep working either way.
+        /// </summary>
+        private void UpdateNavVisibility()
+        {
+            if (Time.unscaledTime >= navCheckAt)
+            {
+                navCheckAt = Time.unscaledTime + 0.5f;
+                navShow = !GameDevTV.RTS.MainGame.MainGameController.IsActive || CountSectorsWithCamp(2) >= 2;
+            }
+            if (navPrevRt != null && navPrevRt.gameObject.activeSelf != navShow) navPrevRt.gameObject.SetActive(navShow);
+            if (navNextRt != null && navNextRt.gameObject.activeSelf != navShow) navNextRt.gameObject.SetActive(navShow);
+        }
+
+        /// <summary>Sectors holding a player Command Post, counting up to <paramref name="stopAt"/>.</summary>
+        public static int CountSectorsWithCamp(int stopAt = int.MaxValue)
+        {
+            var sm = SectorManager.Instance;
+            if (sm?.Sectors == null) return 0;
+            int n = 0;
+            foreach (var s in sm.Sectors)
+                if (SectorColonization.SectorHasCommandPost(s) && ++n >= stopAt) break;
+            return n;
         }
 
         private void RebuildLabelsIfNeeded()
@@ -400,7 +429,7 @@ namespace GameDevTV.RTS.UI.Containers
             }
 
             int idx = displayedFocusIndex >= 0 ? displayedFocusIndex : 0;
-            currentSectorText.text = SectorColonization.GetSectorDisplayName(idx) + "   <size=70%>(Q / E)</size>";
+            currentSectorText.text = SectorColonization.GetSectorDisplayName(idx) + (navShow ? "   <size=70%>(Q / E)</size>" : "");
         }
     }
 }

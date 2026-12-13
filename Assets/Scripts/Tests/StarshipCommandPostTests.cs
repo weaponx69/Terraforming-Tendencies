@@ -14,6 +14,7 @@ namespace GameDevTV.RTS.Tests
         [TearDown]
         public void Cleanup()
         {
+            StarshipCommandPostMesh.GroundSamplerOverride = null;
             if (root != null) Object.DestroyImmediate(root);
         }
 
@@ -131,6 +132,49 @@ namespace GameDevTV.RTS.Tests
             Assert.Greater(cleared, 0);
             // nudged is recorded so a future tightening can see how often a nudge was required; it may be zero.
             Assert.GreaterOrEqual(nudged, 0);
+        }
+
+        // Brian t563u: "Why is the ship sitting on a grade? The ship should be horizontal."
+        [TestCase(0.15f, 0f)]    // 8.5 degree hill along X
+        [TestCase(0f, -0.2f)]    // 11 degree slope along Z
+        [TestCase(0.1f, 0.1f)]   // diagonal
+        public void Seat_OnSlopedTerrain_ShipIsDeadLevel_AndGroundedOnALevelPad(float sx, float sz)
+        {
+            StarshipCommandPostMesh.GroundSamplerOverride = w => 1f + sx * w.x + sz * w.z;
+            var cp = MakeShip();
+            var site = cp.Find("Site Mesh");
+            StarshipCommandPostMesh.Seat(site);
+            Assert.AreEqual(1f, Vector3.Dot(site.up, Vector3.up), 1e-5f, "up is world up: zero pitch and roll");
+            Assert.AreEqual(0f, site.right.y, 1e-5f, "ship width axis is horizontal");
+            Assert.AreEqual(0f, site.forward.y, 1e-5f, "ship length axis is horizontal");
+            // Hull bottom (ship y = 0) is at or above every ground sample under the hull: nothing clips into a hillside.
+            float bottom = site.position.y;
+            for (float x = StarshipCommandPostMesh.AftX; x <= StarshipCommandPostMesh.NoseStartX; x += 4f)
+                for (float z = -4f; z <= 4f; z += 2f)
+                {
+                    Vector3 w = site.TransformPoint(new Vector3(-x, 0f, -z) * StarshipCommandPostMesh.MeterToLocal);
+                    Assert.LessOrEqual(StarshipCommandPostMesh.GroundSamplerOverride(w), bottom + 0.01f, "hull never buried at x=" + x + " z=" + z);
+                }
+            // The low end is not left floating: a level pad is built and its walkable height meets the hull's underside.
+            var pad = site.Find(StarshipCommandPostMesh.LandingPadName);
+            Assert.IsNotNull(pad, "sloped ground gets a level landing pad");
+            Assert.IsNotNull(pad.GetComponent<MeshFilter>().sharedMesh);
+            Assert.IsTrue(StarshipCommandPostMesh.LandingPadHeightAt(site.position, out float padY));
+            Assert.AreEqual(bottom + StarshipCommandPostMesh.PadTopY * StarshipCommandPostMesh.WorldPerMeter, padY, 0.01f);
+            // The crew lift docks on the pad, not under it.
+            Assert.GreaterOrEqual(StarshipCommandPostMesh.CageBottomYFor(site), StarshipCommandPostMesh.PadTopY - 0.001f);
+        }
+
+        [Test]
+        public void Seat_OnFlatGround_IsLevelAndNeedsNoPad()
+        {
+            StarshipCommandPostMesh.GroundSamplerOverride = w => 0.5f;
+            var cp = MakeShip();
+            var site = cp.Find("Site Mesh");
+            StarshipCommandPostMesh.Seat(site);
+            Assert.AreEqual(1f, Vector3.Dot(site.up, Vector3.up), 1e-5f);
+            Assert.IsNull(site.Find(StarshipCommandPostMesh.LandingPadName));
+            Assert.AreEqual(0.5f, site.position.y, 0.01f);
         }
     }
 }

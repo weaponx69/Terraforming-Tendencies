@@ -100,18 +100,19 @@ namespace GameDevTV.RTS.UI
             panel = new GameObject("CameraTeachBar", typeof(RectTransform));
             panel.transform.SetParent(transform, false);
             var bg = panel.AddComponent<Image>();
-            bg.color = new Color(0.02f, 0.04f, 0.08f, 0.92f);
+            bg.color = new Color(0.04f, 0.09f, 0.20f, 0.90f);
             bg.raycastTarget = false;
             var prt = panel.GetComponent<RectTransform>();
-            prt.anchorMin = prt.anchorMax = new Vector2(0.5f, 1f);
-            prt.pivot = new Vector2(0.5f, 1f);
-            prt.anchoredPosition = new Vector2(-60f, -176f);
-            prt.sizeDelta = new Vector2(760f, 74f);
+            // t559u: docked just under the resource banner on the left, compact, instead of floating mid-map.
+            prt.anchorMin = prt.anchorMax = new Vector2(0f, 1f);
+            prt.pivot = new Vector2(0f, 1f);
+            prt.anchoredPosition = new Vector2(14f, -(MainGameUiLayout.BannerHeight + 16f));
+            prt.sizeDelta = new Vector2(720f, 52f);
 
             var textGo = new GameObject("Text", typeof(RectTransform));
             textGo.transform.SetParent(panel.transform, false);
             label = textGo.AddComponent<TextMeshProUGUI>();
-            label.fontSize = 16f;
+            label.fontSize = 15f;
             label.fontStyle = FontStyles.Bold;
             label.color = new Color(1f, 0.96f, 0.45f, 1f);
             label.alignment = TextAlignmentOptions.MidlineLeft;
@@ -122,7 +123,7 @@ namespace GameDevTV.RTS.UI
             lrt.anchorMin = Vector2.zero;
             lrt.anchorMax = Vector2.one;
             lrt.offsetMin = new Vector2(12f, 4f);
-            lrt.offsetMax = new Vector2(-84f, -4f);
+            lrt.offsetMax = new Vector2(-74f, -4f);
 
             var btnGo = new GameObject("SkipButton", typeof(RectTransform));
             btnGo.transform.SetParent(panel.transform, false);
@@ -134,7 +135,7 @@ namespace GameDevTV.RTS.UI
             brt.anchorMin = brt.anchorMax = new Vector2(1f, 0.5f);
             brt.pivot = new Vector2(1f, 0.5f);
             brt.anchoredPosition = new Vector2(-8f, 0f);
-            brt.sizeDelta = new Vector2(66f, 28f);
+            brt.sizeDelta = new Vector2(58f, 26f);
             var bt = new GameObject("Label", typeof(RectTransform)).AddComponent<TextMeshProUGUI>();
             bt.transform.SetParent(btnGo.transform, false);
             bt.text = "Skip";

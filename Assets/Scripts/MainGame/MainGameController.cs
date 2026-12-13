@@ -412,6 +412,32 @@ namespace GameDevTV.RTS.MainGame
             if (cp == null) return;
             GameDevTV.RTS.Units.StarshipCommandPostMesh.CollectHullCells(cp, hullCells);
             if (hullCells.Count > 0) Colony.HullBlocked = IsHullBlocked;
+            RefreshStarshipClearanceTiles();
+        }
+
+        // Brian t549u: tiles beside the Starship where a new building (finished footprint or construction scaffold, plus a
+        // margin) would overlap the ship's visual footprint. Derived from the seated ship, never saved.
+        readonly HashSet<Vector2Int> starshipClearanceCells = new();
+
+        bool IsStarshipClearanceBlocked(int tile)
+        {
+            if (starshipClearanceCells.Count == 0 || tile <= 0 || tile >= indexToCell.Count || Colony == null) return false;
+            if (!starshipClearanceCells.Contains(indexToCell[tile])) return false;
+            var t = Colony.Board.At(tile);
+            if (t.Feature != MainGameFeature.None) return false;
+            return !Colony.Board.FirstIceTiles.Contains(tile) && !Colony.Board.SecondIceTiles.Contains(tile);
+        }
+
+        void RefreshStarshipClearanceTiles()
+        {
+            starshipClearanceCells.Clear();
+            if (Colony == null) return;
+            Colony.StarshipClearanceBlocked = null;
+            if (!GameDevTV.RTS.Units.StarshipCommandPostMesh.UseStarship) return;
+            var cp = GameDevTV.RTS.Units.StarshipCommandPostMesh.FindCommandPost();
+            if (cp == null) return;
+            GameDevTV.RTS.Units.StarshipCommandPostMesh.CollectBuildClearanceCells(cp, starshipClearanceCells);
+            if (starshipClearanceCells.Count > 0) Colony.StarshipClearanceBlocked = IsStarshipClearanceBlocked;
         }
 
         /// <summary>Hex steps from camp to farthest patch corner (matches planet wrap period).</summary>

@@ -114,7 +114,16 @@ namespace GameDevTV.RTS.Player
             }
         }
 
+        /// <summary>Ground height: the terrain, or the Starship's level landing pad where it fills a low spot under the hull.</summary>
         public static float SampleGroundY(Vector3 worldPos)
+        {
+            float y = SampleTerrainY(worldPos);
+            if (StarshipCommandPostMesh.LandingPadHeightAt(worldPos, out float py) && py > y) y = py;
+            return y;
+        }
+
+        /// <summary>Bare terrain height (visible mesh), ignoring the Starship landing pad.</summary>
+        public static float SampleTerrainY(Vector3 worldPos)
         {
             if (PlanetGenerator.Instance != null)
                 return PlanetGenerator.Instance.SampleGroundY(worldPos);

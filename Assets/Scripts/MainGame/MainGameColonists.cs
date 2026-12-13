@@ -1636,13 +1636,13 @@ namespace GameDevTV.RTS.MainGame
             var hab = MainGameData.Get(MainGameBuildingId.Habitat);
             int extra = MainGameData.CrewQuartersBunksPerBay;
             if (CrewQuartersJobActive)
-                return "Crew Quarters are still being fitted (click the Starship, then Enter Ship).";
+                return "Crew Quarters are still being fitted (click the Starship to go inside).";
             bool quarters = CanFitMoreCrewQuarters();
             bool habitat = CanSuggestBuilding(MainGameBuildingId.Habitat);
             if (quarters && habitat)
-                return $"Click the Starship, then Enter Ship, to fit Crew Quarters (+{extra} bunks), or build a Modular Habitat Dome (+{hab.Beds} beds).";
+                return $"Click the Starship to go inside and fit Crew Quarters (+{extra} bunks), or build a Modular Habitat Dome (+{hab.Beds} beds).";
             if (quarters)
-                return $"Click the Starship, then Enter Ship, to fit Crew Quarters (+{extra} bunks).";
+                return $"Click the Starship to go inside and fit Crew Quarters (+{extra} bunks).";
             if (habitat)
                 return $"Build a Modular Habitat Dome (+{hab.Beds} beds).";
             return "The ship's bunks are in use. Habitat Domes unlock after the Deep-Core Mining Laser.";

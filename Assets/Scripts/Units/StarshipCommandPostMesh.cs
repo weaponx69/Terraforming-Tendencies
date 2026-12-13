@@ -13,7 +13,7 @@ namespace GameDevTV.RTS.Units
     /// leeward crew ports in the forward payload cabin, an airlock door with a bridge to a crew lift tower and cage, lamps, and
     /// squashed off-white Vectran airbag lobes with dust. Ship frame: axis along +X with x = 0 at the airlock, nose
     /// toward +X, crew side toward -Z; the finished mesh is turned 180 degrees so the crew side faces the colony camera.
-    /// <see cref="Seat"/> tilts the Site Mesh to the ground slope under the hull. Switch back to the lander model: set
+    /// <see cref="Seat"/> sets the Site Mesh down level (zero pitch and roll) on the ground under the hull, with a level pad where the terrain is lower. Switch back to the lander model: set
     /// <see cref="UseStarship"/> to false.
     /// </summary>
     public static class StarshipCommandPostMesh
@@ -104,6 +104,9 @@ namespace GameDevTV.RTS.Units
 
         // The colony camera looks toward -Z, so the finished mesh is turned 180 degrees about Y: the crew side
         // (built toward -Z) faces the camera. Self-inverse.
+        /// <summary>PK 42D: the transform carrying the ship mesh (the interior hangs under it), else the building root.</summary>
+        public static Transform ShipFrame(Transform cp) => Frame(cp);
+
         static Vector3 Turn(Vector3 v) => new Vector3(-v.x, v.y, -v.z);
         static Vector3 ToShip(Transform f, Vector3 world) => Turn(f.InverseTransformPoint(world)) / MeterToLocal;
         static Vector3 FromShip(Transform f, Vector3 m) => f.TransformPoint(Turn(m * MeterToLocal));
@@ -275,6 +278,135 @@ namespace GameDevTV.RTS.Units
             }
             pts.Sort((p, q) => p.ang.CompareTo(q.ang));
             foreach (var pt in pts) { nx.Add(pt.x); nz.Add(pt.z); }
+        }
+
+        // ── Starship build clearance (Brian t549u): buildings and their construction scaffolding must not clip the ship ──
+
+        /// <summary>Half-width (world units) of the shared black construction scaffold: poles at ±1.85 plus half the pole thickness.</summary>
+        public const float ScaffoldHalfExtentWorld = 1.85f + 0.035f;
+        /// <summary>Half-width (world units) of the widest finished building mesh (4.3 across: Deep-Core Mining Laser, Colony Reactor).</summary>
+        public const float WidestBuildingHalfExtentWorld = 2.15f;
+        /// <summary>Clean gap kept between a building / its scaffold and the ship's visual footprint.</summary>
+        public const float BuildClearanceMarginWorld = 0.35f;
+        /// <summary>Half-extent of the axis-aligned square a candidate building (finished or scaffolded) can occupy.</summary>
+        public const float BuildHalfExtentWorld = WidestBuildingHalfExtentWorld + BuildClearanceMarginWorld;
+
+        /// <summary>
+        /// True when a building placed at <paramref name="buildingWorld"/> (its finished mesh or its construction scaffold,
+        /// whichever is larger, plus <see cref="BuildClearanceMarginWorld"/>) would overlap the seated Starship's visual
+        /// footprint: hull, nosecone, aft engines, flaps, airbag lobes and the crew lift tower.
+        /// </summary>
+        public static bool BuildSquareOverlapsShip(Transform cp, Vector3 buildingWorld)
+        {
+            var f = Frame(cp);
+            if (cp == null || f == null || f == cp) return false;
+            Vector3 c = ToShip(f, buildingWorld);
+            // World X / Z axes expressed in ship metres (handles the seat yaw and ground tilt).
+            Vector3 ax = ToShip(f, buildingWorld + Vector3.right) - c;
+            Vector3 az = ToShip(f, buildingWorld + Vector3.forward) - c;
+            float h = BuildHalfExtentWorld;
+            var sq = new Vector2[4];
+            int k = 0;
+            foreach (float su in new[] { -1f, 1f })
+                foreach (float sv in new[] { -1f, 1f })
+                {
+                    Vector3 p = c + ax * (su * h) + az * (sv * h);
+                    sq[k++] = new Vector2(p.x, p.z);
+                }
+            return SquareHitsFootprint(sq);
+        }
+
+        static bool SquareHitsFootprint(Vector2[] q)
+        {
+            // Re-order q into a ring: sort by angle around the centroid.
+            Vector2 ctr = (q[0] + q[1] + q[2] + q[3]) * 0.25f;
+            System.Array.Sort(q, (a, b) => Mathf.Atan2(a.y - ctr.y, a.x - ctr.x).CompareTo(Mathf.Atan2(b.y - ctr.y, b.x - ctr.x)));
+
+            // Footprint outline polygon in ship metres.
+            var poly = FootprintPolygon();
+
+            // 1) any square corner inside the footprint
+            for (int i = 0; i < 4; i++) if (InFootprintPoly(poly, q[i])) return true;
+            // 2) any footprint vertex inside the square
+            for (int i = 0; i < poly.Count; i++) if (InConvex(q, poly[i])) return true;
+            // 3) any edge crossing
+            for (int i = 0; i < 4; i++)
+            {
+                Vector2 a = q[i], b = q[(i + 1) % 4];
+                for (int j = 0; j < poly.Count; j++)
+                    if (SegmentsCross(a, b, poly[j], poly[(j + 1) % poly.Count])) return true;
+            }
+            return false;
+        }
+
+        static List<Vector2> footprintPoly;
+
+        static List<Vector2> FootprintPolygon()
+        {
+            if (footprintPoly != null) return footprintPoly;
+            var pts = new List<Vector2>();
+            float x0 = AftX - 0.6f, x1 = TipX;
+            const float step = 0.25f;
+            int n = Mathf.CeilToInt((x1 - x0) / step);
+            for (int i = 0; i <= n; i++)
+            {
+                float x = Mathf.Min(x1, x0 + i * step);
+                pts.Add(new Vector2(x, VisualHalfWidth(x)));
+            }
+            for (int i = n; i >= 0; i--)
+            {
+                float x = Mathf.Min(x1, x0 + i * step);
+                pts.Add(new Vector2(x, -VisualHalfWidth(x)));
+            }
+            footprintPoly = pts;
+            return pts;
+        }
+
+        static bool InFootprintPoly(List<Vector2> poly, Vector2 p)
+        {
+            bool inside = false;
+            for (int i = 0, j = poly.Count - 1; i < poly.Count; j = i++)
+            {
+                Vector2 a = poly[i], b = poly[j];
+                if ((a.y > p.y) != (b.y > p.y) && p.x < (b.x - a.x) * (p.y - a.y) / (b.y - a.y) + a.x) inside = !inside;
+            }
+            return inside;
+        }
+
+        static bool InConvex(Vector2[] q, Vector2 p)
+        {
+            for (int i = 0; i < 4; i++)
+            {
+                Vector2 a = q[i], b = q[(i + 1) % 4];
+                float cr = (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x);
+                if (cr < -1e-5f) return false;
+            }
+            return true;
+        }
+
+        static float Cross2(Vector2 a, Vector2 b) => a.x * b.y - a.y * b.x;
+
+        static bool SegmentsCross(Vector2 p1, Vector2 p2, Vector2 p3, Vector2 p4)
+        {
+            float d1 = Cross2(p2 - p1, p3 - p1), d2 = Cross2(p2 - p1, p4 - p1);
+            float d3 = Cross2(p4 - p3, p1 - p3), d4 = Cross2(p4 - p3, p2 - p3);
+            return ((d1 > 0f && d2 < 0f) || (d1 < 0f && d2 > 0f)) && ((d3 > 0f && d4 < 0f) || (d3 < 0f && d4 > 0f));
+        }
+
+        /// <summary>Hex cells where a new building's footprint or scaffold would reach the Starship clearance zone.</summary>
+        public static void CollectBuildClearanceCells(Transform cp, HashSet<Vector2Int> into)
+        {
+            into.Clear();
+            var f = Frame(cp);
+            if (cp == null || f == null || f == cp) return;
+            Vector2Int c0 = GameDevTV.RTS.Player.ColonyTileGrid.WorldToCell(cp.position);
+            for (int dq = -12; dq <= 12; dq++)
+                for (int dr = -12; dr <= 12; dr++)
+                {
+                    var cell = new Vector2Int(c0.x + dq, c0.y + dr);
+                    Vector3 w = GameDevTV.RTS.Player.ColonyTileGrid.CellToWorld(cell, cp.position.y);
+                    if (BuildSquareOverlapsShip(cp, w)) into.Add(cell);
+                }
         }
 
         /// <summary>A cell is "under the hull" when its centre is within this many world units of the hull footprint.</summary>
@@ -563,8 +695,17 @@ namespace GameDevTV.RTS.Units
         /// <summary>Tests only: replaces the terrain height lookup (world point to ground y) used by the lift cage and the ground anchors.</summary>
         public static System.Func<Vector3, float> GroundSamplerOverride;
 
-        static float SampleGround(Vector3 w) =>
-            GroundSamplerOverride != null ? GroundSamplerOverride(w) : GameDevTV.RTS.Player.ColonyTileGrid.SampleGroundY(w);
+        /// <summary>Bare terrain height (no landing pad).</summary>
+        static float SampleTerrain(Vector3 w) =>
+            GroundSamplerOverride != null ? GroundSamplerOverride(w) : GameDevTV.RTS.Player.ColonyTileGrid.SampleTerrainY(w);
+
+        /// <summary>Ground you stand on: the terrain, or the level landing pad under the hull where it fills a low spot.</summary>
+        static float SampleGround(Vector3 w)
+        {
+            float g = SampleTerrain(w);
+            if (LandingPadHeightAt(w, out float py) && (float.IsNaN(g) || py > g)) g = py;
+            return g;
+        }
 
         /// <summary>The cage floor sits this far (ship metres) above the highest ground under it (its slab reaches 0.13 below the floor).</summary>
         public const float CageGroundClearance = 0.16f;
@@ -670,12 +811,13 @@ namespace GameDevTV.RTS.Units
         /// resource or deposit, ice included, whether surveyed or hidden. If every yaw still overlaps, a small visual
         /// nudge inside the Command Post cell is tried. If nothing is clear, the least-bad orientation is used and a
         /// warning is logged. Among clear (or equally bad) options, the one that covers or hides the fewest board tiles
-        /// wins, preferring 30 / -30 degrees. Then the Site Mesh is tilted / dropped to the terrain under the hull.
+        /// wins, preferring 30 / -30 degrees. Then the Site Mesh is dropped level (yaw only, no pitch or roll) onto the highest ground under the hull, with a level landing pad filling lower ground.
         /// </summary>
         public static void Seat(Transform site)
         {
             if (site == null || site.parent == null) return;
             Transform root = site.parent;
+            RemovePad(site); // seat on the bare terrain, then fill under the hull
             var deposits = new HashSet<Vector2Int>();
             CollectDepositCells(GameDevTV.RTS.Player.ColonyTileGrid.WorldToCell(root.position), deposits);
             float bestYaw = Yaws[0], bestScore = float.MaxValue, bestOffSq = 0f;
@@ -705,7 +847,8 @@ namespace GameDevTV.RTS.Units
                 if (pass == 0 && bestOv == 0) break;
             }
             if (!anySeated) return;
-            SeatAt(site, root, bestYaw, bestOff);
+            SeatAt(site, root, bestYaw, bestOff, true);
+            BuildLandingPad(site);
             LastYaw = bestYaw;
             LastScore = bestScore;
             LastOffset = bestOff;
@@ -781,40 +924,141 @@ namespace GameDevTV.RTS.Units
             return Mathf.Min(Mathf.Abs(Mathf.DeltaAngle(yaw, 30f)), Mathf.Abs(Mathf.DeltaAngle(yaw, -30f)));
         }
 
-        static bool SeatAt(Transform site, Transform root, float yaw, Vector3 worldOffset)
+        static bool SeatAt(Transform site, Transform root, float yaw, Vector3 worldOffset, bool dense = false)
         {
+            // Brian t563u: the ship lies strictly level (yaw only, zero pitch and roll). It used to tilt along the terrain
+            // slope under the hull (up to 12 degrees); now the hull is level at the highest ground under it, and
+            // BuildLandingPad fills any lower ground with a level pad so neither end floats.
             Quaternion yawQ = Quaternion.Euler(0f, yaw, 0f);
             Vector3 localOff = root.InverseTransformVector(new Vector3(worldOffset.x, 0f, worldOffset.z));
             site.localPosition = localOff;
             site.localRotation = yawQ;
             frames[root] = site;
-            Vector3 pivot = FromShip(site, Vector3.zero);
-            Vector3 axis = FromShip(site, Vector3.right) - pivot;
-            axis.y = 0f;
-            if (axis.sqrMagnitude < 1e-8f) return false;
-            axis.Normalize();
-            const int n = 11;
-            float st = 0f, sy = 0f, stt = 0f, sty = 0f;
-            for (int i = 0; i < n; i++)
-            {
-                float x = Mathf.Lerp(AftX + 2f, NoseStartX + 4f, i / (n - 1f));
-                Vector3 w = FromShip(site, new Vector3(x, 0f, 0f));
-                float g = GameDevTV.RTS.Player.ColonyTileGrid.SampleGroundY(w);
-                if (float.IsNaN(g) || float.IsInfinity(g)) return false;
-                float t = Vector3.Dot(w - pivot, axis);
-                st += t; sy += g; stt += t * t; sty += t * g;
-            }
-            float den = n * stt - st * st;
-            if (Mathf.Abs(den) < 1e-6f) return false;
-            float k = (n * sty - st * sy) / den;
-            float c = (sy - k * st) / n;
-            float angle = Mathf.Clamp(Mathf.Atan(k) * Mathf.Rad2Deg, -12f, 12f);
-            Vector3 axisLocal = root.InverseTransformDirection(axis).normalized;
-            site.localRotation = Quaternion.AngleAxis(angle, Vector3.Cross(axisLocal, Vector3.up).normalized) * yawQ;
-            float drop = Mathf.Clamp(c - 0.02f - root.position.y, -2f, 2f);
+            if (!TryHighestGround(site, dense, out float top, out _)) return false;
+            float drop = Mathf.Clamp(top - root.position.y, -8f, 8f);
             localOff.y = drop / Mathf.Max(0.01f, root.lossyScale.y);
             site.localPosition = localOff;
             return true;
+        }
+
+        // Ground footprint sampled for the level height / pad (ship metres, ship frame).
+        const float PadCentreX = -7f, PadHalfLength = 24f, PadHalfWidth = 7.5f;
+        /// <summary>Pad top, ship metres (a hair under the airbags' lowest point so nothing z-fights).</summary>
+        public const float PadTopY = -0.03f;
+
+        static bool TryHighestGround(Transform site, bool dense, out float top, out float low)
+        {
+            top = float.NegativeInfinity; low = float.PositiveInfinity;
+            int nx = dense ? 13 : 9;
+            float[] zs = dense ? new[] { -4f, -2f, 0f, 2f, 4f } : new[] { -4f, 0f, 4f };
+            for (int i = 0; i < nx; i++)
+            {
+                float x = Mathf.Lerp(AftX - 1f, NoseStartX + 8f, i / (nx - 1f));
+                for (int k = 0; k < zs.Length; k++)
+                {
+                    float g = SampleTerrain(FromShip(site, new Vector3(x, 0f, zs[k])));
+                    if (float.IsNaN(g) || float.IsInfinity(g)) return false;
+                    top = Mathf.Max(top, g); low = Mathf.Min(low, g);
+                }
+            }
+            return true;
+        }
+
+        // ── Level landing pad (visual + walkable height) ──
+
+        public const string LandingPadName = "Starship Landing Pad";
+        sealed class PadInfo { public Transform Site; public float Y; public float ReachWorld; }
+        static readonly List<PadInfo> pads = new List<PadInfo>();
+        static Material padMat;
+
+        /// <summary>Height of the level landing pad at a world point (inside its flat top), if one is there. Called by the ground sampler.</summary>
+        public static bool LandingPadHeightAt(Vector3 world, out float y)
+        {
+            y = 0f;
+            for (int i = pads.Count - 1; i >= 0; i--)
+            {
+                var pd = pads[i];
+                if (pd.Site == null) { pads.RemoveAt(i); continue; }
+                Vector3 c = pd.Site.position;
+                float dx = world.x - c.x, dz = world.z - c.z;
+                if (dx * dx + dz * dz > pd.ReachWorld * pd.ReachWorld) continue;
+                Vector3 m = ToShip(pd.Site, world);
+                float ex = (m.x - PadCentreX) / PadHalfLength, ez = m.z / PadHalfWidth;
+                if (ex * ex + ez * ez > 1f) continue;
+                y = pd.Y; return true;
+            }
+            return false;
+        }
+
+        static void RemovePad(Transform site)
+        {
+            for (int i = pads.Count - 1; i >= 0; i--) if (pads[i].Site == null || pads[i].Site == site) pads.RemoveAt(i);
+            var old = site.Find(LandingPadName);
+            if (old == null) return;
+            old.gameObject.SetActive(false);
+            if (Application.isPlaying) Object.Destroy(old.gameObject); else Object.DestroyImmediate(old.gameObject);
+        }
+
+        /// <summary>
+        /// A level regolith pad under the hull: flat top just under the airbags, a short graded skirt that runs down into the ground
+        /// all round. Only built where the terrain under the hull is lower than the level ship (flat ground needs none).
+        /// </summary>
+        static void BuildLandingPad(Transform site)
+        {
+            RemovePad(site);
+            float wpm = WorldPerShipMeter(site);
+            float siteY = FromShip(site, Vector3.zero).y;
+            if (!TryHighestGround(site, true, out float top, out float low) || (top - low) / wpm < 0.08f) return;
+            float padWorldY = FromShip(site, new Vector3(0f, PadTopY, 0f)).y;
+            const int N = 64;
+            var edge = new Vector3[N]; var outer = new Vector3[N];
+            for (int i = 0; i < N; i++)
+            {
+                float th = i * Mathf.PI * 2f / N;
+                float cs = Mathf.Cos(th), sn = Mathf.Sin(th);
+                float ex = PadCentreX + PadHalfLength * cs, ez = PadHalfWidth * sn;
+                float gE = SampleTerrain(FromShip(site, new Vector3(ex, 0f, ez)));
+                float fill = float.IsNaN(gE) ? 0f : Mathf.Max(0f, (padWorldY - gE) / wpm);
+                float w = Mathf.Clamp(fill * 2.5f, 0.8f, 6f);
+                Vector2 nrm = new Vector2(cs / PadHalfLength, sn / PadHalfWidth).normalized;
+                float ox = ex + nrm.x * w, oz = ez + nrm.y * w;
+                float gO = SampleTerrain(FromShip(site, new Vector3(ox, 0f, oz)));
+                float yOut = float.IsNaN(gO) ? PadTopY - 0.4f : Mathf.Min(PadTopY - 0.06f, (gO - siteY) / wpm - 0.25f);
+                edge[i] = new Vector3(ex, PadTopY, ez);
+                outer[i] = new Vector3(ox, yOut, oz);
+            }
+            var v = new List<Vector3>(); var n = new List<Vector3>(); var t = new List<int>();
+            void Tri(Vector3 a, Vector3 b, Vector3 c, Vector3 want)
+            {
+                Vector3 fn = Vector3.Cross(b - a, c - a);
+                if (Vector3.Dot(fn, want) < 0f) { (b, c) = (c, b); fn = -fn; }
+                fn.Normalize();
+                int i0 = v.Count; v.Add(a); v.Add(b); v.Add(c); n.Add(fn); n.Add(fn); n.Add(fn);
+                t.Add(i0); t.Add(i0 + 1); t.Add(i0 + 2);
+            }
+            var centre = new Vector3(PadCentreX, PadTopY, 0f);
+            for (int i = 0; i < N; i++)
+            {
+                int j = (i + 1) % N;
+                Tri(centre, edge[i], edge[j], Vector3.up);
+                Vector3 mid = (edge[i] + edge[j] + outer[i] + outer[j]) * 0.25f;
+                Vector3 outward = new Vector3(mid.x - PadCentreX, 0f, mid.z);
+                Vector3 want = outward.normalized * 0.4f + Vector3.up;
+                Tri(edge[i], outer[i], outer[j], want);
+                Tri(edge[i], outer[j], edge[j], want);
+            }
+            for (int i = 0; i < v.Count; i++) { v[i] = Turn(v[i]) * MeterToLocal; n[i] = Turn(n[i]); }
+            var mesh = new Mesh { name = "StarshipLandingPad" };
+            mesh.SetVertices(v); mesh.SetNormals(n); mesh.SetTriangles(t, 0); mesh.RecalculateBounds();
+            var go = new GameObject(LandingPadName);
+            go.layer = site.gameObject.layer;
+            go.transform.SetParent(site, false);
+            go.AddComponent<MeshFilter>().sharedMesh = mesh;
+            var mr = go.AddComponent<MeshRenderer>();
+            if (padMat == null) padMat = Lit("StarshipPadRegolith", new Color(0.50f, 0.33f, 0.22f), 0f, 0.05f, Color.black);
+            mr.sharedMaterial = padMat;
+            mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            pads.Add(new PadInfo { Site = site, Y = padWorldY, ReachWorld = (PadHalfLength + 9f) * wpm });
         }
 
         // Default colony camera offset from the Command Post (MainGame boot framing), for the "hidden behind the hull" test.

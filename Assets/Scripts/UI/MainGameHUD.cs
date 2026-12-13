@@ -46,7 +46,11 @@ namespace GameDevTV.RTS.UI
         TextMeshProUGUI statsPanelToggleLabel;
         GameObject statsScrollGo;
         bool chromeRetracted;
-        bool statsDetailExpanded = true;
+        bool statsDetailExpanded = false; // t559u: Details drawer starts collapsed
+        /// <summary>FPS readout is a debug aid: hidden by default, F3 toggles it (t559u).</summary>
+        public static bool ShowFps;
+        string hintTag = "";
+        string hintOverride;
         MainGameBriefingPanel briefing;
         MainGameUpgradePanel upgradePanel;
         MainGameResearchPickerUI researchPicker;
@@ -57,9 +61,9 @@ namespace GameDevTV.RTS.UI
         const float HudRefreshMinInterval = 0.33f;
         static float StatsPanelWidth => MainGameUiLayout.StatsPanelWidth;
         static float BannerHeight => MainGameUiLayout.BannerHeight;
-        const float StatsHeaderHeight = 92f;
+        const float StatsHeaderHeight = 48f;
         static float BannerRightReserve => MainGameUiLayout.StatsPanelWidth + MainGameUiLayout.BannerRightReserveExtra;
-        const int HudLayoutVersion = 26;
+        const int HudLayoutVersion = 27;
         const float LeftHudInset = 22f;
         static float AboveCardDockY => MainGameUiLayout.AboveCardDockY;
         static int builtHudLayoutVersion;
@@ -131,7 +135,9 @@ namespace GameDevTV.RTS.UI
             }
 
             if (rootPanel != null) rootPanel.SetActive(true);
-            if (fpsChromeGo != null) fpsChromeGo.SetActive(true);
+            var kb = UnityEngine.InputSystem.Keyboard.current;
+            if (kb != null && kb.f3Key.wasPressedThisFrame) ShowFps = !ShowFps;
+            if (fpsChromeGo != null && fpsChromeGo.activeSelf != ShowFps) fpsChromeGo.SetActive(ShowFps);
 
             if (!actsChromeSuppressed)
             {
@@ -256,7 +262,7 @@ namespace GameDevTV.RTS.UI
             complaintBubbleRt = (RectTransform)complaintBubble.transform;
             complaintBubbleRt.anchorMin = complaintBubbleRt.anchorMax = new Vector2(0f, 0f);
             complaintBubbleRt.pivot = new Vector2(0f, 0f);
-            complaintBubbleRt.anchoredPosition = new Vector2(LeftHudInset, AboveCardDockY + 84f + MainGameRadioChatterUI.ReservedHeight + WeekReportHeight + 22f);
+            complaintBubbleRt.anchoredPosition = new Vector2(LeftHudInset, AboveCardDockY + MainGameUiLayout.HintBarHeight + 8f + MainGameRadioChatterUI.ReservedHeight + WeekReportHeight + 22f);
             complaintBubbleRt.sizeDelta = new Vector2(WeekReportWidth, 110f);
             complaintBubbleGroup = complaintBubble.AddComponent<CanvasGroup>();
             complaintBubbleGroup.blocksRaycasts = true;
@@ -445,6 +451,15 @@ namespace GameDevTV.RTS.UI
                     : won
                     ? "PROLOGUE COMPLETE\nContract held. The corporation signs off on the opening mission."
                     : $"PROLOGUE - Step {colony.MainGameStep}\n{MainGameUiText.TrimBannerObjective(obj)}");
+            // t559u: the objective shows in ONE place, the hint pill above the cards. The banner row above stays
+            // (hidden) so bots / diagnostics that read it keep working.
+            hintTag = colony.ContractCancelled ? "CONTRACT CANCELLED"
+                : chapter ? "TERRAFORMING"
+                : won ? "PROLOGUE COMPLETE"
+                : $"STEP {colony.MainGameStep}";
+            hintOverride = colony.ContractCancelled ? colony.ContractMessage
+                : won && !chapter ? "Contract held. The corporation signs off on the opening mission."
+                : null;
             if (endWeekButton != null)
                 endWeekButton.interactable = !colony.ContractCancelled && (!won || chapter);
             if (won && !chapter)
@@ -489,7 +504,7 @@ namespace GameDevTV.RTS.UI
                 meters.Append("\n").Append(colony.TerraformMetersLine());
             if (!string.IsNullOrEmpty(comingLine))
                 meters.Append("\n").Append(comingLine);
-            airText.text = MainGameUiText.SanitizeForTmp(meters.ToString());
+            airText.text = SpaceBannerStats(meters.ToString());
 
             if (statsText != null)
             {
@@ -570,17 +585,28 @@ namespace GameDevTV.RTS.UI
                     // PK 31: real progress of the on-foot team; once its find moved the story on, the next step's hint follows.
                     string prog = mission.ProgressLine();
                     string next = mission.StepAdvancedSinceStart(colony) ? " " + MainGameGuidance.ActionHint(colony, out _, out _) : "";
-                    hintText.text = MainGameUiText.SanitizeForTmp(paused
-                        ? $"{prog} — time is PAUSED. Hold the mouse on the timeline at the bottom (or hold Space, which runs at the HOLD SPEED you picked, or 1-4) to let the days run.{next}"
+                    hintText.text = HintWithTag(paused
+                        ? $"{prog} — time is PAUSED. Hold the timeline at the bottom (or hold Space) to let the days run.{next}"
                         : $"{prog}.{next}");
                 }
                 else
                 {
-                    hintText.text = MainGameUiText.SanitizeForTmp(
-                        MainGameGuidance.ActionHint(colony, out _, out _));
+                    hintText.text = HintWithTag(hintOverride ?? MainGameGuidance.ActionHint(colony, out _, out _));
                 }
             }
 
+        }
+
+        /// <summary>t559u: the one objective line, led by a small step tag.</summary>
+        string HintWithTag(string body) =>
+            (string.IsNullOrEmpty(hintTag) ? "" : $"<color=#7FD8FF>{hintTag}</color>   ") + MainGameUiText.SanitizeForTmp(body);
+
+        /// <summary>t559u: resource banner reads as spaced chips instead of a dotted wall of text.</summary>
+        static string SpaceBannerStats(string raw)
+        {
+            if (string.IsNullOrEmpty(raw)) return raw;
+            string s = MainGameUiText.SanitizeForTmp(raw.Replace(" · ", ""));
+            return s.Replace("", "<color=#5B7899>   |   </color>");
         }
 
         public bool BriefingBlocksClicks =>
@@ -724,13 +750,23 @@ namespace GameDevTV.RTS.UI
                     statsRt.anchorMin = statsRt.anchorMax = new Vector2(1f, 1f);
                     statsRt.pivot = new Vector2(1f, 1f);
                     statsRt.anchoredPosition = new Vector2(-12f, -(BannerHeight + 12f));
-                    statsRt.sizeDelta = new Vector2(StatsPanelWidth, MainGameUiLayout.StatsPanelCollapsedHeight);
+                    statsRt.sizeDelta = new Vector2(MainGameUiLayout.StatsChipWidth, MainGameUiLayout.StatsPanelCollapsedHeight);
                 }
+            }
+            if (statsPanelToggleButton != null)
+            {
+                var tRt = statsPanelToggleButton.GetComponent<RectTransform>();
+                tRt.anchorMin = tRt.anchorMax = new Vector2(0f, 1f);
+                tRt.pivot = new Vector2(0f, 1f);
+                tRt.anchoredPosition = statsDetailExpanded ? new Vector2(10f, -8f) : new Vector2(4f, -4f);
+                tRt.sizeDelta = statsDetailExpanded
+                    ? new Vector2(150f, 34f)
+                    : new Vector2(MainGameUiLayout.StatsChipWidth - 8f, MainGameUiLayout.StatsPanelCollapsedHeight - 8f);
             }
             if (statsScrollGo != null)
                 statsScrollGo.SetActive(statsDetailExpanded);
             if (statsPanelToggleLabel != null)
-                statsPanelToggleLabel.text = statsDetailExpanded ? "Less" : "More";
+                statsPanelToggleLabel.text = statsDetailExpanded ? "Hide details" : "Details";
             if (endWeekButton != null)
             {
                 var endRt = endWeekButton.GetComponent<RectTransform>();
@@ -771,16 +807,11 @@ namespace GameDevTV.RTS.UI
             if (statsChromeGo != null) statsChromeGo.SetActive(show);
             if (hintText != null) hintText.gameObject.SetActive(show);
             if (chromeToggleLabel != null)
-                chromeToggleLabel.text = chromeRetracted ? "Show UI" : "Hide UI";
+                chromeToggleLabel.text = chromeRetracted ? "Show UI (H)" : "Hide UI (H)";
             if (chromeChipGo != null)
             {
                 var chipRt = chromeChipGo.GetComponent<RectTransform>();
-                chipRt.anchorMin = chipRt.anchorMax = new Vector2(0f, 1f);
-                chipRt.pivot = new Vector2(0f, 1f);
-                chipRt.anchoredPosition = new Vector2(LeftHudInset, -(BannerHeight + 10f));
-                chipRt.sizeDelta = chromeRetracted
-                    ? new Vector2(296f, 40f)
-                    : new Vector2(124f, 32f);
+                PlaceChromeChip(chipRt);
                 LayoutChromeChipButtons();
                 chromeChipGo.transform.SetAsLastSibling();
             }
@@ -802,18 +833,16 @@ namespace GameDevTV.RTS.UI
             chromeChipGo = new GameObject("ChromeChip");
             chromeChipGo.transform.SetParent(parent, false);
             var chipImg = chromeChipGo.AddComponent<Image>();
-            chipImg.color = new Color(0.03f, 0.05f, 0.08f, 0.82f);
+            chipImg.color = new Color(0.03f, 0.05f, 0.08f, 0.55f);
             chipImg.raycastTarget = true;
             var chipRt = chromeChipGo.GetComponent<RectTransform>();
-            chipRt.anchorMin = chipRt.anchorMax = new Vector2(0f, 1f);
-            chipRt.pivot = new Vector2(0f, 1f);
-            chipRt.anchoredPosition = new Vector2(LeftHudInset, -(BannerHeight + 10f));
-            chipRt.sizeDelta = new Vector2(124f, 32f);
+            PlaceChromeChip(chipRt);
 
             chromeToggleButton = MakeSizedButton(chromeChipGo.transform, "Hide UI",
                 new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), Vector2.zero, new Vector2(116f, 34f),
                 ToggleChromeRetracted, new Vector2(0f, 0.5f));
             chromeToggleLabel = chromeToggleButton.GetComponentInChildren<TextMeshProUGUI>();
+            if (chromeToggleLabel != null) { chromeToggleLabel.fontSize = 13f; chromeToggleLabel.text = "Hide UI (H)"; }
 
             chipEndWeekButton = MakeSizedButton(chromeChipGo.transform, "End Week",
                 new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(122f, 0f), new Vector2(164f, 34f),
@@ -823,11 +852,20 @@ namespace GameDevTV.RTS.UI
             LayoutChromeChipButtons();
         }
 
+        /// <summary>t559u: Hide UI is a tiny corner chip (bottom-right, above the timeline), never in the play area.</summary>
+        static void PlaceChromeChip(RectTransform chipRt)
+        {
+            chipRt.anchorMin = chipRt.anchorMax = new Vector2(1f, 0f);
+            chipRt.pivot = new Vector2(1f, 0f);
+            chipRt.anchoredPosition = new Vector2(-12f, MainGameUiLayout.TimelineStripHeight + 8f);
+            chipRt.sizeDelta = new Vector2(104f, 26f);
+        }
+
         void LayoutChromeChipButtons()
         {
             if (chromeToggleButton == null) return;
             var toggleRt = chromeToggleButton.GetComponent<RectTransform>();
-            if (chromeRetracted)
+            if (false)
             {
                 toggleRt.anchorMin = new Vector2(0f, 0.5f);
                 toggleRt.anchorMax = new Vector2(0f, 0.5f);
@@ -848,8 +886,8 @@ namespace GameDevTV.RTS.UI
                 toggleRt.anchorMin = Vector2.zero;
                 toggleRt.anchorMax = Vector2.one;
                 toggleRt.pivot = new Vector2(0.5f, 0.5f);
-                toggleRt.offsetMin = new Vector2(4f, 3f);
-                toggleRt.offsetMax = new Vector2(-4f, -3f);
+                toggleRt.offsetMin = new Vector2(2f, 2f);
+                toggleRt.offsetMax = new Vector2(-2f, -2f);
                 toggleRt.anchoredPosition = Vector2.zero;
             }
         }
@@ -1073,10 +1111,13 @@ namespace GameDevTV.RTS.UI
 
             objectiveText = MakeBannerRow(bannerGo.transform, "Objective", 19, 6f, 44f, true,
                 TextOverflowModes.Truncate);
+            objectiveText.gameObject.SetActive(false); // t559u: objective lives in the hint pill only
             comingUpText = MakeBannerRow(bannerGo.transform, "ComingUp", 14, 52f, 1f, false);
             comingUpText.gameObject.SetActive(false);
-            airText = MakeBannerRow(bannerGo.transform, "Air", 14, 52f, 40f, false);
-            timeLabel = MakeBannerRow(bannerGo.transform, "TimeLabel", 14, 94f, 16f, false);
+            airText = MakeBannerRow(bannerGo.transform, "Air", 17, 10f, 46f, true);
+            airText.lineSpacing = 4f;
+            timeLabel = MakeBannerRow(bannerGo.transform, "TimeLabel", 14, 60f, 18f, false);
+            timeLabel.color = new Color(0.72f, 0.82f, 0.95f, 1f);
 
             const float speedTop = 112f;
             const float speedStep = 54f;
@@ -1112,8 +1153,8 @@ namespace GameDevTV.RTS.UI
             barBgRt.anchorMin = new Vector2(0f, 1f);
             barBgRt.anchorMax = new Vector2(0f, 1f);
             barBgRt.pivot = new Vector2(0f, 1f);
-            barBgRt.anchoredPosition = new Vector2(LeftHudInset, -140f);
-            barBgRt.sizeDelta = new Vector2(320f, 10f);
+            barBgRt.anchoredPosition = new Vector2(LeftHudInset, -82f);
+            barBgRt.sizeDelta = new Vector2(320f, 4f);
 
             var barFillGo = new GameObject("WeekProgressFill");
             barFillGo.transform.SetParent(barBgGo.transform, false);
@@ -1143,11 +1184,11 @@ namespace GameDevTV.RTS.UI
             statsRt.offsetMin = new Vector2(-(StatsPanelWidth + 12f), MainGameUiLayout.StatsPanelBottomInset);
             statsRt.offsetMax = new Vector2(-12f, -(BannerHeight + 12f));
 
-            statsPanelToggleButton = MakeCornerButton(statsGo.transform, "Less", new Vector2(0f, 1f), new Vector2(0f, 1f),
-                new Vector2(10f, -40f), new Vector2(84f, 38f), ToggleStatsDetail, new Vector2(0f, 1f));
+            statsPanelToggleButton = MakeCornerButton(statsGo.transform, "Details", new Vector2(0f, 1f), new Vector2(0f, 1f),
+                new Vector2(4f, -4f), new Vector2(148f, 32f), ToggleStatsDetail, new Vector2(0f, 1f));
             statsPanelToggleLabel = statsPanelToggleButton.GetComponentInChildren<TextMeshProUGUI>();
             if (statsPanelToggleLabel != null)
-                statsPanelToggleLabel.fontSize = 17f;
+                statsPanelToggleLabel.fontSize = 16f;
 
             endWeekButton = MakeCornerButton(statsGo.transform, "End Week", new Vector2(1f, 1f), new Vector2(1f, 1f),
                 new Vector2(-10f, -40f), new Vector2(176f, 46f),
@@ -1231,9 +1272,9 @@ namespace GameDevTV.RTS.UI
             hintBarRt.anchorMax = new Vector2(1f, 0f);
             hintBarRt.pivot = new Vector2(0.5f, 0f);
             hintBarRt.offsetMin = new Vector2(LeftHudInset - 10f, AboveCardDockY);
-            hintBarRt.offsetMax = new Vector2(-(StatsPanelWidth + 16f), AboveCardDockY + 76f);
+            hintBarRt.offsetMax = new Vector2(-(StatsPanelWidth + 16f), AboveCardDockY + MainGameUiLayout.HintBarHeight);
 
-            hintText = MakeLabel(hintBarGo.transform, "Hint", 18, TextAlignmentOptions.TopLeft,
+            hintText = MakeLabel(hintBarGo.transform, "Hint", 17, TextAlignmentOptions.MidlineLeft,
                 new Vector2(0f, 0f), new Vector2(1f, 1f), Vector2.zero, Vector2.zero);
             hintText.color = new Color(1f, 0.96f, 0.45f, 1f);
             hintText.fontStyle = FontStyles.Bold;
@@ -1246,8 +1287,9 @@ namespace GameDevTV.RTS.UI
             hintRt.pivot = new Vector2(0.5f, 0f);
             hintRt.anchorMin = new Vector2(0f, 0f);
             hintRt.anchorMax = new Vector2(1f, 1f);
-            hintRt.offsetMin = new Vector2(10f, 6f);
-            hintRt.offsetMax = new Vector2(-10f, -6f);
+            hintRt.offsetMin = new Vector2(12f, 4f);
+            hintRt.offsetMax = new Vector2(-12f, -4f);
+            hintText.maxVisibleLines = 2;
 
             // First-run camera teaching bar (middle-mouse pan, right-mouse look); Brian t406u, 2026-12-10.
             var camTeachGo = new GameObject("CameraTeach", typeof(RectTransform));
@@ -1265,12 +1307,12 @@ namespace GameDevTV.RTS.UI
             var weekReportBgRt = weekReportBg.rectTransform;
             weekReportBgRt.anchorMin = weekReportBgRt.anchorMax = new Vector2(0f, 0f);
             weekReportBgRt.pivot = new Vector2(0f, 0f);
-            weekReportBgRt.anchoredPosition = new Vector2(16f - 10f, AboveCardDockY + 76f + 8f - 7f + MainGameRadioChatterUI.ReservedHeight);
+            weekReportBgRt.anchoredPosition = new Vector2(16f - 10f, AboveCardDockY + MainGameUiLayout.HintBarHeight + 8f - 7f + MainGameRadioChatterUI.ReservedHeight);
             weekReportBgRt.sizeDelta = new Vector2(WeekReportWidth + 20f, 40f);
             weekReportBgGo.SetActive(false);
 
             weekReportText = MakeLabel(rootPanel.transform, "WeekReport", 20, TextAlignmentOptions.BottomLeft,
-                new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(16f, AboveCardDockY + 76f + 8f + MainGameRadioChatterUI.ReservedHeight), new Vector2(WeekReportWidth, WeekReportHeight));
+                new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(16f, AboveCardDockY + MainGameUiLayout.HintBarHeight + 8f + MainGameRadioChatterUI.ReservedHeight), new Vector2(WeekReportWidth, WeekReportHeight));
             weekReportText.overflowMode = TextOverflowModes.Overflow;
             weekReportText.color = new Color(1f, 1f, 1f, 1f);
             weekReportText.fontStyle = FontStyles.Bold;
@@ -1303,19 +1345,21 @@ namespace GameDevTV.RTS.UI
             fpsBg.raycastTarget = false;
             var fpsRt = fpsGo.GetComponent<RectTransform>();
             // Above the card dock (286px cards + ~48px bottom margin), not on the leftmost card.
-            fpsRt.anchorMin = new Vector2(0f, 0f);
-            fpsRt.anchorMax = new Vector2(0f, 0f);
-            fpsRt.pivot = new Vector2(0f, 0f);
-            fpsRt.anchoredPosition = new Vector2(StatsPanelWidth + 36f, AboveCardDockY);
-            fpsRt.sizeDelta = new Vector2(132f, 28f);
+            // t559u: debug readout, hidden by default (F3), parked beside the Hide UI chip when shown.
+            fpsRt.anchorMin = new Vector2(1f, 0f);
+            fpsRt.anchorMax = new Vector2(1f, 0f);
+            fpsRt.pivot = new Vector2(1f, 0f);
+            fpsRt.anchoredPosition = new Vector2(-124f, MainGameUiLayout.TimelineStripHeight + 8f);
+            fpsRt.sizeDelta = new Vector2(132f, 26f);
             fpsText = MakePinnedLabel(fpsGo.transform, "FpsLabel", 16, TextAlignmentOptions.Center,
                 new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(120f, 24f));
             fpsText.fontStyle = FontStyles.Bold;
 
             BuildChromeChip(rootPanel.transform);
             chromeRetracted = false;
-            statsDetailExpanded = true;
+            statsDetailExpanded = false; // t559u: Details drawer collapsed by default
             ApplyStatsDetailLayout();
+            fpsGo.SetActive(ShowFps);
             ApplyChromeRetracted();
 
             RefreshTimeControls();
@@ -1528,7 +1572,7 @@ namespace GameDevTV.RTS.UI
             BuildUi();
             builtHudLayoutVersion = HudLayoutVersion;
             chromeRetracted = false;
-            statsDetailExpanded = true;
+            statsDetailExpanded = false;
             ApplyStatsDetailLayout();
             ApplyChromeRetracted();
             var colony = MainGameController.Instance?.Colony;

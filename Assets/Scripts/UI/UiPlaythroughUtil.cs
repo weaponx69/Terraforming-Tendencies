@@ -34,6 +34,30 @@ namespace GameDevTV.RTS.UI
                 es.gameObject.AddComponent<InputSystemUIInputModule>();
         }
 
+        public const string MainGameHudCanvasName = "MainGameHUD_Canvas";
+
+        /// <summary>
+        /// True when a UI raycast hit belongs to the main-game HUD canvas and the hit graphic is a raycast target.
+        /// Used so HUD overlays (the bottom timeline strip in particular) never pass clicks to the 3D world.
+        /// </summary>
+        public static bool PointerHitsHudOverlay(IList<RaycastResult> hits)
+        {
+            if (hits == null) return false;
+            for (int i = 0; i < hits.Count; i++)
+            {
+                var go = hits[i].gameObject;
+                if (go == null) continue;
+                var canvas = go.GetComponentInParent<Canvas>();
+                if (canvas == null) continue;
+                canvas = canvas.rootCanvas;
+                if (canvas == null || canvas.name != MainGameHudCanvasName) continue;
+                var graphic = go.GetComponent<Graphic>();
+                if (graphic != null && !graphic.raycastTarget) continue;
+                return true;
+            }
+            return false;
+        }
+
         /// <summary>
         /// True when the pointer is over UI that should consume clicks (not decorative HUD chrome).
         /// </summary>
@@ -45,7 +69,7 @@ namespace GameDevTV.RTS.UI
                 && MainGameHUD.Instance.BriefingPointerBlocksWorldAtPointer())
                 return true;
 
-            if (!EventSystem.current.IsPointerOverGameObject()) return false;
+            bool overUi = EventSystem.current.IsPointerOverGameObject();
 
             Vector2 pos = Mouse.current != null
                 ? Mouse.current.position.ReadValue()
@@ -54,6 +78,15 @@ namespace GameDevTV.RTS.UI
             PointerHits.Clear();
             var ped = new PointerEventData(EventSystem.current) { position = pos };
             EventSystem.current.RaycastAll(ped, PointerHits);
+
+            // Main-game HUD panels that take raycasts (timeline strip, stats list, chrome chip, complaint bubble,
+            // menus...) own the click. Decorative HUD chrome has raycastTarget off, so it never shows up here.
+            // Checked from a direct UI raycast at the mouse position, so it does not depend on the EventSystem's
+            // cached IsPointerOverGameObject state.
+            if (MainGameController.IsActive && PointerHitsHudOverlay(PointerHits))
+                return true;
+
+            if (!overUi) return false;
 
             if (BottomBarActionsUI.IsPointerOverHandStrip)
                 return true;

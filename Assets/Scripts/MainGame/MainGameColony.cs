@@ -473,6 +473,14 @@ namespace GameDevTV.RTS.MainGame
         /// </summary>
         public Func<int, bool> HullBlocked;
 
+        /// <summary>
+        /// Set by the controller: true for a board tile beside the Starship where a new building or its construction
+        /// scaffolding would overlap the ship's clearance zone (hull, flaps, airbags, crew lift). Derived from the seated
+        /// ship (never saved). Only gates new placement; buildings already standing or under construction are untouched.
+        /// </summary>
+        public Func<int, bool> StarshipClearanceBlocked;
+        public const string StarshipClearanceReason = "Too close to the Starship — leave room for the scaffolding.";
+
         public bool Preview(int tile, MainGameBuildingId id, out string reason) =>
             PreviewCore(tile, id, false, false, false, out reason);
 
@@ -502,6 +510,12 @@ namespace GameDevTV.RTS.MainGame
             if (HullBlocked != null && HullBlocked(tile))
             {
                 reason = "The Starship Command Post is here.";
+                return false;
+            }
+            // Brian t549u: keep buildings and their construction scaffolding off the Starship (hull, airbags, flaps, crew lift).
+            if (StarshipClearanceBlocked != null && StarshipClearanceBlocked(tile))
+            {
+                reason = StarshipClearanceReason;
                 return false;
             }
             if (id == MainGameBuildingId.Kilopower && !KilopowerInCargo && !assumeKilopowerPacked)
@@ -1604,6 +1618,7 @@ namespace GameDevTV.RTS.MainGame
             if (cell.Feature == MainGameFeature.Ice || cell.Feature == MainGameFeature.Glacier) return false;
             if (IsUnsurveyedPadOrDeposit(padTile) || IsCableRouteTile(padTile)) return false;
             if (HullBlocked != null && HullBlocked(padTile)) return false;
+            if (StarshipClearanceBlocked != null && StarshipClearanceBlocked(padTile)) return false;
             return Dist(padTile, iceTile) <= MainGameData.HarvestRange;
         }
 
@@ -1616,6 +1631,7 @@ namespace GameDevTV.RTS.MainGame
             if (cell.Feature == MainGameFeature.Ice || cell.Feature == MainGameFeature.Glacier) return false;
             if (IsUnsurveyedPadOrDeposit(tile) || IsCableRouteTile(tile)) return false;
             if (HullBlocked != null && HullBlocked(tile)) return false;
+            if (StarshipClearanceBlocked != null && StarshipClearanceBlocked(tile)) return false;
             if (!HasIceInHarvestRange(tile)) return false;
             if (AquiferDepositTakenReason(tile).Length > 0) return false;
             if (MainGameStep >= 4 && !SecondIceDrill())
