@@ -13,6 +13,9 @@
 **/Assets/[Ee]ffectExamples/
 **/Assets/UnityTechnologies/ParticlePack
 **/Assets/UnityTechnologies/ParticlePack.meta
+# Unity Test Framework auto-created init scenes (not part of the game)
+[Aa]ssets/InitTestScene*.unity
+[Aa]ssets/InitTestScene*.unity.meta
 *.idea
 
 mono_crash.*.blob

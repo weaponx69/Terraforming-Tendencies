@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using GameDevTV.RTS.Utilities;
 using UnityEngine;
 
 namespace GameDevTV.RTS.Units
@@ -619,8 +620,12 @@ namespace GameDevTV.RTS.Units
             return any;
         }
 
-        /// <summary>Standing height near the ship. The ship lies straight on the ground now (no pad), so: the terrain.</summary>
-        public static float PadGroundY(Transform cp, Vector3 world, float terrainY) => terrainY;
+        /// <summary>Standing height near the ship: the level landing pad / berm skirt when present, else the terrain.</summary>
+        public static float PadGroundY(Transform cp, Vector3 world, float terrainY)
+        {
+            if (LandingPadHeightAt(world, out float py) && py > terrainY) return py;
+            return terrainY;
+        }
 
         // ── PK 42A: the moving crew lift cage and the airlock / lift anchors (ship metres → world) ──
 
@@ -967,11 +972,22 @@ namespace GameDevTV.RTS.Units
         // ── Level landing pad (visual + walkable height) ──
 
         public const string LandingPadName = "Starship Landing Pad";
-        sealed class PadInfo { public Transform Site; public float Y; public float ReachWorld; }
+        /// <summary>Flat top height plus the graded berm skirt (edge/outer rings in ship metres) used for walkable height.</summary>
+        sealed class PadInfo
+        {
+            public Transform Site;
+            public float Y;
+            public float ReachWorld;
+            public Vector3[] Edge;  // rim of the flat top (y = PadTopY)
+            public Vector3[] Outer; // berm toe (graded y)
+        }
         static readonly List<PadInfo> pads = new List<PadInfo>();
         static Material padMat;
 
-        /// <summary>Height of the level landing pad at a world point (inside its flat top), if one is there. Called by the ground sampler.</summary>
+        /// <summary>
+        /// Height of the level landing pad at a world point: flat top under the hull, or the graded berm skirt that
+        /// levels the ship. Called by the ground sampler so colonists walk on the berm instead of through it.
+        /// </summary>
         public static bool LandingPadHeightAt(Vector3 world, out float y)
         {
             y = 0f;
@@ -984,10 +1000,47 @@ namespace GameDevTV.RTS.Units
                 if (dx * dx + dz * dz > pd.ReachWorld * pd.ReachWorld) continue;
                 Vector3 m = ToShip(pd.Site, world);
                 float ex = (m.x - PadCentreX) / PadHalfLength, ez = m.z / PadHalfWidth;
-                if (ex * ex + ez * ez > 1f) continue;
-                y = pd.Y; return true;
+                if (ex * ex + ez * ez <= 1f) { y = pd.Y; return true; }
+                if (pd.Edge == null || pd.Outer == null) continue;
+                if (!TrySkirtHeight(pd, m.x, m.z, out float sy)) continue;
+                // Skirt y is ship metres relative to the site frame; convert to world.
+                y = FromShip(pd.Site, new Vector3(m.x, sy, m.z)).y;
+                return true;
             }
             return false;
+        }
+
+        /// <summary>True when (x,z) sits on a berm-skirt triangle; <paramref name="shipY"/> is the graded height in ship metres.</summary>
+        static bool TrySkirtHeight(PadInfo pd, float x, float z, out float shipY)
+        {
+            shipY = 0f;
+            var edge = pd.Edge;
+            var outer = pd.Outer;
+            int n = edge.Length;
+            for (int i = 0; i < n; i++)
+            {
+                int j = (i + 1) % n;
+                if (BaryY(edge[i], outer[i], outer[j], x, z, out shipY)) return true;
+                if (BaryY(edge[i], outer[j], edge[j], x, z, out shipY)) return true;
+            }
+            return false;
+        }
+
+        /// <summary>Barycentric hit-test in XZ; returns interpolated Y of the triangle when (x,z) is inside.</summary>
+        static bool BaryY(Vector3 a, Vector3 b, Vector3 c, float x, float z, out float y)
+        {
+            y = 0f;
+            float v0x = b.x - a.x, v0z = b.z - a.z;
+            float v1x = c.x - a.x, v1z = c.z - a.z;
+            float v2x = x - a.x, v2z = z - a.z;
+            float den = v0x * v1z - v1x * v0z;
+            if (Mathf.Abs(den) < 1e-8f) return false;
+            float w1 = (v2x * v1z - v1x * v2z) / den;
+            float w2 = (v0x * v2z - v2x * v0z) / den;
+            float w0 = 1f - w1 - w2;
+            if (w0 < -1e-4f || w1 < -1e-4f || w2 < -1e-4f) return false;
+            y = w0 * a.y + w1 * b.y + w2 * c.y;
+            return true;
         }
 
         static void RemovePad(Transform site)
@@ -1058,7 +1111,14 @@ namespace GameDevTV.RTS.Units
             if (padMat == null) padMat = Lit("StarshipPadRegolith", new Color(0.50f, 0.33f, 0.22f), 0f, 0.05f, Color.black);
             mr.sharedMaterial = padMat;
             mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-            pads.Add(new PadInfo { Site = site, Y = padWorldY, ReachWorld = (PadHalfLength + 9f) * wpm });
+            pads.Add(new PadInfo
+            {
+                Site = site,
+                Y = padWorldY,
+                ReachWorld = (PadHalfLength + 9f) * wpm,
+                Edge = edge,
+                Outer = outer,
+            });
         }
 
         // Default colony camera offset from the Command Post (MainGame boot framing), for the "hidden behind the hull" test.
@@ -1328,8 +1388,17 @@ namespace GameDevTV.RTS.Units
 
         static Material Lit(string name, Color c, float metal, float smooth, Color emission)
         {
-            var sh = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
-            var m = new Material(sh) { name = name, enableInstancing = true };
+            // WebGL fast boot: never new Material(null) — that aborted SyncBoardFromPlanet (no Starship).
+            var m = TTShader.CreateLit(name);
+            if (m == null)
+            {
+                var sh = TTShader.Unlit();
+                if (sh == null) { Debug.LogError("[Starship] No shader for " + name); return null; }
+                m = new Material(sh) { name = name };
+                c = Color.magenta;
+            }
+            // WebGL strips the instanced variant; turning it on makes the hull draw nothing.
+            m.enableInstancing = Application.platform != RuntimePlatform.WebGLPlayer;
             if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", c);
             if (m.HasProperty("_Color")) m.SetColor("_Color", c);
             if (m.HasProperty("_Metallic")) m.SetFloat("_Metallic", metal);

@@ -79,7 +79,8 @@ namespace GameDevTV.RTS.MainGame
             if (colony.ContractCancelled)
                 return Json("done", "cancelled", 0, 0, 0, colony.ContractMessage);
 
-            if (colony.MainGameStep >= MainGameData.MainGameSteps)
+            if (colony.MainGameStep >= MainGameData.MainGameSteps
+                && !MainGameFullPlaythroughEnabled())
                 return Json("done", "complete", 0, 0, 0, $"prologue complete step={colony.MainGameStep}");
 
             if (stuckPhaseCount >= 18)
@@ -746,6 +747,15 @@ namespace GameDevTV.RTS.MainGame
                 if (hud == null || !hud.TryGetBriefingContinueScreenPoint(out screen)) return false;
                 return true;
             }
+        }
+
+        static bool MainGameFullPlaythroughEnabled()
+        {
+#if UNITY_EDITOR
+            return MainGameFullPlaythrough.ThroughLivingPlanet;
+#else
+            return false;
+#endif
         }
     }
 }

@@ -12,7 +12,7 @@
 #   OUT_DIR=Assets/Playtest/my-run ./tools/main-game-ui-playthrough.sh
 #
 # Recommended (avoids Editor OOM / 6-minute Play load):
-#   1. Press Play in Unity yourself (Terraforming-Tendencies scene).
+#   1. Press Play in Unity yourself (Assets/MainGame.unity).
 #   2. SKIP_ENTER_PLAY=1 SKIP_RECOMPILE=1 ./tools/main-game-ui-playthrough.sh
 #
 # If the Game view shows "No cameras rendering" or several stacked game panes:
@@ -174,15 +174,15 @@ ensure_play_mode() {
       sleep 2
     done
     echo "Play Mode not active after ~3 minutes."
-    echo "Press Play on Assets/Scenes/Terraforming-Tendencies.unity, then re-run with SKIP_ENTER_PLAY=1."
+    echo "Press Play on Assets/MainGame.unity, then re-run with SKIP_ENTER_PLAY=1."
     return 1
   fi
 
-  echo "Requesting Play Mode (Terraforming-Tendencies — load can take several minutes)..."
+  echo "Requesting Play Mode (MainGame — load can take several minutes)..."
   echo "(Tip: press Play yourself and use SKIP_ENTER_PLAY=1 SKIP_RECOMPILE=1 to avoid this path.)"
   local req
   req="$(eval_json '
-var path = "Assets/Scenes/Terraforming-Tendencies.unity";
+var path = "Assets/MainGame.unity";
 if (UnityEditor.SceneManagement.EditorSceneManager.GetActiveScene().path != path)
     UnityEditor.SceneManagement.EditorSceneManager.OpenScene(path);
 if (UnityEditor.EditorApplication.isCompiling || UnityEditor.EditorApplication.isUpdating)

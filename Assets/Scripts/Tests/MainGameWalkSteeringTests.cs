@@ -142,6 +142,25 @@ namespace GameDevTV.RTS.Tests
         }
 
         [Test]
+        public void Starship_DetourIsShorterThanWalkingTheLongWayAround()
+        {
+            var cp = MakeShip();
+            const float m = StarshipCommandPostMesh.WorldPerMeter;
+            // Cross just aft of the airlock: the short side should win, not a full lap of the nose.
+            var a = new Vector3(0f, 0f, 10f * m);
+            var b = new Vector3(0f, 0f, -10f * m);
+            var via = new List<Vector3>();
+            StarshipCommandPostMesh.RouteAroundHull(cp, a, b, via, StarshipCommandPostMesh.RouteClearWorld, visualFootprint: true);
+            Assert.Greater(via.Count, 0, "straight line crosses the ship");
+            float detour = Flat(a, via[0]);
+            for (int i = 1; i < via.Count; i++) detour += Flat(via[i - 1], via[i]);
+            detour += Flat(via[via.Count - 1], b);
+            float longLap = 2f * (StarshipCommandPostMesh.TipX - StarshipCommandPostMesh.AftX + 12f) * m;
+            Assert.Less(detour, longLap * 0.7f, "route takes the short side, not a full lap around the hull");
+            Assert.Greater(detour, Flat(a, b) + 0.5f, "detour is longer than the blocked chord");
+        }
+
+        [Test]
         public void Colonists_MeetingHeadOn_SidestepWithoutClipping()
         {
             Vector3 a = Vector3.zero, b = new Vector3(6f, 0f, 0.02f);

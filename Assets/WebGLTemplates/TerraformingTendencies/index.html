@@ -35,6 +35,53 @@
     </div>
     <script>
       var canvas = document.querySelector("#unity-canvas");
+      // The page must not scroll, and the browser must not open a menu on right-click
+      // (that releases the button, so hold-right look never starts). Wheel deltas are
+      // stored for the player: Unity's Mouse.scroll stays 0 in this WebGL build.
+      canvas.style.touchAction = "none";
+      window.__ttWheelY = 0;
+      window.__ttDx = 0;
+      window.__ttDy = 0;
+      window.__ttRight = 0;
+      window.__ttMx = 0;
+      window.__ttMy = 0;
+      window.__ttMok = 0;
+      function ttNotePointer(e) {
+        var r = canvas.getBoundingClientRect();
+        if (r.width < 1 || r.height < 1) return;
+        window.__ttMx = ((e.clientX - r.left) * (canvas.width / r.width)) | 0;
+        window.__ttMy = ((r.bottom - e.clientY) * (canvas.height / r.height)) | 0;
+        window.__ttMok = 1;
+      }
+      function onCanvasWheel(e) {
+        e.preventDefault();
+        window.__ttWheelY += e.deltaY;
+      }
+      window.addEventListener("wheel", function (e) {
+        onCanvasWheel(e);
+      }, { passive: false });
+      // Unity's WebGL mouse position, right button and delta often stay stale. The page records all three.
+      window.addEventListener("pointerdown", function (e) {
+        ttNotePointer(e);
+        if (e.button === 2) { window.__ttRight = 1; e.preventDefault(); }
+      }, true);
+      window.addEventListener("pointerup", function (e) {
+        ttNotePointer(e);
+        if (e.button === 2) window.__ttRight = 0;
+      }, true);
+      window.addEventListener("pointercancel", function () { window.__ttRight = 0; }, true);
+      window.addEventListener("pointermove", function (e) {
+        ttNotePointer(e);
+        if (window.__ttRight || (e.buttons & 2)) {
+          window.__ttRight = 1;
+          window.__ttDx += e.movementX || 0;
+          window.__ttDy += e.movementY || 0;
+        }
+      }, true);
+      document.addEventListener("contextmenu", function (e) {
+        e.preventDefault();
+      }, true);
+      canvas.addEventListener("click", function () { canvas.focus(); });
 
       // Shows a temporary message banner/ribbon for a few seconds, or
       // a permanent error message on top of the canvas if type=='error'.

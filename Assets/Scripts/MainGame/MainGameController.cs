@@ -55,6 +55,7 @@ namespace GameDevTV.RTS.MainGame
             }
             Instance = this;
             Colony ??= MainGameColony.CreateLanding();
+            MainGameHorizontalSlice.RequestFromEnvironment();
         }
 
         void OnEnable()
@@ -90,7 +91,15 @@ namespace GameDevTV.RTS.MainGame
             TrySeedHand();
             TryOpeningBriefing();
             TryShowSlotNotice();
+#if UNITY_EDITOR
+            if (MainGameHorizontalSlice.TourActive
+                && UnityEngine.InputSystem.Keyboard.current != null
+                && UnityEngine.InputSystem.Keyboard.current.f10Key.wasPressedThisFrame)
+                MainGameHorizontalSlice.AdvanceChapter(this);
+#endif
         }
+
+        internal void SuppressOpeningBriefingForTour() => openingBriefingShown = true;
 
         /// <summary>Continue from the main menu: say plainly that a saved slot does not restore the colony yet.</summary>
         void TryShowSlotNotice()
@@ -178,7 +187,16 @@ namespace GameDevTV.RTS.MainGame
             if (SectorManager.Instance == null || SectorManager.Instance.Sectors == null
                 || SectorManager.Instance.Sectors.Count == 0)
                 return;
-            HandlePlanetGenerated();
+            try
+            {
+                HandlePlanetGenerated();
+            }
+            catch (System.Exception ex)
+            {
+                Debug.LogError("[MainGameController] Boot step failed: " + ex.Message);
+                if (Colony != null && Colony.Board.Tiles.Count > 16)
+                    syncedFromPlanet = true;
+            }
         }
 
         void TrySeedHand()
@@ -260,13 +278,25 @@ namespace GameDevTV.RTS.MainGame
             GameDevTV.RTS.Environment.NaturalEventManager.StopAssaultIfAny();
             GameDevTV.RTS.UI.MainGameHUD.Instance?.RefreshTimeControls();
             Debug.Log($"[MainGameController] MainGame started (tiles={Colony.Board.Tiles.Count}, Acts archived).");
-            GameDevTV.RTS.UI.MainGameHUD.Instance?.ShowNote(new System.Collections.Generic.List<string>
+            bool horizontalSlice = MainGameHorizontalSlice.ShouldApply;
+            if (!horizontalSlice && !MainGamePerfScenario.ShouldApply)
             {
-                LandingSiteResourceLayout.LandingFlavorLine
-            });
+                GameDevTV.RTS.UI.MainGameHUD.Instance?.ShowNote(new System.Collections.Generic.List<string>
+                {
+                    LandingSiteResourceLayout.LandingFlavorLine
+                });
+            }
             if (MainGamePerfScenario.ShouldApply)
                 MainGamePerfScenario.Apply(this);
+            else if (horizontalSlice)
+                MainGameHorizontalSlice.Apply(this);
             FrameCameraOnCommandPost();
+        }
+
+        public void BeginHorizontalSliceChapter(MainGameHorizontalSlice.Chapter chapter)
+        {
+            MainGameHorizontalSlice.PersistChapterForNextPlay(chapter);
+            BeginNewMainGameRunForPlaytest();
         }
 
         /// <summary>World point the opening camera should center (seated mesh, not sector centroid).</summary>
@@ -372,8 +402,17 @@ namespace GameDevTV.RTS.MainGame
             Colony.RealtimeClock = true; // PK item 37: hourly life support and work-hour builds
             MainGameBuilderSites.Hook(this);
 
-            SeedIceFromSectors(home);
-            EnsureCommandPostVisual(home);
+            try { SeedIceFromSectors(home); }
+            catch (System.Exception ex)
+            {
+                Debug.LogError("[MainGameController] Ice seed failed: " + ex.Message);
+            }
+            try { EnsureCommandPostVisual(home); }
+            catch (System.Exception ex)
+            {
+                Debug.LogError("[MainGameController] Command Post visual failed: " + ex.Message);
+                ForceStarshipMesh(home);
+            }
             RefreshHullTiles();
             ArmResourceFogReapply(4f);
             int patchHex = ComputePatchHexRadius(homeCell);
@@ -565,7 +604,8 @@ namespace GameDevTV.RTS.MainGame
                 var def = Resources.Load<BuildingSO>("Buildings/Command Post/Command Post");
                 if (def == null || def.Prefab == null)
                 {
-                    Debug.LogWarning("[MainGameController] Command Post BuildingSO/prefab missing — landing pad will be invisible.");
+                    Debug.LogWarning("[MainGameController] Command Post BuildingSO/prefab missing — placing the Starship mesh directly.");
+                    ForceStarshipMesh(padPos);
                     return;
                 }
 
@@ -574,6 +614,7 @@ namespace GameDevTV.RTS.MainGame
                 if (!go.TryGetComponent(out seated))
                 {
                     commandPostVisual = go;
+                    ForceStarshipMesh(padPos);
                     return;
                 }
 
@@ -602,6 +643,67 @@ namespace GameDevTV.RTS.MainGame
             FrameCameraOnCommandPost();
             MainGameCampLights.RebuildFromBoard(this);
             Debug.Log($"[MainGameController] Command Post seated on pad hex at {padPos}");
+            var seatedMesh = commandPostVisual != null
+                ? commandPostVisual.GetComponentInChildren<MeshFilter>(true)
+                : null;
+            if (seatedMesh == null || seatedMesh.sharedMesh == null)
+                ForceStarshipMesh(padPos);
+        }
+
+        /// <summary>
+        /// The Command Post prefab's materials abort the spawn on WebGL (null material clone).
+        /// Put the Starship mesh on a plain renderer so the hull is in the camp view anyway.
+        /// </summary>
+        void ForceStarshipMesh(Vector3 padPos)
+        {
+            var go = commandPostVisual != null ? commandPostVisual : GameObject.Find("MainGameCommandPost");
+            if (go == null)
+            {
+                go = new GameObject("MainGameCommandPost");
+                go.transform.position = padPos;
+                go.transform.localScale = Vector3.one * 1.42f;
+            }
+            var rend = go.GetComponentInChildren<MeshRenderer>(true);
+            if (rend == null)
+            {
+                var child = new GameObject("Site Mesh");
+                child.transform.SetParent(go.transform, false);
+                child.AddComponent<MeshFilter>();
+                rend = child.AddComponent<MeshRenderer>();
+            }
+            var filter = rend.GetComponent<MeshFilter>();
+            Mesh mesh = null;
+            Material[] mats = null;
+            try
+            {
+                mesh = StarshipCommandPostMesh.Mesh;
+                mats = StarshipCommandPostMesh.Materials;
+            }
+            catch (System.Exception ex)
+            {
+                Debug.LogError("[MainGameController] Starship mesh build failed: " + ex.Message);
+            }
+            if (filter != null && mesh != null) filter.sharedMesh = mesh;
+            Material one = null;
+            if (mats != null)
+            {
+                for (int i = 0; i < mats.Length; i++)
+                    if (mats[i] != null) { one = mats[i]; break; }
+            }
+            if (one == null)
+                one = GameDevTV.RTS.Utilities.TTShader.CreateLit("StarshipFallback");
+            if (one != null)
+            {
+                one.enableInstancing = false;
+                if (mats != null && mats.Length > 1 && mats[0] != null)
+                    rend.sharedMaterials = mats;
+                else
+                    rend.sharedMaterial = one;
+            }
+            rend.enabled = true;
+            go.SetActive(true);
+            commandPostVisual = go;
+            FrameCameraOnCommandPost();
         }
 
         static BuildingSiteSlot FindStartingCommandPad()
@@ -1848,6 +1950,8 @@ namespace GameDevTV.RTS.MainGame
         /// </summary>
         public void BeginNewMainGameRunForPlaytest()
         {
+            MainGameHorizontalSlice.CancelTourForFullRun();
+            ResetProloguePlanetVisuals();
             loadedDiscoveredTypes = null;
             loadedDiscoveredFeatures = null;
             MainGameSurveyMission.Instance?.AbortForPlaytest();
@@ -1874,6 +1978,19 @@ namespace GameDevTV.RTS.MainGame
             var hand = Object.FindAnyObjectByType<GameDevTV.RTS.UI.Containers.BottomBarActionsUI>();
             hand?.ApplyMainGameCompactLayout();
             Debug.Log("[MainGameController] BeginNewMainGameRunForPlaytest — bootstrap applied.");
+        }
+
+        static void ResetProloguePlanetVisuals()
+        {
+            if (!Application.isPlaying) return;
+            var plants = GameObject.Find("Outdoor Plants");
+            if (plants != null)
+                Object.Destroy(plants);
+            GameDevTV.RTS.Environment.ClimateVisualStages.PlanetLookOverride = -1f;
+            MainGamePlanetLookFx.TintGround(Color.white);
+            MainGamePlanetLookFx.Apply(0f, 0f);
+            GameDevTV.RTS.Environment.ClimateVisualStages.Instance?.RecalculateTarget();
+            MainGamePerformanceBudget.ApplyIfNeeded();
         }
     }
 }

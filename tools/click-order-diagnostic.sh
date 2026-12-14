@@ -2,7 +2,7 @@
 # Automated ClickOrderDiagnostic matrix (Play Mode). Exercises real MainGame survey paint orders.
 #
 # Usage:
-#   1. Press Play on Assets/Scenes/Terraforming-Tendencies.unity (MainGame active recommended)
+#   1. Press Play on Assets/MainGame.unity
 #   2. SKIP_ENTER_PLAY=1 ./tools/click-order-diagnostic.sh
 #
 # Env:

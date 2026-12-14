@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using GameDevTV.RTS.MainGame;
+using GameDevTV.RTS.Utilities;
 using UnityEngine;
 
 namespace GameDevTV.RTS.Units
@@ -264,8 +265,10 @@ namespace GameDevTV.RTS.Units
 
         static Material Lit(string name, Color color, float roughness, Color emission)
         {
-            var shader = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
-            var mat = new Material(shader) { name = name, hideFlags = HideFlags.HideAndDontSave };
+            // WebGL fast boot: never new Material(null) when Lit/Standard are missing from the Boot player.
+            var mat = TTShader.CreateLit(name);
+            if (mat == null) return null;
+            mat.hideFlags = HideFlags.HideAndDontSave;
             if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", color);
             if (mat.HasProperty("_Color")) mat.SetColor("_Color", color);
             mat.color = color;

@@ -7,7 +7,7 @@
 #
 # Tips:
 #   - One Game tab visible (Layout > Default helps).
-#   - Press Play on Terraforming-Tendencies; watcher starts capturing when Play is active.
+#   - Press Play on Assets/MainGame.unity; watcher starts capturing when Play is active.
 #   - Ctrl+C stops early; writes summary to metrics.jsonl + frames under OUT_DIR.
 #
 set -euo pipefail

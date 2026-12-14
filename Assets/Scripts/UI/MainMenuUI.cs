@@ -165,8 +165,12 @@ namespace GameDevTV.RTS.UI
             UiPlaythroughUtil.EnsureEventSystem();
             Build();
             RefreshContinue();
-            // Web fast boot: start pulling the game bundles while the player is on the title menu.
-            if (!InPlayScene) GameDevTV.RTS.Utilities.TTFastBoot.StartPreload();
+            // ?play=1 skips the menu so a WebGL check can land straight in a new run.
+            if (Application.platform == RuntimePlatform.WebGLPlayer
+                && (Application.absoluteURL ?? "").IndexOf("play=1", System.StringComparison.Ordinal) >= 0)
+                LaunchNewNow(0);
+            // Do not StartPreload here: pulling the ~150 MB resource bundle on menu open fights the first
+            // paint and makes "fast boot" feel slow. EnterGameplay still preloads before MainGame.
             EventSystem.current?.SetSelectedGameObject(newGameButton != null ? newGameButton.gameObject : null);
         }
 

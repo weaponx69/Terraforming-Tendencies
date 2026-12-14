@@ -124,6 +124,8 @@ namespace GameDevTV.RTS.MainGame
             return null;
         }
 
+        public static string ButtonsDumpPublic() => ButtonsDump();
+
         static string ButtonsDump()
         {
             var sb = new StringBuilder();
@@ -241,7 +243,7 @@ namespace GameDevTV.RTS.MainGame
             if (cont != null) { cont.onClick.Invoke(); return "act:continue"; }
             // Play like a person: Next shift lets the clock run (days off, builds and rest happen on clock days).
             // Pressing only Pause + End Shift leaves the Deep-Core build and crew mood stuck (see PK proposed item, GB-46).
-            var pause = Find(s => s == "Next week");
+            var pause = Find(s => s == "Next week") ?? Find(s => s == "Next shift");
             if (pause != null)
             {
                 if (shotReportWeek != c.Week)

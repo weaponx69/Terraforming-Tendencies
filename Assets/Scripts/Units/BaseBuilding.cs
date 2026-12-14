@@ -266,9 +266,11 @@ namespace GameDevTV.RTS.Units
 
             if (MainRenderer != null && primaryMaterial == null)
             {
-                primaryMaterial = GameDevTV.RTS.MainGame.MainGameController.IsActive
-                    ? MainRenderer.sharedMaterial
-                    : MainRenderer.material;
+                // .material clones sharedMaterial. A missing WebGL material is null and that clone throws
+                // ArgumentNullException("source"), which aborted the Command Post every boot frame.
+                primaryMaterial = MainRenderer.sharedMaterial != null && !GameDevTV.RTS.MainGame.MainGameController.IsActive
+                    ? MainRenderer.material
+                    : MainRenderer.sharedMaterial;
             }
 
             if (navMeshObstacle == null)

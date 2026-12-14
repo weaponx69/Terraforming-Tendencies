@@ -109,6 +109,20 @@ namespace GameDevTV.RTS.MainGame
             }
         }
 
+        /// <summary>
+        /// Visual home on the decks. Needs still win (galley, rest bay, bunks, flight watch).
+        /// Healthy lounge crew otherwise leave the lower deck empty: growers stand by the racks,
+        /// and one of every three sits in the mess.
+        /// </summary>
+        public static StarshipRoom LivingRoom(ColonistAboardSpot spot, int colonistId, bool grower)
+        {
+            var room = RoomFor(spot, colonistId);
+            if (room != StarshipRoom.Lounge) return room;
+            if (grower) return StarshipRoom.Hydroponics;
+            if (Mathf.Abs(colonistId) % 3 == 1) return StarshipRoom.Galley;
+            return room;
+        }
+
         public static bool InsideHull(Vector3 m)
         {
             if (m.x <= StarshipCommandPostMesh.AftX || m.x >= StarshipCommandPostMesh.TipX) return false;

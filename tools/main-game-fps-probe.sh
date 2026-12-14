@@ -8,7 +8,7 @@ WAIT="${WAIT_SEC:-1.05}"
 unity status --format json | python3 -c "import sys,json; d=json.load(sys.stdin); assert d['data']['instances'][0]['state']=='ready'" >/dev/null
 playing="$(unity command eval 'return UnityEditor.EditorApplication.isPlaying;' --json --timeout 20 2>/dev/null | python3 -c "import sys,json; r=json.load(sys.stdin).get('data',{}).get('result',{}).get('result'); print('yes' if r is True else 'no')" || echo no)"
 if [[ "$playing" != "yes" ]]; then
-  echo "Enter Play on Assets/Scenes/Terraforming-Tendencies.unity first (or run playthrough bootstrap)."
+  echo "Enter Play on Assets/MainGame.unity first (or run playthrough bootstrap)."
   exit 2
 fi
 echo "Warm-up 3s (FPS counter uses 1s windows)..."

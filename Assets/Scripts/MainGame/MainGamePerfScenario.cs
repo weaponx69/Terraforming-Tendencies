@@ -19,6 +19,18 @@ namespace GameDevTV.RTS.MainGame
             RequestFilledRun
             || System.Environment.GetEnvironmentVariable(EnvVar) == "1";
 
+        /// <summary>Spawn completed meshes for every building id on the board (horizontal slice snapshots).</summary>
+        public static void SpawnBoardBuildingsFromState(MainGameController ctrl)
+        {
+            if (ctrl?.Colony == null) return;
+            SpawnAllFinished(ctrl, MainGameBuildingId.Aquifer);
+            SpawnAllFinished(ctrl, MainGameBuildingId.Oxygen);
+            SpawnAllFinished(ctrl, MainGameBuildingId.Solar);
+            SpawnAllFinished(ctrl, MainGameBuildingId.Habitat);
+            SpawnAllFinished(ctrl, MainGameBuildingId.RegolithProcessor);
+            MainGameMineExtractor.RebindFinishedMines();
+        }
+
         public static void Apply(MainGameController ctrl)
         {
             RequestFilledRun = false;
@@ -266,6 +278,10 @@ namespace GameDevTV.RTS.MainGame
                 MainGameBuildingId.Aquifer => LoadSo("Water Ice Aquifer", "Cards/WaterIceAquiferCard"),
                 MainGameBuildingId.Oxygen => LoadSo("Atmosphere Processor", "Cards/OxygenProcessorCard"),
                 MainGameBuildingId.Habitat => LoadSo("Habitat", "Cards/HabitatCard"),
+                MainGameBuildingId.Solar => LoadSo("Solar Array", "Cards/SolarArrayCard")
+                    ?? LoadSo("Solar Panel", "Cards/SolarPanelCard"),
+                MainGameBuildingId.RegolithProcessor => LoadSo("Deep-Core Mining Laser", "Cards/DeepCoreMiningLaserCard")
+                    ?? LoadSo("Regolith Processor", "Cards/RegolithProcessorCard"),
                 MainGameBuildingId.WindTurbine => LoadSo("Windmill", "Cards/GeothermalGeneratorCard"),
                 _ => null
             };

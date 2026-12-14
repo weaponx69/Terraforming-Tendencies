@@ -176,5 +176,35 @@ namespace GameDevTV.RTS.Tests
             Assert.IsNull(site.Find(StarshipCommandPostMesh.LandingPadName));
             Assert.AreEqual(0.5f, site.position.y, 0.01f);
         }
+
+        [Test]
+        public void LandingPad_BermSkirt_IsWalkableAboveTerrain()
+        {
+            // Steep enough that Seat builds a berm; walkers must stand on the skirt, not under it.
+            StarshipCommandPostMesh.GroundSamplerOverride = w => 1f + 0.2f * w.x;
+            var cp = MakeShip();
+            var site = cp.Find("Site Mesh");
+            StarshipCommandPostMesh.Seat(site);
+            Assert.IsNotNull(site.Find(StarshipCommandPostMesh.LandingPadName), "sloped ground builds a berm pad");
+            bool found = false;
+            for (float ang = 0f; ang < Mathf.PI * 2f; ang += 0.2f)
+            {
+                for (float r = 3f; r <= 14f; r += 0.4f)
+                {
+                    Vector3 p = site.position + new Vector3(Mathf.Cos(ang) * r, 0f, Mathf.Sin(ang) * r);
+                    if (StarshipCommandPostMesh.InsideVisualFootprint(cp, p, 0f)) continue;
+                    float terrain = StarshipCommandPostMesh.GroundSamplerOverride(p);
+                    if (!StarshipCommandPostMesh.LandingPadHeightAt(p, out float padY)) continue;
+                    if (padY <= terrain + 0.03f) continue;
+                    Assert.Greater(padY, terrain + 0.03f, "berm skirt height is above buried terrain at " + p);
+                    float stand = StarshipCommandPostMesh.PadGroundY(cp, p, terrain);
+                    Assert.AreEqual(padY, stand, 1e-4f, "PadGroundY uses the berm, so feet are not under the mesh");
+                    found = true;
+                    break;
+                }
+                if (found) break;
+            }
+            Assert.IsTrue(found, "expected at least one berm-skirt sample outside the ship footprint");
+        }
     }
 }

@@ -468,6 +468,13 @@ namespace GameDevTV.RTS.MainGame
             var probe = GameObject.CreatePrimitive(PrimitiveType.Sphere);
             probe.SetActive(false);
             var template = probe.GetComponent<MeshRenderer>().sharedMaterial;
+            if (template == null)
+                template = GameDevTV.RTS.Utilities.TTShader.CreateLit("FloraTemplate");
+            if (template == null)
+            {
+                UnityEngine.Object.Destroy(probe);
+                return;
+            }
             var sphere = probe.GetComponent<MeshFilter>().sharedMesh;
             var cyl = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
             cyl.SetActive(false);
@@ -839,7 +846,10 @@ namespace GameDevTV.RTS.MainGame
         {
             PlantCover = Math.Max(0f, plantCover);
             PlanetOxygen = Math.Max(0f, oxygen);
+            if (plantCover > 0.5f) HasOutdoorPlants = true;
         }
+
+        public void DebugMarkOutdoorPlants() => HasOutdoorPlants = true;
 
         // ---------------- Projects ----------------
 

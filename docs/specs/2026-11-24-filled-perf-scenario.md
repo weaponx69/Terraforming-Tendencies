@@ -6,7 +6,7 @@ Soak-test **FPS and panning** with a mid-run colony: surveyed trail, finished bu
 
 ## How to run
 
-1. Enter Play on `Terraforming-Tendencies`.
+1. Enter Play on `Assets/MainGame.unity`.
 2. Unity CLI or eval:
 
    `MainGameController.Instance.BeginFilledPerfRun();`

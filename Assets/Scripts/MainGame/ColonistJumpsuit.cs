@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using GameDevTV.RTS.Utilities;
 using UnityEngine;
 using UnityEngine.Rendering;
 
@@ -44,7 +45,8 @@ namespace GameDevTV.RTS.MainGame
 
         static Material Mat(Material baseMat, Color c, string name, float smooth)
         {
-            var m = baseMat != null ? new Material(baseMat) : new Material(Shader.Find("Universal Render Pipeline/Lit"));
+            var m = baseMat != null ? new Material(baseMat) : TTShader.CreateLit("Jumpsuit_" + name);
+            if (m == null) return null;
             m.name = "Jumpsuit_" + name;
             m.enableInstancing = true;
             if (m.HasProperty("_BaseMap")) m.SetTexture("_BaseMap", null);

@@ -432,6 +432,15 @@ namespace GameDevTV.RTS.MainGame
             return true;
         }
 
+        static bool ColonistIsGrower(int colonistId)
+        {
+            var roster = MainGameController.Instance?.Colony?.Roster;
+            if (roster == null) return false;
+            for (int i = 0; i < roster.Count; i++)
+                if (roster[i].Id == colonistId) return roster[i].Has(ColonistTrait.Grower);
+            return false;
+        }
+
         void UpdateShipInterior(float dt)
         {
             var inside = MainGameStarshipInterior.Ensure();
@@ -471,7 +480,10 @@ namespace GameDevTV.RTS.MainGame
                     ClearPose(d); // left the ship: no furniture pose follows them out
                     continue;
                 }
-                var want = d.HasBrain ? StarshipInteriorDeck.RoomFor(d.Behaviour.Aboard, d.ColonistId) : StarshipRoom.Lounge;
+                var want = StarshipInteriorDeck.LivingRoom(
+                    d.HasBrain ? d.Behaviour.Aboard : ColonistAboardSpot.Lounge,
+                    d.ColonistId,
+                    ColonistIsGrower(d.ColonistId));
                 int slot = roomFill[(int)want]++;
                 if (!d.InShip || d.ShipVer != ver)
                 {
@@ -769,9 +781,29 @@ namespace GameDevTV.RTS.MainGame
             d.Via.Clear();
             d.ViaAt = 0;
             d.RouteTo = d.To;
+            Vector3 from = d.T != null ? d.T.position : d.From;
             if (steerCp != null)
-                GameDevTV.RTS.Units.StarshipCommandPostMesh.RouteAroundHull(steerCp, d.T.position, d.To, d.Via,
+                GameDevTV.RTS.Units.StarshipCommandPostMesh.RouteAroundHull(steerCp, from, d.To, d.Via,
                     GameDevTV.RTS.Units.StarshipCommandPostMesh.RouteClearWorld, visualFootprint: true);
+            // Walk time matches the detour (PK 41/42B), not the straight chord — otherwise SteerGiveUp cuts through the ship.
+            float pace = d.PendingEnter ? Mathf.Clamp(d.BrainPace, 0.5f, 1f) : 1f;
+            float remain = RouteFlatLength(from, d.Via, d.To) / (VisualWalkSpeed * pace);
+            d.Duration = Mathf.Max(0.4f, d.SteerT + remain);
+        }
+
+        static float RouteFlatLength(Vector3 from, List<Vector3> via, Vector3 to)
+        {
+            float len = 0f;
+            Vector3 prev = from;
+            if (via != null)
+                for (int i = 0; i < via.Count; i++)
+                {
+                    float dx = via[i].x - prev.x, dz = via[i].z - prev.z;
+                    len += Mathf.Sqrt(dx * dx + dz * dz);
+                    prev = via[i];
+                }
+            float ex = to.x - prev.x, ez = to.z - prev.z;
+            return len + Mathf.Sqrt(ex * ex + ez * ez);
         }
 
         /// <summary>
@@ -791,12 +823,21 @@ namespace GameDevTV.RTS.MainGame
             }
             else if ((d.RouteTo - d.To).sqrMagnitude > 1e-4f) PlanRoute(d);
             d.SteerT += dt;
-            if (d.SteerT > d.Duration * 2.5f + 8f) d.SteerGiveUp = true; // never strand anyone: finish with the straight glide
+            // Stuck too long: hurry along the planned via (never a straight cut through the hull / berm).
+            if (d.SteerT > d.Duration * 2.5f + 8f) d.SteerGiveUp = true;
             Vector3 pos = d.T.position;
             bool onVia = d.ViaAt < d.Via.Count;
             Vector3 target = onVia ? d.Via[d.ViaAt] : d.To;
             float step = VisualWalkSpeed * dt * (d.PendingEnter ? d.BrainPace : 1f); // PK 42C: own pace on their own walk aboard only
-            if (d.SteerGiveUp) p = Vector3.MoveTowards(pos, d.To, step);
+            if (d.SteerGiveUp)
+            {
+                float hurry = step * 2f;
+                if (onVia) p = Vector3.MoveTowards(pos, target, hurry);
+                else if (steerHull != null && (steerHull(pos) || steerHull(d.To)
+                    || steerHull(new Vector3((pos.x + d.To.x) * 0.5f, pos.y, (pos.z + d.To.z) * 0.5f))))
+                    p = MainGameWalkSteering.Step(pos, d.To, hurry, steerGround, steerHull, footprints, null, ref d.SteerSide);
+                else p = Vector3.MoveTowards(pos, d.To, hurry);
+            }
             else
             {
                 steerOthers.Clear();
@@ -805,9 +846,9 @@ namespace GameDevTV.RTS.MainGame
                 p = MainGameWalkSteering.Step(pos, target, step, steerGround, steerHull, footprints, steerOthers, ref d.SteerSide);
             }
             float fx = p.x - target.x, fz = p.z - target.z;
-            if (onVia && !d.SteerGiveUp && fx * fx + fz * fz < 0.3f * 0.3f) d.ViaAt++;
+            if (onVia && fx * fx + fz * fz < 0.3f * 0.3f) d.ViaAt++;
             float ex = p.x - d.To.x, ez = p.z - d.To.z;
-            bool arrived = d.ViaAt >= d.Via.Count && ex * ex + ez * ez < 1e-6f || d.SteerGiveUp && (p - d.To).sqrMagnitude < 1e-6f;
+            bool arrived = d.ViaAt >= d.Via.Count && ex * ex + ez * ez < 1e-6f;
             if (arrived) { p = d.To; d.Steering = false; }
             d.Progress = arrived ? 1f : Mathf.Clamp(d.SteerT / Mathf.Max(0.01f, d.Duration), 0.001f, 0.999f);
             return true;
@@ -1832,7 +1873,8 @@ namespace GameDevTV.RTS.MainGame
                 {
                     float fallback = pos.y - DotLift;
                     float ground = ColonyTileGrid.SampleGroundY(pos);
-                    if (Mathf.Abs(ground - fallback) > 1.5f) ground = fallback;
+                    // Reject wild downward spikes only — climbing onto the landing-pad berm can exceed 1.5 world units.
+                    if (ground < fallback - 1.5f) ground = fallback;
                     ground = PadGround(pos, ground);
                     d.GroundY = ground;
                     d.HasGround = true;

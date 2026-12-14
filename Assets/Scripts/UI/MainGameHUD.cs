@@ -496,6 +496,7 @@ namespace GameDevTV.RTS.UI
             var meters = new StringBuilder();
             meters.Append("SAT ").Append(colony.Satisfaction)
                 .Append(" · Faith ").Append(colony.Faith)
+                .Append(" · ").Append(MainGameEarthDependence.MeterChip(colony))
                 .Append(" · AIR ").Append(colony.Oxygen).Append('/').Append(need).Append(" a week")
                 .Append(" · ").Append(runway > 1000 ? "inf" : (runway * MainGameColonyTime.DaysPerWeek).ToString("0")).Append(" days left")
                 .Append(" · beds ").Append(colony.TotalBeds()).Append('/').Append(colony.Colonists)

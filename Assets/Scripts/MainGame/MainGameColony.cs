@@ -467,6 +467,12 @@ namespace GameDevTV.RTS.MainGame
 
         public void DebugLandShuttle() => ShuttleLanded = true;
 
+        public void DebugSetShuttleLandWeek(int landWeek)
+        {
+            ShuttleLandWeek = landWeek;
+            ShuttleLanded = false;
+        }
+
         /// <summary>
         /// Set by the controller: true for a board tile under the Starship Command Post's hull. Derived from the seated
         /// ship at board sync (never saved), so old saves just get it again. Null in tests / before the ship is seated.
@@ -1254,6 +1260,8 @@ namespace GameDevTV.RTS.MainGame
                 MainGameGuidance.AppendGuideBlock(sb, this);
             }
 
+            sb.AppendLine(MainGameEarthDependence.DetailBlock(this));
+            sb.AppendLine();
             AppendHazardSummary(sb);
             sb.AppendLine("COLONISTS");
             sb.Append(Colonists).Append(" people · ");
@@ -2251,7 +2259,8 @@ namespace GameDevTV.RTS.MainGame
                 Board.FirstIceTiles.Add(best);
         }
 
-        bool AnyCompleteAquiferReachingIce()
+        /// <summary>Finished Ice Aquifer within harvest range of revealed ice (Earth Dependence water recipe, t601u).</summary>
+        public bool AnyCompleteAquiferReachingIce()
         {
             foreach (var t in Board.Tiles)
             {

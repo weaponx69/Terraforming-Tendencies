@@ -32,6 +32,11 @@ namespace GameDevTV.RTS.MainGame
         // PK 32 (b) reactor tiers (APPROVED 2026-12-05, Brian t81u). Appended: saves store the int.
         /// <summary>Industry: unlocks the tier 3 Colony Reactor. After Keep Playing, needs a finished Small Nuclear Reactor.</summary>
         ColonyReactor = 12,
+        // PK t601u Earth Dependence — local recipes that clear late meter categories (buildings land with t607).
+        /// <summary>Fabrication: local electronics / printed circuits. Clears Earth Dependence Electronics.</summary>
+        LocalElectronics = 13,
+        /// <summary>Colony: local medicine production. Clears Earth Dependence Medicine.</summary>
+        LocalMedicine = 14,
     }
 
     /// <summary>PK 26 tiers, in tree order.</summary>
@@ -86,6 +91,12 @@ namespace GameDevTV.RTS.MainGame
             new() { Id = MainGameResearchId.ColonyReactor, Name = "Colony Reactor", Tier = MainGameTechTier.Industry, Points = MainGameData.ColonyReactorResearchPoints, NeedsLab = true,
                 AnyOf = new[] { MainGameResearchId.SmallNuclearReactor },
                 Unlocks = new[] { MainGameBuildingId.ColonyReactor }, What = "Tier 3 reactor (power 5) for the industrial base, with wider rings" },
+            new() { Id = MainGameResearchId.LocalElectronics, Name = "Printed Electronics", Tier = MainGameTechTier.Industry, Points = 12, NeedsLab = true,
+                AnyOf = new[] { MainGameResearchId.RegolithProcessing },
+                What = "Local printed circuits and controllers — colony no longer needs Earth electronics drops (Earth Dependence)" },
+            new() { Id = MainGameResearchId.LocalMedicine, Name = "Medical Bay", Tier = MainGameTechTier.Survival, Points = 10, NeedsLab = true,
+                AnyOf = new[] { MainGameResearchId.ScienceLab },
+                What = "Local medicine and clinic stores — colony no longer needs Earth medical drops (Earth Dependence)" },
         };
 
         /// <summary>Nodes PK 26 lists that are not built yet (shown as "coming later", not researchable).</summary>

@@ -6,6 +6,19 @@ namespace GameDevTV.RTS.EditorTools
     public static class MainGamePlaythroughMenu
     {
         const string ShellPath = "tools/main-game-ui-playthrough.sh";
+        const string FullShellPath = "tools/main-game-full-playthrough.sh";
+
+        [MenuItem("Terraforming Tendencies/MainGame/Run FULL game playthrough (see shell)")]
+        public static void ShowFullPlaythroughInstructions()
+        {
+            EditorUtility.DisplayDialog(
+                "Full game playthrough",
+                "Prologue UI + terraform chapter bot to living-planet win:\n\n"
+                + "  ./" + FullShellPath + "\n\n"
+                + "Retry: ./tools/main-game-full-playthrough-until-win.sh\n\n"
+                + "docs/specs/2026-12-14-full-game-playthrough-harness.md",
+                "OK");
+        }
 
         [MenuItem("Terraforming Tendencies/MainGame/Run player UI playthrough (see shell)")]
         public static void ShowPlaythroughInstructions()

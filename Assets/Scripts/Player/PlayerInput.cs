@@ -96,6 +96,7 @@ namespace GameDevTV.RTS.Player
         const float RightLookDegPerPixel = 0.15f; // same as the spectate mouselook
         bool rightLookPressed;
         bool rightLookEngaged;
+        Vector2 rightLookSamplePos;
         bool rightLookSuppressRelease;
         bool rightLookCursorLocked;
         Vector2 rightLookPressPos;
@@ -165,8 +166,13 @@ namespace GameDevTV.RTS.Player
         }
 
         /// <summary>After planet boot when PlayerInput was created late or scene camera was never centered.</summary>
+        bool mainGameOpeningCameraReady;
+        /// <summary>Scroll, look, or pan already happened. Opening framing must not snap the camera back.</summary>
+        bool mainGamePlayerMovedCamera;
+
         public void RefreshMainGameCameraAfterPlanet()
         {
+            if (mainGameOpeningCameraReady) return;
             Camera output = playerCamera != null ? playerCamera : Camera.main;
             if (output != null)
             {
@@ -190,10 +196,12 @@ namespace GameDevTV.RTS.Player
             if (mainGameSlice)
             {
                 ApplyMainGameDefaultZoom();
-                mainGameOrbitBack = Vector3.back;
+                if (!mainGamePlayerMovedCamera)
+                    mainGameOrbitBack = Vector3.back;
                 RefreshMainGameOrbitHeadingFromCamera();
                 SyncMainGameClipPlanes();
             }
+            mainGameOpeningCameraReady = true;
         }
 
         /// <summary>True while a building card ghost is on the map. Escape cancels it instead of opening pause.</summary>
@@ -228,6 +236,8 @@ namespace GameDevTV.RTS.Player
         /// <summary>Opening / camp reset — pan focus to the Command Post pad and snap tactical view.</summary>
         public void FrameMainGameStartOnCamp(Vector3 campWorld)
         {
+            // A failed boot used to call this every frame and put the zoom back, so the wheel looked dead.
+            if (mainGamePlayerMovedCamera) return;
             if (cameraTarget == null)
                 EnsureCameraTargetExists();
             Vector3 framePoint = campWorld;
@@ -626,6 +636,7 @@ namespace GameDevTV.RTS.Player
         /// </summary>
         void ReleaseMainGameBootFraming()
         {
+            mainGamePlayerMovedCamera = true;
             if (mainGameBootCampFrameUntil > 0f) mainGameBootCampFrameUntil = 0f;
             // Player camera input always wins over an automatic fly (it used to fight the fly's lerp every frame).
             if (activeCameraFly != null)
@@ -718,6 +729,7 @@ namespace GameDevTV.RTS.Player
         public void ApplyMainGameDefaultZoom()
         {
             if (cinemachineFollow == null) return;
+            if (mainGamePlayerMovedCamera) return;
             float factor = MainGameDefaultZoomFactor();
             targetZoomDistance = startingFollowOffset.y * factor;
             // In a live MainGame that factor lands near the ground (~16 m slant) and reads as a
@@ -1450,13 +1462,14 @@ namespace GameDevTV.RTS.Player
             HandleDemolishHotkey();
             HandleMainGameChromeHotkey();
             HandleCheats();
+            // WebGL often has no Input System mouse yet; zoom and right-look still read the browser.
+            HandleZooming();
+            TickRightMouseLook();
             if (Mouse.current == null) return;
             HandleHexHover();
             HandleMainGameScrollPan();
-            HandleZooming();
             HandleRotation();
             HandleGhost();
-            TickRightMouseLook();
             HandleRightClick();
             HandleDragSelect();
         }
@@ -2998,14 +3011,24 @@ namespace GameDevTV.RTS.Player
         void TickRightMouseLook()
         {
             var mouse = Mouse.current;
-            if (mouse == null) return;
+            var web = GameDevTV.RTS.Utilities.TTWebWheel.Read();
+            // WebGL: the Input System often never sets the right button or mouse.delta.
+            // The page records the right button and pointer movement; the old input is the editor path.
+            bool rightDown = (mouse != null && mouse.rightButton.wasPressedThisFrame)
+                || Input.GetMouseButtonDown(1) || web.RightDown;
+            bool rightHeld = (mouse != null && mouse.rightButton.isPressed)
+                || Input.GetMouseButton(1) || web.Right;
+            Vector2 pos = mouse != null ? mouse.position.ReadValue() : (Vector2)Input.mousePosition;
 
-            if (!rightLookPressed && mouse.rightButton.wasPressedThisFrame
-                && !RightLookBlocked() && !PointerOverGameplayHud())
+            // The card hand does not use the right button. Blocking look there made orbit die
+            // whenever the cursor rested on a card.
+            if (!rightLookPressed && rightDown
+                && !RightLookBlocked() && !BriefingPointerUnderCursor())
             {
                 rightLookPressed = true;
                 rightLookEngaged = false;
-                rightLookPressPos = mouse.position.ReadValue();
+                rightLookPressPos = pos;
+                rightLookSamplePos = pos;
             }
 
             if (!rightLookPressed)
@@ -3022,7 +3045,7 @@ namespace GameDevTV.RTS.Player
                 return;
             }
 
-            if (!mouse.rightButton.isPressed)
+            if (!rightHeld)
             {
                 // Release after a look drag: swallow this release so no context menu / cancel / move order fires.
                 if (rightLookEngaged) rightLookSuppressRelease = true;
@@ -3034,18 +3057,28 @@ namespace GameDevTV.RTS.Player
 
             if (!rightLookEngaged)
             {
-                float moved = Vector2.Distance(mouse.position.ReadValue(), rightLookPressPos);
+                float moved = Vector2.Distance(pos, rightLookPressPos);
+                if (web.Right && (web.Dx != 0 || web.Dy != 0)) moved = Mathf.Max(moved, 8f);
                 if (IsRightLookDrag(moved, Screen.dpi))
                 {
                     rightLookEngaged = true;
-                    SetRightLookCursorLock(true);
+                    rightLookSamplePos = pos;
+                    // Pointer lock in the browser rejects the gesture and then reports no movement.
+                    if (Application.platform != RuntimePlatform.WebGLPlayer)
+                        SetRightLookCursorLock(true);
                     GameDevTV.RTS.UI.MainGameCameraTeach.NoteRightLook(); // first-run camera teaching (Brian t406u)
                 }
             }
 
             if (rightLookEngaged)
             {
-                Vector2 d = mouse.delta.ReadValue();
+                Vector2 d = mouse != null ? mouse.delta.ReadValue() : Vector2.zero;
+                Vector2 step = pos - rightLookSamplePos;
+                rightLookSamplePos = pos;
+                if (step.sqrMagnitude > d.sqrMagnitude) d = step;
+                // Browser movementY is positive downward. Unity's mouse delta y is positive upward.
+                if (web.Dx != 0 || web.Dy != 0)
+                    d = new Vector2(web.Dx, -web.Dy);
                 if (d.sqrMagnitude > 0.0001f)
                 {
                     Vector3 back = mainGameOrbitBack;
@@ -3774,19 +3807,28 @@ namespace GameDevTV.RTS.Player
 
         private void HandleZooming()
         {
-            if (cinemachineFollow == null) return;
+            bool mainGameZoom = MainGameController.IsActive || MainGameController.IsMainGamePlayScene();
+            if (cinemachineFollow == null && !mainGameZoom) return;
 
             float minZoom = MainGameController.IsActive ? MainGameMinZoomDistance() : cameraConfig.MinZoomDistance;
 
-            // Hand strip / Colony Acts own the wheel while hovered — don't zoom the camera.
-            bool uiOwnsWheel = BottomBarActionsUI.IsPointerOverHandStrip
+            // The hand owns the wheel only while it has cards past the edge. A short hand used to
+            // swallow zoom (and feel like the wheel died) whenever the cursor crossed a card.
+            bool uiOwnsWheel = BottomBarActionsUI.HandWantsWheel
                 || ActiveObjectivesUI.IsPointerOverActsPanel
                 || PointerOverScrollableUi();
 
             // Mouse scroll zoom (vertical only — horizontal / Shift+vertical pan in HandleMainGameScrollPan).
+            // Editor: Input System scroll, positive = up = zoom in.
+            // WebGL: that value stays 0. The page stores wheel deltaY (positive = down) and the old
+            // input's mouseScrollDelta still receives the browser wheel.
+            float scroll = Mouse.current != null ? Mouse.current.scroll.y.ReadValue() : 0f;
+            float legacy = Input.mouseScrollDelta.y;
+            if (Mathf.Abs(legacy) > Mathf.Abs(scroll)) scroll = legacy;
+            int browserWheel = GameDevTV.RTS.Utilities.TTWebWheel.TakeNotches();
+            if (browserWheel != 0) scroll = -Mathf.Sign(browserWheel);
             bool shiftScrollPan = Keyboard.current != null && Keyboard.current.shiftKey.isPressed
-                && Mathf.Abs(Mouse.current.scroll.y.ReadValue()) > 0.01f;
-            float scroll = Mouse.current.scroll.y.ReadValue();
+                && Mathf.Abs(scroll) > 0.01f;
             if (!uiOwnsWheel && !shiftScrollPan && Mathf.Abs(scroll) > 0.01f)
             {
                 // Normalize scroll to get consistent zoom speeds across all operating systems and mice
@@ -3799,18 +3841,17 @@ namespace GameDevTV.RTS.Player
             }
             
             // Keyboard zoom (Page Up/Page Down) for CLI testing
-            if (Keyboard.current.pageUpKey.isPressed)
+            if (Keyboard.current != null && Keyboard.current.pageUpKey.isPressed)
             {
                 targetZoomDistance -= cameraConfig.ZoomSpeed * Time.deltaTime * 10f;
             }
-            else if (Keyboard.current.pageDownKey.isPressed)
+            else if (Keyboard.current != null && Keyboard.current.pageDownKey.isPressed)
             {
                 targetZoomDistance += cameraConfig.ZoomSpeed * Time.deltaTime * 10f;
             }
             
             targetZoomDistance = Mathf.Clamp(targetZoomDistance, minZoom, ResolveMaxZoomDistance());
 
-            bool mainGameZoom = MainGameController.IsActive || MainGameController.IsMainGamePlayScene();
             if (mainGameZoom)
             {
                 const float zoomSmooth = 10f;
@@ -3922,6 +3963,9 @@ namespace GameDevTV.RTS.Player
             return wheelUiOver;
         }
 
+        static bool BriefingPointerUnderCursor() =>
+            MainGameHUD.Instance != null && MainGameHUD.Instance.BriefingPointerBlocksWorldAtPointer();
+
         static bool PointerOverGameplayHud()
         {
             if (BottomBarActionsUI.IsPointerOverHandStrip) return true;
@@ -3930,8 +3974,14 @@ namespace GameDevTV.RTS.Player
             // then left the camera dead too.)
             if (MainGameHUD.Instance != null && MainGameHUD.Instance.BriefingPointerBlocksWorldAtPointer())
                 return true;
-            if (EventSystem.current == null) return false;
+            if (EventSystem.current == null || Mouse.current == null) return false;
+            // WebGL: IsPointerOverGameObject() stays true over empty ground, and a broad raycast
+            // was still treating the view as HUD, so hold-right look never started.
+#if UNITY_WEBGL && !UNITY_EDITOR
+            return false;
+#else
             return EventSystem.current.IsPointerOverGameObject();
+#endif
         }
 
         /// <summary>Hold WASD / arrows — smooth pan across the full torus patch (MainGame).</summary>
@@ -3970,6 +4020,8 @@ namespace GameDevTV.RTS.Player
             if (uiOwnsWheel) return;
 
             Vector2 scroll = Mouse.current.scroll.ReadValue();
+            int browserWheel = GameDevTV.RTS.Utilities.TTWebWheel.TakeNotches();
+            if (browserWheel != 0) scroll.y = -Mathf.Sign(browserWheel);
             if (scroll.sqrMagnitude < 0.01f) return;
             if (PointerOverScrollableUi()) return;
 

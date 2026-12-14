@@ -1,8 +1,10 @@
 using System;
 using System.Collections;
+using System.Runtime.InteropServices;
 using System.Collections.Generic;
 using TMPro;
 using UnityEngine;
+using UnityEngine.InputSystem;
 using UnityEngine.AddressableAssets;
 using UnityEngine.ResourceManagement.AsyncOperations;
 using UnityEngine.ResourceManagement.ResourceLocations;
@@ -40,16 +42,23 @@ namespace GameDevTV.RTS.Utilities
             return base.Load(path, systemTypeInstance);
         }
 
-        // Shader.Find only sees shaders in the main build; the ones that came with the bundles are found among loaded shaders.
+        // Shader.Find only sees shaders in the main player data. Bundle-loaded shaders (and Always Included
+        // ones that WebGL still fails to resolve by name) are found by scanning already-loaded Shader objects.
+        // Do NOT gate that scan on map.Count — MainGame mesh builders can run before Resources preload finishes.
         static readonly Dictionary<string, Shader> shaderCache = new();
         protected override Shader FindShaderByName(string name)
         {
+            if (string.IsNullOrEmpty(name)) return null;
             var found = base.FindShaderByName(name);
-            if (found == null) Debug.LogWarning("[TT_SHADER_MISS] Shader.Find('" + name + "') not in main data; checking loaded shaders");
-            if (found != null || map.Count == 0 || string.IsNullOrEmpty(name)) return found;
+            if (found != null) return found;
             if (shaderCache.TryGetValue(name, out var cached) && cached != null) return cached;
+            Debug.LogWarning("[TT_SHADER_MISS] Shader.Find('" + name + "') not in main data; checking loaded shaders");
             foreach (var sh in Resources.FindObjectsOfTypeAll<Shader>())
-                if (sh != null && sh.name == name) { shaderCache[name] = sh; return sh; }
+            {
+                if (sh == null || sh.name != name) continue;
+                shaderCache[name] = sh;
+                return sh;
+            }
             return null;
         }
 
@@ -67,6 +76,125 @@ namespace GameDevTV.RTS.Utilities
                     if (o != null && (systemTypeInstance == null || systemTypeInstance.IsInstanceOfType(o)) && !all.Contains(o)) all.Add(o);
             }
             return all.ToArray();
+        }
+    }
+
+    /// <summary>
+    /// Safe Shader.Find / Material creation for WebGL fast boot. Never calls <c>new Material(null)</c> —
+    /// that ArgumentNullException was aborting SyncBoardFromPlanet (Starship missing, shader spam).
+    /// </summary>
+    public static class TTShader
+    {
+        static readonly string[] LitChain =
+        {
+            "Universal Render Pipeline/Lit",
+            "Universal Render Pipeline/Simple Lit",
+            "Universal Render Pipeline/Unlit",
+            "TT/WebGLUnlit",
+            "Standard",
+            "Unlit/Color",
+            "Sprites/Default"
+        };
+
+        static readonly string[] UnlitChain =
+        {
+            "Universal Render Pipeline/Unlit",
+            "TT/WebGLUnlit",
+            "Unlit/Color",
+            "Sprites/Default",
+            "Universal Render Pipeline/Lit"
+        };
+
+        /// <summary>Shader asset kept in Boot Resources (not Addressables) so WebGL fast-boot always has a fallback.</summary>
+        static Shader BootFallback()
+        {
+            var fromRes = Resources.Load<Shader>("TT/WebGLUnlit");
+            if (fromRes != null) return fromRes;
+            return Shader.Find("TT/WebGLUnlit") ?? Shader.Find("Sprites/Default") ?? Shader.Find("Unlit/Color");
+        }
+
+        /// <summary>Resolve the first available shader from <paramref name="names"/>, then a hard fallback.</summary>
+        public static Shader Resolve(params string[] names)
+        {
+            if (names != null)
+            {
+                for (int i = 0; i < names.Length; i++)
+                {
+                    string n = names[i];
+                    if (string.IsNullOrEmpty(n)) continue;
+                    var s = Shader.Find(n);
+                    if (s != null) return s;
+                }
+            }
+            var last = BootFallback();
+            if (last == null)
+                Debug.LogError("[TTShader] No shader available (Boot TT/WebGLUnlit missing from Resources).");
+            return last;
+        }
+
+        public static Shader Lit() => Resolve(LitChain);
+        public static Shader Unlit() => Resolve(UnlitChain);
+
+        static Material litTemplate;
+
+        /// <summary>
+        /// Clone a Resources material that already references URP Lit by GUID so the shader is
+        /// pulled into the Boot player. Shader.Find alone often returns null on WebGL fast-boot.
+        /// </summary>
+        public static Material CreateLit(string materialName = null)
+        {
+            // WebGL player: package URP Lit is often present but stripped to zero variants, and
+            // enableInstancing on that material draws nothing. The Boot Resources shader is compiled
+            // into the data file and is the one that actually shows the Starship.
+#if UNITY_WEBGL && !UNITY_EDITOR
+            // Package Lit is often stripped to nothing in the player. The Boot unlit shader
+            // is compiled into the data file. Instancing stays off: the instanced variant is stripped
+            // and enableInstancing then drops the draw.
+            // The Boot Resources shader is the one compiled into the player with both forward passes.
+            // Package Unlit is often present by name and still draws nothing.
+            var boot = BootFallback() ?? Shader.Find("Universal Render Pipeline/Unlit");
+            if (boot != null)
+            {
+                var web = new Material(boot) { enableInstancing = false };
+                if (!string.IsNullOrEmpty(materialName)) web.name = materialName;
+                return web;
+            }
+#endif
+            if (litTemplate == null) litTemplate = Resources.Load<Material>("TT/WebGLLitTemplate");
+            Material m;
+            if (litTemplate != null && litTemplate.shader != null)
+                m = new Material(litTemplate);
+            else
+            {
+                var sh = Lit();
+                if (sh == null) return null;
+                m = new Material(sh);
+            }
+            if (!string.IsNullOrEmpty(materialName)) m.name = materialName;
+            return m;
+        }
+
+        /// <summary>Log which critical shaders resolve after Addressables preload (WebGL diag).</summary>
+        public static void LogWarmResults(string tag)
+        {
+            string[] critical =
+            {
+                "Universal Render Pipeline/Lit",
+                "Universal Render Pipeline/Unlit",
+                "Universal Render Pipeline/Simple Lit",
+                "Universal Render Pipeline/Terrain/Lit",
+                "Standard",
+                "Sprites/Default",
+                "Hidden/TT/ClimateSkybox",
+                "Hidden/Internal-Colored"
+            };
+            var sb = new System.Text.StringBuilder("[TTShader] Warm ").Append(tag).Append(':');
+            for (int i = 0; i < critical.Length; i++)
+            {
+                var s = Shader.Find(critical[i]);
+                sb.Append(' ').Append(critical[i]).Append('=').Append(s != null ? "OK" : "MISS");
+            }
+            Debug.Log(sb.ToString());
         }
     }
 
@@ -153,6 +281,7 @@ namespace GameDevTV.RTS.Utilities
             }
             if (jobs.Count > 0) Debug.Log($"[TTFastBoot] Preloaded {jobs.Count - failed}/{jobs.Count} bundled assets ({TTResourcesOverride.Count} paths).");
             if (failed > 0) Debug.LogWarning($"[TTFastBoot] {failed} bundled assets failed to load.");
+            TTShader.LogWarmResults("after-preload");
             preloadProgress = 1f;
             preloadDone = true;
         }
@@ -188,6 +317,7 @@ namespace GameDevTV.RTS.Utilities
             }
             Runner.Set(1f, "LANDING");
             yield return null;
+            TTShader.LogWarmResults("before-maingame");
             afterLoad?.Invoke();
             Runner.Show(false);
         }
@@ -261,5 +391,90 @@ namespace GameDevTV.RTS.Utilities
             r.anchorMin = aMin; r.anchorMax = aMax; r.anchoredPosition = pos; r.sizeDelta = size;
             return r;
         }
+    }
+
+    /// <summary>
+    /// Browser wheel (deltaY, positive = scroll down) for the WebGL player.
+    /// Unity's <c>Mouse.scroll</c> stays at zero there even when the page receives the event.
+    /// </summary>
+    public static class TTWebWheel
+    {
+        public struct Frame
+        {
+            public int Wheel;
+            public int Dx;
+            public int Dy;
+            public int X;
+            public int Y;
+            public bool Right;
+            public bool RightDown;
+            public bool HasPointer;
+        }
+
+#if UNITY_WEBGL && !UNITY_EDITOR
+        [DllImport("__Internal")] static extern void TT_ReadInput(ref int wheel, ref int dx, ref int dy, ref int right, ref int x, ref int y, ref int ok);
+        static int frame = -1;
+        static Frame current;
+        static bool prevRight;
+
+        /// <summary>Browser wheel, pointer and right-mouse for this frame. One read, shared by zoom, clicks and look.</summary>
+        public static Frame Read()
+        {
+            if (frame == Time.frameCount) return current;
+            frame = Time.frameCount;
+            int wheel = 0, dx = 0, dy = 0, right = 0, x = 0, y = 0, ok = 0;
+            TT_ReadInput(ref wheel, ref dx, ref dy, ref right, ref x, ref y, ref ok);
+            bool held = right != 0;
+            current = new Frame
+            {
+                Wheel = wheel,
+                Dx = dx,
+                Dy = dy,
+                X = x,
+                Y = y,
+                Right = held,
+                RightDown = held && !prevRight,
+                HasPointer = ok != 0
+            };
+            prevRight = held;
+            return current;
+        }
+
+        /// <summary>
+        /// Copy the real browser cursor into the Input System mouse. Unity's WebGL position often sticks,
+        /// so clicks, zoom and right-look think the pointer is on the hand when it is on the ground.
+        /// </summary>
+        public static void ApplyPointer()
+        {
+            var f = Read();
+            if (!f.HasPointer || Mouse.current == null) return;
+            Vector2 have = Mouse.current.position.ReadValue();
+            var want = new Vector2(f.X, f.Y);
+            // Leave a cursor Unity is already tracking alone, so mouse.delta (middle-drag) stays intact.
+            if ((want - have).sqrMagnitude < 9f) return;
+            UnityEngine.InputSystem.LowLevel.InputState.Change(Mouse.current.position, want);
+        }
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
+        static void BootPointerSync()
+        {
+            var go = new GameObject("TTWebPointerSync");
+            go.hideFlags = HideFlags.HideAndDontSave;
+            Object.DontDestroyOnLoad(go);
+            go.AddComponent<PointerSync>();
+        }
+
+        [DefaultExecutionOrder(-500)]
+        sealed class PointerSync : MonoBehaviour
+        {
+            void Update() => ApplyPointer();
+        }
+#else
+        public static Frame Read() => default;
+        public static void ApplyPointer() { }
+#endif
+
+        /// <summary>Wheel deltaY since last frame (positive = scroll down).</summary>
+        public static int TakeNotches() => Read().Wheel;
     }
 }

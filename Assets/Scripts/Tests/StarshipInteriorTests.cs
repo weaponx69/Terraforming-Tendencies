@@ -171,6 +171,12 @@ namespace GameDevTV.RTS.Tests
             Assert.AreEqual(StarshipRoom.Bunks, StarshipInteriorDeck.RoomFor(MainGameColonistBrain.Evaluate(spent, false).Aboard, spent.Id));
             Assert.AreEqual(StarshipRoom.Lounge, StarshipInteriorDeck.RoomFor(MainGameColonistBrain.Evaluate(social, true).Aboard, social.Id));
             Assert.AreEqual(StarshipRoom.Cockpit, StarshipInteriorDeck.RoomFor(MainGameColonistBrain.Evaluate(watch, true).Aboard, watch.Id), "every third Lounge-goer stands watch");
+            // Healthy crew still fill the lower deck: a grower at the racks, a mess seat, watch and lounge unchanged.
+            Assert.AreEqual(StarshipRoom.Hydroponics, StarshipInteriorDeck.LivingRoom(ColonistAboardSpot.Lounge, 8, true));
+            Assert.AreEqual(StarshipRoom.Galley, StarshipInteriorDeck.LivingRoom(ColonistAboardSpot.Lounge, 4, false));
+            Assert.AreEqual(StarshipRoom.Lounge, StarshipInteriorDeck.LivingRoom(ColonistAboardSpot.Lounge, social.Id, false));
+            Assert.AreEqual(StarshipRoom.Cockpit, StarshipInteriorDeck.LivingRoom(ColonistAboardSpot.Lounge, watch.Id, true));
+            Assert.AreEqual(StarshipRoom.Galley, StarshipInteriorDeck.LivingRoom(ColonistAboardSpot.Galley, 8, true));
             // Entry at the lower-deck vestibule, route up the stair to the cockpit stays walkable.
             var path = new List<Vector3>();
             Vector3 from = StarshipInteriorDeck.Entry(1f), to = StarshipInteriorDeck.Slot(StarshipRoom.Cockpit, 0, 1f);

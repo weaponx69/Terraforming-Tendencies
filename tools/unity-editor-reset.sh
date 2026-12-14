@@ -6,8 +6,7 @@ unity status --format json | python3 -c "import sys,json; d=json.load(sys.stdin)
 unity command eval "$(cat <<'CS'
 if (UnityEditor.EditorApplication.isPlaying)
     UnityEditor.EditorApplication.isPlaying = false;
-const string scenePath = "Assets/Scenes/Terraforming-Tendencies.unity";
-GameDevTV.RTS.EditorTools.MainGameEditorSceneUtility.RequestOpenScene(scenePath);
+GameDevTV.RTS.EditorTools.MainGameEditorSceneUtility.RequestOpenMainGameScene();
 var asm = typeof(UnityEditor.Editor).Assembly;
 var gvType = asm.GetType("UnityEditor.GameView") ?? asm.GetType("UnityEditor.PlayModeView");
 int closed = 0;

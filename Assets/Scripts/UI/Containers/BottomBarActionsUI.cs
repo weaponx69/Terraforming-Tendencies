@@ -54,6 +54,10 @@ namespace GameDevTV.RTS.UI.Containers
         public static bool IsPointerOverHandStrip =>
             instance != null && instance.isBuilt && instance.IsPointerOverHand();
 
+        /// <summary>The strip actually has cards past the viewport, so the wheel should scroll it instead of the camera.</summary>
+        public static bool HandWantsWheel =>
+            IsPointerOverHandStrip && instance.contentWidth > instance.viewportWidth + 0.5f;
+
         /// <summary>Screen point (Unity, bottom-left origin) for an enabled hand card.</summary>
         public static bool TryGetHandCardScreenPoint(string nameContains, out Vector2 screenBottomLeft)
         {

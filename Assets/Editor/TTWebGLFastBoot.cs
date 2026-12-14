@@ -19,7 +19,8 @@ public static class TTWebGLFastBoot
     const string GameplayScene = "Assets/MainGame.unity";
     const string Stash = "Assets/_WebGLBundledResources";
     // Kept in Resources (out.data): what the title menu needs before the bundles arrive.
-    static readonly string[] KeepInMainResources = { "Fonts & Materials", "GameConfiguration.asset", "Audio/Music" };
+    // TT/ holds WebGLUnlit.shader — must stay in Boot .data so Starship materials never hit new Material(null).
+    static readonly string[] KeepInMainResources = { "Fonts & Materials", "GameConfiguration.asset", "Audio/Music", "TT" };
     static readonly string[] ExtraResourceRoots = { "Assets/Models/Colonists/Colonist/Resources", "Assets/Models/Buildings/CommandPost/Resources" };
 
     [MenuItem("Tools/Terraforming/WebGL/Create Boot Scene")]
@@ -44,7 +45,8 @@ public static class TTWebGLFastBoot
         if (string.IsNullOrEmpty(outDir)) outDir = "/home/brian/.cache/grok-survey/tt-webbuild/out-fastboot";
         PlayerSettings.WebGL.compressionFormat = WebGLCompressionFormat.Gzip;
         PlayerSettings.WebGL.decompressionFallback = true;
-        PlayerSettings.WebGL.dataCaching = true;
+        // IndexedDB was serving the previous player after a refresh, so shader and input fixes never arrived.
+        PlayerSettings.WebGL.dataCaching = false;
         PlayerSettings.WebGL.threadsSupport = false;
         PlayerSettings.WebGL.template = "PROJECT:TerraformingTendencies";
         PlayerSettings.WebGL.initialMemorySize = 256;
@@ -111,6 +113,7 @@ public static class TTWebGLFastBoot
                 foreach (var m in step.messages)
                     if (m.type == LogType.Error || m.type == LogType.Exception) Debug.Log("TTWEB ERR " + m.content);
             ok = r.summary.result == BuildResult.Succeeded;
+            if (ok) CacheBustIndex(outDir);
         }
         catch (System.Exception ex) { Debug.LogError("TTWEB EXCEPTION " + ex); }
         finally
@@ -139,7 +142,10 @@ public static class TTWebGLFastBoot
         "Universal Render Pipeline/Particles/Unlit", "Universal Render Pipeline/Terrain/Lit", "Standard", "Unlit/Color",
         "Unlit/Transparent", "Sprites/Default", "UI/Default",
         "Hidden/TT/ClimateSkybox", "Skybox/Procedural", "Nature/Terrain/Standard",
-        "Legacy Shaders/Transparent/Diffuse", "Transparent/Diffuse"
+        "Legacy Shaders/Transparent/Diffuse", "Transparent/Diffuse",
+        "TT/WebGLUnlit"
+        // Do NOT list Hidden/Internal-* here: they are HideFlags.DontSave and fail
+        // Building Resources/unity_builtin_extra (WebGL player write error).
     };
 
     static void AddAlwaysIncludedShaders()
@@ -160,6 +166,20 @@ public static class TTWebGLFastBoot
         so.ApplyModifiedPropertiesWithoutUndo();
         AssetDatabase.SaveAssets();
         Debug.Log("TTWEB always-included shaders: " + arr.arraySize);
+    }
+
+    static void CacheBustIndex(string outDir)
+    {
+        string index = Path.Combine(outDir, "index.html");
+        if (!File.Exists(index)) return;
+        string v = System.DateTime.UtcNow.ToString("yyyyMMddHHmmss");
+        string t = File.ReadAllText(index);
+        t = t.Replace("out-fastboot.loader.js", "out-fastboot.loader.js?v=" + v);
+        t = t.Replace("out-fastboot.data.unityweb", "out-fastboot.data.unityweb?v=" + v);
+        t = t.Replace("out-fastboot.framework.js.unityweb", "out-fastboot.framework.js.unityweb?v=" + v);
+        t = t.Replace("out-fastboot.wasm.unityweb", "out-fastboot.wasm.unityweb?v=" + v);
+        File.WriteAllText(index, t);
+        Debug.Log("TTWEB cache bust v=" + v);
     }
 
     static AddressableAssetGroup MakeGroup(AddressableAssetSettings settings, string name)

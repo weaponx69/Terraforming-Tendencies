@@ -50,6 +50,36 @@ namespace GameDevTV.RTS.MainGame
             PlanetAtmosphere = Math.Max(0f, atmosphere);
             PlanetTemperature = temperature;
             PlanetWater = Math.Max(0f, water);
+            UpdatePlanetLook();
+        }
+
+        /// <summary>Horizontal slice / tests: jump the goal ladder and calendar without playing every shift.</summary>
+        public void DebugSetTerraformMilestone(int milestone)
+        {
+            int n = MainGameWorksData.Goals.Length;
+            TerraformMilestone = Math.Max(0, Math.Min(milestone, n));
+            int skips = Math.Min(TerraformMilestone, n);
+            Year = MainGameWorksData.LandingYear + MainGameWorksData.SkipYears * skips;
+            SkipsTaken = skips;
+            UpdatePlanetLook();
+        }
+
+        /// <summary>Horizontal slice: tease the living-planet end state without playing every terraform goal.</summary>
+        public void DebugForceLivingPlanetWinState()
+        {
+            DebugBeginTerraformChapter();
+            PlanetAtmosphere = MainGameWorksData.WinAtmosphere;
+            PlanetTemperature = MainGameWorksData.WinTemperature;
+            PlanetWater = MainGameWorksData.WinWater;
+            PlantCover = MainGameWorksData.WinPlantCover;
+            PlanetOxygen = MainGameWorksData.BreathableOxygen;
+            HasOutdoorPlants = true;
+            TerraformMilestone = MainGameWorksData.Goals.Length;
+            int n = MainGameWorksData.Goals.Length;
+            Year = MainGameWorksData.LandingYear + MainGameWorksData.SkipYears * n;
+            SkipsTaken = n;
+            LivingPlanetWon = true;
+            UpdatePlanetLook();
         }
 
         internal void ResetTerraformForNewRun()
