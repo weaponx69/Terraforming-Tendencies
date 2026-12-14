@@ -12,7 +12,9 @@
         "Unity.Cinemachine",
         "Unity.VisualScripting.Core",
         "Unity.VisualScripting.Flow",
-        "Unity.VisualScripting.State"
+        "Unity.VisualScripting.State",
+        "Unity.Addressables",
+        "Unity.ResourceManager"
     ],
     "includePlatforms": [],
     "excludePlatforms": [],

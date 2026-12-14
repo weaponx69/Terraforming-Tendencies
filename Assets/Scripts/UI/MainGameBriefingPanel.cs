@@ -336,7 +336,7 @@ namespace GameDevTV.RTS.UI
             }
 
             Time.timeScale = 1f;
-            SceneManager.LoadScene(SceneManager.GetActiveScene().buildIndex);
+            GameDevTV.RTS.Utilities.TTFastBoot.ReloadActiveScene();
         }
 
         GameObject MakeCard(

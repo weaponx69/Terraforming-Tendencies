@@ -47,6 +47,7 @@ namespace GameDevTV.RTS.MainGame
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         static void Ensure()
         {
+            if (GameDevTV.RTS.Utilities.TTFastBoot.InBootScene) return; // web fast boot: the Boot title scene runs no game helpers (replayed when MainGame loads)
             if (UnityEngine.Object.FindAnyObjectByType<MainGameHexPathQueue>() != null) return;
             var go = new GameObject("MainGameHexPathQueue");
             UnityEngine.Object.DontDestroyOnLoad(go);

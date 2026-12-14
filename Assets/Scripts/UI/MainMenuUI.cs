@@ -105,7 +105,7 @@ namespace GameDevTV.RTS.UI
                 reloadPending = true;
                 SceneManager.sceneLoaded += OnReloaded;
             }
-            SceneManager.LoadScene(SceneManager.GetActiveScene().name);
+            GameDevTV.RTS.Utilities.TTFastBoot.ReloadActiveScene();
         }
 
         static void OnReloaded(Scene scene, LoadSceneMode mode)
@@ -165,6 +165,8 @@ namespace GameDevTV.RTS.UI
             UiPlaythroughUtil.EnsureEventSystem();
             Build();
             RefreshContinue();
+            // Web fast boot: start pulling the game bundles while the player is on the title menu.
+            if (!InPlayScene) GameDevTV.RTS.Utilities.TTFastBoot.StartPreload();
             EventSystem.current?.SetSelectedGameObject(newGameButton != null ? newGameButton.gameObject : null);
         }
 
@@ -295,6 +297,9 @@ namespace GameDevTV.RTS.UI
                 ReloadForContinue();
                 return;
             }
+            // From the Boot scene the game scene is not loaded yet: place deposits on the save's seed when it loads.
+            if (!InPlayScene && pending != null && pending.depositSeed != 0)
+                GameDevTV.RTS.MainGame.MainGameDepositSeed.PendingSeed = pending.depositSeed;
             EnterGame();
         }
 
@@ -308,7 +313,7 @@ namespace GameDevTV.RTS.UI
             if (MainGameSaveSlots.PendingLoad != null) MainGameSaveSlots.RunOwnsSlot = false;
             PrepareSceneReload();
             SceneManager.sceneLoaded += OnReloadedForContinue;
-            SceneManager.LoadScene(SceneManager.GetActiveScene().name);
+            GameDevTV.RTS.Utilities.TTFastBoot.ReloadActiveScene();
         }
 
         /// <summary>
@@ -326,7 +331,7 @@ namespace GameDevTV.RTS.UI
             GameDevTV.RTS.MainGame.MainGameDepositSeed.PendingSeed = 0;
             PrepareSceneReload();
             SceneManager.sceneLoaded += OnReloadedForContinue;
-            SceneManager.LoadScene(SceneManager.GetActiveScene().name);
+            GameDevTV.RTS.Utilities.TTFastBoot.ReloadActiveScene();
         }
 
         /// <summary>Everything that outlives a scene load and would carry the old run into the new one.</summary>
@@ -357,6 +362,13 @@ namespace GameDevTV.RTS.UI
             Destroy(campaign.gameObject);
         }
 
+        /// <summary>First game-scene load from the Boot scene: same startup replay as a Continue reload.</summary>
+        static void AfterBootLoad()
+        {
+            MainGameSaveSlots.SceneReloadPending = false;
+            ReplayStartupHelpers();
+        }
+
         static void OnReloadedForContinue(Scene scene, LoadSceneMode mode)
         {
             SceneManager.sceneLoaded -= OnReloadedForContinue;
@@ -374,7 +386,12 @@ namespace GameDevTV.RTS.UI
                 if (canvas != null) Destroy(canvas.gameObject);
             }
             else
-                SceneManager.LoadScene(gameplaySceneName);
+            {
+                // Web fast boot: the Boot scene menu loads the (Addressable) game scene behind a progress bar.
+                IsOpen = false;
+                if (canvas != null) canvas.gameObject.SetActive(false);
+                GameDevTV.RTS.Utilities.TTFastBoot.EnterGameplay(gameplaySceneName, AfterBootLoad);
+            }
         }
 
         void RefreshContinue()

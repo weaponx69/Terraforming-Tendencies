@@ -145,7 +145,7 @@ namespace GameDevTV.RTS.MainGame
             if (m == null) return true;
             if (m.renderQueue >= 2450) return true; // transparent / overlay
             string sh = m.shader != null ? m.shader.name : "";
-            return sh.Contains("Unlit") || sh.Contains("CurvedWorld");
+            return sh.Contains("Unlit");
         }
 
         static void EnsureMainGameSunlight()
@@ -206,7 +206,7 @@ namespace GameDevTV.RTS.MainGame
                 ClimateVisualStages.SkySunset(0f));
         }
 
-        /// <summary>Acts sight discs are huge white CurvedWorld meshes — hide on the tactical slice.</summary>
+        /// <summary>Acts sight discs are huge white meshes — hide on the tactical slice.</summary>
         public static void SuppressSightVisionMeshes()
         {
             if (!MainGameController.IsMainGamePlayScene() && !MainGameController.IsActive) return;

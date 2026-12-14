@@ -50,6 +50,7 @@ namespace GameDevTV.RTS.UI.Containers
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         private static void AutoSpawn()
         {
+            if (GameDevTV.RTS.Utilities.TTFastBoot.InBootScene) return; // web fast boot: the Boot title scene runs no game helpers (replayed when MainGame loads)
             if (FindAnyObjectByType<SectorTravelUI>() != null) return;
             var go = new GameObject("SectorTravelUI");
             go.AddComponent<SectorTravelUI>();

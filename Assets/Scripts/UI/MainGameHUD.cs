@@ -71,6 +71,7 @@ namespace GameDevTV.RTS.UI
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         static void Ensure()
         {
+            if (GameDevTV.RTS.Utilities.TTFastBoot.InBootScene) return; // web fast boot: the Boot title scene runs no game helpers (replayed when MainGame loads)
             if (Object.FindAnyObjectByType<MainGameHUD>() != null) return;
             var go = new GameObject("MainGameHUD");
             DontDestroyOnLoad(go);

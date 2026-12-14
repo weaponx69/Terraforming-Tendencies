@@ -47,13 +47,13 @@ namespace GameDevTV.RTS.Environment
         [Inspectable]
         public void ApplyColorTint(Color color)
         {
-            Shader curvedShader = Shader.Find("Custom/URP_CurvedWorld");
+            Shader litShader = Shader.Find("Universal Render Pipeline/Lit");
             foreach (var r in GetComponentsInChildren<MeshRenderer>(true))
             {
                 Material mat = r.material; // Instance
-                
-                // Swap to curved shader so newly spawned vegetation curves with the planet
-                if (curvedShader != null && mat.shader != curvedShader)
+
+                // Plain URP Lit keeps the texture and base color; other shaders are swapped over.
+                if (litShader != null && mat.shader != litShader)
                 {
                     Texture mainTex = null;
                     if (mat.HasProperty("_BaseMap")) mainTex = mat.GetTexture("_BaseMap");
@@ -64,7 +64,7 @@ namespace GameDevTV.RTS.Environment
                     if (mat.HasProperty("_BaseColor")) mainColor = mat.GetColor("_BaseColor");
                     else if (mat.HasProperty("_Color")) mainColor = mat.GetColor("_Color");
 
-                    mat.shader = curvedShader;
+                    mat.shader = litShader;
 
                     if (mainTex != null) mat.SetTexture("_BaseMap", mainTex);
                     mat.SetColor("_BaseColor", mainColor);
@@ -74,8 +74,12 @@ namespace GameDevTV.RTS.Environment
                 {
                     mat.EnableKeyword("_EMISSION");
                     mat.globalIlluminationFlags = MaterialGlobalIlluminationFlags.RealtimeEmissive;
-                    // Multiply color to ensure it glows and drowns out the texture's yellow
-                    mat.SetColor("_EmissionColor", color * 1.5f);
+                    // Glow tinted by the plant's own colour and texture, so it drowns out the texture's yellow
+                    Color glow = color * 1.5f;
+                    Color baseCol = mat.HasProperty("_BaseColor") ? mat.GetColor("_BaseColor") : Color.white;
+                    mat.SetColor("_EmissionColor", new Color(glow.r * baseCol.r, glow.g * baseCol.g, glow.b * baseCol.b, 1f));
+                    if (mat.HasProperty("_EmissionMap") && mat.HasProperty("_BaseMap"))
+                        mat.SetTexture("_EmissionMap", mat.GetTexture("_BaseMap"));
                 }
             }
         }

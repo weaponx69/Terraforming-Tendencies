@@ -26,6 +26,7 @@ namespace GameDevTV.RTS.UI
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         private static void AutoSpawn()
         {
+            if (GameDevTV.RTS.Utilities.TTFastBoot.InBootScene) return; // web fast boot: the Boot title scene runs no game helpers (replayed when MainGame loads)
             if (FindAnyObjectByType<PlacementErrorUI>() != null) return;
             var go = new GameObject("PlacementErrorUI");
             go.AddComponent<PlacementErrorUI>();

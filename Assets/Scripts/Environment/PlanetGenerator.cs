@@ -152,9 +152,7 @@ namespace GameDevTV.RTS.Environment
                 EnsureWrapStreaming();
                 RefreshDepositMarkHeights();
                 ApplyAuthoredOrGradientSurface();
-                ApplyHorizonPresentationFromConfig();
                 GroundExistingWorldObjects();
-                EnsurePlanetHorizonFromZoom();
                 EnsureSectorResourceNodesPlaced();
                 if (Application.isPlaying)
                     ScheduleNavMeshBakeIfNeeded();
@@ -269,9 +267,7 @@ namespace GameDevTV.RTS.Environment
                 EnsureWrapStreaming();
                 RefreshDepositMarkHeights();
                 ApplyAuthoredOrGradientSurface();
-                ApplyHorizonPresentationFromConfig();
                 GroundExistingWorldObjects();
-                EnsurePlanetHorizonFromZoom();
                 if (SectorManager.Instance != null && SectorManager.Instance.Sectors.Count == 0)
                     SectorManager.Instance.ReinitializeSectors();
                 EnsureSectorResourceNodesPlaced();
@@ -288,13 +284,6 @@ namespace GameDevTV.RTS.Environment
                 OnPlanetGenerated?.Invoke();
                 if (ShouldReassertPhotoSurfaceAfterGenerate())
                     StartCoroutine(CoReassertPhotoSurface());
-            }
-
-            public void EnsurePlanetHorizonFromZoom()
-            {
-                if (!GameDevTV.RTS.MainGame.MainGameController.IsActive) return;
-                if (GetComponent<PlanetHorizonFromZoom>() == null)
-                    gameObject.AddComponent<PlanetHorizonFromZoom>();
             }
 
             /// <summary>Asteroids-style torus wrap in planet local space (full flat patch, not landing disk).</summary>
@@ -335,51 +324,6 @@ namespace GameDevTV.RTS.Environment
                 if (!TryGetComponent<MeshFilter>(out var mf) || mf.sharedMesh == null)
                     return 0f;
                 return mf.sharedMesh.bounds.size.y;
-            }
-
-            public void ApplyHorizonPresentationFromConfig()
-            {
-                if (Config != null && Config.EnableHorizonCurvature)
-                    EnableHorizonPresentation();
-                else
-                    DisableHorizonPresentation();
-            }
-
-            /// <summary>Curved terrain shader in Play Mode (off by default — keep geometry flat).</summary>
-            public void EnableHorizonPresentation()
-            {
-                if (Config == null || !Config.EnableHorizonCurvature) return;
-                float bodyR = Mathf.Max(Config.HorizonBodyRadiusMeters, 100f);
-                float patch = Config.PlanetPatchDiameter > 1f
-                    ? Config.PlanetPatchDiameter
-                    : Mathf.Max(Config.MapWidth, Config.MapHeight) * CellSize;
-                float half = patch * 0.5f;
-                float strength = (half * half) / (2f * bodyR);
-                strength = Mathf.Clamp(strength, 0.00004f, 0.004f);
-
-                ApplyCurvedWorldShader(gameObject);
-                CurvedWorldUpdater updater = GetComponentInChildren<CurvedWorldUpdater>(true);
-                if (updater == null)
-                {
-                    var go = new GameObject("CurvedWorldUpdater");
-                    go.transform.SetParent(transform, false);
-                    updater = go.AddComponent<CurvedWorldUpdater>();
-                }
-                updater.CurveStrength = strength;
-                updater.CurveOrigin = null;
-            }
-
-            public void DisableHorizonPresentation()
-            {
-                Shader.SetGlobalFloat("_CurveStrength", 0f);
-                var updater = GetComponentInChildren<CurvedWorldUpdater>(true);
-                if (updater != null)
-                {
-                    if (Application.isPlaying)
-                        Destroy(updater.gameObject);
-                    else
-                        DestroyImmediate(updater.gameObject);
-                }
             }
 
             private void BakeAllNavMeshes()
@@ -896,12 +840,10 @@ namespace GameDevTV.RTS.Environment
                 EnsureWrapStreaming();
                 RefreshDepositMarkHeights();
                 ScheduleNavMeshBakeIfNeeded();
-                ApplyHorizonPresentationFromConfig();
 
                 GroundExistingWorldObjects();
 
                 HasGenerated = true;
-                EnsurePlanetHorizonFromZoom();
                 if (TryGetPatchWorldSize(out float torusW, out float torusH))
                     Debug.Log($"[PlanetGenerator] Torus period {torusW:0}m x {torusH:0}m (camera wrap = full flat patch).");
                 OnPlanetGenerated?.Invoke();
@@ -939,8 +881,6 @@ namespace GameDevTV.RTS.Environment
             // MainGame: stay on URP Lit — Unlit often reads as a white void with our volume/ambient stack.
             Shader shader = Shader.Find("Universal Render Pipeline/Lit")
                             ?? Shader.Find("Universal Render Pipeline/Simple Lit");
-            if (!mainGameSurface)
-                shader ??= Shader.Find("Custom/URP_CurvedWorld");
             if (shader == null) return;
 
             Material mat = new Material(shader);
@@ -2083,67 +2023,6 @@ namespace GameDevTV.RTS.Environment
                                 || node.type == SectorNode.NodeType.Nexus;
                             node.SetQuestionMarkVisible(showLabel);
                         }
-                    }
-                }
-
-                public void ApplyCurvedWorldShader(GameObject root, bool forceZoomPresentation = false)
-                {
-                    if (Config != null && !Config.EnableHorizonCurvature && !forceZoomPresentation) return;
-                    Shader curvedShader = Shader.Find("Custom/URP_CurvedWorld");
-                    Shader curvedShaderTransparent = Shader.Find("Custom/URP_CurvedWorld_Transparent");
-                    if (curvedShader == null || curvedShaderTransparent == null) return;
-
-                    Renderer[] renderers = root.GetComponentsInChildren<Renderer>(true);
-                    foreach (var r in renderers)
-                    {
-                        if (r.gameObject.name == "Selection Indicator")
-                        {
-                            continue;
-                        }
-
-                        Material[] sharedMaterials = r.sharedMaterials;
-                        bool changed = false;
-                        for (int i = 0; i < sharedMaterials.Length; i++)
-                        {
-                            if (sharedMaterials[i] != null && sharedMaterials[i].shader != null && sharedMaterials[i].shader.name != "Custom/URP_CurvedWorld")
-                            {
-                                string shaderName = sharedMaterials[i].shader.name;
-                                if (shaderName.Contains("TextMeshPro") || shaderName.Contains("UI") || shaderName.Contains("Particles")) continue;
-
-                                // Save texture and color before swapping
-                                Texture mainTex = null;
-                                if (sharedMaterials[i].HasProperty("_BaseMap")) mainTex = sharedMaterials[i].GetTexture("_BaseMap");
-                                if (mainTex == null && sharedMaterials[i].HasProperty("_MainTex")) mainTex = sharedMaterials[i].GetTexture("_MainTex");
-                                if (mainTex == null) mainTex = sharedMaterials[i].mainTexture;
-
-                                Color mainColor = Color.white;
-                                if (sharedMaterials[i].HasProperty("_BaseColor")) mainColor = sharedMaterials[i].GetColor("_BaseColor");
-                                else if (sharedMaterials[i].HasProperty("_Color")) mainColor = sharedMaterials[i].GetColor("_Color");
-
-                                Color emissionColor = Color.black;
-                                bool hasEmission = false;
-                                if (sharedMaterials[i].HasProperty("_EmissionColor"))
-                                {
-                                    emissionColor = sharedMaterials[i].GetColor("_EmissionColor");
-                                    hasEmission = sharedMaterials[i].IsKeywordEnabled("_EMISSION") || (emissionColor.r > 0f || emissionColor.g > 0f || emissionColor.b > 0f);
-                                }
-
-                                bool isTransparent = sharedMaterials[i].renderQueue >= 3000 || shaderName.Contains("Transparent") || shaderName.Contains("Unlit");
-                                sharedMaterials[i].shader = isTransparent ? curvedShaderTransparent : curvedShader;
-                                
-                                // Re-apply to the new shader's properties
-                                if (mainTex != null) sharedMaterials[i].SetTexture("_BaseMap", mainTex);
-                                sharedMaterials[i].SetColor("_BaseColor", mainColor);
-                                if (hasEmission)
-                                {
-                                    sharedMaterials[i].SetColor("_EmissionColor", emissionColor);
-                                    sharedMaterials[i].EnableKeyword("_EMISSION");
-                                }
-
-                                changed = true;
-                            }
-                        }
-                        if (changed) r.sharedMaterials = sharedMaterials;
                     }
                 }
 

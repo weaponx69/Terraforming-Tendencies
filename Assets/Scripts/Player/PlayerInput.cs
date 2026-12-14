@@ -2975,7 +2975,6 @@ namespace GameDevTV.RTS.Player
         {
             if (!MainGameDirectCamera) return true;
             if (MainGameSpectate.IsActive) return true; // ride-along has its own right-mouse mouselook
-            if (PlanetHorizonFromZoom.PlanetoidView) return true;
             if (PauseMenuUI.IsOpen || MainMenuUI.IsOpen) return true;
             var hud = MainGameHUD.Instance;
             if (hud != null && hud.BriefingBlocksClicks) return true;
@@ -3065,9 +3064,6 @@ namespace GameDevTV.RTS.Player
             // PK item 28: right mouse is mouselook while riding along (no building menu / move order on release).
             // A tap that cancels placement is handled in MainGameSpectate (drag vs click).
             if (GameDevTV.RTS.MainGame.MainGameSpectate.IsActive) return;
-            if (MainGameController.IsActive
-                && GameDevTV.RTS.Environment.PlanetHorizonFromZoom.PlanetoidView)
-                return;
             // Hold-right look drag: the release is not a right-click (no menu, no placement cancel, no move order).
             if (rightLookSuppressRelease)
             {
@@ -3286,9 +3282,6 @@ namespace GameDevTV.RTS.Player
         {
             if (playerCamera == null) { return ; }
 
-            if (MainGameController.IsActive
-                && GameDevTV.RTS.Environment.PlanetHorizonFromZoom.PlanetoidView)
-                return;
 
             Ray cameraRay = playerCamera.ScreenPointToRay(Mouse.current.position.ReadValue());
 

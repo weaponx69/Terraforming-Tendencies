@@ -167,7 +167,7 @@ MonoBehaviour:
   - rid: 1136246527933284851
   - rid: 1136246527933284852
   - rid: 1136246527933284890
-  m_VersionTimestamp: 639322363396537780
+  m_VersionTimestamp: 639327913738061730
   m_SerializedVersion: 3
   m_DebugInfo: {fileID: 4485949449868393563}
   m_RuntimeGraph: {fileID: 7068402386676417086}
@@ -933,8 +933,8 @@ MonoBehaviour:
           rid: 1136247005689152475
         BlackboardGroupReferences: []
         Root:
-          rid: 1864356277697118278
-        m_VersionTimestamp: 639322363396537780
+          rid: 1864356424020656128
+        m_VersionTimestamp: 639327913738061730
     - rid: 1136247005689152475
       type: {class: BlackboardReference, ns: Unity.Behavior, asm: Unity.Behavior}
       data:
@@ -990,7 +990,7 @@ MonoBehaviour:
           m_Value1: 2361400176912544797
         Name: NearbyEnemies
         m_Value: []
-    - rid: 1864356277697118278
+    - rid: 1864356424020656128
       type: {class: Start, ns: Unity.Behavior, asm: Unity.Behavior}
       data:
         ID:
@@ -1001,10 +1001,10 @@ MonoBehaviour:
         m_Parent:
           rid: -2
         m_Child:
-          rid: 1864356277697118279
+          rid: 1864356424020656129
         Repeat: 1
         AllowMultipleRepeatsPerTick: 0
-    - rid: 1864356277697118279
+    - rid: 1864356424020656129
       type: {class: AbortModifier, ns: Unity.Behavior, asm: Unity.Behavior}
       data:
         ID:
@@ -1013,15 +1013,15 @@ MonoBehaviour:
         Graph:
           rid: 1136247005689152473
         m_Parent:
-          rid: 1864356277697118278
+          rid: 1864356424020656128
         m_Child:
-          rid: 1864356277697118280
+          rid: 1864356424020656130
         m_Conditions:
-        - rid: 1864356277697118281
-        - rid: 1864356277697118282
+        - rid: 1864356424020656131
+        - rid: 1864356424020656132
         m_RequiresAllConditions: 0
         m_ObserverType: 0
-    - rid: 1864356277697118280
+    - rid: 1864356424020656130
       type: {class: BranchingConditionComposite, ns: Unity.Behavior, asm: Unity.Behavior}
       data:
         ID:
@@ -1030,36 +1030,36 @@ MonoBehaviour:
         Graph:
           rid: 1136247005689152473
         m_Parent:
-          rid: 1864356277697118279
+          rid: 1864356424020656129
         m_Children:
-        - rid: 1864356277697118283
-        - rid: 1864356277697118284
+        - rid: 1864356424020656133
+        - rid: 1864356424020656134
         m_RegisteredObservers: []
         m_Conditions:
-        - rid: 1864356277697118285
+        - rid: 1864356424020656135
         m_RequiresAllConditions: 0
         True:
-          rid: 1864356277697118283
+          rid: 1864356424020656133
         False:
-          rid: 1864356277697118284
+          rid: 1864356424020656134
         m_CurrentChild:
           rid: -2
         m_ObserverType: 0
-    - rid: 1864356277697118281
+    - rid: 1864356424020656131
       type: {class: VariableValueChangedCondition, ns: Unity.Behavior, asm: Unity.Behavior}
       data:
         Graph:
           rid: 1136247005689152473
         Variable:
           rid: 1136247005689152483
-    - rid: 1864356277697118282
+    - rid: 1864356424020656132
       type: {class: VariableValueChangedCondition, ns: Unity.Behavior, asm: Unity.Behavior}
       data:
         Graph:
           rid: 1136247005689152473
         Variable:
           rid: 1136247005689152484
-    - rid: 1864356277697118283
+    - rid: 1864356424020656133
       type: {class: AttackTargetAction, ns: GameDevTV.RTS.Behavior, asm: MainGame}
       data:
         ID:
@@ -1068,7 +1068,7 @@ MonoBehaviour:
         Graph:
           rid: 1136247005689152473
         m_Parent:
-          rid: 1864356277697118280
+          rid: 1864356424020656130
         Self:
           rid: 1136247005689152481
         Target:
@@ -1077,7 +1077,7 @@ MonoBehaviour:
           rid: 1136247005689152482
         NearbyEnemies:
           rid: 1136247005689152485
-    - rid: 1864356277697118284
+    - rid: 1864356424020656134
       type: {class: MoveToTargetLocationAction, ns: GameDevTV.RTS.Behavior, asm: MainGame}
       data:
         ID:
@@ -1086,12 +1086,12 @@ MonoBehaviour:
         Graph:
           rid: 1136247005689152473
         m_Parent:
-          rid: 1864356277697118280
+          rid: 1864356424020656130
         Agent:
           rid: 1136247005689152481
         TargetLocation:
           rid: 1136247005689152484
-    - rid: 1864356277697118285
+    - rid: 1864356424020656135
       type: {class: VariableComparisonCondition, ns: Unity.Behavior, asm: Unity.Behavior}
       data:
         Graph:
@@ -1099,10 +1099,10 @@ MonoBehaviour:
         Variable:
           rid: 1136247005689152483
         Operator:
-          rid: 1864356277697118286
+          rid: 1864356424020656136
         ComparisonValue:
-          rid: 1864356277697118287
-    - rid: 1864356277697118286
+          rid: 1864356424020656137
+    - rid: 1864356424020656136
       type: {class: 'BlackboardVariable`1[[Unity.Behavior.ConditionOperator, Unity.Behavior]]', ns: Unity.Behavior, asm: Unity.Behavior}
       data:
         GUID:
@@ -1110,7 +1110,7 @@ MonoBehaviour:
           m_Value1: 0
         Name: 
         m_Value: 1
-    - rid: 1864356277697118287
+    - rid: 1864356424020656137
       type: {class: 'BlackboardVariable`1[[UnityEngine.GameObject, UnityEngine.CoreModule]]', ns: Unity.Behavior, asm: Unity.Behavior}
       data:
         GUID:

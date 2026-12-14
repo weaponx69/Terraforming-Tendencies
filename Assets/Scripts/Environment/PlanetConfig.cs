@@ -45,10 +45,6 @@ namespace GameDevTV.RTS.Environment
         [Header("Globe presentation")]
         [Tooltip("World-unit diameter of the repeating flat terrain patch (camera wrap / middle-mouse spin).")]
         public float PlanetPatchDiameter = 768f;
-        [Tooltip("Horizon bend radius — only used when EnableHorizonCurvature is on.")]
-        public float HorizonBodyRadiusMeters = 1737400f;
-        [Tooltip("Shader vertex bend (off = flat geometry; use PlanetPatchDiameter for more space).")]
-        public bool EnableHorizonCurvature;
 
         [Header("Baked surface (fast load)")]
         [Tooltip("When on, Play uses mesh already in the scene if SceneBakedGeometryRevision matches.")]

@@ -32,8 +32,6 @@ MonoBehaviour:
   BiomassDrainRate: 0.2
   IntegrityDrainRate: 0.5
   PlanetPatchDiameter: 2048
-  HorizonBodyRadiusMeters: 1737400
-  EnableHorizonCurvature: 0
   UseAuthoritativeBakedMesh: 1
   BakedGeometryRevision: 1
   SectorsX: 4

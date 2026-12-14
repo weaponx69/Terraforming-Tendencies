@@ -358,6 +358,7 @@ namespace GameDevTV.RTS.MainGame
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         static void Ensure()
         {
+            if (GameDevTV.RTS.Utilities.TTFastBoot.InBootScene) return; // web fast boot: the Boot title scene runs no game helpers (replayed when MainGame loads)
             if (Object.FindAnyObjectByType<MainGameSurveyMission>() != null) return;
             var go = new GameObject("MainGameSurveyMission");
             DontDestroyOnLoad(go);
