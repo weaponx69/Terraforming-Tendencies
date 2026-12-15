@@ -879,5 +879,35 @@ namespace GameDevTV.RTS.MainGame
                 _ => "JOG 1x"
             };
         }
+
+#if UNITY_EDITOR
+        /// <summary>Playtest bot: advance the colony clock (timeline model — no End Week button).</summary>
+        public void PlaytestAdvanceColonyTime(double seconds)
+        {
+            if (seconds < SecondsPerHour) seconds = SecondsPerHour;
+            if (IsPaused && !briefingHold) SetSpeed(DefaultSpeed);
+
+            // Same as timeline jump catch-up: hour steps + builder walk + construction ticks.
+            var survey = MainGameSurveyMission.Instance;
+            var colony = MainGameController.Instance?.Colony;
+            double end = AbsoluteGameSeconds + seconds;
+            int guard = 0;
+            while (AbsoluteGameSeconds < end - 1e-6 && guard++ < 8000)
+            {
+                if (briefingHold || runEnded) break;
+                float hourBefore = HourOfDay;
+                bool workHour = MainGameWorkday.IsWorkHour(hourBefore);
+                double nextHour = (System.Math.Floor(weekAccum / SecondsPerHour + 1e-9) + 1.0) * SecondsPerHour;
+                double step = System.Math.Min(nextHour - weekAccum, end - AbsoluteGameSeconds);
+                if (step < 1e-6) step = System.Math.Min(SecondsPerHour, end - AbsoluteGameSeconds);
+                if (step <= 0) break;
+                AdvanceGameSeconds(step);
+                if (workHour)
+                    AdvanceWorkDuringJump((float)step, survey, colony);
+                MainGameConstruction.RequestTimeLapseTick();
+                MainGameConstruction.TickAllFromTimeLapse();
+            }
+        }
+#endif
     }
 }

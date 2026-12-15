@@ -1545,6 +1545,9 @@ namespace GameDevTV.RTS.UI
         }
 
         /// <summary>Before a scene reload (PK item 16, phase 3): the Upgrade screen lives on a canvas that outlives the scene, so close it.</summary>
+        public static bool UpgradeScreenOpen =>
+            Instance != null && Instance.upgradePanel != null && Instance.upgradePanel.IsOpen;
+
         public void HideUpgradeForReload() => upgradePanel?.Hide();
 
         /// <summary>Contract game over overlay replaces the weekly crisis card.</summary>

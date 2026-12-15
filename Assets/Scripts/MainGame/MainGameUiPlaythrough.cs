@@ -16,7 +16,7 @@ namespace GameDevTV.RTS.MainGame
     /// </summary>
     public static class MainGameUiPlaythrough
     {
-        public const int MaxSteps = 400;
+        public const int MaxSteps = 2500;
 
         /// <summary>When true, hand / End Week choices use <see cref="MainGameBlindBot"/> (banner + map), not MainGameStep.</summary>
         public static bool BlindBoardOnly { get; set; }
@@ -85,7 +85,7 @@ namespace GameDevTV.RTS.MainGame
 
             if (stuckPhaseCount >= 18)
                 return Json("error", "stuck", 0, 0, 0,
-                    $"phase={lastPhase} step={colony.MainGameStep} week={colony.Week}", false, "none");
+                    $"phase={lastPhase} step={colony.MainGameStep} week={colony.Week}", true, "none");
 
             // Week / opening briefings block the clock — Continue is always real UI.
             if (BriefingUi.TryGetContinueClick(out Vector2 cont))
@@ -93,6 +93,16 @@ namespace GameDevTV.RTS.MainGame
                 paintStreak = 0;
                 return Click("briefing_continue", cont, true, "dismiss briefing");
             }
+
+#if UNITY_EDITOR
+            if (colony.HasPendingUpgradeJuncture || MainGameHUD.UpgradeScreenOpen)
+            {
+                paintStreak = 0;
+                string upg = MainGameChapterBot.TickUpgradeJuncture(colony);
+                if (upg != null)
+                    return MapChapterBotTick(upg);
+            }
+#endif
 
 #if UNITY_EDITOR
             if (!depositClipAuditDone
@@ -212,7 +222,7 @@ namespace GameDevTV.RTS.MainGame
                 {
                     // Old harness shortcut: End Week finishes the mission immediately (FinishOnEndWeek).
                     if (MainGameHUD.Instance != null)
-                        return Click("end_week_survey", GetEndWeekScreen(), true, "End Week finishes survey");
+                        return AdvanceColonyClock("time_advance_survey", "advance clock — survey shortcut");
                 }
                 else if (!mission.StepAdvancedSinceStart(colony))
                 {
@@ -228,12 +238,11 @@ namespace GameDevTV.RTS.MainGame
                 && MainGameTimeLapse.Instance != null && MainGameTimeLapse.Instance.IsPaused)
                 return Click("time_1x", GetSpeedNormalScreen(), false, "unpause clock for build/survey days");
 
+            if (colony.HasPendingUpgradeJuncture || MainGameHUD.UpgradeScreenOpen)
+                return Json("wait", "upgrade_blocks_clock", 0, 400, "upgrade juncture — spend/Done first");
+
             if (HasActiveConstruction(colony))
-            {
-                if (MainGameHUD.Instance != null)
-                    return Click("end_week_build", GetEndWeekScreen(), true, "End Week advances build");
-                return Json("wait", "constructing", 0, 0, 1200, "sites building");
-            }
+                return AdvanceColonyClock("time_advance_build", "advance colony clock while building");
 
             string wantCard = BlindBoardOnly ? MainGameBlindBot.ChooseHandCard(colony) : CardForStep(colony);
 
@@ -256,32 +265,31 @@ namespace GameDevTV.RTS.MainGame
                 return Click($"card_{wantCard}", card, true, $"play {wantCard}");
 
             if (BlindBoardOnly && MainGameBlindBot.ShouldEndWeekForMinerals(colony))
-                return Click("end_week_minerals", GetEndWeekScreen(), true, "End Week — gather minerals for banner build");
+                return AdvanceColonyClock("time_advance_minerals", "advance clock — gather minerals");
             if (!BlindBoardOnly && TryMineralHarvestEndWeek(colony))
-                return Click("end_week_minerals", GetEndWeekScreen(), true, "End Week — gather minerals for next build");
+                return AdvanceColonyClock("time_advance_minerals", "advance clock — gather minerals for build");
 
             if (BlindBoardOnly && string.IsNullOrEmpty(wantCard) && MainGameHUD.Instance != null
                 && MainGameBoardObservation.Capture(colony).SecondAquiferUnderConstruction)
-                return Click("end_week_second_drill", GetEndWeekScreen(), true, "End Week — second aquifer building");
+                return AdvanceColonyClock("time_advance_second_drill", "advance clock — second aquifer building");
 
             if (!BlindBoardOnly && colony.MainGameStep == 4 && !colony.SecondIceDrill() && !HasActiveConstruction(colony)
                 && string.IsNullOrEmpty(CardForStep(colony)) && MainGameHUD.Instance != null)
-                return Click("end_week_second_drill", GetEndWeekScreen(), true,
-                    "End Week — wait for second aquifer / ice");
+                return AdvanceColonyClock("time_advance_second_drill",
+                    "advance clock — wait for second aquifer / ice");
 
             if (colony.MainGameStep == 5 && colony.StormLandWeek >= 0
                 && HasCompleteBuilding(colony, MainGameBuildingId.WindTurbine)
                 && colony.Week < colony.StormLandWeek + MainGameData.MainGameStormWeeks)
             {
                 if (MainGameHUD.Instance != null)
-                    return Click("storm_end_week", GetEndWeekScreen(), true,
-                        "End Week — storm prep / survival");
+                    return AdvanceColonyClock("time_advance_storm", "advance clock — storm prep / survival");
             }
 
             if (BlindBoardOnly && MainGameHUD.Instance != null
                 && MainGameBoardObservation.Capture(colony).HasWindmillOnMap
                 && colony.ObjectiveText(out _, out _).IndexOf("storm", System.StringComparison.OrdinalIgnoreCase) >= 0)
-                return Click("storm_end_week", GetEndWeekScreen(), true, "End Week — storm objective");
+                return AdvanceColonyClock("time_advance_storm", "advance clock — storm objective");
 
             return Json("wait", "thinking", 0, 0, 600,
                 $"step={colony.MainGameStep} week={colony.Week}");
@@ -402,7 +410,10 @@ namespace GameDevTV.RTS.MainGame
         static string Click(string phase, Vector2 unityBottomLeft, bool screenshot, string message)
         {
             var colony = MainGameController.Instance?.Colony;
-            if (colony != null && phase == lastPhase && colony.MainGameStep == stuckStep && colony.Week == stuckWeek)
+            if (phase.StartsWith("time_advance", System.StringComparison.Ordinal) && colony != null
+                && HasActiveConstruction(colony))
+                stuckPhaseCount = 0;
+            else if (colony != null && phase == lastPhase && colony.MainGameStep == stuckStep && colony.Week == stuckWeek)
                 stuckPhaseCount++;
             else
             {
@@ -484,12 +495,16 @@ namespace GameDevTV.RTS.MainGame
                 return true;
             }
 
-            if (phase is "end_week_survey" or "end_week_build" or "end_week_minerals"
-                or "end_week_second_drill" or "storm_end_week")
+            if (phase is "time_advance_build" or "time_advance_minerals" or "time_advance_second_drill"
+                or "time_advance_storm" or "time_advance_survey")
             {
-                // PK 31: unless the old shortcut is on, a harness week skip moves an on-foot Survey Team on with the week.
-                if (SurveyEndWeekShortcut) MainGameController.Instance?.EndWeek();
-                else MainGameSurveyMission.EndWeekKeepingSurvey();
+                var clock = MainGameTimeLapse.Instance;
+                if (clock != null)
+                    clock.PlaytestAdvanceColonyTime(MainGameTimeLapse.SecondsPerDay);
+                else if (phase == "time_advance_survey" && SurveyEndWeekShortcut)
+                    MainGameController.Instance?.EndWeek();
+                else if (phase == "time_advance_survey")
+                    MainGameSurveyMission.EndWeekKeepingSurvey();
                 return true;
             }
 
@@ -566,6 +581,25 @@ namespace GameDevTV.RTS.MainGame
                 return p;
             return new Vector2(Screen.width * 0.15f, Screen.height * 0.92f);
         }
+
+        static string AdvanceColonyClock(string phase, string message) =>
+            Click(phase, Vector2.zero, false, message);
+
+#if UNITY_EDITOR
+        static string MapChapterBotTick(string tick)
+        {
+            if (tick.StartsWith("SHOT:", System.StringComparison.Ordinal))
+            {
+                string shot = tick.Substring(5).Replace(':', '_');
+                return Click("upgrade_" + shot, Vector2.zero, true, tick);
+            }
+            if (tick.StartsWith("act:", System.StringComparison.Ordinal))
+                return Click(tick.Substring(4).Trim().Replace(' ', '_'), Vector2.zero, false, tick);
+            if (tick.StartsWith("wait:", System.StringComparison.Ordinal))
+                return Json("wait", tick.Substring(5), 0, 500, tick);
+            return Json("wait", "upgrade", 0, 400, tick);
+        }
+#endif
 
         static Vector2 GetEndWeekScreen()
         {

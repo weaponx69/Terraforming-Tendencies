@@ -110,6 +110,31 @@ namespace GameDevTV.RTS.MainGame
             return sb.ToString();
         }
 
+        /// <summary>Prologue UI playthrough: same upgrade flow as <see cref="TickInner"/> (screenshots + Done).</summary>
+        public static string TickUpgradeJuncture(MainGameColony c)
+        {
+            if (c == null || !c.HasPendingUpgradeJuncture) return null;
+            Hook();
+            MainGameHUD.Instance?.PresentUpgradeIfPending();
+            var done = Find(s => s == "Done");
+            if (done == null) return "wait:upgrade_waiting_for_done";
+            if (upgState == 0) { upgState = 1; spendClicks = 0; LintScene(c.Week); return $"SHOT:upgrade_before_w{c.Week}"; }
+            if (upgState <= 2 && spendClicks < 400)
+            {
+                var b = Find(s => (s.StartsWith("Train to") || s.StartsWith("Raise ") || s.StartsWith("Upgrade  -")
+                                   || s.StartsWith("Upgrade -") || s.StartsWith("Upgrade ·"))
+                                  && !s.Contains("needs", StringComparison.OrdinalIgnoreCase)
+                                  && !s.Contains("maxed", StringComparison.OrdinalIgnoreCase)
+                                  && (s.Contains("pt") || s.Contains("pts")));
+                if (b != null) { upgState = 2; spendClicks++; b.onClick.Invoke(); return $"act:upgrade_spend #{spendClicks}"; }
+                upgState = 3; return $"SHOT:upgrade_after_w{c.Week}";
+            }
+            upgState = 0;
+            Events.Add($"w{c.Week} upgrade screen done, {spendClicks} spends, pool {c.UpgradePoints}, crew pts {c.CrewUpgradePointsTotal()}");
+            done.onClick.Invoke();
+            return "act:upgrade_done";
+        }
+
         static Button Find(Func<string, bool> pred, string goName = null)
         {
             foreach (var b in UnityEngine.Object.FindObjectsByType<Button>(FindObjectsSortMode.None))
@@ -215,21 +240,8 @@ namespace GameDevTV.RTS.MainGame
                 return "WON";
             }
 
-            // 1) Upgrade screen: spend through the real buttons, then Done.
-            var done = Find(s => s == "Done");
-            if (done != null && c.HasPendingUpgradeJuncture)
-            {
-                if (upgState == 0) { upgState = 1; spendClicks = 0; LintScene(c.Week); return $"SHOT:upgrade_before_w{c.Week}"; }
-                if (upgState <= 2 && spendClicks < 400)
-                {
-                    var b = Find(s => (s.StartsWith("Train to") || s.StartsWith("Raise ") || s.StartsWith("Upgrade  -") || s.StartsWith("Upgrade -")) && !s.Contains("needs") && !s.Contains("maxed") && s.Contains("pt"));
-                    if (b != null) { upgState = 2; spendClicks++; b.onClick.Invoke(); return $"act:upgrade_spend #{spendClicks}"; }
-                    upgState = 3; return $"SHOT:upgrade_after_w{c.Week}";
-                }
-                upgState = 0; Events.Add($"w{c.Week} upgrade screen done, {spendClicks} spends, pool {c.UpgradePoints}, crew pts {c.CrewUpgradePointsTotal()}");
-                done.onClick.Invoke();
-                return "act:upgrade_done";
-            }
+            string upg = TickUpgradeJuncture(c);
+            if (upg != null) return upg;
             upgState = 0;
 
             // 2) Modal buttons a player would press.

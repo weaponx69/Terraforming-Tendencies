@@ -11,7 +11,6 @@ cd "$ROOT"
 
 export DISPLAY="${DISPLAY:-:0}"
 export COLD_START=1
-export MAIN_GAME_BLIND_BOT=1
 export SKIP_RECOMPILE=1
 # Never wait for a human to press Play.
 unset SKIP_ENTER_PLAY
