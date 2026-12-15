@@ -134,7 +134,7 @@ namespace GameDevTV.RTS.MainGame
             }
 
             bool finished = false;
-            if (MainGameWorkday.IsWorkHour(hourEnded + 0.5f) && crewWorking && HazardPauseShifts <= 0)
+            if (MainGameWorkday.IsWorkHour(hourEnded + 0.5f) && crewWorking && !OutdoorWorkPaused)
             {
                 for (int i = Board.Sites.Count - 1; i >= 0; i--)
                 {

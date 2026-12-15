@@ -113,7 +113,8 @@ namespace GameDevTV.RTS.MainGame
                     brokenBy = t.BrokenBy,
                     trail = surveyTrailTiles.Contains(t.Index),
                     scramLeft = t.ScramLeft,
-                    scrammedThisStorm = t.ScrammedThisStorm
+                    scrammedThisStorm = t.ScrammedThisStorm,
+                    piled = t.Piled
                 });
             }
             foreach (var site in Board.Sites)
@@ -175,6 +176,7 @@ namespace GameDevTV.RTS.MainGame
             CaptureConnectPowerInto(s);
             CaptureShipBattery(s);
             CaptureStormPower(s);
+            CaptureDependenceContract(s);
             return s;
         }
 
@@ -205,6 +207,7 @@ namespace GameDevTV.RTS.MainGame
                 t.BrokenBy = ts.broken ? ts.brokenBy : 0;
                 t.ScramLeft = MainGameColony.IsReactor(t.Building) ? System.Math.Max(0, ts.scramLeft) : 0;
                 t.ScrammedThisStorm = ts.scrammedThisStorm;
+                t.Piled = ts.piled && t.Building != MainGameBuildingId.None;
                 if (ts.trail) surveyTrailTiles.Add(index);
                 map[ts.index] = index;
             }
@@ -297,6 +300,7 @@ namespace GameDevTV.RTS.MainGame
                 if (!string.IsNullOrEmpty(kv.key)) upgradePointAwards[kv.key] = kv.value;
 
             TerraformChapterActive = s.terraformChapterActive;
+            ApplyDependenceContract(s);
             TerraformMilestone = s.terraformMilestone;
             PlanetAtmosphere = s.planetAtmosphere;
             PlanetTemperature = s.planetTemperature;
@@ -307,6 +311,7 @@ namespace GameDevTV.RTS.MainGame
             LastTerraformNote = s.lastTerraformNote ?? "";
             RestorePlanet(s);
             RestoreHazards(s);
+            ApplyCampFloodAfterLoad(); // PK t606u: a flooded camp loads with its buildings offline; a drained one comes back
 
             Roster.Clear();
             foreach (var cs in s.roster)

@@ -11,16 +11,20 @@
 #   ./tools/main-game-full-playthrough.sh
 #   OUT_DIR=Assets/Playtest/my-run ./tools/main-game-full-playthrough.sh
 #
-# Recommended (avoids Editor OOM / 6-minute Play load):
-#   1. Press Play in Unity yourself (Assets/MainGame.unity).
-#   2. SKIP_ENTER_PLAY=1 SKIP_RECOMPILE=1 ./tools/main-game-full-playthrough.sh
+# Fully automated (no manual Play):
+#   ./tools/main-game-automated-full-playthrough.sh
+#
+# Manual / debugging (you press Play, faster re-run):
+#   SKIP_ENTER_PLAY=1 SKIP_RECOMPILE=1 ./tools/main-game-full-playthrough.sh
 #
 # If the Game view shows "No cameras rendering" or several stacked game panes:
 #   Stop Play, close extra Game tabs, Layout > Default, one Game view, Play once.
 #
 # Env:
 #   SKIP_RECOMPILE=1     — do not domain-reload before the run (Play Mode stays up).
-#   SKIP_ENTER_PLAY=1    — never call EditorApplication.isPlaying=true; poll until you started Play.
+#   SKIP_ENTER_PLAY=1    — do not enter Play via CLI; poll until you pressed Play (debug only).
+#   HEADLESS_UI=1        — editor-injected clicks only (no xdotool focus); default when FULL_GAME_AUTOMATED=1.
+#   STOP_PLAY_ON_EXIT=1  — exit Play when harness ends (default for automated runs).
 #   SKIP_BOOTSTRAP=1     — skip BeginNewMainGameRunForPlaytest (continue current run).
 #   FORCE_RECOMPILE=1    — recompile even when Play Mode is already active.
 #   PROLOGUE_RAM_LIMIT_MB  — abort if Unity Editor RSS exceeds this (default 12288 ≈ 12 GiB).
@@ -29,6 +33,26 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
+# shellcheck source=lib/playthrough-harness.sh
+source "$ROOT/tools/lib/playthrough-harness.sh"
+
+PLAYTHROUGH_EVAL_TIMEOUTS=0
+PLAYTHROUGH_COOLDOWN_SECS="${PLAYTHROUGH_COOLDOWN_SECS:-8}"
+PLAYTHROUGH_STATUS_TIMEOUT="${PLAYTHROUGH_STATUS_TIMEOUT:-20}"
+STEP_EVAL_TIMEOUT="${STEP_EVAL_TIMEOUT:-30}"
+
+if [[ "${FULL_GAME_AUTOMATED:-0}" == "1" ]]; then
+  HEADLESS_UI="${HEADLESS_UI:-1}"
+  STOP_PLAY_ON_EXIT="${STOP_PLAY_ON_EXIT:-1}"
+  SKIP_ENTER_PLAY="${SKIP_ENTER_PLAY:-0}"
+fi
+
+harness_on_exit() {
+  if [[ "${STOP_PLAY_ON_EXIT:-0}" == "1" ]]; then
+    playthrough_stop_play_mode
+  fi
+}
+trap harness_on_exit EXIT
 
 # One automation run at a time (prevents stacked Play toggles / multiple Game views).
 PLAY_LOCK="/tmp/main-game-full-playthrough.lock"
@@ -47,23 +71,28 @@ PROLOGUE_RAM_LIMIT_MB="${PROLOGUE_RAM_LIMIT_MB:-12288}"
 NOTIFY="$ROOT/tools/notify-player-help.sh"
 
 command -v unity >/dev/null || { echo "unity CLI not found"; exit 1; }
-command -v xdotool >/dev/null || { echo "xdotool not found"; exit 1; }
 command -v python3 >/dev/null || { echo "python3 not found"; exit 1; }
 
-if command -v import >/dev/null; then
+HEADLESS="${HEADLESS_UI:-0}"
+if [[ "$HEADLESS" != "1" ]]; then
+  command -v xdotool >/dev/null || { echo "xdotool not found (or set HEADLESS_UI=1)"; exit 1; }
+fi
+
+if [[ "$HEADLESS" == "1" ]]; then
+  grab_window() { :; }
+elif command -v import >/dev/null; then
   grab_window() { import -window "$1" "$2"; }
 elif command -v scrot >/dev/null; then
   grab_window() { scrot -u "$2" 2>/dev/null || scrot "$2"; }
 else
-  echo "Need ImageMagick 'import' or scrot for screenshots."
+  echo "Need ImageMagick import or scrot for screenshots (or HEADLESS_UI=1)."
   exit 1
 fi
 
-eval_json() {
-  local code="$1"
-  local timeout="${2:-120}"
-  unity command eval "$code" --json --timeout "$timeout"
-}
+eval_json() { playthrough_eval_json "$@"; }
+extract_result_text() { playthrough_extract_result_text; }
+is_playing() { playthrough_is_playing; }
+ensure_play_mode() { playthrough_ensure_play_mode; }
 
 unity_editor_pid() {
   unity status --format json 2>/dev/null | python3 -c "
@@ -93,128 +122,6 @@ abort_if_ram_over_limit() {
   fi
 }
 
-extract_result_text() {
-  python3 -c '
-import sys, json
-raw = sys.stdin.read()
-try:
-    d = json.loads(raw)
-except Exception:
-    print(raw)
-    sys.exit(0)
-if not d.get("success"):
-    errs = d.get("errors") or []
-    msg = errs[0].get("message") if errs else "eval failed"
-    print(msg)
-    sys.exit(0)
-result = d.get("data", {}).get("result", {})
-text = result.get("result")
-if text is None:
-    text = result.get("output")
-if text is None:
-    text = d
-print(text)
-'
-}
-
-# True when eval succeeded and Editor is in Play Mode.
-is_playing() {
-  local raw
-  raw="$(eval_json 'return UnityEditor.EditorApplication.isPlaying;' 120 2>&1 || true)"
-  python3 -c '
-import sys, json
-raw = sys.stdin.read()
-try:
-    d = json.loads(raw)
-except json.JSONDecodeError:
-    print("eval_error")
-    sys.exit(0)
-if not d.get("success"):
-    print("eval_error")
-    sys.exit(0)
-r = d.get("data", {}).get("result", {}).get("result")
-if r is True or str(r).lower() == "true":
-    print("yes")
-else:
-    print("no")
-' <<<"$raw"
-}
-
-print_eval_error() {
-  local raw="$1"
-  python3 -c '
-import sys, json
-try:
-    d = json.loads(sys.stdin.read())
-except Exception:
-    print(sys.stdin.read()[:500])
-    sys.exit(0)
-if not d.get("success"):
-    for e in d.get("errors") or []:
-        print(e.get("message", e))
-' <<<"$raw"
-}
-
-ensure_play_mode() {
-  if [[ "$(is_playing)" == "yes" ]]; then
-    echo "Play Mode already active."
-    return 0
-  fi
-
-  if [[ "${SKIP_ENTER_PLAY:-0}" == "1" ]]; then
-    echo "SKIP_ENTER_PLAY=1 — waiting for you to press Play in the Editor..."
-    for i in $(seq 1 90); do
-      if [[ "$(is_playing)" == "yes" ]]; then
-        echo "Play Mode active (~${i}×2s wait)."
-        return 0
-      fi
-      if [[ $((i % 5)) -eq 0 ]]; then
-        echo "  waiting for Play... ~$((i * 2))s"
-      fi
-      sleep 2
-    done
-    echo "Play Mode not active after ~3 minutes."
-    echo "Press Play on Assets/MainGame.unity, then re-run with SKIP_ENTER_PLAY=1."
-    return 1
-  fi
-
-  echo "Requesting Play Mode (MainGame — load can take several minutes)..."
-  echo "(Tip: press Play yourself and use SKIP_ENTER_PLAY=1 SKIP_RECOMPILE=1 to avoid this path.)"
-  local req
-  req="$(eval_json '
-var path = "Assets/MainGame.unity";
-if (UnityEditor.SceneManagement.EditorSceneManager.GetActiveScene().path != path)
-    UnityEditor.SceneManagement.EditorSceneManager.OpenScene(path);
-if (UnityEditor.EditorApplication.isCompiling || UnityEditor.EditorApplication.isUpdating)
-    return "wait_compile";
-UnityEditor.EditorApplication.isPlaying = true;
-return "requested";
-' 45 2>&1 || true)"
-  local tag
-  tag="$(extract_result_text <<<"$req")"
-  if [[ "$tag" == *eval_error* ]] || [[ "$tag" == *COMMAND_FAILED* ]] || [[ "$tag" == *timed* ]]; then
-    print_eval_error "$req"
-    echo "(Non-fatal: will keep polling — main thread may still be entering Play Mode.)"
-  else
-    echo "Play request: $tag"
-  fi
-
-  for i in $(seq 1 180); do
-    if [[ "$(is_playing)" == "yes" ]]; then
-      echo "Play Mode active (~${i}×2s wait)."
-      return 0
-    fi
-    if [[ $((i % 10)) -eq 0 ]]; then
-      echo "  still entering Play Mode... ~$((i * 2))s (close heavy apps if this exceeds ~5 min)"
-    fi
-    sleep 2
-  done
-
-  echo "Could not enter Play Mode after ~6 minutes."
-  echo "Check Unity Console for compile errors, or enter Play manually once, then re-run."
-  return 1
-}
-
 unity_status="$(unity status --format json | python3 -c "import sys,json; d=json.load(sys.stdin); print(d['data']['instances'][0]['state'] if d.get('data',{}).get('instances') else 'none')")"
 if [[ "$unity_status" != "ready" ]]; then
   echo "Editor not ready (state=$unity_status). Open the project and wait for Pipeline."
@@ -235,8 +142,9 @@ elif [[ "${SKIP_RECOMPILE:-0}" == "0" && "$already_playing" == "yes" ]]; then
   unity command recompile --json >/dev/null || true
   for i in $(seq 1 120); do
     RS="$(unity command recompile_status --json 2>/dev/null || true)"
-    if echo "$RS" | grep -q '"status":"completed"'; then
-      if echo "$RS" | grep -q '"failed":true'; then
+    # Pipeline returns completed | up_to_date | compiling | failed
+    if echo "$RS" | grep -qE '"status":"(completed|up_to_date)"'; then
+      if echo "$RS" | grep -qE '"failed":true|"compilationFailed":true'; then
         echo "Recompile failed: $RS"
         exit 1
       fi
@@ -255,8 +163,8 @@ else
   unity command recompile --json >/dev/null || true
   for i in $(seq 1 120); do
     RS="$(unity command recompile_status --json 2>/dev/null || true)"
-    if echo "$RS" | grep -q '"status":"completed"'; then
-      if echo "$RS" | grep -q '"failed":true'; then
+    if echo "$RS" | grep -qE '"status":"(completed|up_to_date)"'; then
+      if echo "$RS" | grep -qE '"failed":true|"compilationFailed":true'; then
         echo "Recompile failed: $RS"
         exit 1
       fi
@@ -285,12 +193,12 @@ else
   echo "HEADLESS_UI=1 — skipping xdotool window lookup"
 fi
 
-echo "== clear horizontal slice tour (full run starts at prologue) =="
-eval_json 'GameDevTV.RTS.MainGame.MainGameHorizontalSlice.ClearPlayPersistence(); return "slice_cleared";' 60 | extract_result_text
-unset TT_HORIZONTAL_SLICE || true
-
 echo "== enter Play Mode =="
 ensure_play_mode || exit 1
+
+echo "== clear horizontal slice tour (full run starts at prologue) =="
+eval_json 'GameDevTV.RTS.MainGame.MainGameHorizontalSlice.ClearPlayPersistence(); return "slice_cleared";' 25 | extract_result_text || true
+unset TT_HORIZONTAL_SLICE || true
 
 echo "== wait for MainGame =="
 for i in $(seq 1 180); do
@@ -316,9 +224,8 @@ if [[ "${MAIN_GAME_BLIND_BOT:-0}" == "1" ]]; then
   echo "== blind bot (banner + map only) =="
   eval_json 'GameDevTV.RTS.MainGame.MainGameUiPlaythrough.BlindBoardOnly = true; return "ok";' 60 | extract_result_text
 fi
-HEADLESS="${HEADLESS_UI:-0}"
 if [[ "$HEADLESS" == "1" ]]; then
-  echo "== headless UI mode: editor-injected clicks only (no xdotool/screenshots) =="
+  echo "== headless UI mode: editor-injected clicks only (no xdotool window focus / screenshots) =="
 fi
 
 echo "== FULL GAME playthrough (prologue UI + terraform chapter bot) -> $OUT_DIR =="
@@ -334,7 +241,7 @@ for i in $(seq 1 8500); do
   if (( i == 1 || i % 4 == 0 )); then
     abort_if_ram_over_limit
   fi
-  RAW="$(eval_json 'return GameDevTV.RTS.MainGame.MainGameFullPlaythrough.StepJson();' 90 | extract_result_text)"
+  RAW="$(eval_json 'return GameDevTV.RTS.MainGame.MainGameFullPlaythrough.StepJson();' "$STEP_EVAL_TIMEOUT" | extract_result_text)"
   read -r STATUS PHASE X Y WAIT SHOT_FLAG CSTEP WEEK MSG CLICK_METHOD FPS HEAP <<<"$(python3 -c "
 import json, sys
 s = sys.stdin.read().strip()
@@ -393,7 +300,13 @@ print(
   fi
 
   MS=$((WAIT > 0 ? WAIT : 400))
-  sleep "$(python3 -c "print(max(0.05, $MS/1000.0))")"
+  if [[ "$PHASE" == time_advance_* ]]; then
+    MS=$((MS > 600 ? MS : 600))
+  fi
+  if [[ "$STATUS" == "parse_error" || "$MSG" == *timed* || "$MSG" == *Main_thread* ]]; then
+    MS=$((MS > 2000 ? MS : 2000))
+  fi
+  sleep "$(python3 -c "print(max(0.12, $MS/1000.0))")"
 done
 
 echo ""

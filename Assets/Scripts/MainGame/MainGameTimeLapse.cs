@@ -167,7 +167,9 @@ namespace GameDevTV.RTS.MainGame
                     speedBeforeBriefing = Speed.Pause;
                 }
                 else
-                    speedBeforeBriefing = CurrentSpeed;
+                    // A report that opens mid-hold (timeline bar, Space/1-4 jog) must not bring the jog speed back when it
+                    // closes: nobody is holding any more, so it resumes at 1x (blind playtest 2026-12-15: clock stuck at JOG 10,000x).
+                    speedBeforeBriefing = jogHeld ? DefaultSpeed : CurrentSpeed;
                 briefingHold = true;
                 CurrentSpeed = Speed.Pause;
                 ApplyTimeScale();
@@ -887,12 +889,15 @@ namespace GameDevTV.RTS.MainGame
             if (seconds < SecondsPerHour) seconds = SecondsPerHour;
             if (IsPaused && !briefingHold) SetSpeed(DefaultSpeed);
 
-            // Same as timeline jump catch-up: hour steps + builder walk + construction ticks.
+            // Pipeline /api/exec has a ~5s main-thread cap — spread sim work across harness polls.
+            const int maxHoursPerEval = 6;
+            const int maxMsPerEval = 100;
             var survey = MainGameSurveyMission.Instance;
             var colony = MainGameController.Instance?.Colony;
             double end = AbsoluteGameSeconds + seconds;
-            int guard = 0;
-            while (AbsoluteGameSeconds < end - 1e-6 && guard++ < 8000)
+            int hours = 0;
+            var sw = Stopwatch.StartNew();
+            while (AbsoluteGameSeconds < end - 1e-6 && hours < maxHoursPerEval && sw.ElapsedMilliseconds < maxMsPerEval)
             {
                 if (briefingHold || runEnded) break;
                 float hourBefore = HourOfDay;
@@ -906,6 +911,7 @@ namespace GameDevTV.RTS.MainGame
                     AdvanceWorkDuringJump((float)step, survey, colony);
                 MainGameConstruction.RequestTimeLapseTick();
                 MainGameConstruction.TickAllFromTimeLapse();
+                hours++;
             }
         }
 #endif

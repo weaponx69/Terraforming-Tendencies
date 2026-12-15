@@ -48,7 +48,7 @@ namespace GameDevTV.RTS.Diagnostics
         bool ended;
 
         static readonly string[] ControlLabels =
-        { "II", "1x", "10x", "100x", "1000x", "< Q", "E >", "Hide UI", "Show UI", "Less", "More", "Menu (Esc)" };
+        { "II", "1x", "10x", "100x", "1000x", "10,000x", "100,000x", "< Q", "E >", "Hide UI", "Show UI", "Less", "More", "Menu (Esc)", "Details", "Help (H)" };
         static readonly string[] AcceptWords =
         { "done", "continue", "ok", "okay", "got it", "close", "dismiss", "confirm", "understood", "start", "begin", "accept",
           "launch", "proceed", "resume", "land", "skip", "next" };
@@ -452,6 +452,75 @@ namespace GameDevTV.RTS.Diagnostics
             if (Regex.IsMatch(hudTime ?? "", "JOG|PAUSED") == false) { }
         }
 
+
+        // ── timeline hold (Dec 2026 time model): pick a HOLD SPEED, then hold the left mouse on the bar ahead of NOW ──
+        int holdFails; bool holdPathLogged;
+        IEnumerator HoldTimeline(Vector2 ph, List<Btn> buttons, bool walking)
+        {
+            actions++; playheadDrags++;
+            string want = walking ? "1000x" : "10,000x";
+            var sp = buttons.FirstOrDefault(b => LabelIs(b.Label, want));
+            if (sp.Sel != null && lastHoldSpeed != want) { yield return ClickButton(sp, "hold speed " + want); lastHoldSpeed = want; }
+            var barGo = TopHit(ph);
+            if (barGo == null) { holdFails++; yield break; }
+            // Rightmost point of the same bar = near the end of the shown span (a player holds far right to run far).
+            Vector2 at = new Vector2(ph.x + 40f, ph.y);
+            for (float x = Screen.width * 0.97f; x > ph.x + 20f; x -= 8f)
+            {
+                var p = new Vector2(x, ph.y);
+                var h = TopHit(p);
+                if (h != null && (h == barGo || Draggable(h))) { at = p; break; }
+            }
+            double before = GameMinutes();
+            string beforeTime = hudTime, startHint = hint;
+            int startButtons = buttons.Count;
+            yield return MouseTo(at);
+            // Real path: press the virtual mouse button and keep it down (the UI input module delivers PointerDown).
+            SendMouse(new MouseState { position = at }.WithButton(MouseButton.Left, true));
+            bool viaEvents = false; GameObject evGo = null; PointerEventData ped = null;
+            float t0 = Time.realtimeSinceStartup, until = t0 + 25f;
+            while (Time.realtimeSinceStartup < until && !ended)
+            {
+                yield return new WaitForSecondsRealtime(0.5f);
+                FlushErrors();
+                var now = SeeTexts(false);
+                ReadHud(now);
+                if (!viaEvents && Time.realtimeSinceStartup - t0 > 1.6f && GameMinutes() - before < 1)
+                {
+                    // Fallback: deliver the press straight to the bar under the cursor.
+                    SendMouse(new MouseState { position = at });
+                    yield return null;
+                    var es = EventSystem.current;
+                    evGo = TopHit(at);
+                    if (es == null || evGo == null) break;
+                    ped = new PointerEventData(es) { position = at, pressPosition = at, button = PointerEventData.InputButton.Left };
+                    ped.pointerCurrentRaycast = new RaycastResult { gameObject = evGo }; ped.pointerPressRaycast = ped.pointerCurrentRaycast;
+                    ExecuteEvents.ExecuteHierarchy(evGo, ped, ExecuteEvents.pointerDownHandler);
+                    viaEvents = true;
+                }
+                if (Regex.Replace(hint ?? "", @"\d+", "#") != Regex.Replace(startHint ?? "", @"\d+", "#") || SeeButtons().Count != startButtons) break;
+                if (now.Any(t => !t.World && t.Text.IndexOf("Arrived at", StringComparison.OrdinalIgnoreCase) >= 0)) break;
+            }
+            if (viaEvents && evGo != null) ExecuteEvents.ExecuteHierarchy(evGo, ped, ExecuteEvents.pointerUpHandler);
+            else SendMouse(new MouseState { position = at });
+            yield return null; yield return null;
+            ReadHud(SeeTexts(false));
+            double gained = before >= 0 && GameMinutes() >= 0 ? GameMinutes() - before : -1;
+            if (hudTime.StartsWith("JOG") && holdFails == 0 && !jogStuckLogged) { jogStuckLogged = true; Log($"  note: HUD still says {Short(hudTime, 30)} right after releasing the bar"); }
+            if (!holdPathLogged || gained <= 1) { holdPathLogged = true; Log($"  timeline hold at x={at.x:0} speed={want} path={(viaEvents ? "pointer events" : "virtual mouse button")} game +{gained:0} min ({Short(beforeTime, 50)} -> {Short(hudTime, 50)})"); }
+            if (gained > 1) { playheadOk++; playheadGameMinutes += gained; holdFails = 0; }
+            else if (++holdFails == 3) Finding("timeline", $"Three timeline holds in a row did not move the clock. Hint: {Short(hint, 100)}");
+        }
+        string lastHoldSpeed = ""; bool jogStuckLogged, prologueDoneLogged; int shipBayClicks; float mapNextOpen, mapStayUntil; string stickyHint = ""; public static bool PreferContinue; float handPagesResetAt;
+        IEnumerator ClickAt(Vector2 p, string why)
+        {
+            actions++;
+            Log($"click at ({p.x:0},{p.y:0}) ({why})");
+            yield return MouseClick(p);
+            yield return new WaitForSecondsRealtime(0.8f);
+        }
+
+
         /// <summary>Press and hold a visible button (jog shuttle) until <paramref name="seconds"/> pass or the screen asks for something.</summary>
         IEnumerator HoldButton(Btn b, float seconds, string why)
         {
@@ -477,6 +546,7 @@ namespace GameDevTV.RTS.Diagnostics
             }
             ReleaseHeld();
             if (playheadFails >= 3) playheadFails = 2; // retry the playhead once after each hold
+            if (holdFails >= 3) holdFails = 2;
             yield return null;
         }
 
@@ -536,6 +606,18 @@ namespace GameDevTV.RTS.Diagnostics
                 }
                 if (t.Text.IndexOf("materials", StringComparison.OrdinalIgnoreCase) >= 0 && t.Text.Contains("AIR")) hudRes = t.Text;
                 if (t.Text.StartsWith("DO THIS:")) hint = t.Text;
+                // Dec 2026 HUD: the objective lives in one pill above the cards: "STEP 2   Build ..." / "TERRAFORMING   ...".
+                if (!t.World)
+                {
+                    string plain = Regex.Replace(t.Text, "<[^>]+>", "").Trim();
+                    var pm = Regex.Match(plain, @"^(STEP \d+|TERRAFORMING|PROLOGUE COMPLETE|CONTRACT CANCELLED)\s+(.+)$", RegexOptions.Singleline);
+                    if (pm.Success && t.Rect.yMax < Screen.height * 0.6f)
+                    {
+                        hint = "DO THIS: " + pm.Groups[2].Value.Trim();
+                        string tag = pm.Groups[1].Value;
+                        objective = (tag.StartsWith("STEP") ? "PROLOGUE - " + tag.Replace("STEP", "Step") : tag) + " " + pm.Groups[2].Value.Trim();
+                    }
+                }
                 if (t.Text.StartsWith("PROLOGUE") || t.Text.StartsWith("CHAPTER") || t.Text.Contains("Step ")) if (t.Text.Length > objective.Length && t.Rect.yMax > Screen.height * 0.8f) objective = t.Text;
             }
         }
@@ -590,8 +672,60 @@ namespace GameDevTV.RTS.Diagnostics
             var buttons = SeeButtons();
             string allText = string.Join(" || ", ui.Select(t => t.Text));
 
+            // Prologue complete is not the end (Brian t654u): a player presses Keep Playing and goes on to terraform.
+            var keep = buttons.FirstOrDefault(b => LabelIs(b.Label, "Keep Playing"));
+            if (keep.Sel != null && allText.IndexOf("A LIVING PLANET", StringComparison.OrdinalIgnoreCase) < 0)
+            {
+                if (!prologueDoneLogged) { prologueDoneLogged = true; Finding("milestone", "PROLOGUE COMPLETE shown at " + Short(hudTime, 60) + " - pressing Keep Playing."); Shot("prologue_complete"); }
+                return ClickButton(keep, "prologue complete -> keep playing");
+            }
+            // Planet Map: the terraforming chapter's projects live there ("Build a Greenhouse-gas factory ... (Planet Map)").
+            bool mapOpen = buttons.Any(b => LabelIs(b.Label, "Close map"));
+            if (mapOpen)
+            {
+                string want = Regex.Replace(string.IsNullOrEmpty(hint) ? stickyHint : hint, @"\(Then:.*$", "");
+                foreach (var pb in buttons)
+                {
+                    string head = Regex.Split(Regex.Replace(pb.Label, "<[^>]+>", ""), @"\s[—\-–(|:]\s?|\n|\|")[0].Trim();
+                    if (head.Length < 5 || LabelIs(head, "Close map") || LabelIs(head, "How to win")) continue;
+                    if (want.IndexOf(head, StringComparison.OrdinalIgnoreCase) < 0) continue;
+                    string key = "map:" + head;
+                    if (cardCooldownReal.TryGetValue(key, out float until) && Time.realtimeSinceStartup < until) continue;
+                    cardCooldownReal[key] = Time.realtimeSinceStartup + 90f;
+                    Log($"  planet map: hint names '{head}' - pressing [{Short(pb.Label, 90)}]");
+                    return ClickButton(pb, "planet map project");
+                }
+                var close = buttons.FirstOrDefault(b => LabelIs(b.Label, "Close map"));
+                if (close.Sel != null && !(mapStayUntil > Time.realtimeSinceStartup)) return ClickButton(close, "done with the planet map");
+            }
+            else if ((hint ?? "").IndexOf("Planet Map", StringComparison.OrdinalIgnoreCase) >= 0 && Time.realtimeSinceStartup > mapNextOpen)
+            {
+                var open = buttons.FirstOrDefault(b => LabelIs(b.Label, "Planet Map"));
+                if (open.Sel != null) { mapNextOpen = Time.realtimeSinceStartup + 60f; mapStayUntil = Time.realtimeSinceStartup + 4f; return ClickButton(open, "hint points at the Planet Map"); }
+            }
+            // Inside the starship: do what its prompt says (click the glowing bay), else leave with EXIT (Esc).
+            if (ui.Any(t => !t.World && t.Text.Trim() == "INSIDE THE STARSHIP"))
+            {
+                var prompt = ui.FirstOrDefault(t => !t.World && t.Text.Contains("click the glowing bay")).Text ?? "";
+                var bay = ui.Where(t => t.World && t.Text.TrimStart().StartsWith("+")).OrderBy(t => t.Pos.x).ToList();
+                if (prompt.Length > 0 && bay.Count > 0 && shipBayClicks < 2)
+                {
+                    shipBayClicks++;
+                    Log($"  ship view: prompt '{Short(prompt, 70)}' - clicking bay label '{Short(bay[0].Text, 30)}'");
+                    return ClickAt(bay[0].Pos, "glowing bay");
+                }
+                var exit = buttons.FirstOrDefault(b => b.Label.Trim().StartsWith("EXIT"));
+                if (exit.Sel != null) { shipBayClicks = 0; return ClickButton(exit, "leave the starship view"); }
+            }
+            if (allText.IndexOf("A LIVING PLANET", StringComparison.OrdinalIgnoreCase) >= 0 && allText.IndexOf("HOW TO WIN", StringComparison.OrdinalIgnoreCase) < 0
+                && buttons.Any(b => LabelIs(b.Label, "Main Menu")))
+            {
+                Finding("end_screen", "'A LIVING PLANET' victory shown at " + Short(hudTime, 60));
+                Finish("end screen: A LIVING PLANET");
+                return null;
+            }
             // End states a player would see.
-            foreach (var w in new[] { "CONTRACT CANCELLED", "Contract cancelled", "GAME OVER", "colony has failed", "CONTRACT COMPLETE", "Contract complete", "YOU WIN", "Victory" })
+            foreach (var w in new[] { "CONTRACT CANCELLED", "Contract cancelled", "GAME OVER", "colony has failed", "YOU WIN", "Victory" })
                 if (allText.IndexOf(w, StringComparison.OrdinalIgnoreCase) >= 0)
                 {
                     Finding("end_screen", $"'{w}' shown. Last hint: {Short(hint, 150)}");
@@ -601,6 +735,15 @@ namespace GameDevTV.RTS.Diagnostics
 
             TrackProgress(allText);
 
+            if (!string.IsNullOrEmpty(hint)) stickyHint = hint;
+            // 0) Resume run: a player picks CONTINUE and their colony's slot.
+            if (PreferContinue)
+            {
+                var cont = buttons.FirstOrDefault(b => LabelIs(b.Label, "CONTINUE"));
+                if (cont.Sel != null) return ClickButton(cont, "main menu (resume saved colony)");
+                var slot = buttons.FirstOrDefault(b => Regex.IsMatch(b.Label, @"^1 \|") && b.Label.IndexOf("EMPTY", StringComparison.OrdinalIgnoreCase) < 0);
+                if (slot.Sel != null && buttons.Any(b => LabelIs(b.Label, "BACK"))) { PreferContinue = false; return ClickButton(slot, "continue slot 1"); }
+            }
             // 1) Main menu: start a new game.
             var newGame = buttons.FirstOrDefault(b => LabelIs(b.Label, "NEW GAME") || LabelIs(b.Label, "New Game"));
             if (newGame.Sel != null) return ClickButton(newGame, "main menu");
@@ -638,10 +781,15 @@ namespace GameDevTV.RTS.Diagnostics
                 && !AvoidWords.Any(a => HasWord(b.Label, a))).ToList();
             if (!string.IsNullOrEmpty(hintLead))
             {
-                foreach (var c in cards)
+                // A card the hint says "is building" is already placed: don't place another one.
+                string building = string.Join(" ", Regex.Matches(hintLead, @"([A-Z][A-Za-z\-]+(?: [A-Z][A-Za-z\-]+){0,3}) (?:is|are) (?:building|being built|under construction)")
+                    .Cast<Match>().Select(m => m.Groups[1].Value));
+                // Several cards named: play the one the hint names first ("Build X ... The Y card is for later").
+                foreach (var c in cards.Select(c => (c, at: CardNameAt(c, hintLead))).Where(x => x.at >= 0).OrderBy(x => x.at).Select(x => x.c))
                 {
                     if (surveyBlocked && c.Label.IndexOf("Survey", StringComparison.OrdinalIgnoreCase) >= 0) continue;
-                    if (CardNamedIn(c, hintLead) && !CoolingDown(c)) return PlayCard(c, surveyBlocked ? "blocker names it" : "hint names it");
+                    if (building.Length > 0 && CardNamedIn(c, building)) continue;
+                    if (!CoolingDown(c)) return PlayCard(c, surveyBlocked ? "blocker names it" : "hint names it");
                 }
             }
 
@@ -656,6 +804,7 @@ namespace GameDevTV.RTS.Diagnostics
                 if (c.Sel != null) return PlayCard(c, "screen advice: " + name);
             }
             // Page forward only. Clicking "<< back" when "more >>" is gone just flips the hand back and forth.
+            if (Time.realtimeSinceStartup > handPagesResetAt) { handPages = 0; handPagesResetAt = Time.realtimeSinceStartup + 90f; }
             if (advice.Count > 0 && handPages < 3)
             {
                 var more = buttons.FirstOrDefault(b => Regex.IsMatch(b.Label, @"more\s*>>", RegexOptions.IgnoreCase));
@@ -663,13 +812,14 @@ namespace GameDevTV.RTS.Diagnostics
             }
 
             // 4) Clock: if paused and nothing asked, run it fast.
-            bool paused = hudTime.Contains("PAUSED");
+            // The clock now idles at 1x (real time) instead of PAUSED; to a player both mean "nothing is moving fast".
+            bool paused = hudTime.Contains("PAUSED") || Regex.IsMatch(hudTime, @"^\s*1x\b");
             if (paused)
             {
                 bool walking = ui.Any(t => Regex.IsMatch(t.Text, @"en route|heading out|walking to", RegexOptions.IgnoreCase));
                 if (walking && !walkJogLogged) { walkJogLogged = true; Log("  crews walking: holding 1000x instead of dragging the playhead"); }
                 if (gameHours < jogUntilHours && !walking) walking = true; // a crew just set out: let it walk (jumps don't move walkers)
-                if (!walking && playheadFails < 3 && FindPlayhead(ui, out var ph)) return DragPlayhead(ph, ui, buttons);
+                if (holdFails < 3 && FindPlayhead(ui, out var ph)) return HoldTimeline(ph, buttons, walking);
                 var fast = buttons.FirstOrDefault(b => LabelIs(b.Label, "1000x"));
                 if (fast.Sel != null) return HoldButton(fast, 15f, "run the clock");
             }
@@ -692,6 +842,29 @@ namespace GameDevTV.RTS.Diagnostics
 
         static readonly HashSet<string> NotNames = new(StringComparer.OrdinalIgnoreCase)
         { "now", "storm", "proof", "power", "workdays", "workday" };
+
+        int CardNameAt(Btn c, string text)
+        {
+            int best = -1;
+            foreach (var part in c.Label.Split('|'))
+            {
+                string p = part.Trim();
+                if (p.Length < 4 || NotNames.Contains(p) || Regex.IsMatch(p, @"^\+?\d")) continue;
+                if (Regex.IsMatch(p, @"\d+\s*(workdays?|materials)", RegexOptions.IgnoreCase)) continue;
+                var w = p.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
+                foreach (var cand in new[] { p, w.Length >= 3 ? w[w.Length - 2] + " " + w[w.Length - 1] : null })
+                {
+                    if (cand == null) continue;
+                    int i = text.IndexOf(cand, StringComparison.OrdinalIgnoreCase);
+                    if (i < 0) continue;
+                    // Named right after an action verb ("Place a Solar Array") beats a mere mention ("Give the Atmosphere Processor power").
+                    string before = text.Substring(0, i);
+                    int score = Regex.IsMatch(before, @"(Build|build|Place|place|Play|play|Fit|fit)\s+(?:a |an |the |another |second |more )?$") ? i : 100000 + i;
+                    if (best < 0 || score < best) best = score;
+                }
+            }
+            return best;
+        }
 
         bool CardNamedIn(Btn c, string text)
         {
@@ -836,6 +1009,16 @@ namespace GameDevTV.RTS.Diagnostics
                 yield return MouseClick(p);
                 yield return new WaitForSecondsRealtime(0.45f);
                 var ui = SeeTexts(false);
+                if (ui.Any(t => !t.World && t.Text.Trim() == "INSIDE THE STARSHIP"))
+                {
+                    // That spot was the Starship: it opened the ship view instead of placing. Leave it and try elsewhere.
+                    var exitB = SeeButtons().FirstOrDefault(b => b.Label.Trim().StartsWith("EXIT"));
+                    if (exitB.Sel != null) yield return ClickButton(exitB, "spot was the Starship");
+                    yield return new WaitForSecondsRealtime(0.5f);
+                    yield return ClickButton(card, "re-pick card after Starship click");
+                    yield return new WaitForSecondsRealtime(0.5f);
+                    continue;
+                }
                 ReadHud(ui);
                 string cardsNow = string.Join(";", SeeButtons().Select(b => b.Label));
                 int mats = Materials();

@@ -79,9 +79,10 @@ namespace GameDevTV.RTS.MainGame
                     return colony.HasFinishedMaterialsMine()
                            || AnyFinished(colony, MainGameBuildingId.RegolithProcessor);
                 case EarthSupplyNeed.SpareParts:
-                    // Local iron/Materials fabrication path until a dedicated Machine Shop lands (t607).
-                    return AnyFinished(colony, MainGameBuildingId.RegolithProcessor)
-                           && AnyFinished(colony, MainGameBuildingId.ScienceLab);
+                    // t607u: 3D-Printed Parts research prints spares from Regolith Processor feedstock (Machine Shop stays planned).
+                    return colony.Research != null
+                           && colony.Research.IsUnlocked(MainGameResearchId.PrintedParts)
+                           && AnyFinished(colony, MainGameBuildingId.RegolithProcessor);
                 case EarthSupplyNeed.PowerGear:
                     return AnyFinished(colony, MainGameBuildingId.Solar)
                            || AnyFinished(colony, MainGameBuildingId.WindTurbine)
@@ -140,6 +141,8 @@ namespace GameDevTV.RTS.MainGame
             sb.Append("EARTH DEPENDENCE ").Append(DependencePercent(colony)).Append("% · ")
                 .Append(LocalNeedCount(colony)).Append('/').Append(NeedCount).Append(" local");
             sb.AppendLine();
+            string term = colony != null ? colony.DependenceTermDetail() : "";
+            if (!string.IsNullOrEmpty(term)) sb.AppendLine(term);
             for (int i = 0; i < AllNeeds.Length; i++)
             {
                 var need = AllNeeds[i];

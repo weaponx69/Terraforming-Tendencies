@@ -18,6 +18,10 @@ namespace GameDevTV.RTS.MainGame
             if (o.WantsSurveyDrone)
                 return "Survey";
 
+            if (o.HasOxygenOnMap && !colony.AnyPoweredOxygen()
+                && (o.CanAfford(MainGameBuildingId.Kilopower) || colony.KilopowerInCargo))
+                return "Kilopower";
+
             if (colony.AsksForMaterialsMine())
             {
                 if (!colony.HasSurveyedMineralsDeposit()) return "Survey";
@@ -103,6 +107,7 @@ namespace GameDevTV.RTS.MainGame
             MainGameBuildingId.Habitat => "Habitat",
             MainGameBuildingId.WindTurbine => "Windmill",
             MainGameBuildingId.Solar => "Solar",
+            MainGameBuildingId.Kilopower => "Kilopower",
             _ => ""
         };
     }

@@ -98,7 +98,7 @@ namespace GameDevTV.RTS.MainGame
             if (colony.HasPendingUpgradeJuncture || MainGameHUD.UpgradeScreenOpen)
             {
                 paintStreak = 0;
-                string upg = MainGameChapterBot.TickUpgradeJuncture(colony);
+                string upg = MainGameChapterBot.TickUpgradeJuncture(colony, lintScene: false);
                 if (upg != null)
                     return MapChapterBotTick(upg);
             }
@@ -180,8 +180,16 @@ namespace GameDevTV.RTS.MainGame
             var scan = MainGameDroneScan.Instance;
             var mission = MainGameSurveyMission.Instance;
 
-            if (scan != null && scan.AwaitingMarkPick && scan.TryPlaytestPickNearestIceMark())
-                return Json("wait", "pick_mark", 0, 0, 300, "select yellow ice ?");
+            if (scan != null && scan.IsRoutingSurveyMark)
+                return Json("wait", "routing_mark", 0, 0, 350, "routing survey trail to ?");
+
+            if (scan != null && scan.AwaitingMarkPick)
+            {
+                if (scan.TryPlaytestCommitSnappedSurveyMark())
+                    return Json("wait", "commit_mark", 0, 0, 350, "send Survey Team to snapped ?");
+                return Json("wait", "survey_no_mark", 0, 0, 500,
+                    "Survey Team armed — no reachable ? (minerals / ice)");
+            }
 
             if (scan != null && scan.ScanMode && !scan.IsFlying)
             {
@@ -216,6 +224,13 @@ namespace GameDevTV.RTS.MainGame
                     return Click("survey_confirm", check, true, "green checkmark");
             }
 
+            if (mission != null && mission.IsSearching && PlaytestShouldAbortSurveyForBuild(colony))
+            {
+                mission.AbortForPlaytest();
+                return Json("wait", "survey_abort_build", 0, 0, 250,
+                    "abort survey — Kilopower / Atmosphere Processor before more survey");
+            }
+
             if (mission != null && mission.IsSearching)
             {
                 if (SurveyEndWeekShortcut)
@@ -226,10 +241,10 @@ namespace GameDevTV.RTS.MainGame
                 }
                 else if (!mission.StepAdvancedSinceStart(colony))
                 {
-                    // PK 31 (A): let the on-foot team really walk; only the clock moves them.
                     if (MainGameTimeLapse.Instance != null && MainGameTimeLapse.Instance.CurrentSpeed != PlaytestSurveySpeed)
                         return Click("time_survey", GetSpeedNormalScreen(), false, "run the clock while the Survey Team walks");
-                    return Json("wait", "survey_walk", 0, 0, 800,
+                    // Harness polls faster than 1x real-time; inject colony hours so aboard-break and walks finish.
+                    return AdvanceColonyClock("time_advance_survey_walk",
                         $"{mission.ProgressLine()} (day={mission.DaysElapsed:0.0}/{mission.DaysRequired:0.0})");
                 }
             }
@@ -239,7 +254,7 @@ namespace GameDevTV.RTS.MainGame
                 return Click("time_1x", GetSpeedNormalScreen(), false, "unpause clock for build/survey days");
 
             if (colony.HasPendingUpgradeJuncture || MainGameHUD.UpgradeScreenOpen)
-                return Json("wait", "upgrade_blocks_clock", 0, 400, "upgrade juncture — spend/Done first");
+                return Json("wait", "upgrade_blocks_clock", 0, 0, 400, "upgrade juncture — spend/Done first");
 
             if (HasActiveConstruction(colony))
                 return AdvanceColonyClock("time_advance_build", "advance colony clock while building");
@@ -262,7 +277,14 @@ namespace GameDevTV.RTS.MainGame
             }
             if (!string.IsNullOrEmpty(wantCard)
                 && BottomBarActionsUI.TryGetHandCardScreenPoint(wantCard, out Vector2 card))
+            {
+                if (wantCard == "Survey" && scan != null
+                    && (scan.AwaitingMarkPick || scan.IsRoutingSurveyMark
+                        || (scan.ScanMode && mission != null && !mission.IsSearching)))
+                    return Json("wait", "survey_busy", 0, 0, 400,
+                        "Survey Team already armed or painting — finish commit first");
                 return Click($"card_{wantCard}", card, true, $"play {wantCard}");
+            }
 
             if (BlindBoardOnly && MainGameBlindBot.ShouldEndWeekForMinerals(colony))
                 return AdvanceColonyClock("time_advance_minerals", "advance clock — gather minerals");
@@ -273,13 +295,21 @@ namespace GameDevTV.RTS.MainGame
                 && MainGameBoardObservation.Capture(colony).SecondAquiferUnderConstruction)
                 return AdvanceColonyClock("time_advance_second_drill", "advance clock — second aquifer building");
 
-            if (!BlindBoardOnly && colony.MainGameStep == 4 && !colony.SecondIceDrill() && !HasActiveConstruction(colony)
+            if (!BlindBoardOnly && colony.MainGameStep == 4 && !HasActiveConstruction(colony)
                 && string.IsNullOrEmpty(CardForStep(colony)) && MainGameHUD.Instance != null)
-                return AdvanceColonyClock("time_advance_second_drill",
-                    "advance clock — wait for second aquifer / ice");
+            {
+                if (!colony.SecondIceDrill())
+                    return AdvanceColonyClock("time_advance_second_drill",
+                        "advance clock — wait for second aquifer / ice");
+                if (colony.PowerBesideOxygen())
+                    return AdvanceColonyClock("time_advance_storm_start",
+                        "advance clock — storm power ready, start dust storm");
+                return AdvanceColonyClock("time_advance_minerals",
+                    "advance clock — gather materials for storm power");
+            }
 
             if (colony.MainGameStep == 5 && colony.StormLandWeek >= 0
-                && HasCompleteBuilding(colony, MainGameBuildingId.WindTurbine)
+                && colony.PowerBesideOxygen()
                 && colony.Week < colony.StormLandWeek + MainGameData.MainGameStormWeeks)
             {
                 if (MainGameHUD.Instance != null)
@@ -291,8 +321,25 @@ namespace GameDevTV.RTS.MainGame
                 && colony.ObjectiveText(out _, out _).IndexOf("storm", System.StringComparison.OrdinalIgnoreCase) >= 0)
                 return AdvanceColonyClock("time_advance_storm", "advance clock — storm objective");
 
+            RecordIdleWait("thinking", colony);
             return Json("wait", "thinking", 0, 0, 600,
                 $"step={colony.MainGameStep} week={colony.Week}");
+        }
+
+        static void RecordIdleWait(string phase, MainGameColony colony)
+        {
+            if (colony != null && phase == lastPhase && colony.MainGameStep == stuckStep && colony.Week == stuckWeek)
+                stuckPhaseCount++;
+            else
+            {
+                stuckPhaseCount = 0;
+                if (colony != null)
+                {
+                    stuckStep = colony.MainGameStep;
+                    stuckWeek = colony.Week;
+                }
+            }
+            lastPhase = phase;
         }
 
         public static string StatusLog() => string.Join("\n", log);
@@ -315,8 +362,12 @@ namespace GameDevTV.RTS.MainGame
                     return "";
                 return "Aquifer";
             }
+            if (ShouldDeployKilopowerFirst(colony))
+                return "Kilopower";
             if (colony.MainGameStep == 2 && !HasCompleteBuilding(colony, MainGameBuildingId.Oxygen))
                 return CanAfford(colony, MainGameBuildingId.Oxygen) ? "Atmosphere" : "";
+            if (NeedsOxygenPowerNow(colony))
+                return "Kilopower";
             if (colony.AsksForMaterialsMine())
             {
                 if (!colony.HasSurveyedMineralsDeposit()) return "Survey";
@@ -329,13 +380,49 @@ namespace GameDevTV.RTS.MainGame
                 return CanAfford(colony, MainGameBuildingId.Habitat) ? "Habitat" : "";
             if (colony.MainGameStep == 4)
             {
-                if (colony.SecondIceDrill()) return "";
+                if (colony.SecondIceDrill())
+                {
+                    // Leaving step 4 also needs storm power beside the Atmosphere Processor.
+                    if (!colony.PowerBesideOxygen())
+                        return StormPowerCard(colony);
+                    return "";
+                }
                 if (!colony.SecondIceObjectiveFound) return "Survey";
                 return CanAfford(colony, MainGameBuildingId.Aquifer) ? "Aquifer" : "";
             }
-            if (colony.MainGameStep == 5 && !HasCompleteBuilding(colony, MainGameBuildingId.WindTurbine))
-                return CanAfford(colony, MainGameBuildingId.WindTurbine) ? "Windmill" : "";
+            if (colony.MainGameStep == 5 && !colony.PowerBesideOxygen())
+                return StormPowerCard(colony);
+            if (colony.MainGameStep == 5 && !HasCompleteBuilding(colony, MainGameBuildingId.WindTurbine)
+                && !HasCompleteBuilding(colony, MainGameBuildingId.Solar))
+                return StormPowerCard(colony);
             return "";
+        }
+
+        static string StormPowerCard(MainGameColony colony)
+        {
+            if (colony == null || colony.PowerBesideOxygen()) return "";
+            if (HasStormPowerUnderConstruction(colony)) return "";
+            if (colony.CanAffordStormPowerOption(out var cheapest))
+            {
+                if (cheapest == MainGameBuildingId.WindTurbine && CanAfford(colony, MainGameBuildingId.WindTurbine))
+                    return "Windmill";
+                if (cheapest == MainGameBuildingId.Solar && CanAfford(colony, MainGameBuildingId.Solar))
+                    return "Solar";
+            }
+            if (CanAfford(colony, MainGameBuildingId.WindTurbine)) return "Windmill";
+            if (CanAfford(colony, MainGameBuildingId.Solar)) return "Solar";
+            return "";
+        }
+
+        static bool HasStormPowerUnderConstruction(MainGameColony colony)
+        {
+            foreach (var s in colony.Board.Sites)
+            {
+                if (s.WeeksDone >= s.WeeksTotal) continue;
+                if (s.Id == MainGameBuildingId.WindTurbine || s.Id == MainGameBuildingId.Solar)
+                    return true;
+            }
+            return false;
         }
 
         static bool CanAfford(MainGameColony colony, MainGameBuildingId id)
@@ -359,7 +446,9 @@ namespace GameDevTV.RTS.MainGame
                 2 when !HasCompleteBuilding(colony, MainGameBuildingId.Oxygen) => MainGameBuildingId.Oxygen,
                 3 when colony.TotalBeds() < MainGameData.BedsGoal => MainGameBuildingId.Habitat,
                 4 when !colony.SecondIceDrill() => MainGameBuildingId.Aquifer,
-                5 when !HasCompleteBuilding(colony, MainGameBuildingId.WindTurbine) => MainGameBuildingId.WindTurbine,
+                4 when colony.SecondIceDrill() && !colony.PowerBesideOxygen()
+                    => MainGameBuildingId.WindTurbine,
+                5 when !colony.PowerBesideOxygen() => MainGameBuildingId.WindTurbine,
                 _ => null
             };
             if (need == null) return false;
@@ -385,6 +474,42 @@ namespace GameDevTV.RTS.MainGame
             return false;
         }
 
+        static bool ShouldDeployKilopowerFirst(MainGameColony colony)
+        {
+            if (colony == null || HasKilopowerUnderConstruction(colony)) return false;
+            if (HasCompleteBuilding(colony, MainGameBuildingId.Kilopower)) return false;
+            return colony.KilopowerInCargo || CanAfford(colony, MainGameBuildingId.Kilopower);
+        }
+
+        static bool PlaytestShouldAbortSurveyForBuild(MainGameColony colony)
+        {
+            if (colony == null || colony.MainGameStep == 0) return false;
+            if (ShouldDeployKilopowerFirst(colony)) return true;
+            if (NeedsOxygenPowerNow(colony)) return true;
+            if (colony.MainGameStep == 2 && !HasCompleteBuilding(colony, MainGameBuildingId.Oxygen)
+                && CanAfford(colony, MainGameBuildingId.Oxygen))
+                return true;
+            return false;
+        }
+
+        static bool NeedsOxygenPowerNow(MainGameColony colony)
+        {
+            if (colony == null || !colony.HasBuilding(MainGameBuildingId.Oxygen) || colony.AnyPoweredOxygen())
+                return false;
+            if (HasKilopowerUnderConstruction(colony)) return false;
+            if (HasCompleteBuilding(colony, MainGameBuildingId.Kilopower))
+                return false;
+            return CanAfford(colony, MainGameBuildingId.Kilopower) || colony.KilopowerInCargo;
+        }
+
+        static bool HasKilopowerUnderConstruction(MainGameColony colony)
+        {
+            foreach (var s in colony.Board.Sites)
+                if (s.Id == MainGameBuildingId.Kilopower && s.WeeksDone < s.WeeksTotal)
+                    return true;
+            return false;
+        }
+
         static bool HasCompleteBuilding(MainGameColony colony, MainGameBuildingId id)
         {
             foreach (var t in colony.Board.Tiles)
@@ -401,6 +526,8 @@ namespace GameDevTV.RTS.MainGame
 
         static bool HasActiveConstruction(MainGameColony colony)
         {
+            if (MainGameConstruction.AnyUnfinishedJobs())
+                return true;
             foreach (var s in colony.Board.Sites)
                 if (s.WeeksDone < s.WeeksTotal)
                     return true;
@@ -410,8 +537,8 @@ namespace GameDevTV.RTS.MainGame
         static string Click(string phase, Vector2 unityBottomLeft, bool screenshot, string message)
         {
             var colony = MainGameController.Instance?.Colony;
-            if (phase.StartsWith("time_advance", System.StringComparison.Ordinal) && colony != null
-                && HasActiveConstruction(colony))
+            // Clock advances intentionally repeat the same phase/week for many polls (storm, builds).
+            if (phase.StartsWith("time_advance", System.StringComparison.Ordinal))
                 stuckPhaseCount = 0;
             else if (colony != null && phase == lastPhase && colony.MainGameStep == stuckStep && colony.Week == stuckWeek)
                 stuckPhaseCount++;
@@ -496,7 +623,7 @@ namespace GameDevTV.RTS.MainGame
             }
 
             if (phase is "time_advance_build" or "time_advance_minerals" or "time_advance_second_drill"
-                or "time_advance_storm" or "time_advance_survey")
+                or "time_advance_storm" or "time_advance_survey" or "time_advance_survey_walk")
             {
                 var clock = MainGameTimeLapse.Instance;
                 if (clock != null)
@@ -596,8 +723,8 @@ namespace GameDevTV.RTS.MainGame
             if (tick.StartsWith("act:", System.StringComparison.Ordinal))
                 return Click(tick.Substring(4).Trim().Replace(' ', '_'), Vector2.zero, false, tick);
             if (tick.StartsWith("wait:", System.StringComparison.Ordinal))
-                return Json("wait", tick.Substring(5), 0, 500, tick);
-            return Json("wait", "upgrade", 0, 400, tick);
+                return Json("wait", tick.Substring(5), 0, 0, 500, tick);
+            return Json("wait", "upgrade", 0, 0, 400, tick);
         }
 #endif
 

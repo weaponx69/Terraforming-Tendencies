@@ -73,6 +73,7 @@ namespace GameDevTV.RTS.Tests
             c.DebugPlaceComplete(7, MainGameBuildingId.RegolithProcessor);
             c.DebugPlaceComplete(8, MainGameBuildingId.ScienceLab);
             c.DebugPlaceComplete(9, MainGameBuildingId.Kilopower);
+            c.Research.Grant(MainGameResearchId.PrintedParts); // t607u: spare parts need 3D-Printed Parts + a Regolith Processor
 
             c.SetDistanceFn((a, b) =>
             {

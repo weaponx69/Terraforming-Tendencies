@@ -10,9 +10,14 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
 export DISPLAY="${DISPLAY:-:0}"
+export FULL_GAME_AUTOMATED=1
 export COLD_START=1
 export SKIP_RECOMPILE=1
-# Never wait for a human to press Play.
-unset SKIP_ENTER_PLAY
+export HEADLESS_UI="${HEADLESS_UI:-1}"
+export STOP_PLAY_ON_EXIT=1
+export SKIP_ENTER_PLAY=0
+# Unity cannot play in-progress mp4; slideshow from screenshots is the reliable review path.
+export CAPTURE_VIDEO="${CAPTURE_VIDEO:-0}"
+export STEP_EVAL_TIMEOUT="${STEP_EVAL_TIMEOUT:-30}"
 
 exec "$ROOT/tools/main-game-full-playthrough-record.sh"

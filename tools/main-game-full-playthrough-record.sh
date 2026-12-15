@@ -51,6 +51,7 @@ start_capture() {
       -f x11grab -framerate "${CAPTURE_FPS:-6}" -video_size "${w}x${h}" -i "${DISPLAY}+${x},${y}" \
       -vf "scale=trunc(iw/2)*2:trunc(ih/2)*2,scale=1280:-2" \
       -c:v libx264 -preset veryfast -crf "${CAPTURE_CRF:-26}" -pix_fmt yuv420p \
+      -movflags frag_keyframe+empty_moov+default_base_moof \
       "$VIDEO" >>"$LOG_RUN" 2>&1 &
   else
     echo "Unity window not found — recording full display" | tee -a "$LOG_RUN"
@@ -80,6 +81,11 @@ track_stages() {
 cleanup() {
   stop_capture
   [[ -n "${STAGE_PID:-}" ]] && kill "$STAGE_PID" 2>/dev/null || true
+  if [[ -f "$ROOT/tools/lib/playthrough-harness.sh" ]]; then
+    # shellcheck source=lib/playthrough-harness.sh
+    source "$ROOT/tools/lib/playthrough-harness.sh"
+    [[ "${STOP_PLAY_ON_EXIT:-0}" == "1" ]] && playthrough_stop_play_mode || true
+  fi
   # milestone screenshots
   shopt -s nullglob
   for f in "$OUT_DIR"/*.jpg "$OUT_DIR"/0*.jpg; do
@@ -121,17 +127,24 @@ ffmpeg -y -framerate 2 -pattern_type glob -i '$OUT_DIR/screenshots/*.jpg' \\
 \`\`\`
 EOF
 
+source "$ROOT/tools/lib/playthrough-harness.sh" 2>/dev/null || true
 if [[ "${COLD_START:-0}" == "1" ]]; then
-  echo "== COLD_START: stop Play, then harness will enter Play fresh ==" | tee -a "$LOG_RUN"
-  unity command eval 'if(UnityEditor.EditorApplication.isPlaying) UnityEditor.EditorApplication.isPlaying=false; return "stopped";' --json --timeout 90 >/dev/null || true
+  echo "== COLD_START: stop Play, then harness enters Play automatically ==" | tee -a "$LOG_RUN"
+  playthrough_stop_play_mode 2>/dev/null || true
   sleep 2
-  unset SKIP_ENTER_PLAY
 fi
 export MAIN_GAME_BLIND_BOT="${MAIN_GAME_BLIND_BOT:-0}"
 export SKIP_ENTER_PLAY="${SKIP_ENTER_PLAY:-0}"
 export SKIP_BOOTSTRAP="${SKIP_BOOTSTRAP:-0}"
+export FULL_GAME_AUTOMATED="${FULL_GAME_AUTOMATED:-0}"
+export HEADLESS_UI="${HEADLESS_UI:-0}"
+export STOP_PLAY_ON_EXIT="${STOP_PLAY_ON_EXIT:-0}"
 
-start_capture
+if [[ "${CAPTURE_VIDEO:-1}" == "1" ]]; then
+  start_capture
+else
+  echo "CAPTURE_VIDEO=0 — skipping ffmpeg (use harness screenshots / milestone-slideshow.mp4)" | tee -a "$LOG_RUN"
+fi
 track_stages
 
 echo "Started capture PID=$(cat "$PID_FILE" 2>/dev/null || echo none). Playthrough OUT_DIR=$OUT_DIR" | tee "$LOG_RUN"

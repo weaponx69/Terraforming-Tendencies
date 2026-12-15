@@ -323,6 +323,8 @@ namespace GameDevTV.RTS.Player
 
         static int PlacementAnchor(MainGameColony colony, MainGameBuildingId id, int secondIce) => id switch
         {
+            MainGameBuildingId.Kilopower when FindBuildingTile(colony, MainGameBuildingId.Oxygen) >= 0
+                => FindBuildingTile(colony, MainGameBuildingId.Oxygen),
             MainGameBuildingId.WindTurbine => FindBuildingTile(colony, MainGameBuildingId.Oxygen),
             MainGameBuildingId.Oxygen => FindBuildingTile(colony, MainGameBuildingId.CommandPost),
             MainGameBuildingId.Habitat => FindBuildingTile(colony, MainGameBuildingId.Oxygen),

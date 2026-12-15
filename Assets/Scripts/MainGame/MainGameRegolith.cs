@@ -39,7 +39,8 @@ namespace GameDevTV.RTS.MainGame
                 if (!IsPowered(t.Index)) { dark++; continue; }
                 if (FirstCrew(t.Index, ColonistState.Operating) == null) { idle++; continue; }
                 mats += MainGameData.RegolithProcessorMaterialsPerWeek;
-                iron += MainGameData.RegolithProcessorIronPerWeek;
+                iron += MainGameData.RegolithProcessorIronPerWeek
+                        + (Research != null && Research.IsUnlocked(MainGameResearchId.IronFromRegolith) ? MainGameTechData.IronFromRegolithBonusPerWeek : 0);
             }
             if (mats > 0)
             {

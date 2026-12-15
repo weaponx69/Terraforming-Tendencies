@@ -28,6 +28,8 @@ namespace GameDevTV.RTS.MainGame
         // PK item 32 (b): a scrammed reactor's restart shifts left, and whether it already scrammed this storm. Old slots read 0 / false.
         public int scramLeft;
         public bool scrammedThisStorm;
+        // PK t606u: piled foundation on thawed ground. Old slots read false.
+        public bool piled;
     }
 
     [Serializable]
@@ -137,6 +139,11 @@ namespace GameDevTV.RTS.MainGame
         public bool shipBatteryEmptyNoted;
         /// <summary>Step 4 storm-power warning: end-of-week checks left before the contract is cancelled (-1 = no warning). Brian t294u.</summary>
         public int stormPowerGraceLeft = -1;
+        /// <summary>PK t603u Earth Dependence contract deadline week (-1 = not set; older saves get it set on load in the chapter).</summary>
+        public int dependenceDeadlineWeek = -1;
+        /// <summary>PK t603u: end-of-week checks of grace left after CONTRACT AT RISK (-1 = no warning).</summary>
+        public int dependenceGraceLeft = -1;
+        public bool dependenceTermMet;
         public int shuttleLandWeek = -1;
         public bool shuttleLanded;
         public int stormLandWeek = -1;

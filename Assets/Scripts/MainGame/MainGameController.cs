@@ -1153,7 +1153,8 @@ namespace GameDevTV.RTS.MainGame
                 var t = Colony.Board.At(i);
                 if (t.DepositLeft <= 0) continue;
                 if (t.Feature != MainGameFeature.Ice && t.Feature != MainGameFeature.Glacier) continue;
-                if (t.Revealed) continue;
+                // Revealed ice counts too: after the surveys find both pads, this re-runs on every step-4 hand rebuild and
+                // used to log "2147483647 hex" thousands of times (blind playtest 2026-12-15). Diagnostic only.
                 nearestDist = Mathf.Min(nearestDist, Colony.Dist(homeIndex, i));
             }
 

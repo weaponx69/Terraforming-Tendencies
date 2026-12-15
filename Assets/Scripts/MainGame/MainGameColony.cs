@@ -295,6 +295,7 @@ namespace GameDevTV.RTS.MainGame
             materialsProducerTipShown = false;
             ResetShipBattery();
             StormPowerGraceLeft = -1;
+            ResetDependenceContract();
             foreach (var id in MainGameResourceIdUtil.All)
                 stocks[id] = 0;
             AddStock(MainGameResourceId.Minerals, MainGameData.StartingMinerals);
@@ -716,6 +717,7 @@ namespace GameDevTV.RTS.MainGame
             cell.BrokenBy = 0;
             cell.ScramLeft = 0;
             cell.ScrammedThisStorm = false;
+            cell.Piled = false;
             OnReactorRemoved(id);
             MainGameCampLights.RemovePadLight(tile);
             StoryCheck(new List<string>());
@@ -1763,15 +1765,15 @@ namespace GameDevTV.RTS.MainGame
 
             // 1) Advance sites when the crew is working. A closer finished building shortens the haul mid-job.
             // Card hazards: a solar radiation storm keeps crews indoors (no construction, no repairs) this shift.
-            if (crewWorking && HazardPauseShifts > 0 && Board.Sites.Count > 0)
-                log.Add("Construction paused — crews are sheltering from the solar radiation storm.");
-            SettleSites(log, advance: !RealtimeClock && crewWorking && HazardPauseShifts <= 0);
+            if (crewWorking && OutdoorWorkPaused && Board.Sites.Count > 0)
+                log.Add(CampFlooded ? "Construction paused — the camp is under flood water." : "Construction paused — crews are sheltering from the solar radiation storm.");
+            SettleSites(log, advance: !RealtimeClock && crewWorking && !OutdoorWorkPaused);
             SettleSites(log, advance: false);
             TickCableJob(log, crewWorking);
             SettleRepairs(log, crewWorking && !RealtimeClock);
             // Part C: in real-time mode ship fits and repairs advance hour by hour (TickHour); End Week only settles.
-            TickHydroRack(log, advance: !RealtimeClock && crewWorking && HazardPauseShifts <= 0);
-            TickCrewQuarters(log, advance: !RealtimeClock && crewWorking && HazardPauseShifts <= 0);
+            TickHydroRack(log, advance: !RealtimeClock && crewWorking && !OutdoorWorkPaused);
+            TickCrewQuarters(log, advance: !RealtimeClock && crewWorking && !OutdoorWorkPaused);
             // PK 32 (b): reactor restarts, rare dust-storm scrams, caution-ring morale.
             SettleReactors(log, crewWorking);
 
@@ -1910,6 +1912,10 @@ namespace GameDevTV.RTS.MainGame
             {
                 TickTerraform(log);
                 TickHazards(log);
+                // PK t606u: Hellas flood in the camp view, then soft ground after the thaw (MainGameThawGround.cs).
+                TickCampGround(log);
+                // PK t603u: Earth Dependence deadline, warning, then cancel (MainGameDependenceContract.cs).
+                RunDependenceContract(log);
             }
 
             if (DustStormActive && Oxygen <= 0 && MainGameStep < MainGameData.MainGameSteps)

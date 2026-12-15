@@ -468,6 +468,15 @@ namespace GameDevTV.RTS.MainGame
             var colony = MainGameController.Instance?.Colony;
             if (colony == null) return false;
 
+            // Step 2 Deep-Core gate: aim Survey Team at the Minerals ? before held/extra ice marks.
+            if (colony.AsksForMaterialsMine() && !colony.HasSurveyedMineralsDeposit()
+                && TryFindNearestDeposit(out SectorNode minerals, out _, out _, wantGeothermal: false,
+                    onlyNodeType: SectorNode.NodeType.Minerals))
+            {
+                deposit = minerals;
+                return true;
+            }
+
             if (colony.MainGameStep <= 4 && colony.HasUnrevealedIce()
                 && TryPickNearestIceTile(out iceTile, out _, out _, out _))
                 return true;
@@ -596,7 +605,8 @@ namespace GameDevTV.RTS.MainGame
             return best >= 0;
         }
 
-        bool TryFindNearestDeposit(out SectorNode best, out int bestDist, out string dir, bool wantGeothermal)
+        bool TryFindNearestDeposit(out SectorNode best, out int bestDist, out string dir, bool wantGeothermal,
+            SectorNode.NodeType? onlyNodeType = null)
         {
             best = null;
             bestDist = int.MaxValue;
@@ -621,6 +631,7 @@ namespace GameDevTV.RTS.MainGame
             {
                 if (node == null) continue;
                 if (!MainGameResourceFog.IsActiveMysteryTarget(ctrl, node)) continue;
+                if (onlyNodeType.HasValue && node.type != onlyNodeType.Value) continue;
                 if (wantGeothermal)
                 {
                     string lbl = node.labelOverride ?? string.Empty;

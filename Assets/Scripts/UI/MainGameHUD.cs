@@ -454,11 +454,14 @@ namespace GameDevTV.RTS.UI
                     : $"PROLOGUE - Step {colony.MainGameStep}\n{MainGameUiText.TrimBannerObjective(obj)}");
             // t559u: the objective shows in ONE place, the hint pill above the cards. The banner row above stays
             // (hidden) so bots / diagnostics that read it keep working.
+            bool dependenceRisk = chapter && colony.DependenceContractAtRisk;
             hintTag = colony.ContractCancelled ? "CONTRACT CANCELLED"
+                : dependenceRisk ? "CONTRACT AT RISK"
                 : chapter ? "TERRAFORMING"
                 : won ? "PROLOGUE COMPLETE"
                 : $"STEP {colony.MainGameStep}";
             hintOverride = colony.ContractCancelled ? colony.ContractMessage
+                : dependenceRisk ? colony.DependenceRiskLine()
                 : won && !chapter ? "Contract held. The corporation signs off on the opening mission."
                 : null;
             if (endWeekButton != null)
@@ -496,14 +499,16 @@ namespace GameDevTV.RTS.UI
             var meters = new StringBuilder();
             meters.Append("SAT ").Append(colony.Satisfaction)
                 .Append(" · Faith ").Append(colony.Faith)
-                .Append(" · ").Append(MainGameEarthDependence.MeterChip(colony))
+                .Append(" · ").Append(MainGameEarthDependence.MeterChip(colony)).Append(colony.DependenceBannerSuffix())
                 .Append(" · AIR ").Append(colony.Oxygen).Append('/').Append(need).Append(" a week")
                 .Append(" · ").Append(runway > 1000 ? "inf" : (runway * MainGameColonyTime.DaysPerWeek).ToString("0")).Append(" days left")
                 .Append(" · beds ").Append(colony.TotalBeds()).Append('/').Append(colony.Colonists)
                 .Append(" · ").Append(PowerStatus(colony));
             meters.Append(FormatTypedStocks(colony));
             if (colony.TerraformChapterActive)
+            {
                 meters.Append("\n").Append(colony.TerraformMetersLine());
+            }
             if (!string.IsNullOrEmpty(comingLine))
                 meters.Append("\n").Append(comingLine);
             airText.text = SpaceBannerStats(meters.ToString());

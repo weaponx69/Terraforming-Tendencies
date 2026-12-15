@@ -1928,15 +1928,69 @@ namespace GameDevTV.RTS.MainGame
             return true;
         }
 
+        /// <summary>Async mark routing from <see cref="TrySendTeamToMark"/> (playtest polls wait on this).</summary>
+        public bool IsRoutingSurveyMark => routingMarkTarget >= 0;
+
         /// <summary>Playtest / blind bot: after Survey Team card — pick nearest ice ? without a world click.</summary>
-        public bool TryPlaytestPickNearestIceMark()
+        public bool TryPlaytestPickNearestIceMark() => TryPlaytestCommitSnappedSurveyMark();
+
+        /// <summary>
+        /// Playtest: commit the snapped survey ? using the locked card flow (TrySendTeamToMark), not paint mode.
+        /// </summary>
+        public bool TryPlaytestCommitSnappedSurveyMark()
         {
-            if (!AwaitingMarkPick || IsFlying) return false;
-            var colony = MainGameController.Instance?.Colony;
+            if (IsFlying) return false;
+            var ctrl = MainGameController.Instance;
+            var colony = ctrl?.Colony;
             if (colony == null) return false;
-            int goal = FindNearestIceGoal(colony);
-            if (goal < 0) return false;
-            BeginPaintTowardMark(goal);
+
+            if (ScanMode && !AwaitingMarkPick && !surveyMarkLocked
+                && colony.AsksForMaterialsMine() && !colony.HasSurveyedMineralsDeposit())
+            {
+                CancelPaint();
+                ArmSurveyFromCard(maxPaintTiles > 0 ? maxPaintTiles : MainGameSurveyMission.DefaultTileBudget,
+                    missionDays > 0 ? missionDays : MainGameSurveyMission.DefaultDays);
+            }
+
+            if (!AwaitingMarkPick || surveyMarkLocked) return false;
+
+            int pick = selectedMarkGoal;
+            if (pick < 0 && MainGameIceMarkers.Instance != null
+                && MainGameIceMarkers.Instance.TryGetNearestSurveyBoardTile(out pick, out _))
+            {
+                selectedMarkGoal = pick;
+                pinSurveyPreviewToSelectedMark = true;
+            }
+
+            if (pick < 0 && !TryHoverSnapSurveyTile(out pick))
+                return false;
+
+            lastCardSnapMark = pick;
+            selectedMarkGoal = pick;
+            pinSurveyPreviewToSelectedMark = true;
+            surveyMarkLocked = true;
+            pendingStartSearchOnSelectedMark = true;
+            pendingSurveySnapFrames = 0;
+            MainGameIceMarkers.Instance?.PulseTileForSurvey(pick);
+            DrawPinnedSurveyTargetLine();
+
+            droneTile = ctrl.Colony != null ? FindHomeLit(ctrl.Colony) : -1;
+            MainGameSearchedTiles.Instance?.EnsureOverlayReadyPublic(ctrl);
+
+            if (!TrySendTeamToMark(pick))
+            {
+                pendingStartSearchOnSelectedMark = false;
+                surveyMarkLocked = false;
+                return false;
+            }
+
+            if (pendingStartSearchOnSelectedMark && routingMarkTarget < 0)
+            {
+                pendingStartSearchOnSelectedMark = false;
+                if (route.Count >= 1 && route.Contains(pick))
+                    ConfirmPaint(1);
+            }
+
             return true;
         }
 

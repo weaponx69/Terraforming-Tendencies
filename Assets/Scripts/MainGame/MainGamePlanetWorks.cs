@@ -853,7 +853,32 @@ namespace GameDevTV.RTS.MainGame
 
         // ---------------- Projects ----------------
 
+        /// <summary>PK t606u: big planet-scale structures that need local materials and parts (Earth Dependence gate).</summary>
+        public static bool IsBigPlanetStructure(MainGamePlanetProject p) =>
+            p == MainGamePlanetProject.OrbitalMirror || p == MainGamePlanetProject.CometImport || p == MainGamePlanetProject.MagneticShield;
+
+        bool bigStructureGateWaived;
+
+        /// <summary>Tests that measure only the planet systems.</summary>
+        public void DebugWaiveBigStructureGate() => bigStructureGateWaived = true;
+
+        /// <summary>True while the meter is too high for big planet-scale structures.</summary>
+        public bool BigStructuresLocked =>
+            !bigStructureGateWaived
+            && MainGameEarthDependence.DependencePercent(this) >= MainGameDependenceContractData.BigStructureMaxPercent;
+
         public string WhyCannotStartProject(MainGamePlanetProject p)
+        {
+            string why = WhyCannotStartProjectCore(p);
+            if (!TerraformChapterActive || !IsBigPlanetStructure(p) || !BigStructuresLocked) return why;
+            var d = MainGameWorksData.Def(p);
+            if (d.Max > 0 && Built(p) + Queued(p) >= d.Max) return why;
+            string gate = $"LOCKED: needs EARTH under {MainGameDependenceContractData.BigStructureMaxPercent}% (now {MainGameEarthDependence.DependencePercent(this)}%). "
+                + "Big structures need local materials and parts.";
+            return why.Length == 0 || why.Contains("Materials") ? gate : gate + " Also: " + why;
+        }
+
+        string WhyCannotStartProjectCore(MainGamePlanetProject p)
         {
             if (!TerraformChapterActive) return "Finish the prologue contract first.";
             var d = MainGameWorksData.Def(p);

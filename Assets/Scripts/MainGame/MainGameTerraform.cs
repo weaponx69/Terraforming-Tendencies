@@ -32,6 +32,7 @@ namespace GameDevTV.RTS.MainGame
             TerraformChapterActive = true;
             if (TerraformMilestone < 0) TerraformMilestone = 0;
             StartPopulationClock();
+            EnsureDependenceDeadline();
             AwardLedger("contract", MainGameLedger.ContractPoints);
             LastTerraformNote = $"Year {Year}. Terraforming begins: Mars has {PlanetAtmosphere:0.000} atm of thin CO2 with {PlanetOxygen:0.00}% oxygen at {PlanetTemperature:0}°C. "
                 + "Open the Planet Map to found camps and start planetary projects. First goal: warm the planet to −50°C.";
@@ -93,6 +94,7 @@ namespace GameDevTV.RTS.MainGame
             IceHarvestedThisWeek = 0;
             AirProducedThisWeek = 0;
             LastTerraformNote = "";
+            ResetDependenceContract();
             ResetPlanetForNewRun();
             UpdatePlanetLook();
         }

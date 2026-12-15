@@ -35,7 +35,9 @@ namespace GameDevTV.RTS.MainGame
         EquipmentBreakdown,
         Marsquake,
         SolarRadiationStorm,
-        MeteoriteImpact
+        MeteoriteImpact,
+        GroundThaw, // PK t606u: thawed ground shifts an unpiled foundation (MainGameThawGround.cs)
+        Flood // PK t606u: the Hellas flood in the camp view (offline, no repair; back when it drains)
     }
 
     /// <summary>A hazard a strong card scheduled: it strikes when <see cref="ShiftsLeft"/> runs out.</summary>
@@ -234,6 +236,8 @@ namespace GameDevTV.RTS.MainGame
             MainGameHazard.Marsquake => "marsquake",
             MainGameHazard.SolarRadiationStorm => "solar radiation storm",
             MainGameHazard.MeteoriteImpact => "meteorite impact",
+            MainGameHazard.GroundThaw => "ground thaw",
+            MainGameHazard.Flood => "flood",
             _ => "hazard"
         };
 
@@ -750,7 +754,7 @@ namespace GameDevTV.RTS.MainGame
         /// <summary>Part C: one work hour of repairs (real-time clock).</summary>
         void TickRepairsHour(List<string> log)
         {
-            if (HazardPauseShifts > 0) return;
+            if (OutdoorWorkPaused) return;
             foreach (var t in Board.Tiles)
             {
                 if (!t.Broken || t.RepairLeft <= 0) continue;
@@ -838,9 +842,10 @@ namespace GameDevTV.RTS.MainGame
         {
             var raised = RaisedRiskLines();
             if (impendingHazards.Count == 0 && BrokenCount() == 0 && HazardPauseShifts <= 0
-                && RoverRepairShifts <= 0 && HopperRepairShifts <= 0 && raised.Count == 0)
+                && RoverRepairShifts <= 0 && HopperRepairShifts <= 0 && raised.Count == 0 && !HasGroundLines())
                 return;
             sb.AppendLine("HAZARDS");
+            AppendGroundLines(sb);
             foreach (var line in raised) sb.AppendLine(line);
             foreach (var ih in impendingHazards)
                 sb.AppendLine($"Impending {MainGameHazardData.HazardName(ih.Kind)} in {ih.ShiftsLeft} week{(ih.ShiftsLeft == 1 ? "" : "s")} ({ih.Source}).");
@@ -852,6 +857,8 @@ namespace GameDevTV.RTS.MainGame
                 var crew = CrewAt(t.Index, ColonistState.Building);
                 string bname = MainGameData.Get(t.Building).DisplayName;
                 string why = MainGameHazardData.HazardName((MainGameHazard)t.BrokenBy);
+                if (t.BrokenBy == (int)MainGameHazard.Flood) { sb.AppendLine($"{bname} offline (flood): under water until it drains."); continue; }
+                if (t.BrokenBy == (int)MainGameHazard.GroundThaw) why = MainGameThawData.Reason;
                 sb.AppendLine(crew.Count > 0
                     ? $"{bname} offline ({why}): {NameList(crew)} repairing, {t.RepairLeft} crew-hours left."
                     : $"{bname} offline ({why}): waiting for a free Engineer or Builder.");
@@ -866,7 +873,7 @@ namespace GameDevTV.RTS.MainGame
         {
             foreach (var t in Board.Tiles)
             {
-                if (!t.Broken) continue;
+                if (!t.Broken || t.BrokenBy == (int)MainGameHazard.Flood) continue;
                 string bname = MainGameData.Get(t.Building).DisplayName;
                 var crew = CrewAt(t.Index, ColonistState.Building);
                 if (crew.Count > 0)

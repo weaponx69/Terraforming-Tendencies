@@ -3446,6 +3446,7 @@ namespace GameDevTV.RTS.Tests
         {
             var c = PlanetReadyColony();
             c.AddStock(MainGameResourceId.Minerals, materials);
+            c.DebugWaiveBigStructureGate(); // planet physics only; the PK t606u gate is covered by MainGameDependenceContractTests
             return c;
         }
 
@@ -3808,6 +3809,8 @@ namespace GameDevTV.RTS.Tests
         public void FullChapter_ReachesLivingPlanet_WithTwelveYearSkips()
         {
             var c = PlanetReadyColony();
+            c.DebugWaiveDependenceTerm(); // planet systems only; PK t603u's deadline is covered by MainGameDependenceContractTests
+            c.DebugWaiveBigStructureGate(); // PK t606u gate is covered by MainGameDependenceContractTests
             Assert.IsTrue(c.TryFoundCamp(SectorIndex(MainGameSectorSpecialty.MineralHighlands)));
             Assert.IsTrue(c.TryFoundCamp(SectorIndex(MainGameSectorSpecialty.PolarIce, "North Polar Cap")));
             c.TrySpendStock(MainGameResourceId.Minerals, c.GetStock(MainGameResourceId.Minerals));

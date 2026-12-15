@@ -21,6 +21,8 @@ namespace GameDevTV.RTS.MainGame
         public int ScramLeft;
         /// <summary>PK 32 (b): this reactor already scrammed during the current dust storm (at most once per storm).</summary>
         public bool ScrammedThisStorm;
+        /// <summary>PK t606u: piled foundation, safe on thawed ground (MainGameThawGround.cs). Cleared on demolish.</summary>
+        public bool Piled;
     }
 
     public sealed class MainGameSite

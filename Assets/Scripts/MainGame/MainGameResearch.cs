@@ -37,10 +37,36 @@ namespace GameDevTV.RTS.MainGame
         LocalElectronics = 13,
         /// <summary>Colony: local medicine production. Clears Earth Dependence Medicine.</summary>
         LocalMedicine = 14,
+        // PK t607u expanded tree (APPROVED 2026-12-13; built 2026-12-15 with STARTING VALUES). Appended: saves store the int.
+        /// <summary>Engineering: shows which buildings sit on ground that softens after the thaw.</summary>
+        GroundSurvey = 15,
+        /// <summary>Engineering: pile foundations before the thaw (after the thaw piling stays open to everyone).</summary>
+        PiledFoundations = 16,
+        /// <summary>Fabrication: printed spare parts from regolith feedstock. Clears Earth Dependence Spare parts (with a Regolith Processor).</summary>
+        PrintedParts = 17,
+        /// <summary>ISRU: Regolith Processors make more iron.</summary>
+        IronFromRegolith = 18,
+        // Planned t607u nodes: shown in the tree, not researchable yet (no producer or consumer in the game). See MainGameTechNode.Planned.
+        WaterRecycling = 19,
+        AlgaeFood = 20,
+        SteelAndGlass = 21,
+        LocalSolarPanels = 22,
+        MachineShop = 23,
+        TrackedVehicles = 24,
+        Levees = 25,
+        HabitatRelocation = 26,
+        GreenhouseGasFactories = 27,
+        AtmosphericProcessor88 = 28,
+        MicrobeSeeding = 29,
+        OutdoorCrops = 30,
+        MarsBornTraining = 31,
+        MedicalBay = 32,
+        SelfSustainingPopulation = 33,
     }
 
     /// <summary>PK 26 tiers, in tree order.</summary>
-    public enum MainGameTechTier { Survival = 0, Isru = 1, Mobility = 2, Industry = 3, Terraforming = 4 }
+    /// <summary>Tree branches, in the order the research picker shows them (PK 26 + t607u). Not saved.</summary>
+    public enum MainGameTechTier { Survival = 0, Isru = 1, Mobility = 2, Industry = 3, Fabrication = 4, Engineering = 5, Terraforming = 6, Colony = 7 }
 
     /// <summary>One researchable node in the PK 26 tree.</summary>
     public sealed class MainGameTechNode
@@ -57,6 +83,22 @@ namespace GameDevTV.RTS.MainGame
         /// <summary>Buildings this node puts in the hand.</summary>
         public MainGameBuildingId[] Unlocks = System.Array.Empty<MainGameBuildingId>();
         public string What = "";
+        /// <summary>
+        /// t607u: non-empty = the node is listed in the tree but cannot be researched yet, because its building or effect would have
+        /// no producer or no consumer in the game (Brian's rule). The text is the dev reason (kept out of the player's row).
+        /// </summary>
+        public string Planned = "";
+        public bool IsPlanned => !string.IsNullOrEmpty(Planned);
+    }
+
+    /// <summary>
+    /// t607u expanded tree: effect numbers for the new research nodes. STARTING VALUES (2026-12-15) awaiting Brian's review.
+    /// Point costs, prerequisites and order live in <see cref="MainGameTechTree.Nodes"/>; nothing else hard-codes them.
+    /// </summary>
+    public static class MainGameTechData
+    {
+        /// <summary>Iron from Regolith: extra iron each staffed, powered Regolith Processor makes a week (base 1).</summary>
+        public const int IronFromRegolithBonusPerWeek = 1;
     }
 
     public static class MainGameTechTree
@@ -91,12 +133,69 @@ namespace GameDevTV.RTS.MainGame
             new() { Id = MainGameResearchId.ColonyReactor, Name = "Colony Reactor", Tier = MainGameTechTier.Industry, Points = MainGameData.ColonyReactorResearchPoints, NeedsLab = true,
                 AnyOf = new[] { MainGameResearchId.SmallNuclearReactor },
                 Unlocks = new[] { MainGameBuildingId.ColonyReactor }, What = "Tier 3 reactor (power 5) for the industrial base, with wider rings" },
-            new() { Id = MainGameResearchId.LocalElectronics, Name = "Printed Electronics", Tier = MainGameTechTier.Industry, Points = 12, NeedsLab = true,
+            new() { Id = MainGameResearchId.IronFromRegolith, Name = "Iron from Regolith", Tier = MainGameTechTier.Isru, Points = 6, NeedsLab = true,
                 AnyOf = new[] { MainGameResearchId.RegolithProcessing },
-                What = "Local printed circuits and controllers — colony no longer needs Earth electronics drops (Earth Dependence)" },
-            new() { Id = MainGameResearchId.LocalMedicine, Name = "Medical Bay", Tier = MainGameTechTier.Survival, Points = 10, NeedsLab = true,
+                What = "+1 iron a week from each Regolith Processor (2 in all)" },
+            new() { Id = MainGameResearchId.WaterRecycling, Name = "Water Recycling", Tier = MainGameTechTier.Isru, Points = 6, NeedsLab = true,
+                AnyOf = new[] { MainGameResearchId.ScienceLab }, What = "Recycle drinking water",
+                Planned = "No consumer: drinking water is already local ice at 1 unit a colonist a week, so there is nothing to save yet." },
+            new() { Id = MainGameResearchId.AlgaeFood, Name = "Algae Food", Tier = MainGameTechTier.Isru, Points = 8, NeedsLab = true,
+                AnyOf = new[] { MainGameResearchId.WaterRecycling }, What = "Algae vats for food",
+                Planned = "Needs a new algae vat building (and its water feed from Water Recycling); food is already local from greenhouses and hydro racks." },
+            new() { Id = MainGameResearchId.SteelAndGlass, Name = "Steel and Glass", Tier = MainGameTechTier.Isru, Points = 10, NeedsLab = true,
+                AnyOf = new[] { MainGameResearchId.IronFromRegolith }, What = "Steel and glass from local iron and silica",
+                Planned = "No consumer: nothing in the game uses steel or glass yet." },
+            new() { Id = MainGameResearchId.LocalSolarPanels, Name = "Local Solar Panels", Tier = MainGameTechTier.Isru, Points = 10, NeedsLab = true,
+                AnyOf = new[] { MainGameResearchId.SteelAndGlass }, What = "Make solar panels on Mars",
+                Planned = "No producer: needs Steel and Glass first (and landed panels already count as local power gear)." },
+            new() { Id = MainGameResearchId.PrintedParts, Name = "3D-Printed Parts", Tier = MainGameTechTier.Fabrication, Points = 8, NeedsLab = true,
+                AnyOf = new[] { MainGameResearchId.RegolithProcessing },
+                What = "Spare parts printed from regolith: no Earth spare-parts drops" },
+            new() { Id = MainGameResearchId.MachineShop, Name = "Machine Shop", Tier = MainGameTechTier.Fabrication, Points = 10, NeedsLab = true,
+                AnyOf = new[] { MainGameResearchId.PrintedParts }, What = "Machine Shop building",
+                Planned = "No consumer: spare parts are not a stocked resource yet (repairs cost crew-hours), so a shop would make nothing anyone uses." },
+            new() { Id = MainGameResearchId.LocalElectronics, Name = "Electronics", Tier = MainGameTechTier.Fabrication, Points = 14, NeedsLab = true,
+                AnyOf = new[] { MainGameResearchId.PrintedParts },
+                What = "Local circuits and controllers: no Earth electronics drops" },
+            new() { Id = MainGameResearchId.LocalMedicine, Name = "Medicine", Tier = MainGameTechTier.Fabrication, Points = 14, NeedsLab = true,
+                AnyOf = new[] { MainGameResearchId.PrintedParts },
+                What = "Local medicine: no Earth medical drops" },
+            new() { Id = MainGameResearchId.GroundSurvey, Name = "Ground Survey", Tier = MainGameTechTier.Engineering, Points = 4, NeedsLab = true,
                 AnyOf = new[] { MainGameResearchId.ScienceLab },
-                What = "Local medicine and clinic stores — colony no longer needs Earth medical drops (Earth Dependence)" },
+                What = "Shows which buildings stand on ground that softens after the thaw" },
+            new() { Id = MainGameResearchId.PiledFoundations, Name = "Piled Foundations", Tier = MainGameTechTier.Engineering, Points = 6, NeedsLab = true,
+                AnyOf = new[] { MainGameResearchId.GroundSurvey },
+                What = "Pile foundations before the thaw (building menu)" },
+            new() { Id = MainGameResearchId.TrackedVehicles, Name = "Tracked Vehicles", Tier = MainGameTechTier.Engineering, Points = 8, NeedsLab = true,
+                AnyOf = new[] { MainGameResearchId.PiledFoundations }, What = "Wide-track rovers for soft ground",
+                Planned = "No consumer: soft ground does not slow the rover or hopper yet." },
+            new() { Id = MainGameResearchId.Levees, Name = "Levees", Tier = MainGameTechTier.Engineering, Points = 6, NeedsLab = true,
+                AnyOf = new[] { MainGameResearchId.GroundSurvey }, What = "Levee engineering",
+                Planned = "Waits for the flood choice (levee or move to higher ground); the Lowland levee Planet Map project works as before." },
+            new() { Id = MainGameResearchId.HabitatRelocation, Name = "Habitat Relocation", Tier = MainGameTechTier.Engineering, Points = 10, NeedsLab = true,
+                AnyOf = new[] { MainGameResearchId.Levees }, What = "Move key buildings and crew to higher ground",
+                Planned = "Needs the move-to-higher-ground flow, which is not built." },
+            new() { Id = MainGameResearchId.GreenhouseGasFactories, Name = "Greenhouse Gas Factories", Tier = MainGameTechTier.Terraforming, Points = 8, NeedsLab = true,
+                AnyOf = new[] { MainGameResearchId.SabatierFuel }, What = "Invent the greenhouse-gas factory",
+                Planned = "Would lock the Greenhouse-gas factory Planet Map project, which is open today; gating planet projects needs Brian's OK." },
+            new() { Id = MainGameResearchId.AtmosphericProcessor88, Name = "8.8 m Atmospheric Processor", Tier = MainGameTechTier.Terraforming, Points = 12, NeedsLab = true,
+                AnyOf = new[] { MainGameResearchId.GreenhouseGasFactories }, What = "Bigger air processor",
+                Planned = "No such building yet; it needs its own building and a planet-air effect." },
+            new() { Id = MainGameResearchId.MicrobeSeeding, Name = "Microbe Seeding", Tier = MainGameTechTier.Terraforming, Points = 8, NeedsLab = true,
+                AnyOf = new[] { MainGameResearchId.ScienceLab }, What = "Invent microbe seeding",
+                Planned = "Would lock the Seed microbes Planet Map project, which is open today; gating planet projects needs Brian's OK." },
+            new() { Id = MainGameResearchId.OutdoorCrops, Name = "Outdoor Crops", Tier = MainGameTechTier.Terraforming, Points = 10, NeedsLab = true,
+                AnyOf = new[] { MainGameResearchId.MicrobeSeeding }, What = "Crops that grow outside",
+                Planned = "Would lock the Seed plants Planet Map project, which is open today; gating planet projects needs Brian's OK." },
+            new() { Id = MainGameResearchId.MarsBornTraining, Name = "Mars-Born Training", Tier = MainGameTechTier.Colony, Points = 10, NeedsLab = true,
+                AnyOf = new[] { MainGameResearchId.ScienceLab }, What = "Train Mars-born colonists",
+                Planned = "No producer: the game has no Mars-born colonists (no births) yet." },
+            new() { Id = MainGameResearchId.MedicalBay, Name = "Medical Bay", Tier = MainGameTechTier.Colony, Points = 10, NeedsLab = true,
+                AnyOf = new[] { MainGameResearchId.ScienceLab }, What = "Medical Bay building",
+                Planned = "No consumer: colonists have no injuries or illness to treat yet." },
+            new() { Id = MainGameResearchId.SelfSustainingPopulation, Name = "Self-Sustaining Population", Tier = MainGameTechTier.Colony, Points = 16, NeedsLab = true,
+                AnyOf = new[] { MainGameResearchId.MarsBornTraining }, What = "Grow the crew on Mars, not from Earth",
+                Planned = "Needs Mars-born colonists and crew flights from Earth to replace; neither exists yet." },
         };
 
         /// <summary>Nodes PK 26 lists that are not built yet (shown as "coming later", not researchable).</summary>
@@ -105,7 +204,6 @@ namespace GameDevTV.RTS.MainGame
             MainGameTechTier.Isru => "Water from hydrated minerals · Perchlorate oxygen · MOXIE air-to-oxygen",
             MainGameTechTier.Mobility => "Utility rover · Fuel depot",
             MainGameTechTier.Industry => "Foundry selector · Steel frames · Rare-metal refining",
-            MainGameTechTier.Terraforming => "Gating the planet projects (until approved, project cards stay as they are)",
             _ => ""
         };
 
@@ -115,7 +213,10 @@ namespace GameDevTV.RTS.MainGame
             MainGameTechTier.Isru => "ISRU (LIVING OFF MARS)",
             MainGameTechTier.Mobility => "MOBILITY",
             MainGameTechTier.Industry => "INDUSTRY",
-            _ => "TERRAFORMING"
+            MainGameTechTier.Fabrication => "FABRICATION",
+            MainGameTechTier.Engineering => "ENGINEERING",
+            MainGameTechTier.Terraforming => "TERRAFORMING",
+            _ => "COLONY"
         };
 
         public static MainGameTechNode Get(MainGameResearchId id)
@@ -164,6 +265,7 @@ namespace GameDevTV.RTS.MainGame
             var node = MainGameTechTree.Get(id);
             if (node == null) return "No project";
             if (unlocked.Contains(id)) return "Already unlocked";
+            if (node.IsPlanned) return "Not in the game yet";
             if (!ignoreActive && Active != MainGameResearchId.None) return "Research already underway";
             if (node.AnyOf.Length > 0)
             {
@@ -195,7 +297,15 @@ namespace GameDevTV.RTS.MainGame
             return l;
         }
 
-        /// <summary>One readable line for the research screen. state: 0 done, 1 running, 2 can start, 3 locked.</summary>
+        static string PrereqText(MainGameTechNode n)
+        {
+            if (n.AnyOf.Length == 0) return "none";
+            var names = new List<string>();
+            foreach (var p in n.AnyOf) names.Add(DisplayName(p));
+            return string.Join(" or ", names);
+        }
+
+        /// <summary>One readable line for the research screen. state: 0 done, 1 running, 2 can start, 3 locked, 4 planned (not in the game yet).</summary>
         public string NodeLine(MainGameResearchId id, out int state)
         {
             var n = MainGameTechTree.Get(id);
@@ -210,6 +320,11 @@ namespace GameDevTV.RTS.MainGame
             }
             else if (n != null) unlocks = "  >  " + n.What;
             if (unlocked.Contains(id)) { state = 0; return $"DONE  {name}{unlocks}"; }
+            if (n != null && n.IsPlanned)
+            {
+                state = 4;
+                return $"PLANNED  {name} — {pts} pts · after {PrereqText(n)}  >  {n.What} (not in the game yet)";
+            }
             if (Active == id)
             {
                 state = 1;

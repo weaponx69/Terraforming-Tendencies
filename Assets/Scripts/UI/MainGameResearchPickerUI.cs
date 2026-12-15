@@ -20,6 +20,10 @@ namespace GameDevTV.RTS.UI
         readonly List<MainGameResearchId> rowIds = new();
         readonly List<Button> rowButtons = new();
         readonly List<TextMeshProUGUI> rowLabels = new();
+        // The HUD notes sit under this panel, so a note raised while it is open was cut off by the tree.
+        // Show the answer on the hint line instead, and raise the HUD note once the panel closes.
+        string feedback = "";
+        List<string> noteAfterClose;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         static void EnsureHook()
@@ -49,10 +53,14 @@ namespace GameDevTV.RTS.UI
             bg.raycastTarget = true;
 
             var rt = panel.GetComponent<RectTransform>();
-            rt.anchorMin = rt.anchorMax = new Vector2(0.5f, 0.5f);
+            // t607u: the expanded tree is two columns so every branch fits on one screen.
+            // 2026-12-15: fill the screen (small margin) instead of a fixed 1680 x 880 so the text can be larger
+            // on a small Game view (about 1253 x 629) without clipping rows or the OK button.
+            rt.anchorMin = Vector2.zero;
+            rt.anchorMax = Vector2.one;
             rt.pivot = new Vector2(0.5f, 0.5f);
-            rt.sizeDelta = new Vector2(900f, 720f);
-            rt.anchoredPosition = Vector2.zero;
+            rt.offsetMin = new Vector2(20f, 12f);
+            rt.offsetMax = new Vector2(-20f, -12f);
 
             var vlg = panel.AddComponent<VerticalLayoutGroup>();
             vlg.spacing = 3f;
@@ -63,22 +71,36 @@ namespace GameDevTV.RTS.UI
             vlg.childForceExpandWidth = true;
             vlg.childForceExpandHeight = false;
 
-            headerLabel = MakeLabel(panel.transform, "Choose research", 22f, FontStyles.Bold);
-            hintLabel = MakeLabel(panel.transform, "", 15f, FontStyles.Italic);
+            headerLabel = MakeLabel(panel.transform, "Choose research", 24f, FontStyles.Bold);
+            hintLabel = MakeLabel(panel.transform, "", 16f, FontStyles.Italic);
             hintLabel.color = new Color(0.78f, 0.84f, 0.92f, 1f);
 
-            // PK 26: the whole tree, tier by tier. Nodes not built yet are listed as "coming later".
+            // PK 26 + t607u: the whole tree, branch by branch, in two columns. Planned nodes show greyed with "not in the game yet".
+            var cols = new GameObject("Columns", typeof(RectTransform));
+            cols.transform.SetParent(panel.transform, false);
+            var hlg = cols.AddComponent<HorizontalLayoutGroup>();
+            hlg.spacing = 24f;
+            hlg.childAlignment = TextAnchor.UpperLeft;
+            hlg.childControlWidth = true;
+            hlg.childControlHeight = true;
+            hlg.childForceExpandWidth = true;
+            hlg.childForceExpandHeight = true;
+            var colsLe = cols.AddComponent<LayoutElement>();
+            colsLe.flexibleHeight = 1f;
+            var left = MakeColumn(cols.transform, "Left");
+            var right = MakeColumn(cols.transform, "Right");
             foreach (MainGameTechTier tier in System.Enum.GetValues(typeof(MainGameTechTier)))
             {
-                var th = MakeLabel(panel.transform, MainGameTechTree.TierName(tier), 15f, FontStyles.Bold);
+                var col = tier <= MainGameTechTier.Industry ? left : right;
+                var th = MakeLabel(col, MainGameTechTree.TierName(tier), 18f, FontStyles.Bold);
                 th.color = new Color(0.55f, 0.78f, 1f, 1f);
-                if (tier == MainGameTechTier.Survival) AddRow(MainGameResearchId.None, tier1: true);
+                if (tier == MainGameTechTier.Survival) AddRow(col, MainGameResearchId.None, tier1: true);
                 foreach (var node in MainGameTechTree.Nodes)
-                    if (node.Tier == tier) AddRow(node.Id, tier1: false);
+                    if (node.Tier == tier) AddRow(col, node.Id, tier1: false);
                 string later = MainGameTechTree.ComingLater(tier);
                 if (!string.IsNullOrEmpty(later))
                 {
-                    var cl = MakeLabel(panel.transform, "Coming later: " + later, 12f, FontStyles.Italic);
+                    var cl = MakeLabel(col, "Coming later: " + later, 14f, FontStyles.Italic);
                     cl.color = new Color(0.55f, 0.6f, 0.68f, 1f);
                 }
             }
@@ -100,12 +122,29 @@ namespace GameDevTV.RTS.UI
             panel.SetActive(false);
         }
 
-        void AddRow(MainGameResearchId id, bool tier1)
+        static Transform MakeColumn(Transform parent, string name)
+        {
+            var go = new GameObject(name, typeof(RectTransform));
+            go.transform.SetParent(parent, false);
+            var v = go.AddComponent<VerticalLayoutGroup>();
+            v.spacing = 2f;
+            v.childAlignment = TextAnchor.UpperLeft;
+            v.childControlWidth = true;
+            v.childControlHeight = true;
+            v.childForceExpandWidth = true;
+            v.childForceExpandHeight = false;
+            var le = go.AddComponent<LayoutElement>();
+            le.flexibleWidth = 1f;
+            le.minWidth = 600f;
+            return go.transform;
+        }
+
+        void AddRow(Transform parent, MainGameResearchId id, bool tier1)
         {
             var row = new GameObject(tier1 ? "Tier1" : id.ToString(), typeof(RectTransform));
-            row.transform.SetParent(panel.transform, false);
+            row.transform.SetParent(parent, false);
             var le = row.AddComponent<LayoutElement>();
-            le.minHeight = 30f;
+            le.minHeight = 31f;
             le.preferredHeight = 32f;
 
             var img = row.AddComponent<Image>();
@@ -113,7 +152,7 @@ namespace GameDevTV.RTS.UI
             var btn = row.AddComponent<Button>();
             btn.targetGraphic = img;
 
-            var label = MakeLabel(row.transform, "", 14f, FontStyles.Normal);
+            var label = MakeLabel(row.transform, "", 15f, FontStyles.Normal);
             Stretch(label.rectTransform, 10f, 2f);
 
             rowIds.Add(id);
@@ -128,6 +167,8 @@ namespace GameDevTV.RTS.UI
         {
             if (panel == null) return;
             panel.transform.SetAsLastSibling();
+            feedback = "";
+            noteAfterClose = null;
             panel.SetActive(true);
             Refresh();
         }
@@ -135,6 +176,12 @@ namespace GameDevTV.RTS.UI
         public void Close()
         {
             if (panel != null) panel.SetActive(false);
+            if (noteAfterClose != null)
+            {
+                var note = noteAfterClose;
+                noteAfterClose = null;
+                MainGameHUD.Instance?.ShowNote(note);
+            }
         }
 
         void Refresh()
@@ -150,6 +197,8 @@ namespace GameDevTV.RTS.UI
                 hintLabel.text = canStart
                     ? $"Tap a project to begin. +{pts} research pts a week — each staffed Scientist makes 1 point per {MainGameData.LabHoursPerResearchPoint:0} lab-hours (2 workdays). Time keeps running."
                     : $"In progress: {MainGameResearch.DisplayName(research.Active)} — {research.WeeksRemaining} pts left at +{pts} a week";
+                if (!string.IsNullOrEmpty(feedback))
+                    hintLabel.text = $"<b><color=#FFE08A>{feedback}</color></b>   {hintLabel.text}";
             }
 
             float evaHours = research.EvaSuitHours();
@@ -177,8 +226,10 @@ namespace GameDevTV.RTS.UI
                     0 => new Color(0.55f, 0.95f, 0.65f, 1f),
                     1 => new Color(0.95f, 0.85f, 0.4f, 1f),
                     2 => new Color(0.92f, 0.95f, 1f, 1f),
+                    4 => new Color(0.45f, 0.5f, 0.58f, 1f),
                     _ => new Color(0.6f, 0.64f, 0.72f, 1f)
                 };
+                label.fontStyle = state == 4 ? FontStyles.Italic : FontStyles.Normal;
                 btn.interactable = state == 2;
             }
         }
@@ -194,16 +245,15 @@ namespace GameDevTV.RTS.UI
 
             if (!colony.Research.TryBegin(id, out var reason))
             {
-                MainGameHUD.Instance?.ShowNote(new List<string> { reason ?? "Cannot research" });
+                feedback = reason ?? "Cannot research";
                 Refresh();
                 return;
             }
 
             CardDeckController.Instance?.ConsumeResearchCardFromHand();
-            MainGameHUD.Instance?.ShowNote(new List<string>
-            {
-                $"Research started: {MainGameResearch.DisplayName(id)} ({MainGameResearch.PointsFor(id)} research points)."
-            });
+            string started = $"Research started: {MainGameResearch.DisplayName(id)} ({MainGameResearch.PointsFor(id)} research points).";
+            feedback = started;
+            noteAfterClose = new List<string> { started };
             Refresh();
         }
 

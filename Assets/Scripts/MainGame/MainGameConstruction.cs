@@ -87,6 +87,18 @@ namespace GameDevTV.RTS.MainGame
         public bool IsFinished => finished;
         public int SavedLocalWeeks => localWeeks;
 
+        /// <summary>Mine cards and other pads without a colony <see cref="MainGameSite"/> still run week-based jobs here.</summary>
+        public static bool AnyUnfinishedJobs()
+        {
+            for (int i = Active.Count - 1; i >= 0; i--)
+            {
+                var job = Active[i];
+                if (job != null && !job.finished)
+                    return true;
+            }
+            return false;
+        }
+
         /// <summary>Load (PK item 16): call after <see cref="Begin"/>. Finished buildings complete right away.</summary>
         public void RestoreFromSave(bool done, int savedLocalWeeks)
         {

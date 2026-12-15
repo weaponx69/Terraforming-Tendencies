@@ -37,6 +37,11 @@ namespace GameDevTV.RTS.UI.Containers
         private TextMeshProUGUI confirmLabel;
         private Button cancelButton;
         private TextMeshProUGUI connectInfo;
+        // PK t606u: thawed ground line and the Pile foundation button.
+        private TextMeshProUGUI thawInfo;
+        private Button pileButton;
+        private TextMeshProUGUI pileLabel;
+        private int thawTile = -1;
         private MainGameCablePlan connectPlan;
         private int connectTile = -1;
         private bool previewingConnect;
@@ -144,8 +149,9 @@ namespace GameDevTV.RTS.UI.Containers
             RefreshConnectPower();
 
             panelRt.gameObject.SetActive(true);
-            PositionNear(screenPosition);
+            // Lay out first so PositionNear clamps with this menu's real height (the thaw lines can make it tall).
             LayoutRebuilder.ForceRebuildLayoutImmediate(panelRt);
+            PositionNear(screenPosition);
         }
 
         public void Hide()
@@ -306,6 +312,61 @@ namespace GameDevTV.RTS.UI.Containers
                 if (demolishButton != null) demolishButton.gameObject.SetActive(false);
                 if (titleText != null) titleText.text = "Connect Power";
             }
+            RefreshThaw();
+        }
+
+        /// <summary>PK t606u: after the thaw goal, say whether this building's ground is shifting and offer to pile it.</summary>
+        void RefreshThaw()
+        {
+            if (thawInfo == null || pileButton == null) return;
+            var col = ConnectColony;
+            thawTile = -1;
+            string info = "";
+            bool canOffer = false;
+            if (col != null && target != null && !pickingCrew && !previewingConnect
+                && MainGameController.Instance.TryResolveBuildingTile(target, out int tile))
+            {
+                thawTile = tile;
+                info = col.ThawMenuInfo(tile);
+                canOffer = info.Length > 0 && !col.Board.At(tile).Piled;
+            }
+            thawInfo.gameObject.SetActive(info.Length > 0);
+            if (info.Length > 0)
+            {
+                thawInfo.text = info;
+                FitLabelHeight(thawInfo, thawInfo.GetComponent<LayoutElement>(), 0f, 26f, 4f);
+            }
+            pileButton.gameObject.SetActive(canOffer);
+            if (canOffer)
+            {
+                bool ok = col.CanPileFoundation(thawTile, out string why);
+                pileButton.interactable = ok;
+                pileLabel.text = ok ? $"Pile foundation ({MainGameThawData.PileMaterials} Mat)" : "Pile foundation: " + why;
+                // The refusal reason wraps; grow the button instead of letting the text spill over the lines above and below.
+                FitLabelHeight(pileLabel, pileButton.GetComponent<LayoutElement>(), 20f, 34f, 12f);
+            }
+        }
+
+        /// <summary>
+        /// Sets a menu row's preferred height from its wrapped text. The rows used fixed heights, so a long
+        /// line ran over its neighbours (ground survey line vs. Pile foundation button, 2026-12-15).
+        /// </summary>
+        static void FitLabelHeight(TextMeshProUGUI label, LayoutElement row, float labelSideInsets, float minHeight, float verticalPad)
+        {
+            if (label == null || row == null) return;
+            float width = 264f - labelSideInsets; // panel 280 wide, 8 padding each side
+            float h = label.GetPreferredValues(label.text, width, 0f).y;
+            row.preferredHeight = Mathf.Max(minHeight, Mathf.Ceil(h) + verticalPad);
+        }
+
+        void OnPileClicked()
+        {
+            var col = ConnectColony;
+            if (col == null || thawTile < 0) return;
+            col.TryPileFoundation(thawTile, out string message);
+            GameDevTV.RTS.UI.MainGameHUD.Instance?.PrependNote(message);
+            RefreshThaw();
+            if (panelRt != null) LayoutRebuilder.ForceRebuildLayoutImmediate(panelRt);
         }
 
         void OnConnectPowerClicked()
@@ -516,6 +577,18 @@ namespace GameDevTV.RTS.UI.Containers
             requestButton.onClick.AddListener(OnRequestCrewClicked);
             requestLabel.text = "Request crew";
             requestButton.gameObject.SetActive(false);
+
+            thawInfo = CreateLabel(panelGo.transform, "Thaw Info", font, 13f, FontStyles.Normal);
+            thawInfo.textWrappingMode = TextWrappingModes.Normal;
+            thawInfo.color = new Color(1f, 0.7f, 0.4f, 1f);
+            thawInfo.GetComponent<LayoutElement>().preferredHeight = 40f;
+            thawInfo.gameObject.SetActive(false);
+
+            pileButton = CreateMenuButton(panelGo.transform, "Pile Foundation Button", out pileLabel, font);
+            pileButton.onClick.AddListener(OnPileClicked);
+            pileLabel.color = new Color(1f, 0.8f, 0.45f, 1f);
+            pileLabel.textWrappingMode = TextWrappingModes.Normal;
+            pileButton.gameObject.SetActive(false);
 
             connectInfo = CreateLabel(panelGo.transform, "Connect Info", font, 13f, FontStyles.Normal);
             connectInfo.textWrappingMode = TextWrappingModes.Normal;

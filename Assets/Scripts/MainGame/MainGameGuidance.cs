@@ -142,6 +142,9 @@ namespace GameDevTV.RTS.MainGame
             if (colony.MainGameStep == 4 && colony.StormPowerGraceLeft >= 0 && colony.SecondIceDrill() && !colony.PowerBesideOxygen())
                 sb.Append($"CONTRACT AT RISK: no storm power for the processor, {colony.StormPowerGraceLeft} week(s) left. ");
 
+            if (colony.DependenceContractAtRisk)
+                sb.Append($"CONTRACT AT RISK: Earth Dependence must get under {MainGameDependenceContractData.DeadlineMaxPercent}%, {System.Math.Max(1, colony.DependenceGraceLeft)} week{(System.Math.Max(1, colony.DependenceGraceLeft) == 1 ? "" : "s")} left. ");
+
             if (colony.DustStormActive)
                 sb.Append("STORM: Solar off — Windmill must power the processor. ");
 

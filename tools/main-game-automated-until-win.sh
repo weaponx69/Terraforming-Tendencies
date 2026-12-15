@@ -7,8 +7,13 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
+# shellcheck source=lib/playthrough-harness.sh
+source "$ROOT/tools/lib/playthrough-harness.sh"
 
 export DISPLAY="${DISPLAY:-:0}"
+export FULL_GAME_AUTOMATED=1
+export HEADLESS_UI="${HEADLESS_UI:-1}"
+export STOP_PLAY_ON_EXIT=1
 LOG="${RUN_LOG:-Assets/Playtest/automated-until-win.log}"
 mkdir -p "$(dirname "$LOG")"
 : >"$LOG"
@@ -21,8 +26,10 @@ while true; do
   echo "=== attempt $attempt -> $OUT_DIR ===" | tee -a "$LOG"
   echo "$OUT_DIR" > "$ROOT/Assets/Playtest/.last-full-record-out"
 
-  unity command eval 'GameDevTV.RTS.MainGame.MainGameHorizontalSlice.ClearPlayPersistence(); return "ok";' --json --timeout 60 >/dev/null || true
+  playthrough_kill_stale_harnesses
   rm -f /tmp/main-game-full-playthrough.lock
+  playthrough_stop_play_mode
+  sleep 2
 
   set +e
   "$ROOT/tools/main-game-automated-full-playthrough.sh" 2>&1 | tee -a "$LOG"
@@ -36,6 +43,6 @@ while true; do
   fi
 
   echo "Attempt $attempt failed (exit $ec). Restarting..." | tee -a "$LOG"
-  unity command eval 'if(UnityEditor.EditorApplication.isPlaying) UnityEditor.EditorApplication.isPlaying=false;' --json --timeout 90 >/dev/null || true
+  playthrough_stop_play_mode
   sleep 5
 done

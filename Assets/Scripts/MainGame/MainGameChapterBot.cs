@@ -111,15 +111,16 @@ namespace GameDevTV.RTS.MainGame
         }
 
         /// <summary>Prologue UI playthrough: same upgrade flow as <see cref="TickInner"/> (screenshots + Done).</summary>
-        public static string TickUpgradeJuncture(MainGameColony c)
+        public static string TickUpgradeJuncture(MainGameColony c, bool lintScene = true)
         {
             if (c == null || !c.HasPendingUpgradeJuncture) return null;
             Hook();
             MainGameHUD.Instance?.PresentUpgradeIfPending();
             var done = Find(s => s == "Done");
             if (done == null) return "wait:upgrade_waiting_for_done";
-            if (upgState == 0) { upgState = 1; spendClicks = 0; LintScene(c.Week); return $"SHOT:upgrade_before_w{c.Week}"; }
-            if (upgState <= 2 && spendClicks < 400)
+            if (upgState == 0) { upgState = 1; spendClicks = 0; if (lintScene) LintScene(c.Week); return $"SHOT:upgrade_before_w{c.Week}"; }
+            const int maxSpendPerJuncture = 8;
+            if (upgState <= 2 && spendClicks < maxSpendPerJuncture)
             {
                 var b = Find(s => (s.StartsWith("Train to") || s.StartsWith("Raise ") || s.StartsWith("Upgrade  -")
                                    || s.StartsWith("Upgrade -") || s.StartsWith("Upgrade ·"))
