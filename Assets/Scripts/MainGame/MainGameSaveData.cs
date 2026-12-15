@@ -144,6 +144,13 @@ namespace GameDevTV.RTS.MainGame
         /// <summary>PK t603u: end-of-week checks of grace left after CONTRACT AT RISK (-1 = no warning).</summary>
         public int dependenceGraceLeft = -1;
         public bool dependenceTermMet;
+        /// <summary>PK Phase 2 supply drops (Brian t638u). False on older saves: they load with the starting hold and the next drop one interval out.</summary>
+        public bool supplyDropsSaved;
+        public int nextSupplyDropWeek;
+        public int lastSupplyDropWeek = -1;
+        public int supplyDropsLanded;
+        public int[] earthCargo;
+        public int[] lastDropCargo;
         public int shuttleLandWeek = -1;
         public bool shuttleLanded;
         public int stormLandWeek = -1;

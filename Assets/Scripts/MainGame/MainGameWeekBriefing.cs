@@ -185,6 +185,14 @@ namespace GameDevTV.RTS.MainGame
                     speech.Append("What we need next: ").Append(next);
             }
 
+            // PK Phase 2 supply drops (Brian t638u): say a drop landed; Details lists the cargo and what is in stock.
+            if (!colony.ContractCancelled && log != null)
+                for (int i = 0; i < log.Count; i++)
+                    if (log[i] != null && log[i].StartsWith("SUPPLY DROP from Earth"))
+                    {
+                        speech.Append(" A supply drop from Earth landed beside the Starship. Details shows the cargo and what is in stock.");
+                        break;
+                    }
             if (!colony.ContractCancelled)
                 AppendColonyNews(speech, log);
             // Outposts and camps not in view (PK item 18): what they added to the planet this shift.

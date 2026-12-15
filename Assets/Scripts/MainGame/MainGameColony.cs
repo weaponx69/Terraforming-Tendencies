@@ -296,6 +296,7 @@ namespace GameDevTV.RTS.MainGame
             ResetShipBattery();
             StormPowerGraceLeft = -1;
             ResetDependenceContract();
+            ResetSupplyDrops();
             foreach (var id in MainGameResourceIdUtil.All)
                 stocks[id] = 0;
             AddStock(MainGameResourceId.Minerals, MainGameData.StartingMinerals);
@@ -1263,6 +1264,7 @@ namespace GameDevTV.RTS.MainGame
             }
 
             sb.AppendLine(MainGameEarthDependence.DetailBlock(this));
+            sb.AppendLine(SupplyDropDetail());
             sb.AppendLine();
             AppendHazardSummary(sb);
             sb.AppendLine("COLONISTS");
@@ -1861,6 +1863,9 @@ namespace GameDevTV.RTS.MainGame
             }
 
             ArriveRequestedCrew(log);
+
+            // 5b) PK Phase 2 orbital supply drop from Earth (MainGameSupplyDrops.cs; Brian t638u).
+            LandSupplyDrop(log);
 
             // 6) Storm start
             if (StormLandWeek >= 0 && !DustStormActive && StormLandWeek - Week <= 3 && Week + 1 < StormLandWeek)

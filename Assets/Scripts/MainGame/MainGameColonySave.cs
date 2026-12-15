@@ -177,6 +177,7 @@ namespace GameDevTV.RTS.MainGame
             CaptureShipBattery(s);
             CaptureStormPower(s);
             CaptureDependenceContract(s);
+            CaptureSupplyDrops(s);
             return s;
         }
 
@@ -301,6 +302,7 @@ namespace GameDevTV.RTS.MainGame
 
             TerraformChapterActive = s.terraformChapterActive;
             ApplyDependenceContract(s);
+            ApplySupplyDrops(s);
             TerraformMilestone = s.terraformMilestone;
             PlanetAtmosphere = s.planetAtmosphere;
             PlanetTemperature = s.planetTemperature;

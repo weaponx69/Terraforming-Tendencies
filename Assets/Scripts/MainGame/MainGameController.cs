@@ -37,6 +37,9 @@ namespace GameDevTV.RTS.MainGame
         bool contractGameOverShown;
         GameObject commandPostVisual;
 
+        /// <summary>The seated Starship Command Post in the camp view (null before it is seated). Read by the supply-drop pod.</summary>
+        public GameObject CommandPostObject => commandPostVisual;
+
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         static void EnsureExists()
         {

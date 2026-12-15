@@ -486,6 +486,13 @@ namespace GameDevTV.RTS.UI
                 int w = Mathf.Max(0, colony.StormLandWeek - colony.Week);
                 coming.Append(colony.DustStormActive ? "DUST STORM" : w <= 0 ? "Storm this week" : (w == 1 ? "Storm in 1 week" : $"Storm in {w} weeks"));
             }
+            // PK Phase 2 supply drops (Brian t638u): next Earth drop, or that it landed this week.
+            string dropChip = (!won || chapter) ? colony.SupplyDropComingChip() : "";
+            if (!string.IsNullOrEmpty(dropChip))
+            {
+                if (coming.Length > 0) coming.Append(" · ");
+                coming.Append(dropChip);
+            }
             string comingLine = coming.Length > 0
                 ? $"Coming up: {coming}"
                 : "";
