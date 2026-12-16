@@ -9,6 +9,13 @@ namespace GameDevTV.RTS.MainGame
     /// PK Phase 2 supply drops (Brian t638u): the Earth cargo pod in the camp view. When a drop lands, a white pod with an orange
     /// band falls under an orange-and-white parachute onto open ground beside the Starship; the chute folds away and the pod stays
     /// until the next drop replaces it. A save with a past drop shows the pod already landed. No colliders, so clicks pass.
+    /// Parachute fix (Brian t691u, 2026-12-16: "the supply drop parachute looks weird and doesn't seem to do anything"): the
+    /// suspension lines were children of the chute, whose scale is flattened (3.8, 1.4, 3.8), so they were stretched and pushed
+    /// out sideways, starting above and outside the canopy and ending beside the pod instead of on it; they and the pod also cast
+    /// long dark streaks across the ground. The canopy was a squashed sphere (a flat disc). Now the canopy is a domed
+    /// orange-and-white parachute, the lines are siblings of the chute and run from the canopy rim down to the top of the pod,
+    /// nothing on the drop casts shadows, and after landing the chute settles down onto the pod and shrinks away instead of
+    /// sliding off to the side as a flat blob.
     /// Visibility fix (Brian t648u, 2026-12-15): the fall waits until the week report is closed, starts just under the banner
     /// instead of off the top of the screen, and the spot is scored so the pod, the open chute, the whole fall and the beacon stay
     /// in the open view, clear of Details, the cards, the banner and the corner note.
@@ -22,13 +29,17 @@ namespace GameDevTV.RTS.MainGame
         public const float ClearMetersFromBuildings = 6f;
         /// <summary>STARTING VALUE: the pod is drawn this many times its base size (about 2 m wide) so it reads from the camp camera.</summary>
         public const float PodScale = 2.2f;
-        public const float BeaconHeightMeters = 11f;
+        /// <summary>Beacon flash (Brian t694u): real seconds for one lit-and-dim cycle, and the share of it the light is lit.</summary>
+        const float BeaconFlashSeconds = 1.2f, BeaconLitShare = 0.45f;
         // Chute drawn a bit smaller than first built (5.5 wide, 6.5 up) so the whole canopy fits in the camp camera's view.
         const float ChuteLocalY = 4.6f, ChuteWide = 3.8f, ChuteTall = 1.4f, ChuteRadiusLocal = ChuteWide * 0.5f, MinFallMeters = 7f, TopOfFallViewport = 0.82f;
 
         GameObject pod;
         GameObject chute;
         GameObject beacon;
+        Material beaconMat;
+        readonly System.Collections.Generic.List<Transform> lines = new System.Collections.Generic.List<Transform>();
+        readonly System.Collections.Generic.List<Vector3> lineRim = new System.Collections.Generic.List<Vector3>();
         int shownWeek = int.MinValue;
         float fallT = -1f;
         Vector3 landAt;
@@ -49,6 +60,7 @@ namespace GameDevTV.RTS.MainGame
         {
             if (fallT >= 0f) Animate();
             else if (fallPending) TryStartFall();
+            FlashBeacon();
             if (Time.unscaledTime < nextCheck) return;
             nextCheck = Time.unscaledTime + 0.5f;
             var c = MainGameController.IsActive ? MainGameController.Instance : null;
@@ -79,6 +91,7 @@ namespace GameDevTV.RTS.MainGame
                 landAt = PickLandingSpot(c.CommandPostObject, out dropFrom);
                 pod.SetActive(true);
                 chute.SetActive(false);
+                SetLinesVisible(false);
                 beacon.SetActive(true);
                 pod.transform.position = landAt;
             }
@@ -104,8 +117,10 @@ namespace GameDevTV.RTS.MainGame
             fallT = 0f;
             chute.SetActive(true);
             beacon.SetActive(false);
-            chute.transform.localScale = new Vector3(ChuteWide, ChuteTall, ChuteWide);
+            chute.transform.localScale = Vector3.one;
             chute.transform.localPosition = new Vector3(0f, ChuteLocalY, 0f);
+            SetLinesVisible(true);
+            UpdateLines();
             pod.transform.position = landAt + Vector3.up * dropFrom;
         }
 
@@ -122,11 +137,16 @@ namespace GameDevTV.RTS.MainGame
             }
             pod.transform.position = landAt;
             float fold = Mathf.Clamp01((fallT - FallSeconds) / 1.2f);
-            chute.transform.localScale = new Vector3(ChuteWide * (1f - fold * 0.7f), ChuteTall * (1f - fold), ChuteWide * (1f - fold * 0.7f));
-            chute.transform.localPosition = new Vector3(2f * fold, ChuteLocalY * (1f - fold) + 0.3f, 0f);
+            // Settles straight down onto the top of the pod and shrinks away.
+            float shrink = 1f - fold * 0.85f;
+            chute.transform.localScale = new Vector3(shrink, shrink, shrink);
+            chute.transform.localPosition = new Vector3(0f, Mathf.Lerp(ChuteLocalY, PodTopLocalY + 0.1f, fold), 0f);
+            UpdateLines();
             if (fold >= 1f)
             {
                 chute.SetActive(false);
+                SetLinesVisible(false);
+                chute.transform.localScale = Vector3.one;
                 chute.transform.localPosition = new Vector3(0f, ChuteLocalY, 0f);
                 beacon.SetActive(true);
                 fallT = -1f;
@@ -160,7 +180,7 @@ namespace GameDevTV.RTS.MainGame
         /// <summary>Height to start the fall from so the top of the open chute sits just under the banner.</summary>
         static float StartHeight(Camera cam, Vector3 ground)
         {
-            float chuteTop = (ChuteLocalY + ChuteTall * 0.5f) * PodScale;
+            float chuteTop = (ChuteLocalY + ChuteTall) * PodScale; // domed canopy: apex is ChuteTall above the rim
             float lo = MinFallMeters, hi = DropHeightMeters;
             if (cam.WorldToViewportPoint(ground + Vector3.up * (lo + chuteTop)).y >= TopOfFallViewport) return lo;
             for (int i = 0; i < 18; i++)
@@ -176,12 +196,12 @@ namespace GameDevTV.RTS.MainGame
         {
             if (cam == null) return 0;
             Vector3 side = cam.transform.right; side.y = 0f; side = side.sqrMagnitude > 0.001f ? side.normalized : Vector3.right;
-            float podHalf = 1.05f * PodScale, chuteHalf = ChuteRadiusLocal * PodScale, chuteTop = (ChuteLocalY + ChuteTall * 0.5f) * PodScale;
+            float podHalf = 1.05f * PodScale, chuteHalf = ChuteRadiusLocal * PodScale, chuteTop = (ChuteLocalY + ChuteTall) * PodScale;
             int hidden = 0;
-            // Landed pod: foot, sides, top, and the beacon up to its tip.
+            // Landed pod: foot, sides, top, and the small beacon on the pod.
             hidden += Covered(cam, ground) + Covered(cam, ground + side * podHalf) + Covered(cam, ground - side * podHalf);
             hidden += Covered(cam, ground + Vector3.up * 2.6f * PodScale);
-            float beaconTop = BeaconHeightMeters + 2f * PodScale;
+            float beaconTop = 3.4f * PodScale;
             for (int i = 1; i <= 3; i++) hidden += Covered(cam, ground + Vector3.up * (2.6f * PodScale + (beaconTop - 2.6f * PodScale) * i / 3f));
             // The fall: pod and open chute (top and both edges) from the start height down to touchdown.
             for (int i = 0; i <= 5; i++)
@@ -251,6 +271,113 @@ namespace GameDevTV.RTS.MainGame
             return best;
         }
 
+        /// <summary>Top of the pod in pod-local units (the dome cap ends at 2.65).</summary>
+        const float PodTopLocalY = 2.62f;
+        const int LineCount = 6;
+        const float LineWidthLocal = 0.045f;
+
+        void SetLinesVisible(bool on)
+        {
+            foreach (var l in lines) if (l != null) l.gameObject.SetActive(on);
+        }
+
+        /// <summary>Each suspension line runs from its point on the canopy rim (which moves and shrinks with the chute) to the pod top.</summary>
+        void UpdateLines()
+        {
+            if (chute == null || pod == null) return;
+            var anchor = new Vector3(0f, PodTopLocalY, 0f);
+            for (int i = 0; i < lines.Count; i++)
+            {
+                var l = lines[i];
+                if (l == null) continue;
+                var rim = chute.transform.localPosition + chute.transform.localRotation * Vector3.Scale(lineRim[i], chute.transform.localScale);
+                var d = rim - anchor;
+                float len = d.magnitude;
+                if (len < 0.01f) { l.gameObject.SetActive(false); continue; }
+                l.localPosition = (rim + anchor) * 0.5f;
+                l.localRotation = Quaternion.FromToRotation(Vector3.up, d / len);
+                // The cylinder primitive is 2 units tall.
+                l.localScale = new Vector3(LineWidthLocal, len * 0.5f, LineWidthLocal);
+            }
+        }
+
+        /// <summary>Upper half of a sphere, radius 0.5, rim on y = 0, apex at y = 0.5 (dome canopy).</summary>
+        static Mesh DomeMesh(int segments, int rings)
+        {
+            var verts = new System.Collections.Generic.List<Vector3>();
+            var tris = new System.Collections.Generic.List<int>();
+            for (int r = 0; r <= rings; r++)
+            {
+                float phi = (float)r / rings * Mathf.PI * 0.5f; // 0 at apex, 90 deg at rim
+                float y = Mathf.Cos(phi) * 0.5f, rad = Mathf.Sin(phi) * 0.5f;
+                for (int sgm = 0; sgm <= segments; sgm++)
+                {
+                    float a = (float)sgm / segments * Mathf.PI * 2f;
+                    verts.Add(new Vector3(Mathf.Cos(a) * rad, y, Mathf.Sin(a) * rad));
+                }
+            }
+            int stride = segments + 1;
+            for (int r = 0; r < rings; r++)
+                for (int sgm = 0; sgm < segments; sgm++)
+                {
+                    int i0 = r * stride + sgm, i1 = i0 + 1, i2 = i0 + stride, i3 = i2 + 1;
+                    tris.Add(i0); tris.Add(i1); tris.Add(i2);
+                    tris.Add(i1); tris.Add(i3); tris.Add(i2);
+                }
+            var mesh = new Mesh { name = "Supply Chute Dome" };
+            mesh.SetVertices(verts);
+            mesh.SetTriangles(tris, 0);
+            mesh.RecalculateNormals();
+            mesh.RecalculateBounds();
+            return mesh;
+        }
+
+        /// <summary>One gore (panel) of the dome canopy between two angles, radius 0.5.</summary>
+        static Mesh GoreMesh(float a0, float a1, int steps, int rings)
+        {
+            var verts = new System.Collections.Generic.List<Vector3>();
+            var tris = new System.Collections.Generic.List<int>();
+            for (int r = 0; r <= rings; r++)
+            {
+                float phi = (float)r / rings * Mathf.PI * 0.5f;
+                float y = Mathf.Cos(phi) * 0.5f, rad = Mathf.Sin(phi) * 0.5f;
+                for (int sgm = 0; sgm <= steps; sgm++)
+                {
+                    float a = Mathf.Lerp(a0, a1, (float)sgm / steps);
+                    verts.Add(new Vector3(Mathf.Cos(a) * rad, y, Mathf.Sin(a) * rad));
+                }
+            }
+            int stride = steps + 1;
+            for (int r = 0; r < rings; r++)
+                for (int sgm = 0; sgm < steps; sgm++)
+                {
+                    int i0 = r * stride + sgm, i1 = i0 + 1, i2 = i0 + stride, i3 = i2 + 1;
+                    tris.Add(i0); tris.Add(i1); tris.Add(i2);
+                    tris.Add(i1); tris.Add(i3); tris.Add(i2);
+                }
+            var mesh = new Mesh { name = "Supply Chute Gore" };
+            mesh.SetVertices(verts);
+            mesh.SetTriangles(tris, 0);
+            mesh.RecalculateNormals();
+            mesh.RecalculateBounds();
+            return mesh;
+        }
+
+        static GameObject MeshPart(Mesh mesh, Transform parent, Vector3 pos, Vector3 scale, Material m)
+        {
+            var go = new GameObject(mesh.name);
+            go.layer = 2;
+            go.transform.SetParent(parent, false);
+            go.transform.localPosition = pos;
+            go.transform.localScale = scale;
+            go.AddComponent<MeshFilter>().sharedMesh = mesh;
+            var mr = go.AddComponent<MeshRenderer>();
+            mr.sharedMaterial = m;
+            mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            mr.receiveShadows = false;
+            return go;
+        }
+
         void BuildPod()
         {
             pod = new GameObject("Earth Supply Pod");
@@ -263,24 +390,55 @@ namespace GameDevTV.RTS.MainGame
             Part(PrimitiveType.Cylinder, pod.transform, new Vector3(0f, 1.3f, 0f), new Vector3(1.84f, 0.18f, 1.84f), orange);
             Part(PrimitiveType.Sphere, pod.transform, new Vector3(0f, 2.2f, 0f), new Vector3(1.8f, 0.9f, 1.8f), white);
             Part(PrimitiveType.Cylinder, pod.transform, new Vector3(0f, 0.08f, 0f), new Vector3(2.1f, 0.08f, 2.1f), dark);
-            // Beacon: a tall glowing orange column over the landed pod so it can be spotted through dust and at night.
-            beacon = Part(PrimitiveType.Cylinder, pod.transform, new Vector3(0f, BeaconHeightMeters / PodScale * 0.5f + 2f, 0f),
-                new Vector3(0.22f, BeaconHeightMeters / PodScale * 0.5f, 0.22f), Mat(new Color(1f, 0.55f, 0.1f)));
+            // Beacon: a small flashing orange light on top of the landed pod so it can be spotted through dust and at night.
+            // Replaces the tall glowing orange column (Brian t694u: "It's odd. Maybe you can add a flashing beacon on it").
+            beaconMat = Mat(BeaconLit);
+            // Sits on the dome cap (top 2.65) so the whole light shows above the pod.
+            beacon = Part(PrimitiveType.Sphere, pod.transform, new Vector3(0f, 2.65f + 0.2f, 0f),
+                new Vector3(0.62f, 0.5f, 0.62f), beaconMat);
+            beacon.name = "Beacon Light";
             beacon.SetActive(false);
             chute = new GameObject("Chute");
             chute.layer = 2;
             chute.transform.SetParent(pod.transform, false);
             chute.transform.localPosition = new Vector3(0f, ChuteLocalY, 0f);
-            Part(PrimitiveType.Sphere, chute.transform, Vector3.zero, Vector3.one, orange);
-            Part(PrimitiveType.Sphere, chute.transform, new Vector3(0f, 0.12f, 0f), new Vector3(0.55f, 0.9f, 0.55f), white);
-            for (int i = 0; i < 4; i++)
+            chute.transform.localScale = Vector3.one;
+            // Domed canopy: orange dome with white gores over it, slightly larger so the panels read from the camp camera.
+            var domeScale = new Vector3(ChuteWide, ChuteTall * 2f, ChuteWide);
+            MeshPart(DomeMesh(32, 8), chute.transform, Vector3.zero, domeScale, orange);
+            const int gores = 8;
+            for (int g = 0; g < gores; g += 2)
             {
-                float a = i * Mathf.PI * 0.5f + Mathf.PI * 0.25f;
-                var line = Part(PrimitiveType.Cylinder, pod.transform, new Vector3(Mathf.Cos(a) * 1.2f, 3.4f, Mathf.Sin(a) * 1.2f),
-                    new Vector3(0.04f, 1.15f, 0.04f), dark);
-                line.transform.localRotation = Quaternion.Euler(Mathf.Sin(a) * 27f, 0f, -Mathf.Cos(a) * 27f);
-                line.transform.SetParent(chute.transform, true);
+                float a0 = g * Mathf.PI * 2f / gores, a1 = (g + 1) * Mathf.PI * 2f / gores;
+                MeshPart(GoreMesh(a0, a1, 4, 8), chute.transform, Vector3.zero, domeScale * 1.015f, white);
             }
+            // Suspension lines: children of the pod (uniform scale), not of the chute, so the chute scale never stretches them.
+            lines.Clear();
+            lineRim.Clear();
+            float rimR = ChuteWide * 0.47f;
+            for (int i = 0; i < LineCount; i++)
+            {
+                float a = i * Mathf.PI * 2f / LineCount + Mathf.PI / LineCount;
+                var line = Part(PrimitiveType.Cylinder, pod.transform, Vector3.zero, Vector3.one, dark);
+                line.name = "Chute Line";
+                lines.Add(line.transform);
+                lineRim.Add(new Vector3(Mathf.Cos(a) * rimR, 0.05f, Mathf.Sin(a) * rimR));
+            }
+            SetLinesVisible(false);
+            UpdateLines();
+        }
+
+        static readonly Color BeaconLit = new Color(1f, 0.62f, 0.08f);
+        static readonly Color BeaconDim = new Color(0.32f, 0.14f, 0.04f);
+
+        /// <summary>Blinks the small beacon on the landed pod (real time, so it flashes at any game speed and while paused).</summary>
+        void FlashBeacon()
+        {
+            if (beacon == null || beaconMat == null || !beacon.activeInHierarchy) return;
+            bool lit = Mathf.Repeat(Time.unscaledTime, BeaconFlashSeconds) < BeaconFlashSeconds * BeaconLitShare;
+            var c = lit ? BeaconLit : BeaconDim;
+            if (beaconMat.HasProperty("_BaseColor")) beaconMat.SetColor("_BaseColor", c);
+            if (beaconMat.HasProperty("_Color")) beaconMat.SetColor("_Color", c);
         }
 
         static GameObject Part(PrimitiveType t, Transform parent, Vector3 pos, Vector3 scale, Material m)
@@ -292,7 +450,10 @@ namespace GameDevTV.RTS.MainGame
             go.transform.SetParent(parent, false);
             go.transform.localPosition = pos;
             go.transform.localScale = scale;
-            go.GetComponent<Renderer>().sharedMaterial = m;
+            var rend = go.GetComponent<Renderer>();
+            rend.sharedMaterial = m;
+            rend.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            rend.receiveShadows = false;
             return go;
         }
 
