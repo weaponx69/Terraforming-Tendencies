@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 using GameDevTV.RTS.Units;
 
@@ -47,6 +48,13 @@ namespace GameDevTV.RTS.Environment
         public void BuildVisual(Vector3 a, Vector3 b, bool solid)
         {
             meshR = PressurizedTubeMesh.Build(transform, a, b, solid);
+            if (meshR != null && lr != null) lr.enabled = false;
+        }
+
+        /// <summary>Visual only (Brian t678u): round tube along a bent path, so it can go round the Starship.</summary>
+        public void BuildVisual(IList<Vector3> path, bool solid, bool trimStart, bool trimEnd)
+        {
+            meshR = PressurizedTubeMesh.BuildPath(transform, path, solid, trimStart, trimEnd);
             if (meshR != null && lr != null) lr.enabled = false;
         }
 

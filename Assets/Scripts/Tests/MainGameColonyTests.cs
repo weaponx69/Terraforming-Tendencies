@@ -3683,6 +3683,45 @@ namespace GameDevTV.RTS.Tests
         }
 
         [Test]
+        public void Flood_MoveToHigherGround_StaysDry_BlocksLevee_FarmsAtFiveDegrees()
+        {
+            int hellas = SectorIndex(MainGameSectorSpecialty.LowlandBasin);
+            var c = WorksColony();
+            Assert.AreEqual("Found the Hellas Lowland camp first.", c.WhyCannotStartProject(MainGamePlanetProject.HigherGround));
+            Assert.IsTrue(c.TryFoundCamp(hellas));
+            int mats = c.GetStock(MainGameResourceId.Minerals);
+            Assert.IsTrue(c.TryStartProject(MainGamePlanetProject.HigherGround));
+            Assert.AreEqual(mats - MainGameWorksData.Def(MainGamePlanetProject.HigherGround).Cost, c.GetStock(MainGameResourceId.Minerals));
+            StringAssert.StartsWith("Not needed", c.WhyCannotStartProject(MainGamePlanetProject.LowlandLevee));
+            c.DebugSetClimate(0.3f, 0f, 10f);
+            Finish(c, 1);
+            StringAssert.Contains("moving to higher ground", c.LastCampReport);
+            Finish(c, MainGameWorksData.Def(MainGamePlanetProject.HigherGround).Shifts - 1);
+            Assert.AreEqual(1, c.Built(MainGamePlanetProject.HigherGround));
+            Assert.IsFalse(c.HellasFarmland, "farmland waits for 5°C");
+            c.DebugSetClimate(0.3f, 5f, 30.5f);
+            c.PlanetSectors[hellas].Rations = 100;
+            Finish(c, 1);
+            Assert.IsTrue(c.Flooded);
+            Assert.AreEqual(0, c.PlanetSectors[hellas].FloodShifts, "the camp on higher ground stayed dry");
+            c.DebugSetClimate(0.3f, 6f, 30.5f);
+            Assert.IsTrue(c.HellasFarmland);
+            StringAssert.Contains("rations (farmland)", c.TradeGoodsText(hellas));
+
+            var d = WorksColony();
+            Assert.IsTrue(d.TryFoundCamp(hellas));
+            Assert.IsTrue(d.TryStartProject(MainGamePlanetProject.LowlandLevee));
+            Assert.AreEqual("Not needed: you chose the levee.", d.WhyCannotStartProject(MainGamePlanetProject.HigherGround));
+
+            var e = WorksColony();
+            Assert.IsTrue(e.TryFoundCamp(hellas));
+            e.DebugSetClimate(0.3f, 5f, 30.5f);
+            Finish(e, 1);
+            Assert.IsTrue(e.Flooded);
+            Assert.AreEqual("Too late: the sea already reached Hellas.", e.WhyCannotStartProject(MainGamePlanetProject.HigherGround));
+        }
+
+        [Test]
         public void Trade_HighlandsShipsMaterialsHome_RouteCanBeChanged()
         {
             int high = SectorIndex(MainGameSectorSpecialty.MineralHighlands);

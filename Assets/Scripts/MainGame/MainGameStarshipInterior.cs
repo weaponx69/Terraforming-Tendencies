@@ -18,8 +18,12 @@ namespace GameDevTV.RTS.MainGame
     /// </summary>
     public static class StarshipInteriorDeck
     {
-        public const float LowerY = StarshipCommandPostMesh.AxisY - 2.2f;    // 2.55 m
-        public const float UpperY = LowerY + 2.8f;                           // 5.35 m
+        // Brian t640u/t641u: the lower deck floor sits 0.45 m higher (decks were tall) so the under-deck hold has room for upright bunk racks.
+        // Brian (2026-12-15, "make the floors even"): the hold, the lower deck and the upper deck are three equal spaces, each one DeckPitch
+        // tall, filling the hull from the hold floor (AxisY - 3.85, unchanged) up to the hull top (AxisY + Radius).
+        public const float DeckPitch = (StarshipCommandPostMesh.Radius + 3.85f) / 3f;   // 2.783 m
+        public const float LowerY = StarshipCommandPostMesh.AxisY - 3.85f + DeckPitch;   // 3.453 m
+        public const float UpperY = LowerY + DeckPitch;                                  // 6.237 m
         public const float DeckGap = UpperY - LowerY;
         public const float HeadClear = 1.85f;
         public const float WallInset = 0.45f;
@@ -30,9 +34,13 @@ namespace GameDevTV.RTS.MainGame
         public const int SlotsPerRoom = 6;
         public const float AftX = -21f;            // aft pressure bulkhead (propellant tank dome behind it)
         public const float LowerEndX = 9.5f;
-        public const float UpperEndX = 13.5f;      // flight deck runs up into the nosecone
+        public const float UpperEndX = 9.6f;       // flight deck: the nosecone narrows, so with the higher upper deck it stops where there is still head room
         // Stair ramp (far half): bottom on the lower deck, top on the upper deck.
         public const float RampTopX = -9.2f, RampBottomX = -4.2f, BandLo = 0.5f, BandHi = 1.7f;
+        // Brian t640u: floor hatch at the foot of the stair (far side, Stair Hall) with a steep ship ladder down into the hold.
+        public const float HatchX = -3.55f, HatchX0 = -3.95f, HatchX1 = -3.15f, HatchZ0 = 2.0f, HatchZ1 = 2.8f;
+        public const float HatchEdgeZ = 1.6f, HoldLadderTopZ = 2.4f, HoldLadderFootZ = 1.0f, HoldAisleZ = 0.75f;
+        static bool InHold(Vector3 m) => m.y < LowerY - 0.5f;
 
         public struct RoomSpec { public StarshipRoom Room; public int Deck; public float X0, X1; }
 
@@ -153,7 +161,7 @@ namespace GameDevTV.RTS.MainGame
             float x, z;
             if (r == StarshipRoom.Cockpit)
             {
-                x = k < 3 ? 10.3f : 8.2f;
+                x = k < 3 ? 6.9f : 6.0f;
                 z = (k % 3 - 1) * (k < 3 ? 1.05f : 1.3f);
             }
             else
@@ -182,6 +190,7 @@ namespace GameDevTV.RTS.MainGame
         public static Vector3 Clamp(Vector3 m, float far)
         {
             float zf = m.z * far;
+            if (InHold(m)) return HoldClamp(m.x, zf, far); // the under-deck hold keeps its own floor (it used to snap up to the lower deck)
             Vector3 s;
             if (InRampX(m.x) && InBand(zf) && m.y > LowerY + 0.05f && m.y < UpperY - 0.05f) s = new Vector3(m.x, RampY(m.x), m.z);
             else s = new Vector3(m.x, DeckAtY(m.y) == 0 ? LowerY : UpperY, m.z);
@@ -191,6 +200,7 @@ namespace GameDevTV.RTS.MainGame
         /// <summary>One walking step from <paramref name="from"/> toward <paramref name="to"/>, kept on decks, stair, hull and doorways.</summary>
         public static Vector3 Clamp(Vector3 from, Vector3 to, float far)
         {
+            if (InHold(from)) return HoldClamp(to.x, to.z * far, far);
             int lvl = Level(from);
             if (lvl == 2 && !(InRampX(from.x) || Mathf.Approximately(from.x, RampTopX) || Mathf.Approximately(from.x, RampBottomX)))
                 lvl = DeckAtY(from.y);
@@ -217,6 +227,16 @@ namespace GameDevTV.RTS.MainGame
             return DeckClamp(x, z, lvl, from.x, far);
         }
 
+        /// <summary>Hold floor: the under-deck hold runs from the aft bulkhead to HoldEndX, as wide as the hull allows at head height.</summary>
+        const float HoldEndX = 9f;
+        static Vector3 HoldClamp(float x, float zf, float far)
+        {
+            x = Mathf.Clamp(x, AftX + 0.15f + BodyRadius, HoldEndX - 0.15f - BodyRadius);
+            float hw = Mathf.Max(0.4f, Mathf.Min(StarshipBayMap3D.HalfWidth(StarshipBayMap3D.HoldLevel, x - BodyRadius), StarshipBayMap3D.HalfWidth(StarshipBayMap3D.HoldLevel, x + BodyRadius)) - BodyRadius);
+            zf = Mathf.Clamp(zf, -hw, hw);
+            return new Vector3(x, StarshipBayMap3D.HoldFloorY, zf * far);
+        }
+
         static Vector3 DeckClamp(float x, float zf, int deck, float fromX, float far)
         {
             x = Mathf.Clamp(x, AftX + 0.15f + BodyRadius, DeckXMax(deck) - (deck == 0 ? 0.15f + BodyRadius : 0f));
@@ -240,6 +260,39 @@ namespace GameDevTV.RTS.MainGame
         /// <summary>Indoor route: within a room straight; else via the corridor; between decks via the stair.</summary>
         public static void PathTo(Vector3 from, Vector3 to, float far, List<Vector3> path)
         {
+            bool fromHold = InHold(from), toHold = InHold(to);
+            if (fromHold || toHold)
+            {
+                // Hold bunks: along the far-side aisle, up or down the hatch ladder, then the normal deck route.
+                float hy = StarshipBayMap3D.HoldFloorY;
+                var edge = new Vector3(HatchX, LowerY, HatchEdgeZ * far);
+                var top = new Vector3(HatchX, LowerY, HoldLadderTopZ * far);
+                var foot = new Vector3(HatchX, hy, HoldLadderFootZ * far);
+                var aisle = new Vector3(HatchX, hy, HoldAisleZ * far);
+                if (fromHold && toHold)
+                {
+                    path.Clear();
+                    path.Add(new Vector3(from.x, hy, HoldAisleZ * far));
+                    path.Add(new Vector3(to.x, hy, HoldAisleZ * far));
+                    path.Add(to);
+                    return;
+                }
+                if (toHold)
+                {
+                    PathTo(from, edge, far, path);
+                    path.Add(top); path.Add(foot); path.Add(aisle);
+                    path.Add(new Vector3(to.x, hy, HoldAisleZ * far));
+                    path.Add(to);
+                    return;
+                }
+                var rest = new List<Vector3>();
+                PathTo(edge, to, far, rest);
+                path.Clear();
+                path.Add(new Vector3(from.x, hy, HoldAisleZ * far));
+                path.Add(aisle); path.Add(foot); path.Add(top); path.Add(edge);
+                path.AddRange(rest);
+                return;
+            }
             path.Clear();
             int d0 = Level(from), d1 = DeckAtY(to.y);
             if (d0 == 2) d0 = DeckAtY(from.y);
@@ -725,6 +778,35 @@ namespace GameDevTV.RTS.MainGame
             b.Box(MRib, (StarshipCommandPostMesh.AftX + StarshipInteriorDeck.AftX) * 0.5f, ty, 2.0f, 6.5f, 0.18f, 0.18f);
         }
 
+        /// <summary>Brian t640u: the way down to the hold bunks: hazard-rimmed floor hatch, a guard rail, and a steep ship ladder.</summary>
+        void BuildHoldHatch(Builder b, float lo)
+        {
+            float x0 = StarshipInteriorDeck.HatchX0, x1 = StarshipInteriorDeck.HatchX1, z0 = StarshipInteriorDeck.HatchZ0, z1 = StarshipInteriorDeck.HatchZ1;
+            float cx = (x0 + x1) * 0.5f, cz = (z0 + z1) * 0.5f;
+            b.Box(MHazard, cx, lo + 0.01f, z0 - 0.04f, x1 - x0 + 0.16f, 0.03f, 0.08f);
+            b.Box(MHazard, cx, lo + 0.01f, z1 + 0.04f, x1 - x0 + 0.16f, 0.03f, 0.08f);
+            b.Box(MHazard, x0 - 0.04f, lo + 0.01f, cz, 0.08f, 0.03f, z1 - z0);
+            b.Box(MHazard, x1 + 0.04f, lo + 0.01f, cz, 0.08f, 0.03f, z1 - z0);
+            b.Box(MNavy, x0 - 0.06f, lo + 0.95f, cz, 0.05f, 0.05f, z1 - z0);                 // guard rail on the stair side
+            foreach (float pz in new[] { z0, z1 }) b.Box(MNavy, x0 - 0.06f, lo + 0.48f, pz, 0.05f, 0.95f, 0.05f);
+            foreach (float pz in new[] { z0 + 0.05f, StarshipInteriorDeck.HoldLadderTopZ + 0.05f })
+                b.Box(MNavy, StarshipInteriorDeck.HatchX + (pz < 2.2f ? -0.32f : 0.32f), lo + 0.5f, StarshipInteriorDeck.HoldLadderTopZ + 0.05f, 0.04f, 1.0f, 0.04f); // grab handles
+            // Ship ladder: rungs and stringer pieces along the slope from the hatch down to the hold floor.
+            float hy = StarshipBayMap3D.HoldFloorY, ty = lo, zt = StarshipInteriorDeck.HoldLadderTopZ + 0.05f, zf = StarshipInteriorDeck.HoldLadderFootZ + 0.05f;
+            int n = 9;
+            for (int i = 0; i <= n; i++)
+            {
+                float f = i / (float)n, yy = Mathf.Lerp(hy, ty, f), zz = Mathf.Lerp(zf, zt, f);
+                if (i > 0 && i < n) b.Box(MHazard, StarshipInteriorDeck.HatchX, yy, zz, 0.5f, 0.04f, 0.12f);
+                if (i < n)
+                {
+                    float f2 = (i + 0.5f) / n, ym = Mathf.Lerp(hy, ty, f2), zm = Mathf.Lerp(zf, zt, f2);
+                    foreach (float sx in new[] { -0.28f, 0.28f })
+                        b.Box(MNavy, StarshipInteriorDeck.HatchX + sx, ym, zm, 0.05f, (ty - hy) / n + 0.03f, 0.08f);
+                }
+            }
+        }
+
         void BuildDecks(Builder b, Builder bu)
         {
             float lo = StarshipInteriorDeck.LowerY, up = StarshipInteriorDeck.UpperY;
@@ -746,6 +828,15 @@ namespace GameDevTV.RTS.MainGame
                         B.Box(MFloor, cx, y - 0.1f, (zh + hw) * 0.5f, xe - x, 0.2f, hw - zh);
                         B.Box(MNavy, cx, y + 0.5f, zl - 0.03f, xe - x, 0.05f, 0.05f); // well rail
                     }
+                    else if (deck == 0 && xe > StarshipInteriorDeck.HatchX0 && x < StarshipInteriorDeck.HatchX1)
+                    {
+                        // Floor round the hold hatch (Brian t640u).
+                        float h0 = StarshipInteriorDeck.HatchZ0, h1 = StarshipInteriorDeck.HatchZ1, hx0 = StarshipInteriorDeck.HatchX0, hx1 = StarshipInteriorDeck.HatchX1;
+                        B.Box(MFloor, cx, y - 0.1f, (-hw + h0) * 0.5f, xe - x, 0.2f, h0 + hw);
+                        if (hw > h1) B.Box(MFloor, cx, y - 0.1f, (h1 + hw) * 0.5f, xe - x, 0.2f, hw - h1);
+                        if (hx0 > x) B.Box(MFloor, (x + hx0) * 0.5f, y - 0.1f, (h0 + h1) * 0.5f, hx0 - x, 0.2f, h1 - h0);
+                        if (xe > hx1) B.Box(MFloor, (hx1 + xe) * 0.5f, y - 0.1f, (h0 + h1) * 0.5f, xe - hx1, 0.2f, h1 - h0);
+                    }
                     else B.Box(MFloor, cx, y - 0.1f, 0f, xe - x, 0.2f, hw * 2f);
                     B.Box(MNavy, cx, y - 0.25f, -hw + 0.05f, xe - x, 0.3f, 0.1f);                                         // deck edge
                     B.Box(MNavy, cx, y + 0.005f, StarshipInteriorDeck.CorridorZ, xe - x, 0.01f, 0.45f);                       // corridor runner
@@ -757,15 +848,17 @@ namespace GameDevTV.RTS.MainGame
                 }
                 // Aft pressure bulkhead (both decks).
                 float hwA = StarshipInteriorDeck.WidthAt(StarshipInteriorDeck.AftX, y + 1f) + 0.3f;
-                B.Box(MPanel, StarshipInteriorDeck.AftX, y + 1.35f, 0f, 0.2f, 2.7f, hwA * 2f);
+                float aftH = deck == 0 ? StarshipInteriorDeck.DeckGap - 0.2f : 2.7f;
+                B.Box(MPanel, StarshipInteriorDeck.AftX, y + aftH * 0.5f, 0f, 0.2f, aftH, hwA * 2f);
                 // Room bulkheads with framed doorways on the corridor side.
                 foreach (float bx in StarshipInteriorDeck.Bulkheads(deck))
                 {
-                    float hw = StarshipInteriorDeck.WidthAt(bx, y + 1f) + 0.3f, zn = StarshipInteriorDeck.BulkheadNearZ, h = deck == 0 ? 2.6f : 2.4f;
+                    float hw = StarshipInteriorDeck.WidthAt(bx, y + 1f) + 0.3f, zn = StarshipInteriorDeck.BulkheadNearZ, h = deck == 0 ? Mathf.Min(2.6f, StarshipInteriorDeck.DeckGap - 0.2f) : 2.4f;
+                    float headY = Mathf.Min(2.15f, h - 0.08f);
                     B.Box(MPanel, bx, y + h * 0.5f, (zn + hw) * 0.5f, StarshipInteriorDeck.BulkheadHalf * 2f, h, hw - zn);
                     B.Box(MNavy, bx, y + h * 0.5f, zn, 0.32f, h, 0.2f);                              // door post
-                    B.Box(MNavy, bx, y + 2.15f, (zn - hw) * 0.5f, 0.32f, 0.16f, hw + zn);           // door head
-                    B.Box(MStrip, bx, y + 2.05f, (zn - hw) * 0.5f, 0.34f, 0.05f, (hw + zn) * 0.8f);
+                    B.Box(MNavy, bx, y + headY, (zn - hw) * 0.5f, 0.32f, 0.16f, hw + zn);           // door head
+                    B.Box(MStrip, bx, y + headY - 0.1f, (zn - hw) * 0.5f, 0.34f, 0.05f, (hw + zn) * 0.8f);
                 }
             }
             // PK 42D v4: under-deck hold floor (cargo bays and two bunk rooms from the old map).
@@ -780,10 +873,12 @@ namespace GameDevTV.RTS.MainGame
                 if (hz.Level == StarshipBayMap3D.HoldLevel) { holdPosts.Add(hz.X0); holdPosts.Add(hz.X1); }
             foreach (float hb in holdPosts)
                 if (hb > StarshipInteriorDeck.AftX + 0.5f && hb < 8.9f)
-                    b.Box(MNavy, hb, StarshipBayMap3D.HoldFloorY + 0.65f, 1.2f, 0.08f, 1.3f, 0.06f);   // hold bay posts
+                    b.Box(MNavy, hb, StarshipBayMap3D.HoldFloorY + StarshipBayMap3D.HoldHeight * 0.5f, 1.2f, 0.08f, StarshipBayMap3D.HoldHeight, 0.06f);   // hold bay posts
+            BuildHoldHatch(b, lo);
             // Forward bulkhead of the lower deck.
             float hwF = StarshipInteriorDeck.WidthAt(StarshipInteriorDeck.LowerEndX, lo + 1f) + 0.3f;
-            b.Box(MPanel, StarshipInteriorDeck.LowerEndX, lo + 1.35f, 0f, 0.2f, 2.7f, hwF * 2f);
+            float fwdH = StarshipInteriorDeck.DeckGap - 0.2f;
+            b.Box(MPanel, StarshipInteriorDeck.LowerEndX, lo + fwdH * 0.5f, 0f, 0.2f, fwdH, hwF * 2f);
             // The stair: a ramp of treads with side rails, under the deck well.
             float tx = StarshipInteriorDeck.RampTopX, bx2 = StarshipInteriorDeck.RampBottomX;
             b.Slope(MFloor, bx2, lo, tx, up, StarshipInteriorDeck.BandLo, StarshipInteriorDeck.BandHi, 0.15f);
@@ -923,28 +1018,29 @@ namespace GameDevTV.RTS.MainGame
                     // Panoramic glazing wrapped round the nose, a wrap-around console, three flight chairs facing forward.
                     for (int k = 0; k < 7; k++)
                     {
-                        float gx = 11.6f + k * 0.55f;
+                        float gx = 8.2f + k * 0.55f;
+                        if (gx > StarshipInteriorDeck.UpperEndX - 0.3f) break;
                         float wz = StarshipInteriorDeck.WidthAt(gx, y + 1.4f);
                         if (wz < 0.3f) break;
                         b.Box(MGlass, gx, y + 1.45f, wz - 0.02f, 0.5f, 0.75f, 0.04f);
                         b.Box(MNavy, gx + 0.27f, y + 1.45f, wz - 0.03f, 0.06f, 0.85f, 0.06f);
                     }
-                    float fx = 13.7f, fw = StarshipInteriorDeck.WidthAt(fx, y + 1.4f);
+                    float fx = StarshipInteriorDeck.UpperEndX, fw = StarshipInteriorDeck.WidthAt(fx, y + 1.4f);
                     b.Box(MGlass, fx, y + 1.45f, 0f, 0.05f, 0.9f, fw * 2f - 0.1f);              // forward windows
                     b.Box(MNavy, fx, y + 1.95f, 0f, 0.08f, 0.1f, fw * 2f);
                     b.Box(MNavy, fx, y + 0.95f, 0f, 0.08f, 0.1f, fw * 2f);
                     for (int k = -2; k <= 2; k++)
                     {
-                        float cz = k * 0.62f, cxk = 12.3f - Mathf.Abs(k) * 0.35f;
+                        float cz = k * 0.62f, cxk = 8.9f - Mathf.Abs(k) * 0.35f;
                         b.Box(MNavy, cxk, y + 0.45f, cz, 0.7f, 0.9f, 0.6f);                     // console body
                         b.Box(MScreen, cxk - 0.2f, y + 0.95f, cz, 0.35f, 0.04f, 0.5f);          // glowing nav screens
                         b.Box(MStrip, cxk - 0.37f, y + 0.85f, cz, 0.03f, 0.05f, 0.5f);
                     }
-                    b.Box(MNavy, 11.6f, y + 2.25f, 0f, 1.6f, 0.08f, 1.8f);                        // overhead switch panel
-                    b.Box(MScreen, 11.6f, y + 2.2f, 0f, 1.4f, 0.03f, 1.5f);
+                    b.Box(MNavy, 8.2f, y + 2.1f, 0f, 1.6f, 0.08f, 1.8f);                        // overhead switch panel
+                    b.Box(MScreen, 8.2f, y + 2.05f, 0f, 1.4f, 0.03f, 1.5f);
                     for (int k = -1; k <= 1; k++)
                     {
-                        float sz = k * 1.05f, sxk = 11.0f;
+                        float sz = k * 1.05f, sxk = 7.6f;
                         b.Box(MNavy, sxk, y + 0.25f, sz, 0.12f, 0.5f, 0.12f);
                         b.Box(MCushion, sxk, y + 0.52f, sz, 0.55f, 0.12f, 0.55f);
                         b.Box(MCushion, sxk - 0.27f, y + 0.95f, sz, 0.1f, 0.8f, 0.55f);
@@ -960,7 +1056,7 @@ namespace GameDevTV.RTS.MainGame
             if (spec.Room == StarshipRoom.StairHall) return;
             var go = new GameObject("Light_" + spec.Room);
             go.transform.SetParent(spec.Deck == 1 ? upperGeo.transform : geo.transform, false);
-            float cx = spec.Room == StarshipRoom.Lounge ? -1f : spec.Room == StarshipRoom.Cockpit ? 10.5f : (spec.X0 + spec.X1) * 0.5f;
+            float cx = spec.Room == StarshipRoom.Lounge ? -1f : spec.Room == StarshipRoom.Cockpit ? 7.1f : (spec.X0 + spec.X1) * 0.5f;
             float y = StarshipInteriorDeck.DeckY(spec.Deck);
             go.transform.localPosition = new Vector3(cx, y + 2.1f, 0.6f * Far);
             var l = go.AddComponent<Light>();

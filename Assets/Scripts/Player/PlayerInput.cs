@@ -683,7 +683,7 @@ namespace GameDevTV.RTS.Player
         }
 
         /// <summary>Camera pose snapshot (focus, zoom, heading) so a temporary view can hand the colony view back (t559u).</summary>
-        public struct MainGameCameraPose { public bool Valid; public Vector3 Focus; public float Zoom; public Vector3 OrbitBack; }
+        public struct MainGameCameraPose { public bool Valid; public Vector3 Focus; public float Zoom; public Vector3 OrbitBack; public float LookPitch; }
 
         public MainGameCameraPose CaptureMainGameCameraPose()
         {
@@ -694,6 +694,7 @@ namespace GameDevTV.RTS.Player
                 Focus = t != null ? t.position : Vector3.zero,
                 Zoom = targetZoomDistance,
                 OrbitBack = mainGameOrbitBack,
+                LookPitch = rightLookPitchOffsetDeg,
             };
         }
 
@@ -703,7 +704,41 @@ namespace GameDevTV.RTS.Player
             if (!pose.Valid) return;
             SpectateSetFocus(pose.Focus);
             if (pose.OrbitBack.sqrMagnitude > 0.01f) mainGameOrbitBack = pose.OrbitBack;
+            rightLookPitchOffsetDeg = pose.LookPitch;
             PlaytestSetZoomDistance(pose.Zoom);
+        }
+
+        /// <summary>
+        /// Ship cutaway framing (Brian t651u): focus a world point at a slant zoom, and optionally a low side-on elevation
+        /// (deg above the horizon; negative keeps the default tilt) so the under-deck hold shows beneath the deck edge.
+        /// </summary>
+        /// <summary>Back to the default tilt after <see cref="FrameMainGameShipView"/> framed the hold low.</summary>
+        public void ClearMainGameLookPitch()
+        {
+            rightLookPitchOffsetDeg = 0f;
+            if (MainGameDirectCamera) SyncMainGameDirectCameraPose();
+        }
+
+        public void FrameMainGameShipView(Vector3 focusWorld, float zoomDistance, float elevationDeg, Vector3 sideHeading, bool keepSideSign = false)
+        {
+            SpectateSetFocus(focusWorld);
+            sideHeading.y = 0f;
+            if (sideHeading.sqrMagnitude > 0.01f)
+            {
+                // Side-on to the hull (it lands at any yaw): look along the across-ship axis, from whichever side the camera is already on.
+                sideHeading.Normalize();
+                mainGameOrbitBack = keepSideSign || Vector3.Dot(sideHeading, mainGameOrbitBack) >= 0f ? sideHeading : -sideHeading;
+            }
+            float minZ = MainGameMinZoomDistance();
+            targetZoomDistance = Mathf.Clamp(zoomDistance, minZ, PlaytestMaxZoom);
+            smoothedZoomDistance = targetZoomDistance;
+            rightLookPitchOffsetDeg = 0f;
+            if (elevationDeg >= 0f)
+            {
+                MainGameOrbitBasis(smoothedZoomDistance, out float lift, out float pull, out _);
+                rightLookPitchOffsetDeg = elevationDeg - Mathf.Atan2(lift, pull) * Mathf.Rad2Deg;
+            }
+            if (MainGameDirectCamera) SyncMainGameDirectCameraPose();
         }
 
         /// <summary>Playtest / CLI: frame a map point without fly tweens so UI marks land on-screen.</summary>

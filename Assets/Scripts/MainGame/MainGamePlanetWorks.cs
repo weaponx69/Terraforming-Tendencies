@@ -17,7 +17,9 @@ namespace GameDevTV.RTS.MainGame
         SeedMicrobes,
         SeedLichen,
         SeedPlants,
-        LowlandLevee
+        LowlandLevee,
+        /// <summary>The flood choice (PK t606u, Brian t634u 2026-12-15): move the Hellas camp to the rocky rim instead of building the levee.</summary>
+        HigherGround
     }
 
     /// <summary>
@@ -111,6 +113,8 @@ namespace GameDevTV.RTS.MainGame
         public const float FloodWarnWater = 20f;
         public const float FloodWater = 30f;
         public const int FloodShifts = 3;
+        /// <summary>Move to higher ground (STARTING VALUE 2026-12-15, Brian to review): the old low Hellas site farms this many rations a week once it is 5°C.</summary>
+        public const int HigherGroundFarmRations = 6;
 
         public sealed class ProjectDef
         {
@@ -138,6 +142,7 @@ namespace GameDevTV.RTS.MainGame
             new ProjectDef { Name = "Seed lichen", Cost = 20, Shifts = 2, Max = 1, Effect = "Oxygen rises faster", Tag = "+O2", Meters = "O" },
             new ProjectDef { Name = "Seed plants", Cost = 30, Shifts = 3, Max = 1, Effect = "Plant cover spreads; oxygen climbs with it", Tag = "+plants +O2", Meters = "CO" },
             new ProjectDef { Name = "Lowland levee", Cost = 20, Shifts = 2, Max = 1, Effect = "Protects the Hellas camp when seas form", Tag = "protects Hellas from flooding", Meters = "X" },
+            new ProjectDef { Name = "Move to higher ground", Cost = 30, Shifts = 3, Max = 1, Effect = $"Camp moves up to the rocky rim, no Hellas trade while it moves. Old low site farms +{HigherGroundFarmRations} rations a week from 5°C", Tag = "protects Hellas, +farmland", Meters = "X" },
         };
 
         public static ProjectDef Def(MainGamePlanetProject p) => Projects[(int)p];
@@ -760,7 +765,7 @@ namespace GameDevTV.RTS.MainGame
                 Progress = Mathf.Clamp01(PlanetWater / MainGameWorksData.WinWater), Met = PlanetWater + 0.0001f >= MainGameWorksData.WinWater,
                 Pushers = (LiquidWaterPossible ? "Water can stand now. " : $"Needs 0°C and {MainGameWorksData.ArmstrongAtm:0.000} atm first. ")
                     + $"Melting caps (more with polar camps: {FoundedPolarCamps(true)} working), ice drilled at your camps, {ProjectState(MainGamePlanetProject.CometImport)} (+{MainGameWorksData.CometWater:0.#}% each). "
-                    + $"Above {MainGameWorksData.FloodWater:0}% the Hellas camp floods without the {ProjectState(MainGamePlanetProject.LowlandLevee)}."
+                    + $"Above {MainGameWorksData.FloodWater:0}% the Hellas camp floods without the {ProjectState(MainGamePlanetProject.LowlandLevee)} or a {ProjectState(MainGamePlanetProject.HigherGround)}."
             });
             L.Add(new WinMeter
             {
@@ -923,6 +928,16 @@ namespace GameDevTV.RTS.MainGame
                 {
                     int h = SectorOf(MainGameSectorSpecialty.LowlandBasin);
                     if (h < 0 || !planetSectors[h].Founded) return "Found the Hellas Lowland camp first.";
+                    if (Built(MainGamePlanetProject.HigherGround) > 0) return "Not needed: the camp moved to higher ground.";
+                    if (Queued(MainGamePlanetProject.HigherGround) > 0) return "Not needed: the camp is moving to higher ground.";
+                    break;
+                }
+                case MainGamePlanetProject.HigherGround:
+                {
+                    int h = SectorOf(MainGameSectorSpecialty.LowlandBasin);
+                    if (h < 0 || !planetSectors[h].Founded) return "Found the Hellas Lowland camp first.";
+                    if (Built(MainGamePlanetProject.LowlandLevee) + Queued(MainGamePlanetProject.LowlandLevee) > 0) return "Not needed: you chose the levee.";
+                    if (Flooded) return "Too late: the sea already reached Hellas.";
                     break;
                 }
             }
@@ -965,7 +980,7 @@ namespace GameDevTV.RTS.MainGame
                 'P' => TerraformMilestone <= MainGameWorksData.GoalIndex("polar")
                     ? new[] { P, MainGamePlanetProject.NanorodLoft, MainGamePlanetProject.GreenhouseFactory }
                     : new[] { MainGamePlanetProject.CometImport, MainGamePlanetProject.MagneticShield },
-                'W' => new[] { MainGamePlanetProject.CometImport, MainGamePlanetProject.SeedMicrobes, MainGamePlanetProject.LowlandLevee },
+                'W' => new[] { MainGamePlanetProject.CometImport, MainGamePlanetProject.SeedMicrobes, MainGamePlanetProject.LowlandLevee, MainGamePlanetProject.HigherGround },
                 'O' or 'C' => new[] { MainGamePlanetProject.SeedMicrobes, MainGamePlanetProject.SeedLichen, MainGamePlanetProject.SeedPlants },
                 _ => new MainGamePlanetProject[0]
             };
@@ -1119,7 +1134,9 @@ namespace GameDevTV.RTS.MainGame
                 FloodWarned = true;
                 string w = Built(MainGamePlanetProject.LowlandLevee) > 0
                     ? "Seas are rising toward Hellas. The levee should hold."
-                    : $"Seas are rising toward the Hellas camp. It will flood at {MainGameWorksData.FloodWater:0}% water unless a Lowland levee is built.";
+                    : Built(MainGamePlanetProject.HigherGround) > 0
+                    ? "Seas are rising toward the old Hellas site. The camp is safe on higher ground."
+                    : $"Seas are rising toward the Hellas camp. It will flood at {MainGameWorksData.FloodWater:0}% water. Prepare now: build the Lowland levee, or move the camp to higher ground (Planet Map).";
                 log?.Add(w);
                 parts.Add("flood warning at Hellas");
             }
@@ -1130,6 +1147,12 @@ namespace GameDevTV.RTS.MainGame
                 {
                     log?.Add("The sea reached Hellas. The levee held.");
                     parts.Add("Hellas levee held");
+                    return;
+                }
+                if (Built(MainGamePlanetProject.HigherGround) > 0)
+                {
+                    log?.Add("The sea filled the old Hellas site. The camp on higher ground stayed dry.");
+                    parts.Add("Hellas on higher ground stayed dry");
                     return;
                 }
                 s.FloodShifts = MainGameWorksData.FloodShifts;
@@ -1150,12 +1173,15 @@ namespace GameDevTV.RTS.MainGame
             return planetSectors[index].Def.Specialty switch
             {
                 MainGameSectorSpecialty.MineralHighlands => $"{MainGameWorksData.HighlandsMaterials} Materials",
-                MainGameSectorSpecialty.LowlandBasin => $"{MainGameWorksData.LowlandMaterials} Materials",
+                MainGameSectorSpecialty.LowlandBasin => HellasFarmland ? $"{MainGameWorksData.LowlandMaterials} Materials and {MainGameWorksData.HigherGroundFarmRations} rations (farmland)" : $"{MainGameWorksData.LowlandMaterials} Materials",
                 MainGameSectorSpecialty.WarmEquator => PlanetTemperature >= 5f ? $"{MainGameWorksData.EquatorRationsWarm} rations (crops)" : $"{MainGameWorksData.EquatorRations} rations",
                 MainGameSectorSpecialty.PolarIce => $"{MainGameWorksData.PolarIce} ice",
                 _ => ""
             };
         }
+
+        /// <summary>Move to higher ground is built and it is plant-safe (5°C): the old low Hellas site farms.</summary>
+        public bool HellasFarmland => Built(MainGamePlanetProject.HigherGround) > 0 && PlanetTemperature + 0.0001f >= 5f;
 
         public static int DefaultRouteFor(MainGameSectorSpecialty s) =>
             s == MainGameSectorSpecialty.WarmEquator || s == MainGameSectorSpecialty.HomeCamp ? -1 : 0;
@@ -1215,7 +1241,11 @@ namespace GameDevTV.RTS.MainGame
             switch (s.Def.Specialty)
             {
                 case MainGameSectorSpecialty.MineralHighlands: mats = MainGameWorksData.HighlandsMaterials; break;
-                case MainGameSectorSpecialty.LowlandBasin: mats = MainGameWorksData.LowlandMaterials; break;
+                case MainGameSectorSpecialty.LowlandBasin:
+                    if (Queued(MainGamePlanetProject.HigherGround) > 0) return $"{s.Def.Name} is moving to higher ground (no trade this week)";
+                    mats = MainGameWorksData.LowlandMaterials;
+                    if (HellasFarmland) rations = MainGameWorksData.HigherGroundFarmRations;
+                    break;
                 case MainGameSectorSpecialty.WarmEquator: rations = PlanetTemperature >= 5f ? MainGameWorksData.EquatorRationsWarm : MainGameWorksData.EquatorRations; break;
                 case MainGameSectorSpecialty.PolarIce: ice = MainGameWorksData.PolarIce; break;
                 default: return "";

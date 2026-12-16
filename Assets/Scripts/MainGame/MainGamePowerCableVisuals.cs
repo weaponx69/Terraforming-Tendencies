@@ -239,7 +239,7 @@ namespace GameDevTV.RTS.MainGame
                 var a = Attach(ctrl, col, e.a, e.b, isCable.Contains(e.a));
                 var b = Attach(ctrl, col, e.b, e.a, isCable.Contains(e.b));
                 pathBuf.Clear();
-                SampleGround(a, b, pathBuf);
+                SampleAroundShip(a, b, pathBuf);
                 FlattenPath(pathBuf);
                 if (pathBuf.Count < 2) continue;
                 AddTube(tube, tubeTris, tubeNorm, pathBuf, CableRadius, TubeSides);
@@ -276,9 +276,12 @@ namespace GameDevTV.RTS.MainGame
                 var dir = flat / len;
                 Vector3 last = q;
                 float max = col.HullBlocked != null ? len : Mathf.Min(len, Mathf.Max(0.5f, len - ShipAttach));
-                for (float s = 0.5f; s < max; s += 0.5f)
+                var ship = SeatedShip(); // Brian t678u: stop at the real hull / crew lift too, not just at a hull tile
+                for (float s = 0.1f; s < max; s += 0.1f)
                 {
                     var probe = OnGround(q + dir * s);
+                    if (ship != null && StarshipCommandPostMesh.InsideHullOrLift(ship, probe, ShipCableGap))
+                        return last;
                     if (col.HullBlocked != null && ctrl.TryGetTileIndex(probe, out int idx) && col.HullBlocked(idx))
                         return last;
                     last = probe;
@@ -369,6 +372,35 @@ namespace GameDevTV.RTS.MainGame
             // Negative inset shrinks the box so the socket stops just outside the wall.
             return xz.x >= bounds.min.x - inset && xz.x <= bounds.max.x + inset
                 && xz.z >= bounds.min.z - inset && xz.z <= bounds.max.z + inset;
+        }
+
+        static readonly List<Vector3> shipVia = new();
+        static readonly List<Vector3> legBuf = new();
+        const float ShipCableGap = 0.2f; // world units the ground cable keeps off the hull / crew lift (Brian t678u)
+
+        static Transform SeatedShip()
+        {
+            if (!StarshipCommandPostMesh.UseStarship) return null;
+            var cp = StarshipCommandPostMesh.FindCommandPost();
+            return cp != null && StarshipCommandPostMesh.HasSeatedShip(cp) ? cp : null;
+        }
+
+        /// <summary>Brian t678u (visual only): ground samples a to b, bent round the Starship when the straight run crosses it.</summary>
+        static void SampleAroundShip(Vector3 a, Vector3 b, List<Vector3> pts)
+        {
+            shipVia.Clear();
+            var cp = SeatedShip();
+            if (cp != null) StarshipCommandPostMesh.RouteAroundHullAndLift(cp, a, b, shipVia, 0.45f, 0.1f);
+            if (shipVia.Count == 0) { SampleGround(a, b, pts); return; }
+            Vector3 prev = a;
+            for (int i = 0; i <= shipVia.Count; i++)
+            {
+                Vector3 next = i < shipVia.Count ? shipVia[i] : b;
+                legBuf.Clear();
+                SampleGround(prev, next, legBuf);
+                for (int k = pts.Count > 0 ? 1 : 0; k < legBuf.Count; k++) pts.Add(legBuf[k]);
+                prev = next;
+            }
         }
 
         static void SampleGround(Vector3 a, Vector3 b, List<Vector3> pts)

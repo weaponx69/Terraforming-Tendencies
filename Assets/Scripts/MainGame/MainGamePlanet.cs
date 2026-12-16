@@ -48,7 +48,7 @@ namespace GameDevTV.RTS.MainGame
             new SectorDef { Name = "Equatorial Belt", Specialty = MainGameSectorSpecialty.WarmEquator, MapPos = new Vector2(330f, 0f),
                 Neighbors = new[] { 0, 1, 5 }, Blurb = "Warmest band. Grows rations; three times as much once the planet is past 5°C. No near-surface water ice here: only hydrated minerals." },
             new SectorDef { Name = "Hellas Lowland", Specialty = MainGameSectorSpecialty.LowlandBasin, MapPos = new Vector2(-170f, -128f),
-                Neighbors = new[] { 0, 2, 5 }, Blurb = "Low basin. Trades Materials. Ice only on the rim glaciers and buried mid-latitude ground. Seas form here first: it floods at 30% water unless a levee is built." },
+                Neighbors = new[] { 0, 2, 5 }, Blurb = "Low basin. Trades Materials. Ice only on the rim glaciers and buried mid-latitude ground. Seas form here first: it floods at 30% water unless you build a levee or move the camp to higher ground." },
             new SectorDef { Name = "South Polar Cap", Specialty = MainGameSectorSpecialty.PolarIce, MapPos = new Vector2(170f, -128f),
                 Neighbors = new[] { 3, 4 }, Blurb = "Ice and frozen CO2. Hosts Polar CO2 release stations; melts cap water once water can stand; trades ice." },
         };

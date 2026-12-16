@@ -234,6 +234,7 @@ namespace GameDevTV.RTS.UI
                 string where = i == c.ActiveCampIndex ? " · YOU ARE HERE" : "";
                 string status = s.IsHome ? $"HOME CAMP · {c.CampCrewCount(i)} crew{where}"
                     : s.Founded ? (s.FloodShifts > 0 ? $"OUTPOST · FLOODED{where}"
+                        : def.Specialty == MainGameSectorSpecialty.LowlandBasin && c.Built(MainGamePlanetProject.HigherGround) > 0 ? $"OUTPOST · ON HIGHER GROUND{where}"
                         : s.Stalled && i != c.ActiveCampIndex ? $"OUTPOST · {s.Crew.Count} crew · OUT OF FOOD" : $"OUTPOST · {c.CampCrewCount(i)} crew{where}")
                     : s.TravelShiftsLeft > 0 ? $"ON THE WAY · {s.TravelShiftsLeft} week{(s.TravelShiftsLeft == 1 ? "" : "s")}"
                     : c.WhyCannotFoundCamp(i).StartsWith("Too far") ? "Unexplored · too far"
@@ -259,6 +260,17 @@ namespace GameDevTV.RTS.UI
                 if (sel.InboxMaterials > 0 || sel.InboxIce > 0) kitText += $"Waiting here: {sel.InboxMaterials} Materials, {sel.InboxIce} ice. ";
                 if (sel.FloodShifts > 0)
                     info += $"<color=#f99>Flooded: the sea reached this camp. Half its food was lost; no work or trade for {sel.FloodShifts} more week{(sel.FloodShifts == 1 ? "" : "s")}.</color>\n";
+                if (sel.Def.Specialty == MainGameSectorSpecialty.LowlandBasin)
+                {
+                    if (c.Built(MainGamePlanetProject.HigherGround) > 0)
+                        info += c.HellasFarmland
+                            ? $"<color=#9f9>On higher ground: the camp sits on the rocky rim, safe from the sea. The old low site is farmland (+{MainGameWorksData.HigherGroundFarmRations} rations a week).</color>\n"
+                            : $"<color=#9f9>On higher ground: the camp sits on the rocky rim, safe from the sea. The old low site becomes farmland at 5°C (+{MainGameWorksData.HigherGroundFarmRations} rations a week).</color>\n";
+                    else if (c.Queued(MainGamePlanetProject.HigherGround) > 0)
+                        info += "<color=#fc9>Moving to higher ground: crew and key buildings are going up to the rocky rim. No trade until the move is done.</color>\n";
+                    else if (c.Built(MainGamePlanetProject.LowlandLevee) == 0 && c.Queued(MainGamePlanetProject.LowlandLevee) == 0 && !c.Flooded)
+                        info += $"<color=#fc9>Low ground: this camp floods at {MainGameWorksData.FloodWater:0}% water. Prepare: build the Lowland levee and stay, or move to higher ground (Projects).</color>\n";
+                }
                 if (here)
                     info += $"{c.Roster.Count} crew here. {kitText}Planetary projects take Materials from this camp.";
                 else
@@ -491,7 +503,7 @@ namespace GameDevTV.RTS.UI
             {
                 int idx = i;
                 var pb = MakeButton(pbox.transform, "Project " + MainGameWorksData.Projects[i].Name + " Button", MainGameWorksData.Projects[i].Name,
-                    new Vector2(0.5f, 0.5f), new Vector2(0f, 255f - i * 61f), new Vector2(590f, 57f), new Color(0.16f, 0.24f, 0.32f, 1f), () => StartProject(idx), 15f, out var pl);
+                    new Vector2(0.5f, 0.5f), new Vector2(0f, 255f - i * 57f), new Vector2(590f, 56f), new Color(0.16f, 0.24f, 0.32f, 1f), () => StartProject(idx), 15f, out var pl);
                 pl.alignment = TextAlignmentOptions.Left;
                 projectButtons.Add((pb, pl));
             }

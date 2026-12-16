@@ -133,26 +133,106 @@ namespace GameDevTV.RTS.MainGame
             return r[r.Length - 1];
         }
 
+        /// <summary>How close (world units, a bit over one hex step of 4.3) the walk must pass a trail tile for it to count as reached when the team skips its centre.</summary>
+        public const float PassByReach = 5.0f;
+
+        /// <summary>The part of <paramref name="r"/> between flat distances <paramref name="s0"/> and <paramref name="s1"/> along it.</summary>
+        static Vector3[] SubRoute(Vector3[] r, float s0, float s1)
+        {
+            var o = new List<Vector3> { PointAlongRoute(r, s0, out _) };
+            float cum = 0f;
+            for (int k = 0; k + 1 < r.Length; k++)
+            {
+                cum += Flat(r[k], r[k + 1]);
+                if (cum > s0 + 1e-4f && cum < s1 - 1e-4f) o.Add(r[k + 1]);
+            }
+            o.Add(PointAlongRoute(r, s1, out _));
+            return o.ToArray();
+        }
+
+        /// <summary>
+        /// Shortest walk (Brian 2026-12-15): when the Starship hull forces a detour to reach trail tile <paramref name="i"/> (a hex beside the
+        /// ship on the far side) and the tiles after it are reached sooner by going round the hull straight on, the team takes that
+        /// shorter route and counts each skipped tile as reached where the route passes it, instead of rounding the hull to the
+        /// tile centre and doubling back along the ship. Returns how many tiles after <paramref name="i"/> the one walk covers
+        /// (0 = keep the old walk to the tile centre; also when no tile is passed within <see cref="PassByReach"/>).
+        /// <paramref name="pieces"/> / <paramref name="ends"/> get one leg and one reached point per tile i..i+n.
+        /// </summary>
+        static int TryPassBy(Vector3 at, Vector3[] visitLeg, IList<Vector3> trail, int i, RouteFn router, List<Vector3[]> pieces, List<Vector3> ends)
+        {
+            if (router == null || visitLeg.Length <= 2 || i + 1 >= trail.Count) return 0; // only a walk that has to go round the hull
+            for (int j = trail.Count - 1; j > i; j--)
+            {
+                var alt = MakeRoute(at, trail[j], router);
+                float visit = RouteLen(visitLeg);
+                for (int k = i; k < j; k++) visit += RouteLen(MakeRoute(trail[k], trail[k + 1], router));
+                if (RouteLen(alt) + 0.5f >= visit) continue;
+                var arcs = new List<float>();
+                bool ok = true;
+                float prevArc = 0f;
+                for (int k = i; k < j && ok; k++)
+                {
+                    float best = float.MaxValue, bestArc = 0f, cum = 0f;
+                    for (int s = 0; s + 1 < alt.Length; s++)
+                    {
+                        Vector3 a = alt[s], ab = alt[s + 1] - alt[s];
+                        ab.y = 0f;
+                        float l2 = ab.sqrMagnitude, sl = Mathf.Sqrt(l2);
+                        float u = l2 > 1e-8f ? Mathf.Clamp01(Vector3.Dot(new Vector3(trail[k].x - a.x, 0f, trail[k].z - a.z), ab) / l2) : 0f;
+                        float d = Flat(Vector3.Lerp(a, alt[s + 1], u), trail[k]);
+                        if (d < best) { best = d; bestArc = cum + u * sl; }
+                        cum += sl;
+                    }
+                    if (best > PassByReach || bestArc < prevArc - 1e-3f) ok = false;
+                    arcs.Add(bestArc);
+                    prevArc = bestArc;
+                }
+                if (!ok) continue;
+                float total = RouteLen(alt), from = 0f;
+                pieces.Clear();
+                ends.Clear();
+                for (int k = 0; k <= j - i; k++)
+                {
+                    float to = k < j - i ? arcs[k] : total;
+                    pieces.Add(SubRoute(alt, from, to));
+                    ends.Add(k < j - i ? PointAlongRoute(alt, to, out _) : trail[j]);
+                    from = to;
+                }
+                return j - i;
+            }
+            return 0;
+        }
+
         public static FootPlan BuildFootPlan(Vector3 door, IList<Vector3> trail, float walkSpeed, float scanSeconds, RouteFn router = null)
         {
             var p = new FootPlan { Door = door, Router = router };
             float v = Mathf.Max(0.01f, walkSpeed);
             float t = 0f;
             Vector3 at = door;
+            var pieces = new List<Vector3[]>();
+            var ends = new List<Vector3>();
             if (trail != null)
             {
-                for (int i = 0; i < trail.Count; i++)
+                int i = 0;
+                while (i < trail.Count)
                 {
                     var leg = MakeRoute(at, trail[i], router);
-                    float len = RouteLen(leg);
-                    p.Legs.Add(leg);
-                    p.LegLen.Add(len);
-                    t += len / v;
-                    p.Trail.Add(trail[i]);
-                    p.ArriveAt.Add(t);
-                    if (i == trail.Count - 1) t += Mathf.Max(0f, scanSeconds); // only the destination is scanned; the rest is walked straight through
-                    p.ScanEndAt.Add(t);
-                    at = trail[i];
+                    int passed = TryPassBy(at, leg, trail, i, router, pieces, ends);
+                    for (int k = 0; k <= passed; k++)
+                    {
+                        int idx = i + k;
+                        var lg = passed > 0 ? pieces[k] : leg;
+                        float len = RouteLen(lg);
+                        p.Legs.Add(lg);
+                        p.LegLen.Add(len);
+                        t += len / v;
+                        p.Trail.Add(trail[idx]);
+                        p.ArriveAt.Add(t);
+                        if (idx == trail.Count - 1) t += Mathf.Max(0f, scanSeconds); // only the destination is scanned; the rest is walked straight through
+                        p.ScanEndAt.Add(t);
+                        at = passed > 0 ? ends[k] : trail[idx];
+                    }
+                    i += passed + 1;
                 }
             }
             p.HomeLeg = MakeRoute(at, door, router);

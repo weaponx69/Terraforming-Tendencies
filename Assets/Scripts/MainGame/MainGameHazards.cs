@@ -215,6 +215,7 @@ namespace GameDevTV.RTS.MainGame
                 MainGamePlanetProject.OrbitalMirror => (MainGameHazard.EquipmentBreakdown, 0.15f),
                 MainGamePlanetProject.PolarRelease => (MainGameHazard.EquipmentBreakdown, 0.15f),
                 MainGamePlanetProject.LowlandLevee => (MainGameHazard.CaveIn, 0.15f),
+                MainGamePlanetProject.HigherGround => (MainGameHazard.EquipmentBreakdown, 0.10f),
                 _ => (MainGameHazard.CropWilt, 0.10f) // seeding microbes, lichen, plants: greenhouse contamination
             };
             return new MainGameCardRisk { Category = MainGameRiskCategory.Project, Hazard = h, Chance = c, Strong = true };

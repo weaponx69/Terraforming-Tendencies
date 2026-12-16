@@ -35,7 +35,7 @@ namespace GameDevTV.RTS.Units
         public const float TipX = Length - DoorFromAft;
         public const float NoseLength = 17f;
         public const float NoseStartX = TipX - NoseLength;
-        public const float AxisY = Radius + 0.25f;          // hull rests on squashed airbags
+        public const float AxisY = Radius + 0.02f;          // Brian t642u: no airbags; the hull rests on the regolith pad
         const float TileCentre = -90f, TileHalfSpan = 85f;  // heat shield faces the ground
         const float ChineAngle = -5f;                       // chine / flap line (and its mirror at 180 - 5)
         const float DoorAngle = 8f;                         // airlock just above the tile line
@@ -123,6 +123,117 @@ namespace GameDevTV.RTS.Units
             return InHullM(m.x, m.z, mg);
         }
 
+        /// <summary>Brian t678u (visual only): true when the seated Starship mesh carries <paramref name="cp"/>'s frame.</summary>
+        public static bool HasSeatedShip(Transform cp)
+        {
+            var f = Frame(cp);
+            return f != null && f != cp;
+        }
+
+        /// <summary>
+        /// Brian t678u (visual only): horizontally inside the hull or the crew lift tower and its bridge, plus a margin in
+        /// world units. Power tubes to the ship stop just outside this.
+        /// </summary>
+        public static bool InsideHullOrLift(Transform cp, Vector3 world, float marginWorld)
+        {
+            var f = Frame(cp);
+            if (f == null) return false;
+            Vector3 m = ToShip(f, world);
+            float mg = marginWorld / WorldPerShipMeter(f);
+            return InHullOrLiftM(m.x, m.z, mg);
+        }
+
+        // Brian t678u: the hull, the engine end (RadiusAt is 0 aft of AftX, but the Raptor bells stick out there) and the
+        // crew lift tower with its bridge.
+        static bool InHullOrLiftM(float x, float z, float mg) =>
+            (x > AftX - 0.6f - mg && x < TipX + mg && Mathf.Abs(z) < (x < AftX ? Radius : RadiusAt(x)) + mg)
+            || (Mathf.Abs(x) <= TowerHalf + 0.5f + mg && z >= TowerZ - TowerHalf - mg && z <= 0f);
+
+        // Routing for tubes and the ground cable also keeps out from under the aft and forward flaps.
+        static bool InRouteM(float x, float z, float mg) =>
+            InHullOrLiftM(x, z, mg)
+            || Mathf.Abs(z) < Mathf.Max(FlapReach(x, AftX + 1.5f, AftX + 12.5f, AftX + 3.5f, AftX + 10.5f, 4.2f),
+                                        FlapReach(x, NoseStartX + 2f, NoseStartX + 10f, NoseStartX + 4f, NoseStartX + 8.5f, 3.0f)) + mg;
+
+        /// <summary>
+        /// Brian t681u (visual only): a tube to the ship from a building beyond the engine end or the nose plugs into the hull
+        /// side just forward of the Raptor bells (or on the nose cone past the forward flaps), going round the corner, instead
+        /// of into the engines or the nose. <paramref name="socketWorld"/> is where the straight line first meets the ship.
+        /// Returns false (and leaves the socket alone) when that point is already on the hull side.
+        /// </summary>
+        public static bool EndFaceToSide(Transform cp, Vector3 socketWorld, Vector3 fromWorld, float gapWorld, float clearWorld,
+            List<Vector3> via, out Vector3 sideSocket)
+        {
+            via.Clear();
+            sideSocket = socketWorld;
+            var f = Frame(cp);
+            if (f == null) return false;
+            Vector3 s = ToShip(f, socketWorld), o = ToShip(f, fromWorld);
+            bool aft = s.x < AftX + 0.3f, nose = s.x > TipX - 4f;
+            if (!aft && !nose) return false;
+            float wpm = WorldPerShipMeter(f), gg = gapWorld / wpm, cg = clearWorld / wpm;
+            float side = o.z < 0f ? -1f : 1f;
+            float sx = aft ? AftX + 0.75f : NoseStartX + 11.5f;
+            float r = RadiusAt(sx);
+            float cx = aft ? AftX - 0.6f - cg : TipX + cg;
+            float y = s.y;
+            via.Add(FromShip(f, new Vector3(cx, Mathf.Lerp(o.y, y, 0.7f), side * (r + cg))));
+            sideSocket = FromShip(f, new Vector3(sx, y, side * (r + gg)));
+            return true;
+        }
+
+        /// <summary>
+        /// Brian t681u (visual only): <paramref name="world"/> brought down to no higher than <paramref name="yShipM"/> ship
+        /// metres (the hull bottom is at AxisY - Radius), so a tube collar beside the ship sits low, under the hold floor.
+        /// </summary>
+        public static Vector3 NoHigherThanShipY(Transform cp, Vector3 world, float yShipM)
+        {
+            var f = Frame(cp);
+            if (f == null) return world;
+            Vector3 m = ToShip(f, world);
+            if (m.y <= yShipM) return world;
+            m.y = yShipM;
+            return FromShip(f, m);
+        }
+
+        static bool liftMode;
+
+        /// <summary>
+        /// Brian t678u (visual only): <paramref name="world"/> moved straight out from the ship (across the hull, or past the
+        /// nose / engines at the ends) until it is at least <paramref name="clearWorld"/> off the hull and crew lift.
+        /// Unchanged when it is already that far off.
+        /// </summary>
+        public static Vector3 PushOffHull(Transform cp, Vector3 world, float clearWorld)
+        {
+            var f = Frame(cp);
+            if (f == null) return world;
+            Vector3 m = ToShip(f, world);
+            float mg = clearWorld / WorldPerShipMeter(f);
+            if (!InRouteM(m.x, m.z, mg)) return world;
+            float side = m.z < 0f ? -1f : 1f;
+            Vector3 best = m;
+            for (float s = 0.1f; s < 30f; s += 0.1f)
+            {
+                if (!InRouteM(m.x, m.z + side * s, mg)) { best = new Vector3(m.x, m.y, m.z + side * s); break; }
+                if (m.x > TipX - 2f && !InRouteM(m.x + s, m.z, mg)) { best = new Vector3(m.x + s, m.y, m.z); break; }
+                if (m.x < AftX + 2f && !InRouteM(m.x - s, m.z, mg)) { best = new Vector3(m.x - s, m.y, m.z); break; }
+            }
+            Vector3 w = FromShip(f, best);
+            w.y = world.y;
+            return w;
+        }
+
+        /// <summary>
+        /// Brian t678u (visual only): <see cref="RouteAroundHull"/> round the hull and the crew lift tower (not the wide
+        /// footprint), for the power tubes and the ground cable so neither runs through the Starship.
+        /// </summary>
+        public static void RouteAroundHullAndLift(Transform cp, Vector3 a, Vector3 b, List<Vector3> via, float clearWorld, float straightClearWorld)
+        {
+            liftMode = true;
+            try { RouteAroundHull(cp, a, b, via, clearWorld, false, straightClearWorld); }
+            finally { liftMode = false; }
+        }
+
         static bool InHullM(float x, float z, float mg) =>
             x > AftX - 0.6f - mg && x < TipX + mg && Mathf.Abs(z) < RadiusAt(x) + mg;
 
@@ -143,7 +254,7 @@ namespace GameDevTV.RTS.Units
         static bool InVisualM(float x, float z, float mg) =>
             x > AftX - 0.6f - mg && x < TipX + mg && Mathf.Abs(z) < VisualHalfWidth(x) + mg;
 
-        static bool InWalkM(bool vis, float x, float z, float mg) => vis ? InVisualM(x, z, mg) : InHullM(x, z, mg);
+        static bool InWalkM(bool vis, float x, float z, float mg) => vis ? InVisualM(x, z, mg) : liftMode ? InRouteM(x, z, mg) : InHullM(x, z, mg);
 
         /// <summary>How far (world units) a detour waypoint stands off the hull.</summary>
         public const float RouteClearWorld = 0.7f;
@@ -155,7 +266,7 @@ namespace GameDevTV.RTS.Units
         /// </summary>
         /// <remarks>PK 42B: <paramref name="visualFootprint"/> routes round the whole visual footprint (flaps, lift tower,
         /// airbags) for every outdoor walker; if an end sits inside it, falls back to the hull-only route.</remarks>
-        public static void RouteAroundHull(Transform cp, Vector3 a, Vector3 b, List<Vector3> via, float clearWorld = RouteClearWorld, bool visualFootprint = false)
+        public static void RouteAroundHull(Transform cp, Vector3 a, Vector3 b, List<Vector3> via, float clearWorld = RouteClearWorld, bool visualFootprint = false, float straightClearWorld = 0.14f)
         {
             if (via == null) return;
             via.Clear();
@@ -165,8 +276,9 @@ namespace GameDevTV.RTS.Units
             Vector3 ma = ToShip(f, a), mb = ToShip(f, b);
             float cm = clearWorld / wpm;
             float tight = 0.14f / wpm; // just past the 0.12 world-unit margin InsideHull callers hide crew with
+            float straightMg = Mathf.Max(tight, straightClearWorld / wpm); // survey pairs walk side by side and sway: a straight line that grazes the hull is not clear for them
             bool vis = visualFootprint;
-            if (!SegmentHitsHull(ma.x, ma.z, mb.x, mb.z, tight, vis)) return;
+            if (!SegmentHitsHull(ma.x, ma.z, mb.x, mb.z, straightMg, vis)) return;
 
             var nx = new List<float> { ma.x, mb.x };
             var nz = new List<float> { ma.z, mb.z };
@@ -1329,24 +1441,7 @@ namespace GameDevTV.RTS.Units
             float top = AxisY + Radius;
             b.Box(Glow, new Vector3(9f, top + 0.05f, 0f), Quaternion.identity, new Vector3(0.12f, 0.06f, 0.12f)); // beacon
 
-            // Tip-over airbags (Pathfinder-style Vectran): squashed lobes along both sides of the hull, dusty low down.
-            int seed = 11;
-            for (int side = -1; side <= 1; side += 2)
-            {
-                for (float x = AftX + 3f; x < NoseStartX + 2.5f; x += 3.4f)
-                {
-                    seed++;
-                    float jx = (Hash(seed) - 0.5f) * 1.0f, jz = (Hash(seed + 101) - 0.5f) * 0.5f;
-                    b.Lobe(new Vector3(x + jx, 0.5f, side * (3.0f + jz)), new Vector3(1.9f + Hash(seed + 7) * 0.4f, 0.62f, 1.45f), seed);
-                    if (Hash(seed + 33) > 0.25f)
-                        b.Lobe(new Vector3(x + jx + 1.6f, 0.34f, side * (4.5f + jz + Hash(seed + 55) * 0.5f)),
-                            new Vector3(1.2f + Hash(seed + 9) * 0.4f, 0.42f, 1.0f + Hash(seed + 3) * 0.3f), seed + 500);
-                }
-            }
-            // A few under the aft skirt and the nose where it lifts off the ground.
-            b.Lobe(new Vector3(AftX + 1.2f, 0.45f, 0f), new Vector3(1.4f, 0.55f, 2.6f), 901);
-            b.Lobe(new Vector3(NoseStartX + 5f, 0.5f, 0.4f), new Vector3(2.4f, 0.75f, 2.2f), 902);
-            b.Lobe(new Vector3(NoseStartX + 9.5f, 0.55f, -0.5f), new Vector3(2.0f, 0.95f, 1.8f), 903);
+            // Brian t642u: the tip-over airbags are gone; the hull lies straight on its heat-shield tiles.
 
             return b.ToMesh("StarshipCommandPost");
         }

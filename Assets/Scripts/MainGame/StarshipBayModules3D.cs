@@ -14,8 +14,8 @@ namespace GameDevTV.RTS.MainGame
     public static class StarshipBayMap3D
     {
         public const int HoldLevel = -1;
-        public const float HoldFloorY = 0.9f;
-        public const float HoldHeight = 1.3f;
+        public const float HoldFloorY = GameDevTV.RTS.Units.StarshipCommandPostMesh.AxisY - 3.85f;   // same place inside the hull (0.9 m when it sat on airbags)
+        public const float HoldHeight = StarshipInteriorDeck.LowerY - 0.3f - HoldFloorY;   // 2.48 m: up to just under the lower deck slab
 
         public readonly struct Zone
         {
@@ -32,7 +32,7 @@ namespace GameDevTV.RTS.MainGame
         /// <summary>One zone per 2D bay index (0..14), in bay-index order.</summary>
         public static readonly Zone[] Zones =
         {
-            Z(0, 1, 5f, 13.5f, "Upper deck · nosecone flight deck"),            // U-1 Bridge
+            Z(0, 1, 5f, StarshipInteriorDeck.UpperEndX, "Upper deck · nosecone flight deck"),            // U-1 Bridge
             Z(1, 1, -4.0f, 5f, "Upper deck · lounge"),                            // U-2 Lounge (sofa + TV)
             Z(2, HoldLevel, 1.5f, 5.25f, "Under-deck hold · bunk room"),         // U-3 Crew Quarters 3 (t565u: moved down from the upper deck)
             Z(3, HoldLevel, 5.25f, 9f, "Under-deck hold · bunk room"),           // U-4 Crew Quarters 4 (t565u: moved down from the upper deck)
@@ -61,7 +61,7 @@ namespace GameDevTV.RTS.MainGame
         }
 
         public static float FloorY(int level) => level == HoldLevel ? HoldFloorY : StarshipInteriorDeck.DeckY(level);
-        public static float Height(int level) => level == HoldLevel ? HoldHeight : level == 0 ? 2.3f : 2.4f;
+        public static float Height(int level) => level == HoldLevel ? HoldHeight : level == 0 ? StarshipInteriorDeck.DeckGap - 0.25f : 2.4f;
 
         /// <summary>Half width of the zone's far-side floor space (ship metres) at x.</summary>
         public static float HalfWidth(int level, float x)
@@ -239,6 +239,32 @@ namespace GameDevTV.RTS.MainGame
             Box(f, "Edge", Yellow, new Vector3(z.X1 - 0.08f, y, cz * far), new Vector3(0.08f, 0.05f, dz), 2.5f);
         }
 
+        /// <summary>Bunk rack layout of a Crew Quarters bay (shared by the drawn racks and the colonists' berth spots).</summary>
+        public static void RackLayout(StarshipBayMap3D.Zone z, out int levels, out int cols, out float pitch, out float w, out float baseY, out float step, out float top)
+        {
+            float y = StarshipBayMap3D.FloorY(z.Level), h = StarshipBayMap3D.Height(z.Level);
+            levels = z.Level == StarshipBayMap3D.HoldLevel ? 2 : 3;
+            cols = Mathf.CeilToInt(MainGameData.CrewQuartersBunksPerBay / (float)levels);
+            pitch = (z.X1 - z.X0) / cols;
+            w = Mathf.Min(0.9f, pitch - 0.2f);
+            baseY = y + 0.32f;
+            step = Mathf.Min(0.75f, (h - 0.55f) / Mathf.Max(1, levels - 1));
+            top = baseY + (levels - 1) * step + 0.6f;
+        }
+
+        /// <summary>Far-relative z of a rack's aisle end: just past the centre line so the top bunks show under the deck edge.</summary>
+        public static float RackFarEnd(float bx, float baseY) => Mathf.Min(0.15f, StarshipInteriorDeck.WidthAt(bx, baseY - 0.1f) + 0.15f);
+
+        /// <summary>Berth j of a Crew Quarters bay: centre on the bay floor (z far-relative) and the mattress top above that floor.</summary>
+        public static Vector3 Berth(StarshipBayMap3D.Zone z, int j, out float top)
+        {
+            RackLayout(z, out int levels, out _, out float pitch, out _, out float baseY, out float step, out _);
+            int c = j / levels, lv = j % levels;
+            float bx = z.X0 + (c + 0.5f) * pitch, y = StarshipBayMap3D.FloorY(z.Level);
+            top = baseY + lv * step + 0.15f - y;
+            return new Vector3(bx, y, RackFarEnd(bx, baseY) - 0.98f);
+        }
+
         static void BuildStage(Transform t, StarshipBayMap3D.Zone z, StarshipModuleStage stage, int level, float far)
         {
             float y = StarshipBayMap3D.FloorY(z.Level), h = StarshipBayMap3D.Height(z.Level);
@@ -309,21 +335,44 @@ namespace GameDevTV.RTS.MainGame
                 }
                 case StarshipModuleStage.Quarters:
                 {
-                    // Six capsule bunks across the hull (head to the far wall): columns along x, levels up the wall.
-                    int levels = z.Level == StarshipBayMap3D.HoldLevel ? 2 : 3;
-                    int cols = Mathf.CeilToInt(MainGameData.CrewQuartersBunksPerBay / (float)levels);
-                    float pitch = len / cols;
+                    // Brian t639u/t640u: upright bunk racks, not flat pads. Each column is one rack standing across the
+                    // middle of the hold: bunks stacked straight up, corner posts, a top frame; the guard rails and climbing
+                    // ladders face the far-side aisle where the crew come down the hatch ladder. Bunk count unchanged.
+                    RackLayout(z, out int levels, out int cols, out float pitch, out float w, out float baseY, out float step, out float top);
+                    // Warm bunk-room light so the racks read in the dim hold under the deck.
+                    var lamp = new GameObject("BunkRoomLight");
+                    lamp.transform.SetParent(t, false);
+                    lamp.transform.localPosition = new Vector3(cx, y + h - 0.25f, -1.3f * far);
+                    var lt = lamp.AddComponent<Light>();
+                    lt.type = LightType.Point; lt.range = 4.5f; lt.intensity = 2.2f; lt.color = new Color(1f, 0.88f, 0.7f); lt.shadows = LightShadows.None;
+                    Box(t, "BunkRoomLightBar", White, new Vector3(cx, y + h - 0.04f, -0.9f * far), new Vector3(len - 0.8f, 0.04f, 0.12f), 2.5f);
                     for (int c = 0; c < cols; c++)
+                    {
+                        float bx = z.X0 + (c + 0.5f) * pitch;
+                        float farEnd = RackFarEnd(bx, baseY);
+                        float zz = farEnd - 0.98f, zNear = zz - 0.98f;
+                        foreach (float px in new[] { bx - w * 0.5f - 0.05f, bx + w * 0.5f + 0.05f })
+                            foreach (float pz in new[] { zNear, farEnd })
+                                Box(t, "RackPost", Navy, new Vector3(px, (y + top) * 0.5f, pz * far), new Vector3(0.06f, top - y, 0.06f));
+                        Box(t, "RackTop", Navy, new Vector3(bx, top, zz * far), new Vector3(w + 0.16f, 0.05f, 1.98f));
                         for (int lv = 0; lv < levels; lv++)
                         {
                             if (c * levels + lv >= MainGameData.CrewQuartersBunksPerBay) break;
-                            float bx = z.X0 + (c + 0.5f) * pitch, by = y + 0.25f + lv * ((h - 0.4f) / levels);
-                            float zz = Mathf.Min(wallZ, StarshipInteriorDeck.WidthAt(bx, by + 0.4f) - 0.1f) - 1.0f;
-                            float w = Mathf.Min(0.9f, pitch - 0.15f);
-                            Box(t, "Bunk", White, new Vector3(bx, by, zz * far), new Vector3(w, 0.16f, 1.95f));
-                            Box(t, "Mattress", Navy, new Vector3(bx, by + 0.12f, zz * far), new Vector3(w - 0.06f, 0.08f, 1.85f));
-                            Box(t, "Pillow", White, new Vector3(bx, by + 0.18f, (zz + 0.75f) * far), new Vector3(w - 0.25f, 0.08f, 0.3f));
+                            float by = baseY + lv * step;
+                            Box(t, "Bunk", White, new Vector3(bx, by, zz * far), new Vector3(w, 0.12f, 1.95f));
+                            Box(t, "Mattress", Sky, new Vector3(bx, by + 0.1f, zz * far), new Vector3(w - 0.06f, 0.1f, 1.85f));
+                            Box(t, "Pillow", White, new Vector3(bx, by + 0.18f, (zz - 0.75f) * far), new Vector3(w - 0.25f, 0.08f, 0.3f));
+                            if (lv > 0)
+                            {
+                                Box(t, "GuardRail", Navy, new Vector3(bx + 0.12f, by + 0.24f, (farEnd - 0.02f) * far), new Vector3(w - 0.3f, 0.04f, 0.04f));
+                                float lx = bx - w * 0.5f + 0.16f;
+                                foreach (float rx in new[] { lx - 0.13f, lx + 0.13f })
+                                    Box(t, "LadderRail", Scaffold, new Vector3(rx, (y + by) * 0.5f + 0.1f, (farEnd + 0.05f) * far), new Vector3(0.04f, by - y + 0.2f, 0.04f));
+                                for (float ry = y + 0.25f; ry < by; ry += 0.28f)
+                                    Box(t, "LadderRung", Scaffold, new Vector3(lx, ry, (farEnd + 0.05f) * far), new Vector3(0.3f, 0.035f, 0.035f));
+                            }
                         }
+                    }
                     break;
                 }
             }

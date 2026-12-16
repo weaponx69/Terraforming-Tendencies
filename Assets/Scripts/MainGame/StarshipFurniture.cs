@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 
 namespace GameDevTV.RTS.MainGame
@@ -40,7 +41,7 @@ namespace GameDevTV.RTS.MainGame
         public const float SofaTop = 0.44f, BenchTop = 0.29f, ChairTop = 0.58f, CotTop = 0.67f;
         public const float LoungeSofaX = 1f, LoungeNookX = -7f;
         public const float GalleyBenchFarZ = 1.3f, GalleyBenchNearZ = -0.6f;
-        public const float ChairX = 11.05f, ChairSpacing = 1.05f;
+        public const float ChairX = 7.65f, ChairSpacing = 1.05f;
         public const int BunkBays = 4, BunkLevels = 2;
 
         /// <summary>Where the colony TV stands in the Lounge (ship metres, z far-relative); the sofa faces it.</summary>
@@ -53,13 +54,31 @@ namespace GameDevTV.RTS.MainGame
                 case StarshipRoom.Lounge: return 6;     // 4 on the sofa, 2 in the reading nook
                 case StarshipRoom.Galley: return 6;     // 3 on each bench
                 case StarshipRoom.Cockpit: return 3;    // pilot chairs
-                case StarshipRoom.Bunks: return BunkBays * BunkLevels; // 8 berths, lower ones first
+                case StarshipRoom.Bunks: return BunkBays * BunkLevels + HoldBerthBays.Length * MainGameData.CrewQuartersBunksPerBay; // fitted hold bunks first, then the 8 deck berths
                 case StarshipRoom.RestBay: return 2;    // Med Bay cots
                 default: return 0;
             }
         }
 
         /// <summary>The bunk bay's x (ship metres) for berth <paramref name="i"/>, and the berth's height above the deck.</summary>
+        /// <summary>Brian t640u: fitted Crew Quarters bays in the hold (x order) whose bunks the crew now sleep in. Visual only.</summary>
+        public static int[] HoldBerthBays = new int[0];
+        public static int HoldVersion;
+
+        public static void SetHoldQuarters(MainGameColony colony)
+        {
+            var list = new List<int>();
+            if (colony != null)
+                foreach (var hz in StarshipBayMap3D.Zones)
+                    if (hz.Level == StarshipBayMap3D.HoldLevel && StarshipBayModules3D.StageOf(colony, hz.Bay, out _) == StarshipModuleStage.Quarters) list.Add(hz.Bay);
+            list.Sort((a, b) => StarshipBayMap3D.Zones[a].X0.CompareTo(StarshipBayMap3D.Zones[b].X0));
+            bool same = list.Count == HoldBerthBays.Length;
+            for (int i = 0; same && i < list.Count; i++) same = list[i] == HoldBerthBays[i];
+            if (same) return;
+            HoldBerthBays = list.ToArray();
+            HoldVersion++;
+        }
+
         public static void BerthXY(int i, out float x, out float rise)
         {
             int bay = i % BunkBays, lv = i / BunkBays;
@@ -105,7 +124,17 @@ namespace GameDevTV.RTS.MainGame
                 }
                 case StarshipRoom.Bunks:
                 {
-                    BerthXY(index, out float bx, out float rise);
+                    int holdBerths = HoldBerthBays.Length * MainGameData.CrewQuartersBunksPerBay;
+                    if (index < holdBerths)
+                    {
+                        // Fitted hold bunks fill first (the ones the player paid for): down the hatch ladder, head on the pillow at the near end.
+                        int k = index, n = MainGameData.CrewQuartersBunksPerBay;
+                        var hz = StarshipBayMap3D.Zones[HoldBerthBays[k / n]];
+                        Vector3 hb = StarshipBayModules3D.Berth(hz, k % n, out float htop);
+                        seat = new StarshipSeat(room, index, SeatPose.Lie, "Hold bunk", new Vector3(hb.x, hb.y, hb.z * far), htop, new Vector3(0f, 0f, -far), 0.75f, 0f, 0f);
+                        return true;
+                    }
+                    BerthXY(index - holdBerths, out float bx, out float rise);
                     float zz = BerthZ(bx, y, y + rise);
                     seat = new StarshipSeat(room, index, SeatPose.Lie, "Crew bunk", new Vector3(bx, y, zz * far), rise + 0.2f, Vector3.left, 0.75f, 0f, 0f);
                     return true;

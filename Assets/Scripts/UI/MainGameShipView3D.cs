@@ -188,6 +188,7 @@ namespace GameDevTV.RTS.UI
             View = v;
             if (!TestBypass && !MainGameSpectate.IsActive) MainGameStarshipInterior.ShowUpperDeck(v == DeckView.AllDecks);
             if (Instance != null) Instance.RefreshBar();
+            if (IsOpen && Instance != null && !TestBypass && !MainGameSpectate.IsActive) Instance.FrameCamera(); // t651u: each deck view frames what it is about (the hold sits low, side-on)
         }
 
         // ── shared build actions (identical colony calls to the old flat map) ──
@@ -231,6 +232,8 @@ namespace GameDevTV.RTS.UI
             {
                 if (z.Level != 1 && View == DeckView.AllDecks) SetView(DeckView.LowerAndHold);
                 else if (z.Level == 1 && View == DeckView.LowerAndHold) SetView(DeckView.AllDecks);
+                else if (z.Level == StarshipBayMap3D.HoldLevel && View == DeckView.LowerAndHold && IsOpen && Instance != null && !TestBypass && !MainGameSpectate.IsActive)
+                    Instance.FrameCamera(); // t651u: picking a hold bay moves in on it (bunk rooms), like the deck switch does
             }
             if (Instance != null) { Instance.statusOverride = null; Instance.SetInfo(); }
         }
@@ -284,10 +287,39 @@ namespace GameDevTV.RTS.UI
             var me = MainGameStarshipInterior.Current;
             var pi = PlayerInput.Instance;
             if (me == null || pi == null) return;
+            if (View == DeckView.LowerAndHold)
+            {
+                // Brian t651u: the hold sits under the lower deck slab, so look at it side-on and low, in the clear area above the bottom bar.
+                // Close on the bunk rooms when one is selected / is what the prompt points at; otherwise wide enough to keep Hydroponics in shot.
+                int bay = SelectedBay;
+                if (bay < 0) StarshipBayActions.Prompt(Colony, out bay);
+                bool bunks = bay >= 0 && StarshipBayMap3D.IsHoldBay(bay) && StarshipBayMap3D.TryGet(bay, out var hz) && hz.X0 >= -6f;
+                float fx = bunks ? HoldCloseX : HoldFrameX, zoom = bunks ? HoldCloseZoom : HoldFrameZoom, mid = bunks ? 1.5f : -3.75f;
+                // The crew lift cage stands on one side of the hull and would hide the middle bunk room, so look from the other side.
+                Vector3 across = me.transform.TransformDirection(Vector3.forward);
+                var cage = GameObject.Find(StarshipCommandPostMesh.CrewLiftCageName);
+                if (cage != null)
+                {
+                    if (Vector3.Dot(cage.transform.position - me.transform.position, across) < 0f) across = -across; // camera sits at -heading, so the heading points toward the cage side
+                }
+                else
+                {
+                    Vector3 now = pi.GameplayCamera != null ? pi.GameplayCamera.transform.forward : across;
+                    if (Vector3.Dot(now, across) < 0f) across = -across;
+                }
+                // Keep the bunk rooms clear of the build card on the right whichever way the ship faces (screen-right is +x or -x).
+                bool rightIsPlusX = Vector3.Dot(Vector3.Cross(Vector3.up, across), me.transform.TransformDirection(Vector3.right)) > 0f;
+                if (!rightIsPlusX) fx = 2f * mid - fx;
+                pi.FrameMainGameShipView(me.ToWorld(new Vector3(fx, HoldFrameY, 0.5f * me.Far)), zoom, HoldFrameElevationDeg, across, true);
+                return;
+            }
             // Tactical heading over the ship's middle, then a close cutaway zoom: whole hull, both decks and the hold readable.
             pi.FrameMainGameStartOnCamp(me.ToWorld(new Vector3(-4f, StarshipInteriorDeck.LowerY, 0f)));
             pi.PlaytestSetZoomDistance(75f);
+            pi.ClearMainGameLookPitch();
         }
+
+        const float HoldFrameX = -5.5f, HoldFrameY = 0.3f, HoldFrameZoom = 71f, HoldFrameElevationDeg = 5f, HoldCloseX = 2.5f, HoldCloseZoom = 62f;
 
         void Update()
         {
@@ -421,6 +453,12 @@ namespace GameDevTV.RTS.UI
             title.text = bay.Name.ToUpperInvariant();
             sub.text = $"{z.Where} · {bay.Sub}";
             body.text = bay.Description;
+            // The start-of-fit message stays only while this Crew Quarters bay is still being fitted;
+            // once the fitting finishes, the panel shows the bay's own finished status.
+            int doneQ = MainGameColony.CrewQuartersForBay(index);
+            if (statusOverride != null && doneQ >= 0 && colony != null
+                && colony.CrewQuartersStateOf(doneQ) == MainGameHydroRackState.Complete)
+                statusOverride = null;
             status.text = statusOverride ?? MainGameStarshipInteriorUI.StatusLine(bay, colony);
             string label = ActionLabel(colony, index);
             actionBtn.gameObject.SetActive(label != null);

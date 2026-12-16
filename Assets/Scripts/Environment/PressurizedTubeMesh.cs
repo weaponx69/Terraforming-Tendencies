@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Rendering;
+using GameDevTV.RTS.Units;
 
 namespace GameDevTV.RTS.Environment
 {
@@ -59,18 +60,186 @@ namespace GameDevTV.RTS.Environment
         }
 
         /// <summary>Returns the MeshRenderer of the new child object, or null if the tube is too short to draw.</summary>
-        public static MeshRenderer Build(Transform parent, Vector3 a, Vector3 b, bool solid)
+        public static MeshRenderer Build(Transform parent, Vector3 a, Vector3 b, bool solid) =>
+            BuildPath(parent, new[] { a, b }, solid, true, true);
+
+        /// <summary>How far (world units) a tube to the Starship stops off the hull side (Brian t678u).</summary>
+        const float ShipSocketGap = 0.12f;
+        /// <summary>Highest a tube collar beside the Starship sits, in ship metres (hull bottom is about 0).</summary>
+        const float ShipCollarY = 0.5f;
+        /// <summary>How far (world units) a tube going round the Starship keeps its waypoints off the ship's footprint.</summary>
+        const float ShipRouteClear = 0.75f;
+        static readonly List<Vector3> routeVia = new List<Vector3>();
+
+        /// <summary>
+        /// Brian t678u (visual only): the path a connector tube between nodes <paramref name="a"/> and <paramref name="b"/>
+        /// takes so it never passes through the seated Starship. An end on the Command Post (the ship) stops just outside the
+        /// hull or crew lift on the side facing the other building, with no building trim (the collar sits against the ship).
+        /// A tube between two buildings whose straight line crosses the ship goes round it (the shortest way). With no
+        /// seated ship the path is the straight line, as before. Links, costs and colliders are untouched.
+        /// </summary>
+        public static List<Vector3> RouteAroundStarship(Transform a, Transform b, out bool trimStart, out bool trimEnd)
+        {
+            // A Power Cable tile has no building body (only the ground cable), so the tube runs all the way to it
+            // instead of stopping short in open ground.
+            trimStart = !IsCableTile(a);
+            trimEnd = !IsCableTile(b);
+            var path = new List<Vector3> { a.position, b.position };
+            if (!StarshipCommandPostMesh.UseStarship) return path;
+            Transform cp = StarshipCommandPostMesh.FindCommandPost();
+            if (cp == null || !StarshipCommandPostMesh.HasSeatedShip(cp)) return path;
+            bool aShip = a == cp || a.IsChildOf(cp), bShip = b == cp || b.IsChildOf(cp);
+            if (aShip && bShip) return path;
+            if (aShip || bShip)
+            {
+                Vector3 from = aShip ? b.position : a.position, to = aShip ? a.position : b.position;
+                Vector3 socket = ShipSocket(cp, from, to);
+                // Brian t681u: never into the Raptor bells or the nose cone; round the corner to the hull side instead.
+                if (StarshipCommandPostMesh.EndFaceToSide(cp, socket, from, ShipSocketGap, ShipRouteClear, routeVia, out Vector3 side))
+                {
+                    path.Clear();
+                    path.Add(from);
+                    path.AddRange(routeVia);
+                    path.Add(side);
+                    if (aShip) { path.Reverse(); trimStart = false; trimEnd = !IsCableTile(b); }
+                    else { trimEnd = false; trimStart = !IsCableTile(a); }
+                    return path;
+                }
+                // Brian t681u: the collar sits low beside the airbags, so in the LOWER DECK & HOLD cutaway (near wall cut
+                // open, camera low on that side) the tube ends on the ground in front of the ship, not up in the hold.
+                socket = StarshipCommandPostMesh.NoHigherThanShipY(cp, socket, ShipCollarY);
+                if (aShip) { path[0] = socket; trimStart = false; }
+                else { path[1] = socket; trimEnd = false; }
+                return path;
+            }
+            // A building right beside the hull first steps straight out, so the bend round the ship keeps the whole
+            // tube width clear of the hull and the crew lift.
+            Vector3 pa = StarshipCommandPostMesh.PushOffHull(cp, a.position, ShipRouteClear);
+            Vector3 pb = StarshipCommandPostMesh.PushOffHull(cp, b.position, ShipRouteClear);
+            StarshipCommandPostMesh.RouteAroundHullAndLift(cp, pa, pb, routeVia, ShipRouteClear, 0.6f);
+            if (routeVia.Count == 0) return path;
+            path.Clear();
+            path.Add(a.position);
+            if ((pa - a.position).sqrMagnitude > 0.01f) path.Add(pa);
+            path.AddRange(routeVia);
+            if ((pb - b.position).sqrMagnitude > 0.01f) path.Add(pb);
+            path.Add(b.position);
+            return path;
+        }
+
+        static bool IsCableTile(Transform t)
+        {
+            var bld = t != null ? t.GetComponent<BaseBuilding>() : null;
+            return bld != null && GameDevTV.RTS.MainGame.MainGamePowerCableVisuals.IsPowerCableBuilding(bld);
+        }
+
+        /// <summary>Walk from <paramref name="from"/> toward the ship point and stop just before the hull / crew lift.</summary>
+        static Vector3 ShipSocket(Transform cp, Vector3 from, Vector3 shipPoint)
+        {
+            Vector3 d = shipPoint - from; d.y = 0f;
+            float len = d.magnitude;
+            if (len < 0.1f) return from;
+            d /= len;
+            float margin = ShipSocketGap + 0.05f;
+            if (StarshipCommandPostMesh.InsideHullOrLift(cp, from, margin)
+                || StarshipCommandPostMesh.InsideVisualFootprint(cp, from, margin)) return from;
+            Vector3 last = from;
+            for (float s = 0.05f; s <= len; s += 0.05f)
+            {
+                Vector3 p = from + d * s;
+                // Brian t681u: also stop outside the airbag lobes and flaps round the hull, so in the Ship view's
+                // LOWER DECK & HOLD cutaway (near wall cut open) the tube ends in front of the ship, not in the hold.
+                if (StarshipCommandPostMesh.InsideHullOrLift(cp, p, margin)
+                    || StarshipCommandPostMesh.InsideVisualFootprint(cp, p, margin)) return last;
+                last = p;
+            }
+            return last;
+        }
+
+        /// <summary>
+        /// Round tube along a polyline (Brian t678u: bends so it can go round the Starship). Collars at both ends, a smooth
+        /// elbow at each bend. <paramref name="trimStart"/>/<paramref name="trimEnd"/> keep the ends off a building body.
+        /// </summary>
+        public static MeshRenderer BuildPath(Transform parent, IList<Vector3> path, bool solid, bool trimStart, bool trimEnd)
         {
             LoadMats();
+            if (path == null || path.Count < 2) return null;
+            float radius = solid ? 0.42f : 0.38f;
+            var verts = new List<Vector3>(); var norms = new List<Vector3>(); var uvs = new List<Vector2>();
+            var hullTris = new List<int>(); var supTris = new List<int>();
+
+            int legs = path.Count - 1;
+            int drawn = 0;
+            for (int l = 0; l < legs; l++)
+            {
+                Vector3 a = path[l], b = path[l + 1];
+                Vector3 flat = b - a; flat.y = 0f;
+                float total = flat.magnitude;
+                bool first = l == 0, last = l == legs - 1;
+                float tA = 0f, tB = 0f;
+                if (legs == 1 && (!trimStart || !trimEnd))
+                {
+                    // A tube to the Starship's hull side: a building right beside the ship still gets a short stub.
+                    float trim = Mathf.Clamp(total - 0.6f, 0f, EndTrim);
+                    if (total - trim < 0.2f) return null;
+                    tA = trimStart ? trim : 0f; tB = trimEnd ? trim : 0f;
+                }
+                else if (legs == 1)
+                {
+                    if (total < 0.5f) return null;
+                    float trim = Mathf.Min(EndTrim, (total - 0.6f) * 0.5f);
+                    if ((trimStart || trimEnd) && trim < 0.2f) return null;
+                    tA = trimStart ? trim : 0f; tB = trimEnd ? trim : 0f;
+                }
+                else
+                {
+                    if (first && trimStart) tA = Mathf.Min(EndTrim, total * 0.5f);
+                    if (last && trimEnd) tB = Mathf.Min(EndTrim, total * 0.5f);
+                }
+                if (AppendLeg(verts, norms, uvs, hullTris, supTris, a, b, radius, tA, tB, first, last, !first, !last)) drawn++;
+            }
+            if (drawn == 0) return null;
+
+            FixWinding(verts, norms, hullTris);
+            FixWinding(verts, norms, supTris);
+
+            // to local space of the parent
+            var lv = new Vector3[verts.Count]; var ln = new Vector3[verts.Count];
+            for (int i = 0; i < lv.Length; i++)
+            {
+                lv[i] = parent.InverseTransformPoint(verts[i]);
+                ln[i] = parent.InverseTransformDirection(norms[i]).normalized;
+            }
+            var mesh = new Mesh { name = "PressurizedTube" };
+            mesh.indexFormat = IndexFormat.UInt32;
+            mesh.SetVertices(lv); mesh.SetNormals(ln); mesh.SetUVs(0, uvs);
+            mesh.subMeshCount = 2;
+            mesh.SetTriangles(hullTris, 0); mesh.SetTriangles(supTris, 1);
+            mesh.RecalculateBounds();
+
+            var go = new GameObject("TubeVisual");
+            go.transform.SetParent(parent, false);
+            go.AddComponent<MeshFilter>().sharedMesh = mesh;
+            var mr = go.AddComponent<MeshRenderer>();
+            mr.sharedMaterials = new[] { HullMaterial(solid), support };
+            mr.shadowCastingMode = ShadowCastingMode.Off;
+            mr.receiveShadows = false;
+            mr.lightProbeUsage = LightProbeUsage.Off;
+            mr.reflectionProbeUsage = ReflectionProbeUsage.Off;
+            return mr;
+        }
+
+        /// <summary>One straight leg of a tube: rings, collars at the outer ends, an elbow ball at each bend, footings.</summary>
+        static bool AppendLeg(List<Vector3> verts, List<Vector3> norms, List<Vector2> uvs, List<int> hullTris, List<int> supTris,
+            Vector3 a, Vector3 b, float radius, float trimA, float trimB, bool collarA, bool collarB, bool elbowA, bool elbowB)
+        {
             Vector3 flat = b - a;
             flat.y = 0f;
             float total = flat.magnitude;
-            if (total < 0.5f) return null;
+            if (total < 0.05f) return false;
             Vector3 u = flat / total;
-            float trim = Mathf.Min(EndTrim, (total - 0.6f) * 0.5f);
-            if (trim < 0.2f) return null;
-            float s0 = trim, s1 = total - trim, len = s1 - s0;
-            float radius = solid ? 0.42f : 0.38f;
+            float s0 = trimA, s1 = total - trimB, len = s1 - s0;
+            if (len < 0.05f) return false;
 
             // 1) ground samples along the run (a little beyond the ends so the ends blend into the pads)
             int gn = Mathf.Max(2, Mathf.CeilToInt(len / GroundStep) + 1);
@@ -108,18 +277,16 @@ namespace GameDevTV.RTS.Environment
             }
 
             // 3) mesh
-            var verts = new List<Vector3>(); var norms = new List<Vector3>(); var uvs = new List<Vector2>();
-            var hullTris = new List<int>(); var supTris = new List<int>();
             Vector3 P(float s) { var p = a + u * s; p.y = CenterY(s); return p; }
 
             int rings = Mathf.Max(2, Mathf.CeilToInt(len / RingStep) + 1);
-            Vector3 right = Vector3.Cross(Vector3.up, u).normalized;
-            int baseIdx = 0;
+            int baseIdx = verts.Count;
             for (int r = 0; r < rings; r++)
             {
                 float s = Mathf.Lerp(s0, s1, r / (float)(rings - 1));
                 Vector3 c = P(s);
                 Vector3 fwd = (P(Mathf.Min(s + 0.1f, s1)) - P(Mathf.Max(s - 0.1f, s0))).normalized;
+                if (fwd.sqrMagnitude < 0.5f) fwd = u;
                 Vector3 rt = Vector3.Cross(Vector3.up, fwd).normalized;
                 Vector3 up = Vector3.Cross(fwd, rt).normalized;
                 float rib = Mathf.Abs(Mathf.Repeat(s - s0, RibSpacing) / RibSpacing - 0.5f) * 2f; // 1 at rib, 0 between
@@ -140,9 +307,12 @@ namespace GameDevTV.RTS.Environment
                     hullTris.Add(i1); hullTris.Add(i2); hullTris.Add(i3);
                 }
 
-            // collars at both ends (support material), with a flat cap against the building
-            AddCollar(verts, norms, uvs, supTris, P(s0), u, radius * 1.22f, CollarLen);
-            AddCollar(verts, norms, uvs, supTris, P(s1), -u, radius * 1.22f, CollarLen);
+            // collars at the outer ends (support material), with a flat cap against the building / ship
+            if (collarA) AddCollar(verts, norms, uvs, supTris, P(s0), u, radius * 1.22f, CollarLen);
+            if (collarB) AddCollar(verts, norms, uvs, supTris, P(s1), -u, radius * 1.22f, CollarLen);
+            // elbows at bends (hull material), so the legs join without a gap
+            if (elbowA) AddBall(verts, norms, uvs, hullTris, P(s0), radius * 1.04f);
+            if (elbowB) AddBall(verts, norms, uvs, hullTris, P(s1), radius * 1.04f);
 
             // footings
             int feet = Mathf.Max(1, Mathf.FloorToInt(len / FootingSpacing));
@@ -153,34 +323,31 @@ namespace GameDevTV.RTS.Environment
                 Vector3 c = P(s);
                 AddFooting(verts, norms, uvs, supTris, new Vector3(c.x, g - 0.06f, c.z), c.y - radius * 0.7f);
             }
+            return true;
+        }
 
-            FixWinding(verts, norms, hullTris);
-            FixWinding(verts, norms, supTris);
-
-            // to local space of the parent
-            var lv = new Vector3[verts.Count]; var ln = new Vector3[verts.Count];
-            for (int i = 0; i < lv.Length; i++)
+        /// <summary>Smooth ball (elbow joint) at a bend.</summary>
+        static void AddBall(List<Vector3> v, List<Vector3> n, List<Vector2> uv, List<int> tris, Vector3 c, float r)
+        {
+            const int Lat = 8;
+            int b0 = v.Count;
+            for (int i = 0; i <= Lat; i++)
             {
-                lv[i] = parent.InverseTransformPoint(verts[i]);
-                ln[i] = parent.InverseTransformDirection(norms[i]).normalized;
+                float th = i / (float)Lat * Mathf.PI;
+                for (int k = 0; k <= Sides; k++)
+                {
+                    float ph = k / (float)Sides * Mathf.PI * 2f;
+                    var d = new Vector3(Mathf.Sin(th) * Mathf.Cos(ph), Mathf.Cos(th), Mathf.Sin(th) * Mathf.Sin(ph));
+                    v.Add(c + d * r); n.Add(d); uv.Add(new Vector2(k / (float)Sides, i / (float)Lat));
+                }
             }
-            var mesh = new Mesh { name = "PressurizedTube" };
-            mesh.indexFormat = IndexFormat.UInt32;
-            mesh.SetVertices(lv); mesh.SetNormals(ln); mesh.SetUVs(0, uvs);
-            mesh.subMeshCount = 2;
-            mesh.SetTriangles(hullTris, 0); mesh.SetTriangles(supTris, 1);
-            mesh.RecalculateBounds();
-
-            var go = new GameObject("TubeVisual");
-            go.transform.SetParent(parent, false);
-            go.AddComponent<MeshFilter>().sharedMesh = mesh;
-            var mr = go.AddComponent<MeshRenderer>();
-            mr.sharedMaterials = new[] { HullMaterial(solid), support };
-            mr.shadowCastingMode = ShadowCastingMode.Off;
-            mr.receiveShadows = false;
-            mr.lightProbeUsage = LightProbeUsage.Off;
-            mr.reflectionProbeUsage = ReflectionProbeUsage.Off;
-            return mr;
+            for (int i = 0; i < Lat; i++)
+                for (int k = 0; k < Sides; k++)
+                {
+                    int i0 = b0 + i * (Sides + 1) + k, i1 = i0 + 1, i2 = i0 + Sides + 1, i3 = i2 + 1;
+                    tris.Add(i0); tris.Add(i1); tris.Add(i2);
+                    tris.Add(i1); tris.Add(i3); tris.Add(i2);
+                }
         }
 
         /// <summary>Flip any triangle whose face normal disagrees with its vertex normals, so every face points outward.</summary>

@@ -141,6 +141,7 @@ namespace GameDevTV.RTS.MainGame
             public Vector3 ShipPos;
             public StarshipRoom ShipRoom;
             public int ShipSlot = -1;
+            public int HoldVer = -1;
             public int ShipVer;
             public bool ShipFaced;
             public List<Renderer> SuitParts;   // PK 42D v2: indoor jumpsuit parts on the bones
@@ -451,6 +452,7 @@ namespace GameDevTV.RTS.MainGame
                 return;
             }
             System.Array.Clear(roomFill, 0, roomFill.Length);
+            StarshipFurniture.SetHoldQuarters(lastColony);
             bool open = MainGameStarshipInterior.IsOpen;
             float far = inside.Far;
             int ver = inside.Version;
@@ -489,8 +491,9 @@ namespace GameDevTV.RTS.MainGame
                 {
                     EnterShip(d, want, slot, far, ver);
                 }
-                if (want != d.ShipRoom || slot != d.ShipSlot)
+                if (want != d.ShipRoom || slot != d.ShipSlot || (want == StarshipRoom.Bunks && d.HoldVer != StarshipFurniture.HoldVersion))
                 {
+                    d.HoldVer = StarshipFurniture.HoldVersion;
                     d.ShipRoom = want;
                     d.ShipSlot = slot;
                     if (d.ChatWith >= 0) EndChat(d, Time.unscaledTime);
@@ -680,7 +683,33 @@ namespace GameDevTV.RTS.MainGame
                     float dist = Vector3.Distance(cam.transform.position, head);
                     d.CueRoot.transform.localScale = Vector3.one * (CueCanvasScale * Mathf.Clamp(dist / 6f, 0.8f, 6f));
                 }
+                KeepCueInsideHull(d);
             }
+        }
+
+        /// <summary>Brian (2026-12-15): on the raised flight deck the chat bubble above a colonist's head stuck out through the hull in the All Decks view.
+        /// While the ship cutaway is open, a cue of someone aboard that would poke out is shrunk and set forward of the crew, over the cockpit windows,
+        /// so it stays inside the hull and does not cover the people.</summary>
+        static readonly Vector3[] cueCorners = new Vector3[4];
+        const float CueBesideScale = 0.42f;
+        const float CueBesideX = 8.55f;
+        const float CueBesideY = 7.35f;
+        static void KeepCueInsideHull(Dot d)
+        {
+            var inside = MainGameStarshipInterior.Current;
+            if (inside == null || !MainGameStarshipInterior.IsOpen || !d.InShip) return;
+            var rt = d.CueRoot.GetComponent<RectTransform>();
+            rt.GetWorldCorners(cueCorners);
+            float top = cueCorners[0].y;
+            for (int i = 1; i < 4; i++) top = Mathf.Max(top, cueCorners[i].y);
+            Vector3 ship = inside.ToShip(d.CueRoot.transform.position);
+            float rim = GameDevTV.RTS.Units.StarshipCommandPostMesh.AxisY + GameDevTV.RTS.Units.StarshipCommandPostMesh.RadiusAt(ship.x) * Mathf.Sin(52f * Mathf.Deg2Rad) - 0.08f;
+            float rimWorldY = inside.ToWorld(new Vector3(ship.x, rim, ship.z)).y;
+            if (top <= rimWorldY) return;
+            d.CueRoot.transform.localScale *= CueBesideScale;
+            var cam = Camera.main;
+            float side = cam != null && inside.ToShip(cam.transform.position).z > 0f ? 1f : -1f;
+            d.CueRoot.transform.position = inside.ToWorld(new Vector3(CueBesideX, CueBesideY, side * 3.2f));
         }
 
         void CreateCue(Dot d)
@@ -1278,12 +1307,19 @@ namespace GameDevTV.RTS.MainGame
         /// Brian t495u: waypoints that carry a walker round the Starship hull (never through it) between a and b;
         /// empty when the straight line is clear.
         /// </summary>
+        const float SurveyRouteExtraClearWorld = 0.4f;
+        const float SurveyStraightClearWorld = 0.6f;
+
         public void RouteAroundHull(Vector3 a, Vector3 b, List<Vector3> via)
         {
             via.Clear();
             var cp = CpVisual();
             if (cp == null || !GameDevTV.RTS.Units.StarshipCommandPostMesh.UseStarship) return;
-            GameDevTV.RTS.Units.StarshipCommandPostMesh.RouteAroundHull(cp, a, b, via);
+            // Survey pairs walk 0.22 either side of the route and sway up to 0.37: keep the whole walking line clear of the hull
+            // (grazing it hid a surveyor inside the ship), still round the nearer end.
+            GameDevTV.RTS.Units.StarshipCommandPostMesh.RouteAroundHull(cp, a, b, via,
+                GameDevTV.RTS.Units.StarshipCommandPostMesh.RouteClearWorld + SurveyRouteExtraClearWorld, false,
+                SurveyStraightClearWorld);
         }
 
         /// <summary>PK 31: where the Survey Team leaves from and comes back to (the Command Post door / airlock stair).</summary>
