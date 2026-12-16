@@ -61,7 +61,7 @@ namespace GameDevTV.RTS.MainGame
                 && !string.IsNullOrEmpty(block))
                 return "DO THIS: " + block + " (Then: " + objective + ")" + extra;
 
-            if (wantDrone && colony.MainGameStep == 0 && !lead.Contains("Orbital Scan"))
+            if (wantDrone && colony.MainGameStep == 0 && !lead.Contains("Orbital Scan") && colony.WantsOrbitalScanCard())
                 return lead + " Stuck? Orbital Scan pings the nearest ice." + extra;
 
             if (colony.MainGameStep == 4
@@ -164,7 +164,6 @@ namespace GameDevTV.RTS.MainGame
                 "FIRST: FIND ICE\n\n"
                 + "No ice means no water and no air. The Atmosphere Processor and Ice Aquifer cards stay locked until you find ice.\n\n"
                 + "Play Survey Team, paint a trail toward a yellow ?, press the green [OK], then unpause (Space or 1x) so the search can run. "
-                + "If you cannot see where to look, play Orbital Scan — it points to the nearest ice.\n\n"
                 + "For food: Click the Starship, then Enter Ship to build a Hydroponics Rack. Extra bunks are fitted the same way, not from these cards.";
         }
 

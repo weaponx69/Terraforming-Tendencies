@@ -603,7 +603,9 @@ namespace GameDevTV.RTS.MainGame
             }
         }
 
-        const float CutLo = -104f, CutHi = 52f;   // t565u: near-side skin stops just under the hold floor so the Crew Quarters in the hold show in the cutaway
+        // Brian t687u/t688u (2026-12-16): the cut shell used to stop at 52 degrees, 0.95 m below the crown, so the flat cut edge read as a false top.
+        // It now runs on over the far half of the roof to the crown (90 degrees); the near side and the near half of the roof stay open.
+        const float CutLo = -104f, CutHi = 90f;   // t565u: near-side skin stops just under the hold floor so the Crew Quarters in the hold show in the cutaway
 
         void Build()
         {

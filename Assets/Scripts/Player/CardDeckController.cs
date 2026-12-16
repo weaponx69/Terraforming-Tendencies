@@ -768,7 +768,7 @@ namespace GameDevTV.RTS.Player
             }
 
             // HGW-32 (t95u): until ice is found, hide Research and every other building card.
-            // Survey Team is already first; Orbital Scan is next. The cargo-hold Kilopower stays so starting power
+            // Survey Team is already first; Orbital Scan is next once researched (t690u). The cargo-hold Kilopower stays so starting power
             // is not blocked; hydro racks and crew quarters are cutaway jobs, not hand cards. The Power Cable card is
             // retired (PK 33): right-click a building and choose Connect Power instead.
             if (colony != null && colony.FindIceHandOnly)
@@ -783,8 +783,10 @@ namespace GameDevTV.RTS.Player
             }
 
             // Research: seat when no project is active and at least one Tier-2 id is still locked.
+            // Brian 2026-12-16 (t690u): hidden until a Science Lab is finished.
             if (!cancelled
                 && colony?.Research != null
+                && colony.ScienceLabCount > 0
                 && colony.Research.Active == MainGameResearchId.None
                 && colony.Research.HasLockedProject())
             {

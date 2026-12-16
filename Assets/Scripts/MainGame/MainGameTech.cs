@@ -29,14 +29,29 @@ namespace GameDevTV.RTS.MainGame
         {
             Research ??= new MainGameResearch();
             Research.Gate = ResearchGate;
+            Research.LabBuilt = () => ScienceLabCount > 0;
+        }
+
+        /// <summary>Brian 2026-12-16 (t690u): a finished lab marks the Science Lab node done (AnyOf ScienceLab, DONE line).</summary>
+        void SyncLabResearch()
+        {
+            if (MainGameStep >= 4) Unlocked.Add(MainGameBuildingId.ScienceLab);
+            if (Research != null && ScienceLabCount > 0 && !Research.IsUnlocked(MainGameResearchId.ScienceLab))
+                Research.Grant(MainGameResearchId.ScienceLab);
         }
 
         string ResearchGate(MainGameResearchId id)
         {
             var node = MainGameTechTree.Get(id);
             if (node == null) return null;
-            if (id == MainGameResearchId.ScienceLab && MainGameStep < 4)
-                return "Opens after " + MainGameData.BedsGoal + " beds (the landing kit comes first)";
+            // Brian 2026-12-16 (t690u): the Science Lab is built, not researched; it opens after the beds goal (step 4).
+            if (id == MainGameResearchId.ScienceLab)
+                return MainGameStep < 4
+                    ? "No research needed: the Science Lab card opens after " + MainGameData.BedsGoal + " beds"
+                    : "No research needed: build the Science Lab from your hand";
+            // Brian 2026-12-16 (t690u): no research of any kind until a Science Lab is finished.
+            if (ScienceLabCount == 0)
+                return "Needs a finished Science Lab";
             if (node.NeedsLab && ScienceLabCount == 0)
                 return "Needs a finished Science Lab";
             // PK 32 (b): tier 3 is for the industrial base after Keep Playing, and builds on a working tier 2.
@@ -71,8 +86,10 @@ namespace GameDevTV.RTS.MainGame
         /// <summary>Part C: one work hour in the labs (real-time clock).</summary>
         void TickResearchHour(List<string> log)
         {
-            if (Research == null || Research.Active == MainGameResearchId.None) return;
+            if (Research == null) return;
             WireResearchGate();
+            SyncLabResearch();
+            if (Research.Active == MainGameResearchId.None) return;
             int before = Research.WeeksRemaining;
             Research.AddLabHours(StaffedScientists(), log);
             ResearchPointsLastShift += Math.Max(0, before - Research.WeeksRemaining);
@@ -83,6 +100,7 @@ namespace GameDevTV.RTS.MainGame
         {
             if (Research == null) return;
             WireResearchGate();
+            SyncLabResearch();
             if (RealtimeClock)
             {
                 ApplyResearchUnlocks(log); // research already ran hour by hour
@@ -129,6 +147,9 @@ namespace GameDevTV.RTS.MainGame
                 if (!Research.IsUnlocked(n.Id)) continue;
                 foreach (var b in n.Unlocks) Unlocked.Add(b);
             }
+            // Brian 2026-12-16 (t690u): the Science Lab card is free after the beds goal; a built lab marks its node done.
+            if (MainGameStep >= 4 || ScienceLabCount > 0) Unlocked.Add(MainGameBuildingId.ScienceLab);
+            SyncLabResearch();
             _ = hadCo2Unlock;
         }
 
@@ -204,7 +225,7 @@ namespace GameDevTV.RTS.MainGame
         public static string ScienceLabCardText() =>
             $"<b>Science Lab</b>\nCosts <b>{MainGameData.ScienceLabMineralCost} Materials</b>, {MainGameData.BuildTimeText(MainGameBuildingId.ScienceLab)}.\n"
             + $"A Scientist on shift makes <b>1 research point every {MainGameData.LabHoursPerResearchPoint:0} lab-hours</b> (2 workdays).\n"
-            + "Needed for ISRU and Industry research. Needs power.";
+            + "No research needed. Finishing one opens the Research card (all research needs a lab). Needs power.";
 
         public static string SabatierPlantCardText() =>
             $"<b>Sabatier Plant</b>\nCosts <b>{MainGameData.SabatierMineralCost} Materials</b>, {MainGameData.BuildTimeText(MainGameBuildingId.SabatierPlant)}.\n"

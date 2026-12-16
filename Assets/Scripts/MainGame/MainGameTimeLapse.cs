@@ -10,8 +10,8 @@ namespace GameDevTV.RTS.MainGame
     /// so animations, building, movement, and week ticks all share one clock.
     /// Each colony week is <see cref="MainGameColonyTime.DaysPerWeek"/> colony days on the bar
     /// (survey overage + build progress); End Week still closes whole weeks for economy.
-    /// Default: <b>running at 1x</b> (Brian t479u/t481u, 2026-12-11: the game just runs; nothing starts paused). Space toggles
-    /// pause / 1x, a manual pause stays until the player resumes, and modals (briefings, Upgrade, planet map, pause menu)
+    /// Default: <b>running at 1x</b> (Brian t479u/t481u, 2026-12-11: the game just runs; nothing starts paused). Held Space runs time at the selected
+    /// HOLD SPEED (Brian t692u, 2026-12-16), a manual pause stays until the player resumes, and modals (briefings, Upgrade, planet map, pause menu)
     /// hold the clock and give it back at the speed it had (1x unless the player had paused it).
     /// </summary>
     public class MainGameTimeLapse : MonoBehaviour
@@ -527,22 +527,26 @@ namespace GameDevTV.RTS.MainGame
 
             // Keyboard jog: hold Space / 1–4. Pointer jog is owned by the HUD buttons.
             Speed? keySpeed = null;
+            bool spaceHold = false;
             if (kb.digit4Key.isPressed || kb.numpad4Key.isPressed) keySpeed = Speed.Fastest;
             else if (kb.digit3Key.isPressed || kb.numpad3Key.isPressed) keySpeed = Speed.Faster;
             else if (kb.digit2Key.isPressed || kb.numpad2Key.isPressed) keySpeed = Speed.Fast;
             else if (kb.digit1Key.isPressed || kb.numpad1Key.isPressed)
                 keySpeed = Speed.Normal;
-            else if (kb.spaceKey.wasPressedThisFrame && jogSource != JogSource.Pointer)
+            else if (kb.spaceKey.isPressed)
             {
-                // Brian t481u: Space toggles pause / 1x (it no longer runs the clock only while held).
-                TogglePause();
-                return;
+                // Brian t691u/t692u (2026-12-16: "The spacebar was supposed to make time pass at the selected time."):
+                // held Space runs time at the HOLD SPEED picked on the bottom timeline again (t411u). Item 38 (t481u) had
+                // made Space a pause / 1x toggle. Like the timeline bar, releasing Space gives the clock back to what it
+                // was: 1x, or the manual pause it was held from.
+                keySpeed = GameDevTV.RTS.UI.MainGameTimelineUI.RunSpeed;
+                spaceHold = true;
             }
 
             if (keySpeed != null)
             {
                 if (jogSource != JogSource.Pointer && (!jogHeld || CurrentSpeed != keySpeed.Value))
-                    BeginJog(keySpeed.Value, fromPointer: false);
+                    BeginJog(keySpeed.Value, fromPointer: false, holdOnly: spaceHold);
             }
             else if (jogSource == JogSource.Keyboard)
                 EndJog();

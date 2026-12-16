@@ -14,7 +14,8 @@ namespace GameDevTV.RTS.MainGame
         /// <summary>Survey paint overage costs 25% fewer colony days per extra hex.</summary>
         ExtendedSurvey = 4,
         // PK 26 research tree (APPROVED 2026-12-04, Brian t9u/t13u). Appended: saves store the int.
-        /// <summary>Survival: unlocks the Science Lab building (after the prologue beds goal).</summary>
+        /// <summary>Survival: the Science Lab. Brian 2026-12-16 (t690u): no research needed; the card opens after the beds
+        /// goal and this node is granted when the first lab is finished, so AnyOf ScienceLab still means "a lab exists".</summary>
         ScienceLab = 5,
         /// <summary>ISRU: unlocks the Regolith Processor.</summary>
         RegolithProcessing = 6,
@@ -62,6 +63,9 @@ namespace GameDevTV.RTS.MainGame
         MarsBornTraining = 31,
         MedicalBay = 32,
         SelfSustainingPopulation = 33,
+        // Brian 2026-12-16 (t690u): the Company Orbital Scan satellite card comes from research. Appended: saves store the int.
+        /// <summary>Survival: seats the Orbital Scan card. STARTING VALUE 2 pts, awaiting Brian's review.</summary>
+        OrbitalScan = 34,
     }
 
     /// <summary>PK 26 tiers, in tree order.</summary>
@@ -106,11 +110,14 @@ namespace GameDevTV.RTS.MainGame
         public static readonly MainGameTechNode[] Nodes =
         {
             new() { Id = MainGameResearchId.ScienceLab, Name = "Science Lab", Tier = MainGameTechTier.Survival, Points = 2,
-                Unlocks = new[] { MainGameBuildingId.ScienceLab }, What = "Science Lab building: a Scientist on shift makes research points" },
+                Unlocks = new[] { MainGameBuildingId.ScienceLab }, What = "Science Lab building (no research needed): a Scientist on shift makes research points" },
             new() { Id = MainGameResearchId.FasterBuild, Name = "Faster Build", Tier = MainGameTechTier.Survival, Points = 2, What = "Builds need 25% fewer crew-hours" },
             new() { Id = MainGameResearchId.LongerPowerReach, Name = "Longer Power Reach", Tier = MainGameTechTier.Survival, Points = 3, What = "Power reaches 3 tiles" },
             new() { Id = MainGameResearchId.ExtraScanType, Name = "Extra Scan Type", Tier = MainGameTechTier.Survival, Points = 2, What = "Scans name deposit types" },
             new() { Id = MainGameResearchId.ExtendedSurvey, Name = "Extended Survey", Tier = MainGameTechTier.Survival, Points = 2, What = "EVA suits carry 25% more suit-hours for long surveys" },
+            // Brian 2026-12-16 (t690u): the satellite card must be researched first. 2 pts is a STARTING VALUE awaiting Brian's review.
+            new() { Id = MainGameResearchId.OrbitalScan, Name = "Orbital Scan", Tier = MainGameTechTier.Survival, Points = 2, NeedsLab = true,
+                What = "Company Orbital Scan card: the satellite pings hidden ice and deposits" },
             new() { Id = MainGameResearchId.RegolithProcessing, Name = "Regolith Processing", Tier = MainGameTechTier.Isru, Points = 6, NeedsLab = true,
                 AnyOf = new[] { MainGameResearchId.ScienceLab },
                 Unlocks = new[] { MainGameBuildingId.RegolithProcessor }, What = "Regolith Processor: Materials and iron from the soil" },
@@ -242,6 +249,11 @@ namespace GameDevTV.RTS.MainGame
         public int WeeksRemaining { get; private set; }
         /// <summary>Colony-side gate (lab built, prologue finished). Returns a reason, or null when the node may start.</summary>
         public System.Func<MainGameResearchId, string> Gate;
+        /// <summary>Brian 2026-12-16 (t690u): true when a finished Science Lab exists. A built lab satisfies AnyOf ScienceLab
+        /// even when the (now research-free) Science Lab node was never researched.</summary>
+        public System.Func<bool> LabBuilt;
+        bool PrereqDone(MainGameResearchId p) =>
+            unlocked.Contains(p) || (p == MainGameResearchId.ScienceLab && LabBuilt != null && LabBuilt());
         readonly List<MainGameResearchId> justCompleted = new();
 
         public bool IsTierUnlocked(MainGameResearchTier tier) =>
@@ -270,7 +282,7 @@ namespace GameDevTV.RTS.MainGame
             if (node.AnyOf.Length > 0)
             {
                 bool any = false;
-                foreach (var p in node.AnyOf) if (unlocked.Contains(p)) { any = true; break; }
+                foreach (var p in node.AnyOf) if (PrereqDone(p)) { any = true; break; }
                 if (!any)
                 {
                     var names = new List<string>();
@@ -319,7 +331,13 @@ namespace GameDevTV.RTS.MainGame
                 unlocks = "  >  " + string.Join(" + ", names);
             }
             else if (n != null) unlocks = "  >  " + n.What;
-            if (unlocked.Contains(id)) { state = 0; return $"DONE  {name}{unlocks}"; }
+            if (unlocked.Contains(id) || (id == MainGameResearchId.ScienceLab && PrereqDone(id))) { state = 0; return $"DONE  {name}{unlocks}"; }
+            if (id == MainGameResearchId.ScienceLab)
+            {
+                // Brian 2026-12-16 (t690u): the lab is built from the hand, never researched.
+                state = 3;
+                return $"NO RESEARCH NEEDED  {name}{unlocks} · {Gate?.Invoke(id) ?? "build it from your hand"}";
+            }
             if (n != null && n.IsPlanned)
             {
                 state = 4;

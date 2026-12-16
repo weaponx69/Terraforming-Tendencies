@@ -908,7 +908,8 @@ namespace GameDevTV.RTS.MainGame
                 case 0:
                     wantDrone = true;
                     return "FIND ICE FIRST: play Survey Team, paint a trail toward a yellow ?, then [OK] and unpause (Space or 1x) so the search runs"
-                        + $" (on foot: {MainGameSurveyMission.TripSummary(MainGameSurveyMission.DefaultTileBudget)}). Orbital Scan points to the nearest ice.";
+                        + $" (on foot: {MainGameSurveyMission.TripSummary(MainGameSurveyMission.DefaultTileBudget)})."
+                        + (WantsOrbitalScanCard() ? " Orbital Scan points to the nearest ice." : "");
                 case 1:
                     suggestBuild = MainGameBuildingId.Aquifer;
                     return $"Build Ice Aquifer within 3 of ice ({MainGameData.MineralCost(MainGameBuildingId.Aquifer)} materials, {MainGameData.BuildTimeText(MainGameBuildingId.Aquifer)}). The Atmosphere Processor card is unlocked too: build it now or after the drill, but it only makes air once it is powered and has ice from an aquifer.";
@@ -1026,6 +1027,8 @@ namespace GameDevTV.RTS.MainGame
         public bool WantsOrbitalScanCard()
         {
             if (ContractCancelled) return false;
+            // Brian 2026-12-16 (t690u): the satellite card stays hidden until the Orbital Scan research is finished.
+            if (Research == null || !Research.IsUnlocked(MainGameResearchId.OrbitalScan)) return false;
             if (HasUnrevealedTargets()) return true;
             if (MainGameStep >= 4 && !SecondIceDrill())
             {
@@ -2102,7 +2105,8 @@ namespace GameDevTV.RTS.MainGame
                             Unlocked.Add(MainGameBuildingId.Greenhouse);
                             Unlocked.Add(MainGameBuildingId.Commons);
                             // PK 26: the Regolith Processor and CO2 Collector now come from research (Regolith
-                            // Processing; Sabatier Fuel). The Science Lab node opens here.
+                            // Processing; Sabatier Fuel). Brian 2026-12-16 (t690u): the Science Lab card opens here, no research.
+                            Unlocked.Add(MainGameBuildingId.ScienceLab);
                             MainGameStep = 4;
                             EnqueueUpgradeJuncture("prologue:4");
                             log.Add(MainGameGuidance.StepAdvancedNarration(MainGameStep));
@@ -2228,7 +2232,7 @@ namespace GameDevTV.RTS.MainGame
         }
 
         /// <summary>
-        /// HGW-32 (Brian t95u): until ice is found, the hand shows only Survey Team, Orbital Scan, and the cargo-hold
+        /// HGW-32 (Brian t95u): until ice is found, the hand shows only Survey Team (Orbital Scan once researched, t690u), and the cargo-hold
         /// Kilopower / Power Cable (so food racks and ship bunks in the cutaway, and starting power, stay usable).
         /// </summary>
         public bool FindIceHandOnly => !ContractCancelled && MainGameStep == 0 && !AnyRevealedIce();

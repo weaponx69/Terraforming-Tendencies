@@ -121,6 +121,7 @@ namespace GameDevTV.RTS.Tests
         {
             var c = Colony();
             c.RealtimeClock = true;
+            c.DebugPlaceComplete(8, MainGameBuildingId.ScienceLab); // t690u: research needs a finished lab
             Assert.IsTrue(c.Research.TryBegin(MainGameResearchId.FasterBuild, out string why), why);
             c.AssignJobs(null);
             int sci = c.StaffedScientists();

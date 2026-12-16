@@ -623,7 +623,8 @@ namespace GameDevTV.RTS.Tests
             Assert.AreEqual(MainGameBriefingTone.Progress, briefing.Tone);
             StringAssert.Contains("FIND ICE", briefing.Speech);
             StringAssert.Contains("Survey Team", briefing.Speech);
-            StringAssert.Contains("Orbital Scan", briefing.Speech);
+            // Brian 2026-12-16 (t690u): Orbital Scan must be researched first, so the opening briefing no longer offers it.
+            StringAssert.DoesNotContain("Orbital Scan", briefing.Speech);
             StringAssert.Contains("Click the Starship to go inside and build a Hydroponics Rack", briefing.Speech);
         }
 
@@ -1284,6 +1285,8 @@ namespace GameDevTV.RTS.Tests
             Assert.IsTrue(c.Research.IsTierUnlocked(MainGameResearchTier.Tier1));
             Assert.IsFalse(c.Research.IsUnlocked(MainGameResearchId.FasterBuild));
             Assert.IsFalse(c.Research.IsUnlocked(MainGameResearchId.ExtendedSurvey));
+            Assert.IsFalse(c.Research.TryBegin(MainGameResearchId.FasterBuild, out _), "t690u: no research before a Science Lab");
+            c.DebugPlaceComplete(8, MainGameBuildingId.ScienceLab);
             Assert.IsTrue(c.Research.TryBegin(MainGameResearchId.FasterBuild, out _));
             Assert.AreEqual(MainGameData.ResearchWeeks(MainGameResearchId.FasterBuild), c.Research.WeeksRemaining);
             int need = c.Research.WeeksRemaining;
@@ -5267,18 +5270,38 @@ namespace GameDevTV.RTS.Tests
         }
 
         [Test]
-        public void ResearchTree_ScienceLabNode_OpensAfterTwentyBeds_AndPutsTheLabInTheHand()
+        public void ResearchTree_ScienceLab_IsBuiltNotResearched_AndOpensResearch()
+        {
+            // Brian 2026-12-16 (t690u): the lab card opens after the beds goal with no research; research waits for a finished lab.
+            var c = MainGameColony.CreateLanding();
+            Assert.IsFalse(c.Unlocked.Contains(MainGameBuildingId.ScienceLab), "landing kit comes first");
+            Assert.IsFalse(c.Research.TryBegin(MainGameResearchId.ScienceLab, out _));
+            Assert.IsFalse(c.Research.HasLockedProject(), "no Research card before a lab");
+            var d = PastPrologue();
+            d.EndWeek(); // a tick syncs the step-4 lab card (saves/debug jumps that skipped the step-3 grant)
+            Assert.GreaterOrEqual(d.MainGameStep, 4);
+            Assert.IsTrue(d.Unlocked.Contains(MainGameBuildingId.ScienceLab), "lab card free after the beds goal");
+            Assert.IsFalse(d.Research.TryBegin(MainGameResearchId.ScienceLab, out _), "never researched");
+            Assert.IsFalse(d.Research.TryBegin(MainGameResearchId.FasterBuild, out _), "no research before a lab");
+            Assert.IsFalse(d.Research.HasLockedProject());
+            d.DebugPlaceComplete(8, MainGameBuildingId.ScienceLab);
+            Assert.IsTrue(d.Research.HasLockedProject(), "Research card after a finished lab");
+            Assert.IsNull(d.Research.WhyCannotBegin(MainGameResearchId.RegolithProcessing), "AnyOf ScienceLab met by a built lab");
+            Assert.IsNull(d.Research.WhyCannotBegin(MainGameResearchId.OrbitalScan));
+            d.EndWeek();
+            Assert.IsTrue(d.Research.IsUnlocked(MainGameResearchId.ScienceLab), "built lab marks the node done");
+            Assert.IsFalse(d.Unlocked.Contains(MainGameBuildingId.RegolithProcessor));
+        }
+
+        [Test]
+        public void OrbitalScanCard_HiddenUntilResearched()
         {
             var c = MainGameColony.CreateLanding();
-            Assert.IsNotNull(c.Research.WhyCannotBegin(MainGameResearchId.ScienceLab), "landing kit comes first");
-            Assert.IsFalse(c.Research.TryBegin(MainGameResearchId.ScienceLab, out _));
-            var d = PastPrologue();
-            Assert.IsTrue(d.Research.TryBegin(MainGameResearchId.ScienceLab, out var why), why);
-            Assert.AreEqual(2, d.Research.WeeksRemaining, "2 research points");
-            d.EndWeek(); d.EndWeek();
-            Assert.IsTrue(d.Research.IsUnlocked(MainGameResearchId.ScienceLab));
-            Assert.IsTrue(d.Unlocked.Contains(MainGameBuildingId.ScienceLab));
-            Assert.IsFalse(d.Unlocked.Contains(MainGameBuildingId.RegolithProcessor));
+            c.StartMainGame();
+            Assert.IsFalse(c.WantsOrbitalScanCard(), "t690u: no satellite in the opening");
+            Assert.AreEqual(2, MainGameResearch.PointsFor(MainGameResearchId.OrbitalScan), "starting value awaiting Brian's review");
+            c.Research.Grant(MainGameResearchId.OrbitalScan);
+            Assert.AreEqual(c.HasUnrevealedTargets(), c.WantsOrbitalScanCard(), "researched: seats whenever hidden targets are left");
         }
 
         [Test]
