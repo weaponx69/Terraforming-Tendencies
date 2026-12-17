@@ -569,9 +569,23 @@ namespace GameDevTV.RTS.UI.Components
         /// MainGame hand: show the mineral price. Grey the card when short but keep clicks —
         /// PlayBuildingCard shows the same failure message.
         /// </summary>
-        public void ApplyMainGameMinerals(int cost, int have)
+        /// <summary><paramref name="cargoText"/> (t737u): ship-cargo / corporation-drop line shown instead of the plain cost.</summary>
+        public void ApplyMainGameMinerals(int cost, int have, string cargoText = null)
         {
+            if (!string.IsNullOrEmpty(cargoText) && isActive && costLabel != null && cost <= 0)
+            {
+                costLabel.gameObject.SetActive(true);
+                costLabel.text = cargoText.Replace(" · ", "\n");
+                costLabel.color = new Color(0.62f, 0.9f, 1f, 1f);
+                return;
+            }
             if (cost <= 0 || !isActive) return;
+            if (!string.IsNullOrEmpty(cargoText) && cargoText.StartsWith("Corp drop", System.StringComparison.Ordinal) && have >= cost && costLabel != null)
+            {
+                ApplyMainGameMinerals(cost, have);
+                if (costLabel.gameObject.activeSelf) costLabel.text = costLabel.text.Replace("materials", "materials\ncorp drop");
+                return;
+            }
             bool shortStock = have < cost;
             if (costLabel != null)
             {

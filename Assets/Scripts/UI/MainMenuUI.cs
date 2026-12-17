@@ -48,6 +48,12 @@ namespace GameDevTV.RTS.UI
         bool ledgerCap;
         int ledgerSlot = -1;
         float planetPhase;
+        Texture2D planetTex;
+        Color[] planetPixels;
+        MainMenuArt.PlanetSpinner planetSpinner;
+        float planetPaintedPhase = -1f;
+        const float PlanetSpinRate = 4f;    // degrees of longitude per second
+        const float PlanetSpinStep = 1f / 30f;  // repaint at most 30 times a second
 
         /// <summary>True while the menu covers the game. The clock and the pause menu ignore Space / Esc meanwhile.</summary>
         public static bool IsOpen { get; private set; }
@@ -180,7 +186,12 @@ namespace GameDevTV.RTS.UI
             {
                 planetPhase += Time.unscaledDeltaTime;
                 planet.anchoredPosition = new Vector2(560f, -300f + Mathf.Sin(planetPhase * 0.35f) * 10f);
-                planet.localRotation = Quaternion.Euler(0f, 0f, planetPhase * 0.6f);
+                // Spin around the vertical (polar) axis by repainting the surface, instead of rolling the flat image around Z.
+                if (planetSpinner != null && planetPhase - planetPaintedPhase >= PlanetSpinStep)
+                {
+                    planetPaintedPhase = planetPhase;
+                    planetSpinner.Paint(planetTex, planetPixels, planetPhase * PlanetSpinRate);
+                }
             }
             if (UnityEngine.InputSystem.Keyboard.current != null
                 && UnityEngine.InputSystem.Keyboard.current.escapeKey.wasPressedThisFrame)
@@ -434,6 +445,10 @@ namespace GameDevTV.RTS.UI
             planet.sizeDelta = new Vector2(1500f, 1500f);
             planet.anchoredPosition = new Vector2(560f, -300f);
             planetImg.raycastTarget = false;
+            planetTex = planetImg.sprite.texture;
+            planetPixels = new Color[planetTex.width * planetTex.height];
+            planetSpinner = new MainMenuArt.PlanetSpinner(planetTex.width);
+            planetPaintedPhase = -1f;
 
             var scrim = MakeImage(root, "Scrim", MainMenuArt.SideScrim(new Color(MainMenuArt.DeepNavy.r, MainMenuArt.DeepNavy.g, MainMenuArt.DeepNavy.b, 0.94f)), Color.white);
             scrim.rectTransform.anchorMin = new Vector2(0f, 0f);
@@ -581,7 +596,7 @@ namespace GameDevTV.RTS.UI
                 {
                     if (t.name == "Main") t.text = used ? info.colonyName.ToUpperInvariant() : "EMPTY SLOT";
                     if (t.name == "Sub") t.text = used
-                        ? $"Week {info.shift}  ·  {info.status}  ·  saved {MainGameSaveSlots.SavedWhen(info)}"
+                        ? $"Day {info.shift * 7}  ·  {info.status}  ·  saved {MainGameSaveSlots.SavedWhen(info)}"
                         : (forContinue ? "Nothing saved here" : "Start a new colony here");
                 }
                 slotCards[i].button.interactable = forContinue ? used : true;
@@ -608,7 +623,7 @@ namespace GameDevTV.RTS.UI
                 pendingOverwrite = slot;
                 var info = MainGameSaveSlots.Read(slot);
                 confirmText.text = $"Slot {slot + 1} already holds {(info != null ? info.colonyName : "a colony")}"
-                    + (info != null ? $" (week {info.shift}, {info.status})" : "")
+                    + (info != null ? $" (day {info.shift * 7}, {info.status})" : "")
                     + ".\nStarting a new game here replaces it.";
                 confirmModal.SetActive(true);
                 confirmModal.transform.SetAsLastSibling();

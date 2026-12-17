@@ -79,7 +79,7 @@ namespace GameDevTV.RTS.MainGame
             {
                 int w = DependenceDeadlineWeek - Week;
                 if (w <= 3 && p >= target)
-                    log?.Add($"Contract deadline in {w} week{(w == 1 ? "" : "s")}: Earth Dependence is {p}%, the corporation needs it under {target}% by Week {DependenceDeadlineWeek}.");
+                    log?.Add($"Contract deadline in {(w) * 7} day{((w) * 7 == 1 ? "" : "s")}: Earth Dependence is {p}%, the corporation needs it under {target}% by day {DependenceDeadlineWeek * 7}.");
                 return;
             }
             if (p < target)
@@ -89,7 +89,7 @@ namespace GameDevTV.RTS.MainGame
                 DependenceTermMet = true;
                 log?.Add(wasAtRisk
                     ? $"Contract back on track: Earth Dependence is down to {p}%, under the {target}% the corporation asked for. The warning is cleared."
-                    : $"Contract term met: Earth Dependence is {p}%, under the {target}% the corporation asked for by Week {DependenceDeadlineWeek}.");
+                    : $"Contract term met: Earth Dependence is {p}%, under the {target}% the corporation asked for by day {DependenceDeadlineWeek * 7}.");
                 return;
             }
             if (DependenceGraceLeft < 0)
@@ -112,8 +112,8 @@ namespace GameDevTV.RTS.MainGame
         {
             int p = MainGameEarthDependence.DependencePercent(this);
             int left = Math.Max(1, DependenceGraceLeft);
-            return $"CONTRACT AT RISK: Earth Dependence is {p}%, the contract needed it under {MainGameDependenceContractData.DeadlineMaxPercent}% by Week {DependenceDeadlineWeek}. "
-                + $"{left} week{(left == 1 ? "" : "s")} left before the corporation cancels. Bring another need local (Details lists what still comes from Earth).";
+            return $"CONTRACT AT RISK: Earth Dependence is {p}%, the contract needed it under {MainGameDependenceContractData.DeadlineMaxPercent}% by day {DependenceDeadlineWeek * 7}. "
+                + $"{(left) * 7} day{((left) * 7 == 1 ? "" : "s")} left before the corporation cancels. Bring another need local (Details lists what still comes from Earth).";
         }
 
         /// <summary>Short pill text while the warning runs.</summary>
@@ -123,8 +123,8 @@ namespace GameDevTV.RTS.MainGame
             int target = MainGameDependenceContractData.DeadlineMaxPercent;
             int left = Math.Max(1, DependenceGraceLeft);
             if (p < target)
-                return $"Earth Dependence is down to {p}%, under {target}%. The warning clears at the end of this week.";
-            return $"Earth Dependence {p}%, the contract needs under {target}%. {left} week{(left == 1 ? "" : "s")} left before the corporation cancels. Bring another need local (see Details).";
+                return $"Earth Dependence is down to {p}%, under {target}%. The warning clears at the next 7-day report.";
+            return $"Earth Dependence {p}%, the contract needs under {target}%. {(left) * 7} day{((left) * 7 == 1 ? "" : "s")} left before the corporation cancels. Bring another need local (see Details).";
         }
 
         /// <summary>Banner chip for the terraforming meters row; empty once the term is met.</summary>
@@ -135,10 +135,10 @@ namespace GameDevTV.RTS.MainGame
             if (DependenceGraceLeft >= 0)
             {
                 int left = Math.Max(1, DependenceGraceLeft);
-                return $"CONTRACT AT RISK: EARTH under {target}% · {left} week{(left == 1 ? "" : "s")} left";
+                return $"CONTRACT AT RISK: EARTH under {target}% · {(left) * 7} day{((left) * 7 == 1 ? "" : "s")} left";
             }
             int w = DependenceWeeksToDeadline;
-            return $"Contract: EARTH under {target}% by Week {DependenceDeadlineWeek} ({w} week{(w == 1 ? "" : "s")})";
+            return $"Contract: EARTH under {target}% by day {DependenceDeadlineWeek * 7} ({(w) * 7} day{((w) * 7 == 1 ? "" : "s")})";
         }
 
         /// <summary>
@@ -150,11 +150,11 @@ namespace GameDevTV.RTS.MainGame
             if (!DependenceTermPending || DependenceDeadlineWeek < 0) return "";
             if (DependenceGraceLeft >= 0)
             {
-                if (DependenceUnderTarget) return " (back under target, warning clears at week's end)";
+                if (DependenceUnderTarget) return " (back under target, warning clears at the next 7-day report)";
                 int left = Math.Max(1, DependenceGraceLeft);
-                return $" (CONTRACT AT RISK, {left} week{(left == 1 ? "" : "s")} left)";
+                return $" (CONTRACT AT RISK, {(left) * 7} day{((left) * 7 == 1 ? "" : "s")} left)";
             }
-            return $" (need under {MainGameDependenceContractData.DeadlineMaxPercent}% by Week {DependenceDeadlineWeek})";
+            return $" (need under {MainGameDependenceContractData.DeadlineMaxPercent}% by day {DependenceDeadlineWeek * 7})";
         }
 
         /// <summary>Details panel line under the meter.</summary>
@@ -162,14 +162,14 @@ namespace GameDevTV.RTS.MainGame
         {
             if (!TerraformChapterActive || DependenceDeadlineWeek < 0 || ContractCancelled) return "";
             int target = MainGameDependenceContractData.DeadlineMaxPercent;
-            if (DependenceTermMet) return $"Contract term met: under {target}% by Week {DependenceDeadlineWeek}.";
+            if (DependenceTermMet) return $"Contract term met: under {target}% by day {DependenceDeadlineWeek * 7}.";
             if (DependenceGraceLeft >= 0)
             {
                 int g = Math.Max(1, DependenceGraceLeft);
-                return $"CONTRACT AT RISK: needs under {target}%, {g} week{(g == 1 ? "" : "s")} of grace left.";
+                return $"CONTRACT AT RISK: needs under {target}%, {(g) * 7} day{((g) * 7 == 1 ? "" : "s")} of grace left.";
             }
             int w = DependenceWeeksToDeadline;
-            return $"Contract: under {target}% by Week {DependenceDeadlineWeek} ({w} week{(w == 1 ? "" : "s")} left).";
+            return $"Contract: under {target}% by day {DependenceDeadlineWeek * 7} ({(w) * 7} day{((w) * 7 == 1 ? "" : "s")} left).";
         }
 
         // ── Save ────────────────────────────────────────────────────────────

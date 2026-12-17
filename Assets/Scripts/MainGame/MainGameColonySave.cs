@@ -64,6 +64,7 @@ namespace GameDevTV.RTS.MainGame
                 crewRequestName = crewRequestName ?? "",
                 extraCrewTotal = extraCrewTotal,
                 wasteWeeksOver = wasteWeeksOver,
+                countdownsInDays = RealtimeClock,
                 commonsFaithGain = commonsFaithGain,
                 siteOrderCounter = siteOrderCounter,
                 shuttleArrivals = shuttleArrivals,
@@ -174,9 +175,12 @@ namespace GameDevTV.RTS.MainGame
             CaptureCrewQuartersInto(s);
             CaptureReactorsInto(s);
             CaptureConnectPowerInto(s);
+            CaptureRoundVoteInto(s);
+            CapturePrologueCargoInto(s);
             CaptureShipBattery(s);
             CaptureStormPower(s);
             CaptureDependenceContract(s);
+            CaptureFmvBriefings(s);
             CaptureSupplyDrops(s);
             return s;
         }
@@ -284,6 +288,12 @@ namespace GameDevTV.RTS.MainGame
             extraCrewByType.Clear();
             foreach (var kv in s.extraCrewByType) extraCrewByType[(ColonistTrait)kv.key] = kv.value;
             wasteWeeksOver = s.wasteWeeksOver;
+            // PK item 44: countdowns saved in weeks (older saves) become days on the real-time clock, and back.
+            if (s.countdownsInDays != RealtimeClock)
+            {
+                int Conv(int v) => v <= 0 ? v : (RealtimeClock ? v * DaysPerOldWeek : Math.Max(1, (v + DaysPerOldWeek - 1) / DaysPerOldWeek));
+                wasteWeeksOver = Conv(wasteWeeksOver);
+            }
             commonsFaithGain = s.commonsFaithGain;
             siteOrderCounter = s.siteOrderCounter;
             shuttleArrivals = s.shuttleArrivals;
@@ -301,7 +311,9 @@ namespace GameDevTV.RTS.MainGame
                 if (!string.IsNullOrEmpty(kv.key)) upgradePointAwards[kv.key] = kv.value;
 
             TerraformChapterActive = s.terraformChapterActive;
+            ApplyRoundVote(s);
             ApplyDependenceContract(s);
+            ApplyFmvBriefings(s);
             ApplySupplyDrops(s);
             TerraformMilestone = s.terraformMilestone;
             PlanetAtmosphere = s.planetAtmosphere;
@@ -362,6 +374,13 @@ namespace GameDevTV.RTS.MainGame
             RestoreCrewQuartersFrom(s);
             RestoreReactorsFrom(s);
             RestoreConnectPowerFrom(s, Map);
+            RestorePrologueCargoFrom(s);
+            if (s.countdownsInDays != RealtimeClock)
+            {
+                int Conv(int v) => v <= 0 ? v : (RealtimeClock ? v * DaysPerOldWeek : Math.Max(1, (v + DaysPerOldWeek - 1) / DaysPerOldWeek));
+                foreach (var c in Roster) { c.RestWeeksLeft = Conv(c.RestWeeksLeft); c.SickWeeksLeft = Conv(c.SickWeeksLeft); }
+                foreach (var t in Board.Tiles) t.ScramLeft = Conv(t.ScramLeft);
+            }
         }
     }
 }

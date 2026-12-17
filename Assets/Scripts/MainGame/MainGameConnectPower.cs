@@ -54,6 +54,8 @@ namespace GameDevTV.RTS.MainGame
             public int Laid;
             /// <summary>Work seconds spent so far (hookups and rolling out). Saved as cableJobElapsed.</summary>
             public float Elapsed;
+            /// <summary>Ship cord tiles paid for this line (t737u); the rest was bought with Materials.</summary>
+            public int ShipCords;
         }
 
         CableJob cableJob;
@@ -233,21 +235,26 @@ namespace GameDevTV.RTS.MainGame
             return false;
         }
 
-        /// <summary>Finished tiles a new line may start from: running generators and anything already on a generator path.</summary>
+        /// <summary>
+        /// kW grid: finished tiles a new line may start from. Camp (no generator yet): the Starship and anything already on the
+        /// ship's grid. Otherwise anything on a grid with a generator or the Starship. A Starship line runs only to a generator grid.
+        /// Never from the target's own grid.
+        /// </summary>
         List<int> ConnectSources(int target, bool camp)
         {
             var list = new List<int>();
+            var own = PowerGridAt(target);
+            bool starship = Board.At(target).Building == MainGameBuildingId.CommandPost;
             foreach (var t in Board.Tiles)
             {
                 if (t.Index == target || t.Building == MainGameBuildingId.None || t.Broken || SiteOnTile(t.Index)) continue;
-                if (camp)
-                {
-                    if (t.Building == MainGameBuildingId.CommandPost) list.Add(t.Index);
-                    continue;
-                }
+                var g = PowerGridAt(t.Index);
+                if (g == null || (own != null && g == own)) continue;
                 if (IsReactor(t.Building) && !ReactorOutsideExclusion(t)) continue;
-                if (IsGeneratorNow(t) || (t.Building != MainGameBuildingId.CommandPost && HasGeneratorPath(t.Index)))
-                    list.Add(t.Index);
+                bool hasGen = g.Generators.Count > 0;
+                if (camp) { if (g.HasShip) list.Add(t.Index); continue; }
+                if (starship) { if (hasGen) list.Add(t.Index); continue; }
+                if (hasGen || g.HasShip) list.Add(t.Index);
             }
             return list;
         }
@@ -270,8 +277,9 @@ namespace GameDevTV.RTS.MainGame
             // real generator exists and it is not yet on a generator path. The camp never counts as its own source.
             if (t.Building == MainGameBuildingId.CommandPost) return AnyGeneratorOnBoard() && !HasGeneratorPath(tile);
             if (!MainGameData.Get(t.Building).NeedsPower) return false;
-            if (AnyGeneratorOnBoard()) return !GeneratorOrCampPath(tile, false);
-            return !GeneratorOrCampPath(tile, true);
+            // kW grid: hooked up means on a grid with the Starship or a generator.
+            var g = PowerGridAt(tile);
+            return g == null || (!g.HasShip && g.Generators.Count == 0);
         }
 
         /// <summary>
@@ -292,10 +300,10 @@ namespace GameDevTV.RTS.MainGame
             if (id == MainGameBuildingId.None || !MainGameData.Get(id).NeedsPower) return "";
             if (site || Board.At(tile).Building == MainGameBuildingId.None)
                 return "Finish construction first, then choose Connect Power.";
-            if (NeedsPowerConnection(tile)) return "";
             if (cableJob != null && cableJob.Target == tile)
                 return CableProgressTextFor(tile);
-            return "Already connected to power.";
+            if (NeedsPowerConnection(tile)) return "";
+            return PowerLineFor(tile);
         }
 
         // ── Route ───────────────────────────────────────────────────────────
@@ -321,7 +329,11 @@ namespace GameDevTV.RTS.MainGame
         }
 
         /// <summary>Plan a line to <paramref name="target"/>. False with a plain reason when it can't be done.</summary>
-        public bool PlanConnectPower(int target, out MainGameCablePlan plan, out string reason)
+        public bool PlanConnectPower(int target, out MainGameCablePlan plan, out string reason) =>
+            PlanConnectPower(target, -1, out plan, out reason);
+
+        /// <summary>Item 46: <paramref name="pickGrid"/> is a tile on the grid the player picked (-1 = nearest).</summary>
+        public bool PlanConnectPower(int target, int pickGrid, out MainGameCablePlan plan, out string reason)
         {
             plan = null;
             reason = "";
@@ -351,7 +363,8 @@ namespace GameDevTV.RTS.MainGame
             bool camp = !AnyGeneratorOnBoard();
             if (!NeedsPowerConnection(target))
             {
-                reason = "Already connected to power.";
+                reason = starship ? "The Starship is already on generator power." : PowerLineFor(target);
+                if (string.IsNullOrEmpty(reason)) reason = "Already connected to power.";
                 return false;
             }
             var sources = ConnectSources(target, camp);
@@ -361,6 +374,23 @@ namespace GameDevTV.RTS.MainGame
                 return false;
             }
 
+            if (pickGrid >= 0)
+            {
+                sources = FilterToGrid(sources, pickGrid);
+                if (sources.Count == 0)
+                {
+                    reason = "That source can't be reached from here.";
+                    return false;
+                }
+            }
+            return RouteCable(target, sources, camp, out plan, out reason);
+        }
+
+        /// <summary>Item 46: the cheapest cable route from <paramref name="target"/> to any of <paramref name="sources"/>.</summary>
+        bool RouteCable(int target, List<int> sources, bool camp, out MainGameCablePlan plan, out string reason)
+        {
+            plan = null;
+            reason = "";
             int reach = PowerReach();
             int nearest = int.MaxValue;
             foreach (int s in sources) nearest = Math.Min(nearest, Dist(target, s));
@@ -417,7 +447,7 @@ namespace GameDevTV.RTS.MainGame
                 int d = Dist(plan.Route[0], s);
                 if (d < bestD) { bestD = d; plan.Source = s; }
             }
-            plan.Cost = plan.Route.Count * ConnectPowerCostPerTile;
+            plan.Cost = CableMaterialsCost(plan.Route.Count); // ship cord first, then corp cord for Materials (t737u)
             plan.Seconds = CableLaySeconds(plan.Route.Count);
             return true;
         }
@@ -438,12 +468,21 @@ namespace GameDevTV.RTS.MainGame
             return picked;
         }
 
-        public bool TryStartConnectPower(int target, out string message)
+        public bool TryStartConnectPower(int target, out string message) =>
+            TryStartConnectPower(target, -1, false, out message);
+
+        /// <summary>Item 46: start a line from the picked grid (-1 = nearest); <paramref name="link"/> joins two grids.</summary>
+        public bool TryStartConnectPower(int target, int pickGrid, bool link, out string message)
         {
-            if (!PlanConnectPower(target, out var plan, out message)) return false;
+            MainGameCablePlan plan;
+            bool planned = link
+                ? PlanPowerLink(target, pickGrid, out plan, out message)
+                : PlanConnectPower(target, pickGrid, out plan, out message);
+            if (!planned) { NoteCableStartFailure(target, link, message); return false; } // t732u
             if (!ColonistsWorking)
             {
                 message = $"The crew is stopped until Satisfaction reaches {MainGameData.WorkThreshold}.";
+                NoteCableStartFailure(target, link, message); // t732u
                 return false;
             }
             var crew = PickCableCrew();
@@ -454,15 +493,19 @@ namespace GameDevTV.RTS.MainGame
                     if (CanTakeNewJob(c) && (c.Traits & BuilderSlot) != 0) free++;
                 message = $"No cable crew free: Connect Power needs {ConnectPowerCrewSize} free builders, {free} free"
                     + RefusersFor(BuilderSlot, null) + ".";
+                NoteCableStartFailure(target, link, message); // t732u
                 return false;
             }
             int have = GetStock(MainGameResourceId.Minerals);
-            if (have < plan.Cost || !TrySpendStock(MainGameResourceId.Minerals, plan.Cost))
+            if (have < plan.Cost)
             {
                 message = $"Need {plan.Cost} Materials for {plan.Route.Count} tiles of cable (have {have}).";
+                NoteCableStartFailure(target, link, message); // t732u
                 return false;
             }
-            cableJob = new CableJob { Target = target, Route = new List<int>(plan.Route) };
+            PayForCable(plan.Route.Count, out int cordsUsed, out _);
+            cableJob = new CableJob { Target = target, Route = new List<int>(plan.Route), ShipCords = cordsUsed };
+            ClearCableNotice(); // t732u
             foreach (int t in cableJob.Route) cableJob.RouteSet.Add(t);
             // Brian t476u/t477u: the crew really walks out to the source end before any cable goes down (the job used to
             // start the hookup at once while the dots were still at the ship, so nobody was ever seen laying it).
@@ -470,7 +513,7 @@ namespace GameDevTV.RTS.MainGame
                 if (c.TrySetState(ColonistState.Building, Week, cableJob.Route[0])) StampBuilderArrival(c, cableJob.Route[0]);
             lastCableStatus = CableStatusText();
             message = $"{NameList(crew)} head out to lay {plan.Route.Count} tiles of cable to the {CableJobTargetName()} "
-                + $"({MainGameWalk.DurationText(plan.Seconds)} of work once they reach the source, {plan.Cost} Materials).";
+                + $"({MainGameWalk.DurationText(plan.Seconds)} of work once they reach the source, {CableCostText(plan.Route.Count)}).";
             MainGameRadioChatter.OnCableCrewOut(crew, CableJobTargetName(), plan.Route.Count);
             CableJobChanged?.Invoke();
             return true;
@@ -536,8 +579,14 @@ namespace GameDevTV.RTS.MainGame
             if (target < 0 || target >= Board.Tiles.Count || Board.At(target).Building == MainGameBuildingId.None)
             {
                 int unlaid = cableJob.Route.Count - cableJob.Laid;
-                AddStock(MainGameResourceId.Minerals, unlaid * ConnectPowerCostPerTile);
-                log?.Add($"Cable job cancelled: the building is gone. {unlaid * ConnectPowerCostPerTile} Materials refunded.");
+                // Unlaid tiles were at the end of the line: give back the Materials paid for them first, then ship cord.
+                int corpTiles = cableJob.Route.Count - cableJob.ShipCords;
+                int corpBack = Math.Min(unlaid, corpTiles);
+                int cordsBack = unlaid - corpBack;
+                AddStock(MainGameResourceId.Minerals, corpBack * ConnectPowerCostPerTile);
+                ReturnShipCords(cordsBack);
+                log?.Add($"Cable job cancelled: the building is gone. {corpBack * ConnectPowerCostPerTile} Materials"
+                    + (cordsBack > 0 ? $" and {cordsBack} ship cord tiles" : "") + " refunded.");
                 EndCableJob();
                 return;
             }
@@ -582,8 +631,10 @@ namespace GameDevTV.RTS.MainGame
             string name = CableJobTargetName();
             if (done)
             {
+                MarkPowerDirty();
                 rtLog.Add($"{CableProgressText(n, n)} — the {name} is connected to power.");
                 MainGameRadioChatter.OnPowerConnected(name);
+                RecordCableRun(cableJob.Route); // item 46: Disconnect takes up this run as one piece
                 EndCableJob();
                 AssignJobs(null);
                 return true;
@@ -597,22 +648,29 @@ namespace GameDevTV.RTS.MainGame
 
         // ── Save / reset ────────────────────────────────────────────────────
 
-        void ResetConnectPowerForNewRun() => cableJob = null;
+        void ResetConnectPowerForNewRun()
+        {
+            cableJob = null;
+            ResetPowerRouting();
+        }
 
         public void CaptureConnectPowerInto(MainGameColonySnapshot s)
         {
             if (s == null) return;
+            CapturePowerRoutingInto(s);
             s.cableJobActive = cableJob != null;
             s.cableJobTarget = cableJob != null ? cableJob.Target : -1;
             s.cableJobRoute = cableJob != null ? cableJob.Route.ToArray() : new int[0];
             s.cableJobLaid = cableJob != null ? cableJob.Laid : 0;
             s.cableJobElapsed = cableJob != null ? cableJob.Elapsed : -1f;
+            s.cableJobShipCords = cableJob != null ? cableJob.ShipCords : 0;
         }
 
         /// <summary>Old slots (no fields) load with no job. Tiles are mapped like the rest of the snapshot.</summary>
         public void RestoreConnectPowerFrom(MainGameColonySnapshot s, Func<int, int> map)
         {
             cableJob = null;
+            RestorePowerRoutingFrom(s, map);
             if (s == null || !s.cableJobActive || s.cableJobRoute == null || s.cableJobRoute.Length == 0) return;
             int target = map != null ? map(s.cableJobTarget) : s.cableJobTarget;
             if (target < 0 || target >= Board.Tiles.Count || Board.At(target).Building == MainGameBuildingId.None) return;
@@ -625,6 +683,7 @@ namespace GameDevTV.RTS.MainGame
                 job.RouteSet.Add(t);
             }
             job.Laid = Math.Clamp(s.cableJobLaid, 0, job.Route.Count - 1);
+            job.ShipCords = Math.Clamp(s.cableJobShipCords, 0, job.Route.Count);
             // Older slots (laid by the week) carry no elapsed time: start the roll-out where the tiles already are.
             float spool = CableUnspoolSeconds(job.Route.Count);
             job.Elapsed = s.cableJobElapsed >= 0f

@@ -25,7 +25,7 @@ namespace GameDevTV.RTS.UI
         /// <summary>Width of the collapsed Details chip (t559u).</summary>
         public const float StatsChipWidth = 156f;
         /// <summary>Height of the single objective / hint pill above the card dock (t559u: was 76).</summary>
-        public const float HintBarHeight = 56f;
+        public const float HintBarHeight = 100f; // v2 2026-12-16: room for up to four lines so the POWER instruction shows (was 56)
 
         /// <summary>Keep the stats stack above the yellow hint + card dock.</summary>
         public static float StatsPanelBottomInset => AboveCardDockY + HintBarHeight + 10f;

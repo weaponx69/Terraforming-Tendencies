@@ -146,6 +146,9 @@ namespace GameDevTV.RTS.MainGame
             public bool ShipFaced;
             public List<Renderer> SuitParts;   // PK 42D v2: indoor jumpsuit parts on the bones
             public bool JumpsuitOn;
+            // HGW-168: drawn inside an open building cutaway (interior spot index, and which opening it was picked for).
+            public bool InHab;
+            public int HabSpot = -1, HabSerial = -1;
             // PK 42D v3: sit and lie-down poses on the Starship furniture (visual only).
             public bool SeatValid;
             public StarshipSeat Seat;
@@ -356,6 +359,7 @@ namespace GameDevTV.RTS.MainGame
             SyncSurveyTeam(colony);
             TickBrains(colony);
             UpdateShipInterior(dt);
+            UpdateBuildingInterior(dt); // HGW-168
             if (dt <= 0f) return;
             PrepareSteering();
             // Only walking dots need per-frame work; settled dots keep the position and visibility RefreshTargets gave them.
@@ -376,6 +380,7 @@ namespace GameDevTV.RTS.MainGame
                 }
             }
             UpdateWork(dt);
+            UpdatePodCrew(ctrl, colony);
         }
 
         // ── PK 42C: each colonist's own brain (visual layer: reads stats, never writes them) ──
@@ -478,10 +483,12 @@ namespace GameDevTV.RTS.MainGame
                 {
                     d.SpawnAboard = false;
                     if (d.InShip) { d.InShip = false; d.Elevated = false; d.ShipPath.Clear(); }
+                    if (d.InHab) continue; // HGW-168: shown inside an open building cutaway (UpdateBuildingInterior owns them)
                     if (d.JumpsuitOn) SetJumpsuit(d, false);
                     ClearPose(d); // left the ship: no furniture pose follows them out
                     continue;
                 }
+                if (d.InHab) continue; // HGW-168: on a Commons day off, drawn in the open Commons cutaway (UpdateBuildingInterior owns them)
                 var want = StarshipInteriorDeck.LivingRoom(
                     d.HasBrain ? d.Behaviour.Aboard : ColonistAboardSpot.Lounge,
                     d.ColonistId,
@@ -588,13 +595,151 @@ namespace GameDevTV.RTS.MainGame
             d.PoseW = 0f;
         }
 
+        // ── HGW-168: crew at home inside an open building cutaway (visual only: who lives where is unchanged) ──
+
+        readonly HashSet<int> habTaken = new HashSet<int>();
+
+        /// <summary>True while this colonist is drawn inside the open building cutaway.</summary>
+        public bool IsInBuildingInterior(int colonistId) => dots.TryGetValue(colonistId, out var d) && d.InHab;
+
+        /// <summary>Interior spot index of a colonist drawn inside the open building (tests and diagnostics), or -1.</summary>
+        public int BuildingInteriorSpot(int colonistId) => dots.TryGetValue(colonistId, out var d) && d.InHab ? d.HabSpot : -1;
+
+        readonly HashSet<int> dayOffIds = new HashSet<int>();
+
+        /// <summary>Is this settled indoor dot drawn inside the open cutaway? Habitat: housed on its tile. Commons: on their Commons
+        /// day off this shift (item 14), from wherever indoors they are (aboard too), unless resting, sick or on a shift in work hours.</summary>
+        bool ShowsIn(Dot d, BuildingInterior3D room)
+        {
+            if (d.T == null || d.ColonistId == ControlledId || !d.Placed || !d.Indoor || d.LiftWay >= 0 || d.PendingEnter || d.Progress < 1f) return false;
+            if (room.Layout.Crew == InteriorCrew.Residents) return d.Tile == room.Tile && !d.InShip;
+            if (!dayOffIds.Contains(d.ColonistId)) return false;
+            if (d.State == ColonistState.Resting || d.State == ColonistState.Sick) return false;
+            return d.State != ColonistState.Operating || MainGameWorkday.OffDuty;
+        }
+
+        /// <summary>
+        /// While a building cutaway is open, the colonists housed there (indoor, settled, on its tile) leave their hidden spot and
+        /// show inside in the indoor jumpsuit, each on their own berth, stool or floor spot (kept until they leave or the view
+        /// reopens). Closing the view, or a colonist heading out, puts things back exactly as before.
+        /// </summary>
+        void UpdateBuildingInterior(float dt)
+        {
+            var room = BuildingInterior3D.Open;
+            bool live = room != null && room.IsShown && room.Tile >= 0 && room.Layout != null;
+            habTaken.Clear();
+            dayOffIds.Clear();
+            if (live && room.Layout.Crew == InteriorCrew.CommonsDayOff && lastColony != null)
+                foreach (var c in lastColony.Roster) if (c.CommonsDayOff) dayOffIds.Add(c.Id);
+            if (live)
+                foreach (var d in dots.Values)
+                    if (d.InHab && d.HabSerial == room.Serial && d.HabSpot >= 0 && ShowsIn(d, room)) habTaken.Add(d.HabSpot);
+            foreach (var d in dots.Values)
+            {
+                if (d.T == null) continue;
+                if (!live || !ShowsIn(d, room)) { if (d.InHab) LeaveBuilding(d); continue; }
+                if (!d.InHab || d.HabSerial != room.Serial || d.HabSpot < 0)
+                {
+                    int spot = PickSpot(d, room.Layout, dt > 0f);
+                    if (spot < 0) { if (d.InHab) LeaveBuilding(d); continue; } // more crew than places: stays out of sight
+                    habTaken.Add(spot);
+                    d.HabSpot = spot;
+                    d.HabSerial = room.Serial;
+                    d.InHab = true;
+                    ClearPose(d);
+                }
+                PlaceInBuilding(d, room, dt);
+            }
+        }
+
+        int PickSpot(Dot d, IBuildingInteriorLayout layout, bool clockRunning)
+        {
+            bool bed = d.State == ColonistState.Resting || d.State == ColonistState.Sick
+                || (d.HasBrain && (d.Behaviour.Aboard == ColonistAboardSpot.Bunks || d.Behaviour.Aboard == ColonistAboardSpot.RestBay));
+            foreach (int i in layout.SpotOrder(bed, clockRunning))
+                if (!habTaken.Contains(i)) return i;
+            return -1;
+        }
+
+        void PlaceInBuilding(Dot d, BuildingInterior3D room, float dt)
+        {
+            var spot = room.Layout.Spot(d.HabSpot);
+            Transform root = room.Root;
+            d.Elevated = true;
+            SetJumpsuit(d, true);
+            d.T.position = root.TransformPoint(spot.Pos) + Vector3.up * DotLift;
+            d.ShipPath.Clear();
+            d.ShipFaced = true;
+            if (spot.IsSeat)
+            {
+                if (!d.SeatValid || d.Seat.Index != d.HabSpot || d.Seat.Pose != spot.Pose)
+                {
+                    d.Seat = spot.ToSeat(d.HabSpot);
+                    d.SeatValid = true;
+                    d.PoseVals = spot.Pose == SeatPose.Lie ? ColonistPoseMath.Lie(d.Seat) : ColonistPoseMath.Sit(d.Seat);
+                }
+                UpdatePose(d, root);
+                if (dt <= 0f && spot.Pose == SeatPose.Lie && d.Body != null)
+                {
+                    // Clock paused (no animation runs): lay them on the mattress at once instead of standing in the bunk.
+                    d.PoseShown = SeatPose.Lie;
+                    d.PoseW = 1f;
+                    d.StandRot = Quaternion.Euler(0f, d.PoseYaw, 0f);
+                    d.Body.position = d.T.position + d.LieOffsetW;
+                    d.Body.rotation = d.LieRotW;
+                    d.LieOverride = true;
+                }
+            }
+            else
+            {
+                d.SeatValid = false;
+                d.PoseWant = SeatPose.None;
+                Vector3 fw = root.TransformDirection(spot.Facing);
+                fw.y = 0f;
+                if (fw.sqrMagnitude > 1e-8f)
+                {
+                    d.FaceYaw = Quaternion.LookRotation(fw.normalized, Vector3.up).eulerAngles.y;
+                    d.FaceSeen = true;
+                    if (dt <= 0f && d.Body != null) d.Body.rotation = Quaternion.Euler(0f, d.FaceYaw, 0f);
+                }
+            }
+            SetDotShown(d, true);
+            if (d.SuitParts != null) ColonistJumpsuit.Apply(d.R, d.SuitParts, d.R.enabled, d.JumpsuitOn);
+        }
+
+        void LeaveBuilding(Dot d)
+        {
+            d.InHab = false;
+            d.HabSpot = -1;
+            d.HabSerial = -1;
+            if (d.InShip)
+            {
+                // Aboard the Starship (moved there, or shown in the Commons from aboard): its deck code re-seats them next frame.
+                if (d.LieOverride && d.Body != null) { d.Body.rotation = d.StandRot; d.LieOverride = false; }
+                ClearPose(d);
+                d.ShipVer = int.MinValue;
+                return;
+            }
+            d.Elevated = false;
+            if (d.LieOverride && d.Body != null) { d.Body.rotation = d.StandRot; d.LieOverride = false; }
+            ClearPose(d);
+            if (d.JumpsuitOn) SetJumpsuit(d, false);
+            // Still at home: back to the hidden indoor spot, out of sight as before the view opened.
+            if (d.Progress >= 1f && d.Indoor && d.LiftWay < 0 && !d.PendingEnter)
+            {
+                d.T.position = d.To;
+                SetDotShown(d, false);
+            }
+        }
+
+
         /// <summary>PK 42D v2: jumpsuit aboard, EVA suit outside (parts built on first use).</summary>
         static void SetJumpsuit(Dot d, bool on)
         {
             if (d.Body == null || d.R == null) return;
             if (on && d.SuitParts == null)
                 d.SuitParts = ColonistJumpsuit.Build(d.Body, d.ColonistId, d.R.sharedMaterials.Length > 0 ? d.R.sharedMaterials[0] : null);
-            bool want = on && ColonistJumpsuit.WearsJumpsuit(d.InShip);
+            bool want = on && ColonistJumpsuit.WearsJumpsuit(d.InShip, d.InHab);
             if (want == d.JumpsuitOn && (d.SuitParts == null || d.SuitParts.Count == 0 || d.SuitParts[0] == null || d.SuitParts[0].enabled == (want && d.R.enabled))) return;
             d.JumpsuitOn = want;
             ColonistJumpsuit.Apply(d.R, d.SuitParts, d.R.enabled, want);
@@ -898,6 +1043,7 @@ namespace GameDevTV.RTS.MainGame
                     if (d.Working || d.Carrying || d.HaulLeg != 0) StopWork(d);
                     continue;
                 }
+                if (d.State == ColonistState.Idle && IsPodCrewDot(d)) continue; // PK item 49: UpdatePodCrew drives them
                 bool eligible = d.State == ColonistState.Building && d.Placed && !d.Indoor && d.Tile >= 0
                                 && d.ColonistId != ctl && d.T != null && d.Body != null;
                 if (!eligible)
@@ -961,6 +1107,54 @@ namespace GameDevTV.RTS.MainGame
                         SyncWorkProps(d);
                         break;
                 }
+            }
+        }
+
+        static bool IsPodCrewDot(Dot d)
+        {
+            var ctrl = MainGameController.Instance;
+            var col = ctrl != null ? ctrl.Colony : null;
+            return col != null && col.IsPodCrewId(d.ColonistId);
+        }
+
+        /// <summary>
+        /// PK item 49 (visual only, follows the sim's leg): cargo pod haulers walk from the Starship door to the pod, stand at it
+        /// while unpacking (or dismantling the empty shell), and carry the crate back to the door. Released haulers go back
+        /// aboard through RefreshTargets like any idle crew.
+        /// </summary>
+        void UpdatePodCrew(MainGameController ctrl, MainGameColony colony)
+        {
+            if (colony == null || ctrl == null || !colony.SupplyPodActive || !colony.TryGetSupplyPodSpot(out Vector3 pod)) return;
+            int ctl = ControlledId;
+            foreach (var d in dots.Values)
+            {
+                if (d.ColonistId == ctl || d.T == null || !d.Placed || d.Indoor || d.LiftWay >= 0 || d.PendingEnter) continue;
+                if (!colony.TryGetPodCrewLeg(d.ColonistId, out int leg, out bool salvage)) continue;
+                if (!TryTileWorld(ctrl, d.Tile, out Vector3 center)) continue;
+                Vector3 door = CommandPostDoor(center, d.Slot < 0 ? 0 : d.Slot, out _);
+                Vector3 target;
+                if (leg == 2 && !salvage) target = door;
+                else
+                {
+                    Vector3 toShip = door - pod;
+                    toShip.y = 0f;
+                    toShip = toShip.sqrMagnitude > 1e-4f ? toShip.normalized : Vector3.forward;
+                    Vector3 side = Vector3.Cross(Vector3.up, toShip);
+                    target = pod + toShip * (MainGameSupplyDropVisual.PodScale * 1.25f) + side * (((d.ColonistId % 3) - 1) * 0.9f);
+                    target.y = pod.y + DotLift;
+                }
+                bool carry = leg == 2 && !salvage;
+                if (d.Carrying != carry || d.Working) { d.Carrying = carry; d.Working = false; SyncWorkProps(d); }
+                Vector3 off = target - d.T.position;
+                off.y = 0f;
+                if (off.sqrMagnitude < 0.03f)
+                {
+                    if (leg != 1) colony.NotePodCrewArrived(d.ColonistId, leg);
+                    continue;
+                }
+                Vector3 toGo = d.To - target;
+                toGo.y = 0f;
+                if (d.Progress >= 1f || toGo.sqrMagnitude > 0.03f) StartLeg(d, target, 0);
             }
         }
 
@@ -1143,6 +1337,8 @@ namespace GameDevTV.RTS.MainGame
                 if (c.Id == ControlledId) continue; // item 28 (d): the player is walking this one
                 if (surveyOut && c.State == ColonistState.Surveying) continue; // PK 31: placed by SyncSurveyTeam
                 if (c.State != ColonistState.Surveying) d.SurveyExitDone = false;
+                // PK item 49: a cargo pod hauler already out of the ship is walked by UpdatePodCrew.
+                if (!indoor && d.Placed && !d.Indoor && d.Tile == tile && d.LiftWay < 0 && !d.PendingEnter && colony.IsPodCrew(c)) continue;
                 if (d.Placed && d.Tile == tile && d.Indoor == indoor && (indoor || d.Slot == slot)) continue;
                 if (!TryTileWorld(ctrl, tile, out Vector3 center)) continue;
 
@@ -1317,9 +1513,24 @@ namespace GameDevTV.RTS.MainGame
             if (cp == null || !GameDevTV.RTS.Units.StarshipCommandPostMesh.UseStarship) return;
             // Survey pairs walk 0.22 either side of the route and sway up to 0.37: keep the whole walking line clear of the hull
             // (grazing it hid a surveyor inside the ship), still round the nearer end.
-            GameDevTV.RTS.Units.StarshipCommandPostMesh.RouteAroundHull(cp, a, b, via,
-                GameDevTV.RTS.Units.StarshipCommandPostMesh.RouteClearWorld + SurveyRouteExtraClearWorld, false,
+            // 2026-12-16: round the hull, the aft / forward flaps and the crew lift tower (not the removed airbags).
+            GameDevTV.RTS.Units.StarshipCommandPostMesh.RouteAroundHullAndLift(cp, a, b, via,
+                GameDevTV.RTS.Units.StarshipCommandPostMesh.RouteClearWorld + SurveyRouteExtraClearWorld,
                 SurveyStraightClearWorld);
+        }
+
+        /// <summary>Clearance (world units) a survey walking point keeps off the hull, flaps and lift tower.</summary>
+        public float SurveyClearWorld => GameDevTV.RTS.Units.StarshipCommandPostMesh.RouteClearWorld + SurveyRouteExtraClearWorld;
+
+        /// <summary>
+        /// 2026-12-16: a survey walking point that sits under the Starship (hull, flaps or lift tower) moved out to the clear
+        /// ground beside it, on the side facing <paramref name="toward"/>; unchanged when it is already clear.
+        /// </summary>
+        public Vector3 PushSurveySpotClear(Vector3 p, Vector3 toward)
+        {
+            var cp = CpVisual();
+            if (cp == null || !GameDevTV.RTS.Units.StarshipCommandPostMesh.UseStarship) return p;
+            return GameDevTV.RTS.Units.StarshipCommandPostMesh.PushOutForSurvey(cp, p, toward, SurveyClearWorld);
         }
 
         /// <summary>PK 31: where the Survey Team leaves from and comes back to (the Command Post door / airlock stair).</summary>
@@ -1909,8 +2120,11 @@ namespace GameDevTV.RTS.MainGame
                 {
                     float fallback = pos.y - DotLift;
                     float ground = ColonyTileGrid.SampleGroundY(pos);
-                    // Reject wild downward spikes only — climbing onto the landing-pad berm can exceed 1.5 world units.
-                    if (ground < fallback - 1.5f) ground = fallback;
+                    // Grounding fix (Brian t785u, 2026-12-17): the old rule kept the dot's own height whenever the sampled
+                    // ground was more than 1.5 units below it. A colonist leaving an open building cutaway (interior floor,
+                    // bunks) or the ship deck kept that raised height and walked on air. The sampler reads the visible
+                    // terrain mesh (plus the Starship pad), so trust it whenever it is a real number.
+                    if (float.IsNaN(ground) || float.IsInfinity(ground)) ground = fallback;
                     ground = PadGround(pos, ground);
                     d.GroundY = ground;
                     d.HasGround = true;

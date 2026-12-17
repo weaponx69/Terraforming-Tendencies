@@ -9,8 +9,8 @@ namespace GameDevTV.RTS.MainGame
     /// switched on by the controller) so unit-test colonies keep the weekly lump model.
     /// Every game hour: aquifers, Atmosphere Processors and breathing run at their weekly amounts / 168 (life support
     /// never stops); in work hours a crewed site gains one work hour. Every midnight the colony eats and makes waste
-    /// for that day. Mines, refineries, greenhouse/rack harvests, research, shuttle, storm, hazards and the contract
-    /// stay in the weekly settlement (EndWeek), which runs after day 7.
+    /// for that day. PK item 44: everything else that used to wait for the weekly settlement now runs continuously too
+    /// (MainGameContinuousTime.cs); the 7-day mark only writes the report and lands timed events.
     /// </summary>
     public sealed partial class MainGameColony
     {
@@ -25,6 +25,8 @@ namespace GameDevTV.RTS.MainGame
         bool rtWeekRolled = true;
         int rtHours, rtBreathed, rtWasteProcessed, rtDaysOverWaste;
         bool rtAirCritical, rtProcessorProduced;
+        /// <summary>PK item 44: air critical / processor produced since the last midnight settle (daily Faith and Satisfaction).</summary>
+        bool rtAirCriticalDay, rtProcessorProducedDay;
 
         /// <summary>Part C: crew-hours the pad needs (Materials x 2 + 8; set at placement, else worked out from the building).</summary>
         public static float SiteWorkHoursTotal(MainGameSite s)
@@ -76,6 +78,7 @@ namespace GameDevTV.RTS.MainGame
                 foreach (var t in Board.Tiles)
                 {
                     if (t.Building != MainGameBuildingId.Aquifer || t.Broken) continue;
+                    if (!IsPowered(t.Index)) continue; // 5 kW: a dark aquifer pumps nothing
                     int cap = MainGameData.Get(MainGameBuildingId.Aquifer).IceHarvestPerWeek;
                     int h = Get(rtAqHours, t.Index) + 1;
                     rtAqHours[t.Index] = h;
@@ -113,6 +116,7 @@ namespace GameDevTV.RTS.MainGame
                         rtProcAir[t.Index] = Get(rtProcAir, t.Index) + airDue;
                         AirProducedThisWeek += airDue;
                         rtProcessorProduced = true;
+                        rtProcessorProducedDay = true;
                     }
                 }
             }
@@ -125,6 +129,7 @@ namespace GameDevTV.RTS.MainGame
                 int take = Math.Min(breatheDue, Oxygen);
                 Oxygen -= take;
                 rtBreathed += breatheDue;
+                if (take < breatheDue) rtAirCriticalDay = true;
                 if (take < breatheDue && !rtAirCritical)
                 {
                     rtAirCritical = true;
@@ -148,9 +153,11 @@ namespace GameDevTV.RTS.MainGame
                 }
                 // Part C: ship fits, repairs and research also run hour by hour in work hours.
                 if (TickShipFitsHour(rtLog)) finished = true;
+                else NoteShipFitWaiting(rtLog);
                 TickRepairsHour(rtLog);
                 TickResearchHour(rtLog);
                 if (finished) AssignJobs(null);
+                AnnounceFinishedBuilds();
             }
 
             if (hourEnded == 23)
@@ -158,7 +165,73 @@ namespace GameDevTV.RTS.MainGame
                 var order = new List<MainGameColonist>(Roster);
                 EatAndWasteDay(order, ref rtWasteProcessed, ref rtDaysOverWaste);
             }
+            // PK item 44: the old weekly lump now runs continuously (hourly production, the colonist side at midnight).
+            SettleProductionHour();
+            if (hourEnded == 23) SettleDay();
             return finished;
+        }
+
+        int rtAnnounced;
+
+        /// <summary>
+        /// Builds and ship fit-outs that finished this hour: show the "Completed ..." line now as a corner note, and
+        /// radio it (Hydroponics already radios itself). The line stays in rtLog, so the 7-day report still lists it.
+        /// </summary>
+        void AnnounceFinishedBuilds()
+        {
+            if (rtAnnounced > rtLog.Count) rtAnnounced = 0; // the 7-day report emptied the log
+            for (; rtAnnounced < rtLog.Count; rtAnnounced++)
+            {
+                string line = rtLog[rtAnnounced];
+                if (string.IsNullOrEmpty(line) || !line.StartsWith("Completed ", StringComparison.Ordinal)) continue;
+                GameDevTV.RTS.UI.MainGameHUD.Instance?.PrependNote(line);
+                string name = line.Substring("Completed ".Length);
+                int cut = name.IndexOf(':');
+                if (cut > 0) name = name.Substring(0, cut);
+                name = name.Trim();
+                if (name.IndexOf("Hydroponics", StringComparison.OrdinalIgnoreCase) < 0)
+                    MainGameRadioChatter.OnBuildingOnline(name);
+            }
+            AnnounceVehicleResearch();
+        }
+
+        int vehicleResearchAnnounced;
+
+        /// <summary>
+        /// Brian t744u-t745u: when Pressurized Rover or Hopper finishes researching, say where to build it (corner note).
+        /// Text only; no rule changes.
+        /// </summary>
+        void AnnounceVehicleResearch()
+        {
+            if (vehicleResearchAnnounced > rtLog.Count) vehicleResearchAnnounced = 0; // the 7-day report emptied the log
+            for (; vehicleResearchAnnounced < rtLog.Count; vehicleResearchAnnounced++)
+            {
+                string line = rtLog[vehicleResearchAnnounced];
+                if (string.IsNullOrEmpty(line) || !line.StartsWith("Research complete: ", StringComparison.Ordinal)) continue;
+                string what = line.Substring("Research complete: ".Length).Trim();
+                MainGameVehicle v = what == "Pressurized Rover" ? MainGameVehicle.PressurizedRover
+                    : what == "Hopper" ? MainGameVehicle.Hopper : MainGameVehicle.None;
+                if (v == MainGameVehicle.None || HasVehicle(v)) continue;
+                VehicleCost(v, out int iron, out int mats);
+                string note = v == MainGameVehicle.Hopper
+                    ? $"Hopper unlocked - open the Planet Map (top right) to build it ({iron} Iron, {mats} Materials). It reaches the polar caps."
+                    : $"Pressurized Rover unlocked - open the Planet Map (top right) to build it ({iron} Iron, {mats} Materials).";
+                GameDevTV.RTS.UI.MainGameHUD.Instance?.PrependNote(note);
+            }
+        }
+
+        string rtLastFitWait = "";
+
+        /// <summary>Ship fit-out with nobody working it this work hour: say why, once, until it changes.</summary>
+        void NoteShipFitWaiting(List<string> log)
+        {
+            string why = ShipJobActive ? ShipFitWaitText() : "";
+            if (string.IsNullOrEmpty(why)) { rtLastFitWait = ""; return; }
+            string job = HydroJobActive ? $"Hydroponics Rack {HydroJobRack() + 1}" : $"Crew Quarters {CrewQuartersJob() + 1}";
+            string line = $"{job} {why}.";
+            if (line == rtLastFitWait) return;
+            rtLastFitWait = line;
+            log?.Add(line);
         }
 
         /// <summary>EndWeek in real-time mode: hand over the hourly log and flags, and mark the week rolled.</summary>
@@ -170,7 +243,7 @@ namespace GameDevTV.RTS.MainGame
             processorProduced = rtProcessorProduced;
             wasteProcessed = rtWasteProcessed;
             daysOverWaste = rtDaysOverWaste;
-            if (AirProducedThisWeek > 0) log.Add($"+{AirProducedThisWeek} air this week from the Atmosphere Processor.");
+            if (AirProducedThisWeek > 0) log.Add($"+{AirProducedThisWeek} air over the last 7 days from the Atmosphere Processor.");
             rtWeekRolled = true;
         }
     }

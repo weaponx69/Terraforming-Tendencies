@@ -229,7 +229,7 @@ namespace GameDevTV.RTS.MainGame
                     int done = colony.CrewQuartersWeeksDoneOf(q);
                     int total = System.Math.Max(1, colony.CrewQuartersWeeksTotalOf(q));
                     return new StarshipBay(deck, bay, StarshipBayKind.CrewQuartersKit,
-                        QuartersName(q), $"Fitting · week {done} of {total}",
+                        QuartersName(q), $"Fitting · {done} of {total} crew-hours" + (colony != null && colony.ShipFitWaitText().Length > 0 ? " · " + colony.ShipFitWaitText() : ""),
                         $"Builders have carried the crates out and are fitting {per} bunks in this bay. The bunks count as beds when the work finishes.");
                 case MainGameHydroRackState.Complete:
                     return new StarshipBay(deck, bay, StarshipBayKind.CrewQuarters,

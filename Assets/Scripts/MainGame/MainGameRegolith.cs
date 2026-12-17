@@ -42,6 +42,8 @@ namespace GameDevTV.RTS.MainGame
                 iron += MainGameData.RegolithProcessorIronPerWeek
                         + (Research != null && Research.IsUnlocked(MainGameResearchId.IronFromRegolith) ? MainGameTechData.IronFromRegolithBonusPerWeek : 0);
             }
+            mats = Slice("rego:m", mats); // PK item 44: weekly amounts, sliced per hour on the real-time clock
+            iron = Slice("rego:i", iron);
             if (mats > 0)
             {
                 AddStock(MainGameResourceId.Minerals, mats);
@@ -68,7 +70,7 @@ namespace GameDevTV.RTS.MainGame
             if (sb == null || n == 0) return;
             sb.Append("MATERIALS · ").Append(GetStock(MainGameResourceId.Minerals))
                 .Append(" · Regolith Processors ").Append(n)
-                .Append(" · +").Append(RegolithMaterialsThisWeek).Append(" last week (up to +")
+                .Append(" · +").Append(RegolithMaterialsThisWeek).Append(" in the last 7 days (up to +")
                 .Append(n * MainGameData.RegolithProcessorMaterialsPerWeek).Append(')')
                 .AppendLine();
         }
@@ -79,13 +81,13 @@ namespace GameDevTV.RTS.MainGame
             var info = MainGameData.Get(MainGameBuildingId.RegolithProcessor);
             return $"<b>Regolith Processor</b>\n"
                 + $"Costs <b>{MainGameData.RegolithProcessorMineralCost} Materials</b>, {MainGameData.BuildTimeText(MainGameBuildingId.RegolithProcessor)}.\n"
-                + $"Makes <b>+{MainGameData.RegolithProcessorMaterialsPerWeek} Materials</b> and +{MainGameData.RegolithProcessorIronPerWeek} iron every week from the iron-rich soil.\n"
+                + $"Makes <b>+{MainGameData.RegolithProcessorMaterialsPerWeek} Materials</b> and +{MainGameData.RegolithProcessorIronPerWeek} iron every 7 days from the iron-rich soil, a little at a time.\n"
                 + "Any empty hex at any camp — no deposit needed.\n"
                 + "Needs power (dark in a dust storm unless a Windmill is within 2 tiles) and a Hauler or Generalist on shift.";
         }
 
         /// <summary>Short card-corner badge: what one processor makes a shift.</summary>
         public static string RegolithProcessorBadgeText() =>
-            $"+{MainGameData.RegolithProcessorMaterialsPerWeek} Mat\n+{MainGameData.RegolithProcessorIronPerWeek} iron\na week";
+            $"+{MainGameData.RegolithProcessorMaterialsPerWeek} Mat\n+{MainGameData.RegolithProcessorIronPerWeek} iron\nper 7 days";
     }
 }

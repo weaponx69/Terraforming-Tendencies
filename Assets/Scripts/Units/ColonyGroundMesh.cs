@@ -132,8 +132,8 @@ namespace GameDevTV.RTS.Units
             EnsureFresh();
             if (laserMesh != null) return laserMesh;
             var d = new Draft();
-            d.Disc(Vector3.zero, 2.3f, 0.04f, 24, Dirt);
-            d.Slope(0.04f, 2.22f, 0.36f, 1.72f, 24, Dirt);
+            d.SquarePad(1.82f, 0.04f, 0.025f, Dirt); // Item 50: square apron (was a round disc)
+            d.Slope(0.04f, 1.8f, 0.36f, 1.72f, 24, Dirt);
             d.Ring(0.36f, 1.35f, 1.74f, 24, Dirt);
             d.Slope(0.36f, 1.32f, 0.2f, 0.95f, 22, Pit);
             d.Ring(0.2f, 0.58f, 0.95f, 18, Pit);
@@ -154,8 +154,8 @@ namespace GameDevTV.RTS.Units
             EnsureFresh();
             if (stripMesh != null) return stripMesh;
             var d = new Draft();
-            d.Disc(Vector3.zero, 2.3f, 0.04f, 24, Dirt);
-            d.Slope(0.04f, 2.22f, 0.4f, 1.8f, 24, Dirt);
+            d.SquarePad(1.82f, 0.04f, 0.025f, Dirt); // Item 50: square apron (was a round disc)
+            d.Slope(0.04f, 1.82f, 0.4f, 1.8f, 24, Dirt);
             d.Ring(0.4f, 1.4f, 1.82f, 24, Dirt);
             d.Slope(0.4f, 1.36f, 0.22f, 0.95f, 22, Pit);
             d.Ring(0.22f, 0.55f, 0.95f, 18, Pit);
@@ -361,6 +361,39 @@ namespace GameDevTV.RTS.Units
                     verts[i] = mid + rot * (verts[i] - mid);
                     normals[i] = rot * normals[i];
                 }
+            }
+
+            /// <summary>
+            /// Item 50: crisp axis-aligned square foundation slab with a small chamfered (beveled) top edge.
+            /// The bottom sits on y = 0, so seating a building by its lowest renderer is unchanged.
+            /// </summary>
+            public void SquarePad(float half, float top, float bevel, int sub)
+            {
+                bevel = Mathf.Clamp(bevel, 0.005f, Mathf.Min(half * 0.5f, top * 0.8f));
+                float shoulder = top - bevel;
+                float inner = half - bevel;
+                // Straight sides from the ground up to the bevel shoulder.
+                Box(new Vector3(0f, shoulder * 0.5f, 0f), new Vector3(half * 2f, shoulder, half * 2f), sub);
+                Vector3[] outer = { new(-half, shoulder, -half), new(half, shoulder, -half), new(half, shoulder, half), new(-half, shoulder, half) };
+                Vector3[] edge = { new(-inner, top, -inner), new(inner, top, -inner), new(inner, top, inner), new(-inner, top, inner) };
+                // Chamfer: four sloped strips from the outer shoulder up to the inner top edge.
+                for (int e = 0; e < 4; e++)
+                {
+                    int e2 = (e + 1) % 4;
+                    Vector3 side = (outer[e] + outer[e2]) * 0.5f;
+                    side.y = 0f;
+                    Vector3 n = (side.normalized + Vector3.up).normalized;
+                    int i = verts.Count;
+                    verts.Add(outer[e]); verts.Add(outer[e2]); verts.Add(edge[e2]); verts.Add(edge[e]);
+                    for (int k = 0; k < 4; k++) normals.Add(n);
+                    tris[sub].Add(i); tris[sub].Add(i + 2); tris[sub].Add(i + 1);
+                    tris[sub].Add(i); tris[sub].Add(i + 3); tris[sub].Add(i + 2);
+                }
+                // Flat top.
+                int t0 = verts.Count;
+                for (int k = 0; k < 4; k++) { verts.Add(edge[k]); normals.Add(Vector3.up); }
+                tris[sub].Add(t0); tris[sub].Add(t0 + 2); tris[sub].Add(t0 + 1);
+                tris[sub].Add(t0); tris[sub].Add(t0 + 3); tris[sub].Add(t0 + 2);
             }
 
             public void Disc(Vector3 center, float radius, float y, int segments, int sub)

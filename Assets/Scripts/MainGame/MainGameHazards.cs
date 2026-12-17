@@ -341,7 +341,7 @@ namespace GameDevTV.RTS.MainGame
             if (r.Hazard == MainGameHazard.None || r.Chance <= 0f) return "";
             string up = r.Strain > 0 ? $" (↑ {StrainShort(r.Category)})" : "";
             return r.Strong
-                ? $"risk {Pct(r.Chance)} {HazardName(r.Hazard)} in {ImpendingLeadShifts} weeks{up}"
+                ? $"risk {Pct(r.Chance)} {HazardName(r.Hazard)} in {(ImpendingLeadShifts) * 7} days{up}"
                 : $"risk {Pct(r.Chance)} {HazardName(r.Hazard)}{up}";
         }
 
@@ -352,10 +352,10 @@ namespace GameDevTV.RTS.MainGame
                 return withGeneral ? "Risk: " + GeneralRiskText() + "." : "";
             string what = HazardName(r.Hazard);
             string s = r.Strong
-                ? $"Risk (strong card): {Pct(r.Chance)} chance of a {what}, announced {ImpendingLeadShifts} weeks ahead"
+                ? $"Risk (strong card): {Pct(r.Chance)} chance of a {what}, announced {(ImpendingLeadShifts) * 7} days ahead"
                 : $"Risk: {Pct(r.Chance)} {what} ({RepairShiftsFor(r.Hazard)} crew-hour repair)";
             if (r.Strain > 0)
-                s += $" — up from {Pct(r.BaseChance)} (↑ {StrainName(r.Category)}; eases after {QuietShiftsBeforeDecay} quiet weeks)";
+                s += $" — up from {Pct(r.BaseChance)} (↑ {StrainName(r.Category)}; eases after {QuietShiftsBeforeDecay * 7} quiet days)";
             if (withGeneral) s += " · " + GeneralRiskText();
             return s + ".";
         }
@@ -458,8 +458,8 @@ namespace GameDevTV.RTS.MainGame
             var lines = new List<string>();
             int max = MainGameHazardData.QuietShiftsBeforeDecay;
             string Easing(MainGameStrain s) => s.Quiet >= max
-                ? "easing, one point a week"
-                : $"starts easing in {max + 1 - s.Quiet} week{(max + 1 - s.Quiet == 1 ? "" : "s")}";
+                ? "easing, one point every 7 days"
+                : $"starts easing in {(max + 1 - s.Quiet) * 7} day{((max + 1 - s.Quiet) * 7 == 1 ? "" : "s")}";
             foreach (MainGameRiskCategory cat in Enum.GetValues(typeof(MainGameRiskCategory)))
             {
                 if (cat == MainGameRiskCategory.None || cat == MainGameRiskCategory.Vehicles) continue;
@@ -561,12 +561,12 @@ namespace GameDevTV.RTS.MainGame
                 var s = planetSectors[index];
                 if (s.Founded && s.TravelShiftsLeft <= 0) { s.Founded = false; s.TravelShiftsLeft = 1; }
                 else s.TravelShiftsLeft++;
-                text = $"Stranded crew: the rover broke down on the way to {where}. The crew waits one more week; the rover needs {repair} weeks of repairs.";
+                text = $"Stranded crew: the rover broke down on the way to {where}. The crew waits 7 more days; the rover needs {(repair) * 7} days of repairs.";
             }
             else if (hop)
-                text = $"Rough landing at {where}: the hopper's legs buckled. It is grounded for {repair} weeks of repairs.";
+                text = $"Rough landing at {where}: the hopper's legs buckled. It is grounded for {(repair) * 7} days of repairs.";
             else
-                text = $"Vehicle breakdown on the run to {where}: the rover's drive motor failed. It is out of service for {repair} weeks.";
+                text = $"Vehicle breakdown on the run to {where}: the rover's drive motor failed. It is out of service for {(repair) * 7} days.";
             Count(r.Hazard);
             LastHazardNote = text;
             return text;
@@ -583,7 +583,7 @@ namespace GameDevTV.RTS.MainGame
             {
                 int lead = MainGameHazardData.ImpendingLeadShifts;
                 impendingHazards.Add(new MainGameImpendingHazard { Kind = risk.Hazard, ShiftsLeft = lead, Source = label });
-                LastHazardNote = $"Impending {MainGameHazardData.HazardName(risk.Hazard)}: {label} carries a risk the crew can see coming. It strikes in {lead} weeks.";
+                LastHazardNote = $"Impending {MainGameHazardData.HazardName(risk.Hazard)}: {label} carries a risk the crew can see coming. It strikes in {(lead) * 7} days.";
                 return LastHazardNote;
             }
             return Strike(risk.Hazard, label, cardBuilding, null);
@@ -656,7 +656,7 @@ namespace GameDevTV.RTS.MainGame
             if (h == MainGameHazard.SolarRadiationStorm)
             {
                 HazardPauseShifts = Math.Max(HazardPauseShifts, MainGameHazardData.RadiationPauseShifts);
-                text = $"Solar radiation storm{cause}: crews shelter indoors. Construction and repairs pause for {MainGameHazardData.RadiationPauseShifts} week.";
+                text = $"Solar radiation storm{cause}: crews shelter indoors. Construction and repairs pause for {MainGameHazardData.RadiationPauseShifts * 7} days.";
             }
             else
             {
@@ -679,12 +679,12 @@ namespace GameDevTV.RTS.MainGame
                     string bname = MainGameData.Get(t.Building).DisplayName;
                     text = h switch
                     {
-                        MainGameHazard.CaveIn => $"Cave-in{cause}: the ground under the {bname} gave way. It is offline until a crew shores it up ({repair} weeks).",
-                        MainGameHazard.CropWilt => $"Crop wilt{cause}: the {bname}'s crop failed. Growers replant it ({repair} week, no harvest meanwhile).",
-                        MainGameHazard.PowerOutage => $"Power outage{cause}: the {bname} tripped offline. A crew resets it ({repair} week).",
-                        MainGameHazard.PressureLeak => $"Pressure leak{cause}: the {bname} lost pressure and is sealed off until patched ({repair} weeks).",
-                        MainGameHazard.MeteoriteImpact => $"Meteorite impact{cause}: a fragment struck the {bname}. It is out of action until repaired ({repair} weeks).",
-                        _ => $"{Cap(name)}{cause}: the {bname} went offline. A crew repairs it ({repair} weeks)."
+                        MainGameHazard.CaveIn => $"Cave-in{cause}: the ground under the {bname} gave way. It is offline until a crew shores it up ({(repair) * 7} days).",
+                        MainGameHazard.CropWilt => $"Crop wilt{cause}: the {bname}'s crop failed. Growers replant it ({repair * 7} days, no harvest meanwhile).",
+                        MainGameHazard.PowerOutage => $"Power outage{cause}: the {bname} tripped offline. A crew resets it ({repair * 7} days).",
+                        MainGameHazard.PressureLeak => $"Pressure leak{cause}: the {bname} lost pressure and is sealed off until patched ({(repair) * 7} days).",
+                        MainGameHazard.MeteoriteImpact => $"Meteorite impact{cause}: a fragment struck the {bname}. It is out of action until repaired ({(repair) * 7} days).",
+                        _ => $"{Cap(name)}{cause}: the {bname} went offline. A crew repairs it ({(repair) * 7} days)."
                     } + extra;
                 }
                 else
@@ -849,9 +849,9 @@ namespace GameDevTV.RTS.MainGame
             AppendGroundLines(sb);
             foreach (var line in raised) sb.AppendLine(line);
             foreach (var ih in impendingHazards)
-                sb.AppendLine($"Impending {MainGameHazardData.HazardName(ih.Kind)} in {ih.ShiftsLeft} week{(ih.ShiftsLeft == 1 ? "" : "s")} ({ih.Source}).");
+                sb.AppendLine($"Impending {MainGameHazardData.HazardName(ih.Kind)} in {(ih.ShiftsLeft) * 7} day{((ih.ShiftsLeft) * 7 == 1 ? "" : "s")} ({ih.Source}).");
             if (HazardPauseShifts > 0)
-                sb.AppendLine("Radiation storm: outdoor work paused this week.");
+                sb.AppendLine("Radiation storm: outdoor work paused for now.");
             foreach (var t in Board.Tiles)
             {
                 if (!t.Broken) continue;
@@ -864,8 +864,8 @@ namespace GameDevTV.RTS.MainGame
                     ? $"{bname} offline ({why}): {NameList(crew)} repairing, {t.RepairLeft} crew-hours left."
                     : $"{bname} offline ({why}): waiting for a free Engineer or Builder.");
             }
-            if (RoverRepairShifts > 0) sb.AppendLine($"Rover under repair: {RoverRepairShifts} week{(RoverRepairShifts == 1 ? "" : "s")}.");
-            if (HopperRepairShifts > 0) sb.AppendLine($"Hopper under repair: {HopperRepairShifts} week{(HopperRepairShifts == 1 ? "" : "s")}.");
+            if (RoverRepairShifts > 0) sb.AppendLine($"Rover under repair: {(RoverRepairShifts) * 7} day{((RoverRepairShifts) * 7 == 1 ? "" : "s")}.");
+            if (HopperRepairShifts > 0) sb.AppendLine($"Hopper under repair: {(HopperRepairShifts) * 7} day{((HopperRepairShifts) * 7 == 1 ? "" : "s")}.");
             sb.AppendLine();
         }
 
@@ -887,7 +887,7 @@ namespace GameDevTV.RTS.MainGame
             for (int i = 0; i < impendingHazards.Count; i++)
             {
                 var ih = impendingHazards[i];
-                string when = ih.ShiftsLeft <= 1 ? "next week" : $"in {ih.ShiftsLeft} weeks";
+                string when = ih.ShiftsLeft <= 1 ? "within 7 days" : $"in {(ih.ShiftsLeft) * 7} days";
                 list.Add(MakeComplaint("impending:" + (int)ih.Kind + ":" + ih.Source, ih.ShiftsLeft <= 1 ? 2 : 1, PickSpeaker(i + 7),
                     $"A {MainGameHazardData.HazardName(ih.Kind)} is coming {when} — the price of the {ih.Source}. Keep an Engineer or Builder free to fix what it breaks."));
             }

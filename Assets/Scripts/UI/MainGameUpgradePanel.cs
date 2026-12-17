@@ -8,8 +8,9 @@ namespace GameDevTV.RTS.UI
 {
     /// <summary>
     /// Paused upgrade screen after a story step or terraform goal (PK items 10 and 13).
-    /// Reaching it awards Upgrade Points; spend them on any colonist's training or attributes,
-    /// or (after the prologue beds goal) on buildings together with Materials. Unspent points bank. Done closes it.
+    /// Reaching it awards Upgrade Points. HGW-178: colonists spend their own points by themselves and the crew's
+    /// approval vote and satisfaction update are shown here; the pool pays for buildings (after the prologue beds goal)
+    /// together with Materials. Unspent points bank. Done closes it.
     /// </summary>
     public class MainGameUpgradePanel : MonoBehaviour
     {
@@ -23,7 +24,8 @@ namespace GameDevTV.RTS.UI
         Transform buildingList;
         GameObject buildingsBlock;
         // Which attribute each colonist row's Raise button improves (key = colonist id).
-        readonly Dictionary<int, ColonistAttribute> attributePick = new Dictionary<int, ColonistAttribute>();
+        // HGW-178: this screen's crew self-upgrades and approval vote (built once per Upgrade screen by the colony).
+        MainGameRoundReport report;
         int buildingRowCount;
         bool open;
 
@@ -126,6 +128,7 @@ namespace GameDevTV.RTS.UI
             EnsureBuilt();
             if (colony == null || !colony.HasPendingUpgradeJuncture) return;
             titleText.text = MainGameUiText.SanitizeForTmp(colony.JunctureHeading(colony.PeekPendingUpgradeJuncture()));
+            report = colony.CloseRoundFor(colony.PeekPendingUpgradeJuncture());
             Rebuild(colony);
             root.SetActive(true);
             open = true;
@@ -162,15 +165,13 @@ namespace GameDevTV.RTS.UI
                 + $"Colony building pool: {pts}" + (earned > 0 ? $" (+{earned})" : "")
                 + (otherCamps ? "   Colonists at other camps keep theirs until you visit." : ""));
 
-            const string spend = "Each row is one person with their own points, which only they can spend. Train raises that person's skill. The attribute button chooses which trait Raise improves for that person. On-the-job XP can make training 1 point cheaper. Unspent points stay with that person. The colony pool pays for building upgrades.";
+            const string spend = "The round is over. Each colonist spent their own points on training and attributes, and the crew voted on how the colony is run. The colony pool pays for building upgrades.";
             hintText.text = MainGameUiText.SanitizeForTmp(
                 buildingsOn
                     ? spend + " Press Done when you are finished."
                     : spend + " Building upgrades unlock after " + MainGameData.BedsGoal + " beds are ready. Press Done when you are finished.");
 
-            MakeColumnHeaders(colonistList);
-            foreach (var c in colony.Roster)
-                AddColonistRow(colony, c, c.UpgradePoints);
+            AddRoundReport();
 
             if (!buildingsOn) return;
 
@@ -193,7 +194,7 @@ namespace GameDevTV.RTS.UI
             if (colony.HasFinishedMaterialsMine())
             {
                 AddBuildingRow(colony, "Deep-Core Mining Laser",
-                    $"{colony.MineHarvestFor()} Materials a week", colony.DeepCoreUpgradeTier, () =>
+                    $"{MainGameColony.PerDay(colony.MineHarvestFor())} Materials a day", colony.DeepCoreUpgradeTier, () =>
                     {
                         if (colony.TryUpgradeDeepCore(out string note))
                             MainGameHUD.Instance?.PrependNote(note);
@@ -208,63 +209,23 @@ namespace GameDevTV.RTS.UI
             }
         }
 
-        void AddColonistRow(MainGameColony colony, MainGameColonist c, int pts)
+        void AddRoundReport()
         {
-            var captured = c;
-            int skillPrice = MainGameColony.SkillTrainPrice(c, out bool discount);
-            bool maxed = MainGameData.SkillTrainPointCost(c.Skill) <= 0;
-            string next = maxed ? "" : MainGameColony.SkillTitle(c.Skill + 1);
-
-            var attrs = new System.Text.StringBuilder();
-            foreach (var a in MainGameColony.RolledAttributes)
-            {
-                if (attrs.Length > 0) attrs.Append("  ");
-                attrs.Append(MainGameColony.AttributeShort(a)).Append(' ')
-                    .Append(MainGameColony.ClampedAttribute(c.GetAttribute(a)));
-            }
-            string nextBit = maxed ? "" : $" · next: {next}" + (discount ? " (XP saves 1 pt)" : "");
-            string line = $"{c.FirstName} · {MainGameColony.SkillTitle(c.Skill)} {RoleOf(c)} · {c.Experience} XP{nextBit}\n<size=12>{attrs}   ·   <b>{pts} point{(pts == 1 ? "" : "s")}</b></size>";
-
-            RowButton train;
-            if (maxed)
-                train = new RowButton("Skill maxed", false, 230f, null);
-            else if (pts >= skillPrice)
-                train = new RowButton($"Train to {next} · {skillPrice} pt{(skillPrice == 1 ? "" : "s")}", true, 230f, () =>
-                {
-                    if (colony.TryUpgradeSkill(captured, out string note))
-                        MainGameHUD.Instance?.PrependNote(note);
-                    Rebuild(MainGameController.Instance?.Colony ?? colony);
-                });
-            else
-                train = new RowButton($"Train to {next} needs {skillPrice} (has {pts})", false, 230f, null);
-
-            if (!attributePick.TryGetValue(c.Id, out var pick)) pick = ColonistAttribute.Endurance;
-            int pickVal = MainGameColony.ClampedAttribute(c.GetAttribute(pick));
-            // Full name plus "next" so this is clearly a per-row cycle, not a cryptic "End 3 >".
-            var cycle = new RowButton($"{pick} {pickVal} · next", true, 190f, () =>
-            {
-                var list = MainGameColony.RolledAttributes;
-                int i = System.Array.IndexOf(list, pick);
-                attributePick[captured.Id] = list[(i + 1) % list.Length];
-                Rebuild(MainGameController.Instance?.Colony ?? colony);
-            });
-
-            int aPrice = MainGameColony.AttributeRaisePrice(c, pick);
-            RowButton raise;
-            if (aPrice <= 0)
-                raise = new RowButton($"{pick} maxed", false, 200f, null);
-            else if (pts >= aPrice)
-                raise = new RowButton($"Raise {pick} · {aPrice} pt{(aPrice == 1 ? "" : "s")}", true, 200f, () =>
-                {
-                    if (colony.TryRaiseAttribute(captured, pick, out string note))
-                        MainGameHUD.Instance?.PrependNote(note);
-                    Rebuild(MainGameController.Instance?.Colony ?? colony);
-                });
-            else
-                raise = new RowButton($"Raise {pick} needs {aPrice} (has {pts})", false, 200f, null);
-
-            // Do not tint every affordable row: that made every Train/Raise look selected at once.
-            MakeRow(colonistList, line, false, train, cycle, raise);
+            var r = report;
+            if (r == null) return;
+            string prev = r.HasPrevious ? $"   <size=12>(last round {r.PreviousApproval}%)</size>" : "";
+            MakeRow(colonistList,
+                $"<b>Colony Approval Vote</b>   {r.Approve} Approve | {r.Mixed} Mixed | {r.Disapprove} Disapprove   <b>{r.ApprovalPercent}% Approval</b>{prev}",
+                true);
+            string delta = r.HasPrevious
+                ? $"{(r.SatisfactionDelta >= 0 ? "+" : "")}{r.SatisfactionDelta}% vs last round"
+                : "first round on record";
+            MakeRow(colonistList, $"<b>Satisfaction Update</b>   {r.Satisfaction}% average morale ({delta})", false);
+            foreach (string line in r.Feedback)
+                MakeRow(colonistList, "<i>" + MainGameUiText.SanitizeForTmp(line) + "</i>", false);
+            MakeRow(colonistList, "<b>Crew self-upgrades</b>   <size=12>each colonist spent their own points</size>", true);
+            foreach (string line in r.CrewUpgrades)
+                MakeRow(colonistList, MainGameUiText.SanitizeForTmp(line), false);
         }
 
         void AddBuildingRow(MainGameColony colony, string name, string effect, int tier, System.Action apply)
@@ -310,17 +271,6 @@ namespace GameDevTV.RTS.UI
             // Stay paused unless the shift report's Next shift armed a run (Brian t672u / t691u).
             MainGameTimeLapse.Instance?.ReleaseBriefingHoldHonoringChoice();
             MainGameController.Instance?.TryCelebrateMainGameVictory();
-        }
-
-        static string RoleOf(MainGameColonist c)
-        {
-            foreach (ColonistTrait t in new[]
-            {
-                ColonistTrait.Grower, ColonistTrait.Engineer, ColonistTrait.Builder,
-                ColonistTrait.Scientist, ColonistTrait.Surveyor, ColonistTrait.Hauler, ColonistTrait.Generalist
-            })
-                if (c.Has(t)) return t.ToString();
-            return "Colonist";
         }
 
         static string Roman(int tier) => tier <= 0 ? "0" : tier == 1 ? "I" : "II";
@@ -396,40 +346,6 @@ namespace GameDevTV.RTS.UI
                 Width = width;
                 Click = click;
             }
-        }
-
-        void MakeColumnHeaders(Transform parent)
-        {
-            var row = new GameObject("ColumnHeaders", typeof(RectTransform), typeof(HorizontalLayoutGroup), typeof(LayoutElement));
-            row.transform.SetParent(parent, false);
-            var h = row.GetComponent<HorizontalLayoutGroup>();
-            h.padding = new RectOffset(8, 8, 2, 2);
-            h.spacing = 8f;
-            h.childAlignment = TextAnchor.MiddleLeft;
-            h.childForceExpandWidth = false;
-            h.childControlWidth = true;
-            h.childControlHeight = true;
-            row.GetComponent<LayoutElement>().minHeight = 22f;
-            row.GetComponent<LayoutElement>().preferredHeight = 24f;
-            void Head(string title, float width, bool flex)
-            {
-                var t = MakeLabel(row.transform, title, title, 13f, FontStyles.Bold);
-                t.color = new Color(0.78f, 0.84f, 0.92f, 1f);
-                t.alignment = flex ? TextAlignmentOptions.MidlineLeft : TextAlignmentOptions.Center;
-                var le = t.GetComponent<LayoutElement>();
-                if (flex)
-                    le.flexibleWidth = 1f;
-                else
-                {
-                    le.minWidth = width;
-                    le.preferredWidth = width;
-                    le.flexibleWidth = 0f;
-                }
-            }
-            Head("Colonist", 0f, true);
-            Head("Train skill", 230f, false);
-            Head("Attribute to raise", 190f, false);
-            Head("Raise that attribute", 200f, false);
         }
 
         void MakeRow(Transform parent, string label, bool highlight, params RowButton[] buttons)

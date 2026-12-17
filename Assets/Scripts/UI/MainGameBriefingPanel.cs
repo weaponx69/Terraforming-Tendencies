@@ -147,7 +147,7 @@ namespace GameDevTV.RTS.UI
         void ApplyChoiceButtons()
         {
             bool two = shiftChoiceMode;
-            string primary = gameOver ? "New game" : two ? "Next week" : "Continue";
+            string primary = gameOver ? "New game" : two ? "Next 7 days" : "Continue";
             SetPrimaryButton(cardContinueButton, cardContinueLabel, primary, two ? 168f : 140f);
             SetPrimaryButton(cutsceneContinueButton, cutsceneContinueLabel, primary, two ? 168f : 140f);
             SetPauseVisible(cardPauseButton, two);

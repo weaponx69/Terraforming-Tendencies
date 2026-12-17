@@ -131,7 +131,7 @@ namespace GameDevTV.RTS.UI
             list[5] = new StarshipBay(1, 0, StarshipBayKind.CrewDeck, "Crew Deck", $"Bunks 1–{half}", crewDesc);
             list[6] = new StarshipBay(1, 1, StarshipBayKind.CrewDeck, "Crew Deck", $"Bunks {half + 1}–{crew}", crewDesc);
             list[7] = new StarshipBay(1, 2, StarshipBayKind.RestBay, "Rest Bay", "Recovery bay",
-                "Where worn-out colonists recover for a week, in any free ship bunk or Habitat bed. Locked: it stays as it is.");
+                "Where worn-out colonists recover for 7 days, in any free ship bunk or Habitat bed. Locked: it stays as it is.");
             return list;
         }
 
@@ -330,7 +330,7 @@ namespace GameDevTV.RTS.UI
                     $"The ship that landed the colony. It has {colonyNow?.ShipBunks() ?? MainGameData.ShipStartBunks} bunks, one for each of the {MainGameData.StartColonists} who flew in " +
                     "plus any quarters you fit. They count as beds like Habitat beds. The cargo hold brought down the colony kit." +
                     "\n\nHover a bay to see what's inside. Click a Hydroponics " +
-                    $"kit to fit a rack ({MainGameData.HydroRackMineralCost} and {MainGameData.HydroRack2MineralCost} Materials, 2 weeks), " +
+                    $"kit to fit a rack ({MainGameData.HydroRackMineralCost} and {MainGameData.HydroRack2MineralCost} Materials, {MainGameData.BuildTimeText(MainGameColony.HydroFitCrewHours(0), 1)} each), " +
                     $"or a marked cargo bay to fit {MainGameData.CrewQuartersBunksPerBay} bunks ({MainGameData.CrewQuartersMineralCost} Materials, {MainGameData.BuildTimeText(MainGameColony.CrewQuartersCrewHours, 1)}). " +
                     "Click a fitted rack to upgrade it to Mk II or Mk III.";
                 infoStatus.text = "<color=#00C2FF><b>LOCKED</b></color> room  ·  <color=#FF6B1A><b>PACKED</b></color> cargo  ·  <color=#3DC463><b>KIT</b></color> ready to fit  ·  <color=#6FB8FF><b>BUNKS</b></color> fit quarters  ·  <color=#E63946><b>UNUSABLE</b></color>";
@@ -361,13 +361,13 @@ namespace GameDevTV.RTS.UI
             if (bay.Quarters)
                 return $"<color=#6FB8FF><b>QUARTERS</b></color>  +{MainGameData.CrewQuartersBunksPerBay} bunks · ship sleeps {(colony != null ? colony.ShipBunks() : MainGameData.ShipStartBunks)}";
             if (bay.QuartersKit && colony != null && colony.CrewQuartersStateOf(quarters) == MainGameHydroRackState.Building)
-                return $"<color=#FFD23F><b>FITTING</b></color>  Week {colony.CrewQuartersWeeksDoneOf(quarters)} of {System.Math.Max(1, colony.CrewQuartersWeeksTotalOf(quarters))}";
+                return $"<color=#FFD23F><b>FITTING</b></color>  {colony.CrewQuartersWeeksDoneOf(quarters)} of {System.Math.Max(1, colony.CrewQuartersWeeksTotalOf(quarters))} crew-hours" + ShipFitWaitSuffix(colony);
             if (bay.QuartersKit)
                 return $"<color=#6FB8FF><b>CAN FIT BUNKS</b></color>  Click to start: {MainGameData.CrewQuartersMineralCost} Materials, {MainGameData.WorkdaysText(MainGameColony.CrewQuartersCrewHours, 1)}, +{MainGameData.CrewQuartersBunksPerBay} bunks";
             if (bay.Kind == StarshipBayKind.HydroponicsKit && colony != null && colony.HydroRackStateOf(rack) == MainGameHydroRackState.Building)
-                return $"<color=#FFD23F><b>FITTING</b></color>  Week {colony.HydroRackWeeksDoneOf(rack)} of {System.Math.Max(1, colony.HydroRackWeeksTotalOf(rack))}";
+                return $"<color=#FFD23F><b>FITTING</b></color>  {colony.HydroRackWeeksDoneOf(rack)} of {System.Math.Max(1, colony.HydroRackWeeksTotalOf(rack))} crew-hours" + ShipFitWaitSuffix(colony);
             if (bay.Kind == StarshipBayKind.HydroponicsKit)
-                return $"<color=#3DC463><b>READY TO FIT</b></color>  Click to start — {MainGameColony.HydroFitCost(rack)} Materials, {MainGameColony.HydroFitWeeks(rack)} weeks";
+                return $"<color=#3DC463><b>READY TO FIT</b></color>  Click to start — {MainGameColony.HydroFitCost(rack)} Materials, {MainGameData.BuildTimeText(MainGameColony.HydroFitCrewHours(rack), 1)}";
             if (bay.Kind == StarshipBayKind.HydroponicsRack)
             {
                 int level = colony != null ? colony.HydroRackLevelOf(rack) : 1;
@@ -377,12 +377,12 @@ namespace GameDevTV.RTS.UI
                 var op = colony?.HydroOperatorFor(rack);
                 // Item 32 (a3): the rack grew nothing last shift for want of water.
                 if (colony != null && colony.HydroRackNoWaterOf(rack))
-                    return $"<color=#E63946><b>NO WATER</b></color>  {lvl} · needs {MainGameColony.HydroWaterFor(level)} water a week (tanks + spare ice: {colony.HydroWaterAvailable()})";
+                    return $"<color=#E63946><b>NO WATER</b></color>  {lvl} · needs {MainGameColony.PerDay(MainGameColony.HydroWaterFor(level))} water a day (tanks + spare ice: {colony.HydroWaterAvailable()})";
                 if (colony != null && colony.HydroRackUpgradingOf(rack))
-                    return $"<color=#FFD23F><b>UPGRADING</b></color>  Week {colony.HydroRackWeeksDoneOf(rack)} of {System.Math.Max(1, colony.HydroRackWeeksTotalOf(rack))}"
-                        + (op != null ? $" · still {MainGameColony.HydroYieldFor(op, level)} meals a week" : "");
+                    return $"<color=#FFD23F><b>UPGRADING</b></color>  {colony.HydroRackWeeksDoneOf(rack)} of {System.Math.Max(1, colony.HydroRackWeeksTotalOf(rack))} crew-hours" + ShipFitWaitSuffix(colony)
+                        + (op != null ? $" · still {MainGameColony.PerDay(MainGameColony.HydroYieldFor(op, level))} meals a day" : "");
                 if (op != null)
-                    return $"<color=#3DC463><b>ONLINE</b></color>  {lvl} · {MainGameColony.HydroYieldFor(op, level)} meals a week with {op.FirstName} · {MainGameColony.HydroWaterFor(level)} water";
+                    return $"<color=#3DC463><b>ONLINE</b></color>  {lvl} · {MainGameColony.PerDay(MainGameColony.HydroYieldFor(op, level))} meals a day with {op.FirstName} · {MainGameColony.HydroWaterFor(level)} water";
                 return $"<color=#FFD23F><b>IDLE</b></color>  {lvl} · needs a Grower or Generalist on shift";
             }
             return "";
@@ -694,7 +694,7 @@ namespace GameDevTV.RTS.UI
                 RefreshTiles();
                 SetInfo(index);
                 if (infoStatus != null)
-                    infoStatus.text = $"<color=#FFD23F><b>FITTING</b></color>  {MainGameData.CrewQuartersMineralCost} Materials spent · {colony.CrewQuartersWeeksTotalOf(quartersSlot)} weeks, with a Builder inside the ship";
+                    infoStatus.text = $"<color=#FFD23F><b>FITTING</b></color>  {MainGameData.CrewQuartersMineralCost} Materials spent · {colony.CrewQuartersWeeksTotalOf(quartersSlot)} crew-hours, with a Builder inside the ship";
                 return;
             }
             if (bay.QuartersKit || bay.Quarters) { pinned = -1; SetInfo(index); return; }
@@ -718,7 +718,14 @@ namespace GameDevTV.RTS.UI
             RefreshTiles();
             SetInfo(index);
             if (infoStatus != null)
-                infoStatus.text = $"<color=#FFD23F><b>FITTING</b></color>  {MainGameColony.HydroFitCost(rack)} Materials spent · {colony.HydroRackWeeksTotalOf(rack)} weeks, with a Builder inside the ship";
+                infoStatus.text = $"<color=#FFD23F><b>FITTING</b></color>  {MainGameColony.HydroFitCost(rack)} Materials spent · {colony.HydroRackWeeksTotalOf(rack)} crew-hours, with a Builder inside the ship";
+        }
+
+        /// <summary>" · waiting, needs a Builder or Generalist inside the ship" while the ship fit-out has nobody on it.</summary>
+        static string ShipFitWaitSuffix(MainGameColony colony)
+        {
+            string why = colony != null ? colony.ShipFitWaitText() : "";
+            return string.IsNullOrEmpty(why) ? "" : $" · <color=#FF9F43>{why}</color>";
         }
 
         void SetUpgradeButton(int shownIndex, MainGameColony colony)
@@ -731,7 +738,7 @@ namespace GameDevTV.RTS.UI
             if (!show) return;
             int level = colony.HydroRackLevelOf(rack);
             upgradeLabel.text = $"UPGRADE TO {MainGameColony.HydroLevelName(level + 1).ToUpperInvariant()}\n<size=75%>{MainGameColony.HydroUpgradeCost(level)} Materials · " +
-                $"{MainGameColony.HydroUpgradeWeeks(level)} weeks\n{MainGameColony.HydroBaseMeals(level + 1)} meals + {MainGameColony.HydroWaterFor(level + 1)} water a week</size>";
+                $"{MainGameData.BuildTimeText(MainGameColony.HydroUpgradeCrewHours(level), 1)}\n{MainGameColony.HydroBaseMeals(level + 1)} meals + {MainGameColony.PerDay(MainGameColony.HydroWaterFor(level + 1))} water a day</size>";
         }
 
         /// <summary>Upgrade button: raise the shown online rack one level (PK item 32 (a2)).</summary>
@@ -750,7 +757,7 @@ namespace GameDevTV.RTS.UI
             RefreshTiles();
             SetInfo(pinned);
             if (infoStatus != null)
-                infoStatus.text = $"<color=#FFD23F><b>UPGRADING</b></color>  {colony.HydroRackWeeksTotalOf(rack)} weeks, with a Builder inside the ship. The rack keeps growing meanwhile.";
+                infoStatus.text = $"<color=#FFD23F><b>UPGRADING</b></color>  {colony.HydroRackWeeksTotalOf(rack)} crew-hours, with a Builder inside the ship. The rack keeps growing meanwhile.";
         }
 
         // ── Procedural art ───────────────────────────────────────────────────

@@ -295,6 +295,82 @@ namespace GameDevTV.RTS
             }
         }
 
+        /// <summary>
+        /// Item 45: points the Habitat and the five inflatable themed prefabs at the Blender inflatables
+        /// (ColonyBuildingMeshLibrary.Build returns them first), uses a white softgoods hull material, and
+        /// fits the click collider (and any NavMeshObstacle) to the new mesh bounds.
+        /// </summary>
+        public static string BakeInflatables()
+        {
+            var sb = new StringBuilder();
+            sb.Append(BakeHabitat()).Append("; ");
+            var baseMats = EnsureMaterials();
+            var softgoods = Mat("InflatableSoftgoods", new Color(0.86f, 0.84f, 0.79f), 0.02f, 0.3f, Color.black);
+            // Slot 2 on the inflatables is the regolith bag berm (and hatch faces): Mars regolith, not the near-black pit.
+            var regolithBags = Mat("InflatableRegolithBags", new Color(0.50f, 0.30f, 0.19f), 0f, 0.12f, Color.black);
+            var mats = new[] { softgoods, baseMats[1], regolithBags, baseMats[3], baseMats[4] };
+            {
+                const string habitatPath = "Assets/Units/Buildings/Habitat/Habitat.prefab";
+                var hab = PrefabUtility.LoadPrefabContents(habitatPath);
+                try
+                {
+                    foreach (var r in hab.GetComponentsInChildren<MeshRenderer>(true))
+                    {
+                        if (r == null || r.gameObject.name != "Building Mesh") continue;
+                        var hm = r.sharedMaterials;
+                        if (hm.Length > 2) { hm[2] = regolithBags; r.sharedMaterials = hm; }
+                    }
+                    PrefabUtility.SaveAsPrefabAsset(hab, habitatPath);
+                }
+                finally
+                {
+                    PrefabUtility.UnloadPrefabContents(hab);
+                }
+            }
+            foreach (string name in new[] { "Urban Green Commons", "Science Lab", "Solar Greenhouse", "Inflatable Bio-Dome", "Greenery Dome" })
+            {
+                string path = "Assets/Units/Buildings/Themed/" + name + "/" + name + ".prefab";
+                var root = PrefabUtility.LoadPrefabContents(path);
+                try
+                {
+                    MeshFilter filter = null;
+                    foreach (var f in root.GetComponentsInChildren<MeshFilter>(true))
+                        if (f != null && f.gameObject.name == "Building Mesh") { filter = f; break; }
+                    if (filter == null)
+                    {
+                        var go = new GameObject("Building Mesh");
+                        go.transform.SetParent(root.transform, false);
+                        filter = go.AddComponent<MeshFilter>();
+                        go.AddComponent<MeshRenderer>();
+                    }
+                    Mesh mesh = InflatableBuildingMeshes.TryBuild(name);
+                    if (mesh == null) { sb.Append("NO INFLATABLE ").Append(name).Append("; "); continue; }
+                    mesh = SaveMesh(mesh, MeshFolder + "/" + Sanitize(name) + ".asset");
+                    filter.sharedMesh = mesh;
+                    var renderer = filter.GetComponent<MeshRenderer>();
+                    if (renderer == null) renderer = filter.gameObject.AddComponent<MeshRenderer>();
+                    renderer.sharedMaterials = mats;
+                    filter.transform.localPosition = Vector3.zero;
+                    filter.transform.localRotation = Quaternion.identity;
+                    filter.transform.localScale = Vector3.one;
+                    filter.gameObject.SetActive(true);
+                    var box = root.GetComponent<BoxCollider>();
+                    if (box != null) { box.center = mesh.bounds.center; box.size = mesh.bounds.size; }
+                    var obstacle = root.GetComponent<UnityEngine.AI.NavMeshObstacle>();
+                    if (obstacle != null && obstacle.shape == UnityEngine.AI.NavMeshObstacleShape.Box)
+                    { obstacle.center = mesh.bounds.center; obstacle.size = mesh.bounds.size; }
+                    PrefabUtility.SaveAsPrefabAsset(root, path);
+                    sb.Append(name).Append(" size=").Append(mesh.bounds.size).Append("; ");
+                }
+                finally
+                {
+                    PrefabUtility.UnloadPrefabContents(root);
+                }
+            }
+            AssetDatabase.SaveAssets();
+            return sb.ToString();
+        }
+
         public static string BakeAll()
         {
             Directory.CreateDirectory(MeshFolder);

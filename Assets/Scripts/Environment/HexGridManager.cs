@@ -637,7 +637,7 @@ namespace GameDevTV.RTS.Environment
             LineRenderer lr = hexGO.AddComponent<LineRenderer>();
             lr.useWorldSpace = true; // Use world space so the prefab's scale doesn't warp the lines!
             lr.loop = true;
-            lr.positionCount = 6;
+            lr.positionCount = 4;
             lr.startWidth = 0.15f;
             lr.endWidth = 0.15f;
             lr.material = new Material(Shader.Find("Universal Render Pipeline/Unlit") ?? Shader.Find("Sprites/Default"));
@@ -650,15 +650,15 @@ namespace GameDevTV.RTS.Environment
             lr.startColor = Color.cyan;
             lr.endColor = Color.cyan;
             
-            // Draw a flat-topped hexagon (corners at 0, 60, 120, 180, 240, 300)
-            Vector3[] points = new Vector3[6];
-            float radius = CellSize;
-            for (int i = 0; i < 6; i++)
+            // Item 50: cells sit on the aligned rectangular lattice, so the hover outline is the cell's square-cornered rectangle.
+            Vector2 half = GameDevTV.RTS.Player.ColonyTileGrid.CellHalfExtents * 0.96f;
+            Vector3[] points =
             {
-                float angle_deg = 60f * i; // Flat-topped
-                float angle_rad = Mathf.PI / 180f * angle_deg;
-                points[i] = position + new Vector3(radius * Mathf.Cos(angle_rad), 0.75f, radius * Mathf.Sin(angle_rad));
-            }
+                position + new Vector3(-half.x, 0.75f, -half.y),
+                position + new Vector3(half.x, 0.75f, -half.y),
+                position + new Vector3(half.x, 0.75f, half.y),
+                position + new Vector3(-half.x, 0.75f, half.y),
+            };
             lr.SetPositions(points);
 
             hexGO.name = $"Hex_{hexCoords.x}_{hexCoords.y}";

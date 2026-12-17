@@ -72,7 +72,7 @@ namespace GameDevTV.RTS.MainGame
                     else if (line.Contains("Colonists stopped"))
                         worry.Add("The crew stopped. Satisfaction is too low to keep terraforming.");
                     else if (line.Contains("AIR CRITICAL"))
-                        worry.Add($"The air ran short. People breathed less than the {colony.O2Need()} the week required.");
+                        worry.Add($"The air ran short. People breathed less than the colony needed.");
                     // PK 25 (a): Regolith Processor lines before the Atmosphere Processor's "unpowered" check.
                     else if (line.Contains("from regolith processing"))
                         did.Add("The regolith crew processed soil. " + line);
@@ -116,7 +116,7 @@ namespace GameDevTV.RTS.MainGame
                 else
                 {
                     crisis = true;
-                    worry.Add("The dust storm is on the camp. Camp power is dark. A Windmill within 2 tiles of the Atmosphere Processor has to run or the air stops.");
+                    worry.Add("The dust storm is on the camp. Camp power is dark. A Windmill or reactor cabled to the Atmosphere Processor has to run or the air stops.");
                 }
             }
             if (!crisis && colony.Faith < before.Faith)
@@ -147,7 +147,7 @@ namespace GameDevTV.RTS.MainGame
             }
 
             var speech = new StringBuilder();
-            speech.Append("Week ").Append(colony.Week).Append(". ");
+            speech.Append("Day ").Append(colony.Week * 7).Append(". ");
             if (tone == MainGameBriefingTone.Progress)
             {
                 if (did.Count == 0)
@@ -180,7 +180,7 @@ namespace GameDevTV.RTS.MainGame
                 else if (worry.Count > 0)
                     speech.Append(worry[0]).Append(' ');
                 else
-                    speech.Append("This week the mission slipped. ");
+                    speech.Append("These last days the mission slipped. ");
                 if (!colony.ContractCancelled)
                     speech.Append("What we need next: ").Append(next);
             }
@@ -218,7 +218,7 @@ namespace GameDevTV.RTS.MainGame
                     if (heads.Count < 2) heads.Add(line.Substring("Heads up: ".Length));
                 }
                 else if (crew.Count < 2 && (line.Contains(" started the ") || line.Contains(" joined the ")
-                         || line.Contains("resting this week") || line.Contains(" is sick")
+                         || line.Contains("resting for 7 days") || line.Contains(" is sick")
                          || line.Contains("exhausted —") || line.Contains("went hungry")
                          || line.Contains("went thirsty") || line.Contains("skipped their day off")))
                 {

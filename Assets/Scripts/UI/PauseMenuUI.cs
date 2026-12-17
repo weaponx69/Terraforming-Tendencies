@@ -108,6 +108,7 @@ namespace GameDevTV.RTS.UI
             {
                 if (PlayerInput.PlacementGhostActive || MainMenuUI.IsOpen) return;
                 // PK item 30 (a): Esc closes the Starship cutaway first; the next Esc behaves as usual.
+                if (BuildingInteriorView.ConsumeEscape()) return; // HGW-168: Esc leaves a building cutaway first
                 if (MainGameStarshipInteriorUI.ConsumeEscape()) return;
                 // PK item 28: Esc while riding along returns to the map instead of opening the menu.
                 if (MainGameSpectate.ConsumeEscape()) return;

@@ -376,7 +376,7 @@ namespace GameDevTV.RTS.Tests
             var bay = StarshipInteriorLayout.Effective(MainGameColony.HydroponicsKitBayIndex, c);
             Assert.AreEqual(StarshipBayKind.HydroponicsRack, bay.Kind);
             StringAssert.Contains("Mk I", bay.Sub);
-            StringAssert.Contains("Next: Mk II, 55 meals, 2 water a week, 8 Materials, 24 crew-hours", bay.Description);
+            StringAssert.Contains("Next: Mk II, 7.9 meals, 0.3 water a day, 8 Materials, 24 crew-hours", bay.Description);
             Assert.IsTrue(c.TryStartHydroRackUpgrade(0, out _));
             bay = StarshipInteriorLayout.Effective(MainGameColony.HydroponicsKitBayIndex, c);
             StringAssert.Contains("Mk I → Mk II", bay.Sub);
@@ -427,7 +427,7 @@ namespace GameDevTV.RTS.Tests
             Assert.IsTrue(log.Exists(l => l.Contains("no water")), string.Join("\n", log));
             var bay = MainGameColony.DescribeHydroBay(c, 0);
             StringAssert.Contains("no water", bay.Sub);
-            StringAssert.Contains("No water last week", bay.Description);
+            StringAssert.Contains("No water lately", bay.Description);
             StringAssert.Contains("no water", c.HydroFoodFix());
             c.DebugSetWater(5);
             Assert.Greater(c.HarvestHydroRack(log, true), 0, "back to growing once there is water");

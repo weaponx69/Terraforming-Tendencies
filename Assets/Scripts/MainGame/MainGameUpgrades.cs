@@ -111,6 +111,7 @@ namespace GameDevTV.RTS.MainGame
             upgradePointAwards.Clear();
             UpgradePoints = 0;
             foreach (var c in Roster) c.UpgradePoints = 0;
+            ResetRoundVote();
         }
 
         public static string JunctureTitle(string id)
@@ -136,7 +137,7 @@ namespace GameDevTV.RTS.MainGame
         {
             foreach (var c in Roster)
             {
-                int gain = ExperienceForWeek(c);
+                int gain = Slice("xp:" + c.Id, ExperienceForWeek(c));
                 if (gain > 0) c.Experience += gain;
                 if (c.JobTile >= 0) c.LastWorkedTile = c.JobTile;
             }
@@ -351,13 +352,13 @@ namespace GameDevTV.RTS.MainGame
             {
                 int tem = ClampedAttribute(c.Temperament) - MainGameData.AttributeNeutral;
                 if (c.PendingMorale < 0 && tem != 0)
-                    c.PendingMorale = Math.Min(0, c.PendingMorale + tem * MainGameData.TemperamentMoraleStep);
+                    c.PendingMorale = Math.Min(0, c.PendingMorale + Slice("tem:" + c.Id, tem * MainGameData.TemperamentMoraleStep));
 
                 int soc = ClampedAttribute(c.Sociability) - MainGameData.AttributeNeutral;
                 if (soc != 0 && c.CommonsDayOff)
-                    c.PendingMorale += soc * MainGameData.SociabilityMoraleStep;
+                    c.PendingMorale += Slice("soc:" + c.Id, soc * MainGameData.SociabilityMoraleStep);
                 else if (soc < 0 && domesFull)
-                    c.PendingMorale += soc * MainGameData.SociabilityMoraleStep;
+                    c.PendingMorale += Slice("soc:" + c.Id, soc * MainGameData.SociabilityMoraleStep);
             }
         }
 
@@ -430,7 +431,7 @@ namespace GameDevTV.RTS.MainGame
             if (!TryPayUpgrade(DeepCoreUpgradeTier, out note)) return false;
             int before = MineHarvestFor();
             DeepCoreUpgradeTier++;
-            note = $"Deep-Core Mining Laser upgraded: {before} → {MineHarvestFor()} Materials a week.";
+            note = $"Deep-Core Mining Laser upgraded: {MainGameColony.PerDay(before)} → {MainGameColony.PerDay(MineHarvestFor())} Materials a day.";
             RememberUpgradeNote(note);
             return true;
         }
@@ -534,7 +535,7 @@ namespace GameDevTV.RTS.MainGame
                 MainGameBuildingId.Habitat => $"{BedsFor(t)} beds",
                 MainGameBuildingId.Commons => $"{CommonsSeatsFor(t)} day-off seats",
                 MainGameBuildingId.Solar or MainGameBuildingId.WindTurbine => $"{PowerFor(t)} power",
-                MainGameBuildingId.Oxygen => $"{OxygenProducedFor(t)} air a week (ice use stays {IceConsumedFor(t)})",
+                MainGameBuildingId.Oxygen => $"{MainGameColony.PerDay(OxygenProducedFor(t))} air a day (ice use stays {MainGameColony.PerDay(IceConsumedFor(t))} a day)",
                 _ => "tier " + t.UpgradeTier
             };
         }

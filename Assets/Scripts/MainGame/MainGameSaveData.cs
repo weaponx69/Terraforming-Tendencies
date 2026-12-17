@@ -135,6 +135,8 @@ namespace GameDevTV.RTS.MainGame
         public int energy;
         /// <summary>Starship battery charge (2026-12-09). -1 = a save from before the battery: load with a full charge.</summary>
         public int shipBattery = -1;
+        /// <summary>kW grid (2026-12-16): charge in kWh; -1 in older saves (scaled from shipBattery).</summary>
+        public float shipBatteryKwh = -1f;
         public bool shipBatteryLowWarned;
         public bool shipBatteryEmptyNoted;
         /// <summary>Step 4 storm-power warning: end-of-week checks left before the contract is cancelled (-1 = no warning). Brian t294u.</summary>
@@ -144,6 +146,10 @@ namespace GameDevTV.RTS.MainGame
         /// <summary>PK t603u: end-of-week checks of grace left after CONTRACT AT RISK (-1 = no warning).</summary>
         public int dependenceGraceLeft = -1;
         public bool dependenceTermMet;
+        /// <summary>PK item 48 FMV comms briefings: false on older saves (moments already passed are marked seen on load, silently).</summary>
+        public bool fmvBriefingsSaved;
+        /// <summary>PK item 48: briefing ids this save has already played (once per save).</summary>
+        public List<string> fmvBriefingsPlayed = new List<string>();
         /// <summary>PK Phase 2 supply drops (Brian t638u). False on older saves: they load with the starting hold and the next drop one interval out.</summary>
         public bool supplyDropsSaved;
         public int nextSupplyDropWeek;
@@ -151,6 +157,19 @@ namespace GameDevTV.RTS.MainGame
         public int supplyDropsLanded;
         public int[] earthCargo;
         public int[] lastDropCargo;
+        /// <summary>PK item 49 landed cargo pod. False on older saves: they load with no pod on the ground and a Balanced next manifest.</summary>
+        public bool supplyPodSaved;
+        public bool supplyPodActive;
+        public bool supplyPodHasSpot;
+        public float supplyPodX, supplyPodY, supplyPodZ;
+        public float supplyPodWalkSeconds;
+        public int supplyPodCratesTotal;
+        public bool supplyPodSalvageOrdered;
+        public int supplyPodFocus;
+        public int supplyManifestFocus;
+        public List<MainGameSupplyCrate> supplyPodCrates = new List<MainGameSupplyCrate>();
+        /// <summary>PK item 49: spare prefabs Earth dropped (building id, count), on top of the Starship's starting stock.</summary>
+        public List<MainGameIntPair> spareShipCargo = new List<MainGameIntPair>();
         public int shuttleLandWeek = -1;
         public bool shuttleLanded;
         public int stormLandWeek = -1;
@@ -179,6 +198,8 @@ namespace GameDevTV.RTS.MainGame
         public int extraCrewTotal;
         public List<MainGameIntPair> extraCrewByType = new();
         public int wasteWeeksOver;
+        /// <summary>PK item 44: rest, sick, scram and waste countdowns are in days (real-time clock). Older saves count weeks.</summary>
+        public bool countdownsInDays;
         public int commonsFaithGain;
         public int siteOrderCounter;
         public int shuttleArrivals;
@@ -190,6 +211,14 @@ namespace GameDevTV.RTS.MainGame
         public List<string> pendingUpgradeJunctures = new();
         public List<string> offeredUpgradeJunctures = new();
         public List<MainGameStringIntPair> upgradePointAwards = new();
+        // HGW-178: last round's approval vote and satisfaction (missing in older saves = no previous round).
+        public string roundVoteJuncture = "";
+        public bool roundHasPrev;
+        public int roundPrevSatisfaction;
+        public int roundPrevApproval;
+        public bool roundHasLast;
+        public int roundLastSatisfaction;
+        public int roundLastApproval;
 
         // Terraforming
         public bool terraformChapterActive;
@@ -291,6 +320,17 @@ namespace GameDevTV.RTS.MainGame
         public int cableJobLaid;
         /// <summary>Work seconds into the cable job (t461u). -1 in older slots, which then resume from the laid tiles.</summary>
         public float cableJobElapsed = -1f;
+        // PK item 46 (player power routing): buildings switched off or not at Normal priority, and the cable runs
+        // (tiles, -1 between runs). Old slots read empty = everything on, Normal priority, no recorded runs.
+        public int[] powerSetTiles = new int[0];
+        public int[] powerSetIds = new int[0];
+        public int[] powerSetOff = new int[0];
+        public int[] powerSetPriority = new int[0];
+        public int[] cableRunTiles = new int[0];
+        // Prologue power cords on the ship (Brian t737u). -1 in old slots = the full starting stock.
+        public int shipCordsLeft = -1;
+        // Ship cord tiles paid for the cable job in progress (for refunds). Old slots read 0.
+        public int cableJobShipCords = 0;
     }
 
     /// <summary>One world building, so the map shows what the colony owns after a load.</summary>

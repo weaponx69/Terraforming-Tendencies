@@ -576,7 +576,7 @@ namespace GameDevTV.RTS.Tests
             StringAssert.Contains("12 people · working", stats);
             StringAssert.Contains("→ Find ice", stats);
             StringAssert.Contains("Beds " + MainGameData.ShipStartBunks + "/" + MainGameData.BedsGoal, stats);
-            StringAssert.Contains("Air 50 · need 6/week", stats);
+            StringAssert.Contains("Air 50 · need 0.9 a day", stats);
             StringAssert.Contains("No build on the board.", stats);
         }
 
@@ -2025,19 +2025,19 @@ namespace GameDevTV.RTS.Tests
         {
             var c = MainGameColony.CreateLanding();
             c.DebugSetRations(80);
-            Assert.IsTrue(HasAlert(c, "Food runs out this week — 4 meals short."));
+            Assert.IsTrue(HasAlert(c, "Food runs out within 7 days — 4 meals short."));
             c.DebugSetRations(200);
-            Assert.IsTrue(HasAlert(c, "Rations run out in about 2.4 weeks"));
+            Assert.IsTrue(HasAlert(c, "Rations run out in about 16.7 days"));
         }
 
         [Test]
         public void Alerts_WasteAndShuttle_WarnAhead()
         {
             var c = Crowd(20);
-            Assert.IsTrue(HasAlert(c, "Waste passes 40 this week"));
+            Assert.IsTrue(HasAlert(c, "Waste passes 40 within 7 days"));
             var s = MainGameColony.CreateLanding();
             s.DebugScheduleShuttle(s.Week + 1);
-            Assert.IsTrue(HasAlert(s, "Shuttle lands in 1 week with 6 more — waste 12/18 a day"));
+            Assert.IsTrue(HasAlert(s, "Shuttle lands in 7 days with 6 more — waste 12/18 a day"));
         }
 
         static MainGameColony.ColonistComplaint Complaint(MainGameColony c, string key) =>
@@ -2061,7 +2061,7 @@ namespace GameDevTV.RTS.Tests
             var food = Complaint(c, "food");
             Assert.IsNotNull(food);
             Assert.AreEqual(1, food.Level);
-            StringAssert.Contains("about 2.4 weeks of food left (200 rations, we eat 84 a week)", food.Text);
+            StringAssert.Contains("about 16.7 days of food left (200 rations, we eat 12 a day)", food.Text);
             Assert.IsFalse(string.IsNullOrEmpty(food.Speaker));
             StringAssert.StartsWith(food.Speaker + " (", food.Line);
         }
@@ -2085,7 +2085,7 @@ namespace GameDevTV.RTS.Tests
             var beds = Complaint(c, "beds");
             Assert.IsNotNull(beds);
             Assert.AreEqual(1, beds.Level);
-            StringAssert.Contains("The shuttle lands in 2 weeks with 6 more people. We only have 12 beds for 18.", beds.Text);
+            StringAssert.Contains("The shuttle lands in 14 days with 6 more people. We only have 12 beds for 18.", beds.Text);
         }
 
         [Test]
@@ -2127,7 +2127,7 @@ namespace GameDevTV.RTS.Tests
             Assert.IsNotNull(ot);
             Assert.AreEqual(1, ot.Level);
             Assert.AreEqual(w.Name, ot.Speaker);
-            StringAssert.Contains("After this week I'll be into overtime on the Atmosphere Processor week (fatigue 70, we rest at 80), and there's no free Engineer to take over my week.", ot.Text);
+            StringAssert.Contains("Soon I'll be into overtime on the Atmosphere Processor shift (fatigue 70, we rest at 80), and there's no free Engineer to take over my shift.", ot.Text);
         }
 
         [Test]
@@ -2157,7 +2157,7 @@ namespace GameDevTV.RTS.Tests
             Assert.IsNotNull(ot);
             Assert.AreEqual(2, ot.Level);
             Assert.AreEqual(w.Name, ot.Speaker);
-            StringAssert.Contains("I'm working overtime on the Atmosphere Processor week: fatigue 85, we rest at 80, but there's nowhere to rest: 12 of us fill all 12 beds and bunks.", ot.Text);
+            StringAssert.Contains("I'm working overtime on the Atmosphere Processor shift: fatigue 85, we rest at 80, but there's nowhere to rest: 12 of us fill all 12 beds and bunks.", ot.Text);
             w.Fatigue = 20; // rested
             Assert.IsNull(Complaint(c, "overtime"));
         }
@@ -2186,9 +2186,9 @@ namespace GameDevTV.RTS.Tests
             c.EndWeek();
             Assert.AreEqual(ColonistState.Operating, relief.State);
             Assert.AreNotEqual(ColonistState.Operating, w.State);
-            StringAssert.Contains("took over the Atmosphere Processor week", c.LastRotationNote);
+            StringAssert.Contains("took over the Atmosphere Processor shift", c.LastRotationNote);
             StringAssert.Contains("Veteran Engineer, skill 3", c.LastRotationNote);
-            StringAssert.Contains("tire more slowly (10 fatigue a week)", c.LastRotationNote);
+            StringAssert.Contains("tire more slowly (1.4 fatigue a day)", c.LastRotationNote);
         }
 
         [Test]
@@ -2221,7 +2221,7 @@ namespace GameDevTV.RTS.Tests
             c.EndWeek();
             Assert.AreEqual(ColonistState.Operating, cover.State);
             StringAssert.Contains("Generalist covers at half a Grower's output", c.LastRotationNote);
-            StringAssert.Contains("Yield is 35 meals a week", c.LastRotationNote);
+            StringAssert.Contains("Yield is 5 meals a day", c.LastRotationNote);
         }
 
         [Test]
@@ -2267,7 +2267,7 @@ namespace GameDevTV.RTS.Tests
             c.DebugSetRations(400);
             Assert.IsTrue(c.TryRequestCrew(ColonistTrait.Engineer, out string booked));
             StringAssert.Contains("Veteran Engineer", booked);
-            StringAssert.Contains("lands in 2 weeks", booked);
+            StringAssert.Contains("lands in about 14 days", booked);
             Assert.AreEqual(c.GetStock(MainGameResourceId.Minerals), MainGameData.StartingMinerals - MainGameData.CrewRequestMaterialsCost);
             int before = c.Roster.Count;
             c.EndWeek();
@@ -2280,7 +2280,7 @@ namespace GameDevTV.RTS.Tests
             StringAssert.Contains("landed and is ready for the rotation", c.LastCrewRequestNote);
             var food = Complaint(c, "food");
             Assert.IsNotNull(food);
-            StringAssert.Contains("we eat 133 a week", food.Text);
+            StringAssert.Contains("we eat 19 a day", food.Text);
         }
 
         [Test]
@@ -2542,10 +2542,10 @@ namespace GameDevTV.RTS.Tests
             foreach (var p in c.Roster) Assert.IsTrue(p.Hungry);
             Assert.IsFalse(c.TryReserveSurveyTeam(3, out string why));
             StringAssert.Contains("hungry", why);
-            StringAssert.Contains("grows 70 meals a week", why);
+            StringAssert.Contains("grows 10 meals a day", why);
             StringAssert.Contains("needs 84", why);
             StringAssert.Contains("Build another", why);
-            Assert.IsTrue(HasAlert(c, "grows 70 meals a week"));
+            Assert.IsTrue(HasAlert(c, "grows 10 meals a day"));
         }
 
         [Test]
@@ -3325,7 +3325,7 @@ namespace GameDevTV.RTS.Tests
             Assert.IsTrue(c.TryUpgradeBuilding(tile, out string note));
             Assert.AreEqual(4, c.IceConsumedFor(t));
             Assert.AreEqual(16, c.OxygenProducedFor(t));
-            StringAssert.Contains("12 air a week (ice use stays 4) → 16 air a week (ice use stays 4)", note);
+            StringAssert.Contains("1.7 air a day (ice use stays 0.6 a day) → 2.3 air a day (ice use stays 0.6 a day)", note);
             StringAssert.Contains("ice use stays 4", note);
             Assert.AreEqual(4, MainGameData.Get(MainGameBuildingId.Oxygen).IceConsumedPerWeek);
         }
@@ -3357,7 +3357,7 @@ namespace GameDevTV.RTS.Tests
             Assert.AreEqual(12, c.MineHarvestFor());
             Assert.AreEqual(mats - 6, c.GetStock(MainGameResourceId.Minerals));
             Assert.AreEqual(0, c.UpgradePoints);
-            StringAssert.Contains("8 → 12 Materials", note);
+            StringAssert.Contains("1.1 → 1.7 Materials", note);
         }
 
         [Test]
@@ -5514,7 +5514,7 @@ namespace GameDevTV.RTS.Tests
             var c = HazardColony();
             StringAssert.Contains("6% cave-in", c.CardRiskText(MainGameBuildingId.RegolithProcessor));
             StringAssert.Contains("natural hazards", c.CardRiskText(MainGameBuildingId.RegolithProcessor));
-            StringAssert.Contains("announced 3 weeks ahead", c.ProjectRiskText(MainGamePlanetProject.CometImport));
+            StringAssert.Contains("announced 21 days ahead", c.ProjectRiskText(MainGamePlanetProject.CometImport));
             int high = SectorIndex(MainGameSectorSpecialty.MineralHighlands);
             StringAssert.Contains("stranded crew", c.TripRiskText(high, false));
         }
@@ -5580,7 +5580,7 @@ namespace GameDevTV.RTS.Tests
             Assert.AreEqual(1, c.ImpendingHazards.Count);
             Assert.AreEqual(MainGameHazardData.ImpendingLeadShifts, c.ImpendingHazards[0].ShiftsLeft);
             Assert.IsFalse(c.Board.At(tile).Broken, "nothing breaks yet");
-            StringAssert.Contains("Impending meteorite impact in 3 weeks", c.StatsText());
+            StringAssert.Contains("Impending meteorite impact in 21 days", c.StatsText());
             bool voiced = false;
             foreach (var k in c.ForecastComplaints()) if (k.Key.StartsWith("impending")) voiced = true;
             Assert.IsTrue(voiced, "a colonist voices the coming hazard");
@@ -6172,7 +6172,7 @@ namespace GameDevTV.RTS.Tests
             var log = c.EndWeek();
             Assert.IsFalse(c.ContractCancelled, "the second drill finishing no longer cancels on the spot: " + c.ContractMessage);
             Assert.AreEqual(1, c.StormPowerGraceLeft, "one more end-of-week check to go");
-            Assert.IsTrue(log.Exists(l => l.StartsWith("WARNING") && l.Contains("week") && l.Contains("Kilopower")), string.Join("\n", log));
+            Assert.IsTrue(log.Exists(l => l.StartsWith("WARNING") && l.Contains("days left") && l.Contains("Kilopower")), string.Join("\n", log));
             Assert.IsTrue(MainGameNoPowerMarker.ShowsFor(c, 2));
 
             c.DebugSetOxygen(400);
@@ -6214,7 +6214,7 @@ namespace GameDevTV.RTS.Tests
             risk.StoryCheck(new List<string>());
             string warn = risk.ObjectiveText(out _, out _);
             StringAssert.Contains("CONTRACT AT RISK", warn);
-            StringAssert.Contains("2 weeks left", warn);
+            StringAssert.Contains("14 days left", warn);
             StringAssert.Contains("Kilopower", warn);
             StringAssert.Contains("take it down to pack it", warn);
             StringAssert.StartsWith("The corporation cancelled the contract", MainGameColony.StormPowerCancelMessage);

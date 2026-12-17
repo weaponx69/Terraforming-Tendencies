@@ -125,6 +125,7 @@ namespace GameDevTV.RTS.UI
             if (!TestBypass)
             {
                 if (!MainGameController.IsActive || !StarshipCommandPostMesh.UseStarship) return false;
+                if (BuildingInteriorView.IsOpen) BuildingInteriorView.Close(restoreCamera: true); // HGW-168: one interior at a time
                 if (MainGameSpectate.IsActive) MainGameSpectate.Exit(restoreCamera: true);
                 if (!MainGameStarshipInterior.OpenCutaway(false)) return false;
                 PlayerInput.CancelActivePlacement();
@@ -183,12 +184,16 @@ namespace GameDevTV.RTS.UI
             return true;
         }
 
-        public static void SetView(DeckView v)
+        public static void SetView(DeckView v) => SetView(v, frameCamera: true);
+
+        /// <summary>frameCamera false (t739u): a bay click / upgrade only switches which deck is shown and leaves the
+        /// player's camera angle, position and zoom exactly where they are.</summary>
+        static void SetView(DeckView v, bool frameCamera)
         {
             View = v;
             if (!TestBypass && !MainGameSpectate.IsActive) MainGameStarshipInterior.ShowUpperDeck(v == DeckView.AllDecks);
             if (Instance != null) Instance.RefreshBar();
-            if (IsOpen && Instance != null && !TestBypass && !MainGameSpectate.IsActive) Instance.FrameCamera(); // t651u: each deck view frames what it is about (the hold sits low, side-on)
+            if (frameCamera && IsOpen && Instance != null && !TestBypass && !MainGameSpectate.IsActive) Instance.FrameCamera(); // t651u: each deck view frames what it is about (the hold sits low, side-on)
         }
 
         // ── shared build actions (identical colony calls to the old flat map) ──
@@ -202,13 +207,13 @@ namespace GameDevTV.RTS.UI
             if (bay.QuartersKit && q >= 0 && colony.CrewQuartersStateOf(q) == MainGameHydroRackState.ReadyToFit)
             {
                 if (!colony.TryStartCrewQuartersFit(q, out string why)) return $"<color=#E63946><b>CAN'T FIT</b></color>  {why}";
-                return $"<color=#FFD23F><b>FITTING</b></color>  {MainGameData.CrewQuartersMineralCost} Materials spent · {colony.CrewQuartersWeeksTotalOf(q)} weeks, with a Builder inside the ship";
+                return $"<color=#FFD23F><b>FITTING</b></color>  {MainGameData.CrewQuartersMineralCost} Materials spent · {colony.CrewQuartersWeeksTotalOf(q)} crew-hours, with a Builder inside the ship";
             }
             int rack = MainGameColony.HydroRackForBay(index);
             if (bay.HydroKit && rack >= 0 && colony.HydroRackStateOf(rack) == MainGameHydroRackState.ReadyToFit)
             {
                 if (!colony.TryStartHydroRackFit(rack, out string reason)) return $"<color=#E63946><b>CAN'T FIT</b></color>  {reason}";
-                return $"<color=#FFD23F><b>FITTING</b></color>  {MainGameColony.HydroFitCost(rack)} Materials spent · {colony.HydroRackWeeksTotalOf(rack)} weeks, with a Builder inside the ship";
+                return $"<color=#FFD23F><b>FITTING</b></color>  {MainGameColony.HydroFitCost(rack)} Materials spent · {colony.HydroRackWeeksTotalOf(rack)} crew-hours, with a Builder inside the ship";
             }
             return MainGameStarshipInteriorUI.StatusLine(bay, colony);
         }
@@ -218,7 +223,7 @@ namespace GameDevTV.RTS.UI
             int rack = MainGameColony.HydroRackForBay(index);
             if (colony == null || rack < 0) return "";
             if (!colony.TryStartHydroRackUpgrade(rack, out string reason)) return $"<color=#E63946><b>CAN'T UPGRADE</b></color>  {reason}";
-            return $"<color=#FFD23F><b>UPGRADING</b></color>  {colony.HydroRackWeeksTotalOf(rack)} weeks, with a Builder inside the ship. The rack keeps growing meanwhile.";
+            return $"<color=#FFD23F><b>UPGRADING</b></color>  {colony.HydroRackWeeksTotalOf(rack)} crew-hours, with a Builder inside the ship. The rack keeps growing meanwhile.";
         }
 
         /// <summary>The build card's primary button text, or null when the bay has nothing to build right now.</summary>
@@ -230,10 +235,10 @@ namespace GameDevTV.RTS.UI
             SelectedBay = index;
             if (index >= 0 && StarshipBayMap3D.TryGet(index, out var z))
             {
-                if (z.Level != 1 && View == DeckView.AllDecks) SetView(DeckView.LowerAndHold);
-                else if (z.Level == 1 && View == DeckView.LowerAndHold) SetView(DeckView.AllDecks);
-                else if (z.Level == StarshipBayMap3D.HoldLevel && View == DeckView.LowerAndHold && IsOpen && Instance != null && !TestBypass && !MainGameSpectate.IsActive)
-                    Instance.FrameCamera(); // t651u: picking a hold bay moves in on it (bunk rooms), like the deck switch does
+                // t739u (Brian: "when I click to upgrade on the ship, it snaps back to initial position"): picking a bay
+                // (3D click, its UPGRADE badge or the prompt) no longer re-frames the camera. Only the deck toggle buttons do.
+                if (z.Level != 1 && View == DeckView.AllDecks) SetView(DeckView.LowerAndHold, frameCamera: false);
+                else if (z.Level == 1 && View == DeckView.LowerAndHold) SetView(DeckView.AllDecks, frameCamera: false);
             }
             if (Instance != null) { Instance.statusOverride = null; Instance.SetInfo(); }
         }

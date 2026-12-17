@@ -14,7 +14,7 @@ namespace GameDevTV.RTS.UI.Containers
     /// <summary>
     /// Right-click context menu on player buildings: Repair / Demolish.
     /// </summary>
-    public class BuildingContextMenuUI : MonoBehaviour
+    public partial class BuildingContextMenuUI : MonoBehaviour
     {
         public static BuildingContextMenuUI Instance { get; private set; }
 
@@ -28,6 +28,8 @@ namespace GameDevTV.RTS.UI.Containers
         private Button requestButton;
         private TextMeshProUGUI requestLabel;
         private Button enterShipButton; // PK item 30 (a)
+        private Button enterBuildingButton; // HGW-168: Enter Habitat (building cutaway)
+        private TextMeshProUGUI enterBuildingLabel;
         private readonly System.Collections.Generic.List<Button> crewTypeButtons = new();
         private bool pickingCrew;
         // PK 33: Connect Power
@@ -140,6 +142,8 @@ namespace GameDevTV.RTS.UI.Containers
 
             pickingCrew = false;
             previewingConnect = false;
+            connectLink = false; // item 46
+            connectPick = -1;
             connectNote = "";
             MainGameConnectPowerVisuals.ClearRoute();
             // t475u: the Starship can't be demolished; every other building gets Demolish back (a Connect Power
@@ -199,6 +203,12 @@ namespace GameDevTV.RTS.UI.Containers
                 requestButton.gameObject.SetActive(cp && !pickingCrew);
             if (enterShipButton != null)
                 enterShipButton.gameObject.SetActive(cp && !pickingCrew && StarshipCommandPostMesh.UseStarship);
+            if (enterBuildingButton != null)
+            {
+                var interiorLayout = pickingCrew ? null : GameDevTV.RTS.UI.BuildingInteriorView.LayoutFor(target);
+                enterBuildingButton.gameObject.SetActive(interiorLayout != null);
+                if (interiorLayout != null && enterBuildingLabel != null) enterBuildingLabel.text = "Enter " + interiorLayout.MenuName;
+            }
             for (int i = 0; i < crewTypeButtons.Count; i++)
             {
                 if (crewTypeButtons[i] != null)
@@ -221,8 +231,7 @@ namespace GameDevTV.RTS.UI.Containers
             }
             if (col.CrewRequestPending)
             {
-                int w = col.CrewRequestWeeksLeft;
-                string when = w <= 0 ? "this week" : $"in {w} week{(w == 1 ? "" : "s")}";
+                string when = $"in about {MainGameColony.SpanText(col.HoursUntilWeekMark(col.CrewRequestArriveWeekMark))}";
                 requestButton.interactable = false;
                 requestLabel.text = $"{col.CrewRequestName} arriving {when}";
                 return;
@@ -272,9 +281,13 @@ namespace GameDevTV.RTS.UI.Containers
                 {
                     showInfo = true;
                     var src = col.Board.At(connectPlan.Source).Building;
-                    info = $"<b>{connectPlan.Route.Count} tiles · {connectPlan.Cost} Materials · {MainGameWalk.DurationText(connectPlan.Seconds)} of work</b>\n"
+                    // t732u: cost next to the Materials on hand, and why Confirm can't start (kept while the preview is open).
+                    string blocked = col.CablePlanBlocker(connectPlan, connectLink);
+                    info = $"<b>{col.CableCostLine(connectPlan)} · {MainGameWalk.DurationText(connectPlan.Seconds)} of work</b>\n"
+                        + (string.IsNullOrEmpty(blocked) ? "" : $"<color=#FF6B5A><b>{blocked}</b></color>\n")
                         + $"A crew of {MainGameColony.ConnectPowerCrewSize} builders walks out and rolls the cable out at {MainGameColony.CableSpoolMetersPerSecond:0.#} m/s, starting at the {MainGameData.Get(src).DisplayName}. The route is the yellow line."
-                        + (connectPlan.CampOnly ? "\nNo generator yet, so this ties to the Command Post's camp power." : "");
+                        + (connectPlan.CampOnly ? "\nNo generator yet, so this ties to the Command Post's camp power." : "")
+                        + (connectLink ? "\nWhen it is done, both grids share their power." : "");
                 }
                 else if (col.TryGetCableProgress(connectTile, out int laid, out int total))
                 {
@@ -287,6 +300,13 @@ namespace GameDevTV.RTS.UI.Containers
                     // The Starship also shows its battery line (other buildings return nothing here).
                     info = col.ConnectPowerMenuHint(connectTile);
                     showInfo = !string.IsNullOrEmpty(info);
+                    // t732u: show the cable cost before the player opens the route preview.
+                    if (col.PlanConnectPower(connectTile, out var menuPlan, out _))
+                    {
+                        string costLine = "<b>" + col.CableCostLine(menuPlan) + "</b>";
+                        info = string.IsNullOrEmpty(info) ? costLine : info + "\n" + costLine;
+                        showInfo = true;
+                    }
                 }
                 else
                 {
@@ -302,16 +322,32 @@ namespace GameDevTV.RTS.UI.Containers
             }
             connectButton.gameObject.SetActive(showButton && !previewingConnect);
             connectInfo.gameObject.SetActive(showInfo);
-            if (showInfo) connectInfo.text = info;
+            if (showInfo)
+            {
+                connectInfo.text = info;
+                FitLabelHeight(connectInfo, connectInfo.GetComponent<LayoutElement>(), 0f, 26f, 4f); // t732u: long cost/refusal lines
+            }
             confirmButton.gameObject.SetActive(previewingConnect);
             cancelButton.gameObject.SetActive(previewingConnect);
-            if (previewingConnect && connectPlan != null) confirmLabel.text = $"Confirm — {connectPlan.Cost} Materials";
+            if (previewingConnect && connectPlan != null)
+            {
+                // t732u: grey out Confirm when the cable can't start, and say why.
+                string blocked = col != null ? col.CablePlanBlocker(connectPlan, connectLink) : "";
+                bool canStart = string.IsNullOrEmpty(blocked);
+                confirmButton.interactable = canStart;
+                int have = col != null ? col.CableMaterialsOnHand : 0;
+                confirmLabel.text = canStart ? $"Confirm — {connectPlan.Cost} Materials"
+                    : have < connectPlan.Cost ? $"Can't confirm: need {connectPlan.Cost - have} more Materials"
+                    : "Can't confirm yet (see above)";
+                confirmLabel.color = canStart ? new Color(0.55f, 1f, 0.6f, 1f) : new Color(0.75f, 0.75f, 0.75f, 1f);
+            }
             if (previewingConnect)
             {
                 if (repairButton != null) repairButton.gameObject.SetActive(false);
                 if (demolishButton != null) demolishButton.gameObject.SetActive(false);
-                if (titleText != null) titleText.text = "Connect Power";
+                if (titleText != null) titleText.text = connectLink ? "Link grids" : "Connect Power";
             }
+            RefreshPowerRows(); // item 46
             RefreshThaw();
         }
 
@@ -373,25 +409,24 @@ namespace GameDevTV.RTS.UI.Containers
         {
             var col = ConnectColony;
             if (col == null || connectTile < 0) return;
-            if (!col.PlanConnectPower(connectTile, out var plan, out string reason))
-            {
-                connectInfo.gameObject.SetActive(true);
-                connectInfo.text = reason;
-                if (panelRt != null) LayoutRebuilder.ForceRebuildLayoutImmediate(panelRt);
-                return;
-            }
-            connectPlan = plan;
-            previewingConnect = true;
-            MainGameConnectPowerVisuals.ShowRoute(MainGameController.Instance, plan);
-            RefreshConnectPower();
-            if (panelRt != null) LayoutRebuilder.ForceRebuildLayoutImmediate(panelRt);
+            BeginPowerPreview(col, false, -1); // item 46: same preview, with the source picker
         }
 
         void OnConnectConfirmClicked()
         {
             var col = ConnectColony;
             if (col == null || connectTile < 0) { Hide(); return; }
-            bool ok = col.TryStartConnectPower(connectTile, out string message);
+            // t732u: re-check first, so a refusal keeps the route preview (and Confirm) on screen with the reason.
+            string blockedNow = connectPlan != null ? col.CablePlanBlocker(connectPlan, connectLink) : "";
+            if (!string.IsNullOrEmpty(blockedNow))
+            {
+                connectNote = "Can't start: " + blockedNow;
+                col.NoteCableStartFailure(connectTile, connectLink, blockedNow);
+                RefreshConnectPower();
+                if (panelRt != null) LayoutRebuilder.ForceRebuildLayoutImmediate(panelRt);
+                return;
+            }
+            bool ok = col.TryStartConnectPower(connectTile, connectPick, connectLink, out string message);
             GameDevTV.RTS.UI.MainGameHUD.Instance?.PrependNote(message);
             // t476u: never close quietly. A refusal stays on screen with its reason; a start shows the live crew status
             // (the Connect Power button is gone while the job runs, so it can't be confirmed twice).
@@ -403,6 +438,9 @@ namespace GameDevTV.RTS.UI.Containers
         {
             previewingConnect = false;
             connectPlan = null;
+            connectLink = false; // item 46
+            connectPick = -1;
+            sourceOptions.Clear();
             MainGameConnectPowerVisuals.ClearRoute();
             if (target != null && titleText != null)
                 titleText.text = target.ResolvedBuildingSO != null ? target.ResolvedBuildingSO.Name : target.name;
@@ -425,6 +463,14 @@ namespace GameDevTV.RTS.UI.Containers
             if (!IsMainGameCommandPost()) return;
             Hide();
             MainGameStarshipInteriorUI.Open();
+        }
+
+        /// <summary>HGW-168: "Enter Habitat" opens the building's 3D cutaway.</summary>
+        void OnEnterBuildingClicked()
+        {
+            var b = target;
+            Hide();
+            GameDevTV.RTS.UI.BuildingInteriorView.TryOpen(b);
         }
 
         void OnRequestCrewClicked()
@@ -566,6 +612,13 @@ namespace GameDevTV.RTS.UI.Containers
             enterShipLabel.color = new Color(1f, 0.82f, 0.25f, 1f);
             enterShipButton.gameObject.SetActive(false);
 
+            enterBuildingButton = CreateMenuButton(panelGo.transform, "Enter Building Button", out enterBuildingLabel, font);
+            enterBuildingButton.onClick.AddListener(OnEnterBuildingClicked);
+            enterBuildingLabel.text = "Enter Building";
+            enterBuildingLabel.fontStyle = FontStyles.Bold;
+            enterBuildingLabel.color = new Color(1f, 0.82f, 0.25f, 1f);
+            enterBuildingButton.gameObject.SetActive(false);
+
             repairButton = CreateMenuButton(panelGo.transform, "Repair Button", out repairLabel, font);
             repairButton.onClick.AddListener(OnRepairClicked);
 
@@ -602,6 +655,8 @@ namespace GameDevTV.RTS.UI.Containers
             connectLabel.fontStyle = FontStyles.Bold;
             connectLabel.color = new Color(1f, 0.85f, 0.25f, 1f);
             connectButton.gameObject.SetActive(false);
+
+            BuildPowerRows(panelGo.transform, font); // item 46: link, source picker, switch, priority, disconnect, panel
 
             confirmButton = CreateMenuButton(panelGo.transform, "Confirm Connect Button", out confirmLabel, font);
             confirmButton.onClick.AddListener(OnConnectConfirmClicked);

@@ -15,8 +15,12 @@ namespace GameDevTV.RTS.MainGame
     {
         // Brian t419u: the whole AP-to-Kilopower run must read from the strategy camera. A thicker high-vis jacket
         // that rides a little higher, so the terrain mesh never swallows a stretch of it.
-        const float CableRadius = 0.075f;     // 15 cm (drawn bigger than life so it reads from the overview)
-        const float CableHover = 0.09f;       // sit just above the dirt
+        // Item 50 (Brian t750u: "The wiring too is very messy. They dont have to stick out. They can just be black."):
+        // thin, low-profile matte-black cord that lies on the drawn ground, routed along right-angle grid lanes, no stakes.
+        const float CableRadius = 0.032f;     // ~6 cm cord, low profile
+        const float CableHover = 0.035f;      // just enough to stay out of the dirt
+        const bool DrawStakes = false;        // steel stakes made the base look cluttered
+        const float OrthoMinLeg = 0.35f;      // runs shorter than this on one axis stay straight (no tiny jog)
         const float SampleStep = 0.4f;
         const float StakeEvery = 2.8f;
         const int TubeSides = 8;
@@ -54,6 +58,52 @@ namespace GameDevTV.RTS.MainGame
             }
             BuildLines(ctrl);
             UpdateSpool(ctrl);
+            lastTopology = TopologySignature(ctrl);
+            topologyCtrl = ctrl;
+        }
+
+        // HGW-174: the cords were rebuilt only on load, cable laying, cable job changes, demolish and Disconnect.
+        // A building that finished beside an existing cable, a cable or building broken by a hazard (and its repair),
+        // a flood, or Longer Power Reach finishing changed which links exist, but the drawn cords stayed as they were.
+        // Tick now notices any such change and redraws, so the cords on screen match the links the grid uses.
+        static long lastTopology = long.MinValue;
+        static MainGameController topologyCtrl;
+        static float nextTopologyCheck;
+
+        static long TopologySignature(MainGameController ctrl)
+        {
+            var col = ctrl.Colony;
+            unchecked
+            {
+                long h = 1469598103934665603L;
+                foreach (var t in col.Board.Tiles)
+                {
+                    if (t.Building == MainGameBuildingId.None) continue;
+                    h = (h ^ t.Index) * 1099511628211L;
+                    h = (h ^ (int)t.Building) * 1099511628211L;
+                    h = (h ^ (t.Broken ? 1 : 0)) * 1099511628211L;
+                }
+                foreach (var st in col.Board.Sites) h = (h ^ (st.Tile + 7919)) * 1099511628211L;
+                h = (h ^ col.Board.Tiles.Count) * 1099511628211L;
+                h = (h ^ (col.CableJobActive ? col.CableJobTarget + 100003 : 17)) * 1099511628211L;
+                h = (h ^ Reach(col)) * 1099511628211L;
+                // Finished building models: a model that appears or finishes changes where the cord plugs in.
+                int models = 0;
+                foreach (var b in BaseBuilding.ActiveBuildings)
+                    if (b != null && b.Progress.State == BuildingProgress.BuildingState.Completed) models++;
+                h = (h ^ models) * 1099511628211L;
+                return h;
+            }
+        }
+
+        static void SyncTopology(MainGameController ctrl)
+        {
+            if (ctrl == null || ctrl.Colony == null || !MainGameController.IsActive) return;
+            if (Time.unscaledTime < nextTopologyCheck && topologyCtrl == ctrl) return;
+            nextTopologyCheck = Time.unscaledTime + 0.25f;
+            long sig = TopologySignature(ctrl);
+            if (topologyCtrl == ctrl && sig == lastTopology) return;
+            Refresh(ctrl);
         }
 
         public static void Clear()
@@ -140,9 +190,16 @@ namespace GameDevTV.RTS.MainGame
 
         /// <summary>
         /// Terrain height only (planet collider / height field). Never a building roof, ship hull, or pivot.
+        /// Floating cords (Brian t740u): this used to take the HIGHER of the coarse PlanetCollision collider and the drawn
+        /// ground. That collider is a stride-4 copy of the terrain, so its flat triangles bridge across dips and hollows and
+        /// sit above the ground you see there, which lifted the cable into the air over those spots. Use the drawn surface
+        /// (the same ColonyTileGrid.SampleGroundY buildings, crew and survey teams stand on) and fall back to the collider
+        /// only when there is no drawn ground.
         /// </summary>
         static float TerrainY(Vector3 p)
         {
+            float drawn = ColonyTileGrid.SampleGroundY(p);
+            if (!float.IsNaN(drawn) && !float.IsInfinity(drawn)) return drawn;
             var pg = PlanetGenerator.Instance;
             if (pg != null)
             {
@@ -155,10 +212,10 @@ namespace GameDevTV.RTS.MainGame
                     // Brian t478u: the collision mesh sits up to ~1.2 units under the drawn ground, which buried the cable,
                     // the spool and the route guide. Use the drawn surface (what buildings and crew stand on) when higher.
                     if (col.Raycast(ray, out RaycastHit hit, b.size.y + 50f))
-                        return Mathf.Max(hit.point.y, ColonyTileGrid.SampleGroundY(p));
+                        return hit.point.y;
                 }
             }
-            return ColonyTileGrid.SampleGroundY(p);
+            return drawn;
         }
 
         static Vector3 OnGround(Vector3 p)
@@ -184,19 +241,24 @@ namespace GameDevTV.RTS.MainGame
 
             if (root != null) Object.Destroy(root);
             root = new GameObject("Power Cable Ground Lines");
-            if (cables.Count == 0) return;
 
-            int reach = Reach(col);
-            // Kruskal MST over cable tiles + attachments to nearby buildings.
+            // kW grid (2026-12-16): draw exactly the links the colony powers through (MainGameColony.PowerLinked): cable to
+            // cable or endpoint. A generator beside a building is not joined until cabled (Brian t737u). What you see is what is connected.
             var nodes = new List<int>(cables.Count + terminals.Count);
             nodes.AddRange(cables);
             var isCable = new HashSet<int>(cables);
             var edges = new List<(int a, int b, int d)>();
             for (int i = 0; i < cables.Count; i++)
                 for (int j = i + 1; j < cables.Count; j++)
+                    if (col.PowerLinked(cables[i], cables[j])) edges.Add((cables[i], cables[j], col.Dist(cables[i], cables[j])));
+            for (int i = 0; i < terminals.Count; i++)
+                for (int j = i + 1; j < terminals.Count; j++)
                 {
-                    int d = col.Dist(cables[i], cables[j]);
-                    if (d > 0 && d <= reach) edges.Add((cables[i], cables[j], d));
+                    int a = terminals[i], b = terminals[j];
+                    if (!col.PowerLinked(a, b)) continue;
+                    edges.Add((a, b, col.Dist(a, b)));
+                    if (!nodes.Contains(a)) nodes.Add(a);
+                    if (!nodes.Contains(b)) nodes.Add(b);
                 }
             // Cable reach (Brian t256u): Connect Power only lays cable tiles where the line would otherwise break, so a
             // short run can be a single cable tile that sits within power reach of BOTH the source and the building.
@@ -204,19 +266,16 @@ namespace GameDevTV.RTS.MainGame
             // not just its single nearest building, so the drawn cord runs all the way from source to building.
             // While a crew is still laying toward a building, that building is left unlinked so the cord grows as
             // tiles go down instead of jumping ahead to it.
-            int layingTo = col.CableJobActive ? col.CableJobTarget : -1;
             foreach (int c in cables)
             {
                 foreach (int t in terminals)
                 {
-                    int d = col.Dist(c, t);
-                    if (d <= 0 || d > reach) continue;
-                    if (!IsPowerEndpoint(col, t)) continue;
-                    if (t == layingTo) continue;
-                    edges.Add((c, t, d));
+                    if (!col.PowerLinked(c, t)) continue;
+                    edges.Add((c, t, col.Dist(c, t)));
                     if (!nodes.Contains(t)) nodes.Add(t);
                 }
             }
+            if (edges.Count == 0) return;
             edges.Sort((x, y) => x.d.CompareTo(y.d));
 
             var parent = new Dictionary<int, int>(nodes.Count);
@@ -241,9 +300,10 @@ namespace GameDevTV.RTS.MainGame
                 pathBuf.Clear();
                 SampleAroundShip(a, b, pathBuf);
                 FlattenPath(pathBuf);
+                HugSurface(pathBuf);
                 if (pathBuf.Count < 2) continue;
                 AddTube(tube, tubeTris, tubeNorm, pathBuf, CableRadius, TubeSides);
-                AddStakes(stakeV, stakeT, stakeN, pathBuf);
+                if (DrawStakes) AddStakes(stakeV, stakeT, stakeN, pathBuf);
             }
 
             if (tube.Count > 0)
@@ -391,7 +451,7 @@ namespace GameDevTV.RTS.MainGame
             shipVia.Clear();
             var cp = SeatedShip();
             if (cp != null) StarshipCommandPostMesh.RouteAroundHullAndLift(cp, a, b, shipVia, 0.45f, 0.1f);
-            if (shipVia.Count == 0) { SampleGround(a, b, pts); return; }
+            if (shipVia.Count == 0) { SampleOrthogonal(cp, a, b, pts); return; }
             Vector3 prev = a;
             for (int i = 0; i <= shipVia.Count; i++)
             {
@@ -401,6 +461,45 @@ namespace GameDevTV.RTS.MainGame
                 for (int k = pts.Count > 0 ? 1 : 0; k < legBuf.Count; k++) pts.Add(legBuf[k]);
                 prev = next;
             }
+        }
+
+        /// <summary>
+        /// Item 50: lay the cord along a right-angle (L-shaped) grid lane instead of a diagonal: run along the longer axis,
+        /// turn 90° once, finish on the other axis. If that elbow would cut through the Starship, try the other elbow,
+        /// and fall back to the straight line only when both are blocked.
+        /// </summary>
+        static void SampleOrthogonal(Transform ship, Vector3 a, Vector3 b, List<Vector3> pts)
+        {
+            float dx = Mathf.Abs(b.x - a.x), dz = Mathf.Abs(b.z - a.z);
+            if (dx < OrthoMinLeg || dz < OrthoMinLeg) { SampleGround(a, b, pts); return; }
+            Vector3 xFirst = new Vector3(b.x, a.y, a.z);
+            Vector3 zFirst = new Vector3(a.x, a.y, b.z);
+            Vector3 corner = dx >= dz ? xFirst : zFirst;
+            Vector3 other = dx >= dz ? zFirst : xFirst;
+            if (ship != null && ElbowHitsShip(ship, a, corner, b))
+            {
+                if (ElbowHitsShip(ship, a, other, b)) { SampleGround(a, b, pts); return; }
+                corner = other;
+            }
+            legBuf.Clear();
+            SampleGround(a, corner, legBuf);
+            for (int k = pts.Count > 0 ? 1 : 0; k < legBuf.Count; k++) pts.Add(legBuf[k]);
+            legBuf.Clear();
+            SampleGround(corner, b, legBuf);
+            for (int k = 1; k < legBuf.Count; k++) pts.Add(legBuf[k]);
+        }
+
+        static bool ElbowHitsShip(Transform ship, Vector3 a, Vector3 corner, Vector3 b) =>
+            LegHitsShip(ship, a, corner) || LegHitsShip(ship, corner, b);
+
+        static bool LegHitsShip(Transform ship, Vector3 a, Vector3 b)
+        {
+            var d = b - a; d.y = 0f;
+            float len = d.magnitude;
+            for (float s = 0.25f; s < len - 0.25f; s += 0.4f)
+                if (StarshipCommandPostMesh.InsideHullOrLift(ship, OnGround(a + d * (s / len)), ShipCableGap))
+                    return true;
+            return false;
         }
 
         static void SampleGround(Vector3 a, Vector3 b, List<Vector3> pts)
@@ -449,6 +548,37 @@ namespace GameDevTV.RTS.MainGame
             }
         }
 
+        /// <summary>
+        /// Floating cords (Brian t740u): put every sample back on the drawn ground (CableHover above it), then subdivide any
+        /// stretch where the straight tube between two samples leaves the ground: a bump rising into the tube, or a dip the
+        /// tube bridges over. Each new mid-point sits on the ground, and each half is checked again.
+        /// </summary>
+        static void HugSurface(List<Vector3> pts)
+        {
+            if (pts == null || pts.Count < 2) return;
+            for (int i = 0; i < pts.Count; i++)
+            {
+                var p = pts[i];
+                p.y = TerrainY(p) + CableHover;
+                pts[i] = p;
+            }
+            const float tol = 0.03f;
+            for (int i = 0; i < pts.Count - 1; i++)
+            {
+                var a = pts[i];
+                var b = pts[i + 1];
+                var flat = b - a; flat.y = 0f;
+                if (flat.magnitude < 0.12f) continue;
+                var mid = Vector3.Lerp(a, b, 0.5f);
+                float want = TerrainY(mid) + CableHover;
+                if (Mathf.Abs(mid.y - want) <= tol) continue;
+                mid.y = want;
+                pts.Insert(i + 1, mid);
+                i--;
+                if (pts.Count > 6000) break;
+            }
+        }
+
         static void AddTube(List<Vector3> v, List<int> t, List<Vector3> n, List<Vector3> path, float radius, int sides)
         {
             int start = v.Count;
@@ -458,10 +588,13 @@ namespace GameDevTV.RTS.MainGame
                     : path[i] - path[i - 1];
                 if (tangent.sqrMagnitude < 1e-8f) tangent = Vector3.forward;
                 tangent.Normalize();
-                var binorm = Vector3.Cross(Vector3.up, tangent);
-                if (binorm.sqrMagnitude < 1e-6f) binorm = Vector3.Cross(Vector3.right, tangent);
+                // Floating cords (Brian t740u): keep the ring level across the cord. The old frame tilted the ring with the
+                // slope, so on steep ground the tube's lower edge sank into the dirt and the terrain swallowed that stretch.
+                var flatT = tangent; flatT.y = 0f;
+                if (flatT.sqrMagnitude < 1e-6f) flatT = Vector3.forward;
+                var binorm = Vector3.Cross(Vector3.up, flatT);
                 binorm.Normalize();
-                var norm = Vector3.Cross(tangent, binorm);
+                var norm = Vector3.Cross(tangent, binorm).normalized;
                 for (int s = 0; s < sides; s++)
                 {
                     float a = (Mathf.PI * 2f * s) / sides;
@@ -623,6 +756,7 @@ namespace GameDevTV.RTS.MainGame
         /// <summary>Each frame from MainGameController.LateUpdate: grow the cable to the job's real-time progress and keep the spool on its end.</summary>
         public static void Tick(MainGameController ctrl)
         {
+            SyncTopology(ctrl);
             var col = ctrl != null ? ctrl.Colony : null;
             if (col == null || !MainGameController.IsActive || !col.CableJobActive
                 || !col.TryGetCableRoute(routeBuf, out int laid) || routeBuf.Count == 0
@@ -711,8 +845,9 @@ namespace GameDevTV.RTS.MainGame
                 else
                 {
                     var seg = new List<Vector3>();
-                    SampleGround(pts[i - 1], pts[i], seg);
+                    SampleAroundShip(pts[i - 1], pts[i], seg);
                     FlattenPath(seg);
+                    HugSurface(seg);
                     for (int k = 1; k < seg.Count; k++)
                     {
                         acc += Vector3.Distance(fullPath[fullPath.Count - 1], seg[k]);
@@ -925,7 +1060,8 @@ namespace GameDevTV.RTS.MainGame
         // ── Materials ───────────────────────────────────────────────────────
 
         // Brian t419u: high-vis amber jacket (was near-black, lost on the rust ground), with a faint glow so it still reads at night.
-        static Material CableMat() => cableMat ??= Glow(Lit("GroundCable", new Color(1f, 0.86f, 0.10f, 1f), 0.05f, 0.5f), new Color(0.32f, 0.25f, 0.02f));
+        // Item 50: matte black / dark charcoal jacket, no glow, so cords blend into the base instead of sticking out.
+        static Material CableMat() => cableMat ??= Lit("GroundCable", new Color(0.035f, 0.035f, 0.04f, 1f), 0f, 0.12f);
         static Material SpoolCableMat() => spoolCableMat ??= Lit("SpoolCable", new Color(0.09f, 0.09f, 0.10f, 1f), 0.45f, 0.32f);
         static Material SteelMat() => steelMat ??= Lit("CableStakeSteel", new Color(0.68f, 0.69f, 0.71f, 1f), 0.45f, 0.4f);
 

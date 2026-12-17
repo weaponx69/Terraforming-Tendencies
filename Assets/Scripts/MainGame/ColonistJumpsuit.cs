@@ -11,13 +11,29 @@ namespace GameDevTV.RTS.MainGame
     /// drawn; instead a fitted jumpsuit, bare head with hair and hands made of a few small parts ride on the same
     /// bones, so walking, slouching, glancing and chat gestures animate exactly as before. Outside (bridge, lift,
     /// Mars) the EVA suit is back. Visual only.
+    /// HGW-167 (Brian t778u, 2026-12-17): the indoor look is now one skinned mesh, the same slimmed Fab crew model as the EVA
+    /// suit (Resources "MainGameModels/Colonist Indoor", 12-bone ColonistRig), bare head, navy/slate jumpsuit, accent belt
+    /// and chest patch. It is bound to the colonist's own bones, so the code-posed walk, sit and gestures drive it 1:1.
+    /// Per-colonist suit, accent, skin and hair tints keep the old palettes. The primitive parts below stay as a fallback
+    /// only if that prefab is missing.
+    /// HGW-169 (Brian t780u, "they all look the same"): six head variants on that same body and rig (buzz, side part,
+    /// bun, curls, beard + crew cut, swept hair + glasses), "Colonist Indoor" plus "Colonist Indoor 1".."5", picked by
+    /// colonist id so neighbours in a crew differ. Tints still vary per colonist on top.
+    /// HGW-170 (Brian t782u/t783u): the six are now distinct MakeHuman (MPFB2, CC0) people of mixed ages (20s to 50s) on the
+    /// same 12-bone rig, each with its own skin and hair textures; only the suit and accent band are tinted per colonist.
     /// </summary>
     public static class ColonistJumpsuit
     {
         public const string RootName = "Jumpsuit";
+        public const string IndoorModelPath = "MainGameModels/Colonist Indoor";
 
-        /// <summary>Jumpsuit only while aboard the pressurized habitat; EVA suit everywhere else.</summary>
-        public static bool WearsJumpsuit(bool inShip) => inShip;
+        public const int IndoorVariantCount = 6;
+        static readonly GameObject[] indoorModels = new GameObject[IndoorVariantCount];
+        static bool indoorLooked;
+        static readonly Dictionary<int, Material[]> indoorSets = new Dictionary<int, Material[]>();
+
+        /// <summary>Jumpsuit only while inside a pressurized interior (the Starship deck, or HGW-168 an open building cutaway); EVA suit everywhere else.</summary>
+        public static bool WearsJumpsuit(bool inShip, bool inBuilding = false) => inShip || inBuilding;
 
         static Mesh capsule, sphere, cube;
         static Material[] suit, accent, skin, hair;
@@ -79,6 +95,12 @@ namespace GameDevTV.RTS.MainGame
         {
             var parts = new List<Renderer>(18);
             if (body == null) return parts;
+            var skinned = BuildSkinned(body, id);
+            if (skinned != null)
+            {
+                parts.Add(skinned);
+                return parts;
+            }
             EnsureAssets(baseMat);
             var s = suit[Pick(id, 1, suit.Length)];
             var a = accent[Pick(id, 2, accent.Length)];
@@ -125,6 +147,79 @@ namespace GameDevTV.RTS.MainGame
                 P("shin." + side, cube, boot, new Vector3(0f, 0.46f, 0f), new Vector3(0.11f, 0.08f, 0.2f));
             }
             return parts;
+        }
+
+        /// <summary>HGW-167: the skinned indoor jumpsuit bound to this colonist's bones (off), or null to use the primitive parts.</summary>
+        static Renderer BuildSkinned(Transform body, int id)
+        {
+            if (!indoorLooked)
+            {
+                indoorLooked = true;
+                for (int v = 0; v < IndoorVariantCount; v++)
+                    indoorModels[v] = Resources.Load<GameObject>(v == 0 ? IndoorModelPath : IndoorModelPath + " " + v);
+            }
+            int variant = IndoorVariant(id);
+            var indoorModel = indoorModels[variant] != null ? indoorModels[variant] : indoorModels[0];
+            if (indoorModel != null && indoorModel != indoorModels[variant]) variant = 0;
+            if (indoorModel == null) return null;
+            var src = indoorModel.GetComponentInChildren<SkinnedMeshRenderer>(true);
+            if (src == null || src.sharedMesh == null || src.sharedMaterials.Length < 4) return null;
+            var map = new Dictionary<string, Transform>();
+            foreach (var t in body.GetComponentsInChildren<Transform>(true))
+                if (!map.ContainsKey(t.name)) map[t.name] = t;
+            var srcBones = src.bones;
+            var bones = new Transform[srcBones.Length];
+            for (int i = 0; i < srcBones.Length; i++)
+                if (srcBones[i] == null || !map.TryGetValue(srcBones[i].name, out bones[i])) return null;
+            Transform root = bones.Length > 0 ? bones[0] : body;
+            if (src.rootBone != null && map.TryGetValue(src.rootBone.name, out var rb)) root = rb;
+            var go = new GameObject(RootName);
+            go.layer = body.gameObject.layer;
+            go.transform.SetParent(body, false);
+            var r = go.AddComponent<SkinnedMeshRenderer>();
+            r.sharedMesh = src.sharedMesh;
+            r.bones = bones;
+            r.rootBone = root;
+            r.localBounds = src.localBounds;
+            r.sharedMaterials = IndoorMaterials(src.sharedMaterials, id, variant);
+            r.shadowCastingMode = ShadowCastingMode.Off;
+            r.receiveShadows = false;
+            r.lightProbeUsage = LightProbeUsage.Off;
+            r.reflectionProbeUsage = ReflectionProbeUsage.Off;
+            r.enabled = false;
+            return r;
+        }
+
+        /// <summary>Suit, accent, skin and hair tints picked from the colonist id (same palettes as the old parts), shared per combination.</summary>
+        /// <summary>HGW-169: which head variant a colonist gets; sequential ids walk through all six.</summary>
+        public static int IndoorVariant(int id) => ((id % IndoorVariantCount) + IndoorVariantCount) % IndoorVariantCount;
+
+        static Material[] IndoorMaterials(Material[] src, int id, int variant)
+        {
+            int si = Pick(id, 1, SuitColors.Length), ai = Pick(id, 2, AccentColors.Length);
+            int ki = Pick(id, 3, SkinColors.Length), hi = Pick(id, 4, HairColors.Length);
+            int key = si | (ai << 4) | (ki << 8) | (hi << 12) | (variant << 16);
+            if (indoorSets.TryGetValue(key, out var set) && set[0] != null) return set;
+            // Submesh order follows the FBX, so each slot is tinted by its material's name.
+            set = new Material[src.Length];
+            for (int i = 0; i < src.Length; i++)
+            {
+                string n = src[i] != null ? src[i].name : "";
+                // HGW-170: skin, hair and boots are authored per person; only the suit and the role accent are tinted.
+                if (n.Contains("Accent")) set[i] = Tint(src[i], AccentColors[ai], "Accent" + ai);
+                else if (n.Contains("Suit")) set[i] = Tint(src[i], SuitColors[si], "Suit" + si);
+                else set[i] = src[i];
+            }
+            indoorSets[key] = set;
+            return set;
+        }
+
+        static Material Tint(Material src, Color c, string name)
+        {
+            var m = new Material(src) { name = "JumpsuitIndoor_" + name, enableInstancing = true };
+            if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", c);
+            if (m.HasProperty("_Color")) m.SetColor("_Color", c);
+            return m;
         }
 
         /// <summary>

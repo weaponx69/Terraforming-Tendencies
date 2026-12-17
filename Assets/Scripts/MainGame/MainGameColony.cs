@@ -211,8 +211,8 @@ namespace GameDevTV.RTS.MainGame
             if (HasFinishedMaterialsMine())
             {
                 return afford <= 1
-                    ? $"Engineers: we only have materials for {afford} more building (have {have}). The Deep-Core brings in {MainGameData.MineHarvestPerWeek} a week."
-                    : $"Engineers: we only have materials for about {afford} more buildings (have {have}). The Deep-Core brings in {MainGameData.MineHarvestPerWeek} a week.";
+                    ? $"Engineers: we only have materials for {afford} more building (have {have}). The Deep-Core brings in {MainGameColony.PerDay(MainGameData.MineHarvestPerWeek)} a day."
+                    : $"Engineers: we only have materials for about {afford} more buildings (have {have}). The Deep-Core brings in {MainGameColony.PerDay(MainGameData.MineHarvestPerWeek)} a day.";
             }
             return afford <= 1
                 ? $"Engineers: we only have materials for {afford} more building (have {have}). Build a Deep-Core Mining Laser on the Minerals pad before we run out."
@@ -297,6 +297,7 @@ namespace GameDevTV.RTS.MainGame
             StormPowerGraceLeft = -1;
             ResetDependenceContract();
             ResetSupplyDrops();
+            ResetFmvBriefings();
             foreach (var id in MainGameResourceIdUtil.All)
                 stocks[id] = 0;
             AddStock(MainGameResourceId.Minerals, MainGameData.StartingMinerals);
@@ -316,6 +317,7 @@ namespace GameDevTV.RTS.MainGame
             ResetHydroForNewRun();
             ResetCrewQuartersForNewRun();
             ResetReactorsForNewRun();
+            ResetPrologueCargo();
             ResetConnectPowerForNewRun();
             ResetTerraformForNewRun();
             DeepCoreUpgradeTier = 0;
@@ -418,7 +420,8 @@ namespace GameDevTV.RTS.MainGame
                 foreach (var s in Board.Sites)
                     if (s.Tile == t.Index) { underConstruction = true; break; }
                 if (underConstruction) continue;
-                int output = PowerFor(t);
+                // The energy pool keeps its old weekly figures; kW ratings are the grid's.
+                int output = PowerFor(t) > 0 ? MainGameData.LegacyEnergyOutput(t.Building) + (PowerFor(t) - MainGameData.Get(t.Building).PowerOutput) : 0;
                 if (SolarDarkened && t.Building == MainGameBuildingId.Solar)
                     continue;
                 gen += output;
@@ -582,23 +585,11 @@ namespace GameDevTV.RTS.MainGame
                     }
                 }
             }
-            if (id == MainGameBuildingId.WindTurbine || id == MainGameBuildingId.Solar)
-            {
-                int reach = 2;
-                if (Research != null && Research.IsUnlocked(MainGameResearchId.LongerPowerReach))
-                    reach = 3;
-                if (!TryGetOxygenProcessorTile(out int oxygenTile))
-                {
-                    reason = "Build the Atmosphere Processor first.";
-                    return false;
-                }
-                if (Dist(tile, oxygenTile) > reach)
-                {
-                    reason = $"Place within {reach} tiles of the Atmosphere Processor.";
-                    return false;
-                }
-            }
-            int mineralCost = MainGameData.MineralCost(id);
+            // Brian t726u (2026-12-16): Solar Arrays and Windmills may go on any open tile placement accepts.
+            // The old "within 2 tiles of the Atmosphere Processor" gate (and "Build the Atmosphere Processor first")
+            // came from the proximity-power days (2026-11-27); with Connect Power cables (items 33 and 43) the
+            // generator is placed where it is needed and then cabled.
+            int mineralCost = PlacementCost(id); // ship cargo stock is free; corporation drops cost Materials (t737u)
             if (!ignoreCost && mineralCost > 0 && GetStock(MainGameResourceId.Minerals) < mineralCost)
             {
                 reason = $"Need {mineralCost} materials (have {GetStock(MainGameResourceId.Minerals)})";
@@ -612,7 +603,7 @@ namespace GameDevTV.RTS.MainGame
         {
             LastPlacementNote = "";
             if (!Preview(tile, id, out reason)) return false;
-            int mineralCost = MainGameData.MineralCost(id);
+            int mineralCost = PlacementCost(id);
             string reserveNote = MaterialsReserveNote(mineralCost);
             if (mineralCost > 0 && !TrySpendStock(MainGameResourceId.Minerals, mineralCost))
             {
@@ -704,6 +695,9 @@ namespace GameDevTV.RTS.MainGame
             underConstruction |= hasSite;
 
             int cost = MainGameData.MineralCost(id);
+            // Ship-stock prefabs were free: taking one down puts it back in the hold instead of paying Materials.
+            if (id != MainGameBuildingId.Kilopower && ShipCargoStart(id) > 0 && !FabricationResearched
+                && CountOnMapOrSites(id) + (hasSite ? 1 : 0) <= ShipCargoStart(id)) cost = 0;
             if (refund && cost > 0)
             {
                 float rate = underConstruction ? 0.75f : 0.5f;
@@ -729,7 +723,7 @@ namespace GameDevTV.RTS.MainGame
         public bool TryPlaceImmediate(int tile, MainGameBuildingId id, out string reason)
         {
             if (!Preview(tile, id, out reason)) return false;
-            int mineralCost = MainGameData.MineralCost(id);
+            int mineralCost = PlacementCost(id);
             if (mineralCost > 0 && !TrySpendStock(MainGameResourceId.Minerals, mineralCost))
             {
                 reason = $"Need {mineralCost} materials";
@@ -918,26 +912,31 @@ namespace GameDevTV.RTS.MainGame
                     {
                         suggestBuild = MainGameBuildingId.None;
                         if (MaterialsMineUnderConstruction)
-                            return "Deep-Core Mining Laser is building — let weeks run (Space, 1x or 2x). Then +8 materials a week.";
+                            return "Deep-Core Mining Laser is building — let time run (hold Space to speed it up). Then about +1 material a day.";
                         if (!HasSurveyedMineralsDeposit())
                         {
                             wantDrone = true;
                             return "Find the Minerals deposit: play Survey Team, paint toward a yellow ?, then [OK]. Then place a Deep-Core Mining Laser on that pad.";
                         }
-                        return $"Build a Deep-Core Mining Laser on the Minerals pad ({MainGameData.MineMineralCost} materials, then +{MainGameData.MineHarvestPerWeek} materials a week).";
+                        return $"Build a Deep-Core Mining Laser on the Minerals pad ({MainGameData.MineMineralCost} materials, then about +{MainGameColony.PerDay(MainGameData.MineHarvestPerWeek)} materials a day).";
                     }
                     suggestBuild = MainGameBuildingId.Oxygen;
+                    if (CountFinished(MainGameBuildingId.Oxygen) > 0 && !AnyPoweredOxygen())
+                    {
+                        suggestBuild = MainGameBuildingId.None;
+                        return "Hook the Atmosphere Processor up to power: right-click it and choose Connect Power (a crew lays cable from the Starship).";
+                    }
                     return $"Build Atmosphere Processor ({MainGameData.MineralCost(MainGameBuildingId.Oxygen)} materials, {MainGameData.BuildTimeText(MainGameBuildingId.Oxygen)})";
                 case 3:
-                    suggestBuild = MainGameBuildingId.Habitat;
+                    suggestBuild = MainGameBuildingId.None;
                     {
                         int beds = TotalBeds();
                         int goal = MainGameData.BedsGoal;
-                        string bedsLine = $"Reach {goal} beds ({beds} ready): click the Starship and Enter Ship to fit Crew Quarters, or play Modular Habitat Dome.";
+                        string bedsLine = $"Reach {goal} beds ({beds} ready): click the Starship and Enter Ship to fit Crew Quarters ({MainGameData.CrewQuartersPowerKw} kW each from the ship).";
                         if (ShuttleLandWeek >= 0)
                         {
                             int weeksLeft = Math.Max(0, ShuttleLandWeek - Week);
-                            return bedsLine + $" Shuttle lands in {weeksLeft} week{(weeksLeft == 1 ? "" : "s")}. Second ice stays hidden until those beds are ready.";
+                            return bedsLine + $" Shuttle lands in {SpanText(HoursUntilWeekMark(ShuttleLandWeek))}. Second ice stays hidden until those beds are ready.";
                         }
                         return bedsLine + " Second ice stays hidden until those beds are ready.";
                     }
@@ -954,7 +953,7 @@ namespace GameDevTV.RTS.MainGame
                                 : "Crew stopped — raise Satisfaction so builds advance.";
                             return $"Second Ice Aquifer — {left}. {pace}";
                         }
-                        return "Second Ice Aquifer is building — let weeks run (Space, 1x or 2x).";
+                        return "Second Ice Aquifer is building — let time run (hold Space to speed it up).";
                     }
                     if (SecondIceDrill())
                     {
@@ -995,7 +994,7 @@ namespace GameDevTV.RTS.MainGame
                     if (!padWind && !padSolar)
                     {
                         suggestBuild = MainGameBuildingId.None;
-                        return "No open tile within 2 hex of the Atmosphere Processor — clear space, then add Windmill or Solar.";
+                        return "No open tile within 2 hex of the Atmosphere Processor — clear space, then add a Windmill, or cable the Kilopower to it (Connect Power).";
                     }
                     if (affordWind && padWind)
                         suggestBuild = MainGameBuildingId.WindTurbine;
@@ -1003,7 +1002,7 @@ namespace GameDevTV.RTS.MainGame
                         suggestBuild = MainGameBuildingId.Solar;
                     else
                         suggestBuild = affordWind ? MainGameBuildingId.WindTurbine : MainGameBuildingId.Solar;
-                    return "Place a Windmill or Solar Array within 2 tiles of the Atmosphere Processor (wind works in the dust storm)";
+                    return "Place a Windmill or Solar Array anywhere and cable it to the Atmosphere Processor: right-click the processor, then Connect Power or Link to another grid (only wind works in the dust storm)";
                 }
                 default:
                     return TerraformChapterActive ? TerraformObjectiveText() : "MainGame complete";
@@ -1289,7 +1288,7 @@ namespace GameDevTV.RTS.MainGame
             AppendJobs(sb);
             sb.AppendLine();
 
-            sb.AppendLine("THIS WEEK");
+            sb.AppendLine("LAST 7 DAYS");
             if (!string.IsNullOrEmpty(extraActivity))
                 sb.AppendLine(extraActivity);
             if (Board.Sites.Count == 0 && string.IsNullOrEmpty(extraActivity))
@@ -1318,7 +1317,7 @@ namespace GameDevTV.RTS.MainGame
             sb.AppendLine(GoalMark(2) + " Power the Atmosphere Processor");
             sb.Append(GoalMark(3)).Append(" Beds ").Append(TotalBeds()).Append("/").Append(MainGameData.BedsGoal);
             if (ShuttleLandWeek >= 0 && !ShuttleLanded)
-                sb.Append(" · shuttle in ").Append(Math.Max(0, ShuttleLandWeek - Week)).Append(Math.Max(0, ShuttleLandWeek - Week) == 1 ? " week" : " weeks");
+                sb.Append(" · shuttle in ").Append(SpanText(HoursUntilWeekMark(ShuttleLandWeek)));
             else if (ShuttleLanded)
                 sb.Append(" · shuttle landed");
             sb.AppendLine();
@@ -1347,7 +1346,7 @@ namespace GameDevTV.RTS.MainGame
             int need = O2Need();
             double runway = O2Runway();
             string runwayStr = runway > 1000 ? "inf" : runway.ToString("0.0");
-            sb.Append("Air ").Append(Oxygen).Append(" · need ").Append(need).Append("/week · ").Append(runway > 1000 ? "inf" : (runway * MainGameColonyTime.DaysPerWeek).ToString("0")).AppendLine(" days left");
+            sb.Append("Air ").Append(Oxygen).Append(" · need ").Append(MainGameColony.PerDay(need)).Append(" a day · ").Append(runway > 1000 ? "inf" : (runway * MainGameColonyTime.DaysPerWeek).ToString("0")).AppendLine(" days left");
             sb.Append("Ice ").Append(IceStock)
                 .Append(" · Minerals ").Append(GetStock(MainGameResourceId.Minerals)).Append(" on hand");
             return sb.ToString();
@@ -1375,13 +1374,13 @@ namespace GameDevTV.RTS.MainGame
             if (powered == 0)
             {
                 sb.AppendLine(SolarDarkened
-                    ? "Atmosphere Processor has no power. Place a Windmill within 2 tiles."
-                    : "Atmosphere Processor has no power. Add Solar or Wind within 2 tiles.");
+                    ? "Atmosphere Processor has no power. The ship battery is offline in the storm: it needs a Windmill or the Kilopower on its line."
+                    : "Atmosphere Processor has no power. Right-click it and choose Connect Power.");
                 return;
             }
             sb.AppendLine(SolarDarkened
-                ? "Storm power: Windmill is feeding the Atmosphere Processor."
-                : "Camp power is feeding the Atmosphere Processor.");
+                ? "Storm power: a generator is feeding the Atmosphere Processor."
+                : (HasGeneratorPath(FirstProcessorTile()) ? "Generator power is feeding the Atmosphere Processor." : "The ship battery is feeding the Atmosphere Processor."));
             if (!ColonistsWorking)
                 sb.AppendLine("Atmosphere Processor is idle. The crew is not running it.");
             else if (IceStock < iceUse)
@@ -1413,10 +1412,9 @@ namespace GameDevTV.RTS.MainGame
             if (MainGameStep > 5) return "Held air through the storm";
             if (StormLandWeek < 0) return "Hold air through the storm";
             if (!DustStormActive && Week < StormLandWeek)
-                return "Hold air through the storm · in " + (StormLandWeek - Week) + ((StormLandWeek - Week) == 1 ? " week" : " weeks");
-            int held = Math.Max(0, Week - StormLandWeek);
-            return "Hold air through the storm · week " + Math.Min(held, MainGameData.MainGameStormWeeks)
-                + "/" + MainGameData.MainGameStormWeeks + " · air " + Oxygen;
+                return "Hold air through the storm · in " + SpanText(HoursUntilWeekMark(StormLandWeek));
+            return "Hold air through the storm · " + SpanText(HoursUntilWeekMark(StormLandWeek + MainGameData.MainGameStormWeeks))
+                + " to go · air " + Oxygen;
         }
 
         string GoalMark(int step)
@@ -1432,6 +1430,7 @@ namespace GameDevTV.RTS.MainGame
             foreach (var t in Board.Tiles)
             {
                 if (t.Building == MainGameBuildingId.None || t.Broken) continue;
+                if (t.Building == MainGameBuildingId.Habitat && !IsPowered(t.Index)) continue; // a dark dome is not livable (30 kW)
                 beds += BedsFor(t);
             }
             return beds;
@@ -1444,6 +1443,7 @@ namespace GameDevTV.RTS.MainGame
             foreach (var t in Board.Tiles)
             {
                 if (t.Building == MainGameBuildingId.None || t.Broken) continue;
+                if (t.Building == MainGameBuildingId.Habitat && !IsPowered(t.Index)) continue;
                 beds += t.Building == MainGameBuildingId.CommandPost ? ShipBunks() : MainGameData.Get(t.Building).Beds;
             }
             return beds;
@@ -1451,11 +1451,13 @@ namespace GameDevTV.RTS.MainGame
 
         public bool IsPowered(int tile)
         {
+            if (tile < 0 || tile >= Board.Tiles.Count) return false;
             var b = Board.At(tile).Building;
             if (b == MainGameBuildingId.None) return false;
             var info = MainGameData.Get(b);
             if (!info.NeedsPower) return true;
-            return HasPowerPath(tile);
+            // kW grid (MainGameShipBattery.cs): hooked up to a source with room for its load.
+            return PoweredBySolve(tile);
         }
 
         /// <summary>
@@ -1514,6 +1516,12 @@ namespace GameDevTV.RTS.MainGame
         /// non-solar generators count as sources.
         /// </summary>
         bool HasPowerPath(int startTile)
+        {
+            if (Board.At(startTile).Building == MainGameBuildingId.CommandPost) return ShipRoomsPoweredBySolve();
+            return PoweredBySolve(startTile);
+        }
+
+        bool HasPowerPathOld(int startTile)
         {
             int reach = 2;
             if (Research != null && Research.IsUnlocked(MainGameResearchId.LongerPowerReach))
@@ -1748,6 +1756,9 @@ namespace GameDevTV.RTS.MainGame
                 return log;
             }
 
+            // PK item 44: on the real-time clock nothing is settled in a weekly lump; the 7-day mark only reports.
+            if (RealtimeClock) return EndWeekRealtime();
+
             // PK item 37: in real-time mode life support already ran hour by hour this week.
             bool rtAirCrit = false, rtProc = false;
             if (RealtimeClock)
@@ -1789,6 +1800,7 @@ namespace GameDevTV.RTS.MainGame
                 {
                     if (RealtimeClock) break;
                     if (t.Building != MainGameBuildingId.Aquifer || t.Broken) continue;
+                    if (!IsPowered(t.Index)) { log.Add("Ice Aquifer unpowered"); continue; }
                     int gained = 0;
                     int cap = MainGameData.Get(MainGameBuildingId.Aquifer).IceHarvestPerWeek;
                     foreach (var ice in Board.Tiles)
@@ -1951,36 +1963,39 @@ namespace GameDevTV.RTS.MainGame
                 delta += MainGameData.NeedsMetSatisfactionGain;
             // Temperament and Sociability (item 13) adjust each colonist's own pending morale.
             ApplyAttributeMoods();
-            // Satisfaction = average colonist morale (each clamped 0–100).
-            ApplyMoraleAndRecompute(delta);
+            // Satisfaction = average colonist morale (each clamped 0–100). PK item 44: a weekly amount, sliced per day.
+            ApplyMoraleAndRecompute(Slice("sat", delta));
         }
 
         void ApplyFaith(bool airCritical, bool processorProducedThisWeek)
         {
-            bool advanced = MainGameStep != stepMarked
-                || (MainGameStep < MainGameData.MainGameSteps && StepIsComplete(MainGameStep));
-            if (advanced)
+            // PK item 44: a step finished since the last settle pays its full bonus once; the steady/quiet and deadline
+            // amounts are weekly rates, sliced per day on the real-time clock.
+            int delta = 0;
+            if (MainGameStep != stepMarked)
                 Faith += MainGameData.StepAdvancedFaithGain;
+            else if (MainGameStep < MainGameData.MainGameSteps && StepIsComplete(MainGameStep))
+                delta += MainGameData.StepAdvancedFaithGain;
             else if (HadSteadyWeek(airCritical, processorProducedThisWeek))
-                Faith += MainGameData.SteadyWeekFaithGain;
+                delta += MainGameData.SteadyWeekFaithGain;
             else if (!(MainGameStep == 4 && !SecondIceDrill()))
-                Faith -= MainGameData.QuietWeekFaithLoss;
+                delta -= MainGameData.QuietWeekFaithLoss;
 
             int window = MainGameData.DeadlinePressureWeeks;
             if (ShuttleLandWeek >= 0 && !ShuttleLanded
                 && ShuttleLandWeek - Week <= window
                 && TotalBeds() < MainGameData.BedsGoal)
-                Faith -= MainGameData.DeadlineFaithLoss;
+                delta -= MainGameData.DeadlineFaithLoss;
             if (StormLandWeek >= 0
                 && StormLandWeek - Week <= window
                 && !PowerBesideOxygen())
-                Faith -= MainGameData.DeadlineFaithLoss;
+                delta -= MainGameData.DeadlineFaithLoss;
             if (commonsFaithGain != 0)
             {
-                Faith += commonsFaithGain;
+                delta += commonsFaithGain;
                 commonsFaithGain = 0;
             }
-            Faith = Math.Clamp(Faith, 0, 100);
+            Faith = Math.Clamp(Faith + Slice("faith", delta), 0, 100);
         }
 
         /// <summary>Weekly life-support win without a story beat — builds corporation faith back.</summary>
@@ -2012,7 +2027,25 @@ namespace GameDevTV.RTS.MainGame
             ContractMessage = message;
         }
 
+        int FirstProcessorTile()
+        {
+            foreach (var t in Board.Tiles)
+                if (t.Building == MainGameBuildingId.Oxygen && !t.Broken && IsPowered(t.Index)) return t.Index;
+            return -1;
+        }
+
+        /// <summary>kW grid: a processor shares a grid with a running generator (cabled, or the generator beside it).</summary>
         public bool PowerBesideOxygen()
+        {
+            foreach (var oxygen in Board.Tiles)
+            {
+                if (oxygen.Building != MainGameBuildingId.Oxygen || oxygen.Broken) continue;
+                if (HasGeneratorPath(oxygen.Index)) return true;
+            }
+            return false;
+        }
+
+        public bool PowerBesideOxygenOld()
         {
             int reach = 2;
             foreach (var oxygen in Board.Tiles)

@@ -31,13 +31,14 @@ namespace GameDevTV.RTS.Tests
             Assert.AreEqual(36f, MainGameData.CrewHoursFor(MainGameBuildingId.Oxygen));
             Assert.AreEqual(32f, MainGameData.CrewHoursFor(MainGameBuildingId.Habitat));
             Assert.AreEqual(28f, MainGameData.CrewHoursFor(MainGameBuildingId.Solar));
-            Assert.AreEqual(48f, MainGameData.CrewHoursFor(MainGameBuildingId.Kilopower), "Kilopower ~3 workdays with 2 builders");
+            Assert.AreEqual(8f, MainGameData.CrewHoursFor(MainGameBuildingId.Kilopower), "Kilopower 8 crew-hours: half a workday with 2 builders, online on day 1");
             Assert.AreEqual(0f, MainGameData.CrewHoursFor(MainGameBuildingId.CommandPost));
             Assert.AreEqual("2.5 workdays", MainGameData.WorkdaysText(40f, 2));
             Assert.AreEqual("2.25 workdays", MainGameData.WorkdaysText(36f, 2));
             Assert.AreEqual("2 workdays", MainGameData.WorkdaysText(32f, 2));
             Assert.AreEqual("1.75 workdays", MainGameData.WorkdaysText(28f, 2));
-            Assert.AreEqual("3 workdays", MainGameData.WorkdaysText(48f, 2));
+            Assert.AreEqual("0.5 workdays", MainGameData.WorkdaysText(8f, 2));
+            StringAssert.Contains("8 crew-hours", MainGameData.BuildTimeText(MainGameBuildingId.Kilopower));
             StringAssert.Contains("40 crew-hours", MainGameData.BuildTimeText(MainGameBuildingId.Aquifer));
         }
 
@@ -122,6 +123,10 @@ namespace GameDevTV.RTS.Tests
             var c = Colony();
             c.RealtimeClock = true;
             c.DebugPlaceComplete(8, MainGameBuildingId.ScienceLab); // t690u: research needs a finished lab
+            // Updated 2026-12-16 (PK item 43 kW grid): a Science Lab now needs power, and an unpowered lab staffs no
+            // Scientists, so the test colony gets a finished Kilopower to power the lab. Research rules are unchanged.
+            c.DebugPlaceComplete(12, MainGameBuildingId.Kilopower);
+            Assert.IsTrue(c.IsPowered(8), "the lab is powered");
             Assert.IsTrue(c.Research.TryBegin(MainGameResearchId.FasterBuild, out string why), why);
             c.AssignJobs(null);
             int sci = c.StaffedScientists();

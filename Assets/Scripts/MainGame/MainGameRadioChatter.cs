@@ -110,6 +110,18 @@ namespace GameDevTV.RTS.MainGame
 
         public static event Action<Line> LineShown;
 
+        /// <summary>PK item 48: true while an FMV comms briefing plays. The radio holds (no crew/CAPCOM voice over the Mission Director).</summary>
+        public static Func<bool> FmvBriefingActive = () => false;
+        /// <summary>PK item 48: true when an FMV briefing already says what this radio key says (mara-open, ship-battery-low, dust...). The line is dropped.</summary>
+        public static Func<string, bool> FmvCoversKey = _ => false;
+
+        /// <summary>PK item 48: a briefing is starting. Stop any transmission and Quindar mid-air and drop queued duplicates.</summary>
+        public static void YieldToFmv()
+        {
+            StopVoice();
+            queue.RemoveAll(l => l != null && FmvCoversKey(l.Key));
+        }
+
         public static bool Enabled
         {
             get
@@ -189,6 +201,10 @@ namespace GameDevTV.RTS.MainGame
         public static Line Tick()
         {
             if (!Enabled || queue.Count == 0) return null;
+            // PK item 48: hold the radio while an FMV briefing talks; drop lines the briefing already covers.
+            if (FmvBriefingActive()) { StopVoice(); return null; }
+            queue.RemoveAll(l => l != null && FmvCoversKey(l.Key));
+            if (queue.Count == 0) return null;
             // t295u: a nag never speaks while the clock is paused; one that is still queued when the player pauses is dropped.
             if (queue.Exists(l => l.Nag) && IsPaused())
             {
@@ -618,7 +634,7 @@ namespace GameDevTV.RTS.MainGame
         {
             var who = First(col, c => c.Has(ColonistTrait.Grower));
             return PushNag("food", NagFoodCooldown, Priority.Warning, "low-food", who,
-                "Food stores are low. We'll feel it next week if this holds.",
+                "Food stores are low. We'll feel it in a few days if this holds.",
                 "Command, rations are getting thin. We need a grow rack or greenhouse.",
                 "Copy, kitchen's light. Advise on food production.");
         }

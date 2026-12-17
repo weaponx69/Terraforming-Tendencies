@@ -7,7 +7,12 @@ namespace GameDevTV.RTS.Tests
     /// <summary>PK item 33 Connect Power: cable crews lay the line over shifts (APPROVED Brian t108u, t109u).</summary>
     public class MainGameConnectPowerTests
     {
-        /// <summary>Line of 24 tiles (distance = |a − b|), Command Post on 0, Atmosphere Processor on 2, Kilopower on 12.</summary>
+        /// <summary>
+        /// Line of 24 tiles (distance = |a − b|), Command Post on 0, Atmosphere Processor on 2, Kilopower on 12.
+        /// Updated 2026-12-16: since the kW grid (PK item 43) the Starship battery is a power source, so the processor on 2
+        /// is cabled to the ship (1 tile, tile 1) instead of to the Kilopower on 12 (7 tiles). Tests that need a long run
+        /// cable the Starship (0) to the Kilopower (9 tiles, tiles 2..10).
+        /// </summary>
         static MainGameColony Setup()
         {
             var c = MainGameColony.CreateLanding();
@@ -24,16 +29,27 @@ namespace GameDevTV.RTS.Tests
         [Test]
         public void Plan_RoutesFromTheReactor_AndCostsTwoMaterialsATile()
         {
+            // Updated 2026-12-16 (PK item 43 kW grid): the nearest source for the processor on 2 is the Starship (0),
+            // one cable tile, 2 Materials. The Kilopower on 12 is farther away.
             var c = Setup();
             Assert.IsTrue(c.NeedsPowerConnection(2));
             Assert.IsTrue(c.PlanConnectPower(2, out var plan, out string why), why);
-            Assert.AreEqual(12, plan.Source);
-            Assert.AreEqual(10, plan.Route[0], "the crew starts at the source end");
-            Assert.AreEqual(4, plan.Route[plan.Route.Count - 1], "and ends within reach of the building");
-            Assert.AreEqual(7, plan.Route.Count);
-            Assert.AreEqual(7 * MainGameColony.ConnectPowerCostPerTile, plan.Cost);
+            Assert.AreEqual(0, plan.Source, "nearest source: the Starship battery");
+            Assert.AreEqual(1, plan.Route.Count);
+            Assert.AreEqual(1, plan.Route[0]);
+            Assert.AreEqual(1 * MainGameColony.ConnectPowerCostPerTile, plan.Cost);
             Assert.AreEqual(2, MainGameColony.ConnectPowerCostPerTile);
-            Assert.AreEqual(7 * MainGameWalk.HexMeters / 0.7f + 60f, plan.Seconds, 0.5f, "7 hexes at 0.7 m/s plus 30 s at each end");
+            Assert.AreEqual(1 * MainGameWalk.HexMeters / 0.7f + 60f, plan.Seconds, 0.5f, "1 hex at 0.7 m/s plus 30 s at each end");
+
+            // The long run: Starship to the Kilopower, 9 tiles, crew starts at the source end.
+            c.Board.At(2).Building = MainGameBuildingId.None; // the processor would sit on the line
+            Assert.IsTrue(c.PlanConnectPower(0, out var ship, out why), why);
+            Assert.AreEqual(12, ship.Source);
+            Assert.AreEqual(10, ship.Route[0], "the crew starts at the source end");
+            Assert.AreEqual(2, ship.Route[ship.Route.Count - 1], "and ends within reach of the ship");
+            Assert.AreEqual(9, ship.Route.Count);
+            Assert.AreEqual(9 * MainGameColony.ConnectPowerCostPerTile, ship.Cost);
+            Assert.AreEqual(9 * MainGameWalk.HexMeters / 0.7f + 60f, ship.Seconds, 0.5f, "9 hexes at 0.7 m/s plus 30 s at each end");
         }
 
         [Test]
@@ -42,7 +58,8 @@ namespace GameDevTV.RTS.Tests
             var c = Setup();
             int mats = c.GetStock(MainGameResourceId.Minerals);
             Assert.IsTrue(c.TryStartConnectPower(2, out string msg), msg);
-            Assert.AreEqual(mats - 14, c.GetStock(MainGameResourceId.Minerals));
+            // Updated 2026-12-16 (PK item 43): 1 tile to the Starship = 2 Materials (was 7 tiles to the Kilopower = 14).
+            Assert.AreEqual(mats - 2, c.GetStock(MainGameResourceId.Minerals));
             Assert.IsTrue(c.CableJobActive);
             int crew = 0;
             foreach (var w in c.Roster) if (c.IsCableCrew(w)) crew++;
@@ -72,18 +89,23 @@ namespace GameDevTV.RTS.Tests
         {
             var c = Setup();
             Assert.IsTrue(c.TryStartConnectPower(2, out string msg), msg);
-            StringAssert.Contains("about 3 min", msg);
+            // Updated 2026-12-16 (PK item 43): 1 tile to the Starship = 75 s of work (was 7 tiles, about 3 min).
+            StringAssert.Contains("75 s", msg);
             StringAssert.DoesNotContain("week", msg);
         }
 
         [Test]
         public void RealTime_HookupRollOutHookup_ThenPowerComesOn_WithoutEndWeek()
         {
+            // Updated 2026-12-16 (PK item 43 kW grid): runs the long Starship -> Kilopower line (9 tiles, tiles 2..10)
+            // so the roll-out still crosses several tiles; "powered" is IsPowered / ShipOnGeneratorPower, because
+            // HasGeneratorPath only counts generators other than the start tile.
             var c = Setup();
-            Assert.IsTrue(c.TryStartConnectPower(2, out string msg), msg);
+            c.Board.At(2).Building = MainGameBuildingId.None; // keep the line clear
+            Assert.IsTrue(c.TryStartConnectPower(0, out string msg), msg);
             int week = c.Week;
-            float spool = MainGameColony.CableUnspoolSeconds(7);
-            Assert.IsFalse(c.HasGeneratorPath(2));
+            float spool = MainGameColony.CableUnspoolSeconds(9);
+            Assert.IsFalse(c.ShipOnGeneratorPower());
 
             // 30 s of hookup at the source: nothing is on the ground yet.
             Assert.IsFalse(c.AdvanceCableJob(29f));
@@ -99,23 +121,24 @@ namespace GameDevTV.RTS.Tests
             Assert.AreEqual(MainGameBuildingId.PowerCable, c.Board.At(10).Building, "first tile is down");
             Assert.AreEqual(MainGameBuildingId.PowerCable, c.Board.At(8).Building);
             Assert.AreEqual(MainGameBuildingId.None, c.Board.At(5).Building, "later tiles are not");
-            StringAssert.Contains("Rolling out cable 3/7", c.CableProgressTextFor(2));
+            StringAssert.Contains("Rolling out cable", c.CableProgressTextFor(0));
+            StringAssert.Contains("/9", c.CableProgressTextFor(0));
 
             // Spool done: the last tile and the power wait for the hookup at the building.
             Assert.IsFalse(c.AdvanceCableJob(spool * 0.5f + 1.5f));
             Assert.IsTrue(c.TryGetCableLay(out phase, out u));
             Assert.AreEqual(MainGameColony.CableLayPhase.TargetHookup, phase);
-            Assert.AreEqual(MainGameBuildingId.None, c.Board.At(4).Building);
-            Assert.IsFalse(c.HasGeneratorPath(2), "not powered until the crew plugs it in");
+            Assert.AreEqual(MainGameBuildingId.None, c.Board.At(2).Building);
+            Assert.IsFalse(c.ShipOnGeneratorPower(), "not powered until the crew plugs it in");
             Assert.IsFalse(c.AdvanceCableJob(28f));
             Assert.IsTrue(c.CableJobActive);
 
             // Final seconds of the 30 s hookup: the building is on the grid, the crew is free.
             Assert.IsTrue(c.AdvanceCableJob(5f));
             Assert.IsFalse(c.CableJobActive);
-            Assert.AreEqual(MainGameBuildingId.PowerCable, c.Board.At(4).Building);
-            Assert.IsTrue(c.HasGeneratorPath(2), "storm-proof now");
-            Assert.IsFalse(c.NeedsPowerConnection(2));
+            Assert.AreEqual(MainGameBuildingId.PowerCable, c.Board.At(2).Building);
+            Assert.IsTrue(c.ShipOnGeneratorPower(), "the ship runs on the Kilopower now");
+            Assert.IsFalse(c.NeedsPowerConnection(0));
             foreach (var w in c.Roster) Assert.IsFalse(c.IsCableCrew(w));
             Assert.AreEqual(week, c.Week, "no week ended on the way");
         }
@@ -152,7 +175,10 @@ namespace GameDevTV.RTS.Tests
             Assert.IsTrue(c.TryStartConnectPower(2, out string msg), msg);
             Assert.IsTrue(c.AdvanceCableJob(MainGameColony.CableLaySeconds(7) + 5f));
             Assert.IsFalse(c.CableJobActive);
-            Assert.IsTrue(c.HasGeneratorPath(2));
+            // Updated 2026-12-16 (PK item 43): the processor is cabled to the Starship battery, so it is powered,
+            // but HasGeneratorPath (generators only) stays false.
+            Assert.IsTrue(c.IsPowered(2));
+            Assert.IsFalse(c.NeedsPowerConnection(2));
         }
 
         [Test]
@@ -174,7 +200,8 @@ namespace GameDevTV.RTS.Tests
             c.DebugPlaceComplete(11, MainGameBuildingId.Oxygen);
             Assert.IsFalse(c.NeedsPowerConnection(11));
             Assert.IsFalse(c.PlanConnectPower(11, out _, out string why));
-            StringAssert.Contains("Already connected", why);
+            // Updated 2026-12-16 (PK item 43): the refusal now names the source, "Running on Kilopower Unit (5 kW)."
+            StringAssert.Contains("Running on", why);
         }
 
         [Test]
@@ -182,27 +209,32 @@ namespace GameDevTV.RTS.Tests
         {
             var c = Setup();
             Assert.IsTrue(c.TryStartConnectPower(2, out string msg), msg);
-            Assert.IsFalse(c.Preview(7, MainGameBuildingId.Solar, out string why));
+            // Updated 2026-12-16: at step 0 Solar is still locked, which refused first with "finish the objective".
+            // Unlock it so the check is about the cable route.
+            c.Unlocked.Add(MainGameBuildingId.Solar);
+            Assert.IsFalse(c.Preview(1, MainGameBuildingId.Solar, out string why));
             StringAssert.Contains("cable crew", why);
         }
 
         [Test]
         public void Save_KeepsTheJobInProgress_AndOldSlotsHaveNone()
         {
+            // Updated 2026-12-16 (PK item 43): uses the long Starship -> Kilopower line (9 tiles) so a mid-roll save exists.
             var c = Setup();
-            Assert.IsTrue(c.TryStartConnectPower(2, out string msg), msg);
-            c.AdvanceCableJob(30f + MainGameColony.CableUnspoolSeconds(7) * 3.5f / 7f);
-            string text = c.CableProgressTextFor(2);
-            StringAssert.Contains("3/7", text);
+            c.Board.At(2).Building = MainGameBuildingId.None;
+            Assert.IsTrue(c.TryStartConnectPower(0, out string msg), msg);
+            c.AdvanceCableJob(30f + MainGameColony.CableUnspoolSeconds(9) * 3.5f / 9f);
+            string text = c.CableProgressTextFor(0);
+            StringAssert.Contains("3/9", text);
             var snap = c.CaptureSnapshot(i => new Vector2Int(i, 0));
             var again = Setup();
             again.ApplySnapshot(JsonUtility.FromJson<MainGameColonySnapshot>(JsonUtility.ToJson(snap)), t => t.index);
             Assert.IsTrue(again.CableJobActive);
-            Assert.AreEqual(text, again.CableProgressTextFor(2));
+            Assert.AreEqual(text, again.CableProgressTextFor(0));
             Assert.AreEqual(MainGameBuildingId.PowerCable, again.Board.At(10).Building, "laid cable stays");
             Assert.IsTrue(again.TryGetCableLay(out _, out float u));
-            Assert.AreEqual(0.5f, u, 0.02f, "the roll-out resumes where it was");
-            Assert.IsTrue(again.AdvanceCableJob(MainGameColony.CableLaySeconds(7)));
+            Assert.AreEqual(3.5f / 9f, u, 0.02f, "the roll-out resumes where it was");
+            Assert.IsTrue(again.AdvanceCableJob(MainGameColony.CableLaySeconds(9)));
 
             var old = Setup();
             var oldSnap = old.CaptureSnapshot(i => new Vector2Int(i, 0));
@@ -216,9 +248,11 @@ namespace GameDevTV.RTS.Tests
         [Test]
         public void Save_OlderSlotWithoutElapsed_ResumesFromTheLaidTiles()
         {
+            // Updated 2026-12-16 (PK item 43): uses the long Starship -> Kilopower line (9 tiles).
             var c = Setup();
-            Assert.IsTrue(c.TryStartConnectPower(2, out string msg), msg);
-            c.AdvanceCableJob(30f + MainGameColony.CableUnspoolSeconds(7) * 3.2f / 7f);
+            c.Board.At(2).Building = MainGameBuildingId.None;
+            Assert.IsTrue(c.TryStartConnectPower(0, out string msg), msg);
+            c.AdvanceCableJob(30f + MainGameColony.CableUnspoolSeconds(9) * 3.2f / 9f);
             var snap = c.CaptureSnapshot(i => new Vector2Int(i, 0));
             snap.cableJobElapsed = -1f; // a slot saved by the old weekly model has no such field
             var again = Setup();
@@ -226,7 +260,7 @@ namespace GameDevTV.RTS.Tests
             Assert.IsTrue(again.CableJobActive);
             Assert.IsTrue(again.TryGetCableLay(out var phase, out float u));
             Assert.AreEqual(MainGameColony.CableLayPhase.Unspooling, phase);
-            Assert.AreEqual(3f / 7f, u, 0.02f);
+            Assert.AreEqual(3f / 9f, u, 0.02f);
         }
 
         [Test]
@@ -248,7 +282,8 @@ namespace GameDevTV.RTS.Tests
             Assert.AreEqual("", c.ConnectPowerMenuHint(12), "Kilopower does not need a line");
             c.DebugPlaceComplete(11, MainGameBuildingId.Oxygen);
             Assert.IsFalse(c.NeedsPowerConnection(11));
-            StringAssert.Contains("Already connected", c.ConnectPowerMenuHint(11));
+            // Updated 2026-12-16 (PK item 43): the hint now names the source, "Running on Kilopower Unit (5 kW)."
+            StringAssert.Contains("Running on", c.ConnectPowerMenuHint(11));
             Assert.IsTrue(c.NeedsPowerConnection(2));
             Assert.AreEqual("", c.ConnectPowerMenuHint(2), "offer the button instead of a hint");
         }
@@ -305,6 +340,8 @@ namespace GameDevTV.RTS.Tests
         {
             var c = Setup();
             c.Board.At(2).Building = MainGameBuildingId.None;
+            // Updated 2026-12-16: the Atmosphere Processor is locked at step 0 ("finish the objective at the top first").
+            c.Unlocked.Add(MainGameBuildingId.Oxygen);
             Assert.IsTrue(c.TryPlace(2, MainGameBuildingId.Oxygen, out string why), why);
             StringAssert.Contains("Finish construction", c.ConnectPowerMenuHint(2));
             Assert.IsFalse(c.NeedsPowerConnection(2));
@@ -370,10 +407,13 @@ namespace GameDevTV.RTS.Tests
             c.EndWeek();
             c.EndWeek();
             Assert.IsTrue(c.AnyHydroRackComplete);
-            c.DebugSetShipBattery(10);
-            Assert.AreEqual(1, c.ShipBatteryLoad(), "the ship rooms run on the battery until the ship is cabled");
-            Assert.AreEqual(1, c.ShipBatteryDrainPerWeek());
-            StringAssert.Contains("wk left", c.ShipBatteryStatus());
+            c.DebugSetShipBattery(100);
+            // Updated 2026-12-16 (PK item 43 kW grid): the load is in kW (a Hydroponics Rack is 2 kW), not building-weeks,
+            // and the time left is shown in days/hours, not weeks.
+            Assert.AreEqual(2, c.ShipBatteryLoad(), "the ship rooms run on the battery until the ship is cabled");
+            Assert.AreEqual(2, c.ShipBatteryDrainPerWeek());
+            StringAssert.Contains("2 kW draw", c.ShipBatteryStatus());
+            StringAssert.Contains("left", c.ShipBatteryStatus());
 
             Assert.IsTrue(c.TryStartConnectPower(0, out string msg), msg);
             FinishCableJob(c);
@@ -381,49 +421,47 @@ namespace GameDevTV.RTS.Tests
             Assert.AreEqual(0, c.ShipBatteryLoad());
             Assert.AreEqual(0, c.ShipBatteryDrainPerWeek());
             c.EndWeek();
-            Assert.GreaterOrEqual(c.ShipBattery, 10, "the ship no longer drains the battery");
+            Assert.GreaterOrEqual(c.ShipBattery, 100, "the ship no longer drains the battery");
         }
 
         [Test]
         public void Starship_SparePower_RechargesOneWeekPerSpareUnit_CappedAtSixteen()
         {
+            // Updated 2026-12-16 (PK item 43 kW grid): a generator beside the Starship no longer links by itself (only a
+            // generator beside a power-needing building does); the ship is cabled to it. Charge is kW x hours into the
+            // 1,200 kWh battery, not building-weeks into 16. Name kept for history.
             var c = ShipSetup();
-            c.DebugPlaceComplete(1, MainGameBuildingId.WindTurbine); // 2 power, right next to the ship
+            c.DebugPlaceComplete(4, MainGameBuildingId.WindTurbine);
+            Assert.IsFalse(c.ShipOnGeneratorPower(), "not linked until cabled");
+            Assert.IsTrue(c.TryStartConnectPower(0, out string msg), msg);
+            FinishCableJob(c);
             Assert.IsTrue(c.ShipOnGeneratorPower());
-            Assert.AreEqual(2, c.ShipSparePower());
-            c.DebugSetShipBattery(5);
-            StringAssert.Contains("recharging +2", c.ShipBatteryStatus());
-            c.EndWeek();
-            Assert.AreEqual(7, c.ShipBattery, "2 spare power = +2 building-weeks");
+            Assert.AreEqual(5, c.ShipSparePower(), "Windmill 5 kW, nothing else on the grid");
+            c.DebugSetShipBattery(100);
+            StringAssert.Contains("recharging +5 kW", c.ShipBatteryStatus());
+            c.AdvancePowerHours(10);
+            Assert.AreEqual(150, c.ShipBatteryKwh, 0.01, "5 kW for 10 h = +50 kWh");
 
-            // A powered processor on the same grid uses one unit: +1 a week.
-            c.DebugPlaceComplete(2, MainGameBuildingId.Oxygen);
-            Assert.AreEqual(1, c.ShipSparePower());
-            c.EndWeek();
-            Assert.AreEqual(8, c.ShipBattery);
-
-            // Capped at ShipBatteryStart, and the status says it is full.
-            c.DebugSetShipBattery(MainGameData.ShipBatteryStart - 1);
-            c.DebugPlaceComplete(2, MainGameBuildingId.None);
-            var log = c.EndWeek();
-            Assert.AreEqual(MainGameData.ShipBatteryStart, c.ShipBattery);
-            Assert.Contains(MainGameData.ShipBatteryFullNote, log);
+            // Full: no more charging, and the status says it is full.
+            c.DebugSetShipBattery(MainGameData.ShipBatteryCapacityKwh - 10);
+            c.AdvancePowerHours(10);
+            Assert.AreEqual(MainGameData.ShipBatteryCapacityKwh, c.ShipBatteryKwh, 0.01);
             StringAssert.Contains("full", c.ShipBatteryStatus());
             Assert.AreEqual(0, c.ShipRechargePerWeek());
-            c.EndWeek();
-            Assert.AreEqual(MainGameData.ShipBatteryStart, c.ShipBattery);
         }
 
         [Test]
         public void Starship_EmptyBattery_ComesBackOnlineOnGeneratorPower()
         {
             var c = ShipSetup();
-            c.DebugPlaceComplete(1, MainGameBuildingId.WindTurbine);
+            // Updated 2026-12-16 (PK item 43): the Windmill must be cabled to the ship; charge arrives over game hours.
+            c.DebugPlaceComplete(4, MainGameBuildingId.WindTurbine);
+            Assert.IsTrue(c.TryStartConnectPower(0, out string msg), msg);
+            FinishCableJob(c);
             c.DebugSetShipBattery(0);
-            Assert.IsFalse(c.ShipBatteryOnline);
-            c.EndWeek();
-            Assert.Greater(c.ShipBattery, 0);
-            Assert.IsTrue(c.ShipBatteryOnline);
+            c.AdvancePowerHours(1);
+            Assert.Greater(c.ShipBatteryKwh, 0);
+            Assert.IsTrue(c.ShipOnGeneratorPower(), "the ship runs on the Windmill");
         }
 
         [Test]
@@ -444,13 +482,16 @@ namespace GameDevTV.RTS.Tests
         public void Starship_OnGeneratorPower_InAStorm_StillSaysSoAndCharges()
         {
             var c = ShipSetup();
-            c.DebugPlaceComplete(1, MainGameBuildingId.WindTurbine); // keeps its power through the dust storm
+            // Updated 2026-12-16 (PK item 43): the Windmill is cabled to the ship (adjacency alone no longer links it).
+            c.DebugPlaceComplete(4, MainGameBuildingId.WindTurbine); // keeps its power through the dust storm
+            Assert.IsTrue(c.TryStartConnectPower(0, out string msg), msg);
+            FinishCableJob(c);
             c.DebugForceStorm(true);
             c.DebugSetShipBattery(5);
             StringAssert.Contains("recharging", c.ShipBatteryStatus());
             StringAssert.DoesNotContain("offline", c.ShipBatteryStatus());
-            c.EndWeek();
-            Assert.Greater(c.ShipBattery, 5, "the cabled ship charges even while the camp is dark");
+            c.AdvancePowerHours(1);
+            Assert.Greater(c.ShipBatteryKwh, 5, "the cabled ship charges even while the camp is dark");
         }
 
     }

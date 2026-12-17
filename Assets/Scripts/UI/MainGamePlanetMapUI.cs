@@ -55,6 +55,16 @@ namespace GameDevTV.RTS.UI
         const float WinBarWidth = 250f;
         int selected = -1;
         bool heldClock;
+        // Brian t744u-t745u: visual next-step strip so the Planet Map is clear at a glance.
+        GameObject stepStrip;
+        readonly List<(Image bg, TextMeshProUGUI label)> stepChips = new();
+        readonly List<TextMeshProUGUI> stepArrows = new();
+        Button stepActionButton;
+        TextMeshProUGUI stepActionLabel;
+        Image stepActionBg;
+        int stepAction; // 0 none, 1 back to base, 2 open research, 3 build vehicle
+        MainGameVehicle stepBuildVehicle = MainGameVehicle.None;
+        float nextStepTick;
 
         static MainGameColony Colony => MainGameController.Instance != null ? MainGameController.Instance.Colony : null;
 
@@ -96,6 +106,11 @@ namespace GameDevTV.RTS.UI
             bool canOpen = c != null && c.TerraformChapterActive && !c.ContractCancelled;
             if (openButton != null && openButton.activeSelf != (canOpen && !IsShowing))
                 openButton.SetActive(canOpen && !IsShowing);
+            if (IsShowing && stepStrip != null && Time.unscaledTime >= nextStepTick)
+            {
+                nextStepTick = Time.unscaledTime + 0.5f;
+                RefreshNextStep(c);
+            }
             if (canOpen && openLabel != null)
             {
                 string want = c.ActiveCampIndex == 0 ? "Planet Map" : "Planet Map · " + c.ActiveCamp.Def.Name;
@@ -236,7 +251,7 @@ namespace GameDevTV.RTS.UI
                     : s.Founded ? (s.FloodShifts > 0 ? $"OUTPOST · FLOODED{where}"
                         : def.Specialty == MainGameSectorSpecialty.LowlandBasin && c.Built(MainGamePlanetProject.HigherGround) > 0 ? $"OUTPOST · ON HIGHER GROUND{where}"
                         : s.Stalled && i != c.ActiveCampIndex ? $"OUTPOST · {s.Crew.Count} crew · OUT OF FOOD" : $"OUTPOST · {c.CampCrewCount(i)} crew{where}")
-                    : s.TravelShiftsLeft > 0 ? $"ON THE WAY · {s.TravelShiftsLeft} week{(s.TravelShiftsLeft == 1 ? "" : "s")}"
+                    : s.TravelShiftsLeft > 0 ? $"ON THE WAY · {(s.TravelShiftsLeft) * 7} day{((s.TravelShiftsLeft) * 7 == 1 ? "" : "s")}"
                     : c.WhyCannotFoundCamp(i).StartsWith("Too far") ? "Unexplored · too far"
                     : !c.HasVehicle(MainGameColony.VehicleFor(i)) ? $"Unclaimed · needs {MainGameColony.VehicleName(MainGameColony.VehicleFor(i))}"
                     : "Unclaimed · can found";
@@ -259,13 +274,13 @@ namespace GameDevTV.RTS.UI
                 string kitText = sel.IsHome ? "" : c.TradeRouteText(selected) + (here ? " (only while you are away; here you play it by hand.) " : " ");
                 if (sel.InboxMaterials > 0 || sel.InboxIce > 0) kitText += $"Waiting here: {sel.InboxMaterials} Materials, {sel.InboxIce} ice. ";
                 if (sel.FloodShifts > 0)
-                    info += $"<color=#f99>Flooded: the sea reached this camp. Half its food was lost; no work or trade for {sel.FloodShifts} more week{(sel.FloodShifts == 1 ? "" : "s")}.</color>\n";
+                    info += $"<color=#f99>Flooded: the sea reached this camp. Half its food was lost; no work or trade for {(sel.FloodShifts) * 7} more days.</color>\n";
                 if (sel.Def.Specialty == MainGameSectorSpecialty.LowlandBasin)
                 {
                     if (c.Built(MainGamePlanetProject.HigherGround) > 0)
                         info += c.HellasFarmland
-                            ? $"<color=#9f9>On higher ground: the camp sits on the rocky rim, safe from the sea. The old low site is farmland (+{MainGameWorksData.HigherGroundFarmRations} rations a week).</color>\n"
-                            : $"<color=#9f9>On higher ground: the camp sits on the rocky rim, safe from the sea. The old low site becomes farmland at 5°C (+{MainGameWorksData.HigherGroundFarmRations} rations a week).</color>\n";
+                            ? $"<color=#9f9>On higher ground: the camp sits on the rocky rim, safe from the sea. The old low site is farmland (+{MainGameWorksData.HigherGroundFarmRations} rations every 7 days).</color>\n"
+                            : $"<color=#9f9>On higher ground: the camp sits on the rocky rim, safe from the sea. The old low site becomes farmland at 5°C (+{MainGameWorksData.HigherGroundFarmRations} rations every 7 days).</color>\n";
                     else if (c.Queued(MainGamePlanetProject.HigherGround) > 0)
                         info += "<color=#fc9>Moving to higher ground: crew and key buildings are going up to the rocky rim. No trade until the move is done.</color>\n";
                     else if (c.Built(MainGamePlanetProject.LowlandLevee) == 0 && c.Queued(MainGamePlanetProject.LowlandLevee) == 0 && !c.Flooded)
@@ -277,7 +292,7 @@ namespace GameDevTV.RTS.UI
                 {
                     var names = new List<string>();
                     foreach (var cr in sel.Crew) names.Add(cr.name);
-                    info += $"{sel.Crew.Count} crew: {string.Join(", ", names)}. Food {sel.Rations} (eats {sel.Crew.Count * 7} a week).\n{kitText}It runs on its own while you're elsewhere.";
+                    info += $"{sel.Crew.Count} crew: {string.Join(", ", names)}. Food {sel.Rations} (eats {sel.Crew.Count} a day).\n{kitText}It runs on its own while you're elsewhere.";
                 }
             }
             else
@@ -285,16 +300,21 @@ namespace GameDevTV.RTS.UI
                 c.TripFuel(selected, false, out int tch4, out int to2);
                 int ts = c.TravelShifts(selected);
                 info += $"Found a camp here: costs {MainGameColony.CampCostText}, taken from the camp you are at. "
-                    + $"Trip by {MainGameColony.VehicleName(MainGameColony.VehicleFor(selected))}: {tch4} methane + {to2} oxygen fuel, {ts} week{(ts == 1 ? "" : "s")} on the way.";
+                    + $"Trip by {MainGameColony.VehicleName(MainGameColony.VehicleFor(selected))}: {tch4} methane + {to2} oxygen fuel, {(ts) * 7} day{((ts) * 7 == 1 ? "" : "s")} on the way.";
                 string tripRisk = c.TripRiskText(selected, false);
                 if (tripRisk.Length > 0) info += $" <color=#FF9A5A>{tripRisk}</color>";
+                // Brian t744u-t745u: the long "how to expand / how to get a rover" paragraphs moved into the visual
+                // next-step strip at the top; only a short cost warning stays here.
+                int haveMats = c.GetStock(MainGameResourceId.Minerals);
+                if (haveMats < MainGamePlanetData.CampMaterialsCost)
+                    info += $"\n<color=#FFD27A>Materials short: you have {haveMats} of {MainGamePlanetData.CampMaterialsCost}. Deep-Core Mining Laser and a staffed Regolith Processor make Materials.</color>";
             }
             if (sel.Founded && !here)
             {
                 string runRisk = c.TripRiskText(selected, true);
                 if (runRisk.Length > 0) info += $"\n<size=85%><color=#FF9A5A>Supply run {runRisk}</color></size>";
             }
-            info += $"\n<size=85%>{c.GarageLine()}</size>";
+            if (c.HasRover || c.HasHopper) info += $"\n<size=85%>{c.GarageLine()}</size>";
             detailText.text = MainGameUiText.SanitizeForTmp(info);
 
             foundButton.gameObject.SetActive(!sel.Founded);
@@ -302,7 +322,7 @@ namespace GameDevTV.RTS.UI
             {
                 string why = c.WhyCannotFoundCamp(selected);
                 foundButton.interactable = why.Length == 0;
-                foundLabel.text = MainGameUiText.SanitizeForTmp(why.Length == 0 ? "Found camp here" : why);
+                foundLabel.text = MainGameUiText.SanitizeForTmp(why.Length == 0 ? "Found camp here" : c.FoundCampShortWhy(selected));
             }
             bool other = sel.Founded && !here;
             goButton.gameObject.SetActive(other);
@@ -327,15 +347,8 @@ namespace GameDevTV.RTS.UI
                 recallButton.interactable = why.Length == 0;
                 recallLabel.text = MainGameUiText.SanitizeForTmp(why.Length == 0 ? "Recall 1 colonist home" : why);
             }
-            var nextVehicle = c.NextVehicleToBuild();
-            vehicleButton.gameObject.SetActive(nextVehicle != MainGameVehicle.None);
-            if (nextVehicle != MainGameVehicle.None)
-            {
-                string why = c.WhyCannotBuildVehicle(nextVehicle);
-                MainGameColony.VehicleCost(nextVehicle, out int vIron, out int vMats);
-                vehicleButton.interactable = why.Length == 0;
-                vehicleLabel.text = MainGameUiText.SanitizeForTmp($"Build {MainGameColony.VehicleName(nextVehicle)} ({vIron} iron, {vMats} Mat)");
-            }
+            vehicleButton.gameObject.SetActive(false); // replaced by the next-step strip's action button
+            RefreshNextStep(c);
             RefreshProjects(c, sel, outpost);
             RefreshWin(c);
         }
@@ -380,9 +393,9 @@ namespace GameDevTV.RTS.UI
             string next = g < n ? c.GoalProgress(g) : "Mars is a living planet.";
             projectsHeader.text = MainGameUiText.SanitizeForTmp(
                 $"<b>Goal {Math.Min(g + 1, n)} of {n}:</b> {next}\n<size=85%>Warming target {c.TemperatureTarget:0}°C · polar CO2 left {c.PolarCo2Left:0.0000} atm · "
-                + $"loss {c.AtmosphericLossPerShift:0.0000} atm/week{(c.MagneticShieldOnline ? " (shielded)" : "")} · Materials here {c.GetStock(MainGameResourceId.Minerals)}\n"
+                + $"loss {c.AtmosphericLossPerShift:0.0000} atm per 7 days{(c.MagneticShieldOnline ? " (shielded)" : "")} · Materials here {c.GetStock(MainGameResourceId.Minerals)}\n"
                 + $"{c.PopulationLine()} · Building pool {c.UpgradePoints} pts (shared) · crew points {c.CrewUpgradePointsTotal()} (each colonist keeps their own) · Colony Ledger {MainGameLedger.Points}"
-                + (g < n && c.ShiftsSinceGoal < MainGameWorksData.MinShiftsPerGoal ? $" · next goal can count in {MainGameWorksData.MinShiftsPerGoal - c.ShiftsSinceGoal} week(s)" : "")
+                + (g < n && c.ShiftsSinceGoal < MainGameWorksData.MinShiftsPerGoal ? $" · next goal can count in {(MainGameWorksData.MinShiftsPerGoal - c.ShiftsSinceGoal) * 7} days" : "")
                 + "\nProject cards for the next goal are also in your hand.</size>");
             for (int i = 0; i < projectButtons.Count; i++)
             {
@@ -392,12 +405,12 @@ namespace GameDevTV.RTS.UI
                 int built = c.Built(p), queued = c.Queued(p);
                 string count = d.Max == 1 ? "" : d.Max > 1 ? $" · {built}/{d.Max}" : built > 0 ? $" · {built} so far" : "";
                 string building = "";
-                foreach (var j in c.WorksJobs) if (j.Project == p) { building = $" · building, {j.ShiftsLeft} week{(j.ShiftsLeft == 1 ? "" : "s")} left"; break; }
-                string state = why.Length == 0 ? $"<color=#9f9>Start: {d.Cost} Materials, {d.Shifts} weeks</color>" : $"<color=#fc9>{why}</color>";
+                foreach (var j in c.WorksJobs) if (j.Project == p) { building = $" · building, {(j.ShiftsLeft) * 7} day{((j.ShiftsLeft) * 7 == 1 ? "" : "s")} left"; break; }
+                string state = why.Length == 0 ? $"<color=#9f9>Start: {d.Cost} Materials, {(d.Shifts) * 7} days</color>" : $"<color=#fc9>{why}</color>";
                 // Card hazards: a project is a strong card; its hazard is announced a few shifts ahead.
                 var pr = c.ProjectRisk(p);
                 if (c.TerraformChapterActive)
-                    state += $" <color=#FF9A5A>Risk {pr.Chance * 100f:0}% {MainGameHazardData.HazardName(pr.Hazard)} ({MainGameHazardData.ImpendingLeadShifts} weeks' warning{(pr.Strain > 0 ? ", ↑ " + MainGameHazardData.StrainName(pr.Category) : "")})</color>";
+                    state += $" <color=#FF9A5A>Risk {pr.Chance * 100f:0}% {MainGameHazardData.HazardName(pr.Hazard)} ({MainGameHazardData.ImpendingLeadShifts * 7} days' warning{(pr.Strain > 0 ? ", ↑ " + MainGameHazardData.StrainName(pr.Category) : "")})</color>";
                 projectButtons[i].button.interactable = why.Length == 0;
                 projectButtons[i].label.text = MainGameUiText.SanitizeForTmp($"<b>{d.Name}</b> <color=#8fe3a0><b>[{d.Tag}]</b></color>{count}{building}\n<size=80%>{d.Effect}. {state}</size>");
             }
@@ -519,8 +532,8 @@ namespace GameDevTV.RTS.UI
             map.transform.SetParent(box.transform, false);
             var mrt = map.GetComponent<RectTransform>();
             mrt.anchorMin = mrt.anchorMax = mrt.pivot = new Vector2(0.5f, 0.5f);
-            mrt.sizeDelta = new Vector2(1120f, 420f);
-            mrt.anchoredPosition = new Vector2(0f, 110f);
+            mrt.sizeDelta = new Vector2(1120f, 380f);
+            mrt.anchoredPosition = new Vector2(0f, 84f);
             mapImage = map.GetComponent<Image>();
             mapImage.color = new Color(0.42f, 0.18f, 0.10f, 1f);
             northCap = Band(map.transform, 190f, new Color(0.85f, 0.9f, 0.95f, 0.35f));
@@ -548,7 +561,8 @@ namespace GameDevTV.RTS.UI
                 tiles.Add((b.GetComponent<Image>(), label, ring));
             }
 
-            detailText = Label(box.transform, "Detail", "", 19f, FontStyles.Normal, new Vector2(0f, -205f), new Vector2(1100f, 150f), TextAlignmentOptions.TopLeft);
+            detailText = Label(box.transform, "Detail", "", 18f, FontStyles.Normal, new Vector2(0f, -206f), new Vector2(1100f, 124f), TextAlignmentOptions.TopLeft);
+            detailText.enableAutoSizing = true; detailText.fontSizeMin = 12f; detailText.fontSizeMax = 18f;
             foundButton = MakeButton(box.transform, "Found Camp Button", "Found camp here", new Vector2(0.5f, 0.5f), new Vector2(-370f, -320f),
                 new Vector2(360f, 50f), new Color(0.15f, 0.45f, 0.28f, 1f), Found, 18f, out foundLabel);
             goButton = MakeButton(box.transform, "Go To Camp Button", "Go to this camp", new Vector2(0.5f, 0.5f), new Vector2(-370f, -320f),
@@ -565,6 +579,8 @@ namespace GameDevTV.RTS.UI
             vehicleButton.gameObject.SetActive(false);
             MakeButton(box.transform, "Back To Camp Button", "Close map", new Vector2(0.5f, 0.5f), new Vector2(480f, 395f),
                 new Vector2(180f, 44f), new Color(0.3f, 0.3f, 0.34f, 1f), Close, 18f, out _);
+            BuildNextStepStrip(box.transform);
+
             noteText = Label(box.transform, "Note", "", 18f, FontStyles.Italic, new Vector2(0f, -380f), new Vector2(1100f, 40f), TextAlignmentOptions.Center);
             noteText.color = new Color(1f, 0.92f, 0.55f, 1f);
 
@@ -622,6 +638,218 @@ namespace GameDevTV.RTS.UI
             winPanel.SetActive(false);
 
             panel.SetActive(false);
+        }
+
+
+        // ---- Brian t744u-t745u: visual next-step strip (UI only; no rule, cost or research changes) ----
+
+        void BuildNextStepStrip(Transform box)
+        {
+            stepStrip = new GameObject("Next Step Strip", typeof(RectTransform), typeof(Image));
+            stepStrip.transform.SetParent(box, false);
+            var rt = stepStrip.GetComponent<RectTransform>();
+            rt.anchorMin = rt.anchorMax = rt.pivot = new Vector2(0.5f, 0.5f);
+            rt.sizeDelta = new Vector2(1140f, 58f);
+            rt.anchoredPosition = new Vector2(0f, 302f);
+            stepStrip.GetComponent<Image>().color = new Color(0.08f, 0.12f, 0.18f, 1f);
+            stepStrip.GetComponent<Image>().raycastTarget = false;
+
+            const float chipW = 140f, gap = 4f;
+            float x0 = -566f + chipW / 2f;
+            for (int i = 0; i < 5; i++)
+            {
+                var go = new GameObject("Step " + (i + 1), typeof(RectTransform), typeof(Image));
+                go.transform.SetParent(stepStrip.transform, false);
+                var crt = go.GetComponent<RectTransform>();
+                crt.anchorMin = crt.anchorMax = crt.pivot = new Vector2(0.5f, 0.5f);
+                crt.sizeDelta = new Vector2(chipW, 50f);
+                crt.anchoredPosition = new Vector2(x0 + i * (chipW + gap), 0f);
+                var img = go.GetComponent<Image>();
+                img.raycastTarget = false;
+                var lab = Label(go.transform, "Text", "", 14f, FontStyles.Bold, Vector2.zero, new Vector2(chipW - 8f, 46f), TextAlignmentOptions.Center);
+                lab.enableAutoSizing = true; lab.fontSizeMin = 9f; lab.fontSizeMax = 14f;
+                stepChips.Add((img, lab));
+                if (i < 4)
+                {
+                    stepArrows.Add(Label(stepStrip.transform, "Arrow " + i, ">", 18f, FontStyles.Bold, new Vector2(x0 + i * (chipW + gap) + chipW / 2f + gap / 2f, 0f),
+                        new Vector2(gap + 4f, 30f), TextAlignmentOptions.Center));
+                    stepArrows[stepArrows.Count - 1].color = new Color(0.6f, 0.7f, 0.85f, 1f);
+                }
+            }
+
+            stepActionButton = MakeButton(stepStrip.transform, "Next Step Action Button", "", new Vector2(0.5f, 0.5f), new Vector2(370f, 0f),
+                new Vector2(392f, 50f), new Color(0.2f, 0.45f, 0.75f, 1f), OnStepAction, 18f, out stepActionLabel);
+            stepActionBg = stepActionButton.GetComponent<Image>();
+            stepActionLabel.fontStyle = FontStyles.Bold;
+            stepActionLabel.enableAutoSizing = true; stepActionLabel.fontSizeMin = 11f; stepActionLabel.fontSizeMax = 19f;
+            var cb = stepActionButton.colors;
+            cb.disabledColor = Color.white; // keep the Rover Ready banner and short-stock label readable
+            stepActionButton.colors = cb;
+        }
+
+        void OnStepAction()
+        {
+            var c = Colony;
+            if (c == null) return;
+            if (stepAction == 1) { Close(); return; }
+            if (stepAction == 2)
+            {
+                Close();
+                GameDevTV.RTS.UI.MainGameResearchPickerUI.Instance?.Open();
+                return;
+            }
+            if (stepAction == 3 && stepBuildVehicle != MainGameVehicle.None)
+            {
+                c.TryBuildVehicle(stepBuildVehicle, new List<string>());
+                noteText.text = MainGameUiText.SanitizeForTmp(c.LastPlanetNote);
+                MainGameHUD.Instance?.Refresh(c);
+                Refresh();
+            }
+        }
+
+        static string Title(string vehicleName) => vehicleName.Length == 0 ? vehicleName : char.ToUpperInvariant(vehicleName[0]) + vehicleName.Substring(1);
+
+        void SetChip(int i, bool done, bool current, string text)
+        {
+            if (i >= stepChips.Count) return;
+            var (bg, lab) = stepChips[i];
+            bg.color = done ? new Color(0.12f, 0.36f, 0.2f, 1f) : current ? new Color(0.62f, 0.45f, 0.1f, 1f) : new Color(0.14f, 0.17f, 0.22f, 1f);
+            lab.color = done || current ? Color.white : new Color(0.62f, 0.66f, 0.72f, 1f);
+            lab.text = MainGameUiText.SanitizeForTmp((done ? "<color=#8CFFA0>[OK]</color> " : current ? "<color=#FFE08A>></color> " : "") + text);
+        }
+
+        void SetAction(int action, string text, Color col, bool interactable)
+        {
+            stepAction = action;
+            stepActionButton.gameObject.SetActive(true);
+            stepActionButton.interactable = interactable && action != 0;
+            stepActionBg.color = col;
+            stepActionLabel.text = MainGameUiText.SanitizeForTmp(text);
+        }
+
+        static readonly Color ActionBlue = new Color(0.16f, 0.42f, 0.78f, 1f);
+        static readonly Color ActionGreen = new Color(0.14f, 0.55f, 0.3f, 1f);
+        static readonly Color ActionAmber = new Color(0.5f, 0.36f, 0.1f, 1f);
+        static readonly Color ActionReady = new Color(0.1f, 0.34f, 0.26f, 1f);
+        static readonly Color ActionGrey = new Color(0.28f, 0.3f, 0.35f, 1f);
+
+        string FuelChip(MainGameColony c, int index, bool supply)
+        {
+            c.TripFuel(index, supply, out int ch4, out int o2);
+            int haveCh4 = c.GetStock(MainGameResourceId.Methane), haveO2 = c.GetStock(MainGameResourceId.Oxidizer);
+            string a = haveCh4 >= ch4 ? "#8CFFA0" : "#FF9A7A";
+            string b = haveO2 >= o2 ? "#8CFFA0" : "#FF9A7A";
+            return $"<color={a}>{ch4} CH4</color> + <color={b}>{o2} O2</color>";
+        }
+
+        /// <summary>Which sector the fuel chip should describe: the selected one if it is a trip target, else any neighbor.</summary>
+        int FuelSector(MainGameColony c, MainGameVehicle forVehicle)
+        {
+            if (selected >= 0 && selected < c.PlanetSectors.Count && selected != c.ActiveCampIndex && MainGameColony.VehicleFor(selected) == forVehicle)
+                return selected;
+            for (int i = 0; i < c.PlanetSectors.Count; i++)
+                if (i != c.ActiveCampIndex && MainGameColony.VehicleFor(i) == forVehicle) return i;
+            return -1;
+        }
+
+        void RefreshNextStep(MainGameColony c)
+        {
+            if (stepStrip == null || c == null) return;
+            var research = c.Research;
+            stepBuildVehicle = MainGameVehicle.None;
+
+            // Hopper path: rover already built, but the selected (or a polar) sector needs the hopper.
+            bool polarSel = selected >= 0 && selected < c.PlanetSectors.Count && MainGameColony.VehicleFor(selected) == MainGameVehicle.Hopper;
+            if (c.HasRover && !c.HasHopper && polarSel)
+            {
+                RefreshHopperStep(c);
+                return;
+            }
+
+            if (c.HasRover)
+            {
+                // Rover ready: collapse the checklist into one clean banner with fuel chips.
+                for (int i = 0; i < stepChips.Count; i++) stepChips[i].bg.gameObject.SetActive(false);
+                foreach (var a in stepArrows) a.gameObject.SetActive(false);
+                int fs = FuelSector(c, MainGameVehicle.PressurizedRover);
+                string fuel = fs >= 0 ? "   Fuel per trip: " + FuelChip(c, fs, false) : "";
+                stepAction = 0;
+                stepActionButton.gameObject.SetActive(true);
+                stepActionButton.interactable = false;
+                var rt = stepActionButton.GetComponent<RectTransform>();
+                rt.sizeDelta = new Vector2(1128f, 50f);
+                rt.anchoredPosition = Vector2.zero;
+                stepActionBg.color = ActionReady;
+                string hop = c.HasHopper ? "   Hopper ready (polar caps)"
+                    : research != null && research.IsUnlocked(MainGameResearchId.Hopper) ? "   Hopper researched: pick a polar cap to build it"
+                    : "   Polar caps need the Hopper (pick one to see)";
+                stepActionLabel.text = MainGameUiText.SanitizeForTmp($"<color=#8CFFA0>[OK]</color> <b>ROVER READY</b>  -  Click a neighboring sector, then Found camp here{fuel}{hop}");
+                return;
+            }
+
+            for (int i = 0; i < stepChips.Count; i++) stepChips[i].bg.gameObject.SetActive(true);
+            foreach (var a in stepArrows) a.gameObject.SetActive(true);
+            var art = stepActionButton.GetComponent<RectTransform>();
+            art.sizeDelta = new Vector2(392f, 50f);
+            art.anchoredPosition = new Vector2(370f, 0f);
+
+            bool lab = c.ScienceLabCount > 0;
+            bool sab = research != null && research.IsUnlocked(MainGameResearchId.SabatierFuel);
+            bool rov = research != null && research.IsUnlocked(MainGameResearchId.PressurizedRover);
+            MainGameColony.VehicleCost(MainGameVehicle.PressurizedRover, out int iron, out int mats);
+            // step: 0 lab, 1 sabatier, 2 rover research, 3 build
+            int cur = !lab && !sab && !rov ? 0 : !sab && !rov ? 1 : !rov ? 2 : 3;
+            string sabTxt = research != null && research.Active == MainGameResearchId.SabatierFuel ? $"2. Sabatier Fuel\n<size=80%>researching, {research.WeeksRemaining} pts left</size>" : "2. Research\nSabatier Fuel";
+            string rovTxt = research != null && research.Active == MainGameResearchId.PressurizedRover ? $"3. Pressurized Rover\n<size=80%>researching, {research.WeeksRemaining} pts left</size>" : "3. Research\nPressurized Rover";
+            SetChip(0, cur > 0, cur == 0, "1. Science Lab");
+            SetChip(1, cur > 1, cur == 1, sabTxt);
+            SetChip(2, cur > 2, cur == 2, rovTxt);
+            SetChip(3, false, cur == 3, $"4. Build Rover\n<size=80%>{iron} Iron + {mats} Mats</size>");
+            SetChip(4, false, false, "5. Pick a sector\n& launch");
+
+            if (cur == 0)
+                SetAction(1, "Build a Science Lab first\n<size=80%>Back to Base</size>", ActionGrey, true);
+            else if (cur == 1)
+                SetAction(2, research != null && research.Active == MainGameResearchId.SabatierFuel ? "Open Research: Sabatier Fuel\n<size=80%>in progress</size>" : "Open Research > Sabatier Fuel", ActionBlue, true);
+            else if (cur == 2)
+                SetAction(2, research != null && research.Active == MainGameResearchId.PressurizedRover ? "Open Research: Pressurized Rover\n<size=80%>in progress</size>" : "Open Research > Pressurized Rover", ActionBlue, true);
+            else
+                SetBuildAction(c, MainGameVehicle.PressurizedRover);
+        }
+
+        void RefreshHopperStep(MainGameColony c)
+        {
+            var research = c.Research;
+            for (int i = 0; i < stepChips.Count; i++) stepChips[i].bg.gameObject.SetActive(true);
+            foreach (var a in stepArrows) a.gameObject.SetActive(true);
+            var art = stepActionButton.GetComponent<RectTransform>();
+            art.sizeDelta = new Vector2(392f, 50f);
+            art.anchoredPosition = new Vector2(370f, 0f);
+            bool hop = research != null && research.IsUnlocked(MainGameResearchId.Hopper);
+            MainGameColony.VehicleCost(MainGameVehicle.Hopper, out int iron, out int mats);
+            SetChip(0, true, false, "1. Science Lab");
+            SetChip(1, true, false, "2. Rover ready");
+            SetChip(2, hop, !hop, research != null && research.Active == MainGameResearchId.Hopper ? $"3. Hopper\n<size=80%>researching, {research.WeeksRemaining} pts left</size>" : "3. Research\nHopper");
+            SetChip(3, false, hop, $"4. Build Hopper\n<size=80%>{iron} Iron + {mats} Mats</size>");
+            SetChip(4, false, false, "5. Launch to\nthe polar cap");
+            if (!hop) SetAction(2, "Open Research > Hopper", ActionBlue, true);
+            else SetBuildAction(c, MainGameVehicle.Hopper);
+        }
+
+        void SetBuildAction(MainGameColony c, MainGameVehicle v)
+        {
+            MainGameColony.VehicleCost(v, out int iron, out int mats);
+            int haveIron = c.GetStock(MainGameResourceId.Iron), haveMats = c.GetStock(MainGameResourceId.Minerals);
+            bool ok = c.WhyCannotBuildVehicle(v).Length == 0;
+            stepBuildVehicle = v;
+            string name = Title(MainGameColony.VehicleName(v));
+            if (ok) SetAction(3, $"BUILD {name.ToUpperInvariant()}\n<size=80%>{iron} Iron + {mats} Mats</size>", ActionGreen, true);
+            else
+            {
+                string a = haveIron >= iron ? "#8CFFA0" : "#FF9A7A";
+                string b = haveMats >= mats ? "#8CFFA0" : "#FF9A7A";
+                SetAction(3, $"Build {name}\n<size=80%>Iron <color={a}>{haveIron}/{iron}</color>  -  Mats <color={b}>{haveMats}/{mats}</color></size>", ActionAmber, false);
+            }
         }
 
         static Image Band(Transform parent, float y, Color col)

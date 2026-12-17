@@ -19,8 +19,17 @@ namespace GameDevTV.RTS.Units
         /// <summary>Atmosphere Processor vent stack position (mesh XZ) and lamp top; SmokestackVisuals aims its plume here.</summary>
         public static readonly Vector2 OxygenVentXZ = new Vector2(0.05f, 0.2f);
 
+        /// <summary>
+        /// Item 50: half-size of a colony building's square foundation pad. Grid columns are 3.75 m apart, so pads stop
+        /// a hair short of 1.875 m and neighbouring pads read as neat separate slabs.
+        /// </summary>
+        public static float FoundationHalf(float oldDiscRadius) => Mathf.Min(1.82f, oldDiscRadius);
+
         public static Mesh Build(string buildingName)
         {
+            // Item 45: pressurized inflatables come from the Blender models first.
+            var inflatable = InflatableBuildingMeshes.TryBuild(buildingName);
+            if (inflatable != null) return inflatable;
             var d = new Draft();
             switch (buildingName)
             {
@@ -39,7 +48,7 @@ namespace GameDevTV.RTS.Units
                 case "Subglacial Water Extractor": Subglacial(d); break;
                 case "Solar Greenhouse": Greenhouse(d); break;
                 case "Sector Command Center":
-                case "Science Lab": SectorCommand(d); break;
+                case "Science Lab": SectorCommand(d); break; // Science Lab is an inflatable (item 45); this is its fallback
                 case "Methanogenic Microbe Spreader": Spreader(d); break;
                 case "Magnetic Shield Generator":
                 case "Small Nuclear Reactor": Shield(d); break;
@@ -66,7 +75,7 @@ namespace GameDevTV.RTS.Units
 
         static void Laser(Draft d)
         {
-            d.Disc(Vector3.zero, 2.15f, 0.04f, 24, Hull);
+            d.SquarePad(FoundationHalf(2.15f), 0.04f, 0.025f, Hull); // Item 50: square foundation pad (was a round disc)
             d.Slope(0.04f, 1.85f, 0.42f, 1.15f, 20, Pit);
             d.Disc(new Vector3(0f, 0.42f, 0f), 1.15f, 0f, 16, Pit);
             d.Box(new Vector3(0f, 0.5f, 1.35f), new Vector3(2.4f, 0.08f, 0.16f), Steel);
@@ -96,7 +105,7 @@ namespace GameDevTV.RTS.Units
 
         static void Iron(Draft d)
         {
-            d.Disc(Vector3.zero, 2.1f, 0.04f, 20, Hull);
+            d.SquarePad(FoundationHalf(2.1f), 0.04f, 0.025f, Hull); // Item 50: square foundation pad (was a round disc)
             d.Slope(0.04f, 1.7f, 0.38f, 0.85f, 16, Pit);
             d.Disc(new Vector3(0f, 0.38f, 0f), 0.85f, 0f, 12, Pit);
             d.Box(new Vector3(1.35f, 0.55f, 0f), new Vector3(0.7f, 0.9f, 0.9f), Steel);
@@ -128,7 +137,7 @@ namespace GameDevTV.RTS.Units
 
         static void ImportLaser(Draft d)
         {
-            d.Disc(Vector3.zero, 2.05f, 0.04f, 20, Hull);
+            d.SquarePad(FoundationHalf(2.05f), 0.04f, 0.025f, Hull); // Item 50: square foundation pad (was a round disc)
             d.Ring(0.08f, 1.15f, 1.55f, 20, Steel);
             d.Box(new Vector3(0f, 0.55f, -1.15f), new Vector3(1.3f, 0.7f, 0.7f), Hull);
             d.Beam(new Vector3(-0.7f, 0.35f, -0.7f), new Vector3(0.15f, 1.15f, 0.35f), 0.07f, Steel);
@@ -179,7 +188,7 @@ namespace GameDevTV.RTS.Units
 
         static void Subglacial(Draft d)
         {
-            d.Disc(Vector3.zero, 1.9f, 0.05f, 18, Hull);
+            d.SquarePad(FoundationHalf(1.9f), 0.05f, 0.025f, Hull); // Item 50: square foundation pad (was a round disc)
             d.Ring(0.12f, 0.7f, 1.15f, 16, Glass);
             d.Box(new Vector3(0f, 0.55f, -1.05f), new Vector3(1.2f, 0.85f, 0.9f), Steel);
             d.Cylinder(new Vector3(0f, 0.35f, 0.15f), 0.12f, 0.5f, 8, Vector3.up, Steel);
@@ -224,7 +233,7 @@ namespace GameDevTV.RTS.Units
 
         static void Shield(Draft d)
         {
-            d.Disc(Vector3.zero, 2.0f, 0.06f, 20, Hull);
+            d.SquarePad(FoundationHalf(2.0f), 0.06f, 0.025f, Hull); // Item 50: square foundation pad (was a round disc)
             d.Ring(0.55f, 1.05f, 1.35f, 24, Steel);
             d.Ring(0.42f, 1.15f, 1.25f, 24, Steel);
             for (int i = 0; i < 4; i++)
@@ -239,7 +248,7 @@ namespace GameDevTV.RTS.Units
         // PK 32 (b): Kilopower Unit — a small fission core buried behind a regolith berm, with its cone radiator on top.
         static void Kilopower(Draft d)
         {
-            d.Disc(Vector3.zero, 1.95f, 0.03f, 24, Hull);
+            d.SquarePad(FoundationHalf(1.95f), 0.03f, 0.025f, Hull); // Item 50: square foundation pad (was a round disc)
             d.Slope(0.5f, 1.15f, 0.04f, 1.85f, 24, Pit);
             d.Ring(0.5f, 0.45f, 1.15f, 24, Pit);
             d.Cylinder(new Vector3(0f, 0.75f, 0f), 0.32f, 0.7f, 12, Vector3.up, Steel);
@@ -252,7 +261,7 @@ namespace GameDevTV.RTS.Units
         // PK 32 (b): Colony Reactor — containment dome, turbine hall and a radiator wing.
         static void ColonyReactor(Draft d)
         {
-            d.Disc(Vector3.zero, 2.15f, 0.05f, 24, Hull);
+            d.SquarePad(FoundationHalf(2.15f), 0.05f, 0.025f, Hull); // Item 50: square foundation pad (was a round disc)
             d.Cylinder(new Vector3(-0.35f, 0.55f, 0f), 0.95f, 1.0f, 20, Vector3.up, Steel);
             d.Slope(1.6f, 0.15f, 1.05f, 0.95f, 20, Hull);
             d.Box(new Vector3(1.05f, 0.4f, 0.55f), new Vector3(0.9f, 0.7f, 0.8f), Steel);
@@ -300,7 +309,7 @@ namespace GameDevTV.RTS.Units
             // neighbor does not sit inside the dome.
             var main = new Vector3(-0.38f, 0f, 0f);
             var annex = new Vector3(1.13f, 0f, 0f);
-            d.Disc(Vector3.zero, 1.87f, 0.05f, 28, Hull);
+            d.SquarePad(FoundationHalf(1.87f), 0.05f, 0.025f, Hull); // Item 50: square foundation pad (was a round disc)
             d.Ring(0.08f, 1.70f, 1.85f, 28, Steel);
             HabitatShell(d, main, 1.16f, 0.50f, 24, 8, false, 0f);
             HabitatShell(d, annex, 0.65f, 0.40f, 20, 6, true, 0f);
@@ -318,7 +327,7 @@ namespace GameDevTV.RTS.Units
             // Slots: Hull gunmetal frame, Steel white insulated, Pit dark anodized, Glass lamp, Trim amber.
             const float deck = 0.22f;
             // Leveled footing pad (the placement code seats a building by its mesh bounds, so nothing goes below y = 0).
-            d.Disc(Vector3.zero, 1.75f, 0.05f, 28, Hull);
+            d.SquarePad(FoundationHalf(1.75f), 0.05f, 0.025f, Hull); // Item 50: square foundation pad (was a round disc)
 
             // Skid: footing plates, rails, cross members and a dark deck plate.
             for (int sx = -1; sx <= 1; sx += 2)
@@ -456,7 +465,7 @@ namespace GameDevTV.RTS.Units
 
         static void Dome(Draft d, float radius, bool airlock)
         {
-            d.Disc(Vector3.zero, radius + 0.45f, 0.05f, 20, Hull);
+            d.SquarePad(FoundationHalf(radius + 0.45f), 0.05f, 0.025f, Hull); // Item 50: square foundation pad (was a round disc)
             d.Ring(0.12f, radius - 0.08f, radius + 0.18f, 20, Steel);
             d.Hemisphere(new Vector3(0f, 0.12f, 0f), radius, 16, 8, Glass);
             if (airlock)
@@ -637,6 +646,39 @@ namespace GameDevTV.RTS.Units
                     verts[i] = center + rot * (verts[i] - center);
                     normals[i] = rot * normals[i];
                 }
+            }
+
+            /// <summary>
+            /// Item 50: crisp axis-aligned square foundation slab with a small chamfered (beveled) top edge.
+            /// The bottom sits on y = 0, so seating a building by its lowest renderer is unchanged.
+            /// </summary>
+            public void SquarePad(float half, float top, float bevel, int sub)
+            {
+                bevel = Mathf.Clamp(bevel, 0.005f, Mathf.Min(half * 0.5f, top * 0.8f));
+                float shoulder = top - bevel;
+                float inner = half - bevel;
+                // Straight sides from the ground up to the bevel shoulder.
+                Box(new Vector3(0f, shoulder * 0.5f, 0f), new Vector3(half * 2f, shoulder, half * 2f), sub);
+                Vector3[] outer = { new(-half, shoulder, -half), new(half, shoulder, -half), new(half, shoulder, half), new(-half, shoulder, half) };
+                Vector3[] edge = { new(-inner, top, -inner), new(inner, top, -inner), new(inner, top, inner), new(-inner, top, inner) };
+                // Chamfer: four sloped strips from the outer shoulder up to the inner top edge.
+                for (int e = 0; e < 4; e++)
+                {
+                    int e2 = (e + 1) % 4;
+                    Vector3 side = (outer[e] + outer[e2]) * 0.5f;
+                    side.y = 0f;
+                    Vector3 n = (side.normalized + Vector3.up).normalized;
+                    int i = verts.Count;
+                    verts.Add(outer[e]); verts.Add(outer[e2]); verts.Add(edge[e2]); verts.Add(edge[e]);
+                    for (int k = 0; k < 4; k++) normals.Add(n);
+                    tris[sub].Add(i); tris[sub].Add(i + 2); tris[sub].Add(i + 1);
+                    tris[sub].Add(i); tris[sub].Add(i + 3); tris[sub].Add(i + 2);
+                }
+                // Flat top.
+                int t0 = verts.Count;
+                for (int k = 0; k < 4; k++) { verts.Add(edge[k]); normals.Add(Vector3.up); }
+                tris[sub].Add(t0); tris[sub].Add(t0 + 2); tris[sub].Add(t0 + 1);
+                tris[sub].Add(t0); tris[sub].Add(t0 + 3); tris[sub].Add(t0 + 2);
             }
 
             public void Disc(Vector3 center, float radius, float y, int segments, int sub)

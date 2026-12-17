@@ -74,7 +74,126 @@ namespace GameDevTV.RTS.UI
         public static Sprite Planet(int size = 640)
         {
             var t = NewTex(size, size);
-            var px = new Color[size * size];
+            PaintPlanet(t, new Color[size * size], size);
+            return Sprite.Create(t, new Rect(0, 0, size, size), new Vector2(0.5f, 0.5f), 100f);
+        }
+
+        /// <summary>
+        /// Cached per-pixel geometry of the menu planet disc, so each spin frame only has to look up the surface.
+        /// </summary>
+        public sealed class PlanetSpinner
+        {
+            const float R = 0.84f;
+            readonly int size, mw = 1024, mh = 512;
+            readonly Color[] map;
+            readonly float[] lit, rimLit, alpha, lon0, vv;
+            readonly bool[] inside;
+            readonly Color shade = new Color32(0x0A, 0x14, 0x30, 255);
+
+            public PlanetSpinner(int size = 640)
+            {
+                this.size = size;
+                map = BuildSurfaceMap(mw, mh);
+                int n = size * size;
+                lit = new float[n]; rimLit = new float[n]; alpha = new float[n]; lon0 = new float[n]; vv = new float[n];
+                inside = new bool[n];
+                Vector3 light = new Vector3(-0.55f, 0.5f, 0.67f).normalized;
+                float half = size * 0.5f;
+                for (int y = 0; y < size; y++)
+                for (int x = 0; x < size; x++)
+                {
+                    int i = y * size + x;
+                    float nx = (x - half) / half, ny = (y - half) / half;
+                    float r = Mathf.Sqrt(nx * nx + ny * ny) / R;
+                    if (r <= 1.0f)
+                    {
+                        inside[i] = true;
+                        float px0 = nx / R, py0 = ny / R;
+                        float z = Mathf.Sqrt(Mathf.Max(0f, 1f - px0 * px0 - py0 * py0));
+                        float diff = Mathf.Max(0f, Vector3.Dot(new Vector3(px0, py0, z), light));
+                        float l = Mathf.Pow(diff, 0.85f);
+                        lit[i] = 0.06f + 0.9f * l;
+                        rimLit[i] = Mathf.Clamp01(Mathf.Pow(1f - z, 3f) * (0.35f + 0.9f * l) * 0.5f);
+                        alpha[i] = Mathf.Clamp01((1f - r) * R * half * 0.9f);
+                        lon0[i] = Mathf.Atan2(px0, z) / (2f * Mathf.PI);
+                        vv[i] = Mathf.Asin(Mathf.Clamp(py0, -1f, 1f)) / Mathf.PI + 0.5f;
+                    }
+                    else
+                    {
+                        alpha[i] = Mathf.Exp(-(r - 1f) * 16f) * 0.42f;
+                    }
+                }
+            }
+
+            /// <summary>Paints the planet turned by <paramref name="spinDegrees"/> around its vertical (polar) axis.</summary>
+            public void Paint(Texture2D t, Color[] px, float spinDegrees)
+            {
+                float turn = spinDegrees / 360f;
+                for (int i = 0; i < px.Length; i++)
+                {
+                    Color c;
+                    if (inside[i])
+                    {
+                        Color albedo = Sample(lon0[i] + 0.5f + turn, vv[i]);
+                        c = Color.Lerp(shade, albedo, lit[i]);
+                        c = Color.Lerp(c, Cyan, rimLit[i]);
+                        c.a = alpha[i];
+                    }
+                    else
+                    {
+                        c = new Color(Cyan.r, Cyan.g, Cyan.b, alpha[i]);
+                    }
+                    px[i] = c;
+                }
+                t.SetPixels(px);
+                t.Apply(false, false);
+            }
+
+            // Bilinear sample; u wraps around the longitude, v clamps at the poles.
+            Color Sample(float u, float v)
+            {
+                float fx = u * mw - 0.5f, fy = Mathf.Clamp01(v) * mh - 0.5f;
+                int x0 = Mathf.FloorToInt(fx), y0 = Mathf.Clamp(Mathf.FloorToInt(fy), 0, mh - 1);
+                float tx = fx - x0, ty = Mathf.Clamp01(fy - y0);
+                int y1 = Mathf.Min(y0 + 1, mh - 1);
+                int xa = ((x0 % mw) + mw) % mw, xb = (((x0 + 1) % mw) + mw) % mw;
+                Color a = Color.LerpUnclamped(map[y0 * mw + xa], map[y0 * mw + xb], tx);
+                Color b = Color.LerpUnclamped(map[y1 * mw + xa], map[y1 * mw + xb], tx);
+                return Color.LerpUnclamped(a, b, ty);
+            }
+        }
+
+        /// <summary>
+        /// Surface map of the menu planet: u runs around the longitude (wraps), v from the south pole to the north pole.
+        /// Lighting-independent albedo including the polar cap.
+        /// </summary>
+        static Color[] BuildSurfaceMap(int w, int h)
+        {
+            var px = new Color[w * h];
+            Color rust = new Color32(0x5A, 0x16, 0x08, 255), mid = new Color32(0xC2, 0x3E, 0x12, 255), dust = new Color32(0xE8, 0x7A, 0x34, 255);
+            for (int y = 0; y < h; y++)
+            {
+                float lat = ((y + 0.5f) / h - 0.5f) * Mathf.PI;
+                float py0 = Mathf.Sin(lat), cl = Mathf.Cos(lat);
+                for (int x = 0; x < w; x++)
+                {
+                    float lon = ((x + 0.5f) / w - 0.5f) * 2f * Mathf.PI;
+                    float sx = cl * Mathf.Sin(lon), sz = cl * Mathf.Cos(lon);
+                    float n = Fbm3(sx * 1.7f + 4f, py0 * 1.7f, sz * 1.7f);
+                    float bands = Fbm3(sx * 0.8f, py0 * 4.5f, sz * 0.8f);
+                    float t01 = Mathf.Clamp01((n * 0.7f + bands * 0.5f - 0.15f - 0.5f) * 2.4f + 0.5f);
+                    Color albedo = t01 < 0.5f ? Color.Lerp(rust, mid, t01 * 2f) : Color.Lerp(mid, dust, (t01 - 0.5f) * 2f);
+                    float cap = Edge(0.8f, 0.92f, py0 + (n - 0.5f) * 0.18f);
+                    albedo = Color.Lerp(albedo, new Color32(0xE4, 0xEA, 0xF2, 255), cap * 0.8f);
+                    albedo.a = 1f;
+                    px[y * w + x] = albedo;
+                }
+            }
+            return px;
+        }
+
+        static void PaintPlanet(Texture2D t, Color[] px, int size)
+        {
             Vector3 light = new Vector3(-0.55f, 0.5f, 0.67f).normalized;
             const float R = 0.84f;
             Color rust = new Color32(0x5A, 0x16, 0x08, 255), mid = new Color32(0xC2, 0x3E, 0x12, 255), dust = new Color32(0xE8, 0x7A, 0x34, 255);
@@ -90,8 +209,8 @@ namespace GameDevTV.RTS.UI
                 {
                     float px0 = nx / R, py0 = ny / R;
                     float z = Mathf.Sqrt(Mathf.Max(0f, 1f - px0 * px0 - py0 * py0));
-                    float n = Fbm(px0 * 1.7f + 4f, py0 * 1.7f);
-                    float bands = Fbm(px0 * 0.8f, py0 * 4.5f);
+                    float n = Fbm3(px0 * 1.7f + 4f, py0 * 1.7f, z * 1.7f);
+                    float bands = Fbm3(px0 * 0.8f, py0 * 4.5f, z * 0.8f);
                     float t01 = Mathf.Clamp01((n * 0.7f + bands * 0.5f - 0.15f - 0.5f) * 2.4f + 0.5f);
                     Color albedo = t01 < 0.5f ? Color.Lerp(rust, mid, t01 * 2f) : Color.Lerp(mid, dust, (t01 - 0.5f) * 2f);
                     // polar cap
@@ -115,7 +234,15 @@ namespace GameDevTV.RTS.UI
             }
             t.SetPixels(px);
             t.Apply(false, false);
-            return Sprite.Create(t, new Rect(0, 0, size, size), new Vector2(0.5f, 0.5f), 100f);
+        }
+
+        /// <summary>3D noise: blends the 2D fractal noise over the XY, ZY and XZ planes so the surface wraps around the sphere.</summary>
+        static float Fbm3(float x, float y, float z)
+        {
+            float ax = Mathf.Abs(x), ay = Mathf.Abs(y), az = Mathf.Abs(z);
+            float sum = ax + ay + az + 1e-4f;
+            float wx = ax / sum, wy = ay / sum, wz = az / sum;
+            return wx * Fbm(z + 17.3f, y + 5.1f) + wy * Fbm(x, z + 23.7f) + wz * Fbm(x, y);
         }
 
         /// <summary>Left-to-right fade (opaque on the left) used as a scrim behind the menu text.</summary>

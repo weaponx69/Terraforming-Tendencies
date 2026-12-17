@@ -84,6 +84,7 @@ namespace GameDevTV.RTS.MainGame
             NextSupplyDropWeek = MainGameSupplyDropData.FirstDropWeek;
             LastSupplyDropWeek = -1;
             SupplyDropsLanded = 0;
+            ResetSupplyPod(); // PK item 49
         }
 
         /// <summary>End of week, before Week++ (same timing as the shuttle): land the drop due this week.</summary>
@@ -92,6 +93,8 @@ namespace GameDevTV.RTS.MainGame
             if (ContractCancelled || Week + 1 < NextSupplyDropWeek) return;
             var sent = new StringBuilder();
             var local = new StringBuilder();
+            // PK item 49: nothing is credited on touchdown; the cargo is packed into crates the crew carries in.
+            var crates = new List<MainGameSupplyCrate>();
             for (int i = 0; i < earthCargo.Length; i++)
             {
                 var need = MainGameEarthDependence.AllNeeds[i];
@@ -99,7 +102,7 @@ namespace GameDevTV.RTS.MainGame
                 lastDropCargo[i] = n;
                 if (n > 0)
                 {
-                    earthCargo[i] += n;
+                    PackCrates(crates, SupplyCrateKind.EarthCargo, i, n, MainGameSupplyPodData.CrateUnits);
                     if (sent.Length > 0) sent.Append(", ");
                     sent.Append(n).Append(' ').Append(MainGameSupplyDropData.CargoName(need));
                 }
@@ -109,6 +112,8 @@ namespace GameDevTV.RTS.MainGame
                     local.Append(MainGameEarthDependence.Label(need));
                 }
             }
+            var focus = NextManifestFocus;
+            LandSupplyPod(crates, log);
             LastSupplyDropWeek = Week + 1;
             SupplyDropsLanded++;
             NextSupplyDropWeek = LastSupplyDropWeek + MainGameSupplyDropData.IntervalWeeks;
@@ -116,7 +121,11 @@ namespace GameDevTV.RTS.MainGame
                 ? $"SUPPLY DROP from Earth landed beside the Starship: {sent}."
                 : "SUPPLY DROP from Earth landed beside the Starship, empty: every need is made on Mars now.";
             if (local.Length > 0 && sent.Length > 0) line += $" Not shipped, made here now: {local}.";
-            line += $" Next drop Week {NextSupplyDropWeek}.";
+            if (focus != SupplyManifestFocus.Balanced) line += $" Manifest focus: {MainGameSupplyPodData.FocusName(focus)}.";
+            line += SupplyPodCratesTotal > 0
+                ? $" {SupplyPodCratesTotal} crates wait in the cargo pod: idle crew will suit up and haul them to the Starship (click the pod to see them)."
+                : " The pod is empty: click it to salvage the shell.";
+            line += $" Next drop in about {WeeksAsDays(MainGameSupplyDropData.IntervalWeeks)}.";
             log?.Add(line);
         }
 
@@ -124,9 +133,10 @@ namespace GameDevTV.RTS.MainGame
         public string SupplyDropComingChip()
         {
             if (ContractCancelled) return "";
-            if (LastSupplyDropWeek >= 0 && LastSupplyDropWeek == Week) return "Supply drop landed";
-            int w = SupplyDropWeeksLeft;
-            return w <= 0 ? "Supply drop this week" : (w == 1 ? "Supply drop in 1 week" : $"Supply drop in {w} weeks");
+            string pod = SupplyPodChip(); // PK item 49
+            if (LastSupplyDropWeek >= 0 && LastSupplyDropWeek == Week) return string.IsNullOrEmpty(pod) ? "Supply drop landed" : pod;
+            string next = $"Supply drop in {SpanText(HoursUntilWeekMark(NextSupplyDropWeek))}";
+            return string.IsNullOrEmpty(pod) ? next : next + " · " + pod;
         }
 
         /// <summary>Details panel block: next drop, last drop's contents, what is left in stock.</summary>
@@ -134,14 +144,13 @@ namespace GameDevTV.RTS.MainGame
         {
             var sb = new StringBuilder();
             int w = SupplyDropWeeksLeft;
-            sb.Append("EARTH CARGO · next supply drop Week ").Append(NextSupplyDropWeek)
-                .Append(" (").Append(w <= 0 ? "this week" : w == 1 ? "in 1 week" : $"in {w} weeks").Append(')');
+            sb.Append("EARTH CARGO · next supply drop in ").Append(SpanText(HoursUntilWeekMark(NextSupplyDropWeek)));
             sb.AppendLine();
             if (LastSupplyDropWeek < 0)
                 sb.AppendLine("No drop yet. The Starship hold carried the first cargo.");
             else
             {
-                sb.Append("Last drop Week ").Append(LastSupplyDropWeek).Append(": ");
+                sb.Append("Last drop on day ").Append(LastSupplyDropWeek * 7).Append(": ");
                 bool any = false;
                 for (int i = 0; i < lastDropCargo.Length; i++)
                 {
@@ -153,6 +162,15 @@ namespace GameDevTV.RTS.MainGame
                 if (!any) sb.Append("empty");
                 sb.AppendLine();
             }
+            // PK item 49: the landed pod and the next drop's manifest focus.
+            if (SupplyPodActive)
+            {
+                sb.Append("Cargo pod: ").Append(SupplyPodCratesDelivered).Append('/').Append(SupplyPodCratesTotal)
+                  .Append(" crates delivered · ").Append(SupplyPodStatus());
+                sb.AppendLine();
+            }
+            sb.Append("Next drop manifest: ").Append(MainGameSupplyPodData.FocusName(NextManifestFocus));
+            sb.AppendLine();
             sb.Append("In stock:");
             for (int i = 0; i < earthCargo.Length; i++)
             {
@@ -172,6 +190,7 @@ namespace GameDevTV.RTS.MainGame
             s.supplyDropsLanded = SupplyDropsLanded;
             s.earthCargo = (int[])earthCargo.Clone();
             s.lastDropCargo = (int[])lastDropCargo.Clone();
+            CaptureSupplyPod(s); // PK item 49
         }
 
         /// <summary>Call after Week is restored. Saves from before the drops get the starting hold and the next drop one interval out.</summary>
@@ -183,6 +202,7 @@ namespace GameDevTV.RTS.MainGame
                 NextSupplyDropWeek = Week + MainGameSupplyDropData.IntervalWeeks;
                 return;
             }
+            ApplySupplyPod(s); // PK item 49 (older saves: no pod, Balanced manifest)
             NextSupplyDropWeek = s.nextSupplyDropWeek;
             LastSupplyDropWeek = s.lastSupplyDropWeek;
             SupplyDropsLanded = s.supplyDropsLanded;

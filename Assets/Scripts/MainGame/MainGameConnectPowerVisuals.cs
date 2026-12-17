@@ -54,7 +54,9 @@ namespace GameDevTV.RTS.MainGame
             var pts = new List<Vector3> { TileWorld(ctrl, plan.Source) };
             foreach (int t in plan.Route) pts.Add(TileWorld(ctrl, t));
             pts.Add(TileWorld(ctrl, plan.Target));
-            for (int i = 0; i < pts.Count; i++) pts[i] += Vector3.up * 0.8f;
+            // Floating cords (Brian t740u): the preview used to float 0.8 units above each hex centre, so the straight
+            // line between hexes hung in the air. Lay it on the drawn ground instead, subdivided so it follows the terrain.
+            pts = GroundPreview(pts);
             line.positionCount = pts.Count;
             line.SetPositions(pts.ToArray());
             line.widthMultiplier = 0.7f;
@@ -66,6 +68,34 @@ namespace GameDevTV.RTS.MainGame
             line.sharedMaterial = mat;
             line.startColor = line.endColor = new Color(1f, 0.85f, 0.15f, 1f);
             line.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+        }
+
+        const float PreviewStep = 0.5f;
+        const float PreviewHover = 0.12f;
+
+        static List<Vector3> GroundPreview(List<Vector3> keys)
+        {
+            var outPts = new List<Vector3>(keys.Count * 8);
+            for (int i = 0; i < keys.Count; i++)
+            {
+                if (i > 0)
+                {
+                    var a = keys[i - 1];
+                    var b = keys[i];
+                    var d = b - a; d.y = 0f;
+                    int n = Mathf.Max(1, Mathf.CeilToInt(d.magnitude / PreviewStep));
+                    for (int k = 1; k < n; k++)
+                        outPts.Add(OnPreviewGround(Vector3.Lerp(a, b, k / (float)n)));
+                }
+                outPts.Add(OnPreviewGround(keys[i]));
+            }
+            return outPts;
+        }
+
+        static Vector3 OnPreviewGround(Vector3 p)
+        {
+            p.y = ColonyTileGrid.SampleGroundY(p) + PreviewHover;
+            return p;
         }
 
         public static void ClearRoute()

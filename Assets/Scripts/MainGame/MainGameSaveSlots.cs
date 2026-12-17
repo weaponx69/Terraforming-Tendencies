@@ -168,13 +168,13 @@ namespace GameDevTV.RTS.MainGame
                 RunOwnsSlot = false;
                 // A slot saved at an outpost reloads that outpost's map flavor (PK item 18).
                 MainGameCampFlavor.Current = MainGameCampFlavor.FromSnapshot(info.snapshot);
-                PendingNotice = $"Welcome back to {info.colonyName}, week {info.shift}. The clock is running at 1x; press Space to pause.";
+                PendingNotice = $"Welcome back to {info.colonyName}, day {info.shift * 7}. The clock is running at 1x; press Space to pause.";
             }
             else
             {
                 PendingLoad = null;
                 RunOwnsSlot = true;
-                PendingNotice = $"Slot {slot + 1} ({info.colonyName}, week {info.shift}) has no saved colony yet, so this run starts the prologue fresh in that slot.";
+                PendingNotice = $"Slot {slot + 1} ({info.colonyName}, day {info.shift * 7}) has no saved colony yet, so this run starts the prologue fresh in that slot.";
             }
             return true;
         }
@@ -238,7 +238,7 @@ namespace GameDevTV.RTS.MainGame
         public static string Describe(MainGameSlotInfo info)
         {
             if (info == null) return "Empty";
-            return $"{info.colonyName}  ·  Week {info.shift}  ·  {info.status}";
+            return $"{info.colonyName}  ·  Day {info.shift * 7}  ·  {info.status}";
         }
 
         public static string SavedWhen(MainGameSlotInfo info)

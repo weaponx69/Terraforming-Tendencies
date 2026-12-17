@@ -20,11 +20,11 @@ namespace GameDevTV.RTS.Tests
         [Test]
         public void HudShowsDayClockAndBlock()
         {
-            Assert.AreEqual("Week 3 · Day 2/7 · 13:54 · Work block 2", MainGameWorkday.HudText(3, 1, 13.9f));
-            Assert.AreEqual("Week 0 · Day 1/7 · 08:00 · Work block 1", MainGameWorkday.HudText(0, 0, 8f));
-            Assert.AreEqual("Week 0 · Day 1/7 · 12:30 · Break", MainGameWorkday.HudText(0, 0, 12.5f));
-            Assert.AreEqual("Week 0 · Day 1/7 · 18:00 · Evening", MainGameWorkday.HudText(0, 0, 18f));
-            Assert.AreEqual("Week 0 · Day 7/7 · 02:15 · Night", MainGameWorkday.HudText(0, 6, 2.25f));
+            Assert.AreEqual("Day 23 · 13:54 · Work block 2", MainGameWorkday.HudText(3, 1, 13.9f));
+            Assert.AreEqual("Day 1 · 08:00 · Work block 1", MainGameWorkday.HudText(0, 0, 8f));
+            Assert.AreEqual("Day 1 · 12:30 · Break", MainGameWorkday.HudText(0, 0, 12.5f));
+            Assert.AreEqual("Day 1 · 18:00 · Evening", MainGameWorkday.HudText(0, 0, 18f));
+            Assert.AreEqual("Day 7 · 02:15 · Night", MainGameWorkday.HudText(0, 6, 2.25f));
             Assert.IsTrue(MainGameWorkday.IsWorkHour(9f));
             Assert.IsFalse(MainGameWorkday.IsWorkHour(12.5f));
             Assert.IsTrue(MainGameWorkday.IsWorkHour(16.9f));

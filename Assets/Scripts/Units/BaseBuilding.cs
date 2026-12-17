@@ -772,6 +772,8 @@ namespace GameDevTV.RTS.Units
         /// </summary>
         private void AutoConnectAdjacentPowerNodes()
         {
+            // Brian t737u (2026-12-16): in the MainGame nothing links by proximity; the player cables every hookup.
+            if (GameDevTV.RTS.MainGame.MainGameController.IsActive) return;
             if (!TryGetComponent(out PowerNode myNode)) return;
 
             Vector2Int cell = ColonyTileGrid.WorldToCell(transform.position);
@@ -844,6 +846,12 @@ namespace GameDevTV.RTS.Units
         private IEnumerator ConnectPowerGeneratorToCommandPost()
         {
             yield return null;
+
+            // Brian t742u (2026-12-16): in the MainGame a finished generator (Windmill, Kilopower, ...) never hooks
+            // itself to the Starship; the player cables every hookup (Connect Power or Link to another grid).
+            if (GameDevTV.RTS.MainGame.MainGameController.IsActive
+                || GameDevTV.RTS.MainGame.MainGameController.IsMainGamePlayScene())
+                yield break;
 
             // Solar panels power their cluster consumer (Oxygen Processor, etc.).
             // Never merge them into the Command Post grid — CP upkeep would steal
@@ -1144,7 +1152,9 @@ namespace GameDevTV.RTS.Units
 
             // Keep trying to link solar neighbors so efficiency can rise to full.
             float powerNeed = config != null ? config.PowerUpkeep : 0f;
-            if (powerNeed > 0f && !IsOperating)
+            if (powerNeed > 0f && !IsOperating
+                && !GameDevTV.RTS.MainGame.MainGameController.IsActive
+                && !GameDevTV.RTS.MainGame.MainGameController.IsMainGamePlayScene())
                 TryRepairClusterPowerLink();
 
             float efficiency = ProductionEfficiency;

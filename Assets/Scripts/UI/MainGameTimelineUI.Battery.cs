@@ -1,0 +1,125 @@
+using GameDevTV.RTS.MainGame;
+using TMPro;
+using UnityEngine;
+using UnityEngine.UI;
+
+namespace GameDevTV.RTS.UI
+{
+    /// <summary>
+    /// Brian t730u/t737u (2026-12-16): yellow (battery LOW, 24 h of charge left) and red (BATTERY EMPTY) markers on the
+    /// bottom timeline bar at the projected times, at the current net drain. Past the visible window they sit on the right
+    /// edge with ">". Hidden while the battery is not draining. UI only.
+    /// </summary>
+    public partial class MainGameTimelineUI
+    {
+        sealed class BatteryMark
+        {
+            public RectTransform Rt;
+            public TextMeshProUGUI Label;
+            public TextMeshProUGUI Arrow;
+        }
+
+        BatteryMark batteryLowMark;
+        BatteryMark batteryEmptyMark;
+        const double BatteryLowHoursAhead = 24.0;
+
+        void UpdateBatteryMarks()
+        {
+            var col = cachedColony;
+            var clock = cachedClock;
+            bool draining = col != null && clock != null && root != null && !col.ContractCancelled
+                && spanEnd > spanStart + 1 && col.ShipBatteryKwh > 0.0001 && col.ShipBatteryHoursLeft() >= 0;
+            if (!draining)
+            {
+                SetMark(batteryLowMark, false);
+                SetMark(batteryEmptyMark, false);
+                return;
+            }
+            if (batteryEmptyMark == null)
+            {
+                batteryLowMark = BuildBatteryMark("BatteryLowMark", new Color(1f, 0.85f, 0.2f, 1f));
+                batteryEmptyMark = BuildBatteryMark("BatteryEmptyMark", new Color(1f, 0.2f, 0.15f, 1f));
+            }
+            double now = MainGameTimeline.AbsoluteNow(col, clock);
+            double emptyH = col.ShipBatteryHoursLeft();
+            double lowH = emptyH - BatteryLowHoursAhead;
+            if (lowH > 0.01)
+                PlaceBatteryMark(batteryLowMark, now + lowH * MainGameTimeLapse.SecondsPerHour, "BATTERY LOW");
+            else
+                SetMark(batteryLowMark, false);
+            PlaceBatteryMark(batteryEmptyMark, now + emptyH * MainGameTimeLapse.SecondsPerHour, "BATTERY EMPTY");
+        }
+
+        static void SetMark(BatteryMark mk, bool on)
+        {
+            if (mk != null && mk.Rt.gameObject.activeSelf != on) mk.Rt.gameObject.SetActive(on);
+        }
+
+        void PlaceBatteryMark(BatteryMark mk, double abs, string label)
+        {
+            SetMark(mk, true);
+            float f = (float)((abs - spanStart) / (spanEnd - spanStart));
+            bool past = f > 1f;
+            f = Mathf.Clamp01(f);
+            mk.Rt.anchorMin = mk.Rt.anchorMax = new Vector2(f, 0f);
+            mk.Rt.anchoredPosition = Vector2.zero;
+            int day = (int)System.Math.Floor(abs / MainGameTimeLapse.SecondsPerDay) + 1;
+            float hour = (float)((abs % MainGameTimeLapse.SecondsPerDay) / MainGameTimeLapse.SecondsPerHour);
+            string text = $"{label} D{day} {MainGameWorkday.ClockText(hour)}";
+            text = MainGameUiText.SanitizeForTmp(text);
+            if (mk.Label.text != text) mk.Label.text = text;
+            if (mk.Arrow.gameObject.activeSelf != past) mk.Arrow.gameObject.SetActive(past);
+            // Keep the label inside the bar at either end.
+            var lrt = mk.Label.rectTransform;
+            lrt.pivot = new Vector2(f > 0.85f ? 1f : f < 0.08f ? 0f : 0.5f, 0f);
+            lrt.anchoredPosition = Vector2.zero;
+        }
+
+        BatteryMark BuildBatteryMark(string name, Color color)
+        {
+            var go = new GameObject(name);
+            go.transform.SetParent(root, false);
+            var rt = go.AddComponent<RectTransform>();
+            rt.pivot = new Vector2(0.5f, 0f);
+            rt.sizeDelta = new Vector2(3f, 40f);
+            var tick = go.AddComponent<Image>();
+            tick.color = color;
+            tick.raycastTarget = false;
+
+            var labelGo = new GameObject("Label");
+            labelGo.transform.SetParent(go.transform, false);
+            var label = labelGo.AddComponent<TextMeshProUGUI>();
+            label.fontSize = 13f; // readability (t769u)
+            label.fontStyle = FontStyles.Bold;
+            label.color = color;
+            label.alignment = TextAlignmentOptions.Bottom;
+            label.raycastTarget = false;
+            label.textWrappingMode = TextWrappingModes.NoWrap;
+            label.outlineWidth = 0.25f;
+            label.outlineColor = new Color(0f, 0f, 0f, 1f);
+            var lrt = label.rectTransform;
+            lrt.anchorMin = lrt.anchorMax = new Vector2(0.5f, 1f);
+            lrt.pivot = new Vector2(0.5f, 0f);
+            lrt.anchoredPosition = Vector2.zero;
+            lrt.sizeDelta = new Vector2(200f, 17f);
+
+            var arrowGo = new GameObject("PastArrow");
+            arrowGo.transform.SetParent(go.transform, false);
+            var arrow = arrowGo.AddComponent<TextMeshProUGUI>();
+            arrow.fontSize = 14f;
+            arrow.fontStyle = FontStyles.Bold;
+            arrow.color = color;
+            arrow.text = ">";
+            arrow.alignment = TextAlignmentOptions.MidlineLeft;
+            arrow.raycastTarget = false;
+            var art = arrow.rectTransform;
+            art.anchorMin = art.anchorMax = new Vector2(1f, 0.5f);
+            art.pivot = new Vector2(0f, 0.5f);
+            art.anchoredPosition = new Vector2(1f, 0f);
+            art.sizeDelta = new Vector2(14f, 16f);
+            arrowGo.SetActive(false);
+            return new BatteryMark { Rt = rt, Label = label, Arrow = arrow };
+        }
+    }
+}
+

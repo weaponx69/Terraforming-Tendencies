@@ -5,8 +5,8 @@ namespace GameDevTV.RTS.Units
     /// <summary>Spins windmill blades when the building is completed and powered.</summary>
     public class WindTurbineRotor : MonoBehaviour
     {
-        [SerializeField] float degreesPerSecond = 48f;
-        [SerializeField] float stormBoost = 1.35f;
+        [SerializeField] float degreesPerSecond = 160f;
+        [SerializeField] float stormBoost = 2.2f;
 
         BaseBuilding host;
 

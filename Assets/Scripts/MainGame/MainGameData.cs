@@ -16,7 +16,7 @@ namespace GameDevTV.RTS.MainGame
         public readonly string DisplayName;
         public readonly int BuildWeeks;
         public readonly int Beds;
-        public readonly int PowerOutput; // solar=1 pre-storm; wind=2 through dust storm
+        public readonly int PowerOutput; // kW: solar 5 (dark in a storm), wind 5, Kilopower 10, reactors 40 / 100
         public readonly bool NeedsPower;
         public readonly int IceHarvestPerWeek; // aquifer
         public readonly int IceConsumedPerWeek; // oxygen
@@ -80,16 +80,55 @@ namespace GameDevTV.RTS.MainGame
         /// Processor plus the first Hydroponics Rack (2 a week) run about 8 weeks, long enough to build and cable the
         /// Kilopower from the landing hand; the processor alone runs about 16. No recharge.
         /// </summary>
-        public const int ShipBatteryStart = 16;
+        public const int ShipBatteryStart = 16; // legacy building-weeks, only to load old saves
+        /// <summary>Starship battery (Brian t711u-t714u, 2026-12-16): two 600 kWh packs, after a 2024 crewed Starship study.</summary>
+        public const double ShipBatteryCapacityKwh = 1200.0;
+        /// <summary>Most the battery delivers or takes at once (the study's packs carry about 100 kW).</summary>
+        public const int ShipBatteryMaxKw = 100;
+        /// <summary>The low warning shows with about a day of charge left at the current draw.</summary>
+        public const double ShipBatteryLowHours = 24.0;
+        /// <summary>Ship rooms on the Starship's grid (Brian t714u): kW each.</summary>
+        public const int HydroRackPowerKw = 2;
+        public const int CrewQuartersPowerKw = 3;
+        /// <summary>Approved loads for the mines (not wired yet: mines are not grid buildings). Deep-Core stays unpowered in the prologue.</summary>
+        public const int IronOreExtractorPowerKw = 3;
+        public const int BasaltStripMinePowerKw = 2;
+        public const int DeepCoreMiningLaserPowerKw = 20;
+
+        /// <summary>kW a finished building draws while it runs (Brian t711u-t714u, 2026-12-16; 1 unit = 1 kW).</summary>
+        public static int PowerLoadKw(MainGameBuildingId id) => id switch
+        {
+            MainGameBuildingId.Oxygen => 5,
+            MainGameBuildingId.Aquifer => 5,
+            MainGameBuildingId.SabatierPlant => 10,
+            MainGameBuildingId.Co2Collector => 3,
+            MainGameBuildingId.RegolithProcessor => 5,
+            MainGameBuildingId.ScienceLab => 3,
+            MainGameBuildingId.Habitat => 6, // inflatable hab (Brian t736u, was 30)
+            MainGameBuildingId.Greenhouse => 3,
+            MainGameBuildingId.Commons => 6, // Brian t736u, was 12
+            _ => 0
+        };
+
+        /// <summary>The old weekly energy-pool output (Orbital Scan energy), kept apart from the kW ratings.</summary>
+        public static int LegacyEnergyOutput(MainGameBuildingId id) => id switch
+        {
+            MainGameBuildingId.Solar => 1,
+            MainGameBuildingId.WindTurbine => 2,
+            MainGameBuildingId.Kilopower => 2,
+            MainGameBuildingId.SmallReactor => 3,
+            MainGameBuildingId.ColonyReactor => 5,
+            _ => 0
+        };
         /// <summary>Drain per colony week for each building the battery powers (the ship rooms count as one).</summary>
         public const int ShipBatteryDrainPerBuilding = 1;
         /// <summary>The one-time low warning shows at this many weeks left (the Kilopower takes about 4 to place, berm and cable).</summary>
-        public const int ShipBatteryLowWeeks = 4;
+        public const int ShipBatteryLowWeeks = 4; // legacy
         /// <summary>Starship hookup (Brian 2026-12-11): building-weeks of charge per spare power unit per colony week.</summary>
         public const int ShipBatteryRechargePerSparePower = 1;
         public const string ShipBatteryFullNote = "Ship battery fully recharged from generator power.";
-        public const string ShipBatteryLowNote = "Ship battery running low — build the Kilopower Unit to keep the processor running.";
-        public const string ShipBatteryEmptyNote = "Ship battery empty — the Starship no longer powers buildings. Only Solar, Windmills and reactors (in reach or by cable) power them now.";
+        public const string ShipBatteryLowNote = "Ship battery running low. Connect the Kilopower.";
+        public const string ShipBatteryEmptyNote = "Ship battery empty. The Starship no longer powers anything hooked up to it. Cable the ship to the Kilopower or another generator.";
 
         /// <summary>Camp grid fill per End Week while storm has not darkened camp.</summary>
         public const int CampEnergyGeneration = 8;
@@ -129,14 +168,14 @@ namespace GameDevTV.RTS.MainGame
         public const int SabatierOxidizerPerWeek = 4;
         /// <summary>Research-route build cost. Corporate shipping (80–100 Materials) is a later PK 26 step.</summary>
         public const int SmallReactorMineralCost = 40;
-        public const int SmallReactorPowerOutput = 3;
+        public const int SmallReactorPowerOutput = 40; // kW (NASA 40 kWe surface reactor study)
 
         // ── PK item 32 (b) reactor tiers (APPROVED 2026-12-05, Brian t81u). Starting values, TBD after Play. ──
         // One hex is about 11 m (item 31). Exclusion: CP / Habitat / Commons may not sit this close (either way round).
         // Caution: colonists housed outside the ship, or operating a building, inside this ring lose Satisfaction each End Shift.
         public const int KilopowerMineralCost = 0;
         public const int KilopowerBuildWeeks = 2;
-        public const int KilopowerPowerOutput = 2;
+        public const int KilopowerPowerOutput = 10; // kW (NASA Kilopower 10 kWe)
         public const int KilopowerExclusionTiles = 4;
         public const int KilopowerCautionTiles = 6;
         public const int KilopowerCautionLoss = 5;
@@ -146,7 +185,7 @@ namespace GameDevTV.RTS.MainGame
         public const int SmallReactorCautionLoss = 8;
         public const int ColonyReactorMineralCost = 60;
         public const int ColonyReactorBuildWeeks = 4;
-        public const int ColonyReactorPowerOutput = 5;
+        public const int ColonyReactorPowerOutput = 100; // kW
         public const int ColonyReactorExclusionTiles = 8;
         public const int ColonyReactorCautionTiles = 10;
         public const int ColonyReactorCautionLoss = 10;
@@ -347,14 +386,14 @@ namespace GameDevTV.RTS.MainGame
 
         public static MainGameBuildingInfo Get(MainGameBuildingId id) => id switch
         {
-            MainGameBuildingId.Aquifer => new(id, "Ice Aquifer", 2, 0, 0, false, 8, 0, 0),
+            MainGameBuildingId.Aquifer => new(id, "Ice Aquifer", 2, 0, 0, true, 8, 0, 0),
             MainGameBuildingId.Oxygen => new(id, "Atmosphere Processor", 2, 0, 0, true, 0, 4, 12),
-            MainGameBuildingId.Solar => new(id, "Solar Array", 1, 0, 1, false, 0, 0, 0),
-            MainGameBuildingId.Habitat => new(id, "Habitat Domes", 2, 10, 0, false, 0, 0, 0),
-            MainGameBuildingId.WindTurbine => new(id, "Windmill", 2, 0, 2, false, 0, 0, 0),
+            MainGameBuildingId.Solar => new(id, "Solar Array", 1, 0, 5, false, 0, 0, 0),
+            MainGameBuildingId.Habitat => new(id, "Habitat Domes", 2, 10, 0, true, 0, 0, 0),
+            MainGameBuildingId.WindTurbine => new(id, "Windmill", 2, 0, 5, false, 0, 0, 0),
             MainGameBuildingId.CommandPost => new(id, "Command Post", 0, 0, 0, false, 0, 0, 0),
-            MainGameBuildingId.Greenhouse => new(id, "Solar Greenhouse", 1, 0, 0, false, 0, 0, 0),
-            MainGameBuildingId.Commons => new(id, "Urban Green Commons", 1, 0, 0, false, 0, 0, 0),
+            MainGameBuildingId.Greenhouse => new(id, "Solar Greenhouse", 1, 0, 0, true, 0, 0, 0),
+            MainGameBuildingId.Commons => new(id, "Urban Green Commons", 1, 0, 0, true, 0, 0, 0),
             MainGameBuildingId.RegolithProcessor => new(id, "Regolith Processor", 2, 0, 0, true, 0, 0, 0),
             MainGameBuildingId.Co2Collector => new(id, "CO2 Collector", 2, 0, 0, true, 0, 0, 0),
             MainGameBuildingId.ScienceLab => new(id, "Science Lab", 2, 0, 0, true, 0, 0, 0),
@@ -373,8 +412,8 @@ namespace GameDevTV.RTS.MainGame
         public const float CrewHoursPerMaterial = 2f;
         /// <summary>Fixed crew-hours on every build: site prep, hookup and checkout.</summary>
         public const float CrewHoursBase = 8f;
-        /// <summary>The Kilopower comes from the cargo hold (0 Materials) but takes about 3 workdays with 2 builders to haul out and berm.</summary>
-        public const float KilopowerCrewHours = 48f;
+        /// <summary>The Kilopower comes from the cargo hold (0 Materials), already assembled: 8 crew-hours, half a workday with its 2 builders, so it is online on day 1 if placed in the morning (Brian 2026-12-16, t731u; was 48).</summary>
+        public const float KilopowerCrewHours = 8f;
         /// <summary>Faster Build research: builds need this share of their crew-hours.</summary>
         public const float FasterBuildCrewHoursMult = 0.75f;
         /// <summary>Research: lab-hours a staffed Scientist works per research point (2 workdays).</summary>
@@ -392,11 +431,33 @@ namespace GameDevTV.RTS.MainGame
         /// <summary>Crew-hours for a job costing <paramref name="materials"/> Materials: Materials x 2 + 8.</summary>
         public static float BuildCrewHours(int materials) => Math.Max(0, materials) * CrewHoursPerMaterial + CrewHoursBase;
 
+        /// <summary>
+        /// Prologue prefabs and inflatables (Brian t736u/t737u): unloading, anchoring, inflating and cabling takes
+        /// 4 crew-hours for the light gear and 8 for the bigger units, instead of Materials x 2 + 8.
+        /// </summary>
+        public static float PrefabDeployCrewHours(MainGameBuildingId id) => id switch
+        {
+            MainGameBuildingId.Solar => 4f,
+            MainGameBuildingId.WindTurbine => 4f,
+            MainGameBuildingId.Greenhouse => 6f,
+            MainGameBuildingId.Aquifer => 8f,
+            MainGameBuildingId.Oxygen => 8f,
+            MainGameBuildingId.Habitat => 8f,
+            MainGameBuildingId.Commons => 8f,
+            MainGameBuildingId.ScienceLab => 8f,
+            MainGameBuildingId.RegolithProcessor => 8f,
+            MainGameBuildingId.Co2Collector => 8f,
+            MainGameBuildingId.SabatierPlant => 8f,
+            _ => 0f
+        };
+
         /// <summary>Crew-hours to build <paramref name="id"/> (0 for instant pads such as the Command Post).</summary>
         public static float CrewHoursFor(MainGameBuildingId id)
         {
             if (id == MainGameBuildingId.None || Get(id).BuildWeeks <= 0) return 0f;
             if (id == MainGameBuildingId.Kilopower) return KilopowerCrewHours;
+            float prefab = PrefabDeployCrewHours(id);
+            if (prefab > 0f) return prefab;
             return BuildCrewHours(MineralCost(id));
         }
 

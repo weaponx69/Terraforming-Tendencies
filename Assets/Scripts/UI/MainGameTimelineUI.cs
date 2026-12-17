@@ -14,7 +14,7 @@ namespace GameDevTV.RTS.UI
     /// (1x/10x/100x/1000x); release stops it. Never snaps, never rewinds (PK 'Time bar hold-to-run', t271u).
     /// Mara week reports are clickable audio marks.
     /// </summary>
-    public class MainGameTimelineUI : MonoBehaviour
+    public partial class MainGameTimelineUI : MonoBehaviour
     {
         RectTransform root;
         RectTransform weekRow;
@@ -107,8 +107,9 @@ namespace GameDevTV.RTS.UI
             var labelGo = new GameObject("JobHint");
             labelGo.transform.SetParent(root, false);
             jobLabel = labelGo.AddComponent<TextMeshProUGUI>();
-            jobLabel.fontSize = 12f;
-            jobLabel.color = new Color(0.75f, 0.82f, 0.9f, 1f);
+            jobLabel.fontSize = 15f; // readability (t769u)
+            jobLabel.fontStyle = FontStyles.Bold;
+            jobLabel.color = new Color(0.95f, 0.97f, 1f, 1f);
             jobLabel.raycastTarget = false;
             jobLabel.alignment = TextAlignmentOptions.Left;
             jobLabel.text = MainGameUiText.SanitizeForTmp(IdleHint(null));
@@ -117,7 +118,7 @@ namespace GameDevTV.RTS.UI
             lrt.anchorMax = new Vector2(1f, 1f);
             lrt.pivot = new Vector2(0f, 1f);
             lrt.anchoredPosition = new Vector2(8f, -4f);
-            lrt.sizeDelta = new Vector2(-16f - SpeedRowWidth - 12f, 16f);
+            lrt.sizeDelta = new Vector2(-16f - SpeedRowWidth - 12f, 20f);
         }
 
         void BuildPlayhead()
@@ -163,7 +164,7 @@ namespace GameDevTV.RTS.UI
             var nowGo = new GameObject("NowLabel");
             nowGo.transform.SetParent(phGo.transform, false);
             playheadLabel = nowGo.AddComponent<TextMeshProUGUI>();
-            playheadLabel.fontSize = 11f;
+            playheadLabel.fontSize = 14f; // readability (t769u)
             playheadLabel.fontStyle = FontStyles.Bold;
             playheadLabel.color = new Color(1f, 0.92f, 0.45f, 1f);
             playheadLabel.alignment = TextAlignmentOptions.Center;
@@ -174,7 +175,7 @@ namespace GameDevTV.RTS.UI
             nrt.anchorMax = new Vector2(0.5f, 1f);
             nrt.pivot = new Vector2(0.5f, 0f);
             nrt.anchoredPosition = new Vector2(0f, 2f);
-            nrt.sizeDelta = new Vector2(64f, 14f);
+            nrt.sizeDelta = new Vector2(84f, 18f);
 
             WireScrubSurface(phGo);
         }
@@ -210,9 +211,9 @@ namespace GameDevTV.RTS.UI
             var capGo = new GameObject("HoldSpeedCaption");
             capGo.transform.SetParent(row.transform, false);
             var cap = capGo.AddComponent<TextMeshProUGUI>();
-            cap.fontSize = 11f;
+            cap.fontSize = 13f; // readability (t769u)
             cap.fontStyle = FontStyles.Bold;
-            cap.color = new Color(0.75f, 0.82f, 0.9f, 1f);
+            cap.color = new Color(0.95f, 0.97f, 1f, 1f);
             cap.alignment = TextAlignmentOptions.Right;
             cap.raycastTarget = false;
             cap.text = MainGameUiText.SanitizeForTmp("HOLD SPEED");
@@ -242,13 +243,13 @@ namespace GameDevTV.RTS.UI
                 var tGo = new GameObject("Label");
                 tGo.transform.SetParent(go.transform, false);
                 var t = tGo.AddComponent<TextMeshProUGUI>();
-                t.fontSize = 12f;
+                t.fontSize = 14f; // readability (t769u)
                 t.fontStyle = FontStyles.Bold;
                 t.alignment = TextAlignmentOptions.Center;
                 t.raycastTarget = false;
                 t.enableAutoSizing = true;
-                t.fontSizeMin = 8f;
-                t.fontSizeMax = 12f;
+                t.fontSizeMin = 10f;
+                t.fontSizeMax = 14f;
                 t.text = SpeedText(sp);
                 var trt = t.rectTransform;
                 trt.anchorMin = Vector2.zero;
@@ -286,7 +287,7 @@ namespace GameDevTV.RTS.UI
                 if (img != null)
                     img.color = on ? new Color(1f, 0.74f, 0.22f, 1f) : new Color(0.15f, 0.21f, 0.29f, 0.96f);
                 var t = kv.Value.GetComponentInChildren<TextMeshProUGUI>();
-                if (t != null) t.color = on ? new Color(0.08f, 0.06f, 0.02f, 1f) : new Color(0.82f, 0.88f, 0.95f, 1f);
+                if (t != null) t.color = on ? new Color(0.05f, 0.04f, 0.01f, 1f) : new Color(0.96f, 0.98f, 1f, 1f);
             }
         }
 
@@ -315,16 +316,16 @@ namespace GameDevTV.RTS.UI
             var lGo = new GameObject("TargetLabel");
             lGo.transform.SetParent(go.transform, false);
             targetLabel = lGo.AddComponent<TextMeshProUGUI>();
-            targetLabel.fontSize = 11f;
+            targetLabel.fontSize = 14f; // readability (t769u)
             targetLabel.fontStyle = FontStyles.Bold;
-            targetLabel.color = new Color(0.55f, 0.95f, 1f, 1f);
+            targetLabel.color = new Color(0.7f, 0.97f, 1f, 1f);
             targetLabel.alignment = TextAlignmentOptions.Center;
             targetLabel.raycastTarget = false;
             var lrt = targetLabel.rectTransform;
             lrt.anchorMin = lrt.anchorMax = new Vector2(0.5f, 1f);
             lrt.pivot = new Vector2(0.5f, 0f);
             lrt.anchoredPosition = new Vector2(0f, 1f);
-            lrt.sizeDelta = new Vector2(110f, 14f);
+            lrt.sizeDelta = new Vector2(130f, 18f);
             go.SetActive(false);
         }
 
@@ -504,6 +505,7 @@ namespace GameDevTV.RTS.UI
             }
             UpdatePlayheadPosition(cachedClock);
             UpdateTargetMarker();
+            UpdateBatteryMarks(); // t737u
         }
 
         public void Refresh(MainGameColony colony, MainGameTimeLapse clock)
@@ -529,6 +531,7 @@ namespace GameDevTV.RTS.UI
 
             UpdatePlayheadPosition(clock);
             ApplyMarkPositions();
+            UpdateBatteryMarks(); // t737u
 
             var fp = new System.Text.StringBuilder(128);
             stale.Clear();
@@ -610,8 +613,8 @@ namespace GameDevTV.RTS.UI
                 string stamp = $"D{clock.DayIndex + 1} {MainGameWorkday.ClockText(clock.HourOfDay)}";
                 playheadLabel.text = MainGameUiText.SanitizeForTmp(stamp);
                 playheadLabel.color = clock.JogActive || !clock.IsPaused
-                    ? new Color(1f, 0.95f, 0.55f, 1f)
-                    : new Color(1f, 0.82f, 0.35f, 0.95f);
+                    ? new Color(1f, 0.97f, 0.7f, 1f)
+                    : new Color(1f, 0.9f, 0.5f, 1f);
             }
             if (playheadStem != null)
                 playheadStem.color = clock.JogActive || !clock.IsPaused
@@ -640,9 +643,12 @@ namespace GameDevTV.RTS.UI
                 var textGo = new GameObject("Label");
                 textGo.transform.SetParent(go.transform, false);
                 var tmp = textGo.AddComponent<TextMeshProUGUI>();
-                tmp.fontSize = 11f;
+                tmp.fontSize = 13f; // readability (t769u)
+                tmp.fontStyle = FontStyles.Bold;
                 tmp.alignment = TextAlignmentOptions.Center;
                 tmp.color = Color.white;
+                tmp.outlineWidth = 0.2f;
+                tmp.outlineColor = new Color(0f, 0.02f, 0.05f, 1f);
                 tmp.raycastTarget = false;
                 tmp.text = MainGameUiText.SanitizeForTmp(ShortLabel(m.Label));
                 var trt = tmp.rectTransform;

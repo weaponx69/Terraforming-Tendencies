@@ -8,7 +8,8 @@ namespace GameDevTV.RTS.MainGame
     /// <summary>
     /// PK Phase 2 supply drops (Brian t638u): the Earth cargo pod in the camp view. When a drop lands, a white pod with an orange
     /// band falls under an orange-and-white parachute onto open ground beside the Starship; the chute folds away and the pod stays
-    /// until the next drop replaces it. A save with a past drop shows the pod already landed. No colliders, so clicks pass.
+    /// until its crates are unloaded and it is salvaged (PK item 49). A saved landed pod loads in place. No colliders: the pod UI
+    /// tests clicks against it (MainGameSupplyPodUI).
     /// Parachute fix (Brian t691u, 2026-12-16: "the supply drop parachute looks weird and doesn't seem to do anything"): the
     /// suspension lines were children of the chute, whose scale is flattened (3.8, 1.4, 3.8), so they were stretched and pushed
     /// out sideways, starting above and outside the canopy and ending beside the pod instead of on it; they and the pod also cast
@@ -34,13 +35,19 @@ namespace GameDevTV.RTS.MainGame
         // Chute drawn a bit smaller than first built (5.5 wide, 6.5 up) so the whole canopy fits in the camp camera's view.
         const float ChuteLocalY = 4.6f, ChuteWide = 3.8f, ChuteTall = 1.4f, ChuteRadiusLocal = ChuteWide * 0.5f, MinFallMeters = 7f, TopOfFallViewport = 0.82f;
 
+        /// <summary>PK item 49: the live supply-drop visual (the pod UI reads the landed pod's position from it).</summary>
+        public static MainGameSupplyDropVisual Instance { get; private set; }
+        /// <summary>PK item 49: crates drawn stacked beside the landed pod (at most this many, fewer as the crew hauls them).</summary>
+        const int CrateSlots = 6;
+        readonly System.Collections.Generic.List<GameObject> crateProps = new System.Collections.Generic.List<GameObject>();
+        int shownVersion = int.MinValue;
+
         GameObject pod;
         GameObject chute;
         GameObject beacon;
         Material beaconMat;
         readonly System.Collections.Generic.List<Transform> lines = new System.Collections.Generic.List<Transform>();
         readonly System.Collections.Generic.List<Vector3> lineRim = new System.Collections.Generic.List<Vector3>();
-        int shownWeek = int.MinValue;
         float fallT = -1f;
         Vector3 landAt;
         float nextCheck;
@@ -53,31 +60,49 @@ namespace GameDevTV.RTS.MainGame
         {
             var go = new GameObject("Main Game Supply Drop");
             DontDestroyOnLoad(go);
-            go.AddComponent<MainGameSupplyDropVisual>();
+            Instance = go.AddComponent<MainGameSupplyDropVisual>();
         }
+
+        /// <summary>PK item 49: the pod is down on the ground (not falling, not hidden).</summary>
+        public bool TryGetLandedPod(out Vector3 position)
+        {
+            position = landAt;
+            return pod != null && pod.activeSelf && fallT < 0f && !fallPending;
+        }
+
+        /// <summary>World-space centre and radius the pod can be clicked within.</summary>
+        public static float ClickRadius => 1.5f * PodScale;
+        public static float ClickCentreHeight => 1.2f * PodScale;
 
         void Update()
         {
             if (fallT >= 0f) Animate();
             else if (fallPending) TryStartFall();
             FlashBeacon();
+            var cc = MainGameController.IsActive ? MainGameController.Instance : null;
+            // PK item 49: the crew unloads on colony time (real time at 1x, 0 while paused).
+            if (cc != null && cc.Colony != null && MainGameTimeLapse.GameDelta > 0f) cc.Colony.AdvanceSupplyPod(MainGameTimeLapse.GameDelta, requireSpot: true);
             if (Time.unscaledTime < nextCheck) return;
-            nextCheck = Time.unscaledTime + 0.5f;
-            var c = MainGameController.IsActive ? MainGameController.Instance : null;
+            nextCheck = Time.unscaledTime + 0.25f;
+            var c = cc;
             var col = c != null ? c.Colony : null;
-            if (col == null || col.LastSupplyDropWeek < 0 || c.CommandPostObject == null)
+            // PK item 49: the pod stays on the ground while it holds crates or waits for salvage; salvaged = removed.
+            if (col == null || !col.SupplyPodActive || c.CommandPostObject == null)
             {
                 if (pod != null) pod.SetActive(false);
-                shownWeek = int.MinValue;
+                shownVersion = int.MinValue;
+                fallT = -1f;
                 fallPending = false;
                 return;
             }
-            if (col.LastSupplyDropWeek == shownWeek) return;
-            bool firstSight = shownWeek == int.MinValue;
-            shownWeek = col.LastSupplyDropWeek;
+            if (pod != null && pod.activeSelf && fallT < 0f && !fallPending) SyncCrates(col);
+            if (col.SupplyPodVersion == shownVersion) return;
+            bool firstSight = shownVersion == int.MinValue;
+            shownVersion = col.SupplyPodVersion;
             if (pod == null) BuildPod();
+            bool hasSpot = col.TryGetSupplyPodSpot(out Vector3 savedSpot);
             // Landed this week and seen live: fall once the player can see the camp. Loaded from a save or seen later: already down.
-            if (!firstSight || col.LastSupplyDropWeek == col.Week)
+            if (!firstSight || (col.LastSupplyDropWeek == col.Week && !hasSpot))
             {
                 fallT = -1f;
                 fallPending = true;
@@ -88,13 +113,40 @@ namespace GameDevTV.RTS.MainGame
             {
                 fallT = -1f;
                 fallPending = false;
-                landAt = PickLandingSpot(c.CommandPostObject, out dropFrom);
+                if (hasSpot) landAt = savedSpot;
+                else
+                {
+                    landAt = PickLandingSpot(c.CommandPostObject, out dropFrom);
+                    ReportSpot(col, c.CommandPostObject);
+                }
                 pod.SetActive(true);
                 chute.SetActive(false);
                 SetLinesVisible(false);
                 beacon.SetActive(true);
                 pod.transform.position = landAt;
+                SyncCrates(col);
             }
+        }
+
+        /// <summary>PK item 49: tell the colony where the pod is and how far the walk from the Starship door is.</summary>
+        void ReportSpot(MainGameColony col, GameObject cp)
+        {
+            if (col == null || cp == null) return;
+            Vector3 door = GameDevTV.RTS.Units.StarshipCommandPostMesh.UseStarship
+                ? GameDevTV.RTS.Units.StarshipCommandPostMesh.DoorSpot(cp.transform, 0)
+                : cp.transform.position;
+            Vector3 d = landAt - door;
+            d.y = 0f;
+            col.SetSupplyPodSpot(landAt, d.magnitude);
+        }
+
+        /// <summary>PK item 49: crates stacked beside the pod, one prop per crate still in it (up to six).</summary>
+        void SyncCrates(MainGameColony col)
+        {
+            if (crateProps.Count == 0) return;
+            int n = Mathf.Min(CrateSlots, col.SupplyPodCratesInPod);
+            for (int i = 0; i < crateProps.Count; i++)
+                if (crateProps[i] != null && crateProps[i].activeSelf != (i < n)) crateProps[i].SetActive(i < n);
         }
 
         /// <summary>The camp is in view: no week report card, Planet Map or Starship cutaway covering it.</summary>
@@ -150,6 +202,8 @@ namespace GameDevTV.RTS.MainGame
                 chute.transform.localPosition = new Vector3(0f, ChuteLocalY, 0f);
                 beacon.SetActive(true);
                 fallT = -1f;
+                var c = MainGameController.IsActive ? MainGameController.Instance : null;
+                if (c != null) { ReportSpot(c.Colony, c.CommandPostObject); if (c.Colony != null) SyncCrates(c.Colony); }
             }
         }
 
@@ -398,6 +452,18 @@ namespace GameDevTV.RTS.MainGame
                 new Vector3(0.62f, 0.5f, 0.62f), beaconMat);
             beacon.name = "Beacon Light";
             beacon.SetActive(false);
+            // PK item 49: cargo crates stacked on the pod's skirt, hidden one by one as the crew hauls them away.
+            crateProps.Clear();
+            var crateMat = Mat(new Color(0.78f, 0.62f, 0.32f));
+            for (int i = 0; i < CrateSlots; i++)
+            {
+                int row = i / 3, col = i % 3;
+                var cr = Part(PrimitiveType.Cube, pod.transform,
+                    new Vector3(1.25f + row * 0.34f, 0.24f, (col - 1) * 0.36f), new Vector3(0.3f, 0.34f, 0.3f), crateMat);
+                cr.name = "Cargo Crate";
+                cr.SetActive(false);
+                crateProps.Add(cr);
+            }
             chute = new GameObject("Chute");
             chute.layer = 2;
             chute.transform.SetParent(pod.transform, false);
@@ -430,13 +496,18 @@ namespace GameDevTV.RTS.MainGame
 
         static readonly Color BeaconLit = new Color(1f, 0.62f, 0.08f);
         static readonly Color BeaconDim = new Color(0.32f, 0.14f, 0.04f);
+        static readonly Color EmptyLit = new Color(0.3f, 1f, 0.45f);
+        static readonly Color EmptyDim = new Color(0.06f, 0.26f, 0.1f);
 
         /// <summary>Blinks the small beacon on the landed pod (real time, so it flashes at any game speed and while paused).</summary>
         void FlashBeacon()
         {
             if (beacon == null || beaconMat == null || !beacon.activeInHierarchy) return;
             bool lit = Mathf.Repeat(Time.unscaledTime, BeaconFlashSeconds) < BeaconFlashSeconds * BeaconLitShare;
-            var c = lit ? BeaconLit : BeaconDim;
+            // PK item 49: green once the pod is empty and ready to salvage.
+            var col = MainGameController.IsActive && MainGameController.Instance != null ? MainGameController.Instance.Colony : null;
+            bool empty = col != null && col.SupplyPodEmpty;
+            var c = empty ? (lit ? EmptyLit : EmptyDim) : (lit ? BeaconLit : BeaconDim);
             if (beaconMat.HasProperty("_BaseColor")) beaconMat.SetColor("_BaseColor", c);
             if (beaconMat.HasProperty("_Color")) beaconMat.SetColor("_Color", c);
         }

@@ -55,6 +55,9 @@ namespace GameDevTV.RTS.MainGame
         /// <summary>Walk-around hook: fills <c>via</c> with detour waypoints so the straight line a to b never passes under the Starship hull.</summary>
         public delegate void RouteFn(Vector3 a, Vector3 b, List<Vector3> via);
 
+        /// <summary>Walking-point hook (2026-12-16): <c>p</c> moved out from under the Starship (hull, flaps, lift tower) toward <c>toward</c>; unchanged when clear.</summary>
+        public delegate Vector3 ClearFn(Vector3 p, Vector3 toward);
+
         /// <summary>Seconds the second surveyor steps out of the airlock behind the first (Brian t495u).</summary>
         public const float SurveyorExitStagger = 2.2f;
 
@@ -73,6 +76,7 @@ namespace GameDevTV.RTS.MainGame
             public float HomeLen;
             public float HomeAt;
             public RouteFn Router;
+            public ClearFn Clear;
         }
 
         static float Flat(Vector3 a, Vector3 b)
@@ -85,8 +89,17 @@ namespace GameDevTV.RTS.MainGame
         static readonly List<Vector3> viaScratch = new();
 
         /// <summary>[a, hull-clearance waypoints…, b].</summary>
-        static Vector3[] MakeRoute(Vector3 a, Vector3 b, RouteFn router)
+        static Vector3[] MakeRoute(Vector3 a, Vector3 b, RouteFn router, ClearFn clear = null)
         {
+            if (clear != null)
+            {
+                // 2026-12-16: never start or end a leg under the ship; step out to the side the leg is heading for.
+                Vector3 ca = clear(a, b);
+                Vector3 cb = clear(b, ca);
+                if (Flat(ca, a) > 1e-4f) ca = clear(a, cb);
+                a = ca;
+                b = cb;
+            }
             viaScratch.Clear();
             if (router != null) router(a, b, viaScratch);
             var r = new Vector3[viaScratch.Count + 2];
@@ -158,14 +171,14 @@ namespace GameDevTV.RTS.MainGame
         /// (0 = keep the old walk to the tile centre; also when no tile is passed within <see cref="PassByReach"/>).
         /// <paramref name="pieces"/> / <paramref name="ends"/> get one leg and one reached point per tile i..i+n.
         /// </summary>
-        static int TryPassBy(Vector3 at, Vector3[] visitLeg, IList<Vector3> trail, int i, RouteFn router, List<Vector3[]> pieces, List<Vector3> ends)
+        static int TryPassBy(Vector3 at, Vector3[] visitLeg, IList<Vector3> trail, int i, RouteFn router, List<Vector3[]> pieces, List<Vector3> ends, ClearFn clear = null)
         {
             if (router == null || visitLeg.Length <= 2 || i + 1 >= trail.Count) return 0; // only a walk that has to go round the hull
             for (int j = trail.Count - 1; j > i; j--)
             {
-                var alt = MakeRoute(at, trail[j], router);
+                var alt = MakeRoute(at, trail[j], router, clear);
                 float visit = RouteLen(visitLeg);
-                for (int k = i; k < j; k++) visit += RouteLen(MakeRoute(trail[k], trail[k + 1], router));
+                for (int k = i; k < j; k++) visit += RouteLen(MakeRoute(trail[k], trail[k + 1], router, clear));
                 if (RouteLen(alt) + 0.5f >= visit) continue;
                 var arcs = new List<float>();
                 bool ok = true;
@@ -203,9 +216,9 @@ namespace GameDevTV.RTS.MainGame
             return 0;
         }
 
-        public static FootPlan BuildFootPlan(Vector3 door, IList<Vector3> trail, float walkSpeed, float scanSeconds, RouteFn router = null)
+        public static FootPlan BuildFootPlan(Vector3 door, IList<Vector3> trail, float walkSpeed, float scanSeconds, RouteFn router = null, ClearFn clear = null)
         {
-            var p = new FootPlan { Door = door, Router = router };
+            var p = new FootPlan { Door = door, Router = router, Clear = clear };
             float v = Mathf.Max(0.01f, walkSpeed);
             float t = 0f;
             Vector3 at = door;
@@ -216,8 +229,8 @@ namespace GameDevTV.RTS.MainGame
                 int i = 0;
                 while (i < trail.Count)
                 {
-                    var leg = MakeRoute(at, trail[i], router);
-                    int passed = TryPassBy(at, leg, trail, i, router, pieces, ends);
+                    var leg = MakeRoute(at, trail[i], router, clear);
+                    int passed = TryPassBy(at, leg, trail, i, router, pieces, ends, clear);
                     for (int k = 0; k <= passed; k++)
                     {
                         int idx = i + k;
@@ -235,7 +248,7 @@ namespace GameDevTV.RTS.MainGame
                     i += passed + 1;
                 }
             }
-            p.HomeLeg = MakeRoute(at, door, router);
+            p.HomeLeg = MakeRoute(at, door, router, clear);
             p.HomeLen = RouteLen(p.HomeLeg);
             t += p.HomeLen / v;
             p.HomeAt = t;
@@ -388,7 +401,7 @@ namespace GameDevTV.RTS.MainGame
         public static string TripLengthText(float days)
         {
             if (days < 14f) return $"about {Mathf.Max(1, Mathf.RoundToInt(days))} day{(Mathf.RoundToInt(days) == 1 ? "" : "s")}";
-            return $"about {Mathf.RoundToInt(days / MainGameColonyTime.DaysPerWeek)} weeks";
+            return $"about {Mathf.RoundToInt(days)} days";
         }
 
         FootPlan plan;
@@ -719,7 +732,7 @@ namespace GameDevTV.RTS.MainGame
             brkFrom = brkPos = from;
             brkTo = to;
             brkT = 0f;
-            brkRoute = MakeRoute(from, to, plan != null ? plan.Router : null); // around the hull, never under it
+            brkRoute = MakeRoute(from, to, plan != null ? plan.Router : null, plan != null ? plan.Clear : null); // around the hull, never under it
             brkRouteLen = RouteLen(brkRoute);
             brkLen = brkRouteLen / Mathf.Max(0.01f, WalkSpeed);
         }
@@ -825,7 +838,8 @@ namespace GameDevTV.RTS.MainGame
                     door = ColonyTileGrid.CellToWorldOnGround(cell);
             }
             RouteFn router = dots != null ? (RouteFn)dots.RouteAroundHull : null; // Brian t495u: walk round the Starship, never under it
-            plan = BuildFootPlan(door, waypoints, WalkSpeed, ScanSeconds, router);
+            MainGameSurveyMission.ClearFn clear = dots != null ? (MainGameSurveyMission.ClearFn)dots.PushSurveySpotClear : null; // 2026-12-16: trail tiles under the ship are walked beside it
+            plan = BuildFootPlan(door, waypoints, WalkSpeed, ScanSeconds, router, clear);
         }
 
         /// <summary>Surveyor <paramref name="lane"/> (0 or 1) on the timeline now. False when no team is out.</summary>

@@ -39,21 +39,60 @@ namespace GameDevTV.RTS.Player
             new Vector2Int(0, +1),
         };
 
-        public static Vector2Int WorldToCell(Vector3 world)
-        {
-            float x = world.x;
-            float z = world.z;
-            float q = (2f / 3f * x) / TileSize;
-            float r = ((-1f / 3f) * x + (Sqrt3 / 3f) * z) / TileSize;
-            return AxialRound(q, r);
-        }
+        // ---------------------------------------------------------------------------------------------------------
+        // Item 50 (Brian t749u, 2026-12-16): neat concept-art colony grid.
+        // Cells keep their axial (q, r) hex coordinates, so adjacency, distance, combos and every board rule are unchanged.
+        // Only the WORLD position changed: the old flat-topped hex layout pushed every odd column half a row (2.165 m)
+        // up in Z, so buildings zig-zagged. Now odd columns are un-staggered by OddColumnUnstagger and every cell centre
+        // sits on a crisp rectangular lattice: columns 3.75 m apart in X, rows 4.33 m apart in Z, in straight lines.
+        // ---------------------------------------------------------------------------------------------------------
 
-        public static Vector3 CellToWorld(Vector2Int cell, float y)
+        /// <summary>X distance between neighbouring grid columns (1.5 × TileSize = 3.75 m).</summary>
+        public static float ColumnSpacing => TileSize * 1.5f;
+
+        /// <summary>Z distance between neighbouring grid rows (√3 × TileSize ≈ 4.33 m).</summary>
+        public static float RowSpacing => TileSize * Sqrt3;
+
+        /// <summary>Z shift applied to odd columns versus the old staggered hex layout (−2.165 m).</summary>
+        public const float OddColumnUnstagger = -TileSize * Sqrt3 * 0.5f;
+
+        /// <summary>Half the size of one aligned grid cell (x = half column, y = half row).</summary>
+        public static Vector2 CellHalfExtents => new Vector2(ColumnSpacing * 0.5f, RowSpacing * 0.5f);
+
+        /// <summary>floor(q / 2) for any sign of q.</summary>
+        static int FloorHalf(int q) => (q - (q & 1)) / 2;
+
+        /// <summary>Straight-line row index of a cell on the aligned lattice (cells in one row share the same Z).</summary>
+        public static int AlignedRow(Vector2Int cell) => cell.y + FloorHalf(cell.x);
+
+        /// <summary>Two cells share a grid column or a grid row, so a straight axis-aligned link joins them.</summary>
+        public static bool AreAxisAligned(Vector2Int a, Vector2Int b) => a.x == b.x || AlignedRow(a) == AlignedRow(b);
+
+        /// <summary>
+        /// Aligned rectangular centre of cell (q, r): the legacy staggered hex centre, with odd q columns moved by
+        /// <see cref="OddColumnUnstagger"/> so all columns line up.
+        /// </summary>
+        public static Vector3 AlignedCellCenter(Vector2Int cell, float y)
         {
-            float x = TileSize * (1.5f * cell.x);
-            float z = TileSize * ((Sqrt3 / 2f) * cell.x + Sqrt3 * cell.y);
+            float x = ColumnSpacing * cell.x;
+            float z = TileSize * ((Sqrt3 / 2f) * cell.x + Sqrt3 * cell.y); // legacy staggered hex centre
+            if ((cell.x & 1) != 0) z += OddColumnUnstagger;                  // un-stagger odd columns
             return new Vector3(x, y, z);
         }
+
+        /// <summary>Same XZ snapped to the exact centre of the grid cell it is in; Y is kept.</summary>
+        public static Vector3 SnapToCellCenterXZ(Vector3 world) => AlignedCellCenter(WorldToCell(world), world.y);
+
+        /// <summary>Inverse of <see cref="AlignedCellCenter"/>: nearest aligned cell (rectangular cells, 3.75 × 4.33 m).</summary>
+        public static Vector2Int WorldToCell(Vector3 world)
+        {
+            int q = Mathf.RoundToInt(world.x / ColumnSpacing);
+            int row = Mathf.RoundToInt(world.z / RowSpacing);
+            return new Vector2Int(q, row - FloorHalf(q));
+        }
+
+        /// <summary>World centre of a cell. Item 50: always the aligned (un-staggered) lattice centre.</summary>
+        public static Vector3 CellToWorld(Vector2Int cell, float y) => AlignedCellCenter(cell, y);
 
         /// <summary>Cell center with Y from planet Terrain (or 0 if none).</summary>
         public static Vector3 CellToWorldOnGround(Vector2Int cell)

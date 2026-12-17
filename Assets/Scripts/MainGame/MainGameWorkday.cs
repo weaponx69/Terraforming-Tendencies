@@ -41,9 +41,9 @@ namespace GameDevTV.RTS.MainGame
             return $"{h:00}:{m:00}";
         }
 
-        /// <summary>"Week 0 · Day 2/7 · 13:54 · Work block 2".</summary>
+        /// <summary>"Day 9 · 13:54 · Work block 2" (PK item 44: a running day count, no weeks).</summary>
         public static string HudText(int week, int dayIndex, float hourOfDay) =>
-            $"Week {week} · Day {dayIndex + 1}/7 · {ClockText(hourOfDay)} · {BlockName(hourOfDay)}";
+            $"Day {System.Math.Max(0, week) * 7 + dayIndex + 1} · {ClockText(hourOfDay)} · {BlockName(hourOfDay)}";
 
         public static string HoursText(float hours) =>
             Mathf.Abs(hours - Mathf.Round(hours)) < 0.05f ? $"{Mathf.RoundToInt(hours)} work hours" : $"{hours:0.#} work hours";

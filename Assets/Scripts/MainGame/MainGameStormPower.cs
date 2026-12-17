@@ -236,12 +236,12 @@ namespace GameDevTV.RTS.MainGame
 
         public static string StormPowerOptionsLine() =>
             $"Place a Solar Array ({MainGameData.MineralCost(MainGameBuildingId.Solar)}) or Windmill ({MainGameData.MineralCost(MainGameBuildingId.WindTurbine)}) "
-            + "within 2 hexes of the Atmosphere Processor, or move the Kilopower beside it (take it down to pack it), or run a cable from a generator (Connect Power).";
+            + "and cable it to the Atmosphere Processor, move the Kilopower beside it (take it down to pack it), or run a cable from a generator (Connect Power or Link to another grid).";
 
         string StormPowerShortfall(in StormPowerOptions o)
         {
             var parts = new List<string>();
-            if (!o.PadFree) parts.Add("no free tile within 2 hexes of the processor");
+            if (!o.PadFree) parts.Add("no free tile near the processor");
             else if (!o.PlacePad) parts.Add($"{o.CheapestPadCost} materials needed for a Solar Array (have {o.Have}{(o.Income > 0 ? $", +{o.Income} due from the mine" : "")})");
             if (!o.MoveKilopower) parts.Add("no legal tile to move the Kilopower to");
             if (!o.Cable) parts.Add("no cable run you can afford");
@@ -252,7 +252,7 @@ namespace GameDevTV.RTS.MainGame
         {
             int left = Math.Max(1, StormPowerGraceLeft < 0 ? 2 : StormPowerGraceLeft);
             return $"WARNING: the Atmosphere Processor has no storm power and every fix is closed ({StormPowerShortfall(StormPowerForecast())}). "
-                + $"{left} week{(left == 1 ? "" : "s")} left before the corporation cancels the contract. {StormPowerOptionsLine()}";
+                + $"{WeeksLeftSpan(left)} left before the corporation cancels the contract. {StormPowerOptionsLine()}";
         }
 
         string StormPowerObjective(out MainGameBuildingId suggestBuild)
@@ -262,7 +262,7 @@ namespace GameDevTV.RTS.MainGame
             if (!o.Any)
             {
                 int left = Math.Max(1, StormPowerGraceLeft < 0 ? 2 : StormPowerGraceLeft);
-                return $"CONTRACT AT RISK — no storm power for the Atmosphere Processor, {left} week{(left == 1 ? "" : "s")} left. {StormPowerOptionsLine()} ({StormPowerShortfall(o)}.)";
+                return $"CONTRACT AT RISK — no storm power for the Atmosphere Processor, {WeeksLeftSpan(left)} left. {StormPowerOptionsLine()} ({StormPowerShortfall(o)}.)";
             }
             if (o.PlacePad && CanAffordStormPowerOption(out var cheapest))
                 suggestBuild = cheapest;

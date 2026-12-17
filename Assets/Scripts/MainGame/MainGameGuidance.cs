@@ -18,6 +18,7 @@ namespace GameDevTV.RTS.MainGame
                 sb.AppendLine("GUIDE");
                 sb.Append("To finish this step: ").AppendLine(colony.TerraformObjectiveText());
                 sb.AppendLine(colony.TerraformMetersLine());
+                colony.AppendExpansionGuide(sb); // Brian t718u-t720u
                 sb.AppendLine("Loop: keep the Atmosphere Processor and Windmills running, and let time pass (Space or 1x).");
                 sb.AppendLine();
                 return;
@@ -25,6 +26,15 @@ namespace GameDevTV.RTS.MainGame
 
             sb.AppendLine("GUIDE");
             sb.Append("To finish this step: ").AppendLine(StepWinLine(colony));
+            string cableNote = colony.CableNoticeGuideLine(); // t732u
+            if (!string.IsNullOrEmpty(cableNote))
+                sb.AppendLine(cableNote);
+            string kilo = KilopowerDayOneLine(colony);
+            if (!string.IsNullOrEmpty(kilo))
+                sb.AppendLine(kilo);
+            string fitWait = ShipFitWaitLine(colony);
+            if (!string.IsNullOrEmpty(fitWait))
+                sb.AppendLine(fitWait);
             string watch = WatchLine(colony);
             if (!string.IsNullOrEmpty(watch))
                 sb.AppendLine(watch);
@@ -47,8 +57,22 @@ namespace GameDevTV.RTS.MainGame
 
             // Keep extra how-to after the lead; never replace the current step.
             string extra = "";
-            if (colony.ReactorNeedsCablesToColony())
+            // Brian t713u: one power instruction for the current prologue step, advancing as each hookup is done.
+            string power = colony.PowerGuideLine();
+            if (!string.IsNullOrEmpty(power))
+                extra = " POWER: " + power;
+            else if (colony.ReactorNeedsCablesToColony())
                 extra = " Right-click the Atmosphere Processor and choose Connect Power: a crew lays the cable from the reactor.";
+
+            // Brian 2026-12-16 (t731u): day-1 Kilopower deploy + Starship hookup, in the top hint too.
+            string kilo = KilopowerDayOneLine(colony);
+            if (!string.IsNullOrEmpty(kilo))
+                extra += " " + kilo;
+
+            // t732u: a refused or stalled cable stays in the top hint too.
+            string cableNote = colony.CableNoticeGuideLine();
+            if (!string.IsNullOrEmpty(cableNote))
+                extra += " " + cableNote;
 
             // Food below consumption once the Greenhouse is unlocked: say plainly to play that card first.
             if (colony.NeedsGreenhouseForFood())
@@ -76,6 +100,37 @@ namespace GameDevTV.RTS.MainGame
             return lead + extra;
         }
 
+        /// <summary>
+        /// Brian 2026-12-16 (t731u): the Kilopower comes on the ship, so it is deployed on day 1. Shown from the start
+        /// until the Kilopower is on the Starship's grid. The Kilopower card is in the hand from landing (kept even
+        /// while the hand is ice-search only), and nothing unlocks it later.
+        /// </summary>
+        public static string KilopowerDayOneLine(MainGameColony colony)
+        {
+            if (colony == null || colony.ContractCancelled) return "";
+            if (colony.MainGameStep >= MainGameData.MainGameSteps) return "";
+            if (colony.KilopowerOnShipGrid()) return "";
+            if (colony.CountFinished(MainGameBuildingId.Kilopower) > 0)
+                return "POWER: Right-click the Starship and choose Connect Power to cable it to the Kilopower.";
+            foreach (var s in colony.Board.Sites)
+                if (s.Id == MainGameBuildingId.Kilopower)
+                    return "POWER: The Kilopower is being set up (" + MainGameData.BuildTimeText(MainGameBuildingId.Kilopower)
+                        + "). Once it is online, right-click the Starship and choose Connect Power to cable it to the Kilopower.";
+            if (!colony.KilopowerInCargo) return "";
+            return "POWER: Day 1, deploy the Kilopower Unit from the cargo hold near the ship (at least 4 tiles from the ship and homes). "
+                + "Once it is online, right-click the Starship and choose Connect Power to cable it to the Kilopower.";
+        }
+
+        /// <summary>Ship fit-out with nobody on it: say why in the GUIDE box.</summary>
+        public static string ShipFitWaitLine(MainGameColony colony)
+        {
+            if (colony == null || !colony.ShipJobActive) return "";
+            string why = colony.ShipFitWaitText();
+            if (string.IsNullOrEmpty(why)) return "";
+            string job = colony.HydroJobActive ? $"Hydroponics Rack {colony.HydroJobRack() + 1}" : $"Crew Quarters {colony.CrewQuartersJob() + 1}";
+            return $"{job} {why}.";
+        }
+
         static bool NeedsSurveyNow(string objective) =>
             !string.IsNullOrEmpty(objective)
             && (objective.IndexOf("Survey Team", StringComparison.OrdinalIgnoreCase) >= 0
@@ -93,9 +148,9 @@ namespace GameDevTV.RTS.MainGame
                     : "Atmosphere Processor finished and powered.",
                 3 => $"{MainGameData.BedsGoal} beds (ship bunks plus Habitat Domes or Crew Quarters) ready before the shuttle — second ice stays hidden until then.",
                 4 => colony.SecondIceDrill()
-                    ? "Storm power for the Atmosphere Processor: Solar or Windmill within 2 hexes, or move the Kilopower beside it (take it down to pack it), or run a cable from it."
+                    ? "Storm power for the Atmosphere Processor: cable a Windmill, Solar Array or the Kilopower to it (right-click the processor: Connect Power or Link to another grid)."
                     : "Second aquifer finished on new ice.",
-                5 => "Storm: keep AIR > 0 for 2 weeks; stockpile helps Faith recover (+6 steady weeks).",
+                5 => "Storm: keep AIR > 0 for 14 days; a stockpile helps Faith recover while life support stays steady.",
                 _ => "Hold the corporation contract."
             };
         }
@@ -110,10 +165,10 @@ namespace GameDevTV.RTS.MainGame
             double runway = colony.O2Runway();
 
             if (colony.Faith < 35)
-                sb.Append("Faith low — steady life-support weeks restore it; at 0, ")
+                sb.Append("Faith low — steady life support restores it day by day; at 0, ")
                     .Append(reserve).Append("+ AIR may extend the contract. ");
             else if (colony.Faith < 55)
-                sb.Append("Faith falling on quiet weeks — run the processor and avoid deadline penalties. ");
+                sb.Append("Faith falling while things are quiet — run the processor and avoid deadline penalties. ");
 
             if (colony.Satisfaction < MainGameData.WorkThreshold)
                 sb.Append("Crew STOPPED — Satisfaction under ").Append(MainGameData.WorkThreshold)
@@ -123,7 +178,7 @@ namespace GameDevTV.RTS.MainGame
                     .Append(" so the crew keeps working. ");
 
             if (colony.MainGameStep >= 4 && runway < 2.0 && runway < 1000)
-                sb.Append($"AIR runway under 2 weeks ({runway:0.0} weeks) — power processor & ice. ");
+                sb.Append($"AIR runway under 14 days ({runway * 7:0.#} days) — power processor & ice. ");
 
             if (colony.IsSecondAquiferUnderConstruction()
                 && colony.TryGetSecondAquiferBuildWeeks(out int aqDone, out int aqTotal))
@@ -134,16 +189,16 @@ namespace GameDevTV.RTS.MainGame
                 if (colony.Research != null
                     && !colony.Research.IsUnlocked(MainGameResearchId.FasterBuild)
                     && colony.Research.Active != MainGameResearchId.FasterBuild)
-                    sb.Append("Research Faster Build (−1 week) if you have a research slot. ");
+                    sb.Append("Research Faster Build (builds take 25% fewer crew-hours) if you have a research slot. ");
             }
             else if (colony.MainGameStep == 4 && !colony.SecondIceDrill() && colony.Faith < 50)
                 sb.Append("Faith falling — finish the second aquifer before the auditor pulls out. ");
 
             if (colony.MainGameStep == 4 && colony.StormPowerGraceLeft >= 0 && colony.SecondIceDrill() && !colony.PowerBesideOxygen())
-                sb.Append($"CONTRACT AT RISK: no storm power for the processor, {colony.StormPowerGraceLeft} week(s) left. ");
+                sb.Append($"CONTRACT AT RISK: no storm power for the processor, {colony.WeeksLeftSpan(colony.StormPowerGraceLeft)} left. ");
 
             if (colony.DependenceContractAtRisk)
-                sb.Append($"CONTRACT AT RISK: Earth Dependence must get under {MainGameDependenceContractData.DeadlineMaxPercent}%, {System.Math.Max(1, colony.DependenceGraceLeft)} week{(System.Math.Max(1, colony.DependenceGraceLeft) == 1 ? "" : "s")} left. ");
+                sb.Append($"CONTRACT AT RISK: Earth Dependence must get under {MainGameDependenceContractData.DeadlineMaxPercent}%, {colony.WeeksLeftSpan(colony.DependenceGraceLeft)} left. ");
 
             if (colony.DustStormActive)
                 sb.Append("STORM: Solar off — Windmill must power the processor. ");
@@ -171,7 +226,7 @@ namespace GameDevTV.RTS.MainGame
         {
             if (colony == null) return "";
             int reserve = MainGameData.AirReserveFaithExtensionThreshold(colony.O2Need());
-            return "Steady weeks (+AIR, crew working) raise Faith again. With "
+            return "Steady life support (+AIR, crew working) raises Faith again. With "
                 + reserve + "+ AIR in reserve, the auditor may extend the contract instead of pulling it.";
         }
 
@@ -211,10 +266,10 @@ namespace GameDevTV.RTS.MainGame
 
             int stock = colony.GetStock(MainGameResourceId.Minerals);
             if (deepCoreCard && stock >= MainGameData.MineMineralCost)
-                return $"Tip: Build a Deep-Core Mining Laser on the Minerals pad now ({MainGameData.MineMineralCost} materials) so materials keep coming in (+{MainGameData.MineHarvestPerWeek} a week).";
+                return $"Tip: Build a Deep-Core Mining Laser on the Minerals pad now ({MainGameData.MineMineralCost} materials) so materials keep coming in (about +{MainGameColony.PerDay(MainGameData.MineHarvestPerWeek)} a day).";
             if (colony.Unlocked.Contains(MainGameBuildingId.RegolithProcessor)
                 && stock >= MainGameData.RegolithProcessorMineralCost)
-                return $"Tip: Build a Regolith Processor now ({MainGameData.RegolithProcessorMineralCost} materials) so materials keep coming in (+{MainGameData.RegolithProcessorMaterialsPerWeek} a week).";
+                return $"Tip: Build a Regolith Processor now ({MainGameData.RegolithProcessorMineralCost} materials) so materials keep coming in (about +{MainGameColony.PerDay(MainGameData.RegolithProcessorMaterialsPerWeek)} a day).";
             return null;
         }
 

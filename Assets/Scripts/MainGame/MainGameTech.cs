@@ -182,21 +182,34 @@ namespace GameDevTV.RTS.MainGame
                 if (t.Building != MainGameBuildingId.SabatierPlant || t.Broken) continue;
                 if (!IsPowered(t.Index)) { dark++; continue; }
                 if (FirstCrew(t.Index, ColonistState.Operating) == null) { idle++; continue; }
-                if (GetStock(MainGameResourceId.Co2) < MainGameData.SabatierCo2PerWeek
-                    || IceStock - IceReservedForAir() < MainGameData.SabatierIcePerWeek) { starved++; continue; }
-                TrySpendStock(MainGameResourceId.Co2, MainGameData.SabatierCo2PerWeek);
-                IceStock -= MainGameData.SabatierIcePerWeek;
-                AddStock(MainGameResourceId.Methane, MainGameData.SabatierMethanePerWeek);
-                AddStock(MainGameResourceId.Oxidizer, MainGameData.SabatierOxidizerPerWeek);
-                MethaneMadeThisWeek += MainGameData.SabatierMethanePerWeek;
-                OxidizerMadeThisWeek += MainGameData.SabatierOxidizerPerWeek;
+                // PK item 44: on the real-time clock the plant runs half-week batches (every 3.5 days), same weekly totals.
+                int parts = SettleScale >= 0.9999f ? 1 : 2;
+                string key = "sab:" + t.Index;
+                if (parts > 1)
+                {
+                    sliceAcc.TryGetValue(key, out double prog);
+                    prog = Math.Min(1.0 / parts, prog + SettleScale);
+                    sliceAcc[key] = prog;
+                    if (prog < 1.0 / parts - 1e-9) { ran++; continue; }
+                }
+                int co2 = MainGameData.SabatierCo2PerWeek / parts, ice = MainGameData.SabatierIcePerWeek / parts;
+                int meth = MainGameData.SabatierMethanePerWeek / parts, ox = MainGameData.SabatierOxidizerPerWeek / parts;
+                if (GetStock(MainGameResourceId.Co2) < co2
+                    || IceStock - IceReservedForAir() < ice) { starved++; continue; }
+                if (parts > 1) sliceAcc[key] = 0;
+                TrySpendStock(MainGameResourceId.Co2, co2);
+                IceStock -= ice;
+                AddStock(MainGameResourceId.Methane, meth);
+                AddStock(MainGameResourceId.Oxidizer, ox);
+                MethaneMadeThisWeek += meth;
+                OxidizerMadeThisWeek += ox;
                 ran++;
             }
             if (log == null) return;
             if (ran > 0) log.Add($"+{MethaneMadeThisWeek} methane and +{OxidizerMadeThisWeek} oxygen fuel from the Sabatier plant (for the rover and the hopper).");
             if (dark > 0) log.Add("The Sabatier Plant had no power, so it made no fuel.");
             if (idle > 0) log.Add("Sabatier Plant idle — no Engineer or Generalist on shift.");
-            if (starved > 0) log.Add($"Sabatier Plant waiting — it needs {MainGameData.SabatierCo2PerWeek} CO2 and {MainGameData.SabatierIcePerWeek} spare ice a week (air and drinking water keep their ice).");
+            if (starved > 0) log.Add($"Sabatier Plant waiting — it needs {MainGameData.SabatierCo2PerWeek} CO2 and {MainGameData.SabatierIcePerWeek} spare ice every 7 days (air and drinking water keep their ice).");
         }
 
         /// <summary>Stats panel: research line (once the tree matters) and fuel line.</summary>
@@ -213,7 +226,7 @@ namespace GameDevTV.RTS.MainGame
                       .Append(MainGameResearch.PointsFor(Research.Active) - Research.WeeksRemaining).Append('/')
                       .Append(MainGameResearch.PointsFor(Research.Active)).Append(" pts");
                 else sb.Append("nothing running");
-                sb.Append(" · +").Append(ResearchPointsPerShift()).Append(" pts a week · Labs ").Append(ScienceLabCount).AppendLine();
+                sb.Append(" · +").Append(ResearchPointsPerShift()).Append(" pts per 7 days · Labs ").Append(ScienceLabCount).AppendLine();
             }
             if (SabatierPlantCount > 0 || GetStock(MainGameResourceId.Methane) > 0)
                 sb.Append("FUEL · methane ").Append(GetStock(MainGameResourceId.Methane))
@@ -229,7 +242,7 @@ namespace GameDevTV.RTS.MainGame
 
         public static string SabatierPlantCardText() =>
             $"<b>Sabatier Plant</b>\nCosts <b>{MainGameData.SabatierMineralCost} Materials</b>, {MainGameData.BuildTimeText(MainGameBuildingId.SabatierPlant)}.\n"
-            + $"Each week turns <b>{MainGameData.SabatierCo2PerWeek} CO2 + {MainGameData.SabatierIcePerWeek} ice</b> into <b>+{MainGameData.SabatierMethanePerWeek} methane and +{MainGameData.SabatierOxidizerPerWeek} oxygen fuel</b>.\n"
+            + $"Every 7 days turns <b>{MainGameData.SabatierCo2PerWeek} CO2 + {MainGameData.SabatierIcePerWeek} ice</b> into <b>+{MainGameData.SabatierMethanePerWeek} methane and +{MainGameData.SabatierOxidizerPerWeek} oxygen fuel</b>.\n"
             + "Never takes the ice the Atmosphere Processor or drinking water needs. The pressurized rover and the hopper burn this fuel (Mobility research).\n"
             + "Needs power and an Engineer or Generalist on shift. Feed it with CO2 Collectors.";
 
@@ -240,7 +253,7 @@ namespace GameDevTV.RTS.MainGame
             + $"Power reaches 2 tiles (right-click a building, Connect Power, and a crew cables it). Rare dust-storm scram ({MainGameData.SmallReactorScramPercent}%); an Engineer restarts it.";
 
         public static string ScienceLabBadgeText() => $"1 pt per\n{MainGameData.LabHoursPerResearchPoint:0} lab-h\na Scientist";
-        public static string SabatierBadgeText() => $"+{MainGameData.SabatierMethanePerWeek} CH4\n+{MainGameData.SabatierOxidizerPerWeek} O2 fuel";
+        public static string SabatierBadgeText() => $"+{MainGameData.SabatierMethanePerWeek} CH4\n+{MainGameData.SabatierOxidizerPerWeek} O2 fuel\nper 7 days";
         public static string SmallReactorBadgeText() => "+POWER\nstorm-\nproof";
     }
 }

@@ -207,6 +207,15 @@ namespace GameDevTV.RTS.Player
         /// <summary>True while a building card ghost is on the map. Escape cancels it instead of opening pause.</summary>
         public static bool PlacementGhostActive { get; private set; }
 
+        /// <summary>Item 50: world position of the building placement ghost (drives the square grid overlay).</summary>
+        public static bool TryGetPlacementGhostPosition(out Vector3 position)
+        {
+            position = default;
+            if (!PlacementGhostActive || Instance == null || Instance.ghostInstance == null) return false;
+            position = Instance.ghostInstance.transform.position;
+            return true;
+        }
+
         /// <summary>Hand slot armed for placement, or -1 when no card is picked.</summary>
         public static int PickedHandIndex
         {
@@ -738,6 +747,26 @@ namespace GameDevTV.RTS.Player
                 MainGameOrbitBasis(smoothedZoomDistance, out float lift, out float pull, out _);
                 rightLookPitchOffsetDeg = elevationDeg - Mathf.Atan2(lift, pull) * Mathf.Rad2Deg;
             }
+            if (MainGameDirectCamera) SyncMainGameDirectCameraPose();
+        }
+
+        /// <summary>
+        /// HGW-168 building cutaway framing: focus a world point and zoom until the eye sits about <paramref name="eyeDistance"/>
+        /// world units away, keeping the player's heading and the default tilt.
+        /// </summary>
+        public void FrameMainGameInterior(Vector3 focusWorld, float eyeDistance)
+        {
+            SpectateSetFocus(focusWorld);
+            float lo = MainGameMinZoomDistance(), hi = Mathf.Max(lo, PlaytestMaxZoom);
+            for (int i = 0; i < 28; i++)
+            {
+                float mid = (lo + hi) * 0.5f;
+                MainGameOrbitBasis(mid, out float lift, out float pull, out _);
+                if (Mathf.Sqrt(lift * lift + pull * pull) < eyeDistance) lo = mid; else hi = mid;
+            }
+            targetZoomDistance = Mathf.Clamp((lo + hi) * 0.5f, MainGameMinZoomDistance(), PlaytestMaxZoom);
+            smoothedZoomDistance = targetZoomDistance;
+            rightLookPitchOffsetDeg = 0f;
             if (MainGameDirectCamera) SyncMainGameDirectCameraPose();
         }
 
@@ -1345,6 +1374,12 @@ namespace GameDevTV.RTS.Player
             if ((GameDevTV.RTS.UI.MainGameStarshipInteriorUI.IsOpen || GameDevTV.RTS.UI.MainGameShipView3D.IsOpen) && evt.Command != null && evt.Command.RequiresClickToActivate)
             {
                 GameDevTV.RTS.UI.MainGameHUD.Instance?.PrependNote(GameDevTV.RTS.UI.MainGameStarshipInteriorUI.RefuseCardNote);
+                return;
+            }
+            // HGW-168: same inside a building cutaway.
+            if (GameDevTV.RTS.UI.BuildingInteriorView.IsOpen && evt.Command != null && evt.Command.RequiresClickToActivate)
+            {
+                GameDevTV.RTS.UI.MainGameHUD.Instance?.PrependNote(GameDevTV.RTS.UI.BuildingInteriorView.RefuseCardNote);
                 return;
             }
             ClearGhostVisuals();
@@ -2092,13 +2127,16 @@ namespace GameDevTV.RTS.Player
                         return "Drill goes on the flat hex beside the ice — follow the blue build ghost.";
                     return string.IsNullOrEmpty(reason) ? "Can't place here." : reason;
                 }
-                int cost = MainGameData.MineralCost(id);
+                int cost = colony.PlacementCost(id);
                 float crewHours = colony.CrewHoursForJob(id);
                 string time = MainGameData.BuildTimeText(crewHours, MainGameColony.BuildCrewSize(id));
                 string reserve = colony.MaterialsReserveNote(cost);
+                string cargo = colony.PlacementCostText(id);
                 if (cost <= 0)
-                    return crewHours > 0f ? $"Can build · {time}." : "Can build.";
-                string line = $"Can build · {cost} materials (have {have}) · {time}.";
+                    return (crewHours > 0f ? $"Can build · {time}." : "Can build.") + (cargo.Length > 0 ? $" {cargo}." : "");
+                string line = cargo.StartsWith("Corp drop", System.StringComparison.Ordinal)
+                    ? $"Can build · corporation drop, {cost} materials (have {have}) · {time}."
+                    : $"Can build · {cost} materials (have {have}) · {time}.";
                 return string.IsNullOrEmpty(reserve) ? line : line + " " + reserve;
             }
 
@@ -3419,7 +3457,9 @@ namespace GameDevTV.RTS.Player
                     {
                         // PK 42D v4 (Brian t550u): left-click on the Starship goes straight inside (3D cutaway). Right-click
                         // still opens the ship menu (Connect Power, Request crew, Enter Ship).
-                        if (!(IsMainGameStarship(starship) && GameDevTV.RTS.UI.MainGameShipView3D.TryOpen()))
+                        // HGW-168: a finished Habitat (any building with a cutaway layout) also goes straight inside.
+                        if (!IsMainGameStarship(starship) && GameDevTV.RTS.UI.BuildingInteriorView.TryOpen(starship)) { }
+                        else if (!(IsMainGameStarship(starship) && GameDevTV.RTS.UI.MainGameShipView3D.TryOpen()))
                             TryOpenMainGameStarshipMenu(starship, Mouse.current.position.ReadValue());
                     }
                 }

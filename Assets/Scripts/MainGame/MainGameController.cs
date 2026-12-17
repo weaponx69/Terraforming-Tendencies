@@ -1538,9 +1538,11 @@ namespace GameDevTV.RTS.MainGame
                     Debug.LogWarning($"[MainGameController] Load: no building definition named '{w.definition}'.");
                     continue;
                 }
-                var pos = new Vector3(w.x, w.y, w.z);
+                // Item 50: loaded buildings snap to their aligned grid cell and a square heading too.
+                var pos = ColonyTileGrid.SnapToCellCenterXZ(new Vector3(w.x, w.y, w.z));
                 if (HasPlayerBuildingNear(w.definition, pos)) continue;
-                var go = Object.Instantiate(def.Prefab, pos, Quaternion.Euler(0f, w.rotationY, 0f));
+                float loadYaw = Mathf.Round(w.rotationY / 90f) * 90f;
+                var go = Object.Instantiate(def.Prefab, pos, Quaternion.Euler(0f, loadYaw, 0f));
                 if (!go.TryGetComponent(out BaseBuilding building))
                 {
                     Destroy(go);
@@ -1859,6 +1861,7 @@ namespace GameDevTV.RTS.MainGame
             GameDevTV.RTS.UI.MainGameHUD.Instance?.Refresh(Colony);
             var log = new System.Collections.Generic.List<string>();
             log.Add(Colony.LastTerraformNote);
+            log.Add(Colony.ContinueTeachingNote()); // Brian t719u-t720u
             GameDevTV.RTS.UI.MainGameHUD.Instance?.ShowNote(log);
             // PK item 18 phase 1 (Brian t678s2514): the planet map opens so the player can found a second camp.
             GameDevTV.RTS.UI.MainGamePlanetMapUI.Open();
@@ -1930,6 +1933,8 @@ namespace GameDevTV.RTS.MainGame
             MainGameDayNight.Tick();
             MainGameDustStormVisuals.Tick();
             MainGamePowerCableVisuals.Tick(this);
+            MainGamePressurizedCorridors.Tick();   // Item 50: right-angle connector tubes between pressurized buildings
+            MainGamePlacementGridOverlay.Tick();   // Item 50: faint square grid while a building ghost is out
 
             // Stacking risk: a play or a quiet shift changed the strain, so hand cards show the new chance.
             if (Colony.ConsumeStrainDirty()) RefreshHandUnlocks();

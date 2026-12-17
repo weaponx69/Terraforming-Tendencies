@@ -256,6 +256,67 @@ namespace GameDevTV.RTS.Units
 
         static bool InWalkM(bool vis, float x, float z, float mg) => vis ? InVisualM(x, z, mg) : liftMode ? InRouteM(x, z, mg) : InHullM(x, z, mg);
 
+        /// <summary>
+        /// Survey Team walks (2026-12-16): true when <paramref name="world"/> is inside the hull, the aft or forward flaps, or the
+        /// crew lift tower (plus a margin in world units). Not the old airbag lobes, which were removed from the ship.
+        /// </summary>
+        public static bool InsideSurveyFootprint(Transform cp, Vector3 world, float marginWorld)
+        {
+            var f = Frame(cp);
+            if (f == null) return false;
+            Vector3 m = ToShip(f, world);
+            return InRouteM(m.x, m.z, marginWorld / WorldPerShipMeter(f));
+        }
+
+        /// <summary>
+        /// Survey Team walks (2026-12-16): a trail tile under the Starship (its centre inside the hull, flaps or lift tower) is not a
+        /// place the team can stand, and a leg that ends there used to fall back to the straight line through the ship. Move such a
+        /// walking point straight out, sideways, to <paramref name="clearWorld"/> off the hull / flaps / lift, on the side facing
+        /// <paramref name="toward"/> (the other end of the leg; the lift / airlock side, -Z in the ship frame, when that gives no side).
+        /// Past the nose or the engines it steps out beyond that end instead when that is nearer. Unchanged when already clear.
+        /// </summary>
+        public static Vector3 PushOutForSurvey(Transform cp, Vector3 world, Vector3 toward, float clearWorld)
+        {
+            var f = Frame(cp);
+            if (cp == null || f == null) return world;
+            float wpm = WorldPerShipMeter(f);
+            float cm = clearWorld / wpm;
+            Vector3 p = ToShip(f, world);
+            if (!InRouteM(p.x, p.z, 0.05f / wpm)) return world;
+            Vector3 t = ToShip(f, toward);
+            float side = Mathf.Abs(t.z) > 0.3f ? Mathf.Sign(t.z) : Mathf.Abs(p.z) > 0.3f ? Mathf.Sign(p.z) : -1f;
+            float xc = (AftX + TipX) * 0.5f;
+            bool found = false;
+            Vector3 best = p;
+            float bestD = float.PositiveInfinity;
+            void March(float dx, float dz)
+            {
+                for (float s = 0.1f; s < 40f; s += 0.1f)
+                {
+                    float x = p.x + dx * s, z = p.z + dz * s;
+                    if (InRouteM(x, z, cm)) continue;
+                    float d = (x - p.x) * (x - p.x) + (z - p.z) * (z - p.z);
+                    if (d < bestD) { bestD = d; best = new Vector3(x, p.y, z); found = true; }
+                    return;
+                }
+            }
+            March(0f, side);
+            if (p.x > xc) March(1f, 0f); else March(-1f, 0f);
+            if (!found) return world;
+            Vector3 w = FromShip(f, best);
+            w.y = world.y;
+            return w;
+        }
+
+        /// <summary>Tests (2026-12-16): the ground point at ship-frame metres (<paramref name="x"/>, <paramref name="z"/>) of the seated Starship.</summary>
+        public static Vector3 SurveyTestShipPoint(Transform cp, float x, float z)
+        {
+            var f = Frame(cp);
+            Vector3 w = f != null ? FromShip(f, new Vector3(x, 0f, z)) : cp.position;
+            w.y = 0f;
+            return w;
+        }
+
         /// <summary>How far (world units) a detour waypoint stands off the hull.</summary>
         public const float RouteClearWorld = 0.7f;
 

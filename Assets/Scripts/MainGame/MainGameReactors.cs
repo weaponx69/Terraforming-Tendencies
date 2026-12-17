@@ -13,10 +13,19 @@ namespace GameDevTV.RTS.MainGame
     /// </summary>
     public sealed partial class MainGameColony
     {
-        /// <summary>The landing cargo hold carries one Kilopower Unit. False once it is on the map.</summary>
-        bool kilopowerDeployed;
+        /// <summary>Brian t737u (2026-12-16): the landing cargo hold carries four Kilopower Units (NASA Mars reference mission, 40 kW).</summary>
+        public const int KilopowerCargoUnits = 4;
 
-        public bool KilopowerInCargo => !kilopowerDeployed;
+        /// <summary>Legacy flag (one unit): true once every Kilopower is deployed.</summary>
+        bool kilopowerDeployed;
+        int kilopowerDeployedCount;
+
+        /// <summary>Kilopower Units still in the cargo hold.</summary>
+        public int KilopowerCargoLeft => Math.Max(0, KilopowerCargoUnits - kilopowerDeployedCount);
+
+        public bool KilopowerInCargo => KilopowerCargoLeft > 0;
+
+        void SyncKilopowerFlag() => kilopowerDeployed = kilopowerDeployedCount >= KilopowerCargoUnits;
 
         /// <summary>Scram roll in [0, 1). Tests replace it; null uses the colony's own random stream.</summary>
         public Func<double> ScramRoll;
@@ -87,6 +96,7 @@ namespace GameDevTV.RTS.MainGame
         void ResetReactorsForNewRun()
         {
             kilopowerDeployed = false;
+            kilopowerDeployedCount = 0;
             Unlocked.Add(MainGameBuildingId.Kilopower);
             Unlocked.Add(MainGameBuildingId.PowerCable);
             foreach (var t in Board.Tiles)
@@ -105,30 +115,33 @@ namespace GameDevTV.RTS.MainGame
 
         public void RestoreReactorsFrom(MainGameColonySnapshot s)
         {
-            bool onMap = CountFinished(MainGameBuildingId.Kilopower) > 0 || SiteFor(MainGameBuildingId.Kilopower);
-            kilopowerDeployed = onMap || (s != null && s.kilopowerDeployed);
+            // Counted from the map, so old one-unit saves simply have 4 minus what stands or is being built.
+            kilopowerDeployedCount = Math.Min(KilopowerCargoUnits, CountOnMapOrSites(MainGameBuildingId.Kilopower));
+            SyncKilopowerFlag();
             if (s == null || !s.reactorTiersSeen)
             {
                 // Old slot (before item 32 (b)): the cargo hold still has the Kilopower, and the cable comes with it.
                 Unlocked.Add(MainGameBuildingId.PowerCable);
                 if (!kilopowerDeployed) Unlocked.Add(MainGameBuildingId.Kilopower);
             }
-            if (kilopowerDeployed) Unlocked.Remove(MainGameBuildingId.Kilopower);
+            if (KilopowerInCargo) Unlocked.Add(MainGameBuildingId.Kilopower);
+            else Unlocked.Remove(MainGameBuildingId.Kilopower);
         }
 
         void OnReactorPlaced(MainGameBuildingId id)
         {
             if (id != MainGameBuildingId.Kilopower) return;
-            kilopowerDeployed = true;
-            Unlocked.Remove(MainGameBuildingId.Kilopower);
+            kilopowerDeployedCount = Math.Min(KilopowerCargoUnits, kilopowerDeployedCount + 1);
+            SyncKilopowerFlag();
+            if (!KilopowerInCargo) Unlocked.Remove(MainGameBuildingId.Kilopower);
         }
 
         /// <summary>Taking the Kilopower down packs it back in the cargo hold, so it can be sited again.</summary>
         void OnReactorRemoved(MainGameBuildingId id)
         {
             if (id != MainGameBuildingId.Kilopower) return;
-            if (CountFinished(MainGameBuildingId.Kilopower) > 0 || SiteFor(MainGameBuildingId.Kilopower)) return;
-            kilopowerDeployed = false;
+            kilopowerDeployedCount = Math.Max(0, kilopowerDeployedCount - 1);
+            SyncKilopowerFlag();
             Unlocked.Add(MainGameBuildingId.Kilopower);
         }
 
@@ -147,7 +160,7 @@ namespace GameDevTV.RTS.MainGame
         string ReactorSitingReason(int tile, MainGameBuildingId id, bool assumeKilopowerPacked = false)
         {
             if (id == MainGameBuildingId.Kilopower && !KilopowerInCargo && !assumeKilopowerPacked)
-                return "The cargo hold carried one Kilopower Unit, and it is already deployed.";
+                return $"The cargo hold carried {KilopowerCargoUnits} Kilopower Units, and all of them are deployed.";
             if (IsReactor(id))
             {
                 var cell = Board.At(tile);
@@ -252,14 +265,14 @@ namespace GameDevTV.RTS.MainGame
         public string ReactorPlacementNote(int tile, MainGameBuildingId id)
         {
             if (IsReactor(id))
-                return $"Exclusion {ReactorExclusionTiles(id)} tiles (red) · caution {ReactorCautionTiles(id)} tiles (amber): homes or workers inside lose {ReactorCautionLoss(id)} Satisfaction a week.";
+                return $"Exclusion {ReactorExclusionTiles(id)} tiles (red) · caution {ReactorCautionTiles(id)} tiles (amber): homes or workers inside lose {ReactorCautionLoss(id)} Satisfaction over 7 days.";
             if (id == MainGameBuildingId.PowerCable)
                 return "Power Cables are laid by a crew now: right-click a building that needs power and choose Connect Power.";
             if (id == MainGameBuildingId.Habitat || id == MainGameBuildingId.Commons || MainGameData.Get(id).NeedsPower)
             {
                 int loss = ReactorCautionLossAt(tile, out var by);
                 if (loss > 0)
-                    return $"Inside the {MainGameData.Get(by).DisplayName} caution ring: −{loss} Satisfaction a week for colonists living or working here.";
+                    return $"Inside the {MainGameData.Get(by).DisplayName} caution ring: −{loss} Satisfaction over 7 days for colonists living or working here.";
             }
             return "";
         }
@@ -278,6 +291,16 @@ namespace GameDevTV.RTS.MainGame
         /// hop by hop within power reach. Used so a correctly sited, cabled reactor counts as storm power (item 32 (b)).
         /// </summary>
         public bool HasGeneratorPath(int startTile)
+        {
+            // kW grid (MainGameShipBattery.cs): a running generator other than the start is on the same visible grid.
+            if (startTile < 0 || startTile >= Board.Tiles.Count) return false;
+            var g = PowerGridAt(startTile);
+            if (g == null) return false;
+            foreach (int i in g.Generators) if (i != startTile) return true;
+            return false;
+        }
+
+        public bool HasGeneratorPathOld(int startTile)
         {
             if (startTile < 0 || startTile >= Board.Tiles.Count) return false;
             int reach = 2;
@@ -339,7 +362,7 @@ namespace GameDevTV.RTS.MainGame
                 t.ScramLeft--;
                 log?.Add(t.ScramLeft == 0
                     ? $"{crew.Name} restarted the {name} after its scram. Power is back."
-                    : $"{crew.Name} is restarting the {name} ({t.ScramLeft} more week{(t.ScramLeft == 1 ? "" : "s")}).");
+                    : $"{crew.Name} is restarting the {name} ({CycleDays(t.ScramLeft)} more day{(CycleDays(t.ScramLeft) == 1 ? "" : "s")}).");
             }
 
             // 2) Dust storms can foul a radiator: a rare, safe scram, at most once per reactor per storm.
@@ -349,8 +372,8 @@ namespace GameDevTV.RTS.MainGame
                 {
                     if (!IsReactor(t.Building) || t.Broken || t.ScramLeft > 0 || t.ScrammedThisStorm) continue;
                     if (SiteOnTile(t.Index)) continue;
-                    if (NextScramRoll() * 100.0 >= ReactorScramPercent(t.Building)) continue;
-                    t.ScramLeft = Math.Max(1, ReactorRestartShifts(t.Building));
+                    if (NextScramRoll() >= SliceChance(ReactorScramPercent(t.Building) / 100.0)) continue;
+                    t.ScramLeft = CycleCount(Math.Max(1, ReactorRestartShifts(t.Building)));
                     t.ScrammedThisStorm = true;
                     log?.Add($"SCRAM: dust fouled the {MainGameData.Get(t.Building).DisplayName}'s radiator and it shut itself down safely. No power from it until an Engineer restarts it.");
                 }
@@ -388,7 +411,7 @@ namespace GameDevTV.RTS.MainGame
                 if (c.State == ColonistState.Operating && c.JobTile >= 0 && c.JobTile != home)
                     loss = Math.Max(loss, ReactorCautionLossAt(c.JobTile, out _));
                 if (loss <= 0) continue;
-                c.PendingMorale -= loss;
+                c.PendingMorale -= Slice("ring:" + c.Id, loss); // PK item 44: a weekly loss, sliced per day
                 hit++;
                 worst = Math.Max(worst, loss);
             }
@@ -432,20 +455,20 @@ namespace GameDevTV.RTS.MainGame
 
         static string RingLine(MainGameBuildingId id) =>
             $"Exclusion <b>{ReactorExclusionTiles(id)} tiles</b> (~{ReactorExclusionTiles(id) * 11} m) from the ship, Habitats and Commons. "
-            + $"Caution <b>{ReactorCautionTiles(id)} tiles</b>: homes or workers inside lose <b>{ReactorCautionLoss(id)} Satisfaction</b> a week.\n";
+            + $"Caution <b>{ReactorCautionTiles(id)} tiles</b>: homes or workers inside lose <b>{ReactorCautionLoss(id)} Satisfaction</b> over 7 days.\n";
 
         public static string KilopowerCardText() =>
             $"<b>Kilopower Unit</b> · reactor tier 1\nFrom the landing cargo hold: <b>0 Materials</b>, {MainGameData.BuildTimeText(MainGameBuildingId.Kilopower)} to haul out and berm.\n"
-            + $"<b>Power {MainGameData.KilopowerPowerOutput}</b>, storm-proof and night-proof. Outdoors only. One unit.\n"
+            + $"<b>Power {MainGameData.KilopowerPowerOutput}</b>, storm-proof and night-proof. Outdoors only. The hold carries {KilopowerCargoUnits} units.\n"
             + RingLine(MainGameBuildingId.Kilopower)
             + $"Power reaches 2 tiles: right-click a building and choose Connect Power to have a crew cable it. Rare dust-storm scram ({MainGameData.KilopowerScramPercent}%); an Engineer restarts it.\n"
-            + "The Starship's battery runs out (1 a week per powered building); build this before it does.";
+            + "The Starship's 1,200 kWh battery runs down as buildings draw power; build this before it does.";
 
         public static string ColonyReactorCardText() =>
             $"<b>Colony Reactor</b> · reactor tier 3\nCosts <b>{MainGameData.ColonyReactorMineralCost} Materials</b>, {MainGameData.BuildTimeText(MainGameBuildingId.ColonyReactor)}.\n"
             + $"<b>Power {MainGameData.ColonyReactorPowerOutput}</b>, storm-proof, for the industrial base. No crew.\n"
             + RingLine(MainGameBuildingId.ColonyReactor)
-            + $"Rarer scram ({MainGameData.ColonyReactorScramPercent}%), but a restart takes {MainGameData.ColonyReactorRestartShifts} Engineer weeks.";
+            + $"Rarer scram ({MainGameData.ColonyReactorScramPercent}%), but a restart takes {MainGameData.ColonyReactorRestartShifts * 7} Engineer days.";
 
         public static string PowerCableCardText() =>
             $"<b>Power Cable</b> · laid by a crew\nNot a card any more. Right-click a building that needs power and choose <b>Connect Power</b>.\n"

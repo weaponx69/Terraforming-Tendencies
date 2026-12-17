@@ -863,7 +863,17 @@ namespace GameDevTV.RTS.UI.Containers
             if (!GameDevTV.RTS.MainGame.MainGameController.IsActive || button == null) return;
             int cost = GameDevTV.RTS.MainGame.MainGameCardMap.MineralCost(card);
             int have = MainGameMineralsOnHand();
-            button.ApplyMainGameMinerals(cost, have);
+            var cargoColony = GameDevTV.RTS.MainGame.MainGameController.Instance?.Colony;
+            string cargoText = null;
+            if (cargoColony != null && card is GameDevTV.RTS.Player.UnlockBuildingCardSO cargoUnlock
+                && GameDevTV.RTS.MainGame.MainGameCardMap.TryGetMainGameId(cargoUnlock, out var cargoId)
+                && (cargoColony.ShipCargoLeft(cargoId) > 0 || cargoId == GameDevTV.RTS.MainGame.MainGameBuildingId.Kilopower
+                    || (MainGameColony.ShipCargoStart(cargoId) > 0 && !cargoColony.FabricationResearched)))
+            {
+                cost = cargoColony.PlacementCost(cargoId);
+                cargoText = cargoColony.PlacementCostText(cargoId);
+            }
+            button.ApplyMainGameMinerals(cost, have, cargoText);
             button.ApplyMainGameRisk(MainGameRiskBadge(card));
 
             var colony = GameDevTV.RTS.MainGame.MainGameController.Instance?.Colony;
@@ -947,6 +957,9 @@ namespace GameDevTV.RTS.UI.Containers
             if (prologue)
             {
                 int cost = GameDevTV.RTS.MainGame.MainGameCardMap.MineralCost(building);
+                var playColony = GameDevTV.RTS.MainGame.MainGameController.Instance?.Colony;
+                if (playColony != null && GameDevTV.RTS.MainGame.MainGameCardMap.TryGetMainGameId(building, out var playId))
+                    cost = playColony.PlacementCost(playId);
                 int have = MainGameMineralsOnHand();
                 if (cost > 0 && have < cost)
                 {
@@ -1067,6 +1080,25 @@ namespace GameDevTV.RTS.UI.Containers
                     return cmd.GhostPrefab;
             }
             return buildingSO.Prefab;
+        }
+
+        /// <summary>Power advisor (t736u): start placing a building card from the hand, like clicking it.</summary>
+        public static bool AdvisorPlayBuildingCard(string nameContains)
+        {
+            if (instance == null || CardDeckController.Instance == null) return false;
+            var hand = CardDeckController.Instance.Hand;
+            for (int i = 0; i < hand.Count; i++)
+            {
+                var card = hand[i];
+                if (card is not UnlockBuildingCardSO build || build.buildingToUnlock == null) continue;
+                string cardName = card.cardName ?? card.name ?? "";
+                string b = build.buildingToUnlock.Name ?? "";
+                if (cardName.IndexOf(nameContains, System.StringComparison.OrdinalIgnoreCase) < 0
+                    && b.IndexOf(nameContains, System.StringComparison.OrdinalIgnoreCase) < 0) continue;
+                instance.PlayBuildingCard(i, build.buildingToUnlock);
+                return GameDevTV.RTS.Player.PlayerInput.PlacementGhostActive;
+            }
+            return false;
         }
     }
 }

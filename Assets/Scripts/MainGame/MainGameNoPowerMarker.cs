@@ -19,6 +19,11 @@ namespace GameDevTV.RTS.MainGame
         public const float PulseHz = 1.25f;
         const float CheckSeconds = 0.25f;
         const float HeightAboveRoof = 2.2f;
+        /// <summary>v2 2026-12-16: the reason line was hidden behind the Starship hull and the bottom hint bar. The marker is
+        /// now drawn on top of buildings, lifted above the roof, and kept above the bottom HUD panels on screen.</summary>
+        const float ExtraLift = 3.0f;
+        const float BottomHudScreenFraction = 0.36f; // card dock + hint bar take roughly the bottom third
+        static Material overlayMaterial;
         const float CanvasScale = 0.062f;
 
         static readonly Color TextColor = new(1f, 0.86f, 0.2f, 1f);
@@ -27,6 +32,9 @@ namespace GameDevTV.RTS.MainGame
         public const string ConnectingText = "CONNECTING POWER";
         static readonly Color ConnectingTextColor = new(1f, 0.9f, 0.25f, 1f);
         static readonly Color ConnectingPlateColor = new(0.04f, 0.1f, 0.24f, 1f);
+        // t771u: NOT CONNECTED over an unhooked generator, in a calmer amber.
+        static readonly Color LooseTextColor = new(1f, 0.72f, 0.3f, 1f);
+        static readonly Color LoosePlateColor = new(0.14f, 0.07f, 0.01f, 1f);
         /// <summary>True while a marker component is running (the old small cable label stands down).</summary>
         public static bool Running { get; private set; }
 
@@ -44,7 +52,12 @@ namespace GameDevTV.RTS.MainGame
             public TextMeshProUGUI Text;
             public UnityEngine.UI.Image Plate;
             public bool Connecting;
+            public bool LooseGen;
         }
+
+        /// <summary>t771u: a finished generator whose grid has neither the Starship nor any building that uses power.</summary>
+        public static bool GeneratorLoose(MainGameColony colony, int tile) =>
+            colony != null && colony.GeneratorNotConnected(tile);
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         static void Ensure()
@@ -61,10 +74,31 @@ namespace GameDevTV.RTS.MainGame
         {
             if (colony == null || tile < 0 || tile >= colony.Board.Tiles.Count) return false;
             var t = colony.Board.At(tile);
-            if (t.Building != MainGameBuildingId.Oxygen || t.Broken) return false;
+            // kW grid: any finished building that needs power and is not running (not hooked up, overloaded, or dark).
+            if (t.Building == MainGameBuildingId.None || t.Broken || !MainGameData.Get(t.Building).NeedsPower) return false;
             foreach (var s in colony.Board.Sites)
                 if (s.Tile == tile) return false; // still under construction
-            return !colony.PowerBesideOxygen();
+            return !colony.IsPowered(tile);
+        }
+
+        /// <summary>Brian t725u: "NO POWER" plus the reason (SHIP BATTERY EMPTY, NOT CABLED, OVERLOADED, STORM: SHIP OFFLINE).</summary>
+        public static string MarkerLabel(MainGameColony colony, int tile)
+        {
+            string why = colony != null ? colony.NoPowerShortReason(tile) : "";
+            // HGW-173 (Brian t787u/t789u): name the building this marker is over, so "NO POWER / OVERLOADED" says which building.
+            string name = BuildingNameFor(colony, tile);
+            string label = string.IsNullOrEmpty(name) ? MarkerText : MarkerText + "\n<size=56%>" + name + "</size>";
+            return string.IsNullOrEmpty(why) ? label : label + "\n<size=56%>" + why + "</size>";
+        }
+
+        /// <summary>HGW-173: display name of the finished building on the tile (the Starship for the Command Post), upper case.</summary>
+        public static string BuildingNameFor(MainGameColony colony, int tile)
+        {
+            if (colony == null || tile < 0 || tile >= colony.Board.Tiles.Count) return "";
+            var id = colony.Board.At(tile).Building;
+            if (id == MainGameBuildingId.None) return "";
+            string n = id == MainGameBuildingId.CommandPost ? "Starship" : MainGameData.Get(id).DisplayName;
+            return string.IsNullOrEmpty(n) ? "" : n.ToUpperInvariant();
         }
 
         /// <summary>0..1 pulse phase from real time (unscaled), PulseHz cycles per second.</summary>
@@ -97,7 +131,8 @@ namespace GameDevTV.RTS.MainGame
             foreach (var t in colony.Board.Tiles)
             {
                 bool connecting = colony.CableJobActive && colony.CableJobTarget == t.Index;
-                if (!connecting && !ShowsFor(colony, t.Index)) continue;
+                bool looseGen = !connecting && GeneratorLoose(colony, t.Index); // t771u
+                if (!connecting && !looseGen && !ShowsFor(colony, t.Index)) continue;
                 if (!ctrl.TryGetCell(t.Index, out Vector2Int cell)) continue;
                 want.Add(t.Index);
                 if (!markers.TryGetValue(t.Index, out var m) || m.Root == null)
@@ -105,16 +140,24 @@ namespace GameDevTV.RTS.MainGame
                     m = Create();
                     markers[t.Index] = m;
                 }
-                if (m.Connecting != connecting)
+                if (m.LooseGen != looseGen)
+                {
+                    m.LooseGen = looseGen;
+                    m.Root.name = looseGen ? "NotConnectedMarker" : "NoPowerMarker";
+                }
+                if (m.Connecting != connecting || m.LooseGen != looseGen)
                 {
                     m.Connecting = connecting;
-                    m.Root.GetComponent<RectTransform>().sizeDelta = connecting ? new Vector2(500f, 70f) : new Vector2(150f, 40f);
-                    if (!connecting) m.Text.text = MarkerText;
+                    m.Root.GetComponent<RectTransform>().sizeDelta = connecting ? new Vector2(500f, 70f) : looseGen ? new Vector2(300f, 62f) : new Vector2(300f, 86f); // t771u, HGW-173 (name line)
+                    if (!connecting) m.Text.text = MarkerLabel(colony, t.Index);
                 }
                 if (connecting) m.Text.text = ConnectingLabel(colony);
+                else if (looseGen) m.Text.text = "NOT CONNECTED\n<size=58%>right-click: Connect to Ship Grid</size>";
+                else m.Text.text = MarkerLabel(colony, t.Index);
                 Vector3 p = ColonyTileGrid.CellToWorldOnGround(cell);
-                p.y = RoofY(cell, p.y) + HeightAboveRoof;
+                p.y = RoofY(cell, p.y) + HeightAboveRoof + ExtraLift;
                 m.Root.transform.position = p;
+                KeepAboveBottomHud(m, cam0());
                 if (!m.Root.activeSelf) m.Root.SetActive(true);
             }
             remove.Clear();
@@ -125,6 +168,43 @@ namespace GameDevTV.RTS.MainGame
                 if (markers[k].Root != null) Destroy(markers[k].Root);
                 markers.Remove(k);
             }
+        }
+
+        static Camera cam0() => PlayerInput.Instance != null && PlayerInput.Instance.GameplayCamera != null
+            ? PlayerInput.Instance.GameplayCamera : Camera.main;
+
+        /// <summary>Raise the marker along the camera's up axis until its bottom edge is above the bottom HUD panels.</summary>
+        static void KeepAboveBottomHud(Marker m, Camera cam)
+        {
+            if (cam == null || m.Root == null) return;
+            var rt = m.Root.GetComponent<RectTransform>();
+            float halfH = rt.rect.height * 0.5f * Mathf.Max(0.0001f, m.Root.transform.lossyScale.y);
+            Vector3 up = cam.transform.up;
+            for (int i = 0; i < 12; i++)
+            {
+                Vector3 bottom = m.Root.transform.position - up * halfH * 1.25f; // include the pulse growth
+                Vector3 sp = cam.WorldToScreenPoint(bottom);
+                if (sp.z <= 0f) return;
+                float minY = Screen.height * BottomHudScreenFraction;
+                if (sp.y >= minY) return;
+                // Move up in world space by the screen deficit converted through the camera.
+                float worldPerPixel = 2f * sp.z * Mathf.Tan(cam.fieldOfView * 0.5f * Mathf.Deg2Rad) / Mathf.Max(1, Screen.height);
+                if (cam.orthographic) worldPerPixel = 2f * cam.orthographicSize / Mathf.Max(1, Screen.height);
+                m.Root.transform.position += up * ((minY - sp.y) * worldPerPixel + 0.05f);
+            }
+        }
+
+        static void MakeOverlay(UnityEngine.UI.Graphic g)
+        {
+            if (g == null) return;
+            if (overlayMaterial == null)
+            {
+                var baseMat = g.materialForRendering != null ? g.materialForRendering : g.defaultMaterial;
+                overlayMaterial = new Material(baseMat) { name = "NoPowerMarkerOverlay" };
+                overlayMaterial.SetInt("unity_GUIZTestMode", (int)UnityEngine.Rendering.CompareFunction.Always);
+                overlayMaterial.renderQueue = 4000;
+            }
+            g.material = overlayMaterial;
         }
 
         void HideAll()
@@ -158,7 +238,7 @@ namespace GameDevTV.RTS.MainGame
             canvas.renderMode = RenderMode.WorldSpace;
             canvas.sortingOrder = 50;
             var rt = root.GetComponent<RectTransform>();
-            rt.sizeDelta = new Vector2(150f, 40f);
+            rt.sizeDelta = new Vector2(300f, 86f); // HGW-173: room for the building name line
             root.transform.localScale = Vector3.one * CanvasScale;
 
             var plateGo = new GameObject("Plate");
@@ -166,6 +246,7 @@ namespace GameDevTV.RTS.MainGame
             var plate = plateGo.AddComponent<UnityEngine.UI.Image>();
             plate.color = PlateColor;
             plate.raycastTarget = false;
+            MakeOverlay(plate);
             var prt = plate.rectTransform;
             prt.anchorMin = Vector2.zero;
             prt.anchorMax = Vector2.one;
@@ -182,8 +263,13 @@ namespace GameDevTV.RTS.MainGame
             tmp.color = TextColor;
             tmp.raycastTarget = false;
             tmp.textWrappingMode = TextWrappingModes.NoWrap;
+            tmp.enableAutoSizing = true; // HGW-173: long building names shrink to fit the plate instead of spilling
+            tmp.fontSizeMax = 28f;
+            tmp.fontSizeMin = 14f;
             tmp.outlineWidth = 0.2f;
             tmp.outlineColor = new Color(0.25f, 0.02f, 0.02f, 1f);
+            var overlayShader = Shader.Find("TextMeshPro/Distance Field Overlay");
+            if (overlayShader != null) tmp.fontSharedMaterial = new Material(tmp.fontSharedMaterial) { shader = overlayShader };
             var font = Resources.Load<TMP_FontAsset>("Fonts & Materials/LiberationSans SDF");
             if (font != null) tmp.font = font;
             var trt = tmp.rectTransform;
@@ -212,10 +298,10 @@ namespace GameDevTV.RTS.MainGame
                 }
                 float pulse = Mathf.Lerp(0.88f, 1.22f, w);
                 m.Root.transform.localScale = Vector3.one * (CanvasScale * distScale * pulse);
-                var c = m.Connecting ? ConnectingTextColor : TextColor;
+                var c = m.Connecting ? ConnectingTextColor : m.LooseGen ? LooseTextColor : TextColor;
                 c.a = m.Connecting ? Mathf.Lerp(0.8f, 1f, w) : Mathf.Lerp(0.55f, 1f, w);
                 m.Text.color = c;
-                var pc = m.Connecting ? ConnectingPlateColor : PlateColor;
+                var pc = m.Connecting ? ConnectingPlateColor : m.LooseGen ? LoosePlateColor : PlateColor;
                 // t478u: the connecting sign stays see-through so the crew and cable below it can still be watched.
                 pc.a = m.Connecting ? 0.45f : Mathf.Lerp(0.7f, 0.95f, w);
                 m.Plate.color = pc;

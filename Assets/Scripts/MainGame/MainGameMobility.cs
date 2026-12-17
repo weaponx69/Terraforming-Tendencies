@@ -92,12 +92,12 @@ namespace GameDevTV.RTS.MainGame
             {
                 bool researched = Research != null && Research.IsUnlocked(NodeForVehicle(v));
                 return researched
-                    ? $"Needs a {VehicleName(v)}: build one on the Planet Map."
-                    : $"Needs a {VehicleName(v)}: research {MainGameResearch.DisplayName(NodeForVehicle(v))} first.";
+                    ? $"Needs a {VehicleName(v)}: build one on the Planet Map (Build {VehicleName(v)}, top left)."
+                    : $"Needs a {VehicleName(v)}. " + VehicleResearchHowTo(v);
             }
             int down = v == MainGameVehicle.Hopper ? HopperRepairShifts : RoverRepairShifts;
             if (down > 0)
-                return $"The {VehicleName(v)} is under repair ({down} more week{(down == 1 ? "" : "s")}).";
+                return $"The {VehicleName(v)} is under repair ({WeeksLeftSpan(down)} more).";
             TripFuel(index, supplyRun, out int ch4, out int o2);
             int haveCh4 = GetStock(MainGameResourceId.Methane), haveO2 = GetStock(MainGameResourceId.Oxidizer);
             if (haveCh4 < ch4 || haveO2 < o2)
@@ -126,7 +126,7 @@ namespace GameDevTV.RTS.MainGame
             if (v == MainGameVehicle.None) return "No vehicle.";
             if (HasVehicle(v)) return $"You already have a {VehicleName(v)}.";
             var node = NodeForVehicle(v);
-            if (Research == null || !Research.IsUnlocked(node)) return $"Research {MainGameResearch.DisplayName(node)} first.";
+            if (Research == null || !Research.IsUnlocked(node)) return VehicleResearchHowTo(v);
             VehicleCost(v, out int iron, out int mats);
             int haveIron = GetStock(MainGameResourceId.Iron), haveMats = GetStock(MainGameResourceId.Minerals);
             if (haveIron < iron || haveMats < mats)
@@ -164,7 +164,7 @@ namespace GameDevTV.RTS.MainGame
             sb.Append(" · ").Append(HasHopper ? (HopperRepairShifts > 0 ? $"hopper under repair ({HopperRepairShifts})" : "hopper ready") : "no hopper");
             sb.Append(" · fuel ").Append(GetStock(MainGameResourceId.Methane)).Append(" methane + ")
               .Append(GetStock(MainGameResourceId.Oxidizer)).Append(" oxygen");
-            if (HasRoads) sb.Append(" · roads and pads: half fuel, 1 week faster");
+            if (HasRoads) sb.Append(" · roads and pads: half fuel, 7 days faster");
             return sb.ToString();
         }
 

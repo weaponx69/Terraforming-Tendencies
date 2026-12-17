@@ -90,9 +90,10 @@ namespace GameDevTV.RTS.MainGame
                     e.Status = status;
                 }
 
-                string text = status == BuilderSiteStatus.WaitingForCrew ? "Waiting for crew"
-                    : status == BuilderSiteStatus.CrewEnRoute ? $"Crew en route ({colony.SiteCrewNames(site.Tile)})"
-                    : "";
+                string progress = SiteProgressLabel(colony, site);
+                string text = status == BuilderSiteStatus.WaitingForCrew ? "Waiting for crew · " + progress
+                    : status == BuilderSiteStatus.CrewEnRoute ? $"Crew en route ({colony.SiteCrewNames(site.Tile)}) · " + progress
+                    : "Building · " + progress;
                 SetLabel(ctrl, site.Tile, e, text, status);
             }
 
@@ -108,6 +109,26 @@ namespace GameDevTV.RTS.MainGame
                 if (entries[t].Go != null) Destroy(entries[t].Go);
                 entries.Remove(t);
             }
+        }
+
+        /// <summary>
+        /// Live pad progress, e.g. "12 of 48 crew-hours · 2 of 2 builders on site". Short of its crew:
+        /// "12 of 48 crew-hours · needs 2 builders on the pad, 1 here".
+        /// </summary>
+        static string SiteProgressLabel(MainGameColony colony, MainGameSite site)
+        {
+            int total = Mathf.Max(1, Mathf.CeilToInt(MainGameColony.SiteWorkHoursTotal(site)));
+            int done = Mathf.Clamp(Mathf.FloorToInt(site.WorkHours + 1e-3f), 0, total);
+            int need = Mathf.Max(1, MainGameColony.BuildCrewSize(site.Id));
+            var crew = colony.SiteCrew(site.Tile);
+            int assigned = crew.Count;
+            int here = 0;
+            foreach (var c in crew)
+                if (!(colony.BuilderTravelEnabled && c.WalkSecondsLeft > 0f)) here++;
+            string hours = $"{done} of {total} crew-hours";
+            if (assigned < need)
+                return $"{hours} · needs {need} builder{(need == 1 ? "" : "s")} on the pad, {assigned} here";
+            return $"{hours} · {here} of {need} builder{(need == 1 ? "" : "s")} on site";
         }
 
         static void SetLabel(MainGameController ctrl, int tile, Entry e, string text, BuilderSiteStatus status)
@@ -137,6 +158,7 @@ namespace GameDevTV.RTS.MainGame
             }
             e.Tmp.color = status == BuilderSiteStatus.CrewEnRoute
                 ? new Color(1f, 0.88f, 0.3f, 1f)
+                : status == BuilderSiteStatus.Working ? new Color(0.55f, 1f, 0.6f, 1f)
                 : new Color(1f, 0.62f, 0.3f, 1f);
             if (e.Text != text) { e.Tmp.text = text; e.Text = text; }
         }

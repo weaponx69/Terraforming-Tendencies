@@ -34,10 +34,6 @@ namespace GameDevTV.RTS.MainGame
             if (days < 0.05f) return "0 days";
             if (days < 1.05f) return Mathf.Approximately(days, 1f) ? "1 colony day" : $"{days:0.#} colony days";
             if (days < DaysPerWeek - 0.05f) return $"{days:0.#} colony days";
-            if (Mathf.Abs(days - DaysPerWeek) < 0.05f) return "1 week";
-            float weeks = days / DaysPerWeek;
-            if (Mathf.Abs(weeks - Mathf.Round(weeks)) < 0.05f)
-                return weeks == 1 ? "1 week" : $"{(int)Mathf.Round(weeks)} weeks";
             return $"{days:0.#} colony days";
         }
 

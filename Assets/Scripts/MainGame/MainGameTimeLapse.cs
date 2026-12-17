@@ -84,6 +84,8 @@ namespace GameDevTV.RTS.MainGame
                 double step = System.Math.Min(seconds, nextHour - weekAccum);
                 weekAccum += step;
                 seconds -= step;
+                // kW grid: the ship battery drains / recharges continuously with the colony clock.
+                MainGameController.Instance?.Colony?.AdvancePowerHours(step / SecondsPerHour);
                 if (weekAccum + 1e-6 < nextHour) break;
                 weekAccum = nextHour;
                 int hourEnded = ((int)System.Math.Round(nextHour / SecondsPerHour) - 1) % 24;
@@ -797,6 +799,7 @@ namespace GameDevTV.RTS.MainGame
                 survey.AdvanceClock(step);
             colony?.AdvanceBuilderWalk(step);
             if (colony != null && colony.AdvanceCableJob(step)) MainGameController.Instance?.StoryCheckAndAnnounce();
+            colony?.AdvanceSupplyPod(step); // PK item 49: crates keep coming in through a time jump
         }
 
         void TickJumpCatchUp()

@@ -120,7 +120,7 @@ namespace GameDevTV.RTS.MainGame
         void AppendGroundLines(StringBuilder sb)
         {
             if (CampFlooded)
-                sb.AppendLine($"Camp FLOODED: buildings offline and work stopped for {CampFloodWeeks} more week{(CampFloodWeeks == 1 ? "" : "s")}. Build the Lowland levee (Planet Map).");
+                sb.AppendLine($"Camp FLOODED: buildings offline and work stopped for {(CampFloodWeeks) * 7} more days. Build the Lowland levee (Planet Map).");
             if (!GroundThawed)
             {
                 if (!GroundSurveyWarns) return;

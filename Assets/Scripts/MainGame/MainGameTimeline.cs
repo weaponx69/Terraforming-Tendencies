@@ -143,7 +143,7 @@ namespace GameDevTV.RTS.MainGame
             Ctx("ctx-break", "Break", 12f);
             Ctx("ctx-wb2", "Work 2", 13f);
             Ctx("ctx-shift-end", "Shift end", MainGameWorkday.EndHour);
-            Ctx("ctx-week-end", "Week end", 24f * MainGameColonyTime.DaysPerWeek);
+            Ctx("ctx-week-end", "7-day report", 24f * MainGameColonyTime.DaysPerWeek);
         }
 
         static void AddRunContext(MainGameColony colony, double nowAbs, List<Mark> into)

@@ -158,6 +158,7 @@ namespace GameDevTV.RTS.UI
             }
 
             SyncChipEndWeekState();
+            UpdateBatteryReadout();
 
             if (weekReportText != null && Time.unscaledTime > reportClearAt)
             {
@@ -168,6 +169,189 @@ namespace GameDevTV.RTS.UI
             TickComplaintBubble();
             if ((Time.frameCount % 3) == 0)
                 GameDevTV.RTS.UI.Components.BuildingNameHoverLabel.TickMainGameNameplates();
+        }
+
+        // ── Ship battery readout and lasting warning (Brian t725u) ─────────────
+        GameObject batteryBox;
+        TextMeshProUGUI batteryText;
+        Image batteryBg;
+
+        void UpdateBatteryReadout()
+        {
+            var colony = MainGameController.Instance?.Colony;
+            if (rootPanel == null) return;
+            if (batteryBox == null)
+            {
+                batteryBox = new GameObject("ShipBatteryReadout");
+                batteryBox.transform.SetParent(rootPanel.transform, false);
+                batteryBg = batteryBox.AddComponent<Image>();
+                batteryBg.raycastTarget = false;
+                var rt = batteryBox.GetComponent<RectTransform>();
+                rt.anchorMin = new Vector2(0.5f, 1f);
+                rt.anchorMax = new Vector2(0.5f, 1f);
+                rt.pivot = new Vector2(0.5f, 1f);
+                rt.anchoredPosition = new Vector2(0f, -(BannerHeight + 16f));
+                rt.sizeDelta = new Vector2(760f, 34f);
+                var tg = new GameObject("Text");
+                tg.transform.SetParent(batteryBox.transform, false);
+                batteryText = tg.AddComponent<TextMeshProUGUI>();
+                batteryText.fontSize = 18f;
+                batteryText.fontStyle = FontStyles.Bold;
+                batteryText.alignment = TextAlignmentOptions.Center;
+                batteryText.raycastTarget = false;
+                batteryText.textWrappingMode = TextWrappingModes.Normal;
+                var trt = batteryText.rectTransform;
+                trt.anchorMin = Vector2.zero;
+                trt.anchorMax = Vector2.one;
+                trt.offsetMin = new Vector2(10f, 4f);
+                trt.offsetMax = new Vector2(-10f, -4f);
+            }
+            if (colony == null)
+            {
+                if (batteryBox.activeSelf) batteryBox.SetActive(false);
+                return;
+            }
+            if (!batteryBox.activeSelf) batteryBox.SetActive(true);
+            int lvl = colony.ShipBatteryAlertLevel();
+            string text = lvl > 0 ? colony.ShipBatteryAlertText() : colony.ShipBatteryReadout();
+            // t771u: always show the ship grid's supply vs use, and any generator that is not connected.
+            string gridLine = colony.ShipGridSupplyText();
+            if (!string.IsNullOrEmpty(gridLine))
+                text += "\n<color=#9FD8FF>" + gridLine + "</color>"
+                    + (gridLine.Contains("NOT CONNECTED") ? "  <color=#FF8A7A>(right-click it, choose Connect to Ship Grid)</color>" : "");
+            if (batteryText.text != text) batteryText.text = text;
+            var brt = batteryBox.GetComponent<RectTransform>();
+            float w = lvl > 0 ? 900f : 620f;
+            float pref = batteryText.GetPreferredValues(text, w - 20f, 0f).y + 10f;
+            brt.sizeDelta = new Vector2(w, Mathf.Max(lvl > 0 ? 56f : 34f, pref));
+            PlaceBatteryReadout(brt);
+            batteryBg.color = lvl >= 3 ? new Color(0.45f, 0.05f, 0.04f, 0.92f)
+                : lvl == 2 ? new Color(0.5f, 0.22f, 0.02f, 0.9f)
+                : lvl == 1 ? new Color(0.36f, 0.28f, 0.02f, 0.88f)
+                : new Color(0.04f, 0.08f, 0.16f, 0.8f);
+            batteryText.color = lvl > 0 ? new Color(1f, 0.93f, 0.7f, 1f) : Color.white;
+            TickBatteryAlarmAndFlash(colony, lvl);
+        }
+
+        /// <summary>
+        /// The centred battery readout sits just under the banner, but the camera teach bar ("STEP 1 of 6 ...") is docked
+        /// there on the left and overlapped it. While that bar shows, move the readout to its right; otherwise centre it.
+        /// </summary>
+        void PlaceBatteryReadout(RectTransform brt)
+        {
+            var teach = GameObject.Find("CameraTeachBar");
+            float x = 0f;
+            if (teach != null && teach.activeInHierarchy)
+            {
+                var trt = teach.GetComponent<RectTransform>();
+                float teachRight = trt.anchoredPosition.x + trt.rect.width;
+                float canvasW = rootPanel.GetComponent<RectTransform>().rect.width;
+                float want = teachRight + 12f + brt.sizeDelta.x * 0.5f;
+                float maxCentre = canvasW - 170f - brt.sizeDelta.x * 0.5f; // keep clear of the Details button
+                x = Mathf.Max(0f, Mathf.Min(want - canvasW * 0.5f, maxCentre - canvasW * 0.5f));
+            }
+            if (!Mathf.Approximately(brt.anchoredPosition.x, x)) brt.anchoredPosition = new Vector2(x, brt.anchoredPosition.y);
+        }
+
+        // ── t728u: audio alarm + flashing battery indicators ────────────────────
+        string topRowRest;
+        const string TopRowSep = "<color=#5B7899>   |   </color>";
+        const string TopRowSepTight = "<color=#5B7899> </color><color=#5B7899>|</color><color=#5B7899> </color>";
+        int batteryAlarmLevel;
+        float batteryAlarmNextRepeat;
+        AudioSource batteryAlarmSource;
+        readonly AudioClip[] batteryAlarmClips = new AudioClip[5];
+
+        /// <summary>Compact battery chip at the START of the top row, so it is never cut off, flashing by alert level.</summary>
+        void PaintTopRowBattery(MainGameColony colony)
+        {
+            if (airText == null || colony == null || topRowRest == null) return;
+            int lvl = colony.ShipBatteryAlertLevel();
+            string chip = colony.ShipBatteryTopRowText();
+            if (lvl > 0)
+            {
+                float hz = lvl >= 3 ? 3f : lvl == 2 ? 1.6f : 0.9f;
+                float wave = 0.5f + 0.5f * Mathf.Sin(Time.unscaledTime * hz * 2f * Mathf.PI);
+                Color c = lvl >= 3 ? new Color(1f, 0.2f, 0.15f) : lvl == 2 ? new Color(1f, 0.55f, 0.1f) : new Color(1f, 0.9f, 0.2f);
+                c = Color.Lerp(c * 0.45f, c, wave);
+                chip = "<color=#" + ColorUtility.ToHtmlStringRGB(c) + ">" + chip + (lvl >= 3 ? " !" : "") + "</color>";
+            }
+            // v2 (2026-12-16): tighter separators so the BATT chip and every stat, including materials, fit on one line.
+            string rest = topRowRest.Replace(TopRowSep, TopRowSepTight);
+            string text = chip + TopRowSepTight + rest;
+            if (airText.text != text) airText.text = text;
+        }
+
+        void TickBatteryAlarmAndFlash(MainGameColony colony, int lvl)
+        {
+            PaintTopRowBattery(colony);
+            // Pulse the centered box.
+            if (batteryBox != null && lvl > 0)
+            {
+                float hz = lvl >= 3 ? 3f : lvl == 2 ? 1.6f : 0.9f;
+                float wave = 0.5f + 0.5f * Mathf.Sin(Time.unscaledTime * hz * 2f * Mathf.PI);
+                Color baseC = batteryBg.color;
+                batteryBg.color = new Color(baseC.r * Mathf.Lerp(0.55f, 1.35f, wave), baseC.g * Mathf.Lerp(0.55f, 1.35f, wave),
+                    baseC.b * Mathf.Lerp(0.55f, 1.35f, wave), Mathf.Lerp(0.6f, 0.95f, wave));
+            }
+
+            float now = Time.unscaledTime;
+            if (lvl > batteryAlarmLevel)
+            {
+                PlayBatteryAlarm(lvl);
+                batteryAlarmNextRepeat = now + 6f;
+            }
+            else if (lvl >= 3 && now >= batteryAlarmNextRepeat)
+            {
+                // 6 h left or empty: repeat, at most once every 6 real seconds, until the ship is on a generator.
+                PlayBatteryAlarm(lvl);
+                batteryAlarmNextRepeat = now + 6f;
+            }
+            batteryAlarmLevel = lvl;
+        }
+
+        void PlayBatteryAlarm(int lvl)
+        {
+            if (!Application.isPlaying) return;
+            if (MainGameFmvCommsUI.IsPlaying) return; // PK item 48: no alarm beeps over a Mission Director briefing
+            var audio = GameDevTV.RTS.Audio.AudioManager.Instance;
+            if (audio == null || audio.SfxVolume <= 0.001f) return;
+            if (batteryAlarmSource == null)
+            {
+                batteryAlarmSource = gameObject.AddComponent<AudioSource>();
+                batteryAlarmSource.playOnAwake = false;
+                batteryAlarmSource.spatialBlend = 0f;
+            }
+            if (batteryAlarmClips[lvl] == null) batteryAlarmClips[lvl] = CreateBatteryAlarmClip(lvl);
+            batteryAlarmSource.PlayOneShot(batteryAlarmClips[lvl], audio.SfxVolume * 0.8f);
+        }
+
+        /// <summary>
+        /// Procedural alarm (no imported asset): level 1 two soft 660 Hz beeps, level 2 three 880 Hz beeps,
+        /// level 3/4 a fast alternating 990/740 Hz klaxon (longer when empty). Sine tones with short fades.
+        /// </summary>
+        static AudioClip CreateBatteryAlarmClip(int lvl)
+        {
+            const int sr = 44100;
+            float[] freqs = lvl <= 1 ? new[] { 660f, 660f } : lvl == 2 ? new[] { 880f, 880f, 880f } : new[] { 990f, 740f, 990f, 740f, 990f, 740f };
+            float beep = lvl <= 1 ? 0.14f : lvl == 2 ? 0.12f : 0.1f;
+            float gap = lvl <= 1 ? 0.1f : lvl == 2 ? 0.07f : 0.03f;
+            if (lvl >= 4) freqs = new[] { 990f, 740f, 990f, 740f, 990f, 740f, 990f, 740f };
+            int per = Mathf.RoundToInt((beep + gap) * sr);
+            var data = new float[per * freqs.Length];
+            for (int b = 0; b < freqs.Length; b++)
+            {
+                int n = Mathf.RoundToInt(beep * sr);
+                int fade = Mathf.RoundToInt(0.008f * sr);
+                for (int i = 0; i < n; i++)
+                {
+                    float env = Mathf.Min(1f, Mathf.Min(i, n - 1 - i) / (float)fade);
+                    data[b * per + i] = 0.5f * env * Mathf.Sin(2f * Mathf.PI * freqs[b] * i / sr);
+                }
+            }
+            var clip = AudioClip.Create("ShipBatteryAlarm" + lvl, data.Length, 1, sr, false);
+            clip.SetData(data, 0);
+            return clip;
         }
 
         // ── White notes backdrop ─────────────────────────────────────────────────
@@ -475,16 +659,16 @@ namespace GameDevTV.RTS.UI
             var coming = new StringBuilder();
             if (!won && !colony.ContractCancelled && !colony.ShuttleLanded && colony.ShuttleLandWeek >= 0)
             {
-                int w = Mathf.Max(0, colony.ShuttleLandWeek - colony.Week);
-                coming.Append(w == 1 ? "Shuttle in 1 week" : $"Shuttle in {w} weeks");
+                coming.Append("Shuttle in ").Append(MainGameColony.SpanText(colony.HoursUntilWeekMark(colony.ShuttleLandWeek)));
             }
             // No "coming up" once the run is over, and none for a storm that already passed.
             bool stormAhead = colony.DustStormActive || colony.StormLandWeek >= colony.Week;
             if (!won && !colony.ContractCancelled && colony.StormLandWeek >= 0 && stormAhead)
             {
                 if (coming.Length > 0) coming.Append(" · ");
-                int w = Mathf.Max(0, colony.StormLandWeek - colony.Week);
-                coming.Append(colony.DustStormActive ? "DUST STORM" : w <= 0 ? "Storm this week" : (w == 1 ? "Storm in 1 week" : $"Storm in {w} weeks"));
+                coming.Append(colony.DustStormActive
+                    ? "DUST STORM · ends in " + MainGameColony.SpanText(colony.HoursUntilWeekMark(colony.StormLandWeek + MainGameData.MainGameStormWeeks))
+                    : "Storm in " + MainGameColony.SpanText(colony.HoursUntilWeekMark(colony.StormLandWeek)));
             }
             // PK Phase 2 supply drops (Brian t638u): next Earth drop, or that it landed this week.
             string dropChip = (!won || chapter) ? colony.SupplyDropComingChip() : "";
@@ -507,11 +691,12 @@ namespace GameDevTV.RTS.UI
             meters.Append("SAT ").Append(colony.Satisfaction)
                 .Append(" · Faith ").Append(colony.Faith)
                 .Append(" · ").Append(MainGameEarthDependence.MeterChip(colony)).Append(colony.DependenceBannerSuffix())
-                .Append(" · AIR ").Append(colony.Oxygen).Append('/').Append(need).Append(" a week")
+                .Append(" · AIR ").Append(colony.Oxygen).Append(" / ").Append(MainGameColony.PerDay(need)).Append(" per day")
                 .Append(" · ").Append(runway > 1000 ? "inf" : (runway * MainGameColonyTime.DaysPerWeek).ToString("0")).Append(" days left")
                 .Append(" · beds ").Append(colony.TotalBeds()).Append('/').Append(colony.Colonists)
-                .Append(" · ").Append(PowerStatus(colony));
+                .Append(" · ").Append(PowerSourceStatus(colony));
             meters.Append(FormatTypedStocks(colony));
+
             if (colony.TerraformChapterActive)
             {
                 meters.Append("\n").Append(colony.TerraformMetersLine());
@@ -519,6 +704,8 @@ namespace GameDevTV.RTS.UI
             if (!string.IsNullOrEmpty(comingLine))
                 meters.Append("\n").Append(comingLine);
             airText.text = SpaceBannerStats(meters.ToString());
+            topRowRest = airText.text;
+            PaintTopRowBattery(colony);
 
             if (statsText != null)
             {
@@ -613,7 +800,16 @@ namespace GameDevTV.RTS.UI
 
         /// <summary>t559u: the one objective line, led by a small step tag.</summary>
         string HintWithTag(string body) =>
-            (string.IsNullOrEmpty(hintTag) ? "" : $"<color=#7FD8FF>{hintTag}</color>   ") + MainGameUiText.SanitizeForTmp(body);
+            (string.IsNullOrEmpty(hintTag) ? "" : $"<color=#7FD8FF>{hintTag}</color>   ") + MainGameUiText.SanitizeForTmp(PowerOnOwnLine(body));
+
+        /// <summary>v2 2026-12-16: start the POWER instruction on its own line so it is never cut off at the end of the hint.</summary>
+        static string PowerOnOwnLine(string body)
+        {
+            if (string.IsNullOrEmpty(body)) return body;
+            int i = body.IndexOf(" POWER: ", System.StringComparison.Ordinal);
+            if (i <= 0) return body;
+            return body.Substring(0, i) + "\n" + body.Substring(i + 1);
+        }
 
         /// <summary>t559u: resource banner reads as spaced chips instead of a dotted wall of text.</summary>
         static string SpaceBannerStats(string raw)
@@ -728,6 +924,113 @@ namespace GameDevTV.RTS.UI
             weekProgressFill.rectTransform.anchorMax = new Vector2(Mathf.Clamp01(p), 1f);
             var colony = MainGameController.Instance?.Colony;
             timelineUi?.Refresh(colony, clock);
+            // t737u: the battery markers now live on the bottom timeline bar (MainGameTimelineUI.Battery.cs).
+        }
+
+        // ── t730u: red "battery empty" marker on the TIME row progress line ─────
+        RectTransform batteryEmptyTick;
+        TextMeshProUGUI batteryEmptyArrow;
+        TextMeshProUGUI batteryEmptyLabel;
+        const float WeekBarWidth = 320f;
+
+        /// <summary>
+        /// Brian t730u: red marker on the progress line under the TIME row at the projected game time the ship battery
+        /// hits 0 at the current net drain, labelled "BATTERY EMPTY Day D · HH:MM". The line spans the current 7-day
+        /// week; if the run-out is past the end of the line it is clamped to the right edge with an arrow.
+        /// Hidden when the battery is not draining or the run-out is more than 7 days away. UI only.
+        /// </summary>
+        void UpdateBatteryEmptyMarker(MainGameColony colony, MainGameTimeLapse clock)
+        {
+            if (weekProgressFill == null) return;
+            bool show = false;
+            double hoursLeft = -1;
+            bool empty = false;
+            if (colony != null && clock != null && !colony.ContractCancelled)
+            {
+                empty = colony.ShipBatteryKwh <= 0.0001;
+                hoursLeft = colony.ShipBatteryHoursLeft();
+                show = empty ? colony.ShipBatteryAlertLevel() == 4 : (hoursLeft >= 0 && hoursLeft <= 7.0 * 24.0);
+            }
+            if (show && batteryEmptyTick == null) BuildBatteryEmptyMarker();
+            if (batteryEmptyTick == null) return;
+            if (batteryEmptyTick.gameObject.activeSelf != show) batteryEmptyTick.gameObject.SetActive(show);
+            if (batteryEmptyLabel.gameObject.activeSelf != show) batteryEmptyLabel.gameObject.SetActive(show);
+            if (!show)
+            {
+                if (batteryEmptyArrow.gameObject.activeSelf) batteryEmptyArrow.gameObject.SetActive(false);
+                return;
+            }
+
+            double weekSec = MainGameTimeLapse.SecondsPerWeekNormal;
+            double h = empty ? 0.0 : hoursLeft;
+            double targetInWeek = clock.WeekProgress01 * weekSec + h * MainGameTimeLapse.SecondsPerHour;
+            bool clamped = targetInWeek > weekSec;
+            float frac = clamped ? 1f : Mathf.Clamp01((float)(targetInWeek / weekSec));
+            batteryEmptyTick.anchorMin = batteryEmptyTick.anchorMax = new Vector2(frac, 0.5f);
+            batteryEmptyTick.anchoredPosition = Vector2.zero;
+            if (batteryEmptyArrow.gameObject.activeSelf != clamped) batteryEmptyArrow.gameObject.SetActive(clamped);
+
+            double targetAbs = clock.AbsoluteGameSeconds + h * MainGameTimeLapse.SecondsPerHour;
+            int day = (int)System.Math.Floor(targetAbs / MainGameTimeLapse.SecondsPerDay) + 1;
+            float hourOfDay = (float)((targetAbs % MainGameTimeLapse.SecondsPerDay) / MainGameTimeLapse.SecondsPerHour);
+            string text = empty ? "BATTERY EMPTY NOW" : $"BATTERY EMPTY Day {day} · {MainGameWorkday.ClockText(hourOfDay)}";
+            if (clamped) text += "  (past this week)";
+            text = MainGameUiText.SanitizeForTmp(text);
+            if (batteryEmptyLabel.text != text) batteryEmptyLabel.text = text;
+            // Sit just right of the TIME text (which changes width with speed and day), never on top of it.
+            float timeRight = LeftHudInset + (timeLabel != null ? timeLabel.preferredWidth : 380f);
+            float lx = Mathf.Max(LeftHudInset + WeekBarWidth + 18f, timeRight + 28f);
+            if (!Mathf.Approximately(batteryEmptyLabel.rectTransform.anchoredPosition.x, lx))
+                batteryEmptyLabel.rectTransform.anchoredPosition = new Vector2(lx, -71f);
+        }
+
+        void BuildBatteryEmptyMarker()
+        {
+            var bar = weekProgressFill.transform.parent; // WeekProgressBg
+            var tickGo = new GameObject("BatteryEmptyTick");
+            tickGo.transform.SetParent(bar, false);
+            var tickImg = tickGo.AddComponent<Image>();
+            tickImg.color = new Color(1f, 0.18f, 0.12f, 1f);
+            tickImg.raycastTarget = false;
+            batteryEmptyTick = tickImg.rectTransform;
+            batteryEmptyTick.pivot = new Vector2(0.5f, 0.5f);
+            batteryEmptyTick.sizeDelta = new Vector2(3f, 12f);
+
+            var arrowGo = new GameObject("BatteryEmptyArrow");
+            arrowGo.transform.SetParent(tickGo.transform, false);
+            batteryEmptyArrow = arrowGo.AddComponent<TextMeshProUGUI>();
+            batteryEmptyArrow.font = timeLabel != null ? timeLabel.font : batteryEmptyArrow.font;
+            batteryEmptyArrow.fontSize = 14f;
+            batteryEmptyArrow.fontStyle = FontStyles.Bold;
+            batteryEmptyArrow.color = new Color(1f, 0.25f, 0.18f, 1f);
+            batteryEmptyArrow.alignment = TextAlignmentOptions.MidlineLeft;
+            batteryEmptyArrow.raycastTarget = false;
+            batteryEmptyArrow.text = ">";
+            var art = batteryEmptyArrow.rectTransform;
+            art.anchorMin = art.anchorMax = new Vector2(1f, 0.5f);
+            art.pivot = new Vector2(0f, 0.5f);
+            art.anchoredPosition = new Vector2(1f, 0f);
+            art.sizeDelta = new Vector2(14f, 16f);
+            arrowGo.SetActive(false);
+
+            var labelGo = new GameObject("BatteryEmptyLabel");
+            labelGo.transform.SetParent(bar.parent, false);
+            batteryEmptyLabel = labelGo.AddComponent<TextMeshProUGUI>();
+            batteryEmptyLabel.font = timeLabel != null ? timeLabel.font : batteryEmptyLabel.font;
+            batteryEmptyLabel.fontSize = 16f;
+            batteryEmptyLabel.fontStyle = FontStyles.Bold;
+            batteryEmptyLabel.color = new Color(1f, 0.36f, 0.28f, 1f);
+            batteryEmptyLabel.outlineWidth = 0.22f;
+            batteryEmptyLabel.outlineColor = new Color(0.2f, 0f, 0f, 1f);
+            batteryEmptyLabel.alignment = TextAlignmentOptions.MidlineLeft;
+            batteryEmptyLabel.raycastTarget = false;
+            batteryEmptyLabel.textWrappingMode = TextWrappingModes.NoWrap;
+            batteryEmptyLabel.overflowMode = TextOverflowModes.Overflow;
+            var lrt = batteryEmptyLabel.rectTransform;
+            lrt.anchorMin = lrt.anchorMax = new Vector2(0f, 1f);
+            lrt.pivot = new Vector2(0f, 0.5f);
+            lrt.anchoredPosition = new Vector2(LeftHudInset + WeekBarWidth + 18f, -71f);
+            lrt.sizeDelta = new Vector2(420f, 20f);
         }
 
         public bool ChromeRetracted => chromeRetracted;
@@ -943,7 +1246,7 @@ namespace GameDevTV.RTS.UI
             }
 
             // Normal week report: radio + timeline mark + corner note. Does not HoldForBriefing.
-            DeliverMaraReportAudio(colony, composed, "mara-week-" + colony.Week, "Mara · wk " + colony.Week);
+            DeliverMaraReportAudio(colony, composed, "mara-week-" + colony.Week, "Mara · day " + (colony.Week * 7));
             ShowNote(log);
             PresentUpgradeIfPending();
         }
@@ -975,7 +1278,7 @@ namespace GameDevTV.RTS.UI
         {
             if (weekReportText == null) return;
             weekReportText.text = MainGameUiText.SanitizeForTmp(log == null || log.Count == 0
-                ? "Week ended."
+                ? "7-day report."
                 : string.Join("\n", log));
             reportClearAt = Time.unscaledTime + 8f;
             weekReportText.gameObject.SetActive(true);
@@ -1035,13 +1338,15 @@ namespace GameDevTV.RTS.UI
             }
             if (processors == 0)
                 return colony.SolarDarkened ? "storm (camp dark)" : $"camp · {colony.Energy} energy";
-            if (colony.SolarDarkened)
-                return powered > 0
-                    ? $"grid · {colony.Energy} energy"
-                    : "NONE — connect Wind within 2 tiles";
-            return powered > 0
-                ? $"camp · {colony.Energy} energy"
-                : $"NONE · {colony.Energy} energy";
+            if (powered == 0)
+                return colony.SolarDarkened ? "processor DARK: needs a Windmill or the Kilopower on its line" : "processor NO POWER: Connect Power";
+            var ship = colony.ShipGrid();
+            var g = colony.ShipGrid();
+            foreach (var t in colony.Board.Tiles)
+                if (t.Building == MainGameBuildingId.Oxygen && !t.Broken && colony.IsPowered(t.Index)) { g = colony.PowerGridAt(t.Index); break; }
+            if (g == null) return "processor on";
+            string src = g.GeneratorKw > 0 ? $"generators {g.GeneratorKw} kW" : "ship battery";
+            return $"processor on {src} · grid load {g.RunningKw} kW";
         }
 
         static void SuppressActsUi()
@@ -1128,8 +1433,13 @@ namespace GameDevTV.RTS.UI
             objectiveText.gameObject.SetActive(false); // t559u: objective lives in the hint pill only
             comingUpText = MakeBannerRow(bannerGo.transform, "ComingUp", 14, 52f, 1f, false);
             comingUpText.gameObject.SetActive(false);
-            airText = MakeBannerRow(bannerGo.transform, "Air", 17, 10f, 46f, true);
+            airText = MakeBannerRow(bannerGo.transform, "Air", 16, 10f, 46f, true);
             airText.lineSpacing = 4f;
+            airText.textWrappingMode = TextWrappingModes.NoWrap;
+            airText.overflowMode = TextOverflowModes.Overflow;
+            airText.enableAutoSizing = true;
+            airText.fontSizeMax = 16f;
+            airText.fontSizeMin = 11f;
             timeLabel = MakeBannerRow(bannerGo.transform, "TimeLabel", 14, 60f, 18f, false);
             timeLabel.color = new Color(0.72f, 0.82f, 0.95f, 1f);
 
@@ -1303,7 +1613,7 @@ namespace GameDevTV.RTS.UI
             hintRt.anchorMax = new Vector2(1f, 1f);
             hintRt.offsetMin = new Vector2(12f, 4f);
             hintRt.offsetMax = new Vector2(-12f, -4f);
-            hintText.maxVisibleLines = 2;
+            hintText.maxVisibleLines = 4;
 
             // First-run camera teaching bar (middle-mouse pan, right-mouse look); Brian t406u, 2026-12-10.
             var camTeachGo = new GameObject("CameraTeach", typeof(RectTransform));

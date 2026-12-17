@@ -591,5 +591,91 @@ namespace GameDevTV.RTS.Tests
             }
             finally { Object.DestroyImmediate(go); }
         }
+
+        // ── 2026-12-16 (Brian t734u): the first survey trail starts on tiles under the Starship toward the nose / engines ──
+
+        static MainGameSurveyMission.RouteFn SurveyRouter(Transform cp) =>
+            (a, b, via) => GameDevTV.RTS.Units.StarshipCommandPostMesh.RouteAroundHullAndLift(cp, a, b, via,
+                GameDevTV.RTS.Units.StarshipCommandPostMesh.RouteClearWorld + 0.4f, 0.6f);
+
+        static MainGameSurveyMission.ClearFn SurveyClear(Transform cp) =>
+            (p, toward) => GameDevTV.RTS.Units.StarshipCommandPostMesh.PushOutForSurvey(cp, p, toward,
+                GameDevTV.RTS.Units.StarshipCommandPostMesh.RouteClearWorld + 0.4f);
+
+        static bool InShipFootprint(Transform cp, Vector3 p) =>
+            GameDevTV.RTS.Units.StarshipCommandPostMesh.InsideSurveyFootprint(cp, p, 0.1f);
+
+        static void AssertRouteOutsideShip(Transform cp, Vector3[] route, string what)
+        {
+            for (int i = 0; i + 1 < route.Length; i++)
+            {
+                int n = Mathf.Max(2, Mathf.CeilToInt(Vector3.Distance(route[i], route[i + 1]) / 0.1f));
+                for (int k = 0; k <= n; k++)
+                {
+                    Vector3 q = Vector3.Lerp(route[i], route[i + 1], k / (float)n);
+                    Assert.IsFalse(InShipFootprint(cp, q), what + ": the walk clips the hull / flaps / lift at " + q + " (segment " + i + ")");
+                }
+            }
+        }
+
+        static float Len(Vector3[] route)
+        {
+            float len = 0f;
+            for (int i = 0; i + 1 < route.Length; i++) { Vector3 d = route[i + 1] - route[i]; d.y = 0f; len += d.magnitude; }
+            return len;
+        }
+
+        [Test]
+        public void TrailUnderTheShip_TowardNoseOrEngines_WalksBesideTheShip_ByTheShorterEnd()
+        {
+            var go = MakeShip(out Transform cp);
+            try
+            {
+                float tipX = GameDevTV.RTS.Units.StarshipCommandPostMesh.TipX;
+                float aftX = GameDevTV.RTS.Units.StarshipCommandPostMesh.AftX;
+                Vector3 exit = GameDevTV.RTS.Units.StarshipCommandPostMesh.GroundExitSpot(cp);
+                exit.y = 0f;
+                Vector3 P(float x, float z) => GameDevTV.RTS.Units.StarshipCommandPostMesh.SurveyTestShipPoint(cp, x, z);
+                int cases = 0;
+                // Trail tiles under the hull toward the nose (+x) and toward the engines (-x); targets past that end on the
+                // lift side (-z), straight ahead, and on the far side (+z).
+                foreach (float dir in new[] { 1f, -1f })
+                    foreach (float tz in new[] { -6f, 0f, 6f })
+                    {
+                        float end = dir > 0f ? tipX : aftX;
+                        var trail = new List<Vector3>();
+                        for (int k = 1; k <= 3; k++) trail.Add(P(dir * (3f + 4.3f * k) * (dir > 0f ? 1f : 1.3f), 0f));
+                        Vector3 target = P(end + dir * 8f, tz);
+                        trail.Add(target);
+                        string what = (dir > 0f ? "nose" : "engines") + " target z " + tz;
+                        int under = 0;
+                        for (int k = 0; k < 3; k++) if (InShipFootprint(cp, trail[k])) under++;
+                        Assert.GreaterOrEqual(under, 2, what + ": the first trail tiles sit under the ship");
+                        Assert.IsFalse(InShipFootprint(cp, target), what + ": the target is outside the ship");
+
+                        var plan = MainGameSurveyMission.BuildFootPlan(exit, trail, MainGameSurveyMission.WalkSpeed,
+                            MainGameSurveyMission.ScanSeconds, SurveyRouter(cp), SurveyClear(cp));
+                        Assert.AreEqual(trail.Count, plan.Trail.Count, what + ": every trail tile is still visited / revealed");
+                        for (int k = 0; k < trail.Count; k++)
+                            Assert.Less(Vector3.Distance(plan.Trail[k], trail[k]), 1e-4f, what + ": trail tile centres are unchanged");
+
+                        float walked = 0f;
+                        for (int i = 0; i < plan.Legs.Count; i++)
+                        {
+                            AssertRouteOutsideShip(cp, plan.Legs[i], what + " leg " + i);
+                            walked += Len(plan.Legs[i]);
+                        }
+                        AssertRouteOutsideShip(cp, plan.HomeLeg, what + " home");
+
+                        // Shorter end: the walk out is close to the shortest way from the exit to the target round the ship,
+                        // and clearly shorter than rounding the other end.
+                        float shortest = BruteShortest(cp, exit, target);
+                        Assert.LessOrEqual(walked, shortest * 1.2f + 1.5f, what + ": walked " + walked.ToString("F1") + " vs shortest " + shortest.ToString("F1"));
+                        cases++;
+                    }
+                Assert.AreEqual(6, cases);
+            }
+            finally { Object.DestroyImmediate(go); }
+        }
 }
 }

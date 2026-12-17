@@ -134,19 +134,26 @@ namespace GameDevTV.RTS.Tests
             dots.DebugAboard(Id);
             var parts = dots.DebugSuitParts(Id);
             Assert.IsNotNull(parts);
-            Assert.That(parts.Count, Is.GreaterThanOrEqualTo(18), "jumpsuit parts built");
             Assert.IsTrue(dots.DebugSuitRenderer(Id).forceRenderingOff, "EVA mesh off while the jumpsuit is on");
-            // Every limb part sits on one of the rig's own limb bones, so it swings with them.
             var limb = new HashSet<Transform> { bones[BThighA], bones[BThighB], bones[BShinA], bones[BShinB], bones[BArmA], bones[BArmB], bones[BForeA], bones[BForeB] };
-            int onLimbs = 0;
-            foreach (var r in parts) if (r != null && limb.Contains(r.transform.parent)) onLimbs++;
-            Assert.That(onLimbs, Is.GreaterThanOrEqualTo(12), "thigh, shin, upper-arm and forearm parts are parented to the animated bones");
+            if (parts.Count == 1 && parts[0] is SkinnedMeshRenderer smr)
+            {
+                // HGW-167: one skinned jumpsuit mesh, skinned to the colonist's own limb bones.
+                int skinnedLimbs = 0;
+                foreach (var b in smr.bones) if (limb.Contains(b)) skinnedLimbs++;
+                Assert.AreEqual(8, skinnedLimbs, "jumpsuit is skinned to all eight animated limb bones");
+            }
+            else
+            {
+                Assert.That(parts.Count, Is.GreaterThanOrEqualTo(18), "jumpsuit parts built");
+                // Every limb part sits on one of the rig's own limb bones, so it swings with them.
+                int onLimbs = 0;
+                foreach (var r in parts) if (r != null && limb.Contains(r.transform.parent)) onLimbs++;
+                Assert.That(onLimbs, Is.GreaterThanOrEqualTo(12), "thigh, shin, upper-arm and forearm parts are parented to the animated bones");
+            }
             var w = WalkAlong(0.2f); // a tired crewmate's half pace aboard (BrainPace 0.5)
             AssertClearWalk(w, "indoors autonomous");
             // The parts really move in the world: the thigh part's rotation changes by a clear angle.
-            Transform thighPart = null;
-            foreach (var r in parts) if (r != null && r.transform.parent == bones[BThighA]) { thighPart = r.transform; break; }
-            Assert.IsNotNull(thighPart, "thigh jumpsuit part exists");
             float spread = 0f;
             for (int k = 1; k < w.LimbWorld[BThighA].Count; k++) spread = Mathf.Max(spread, Quaternion.Angle(w.LimbWorld[BThighA][0], w.LimbWorld[BThighA][k]));
             Assert.That(spread, Is.GreaterThan(12f), "limb parts' world rotation swings");
