@@ -87,6 +87,7 @@ namespace GameDevTV.RTS.MainGame
                 h = (h ^ col.Board.Tiles.Count) * 1099511628211L;
                 h = (h ^ (col.CableJobActive ? col.CableJobTarget + 100003 : 17)) * 1099511628211L;
                 h = (h ^ Reach(col)) * 1099511628211L;
+                h = (h ^ (col.PowerUnplugVersion + 61)) * 1099511628211L; // HGW-180: unplugged buildings drop their cord
                 // Finished building models: a model that appears or finishes changes where the cord plugs in.
                 int models = 0;
                 foreach (var b in BaseBuilding.ActiveBuildings)

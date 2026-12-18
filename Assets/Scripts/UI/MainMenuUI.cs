@@ -35,6 +35,10 @@ namespace GameDevTV.RTS.UI
         Sprite slantFill, slantOutline;
         TextMeshProUGUI slotTitle, slotHint, confirmText;
         readonly List<MenuButtonFx> slotCards = new();
+        /// <summary>HGW-205: the slot index each card stands for (Continue can list slots past SlotCount, e.g. slot 5).</summary>
+        readonly List<int> slotCardSlots = new();
+        RectTransform slotListContent;
+        ScrollRect slotScroll;
         Button backButton;
         bool continueMode;
         int pendingOverwrite = -1;
@@ -536,12 +540,29 @@ namespace GameDevTV.RTS.UI
             Place(slotTitle.rectTransform, new Vector2(0f, 300f), new Vector2(980f, 90f));
             slotHint = MakeText(panel, "Hint", "", 28f, MainMenuArt.Cyan, FontStyles.Bold, TextAlignmentOptions.Center, false);
             Place(slotHint.rectTransform, new Vector2(0f, 232f), new Vector2(980f, 40f));
-            for (int i = 0; i < MainGameSaveSlots.SlotCount; i++)
-            {
-                int slot = i;
-                var card = MakeSlotCard(panel, slot, new Vector2(0f, 120f - i * 142f));
-                slotCards.Add(card);
-            }
+            // HGW-205: cards live in a scroll list so Continue can show every saved slot (slot_4, slot_5, ...)
+            // without clipping off the panel. The list is rebuilt each time the picker opens.
+            var viewportGo = new GameObject("Slot List", typeof(RectTransform), typeof(Image), typeof(RectMask2D), typeof(ScrollRect));
+            viewportGo.transform.SetParent(panel, false);
+            var viewport = (RectTransform)viewportGo.transform;
+            Place(viewport, new Vector2(0f, -28f), new Vector2(1000f, 470f));
+            var vpImg = viewportGo.GetComponent<Image>();
+            vpImg.color = new Color(0f, 0f, 0f, 0f);
+            var contentGo = new GameObject("Content", typeof(RectTransform));
+            contentGo.transform.SetParent(viewport, false);
+            slotListContent = (RectTransform)contentGo.transform;
+            slotListContent.anchorMin = new Vector2(0f, 1f);
+            slotListContent.anchorMax = new Vector2(1f, 1f);
+            slotListContent.pivot = new Vector2(0.5f, 1f);
+            slotListContent.anchoredPosition = Vector2.zero;
+            slotListContent.sizeDelta = new Vector2(0f, 470f);
+            slotScroll = viewportGo.GetComponent<ScrollRect>();
+            slotScroll.viewport = viewport;
+            slotScroll.content = slotListContent;
+            slotScroll.horizontal = false;
+            slotScroll.vertical = true;
+            slotScroll.movementType = ScrollRect.MovementType.Clamped;
+            slotScroll.scrollSensitivity = 40f;
             backButton = MakeSimpleButton(panel, "Back", "BACK", new Vector2(0f, -312f), new Vector2(300f, 70f), MainMenuArt.Navy, MainMenuArt.White, CloseSlots);
             slotModal.SetActive(false);
         }
@@ -549,9 +570,12 @@ namespace GameDevTV.RTS.UI
         MenuButtonFx MakeSlotCard(RectTransform parent, int slot, Vector2 pos)
         {
             var go = new GameObject("Slot " + (slot + 1), typeof(RectTransform), typeof(Image), typeof(Button), typeof(MenuButtonFx));
-            go.transform.SetParent(parent, false);
+            go.transform.SetParent(slotListContent != null ? slotListContent : parent, false);
             var rt = (RectTransform)go.transform;
-            Place(rt, pos, new Vector2(960f, 126f));
+            rt.anchorMin = rt.anchorMax = new Vector2(0.5f, 1f);
+            rt.pivot = new Vector2(0.5f, 1f);
+            rt.anchoredPosition = pos;
+            rt.sizeDelta = new Vector2(960f, 126f);
             var img = go.GetComponent<Image>();
             img.sprite = slantFill;
             img.color = MainMenuArt.Card;
@@ -587,25 +611,66 @@ namespace GameDevTV.RTS.UI
             slotHint.text = forContinue
                 ? "Pick a colony to continue. It loads with the clock paused."
                 : "Pick a slot to save this colony in.";
+            RebuildSlotCards(forContinue);
             for (int i = 0; i < slotCards.Count; i++)
             {
-                var info = MainGameSaveSlots.Read(i);
+                int cardSlot = slotCardSlots[i];
+                var info = MainGameSaveSlots.Read(cardSlot);
                 bool used = info != null;
                 var texts = slotCards[i].GetComponentsInChildren<TextMeshProUGUI>(true);
                 foreach (var t in texts)
                 {
-                    if (t.name == "Main") t.text = used ? info.colonyName.ToUpperInvariant() : "EMPTY SLOT";
+                    if (t.name == "Main") t.text = used
+                        ? $"SLOT {cardSlot + 1}  ·  {info.colonyName.ToUpperInvariant()}"
+                        : $"SLOT {cardSlot + 1}  ·  EMPTY SLOT";
                     if (t.name == "Sub") t.text = used
                         ? $"Day {info.shift * 7}  ·  {info.status}  ·  saved {MainGameSaveSlots.SavedWhen(info)}"
                         : (forContinue ? "Nothing saved here" : "Start a new colony here");
                 }
                 slotCards[i].button.interactable = forContinue ? used : true;
             }
+            if (slotScroll != null) slotScroll.verticalNormalizedPosition = 1f;
             slotModal.SetActive(true);
             slotModal.transform.SetAsLastSibling();
             // focus the first usable card
             foreach (var c in slotCards)
                 if (c.button.interactable) { EventSystem.current?.SetSelectedGameObject(c.gameObject); break; }
+        }
+
+        /// <summary>
+        /// HGW-205: Continue lists every slot that has a save on disk (runs started without a menu slot land in
+        /// slot_4, slot_5, ... and used to be hidden). New Game keeps slots 1..SlotCount plus any later used slot.
+        /// Each card carries its own slot index, so clicking it loads or starts exactly that slot.
+        /// </summary>
+        void RebuildSlotCards(bool forContinue)
+        {
+            foreach (var c in slotCards)
+                if (c != null) DestroyImmediate(c.gameObject);
+            slotCards.Clear();
+            slotCardSlots.Clear();
+
+            var slots = new List<int>();
+            if (forContinue)
+            {
+                slots.AddRange(MainGameSaveSlots.ListUsedSlots());
+            }
+            else
+            {
+                for (int i = 0; i < MainGameSaveSlots.SlotCount; i++) slots.Add(i);
+                foreach (int u in MainGameSaveSlots.ListUsedSlots())
+                    if (!slots.Contains(u)) slots.Add(u);
+            }
+
+            const float rowH = 142f, cardH = 126f, viewH = 470f;
+            float total = Mathf.Max(viewH, slots.Count * rowH - (rowH - cardH));
+            if (slotListContent != null) slotListContent.sizeDelta = new Vector2(0f, total);
+            for (int i = 0; i < slots.Count; i++)
+            {
+                int slot = slots[i];
+                var card = MakeSlotCard(null, slot, new Vector2(0f, -i * rowH));
+                slotCards.Add(card);
+                slotCardSlots.Add(slot);
+            }
         }
 
         void CloseSlots()

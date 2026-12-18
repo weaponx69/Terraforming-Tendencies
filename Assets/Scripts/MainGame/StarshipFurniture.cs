@@ -40,6 +40,8 @@ namespace GameDevTV.RTS.MainGame
     {
         public const float SofaTop = 0.44f, BenchTop = 0.29f, ChairTop = 0.58f, CotTop = 0.67f;
         public const float LoungeSofaX = 1f, LoungeNookX = -7f;
+        /// <summary>HGW-184: the near-side sofa (first person) sits further aft, facing its own TV across the centre aisle.</summary>
+        public const float LoungeNearSofaX = -2.4f;
         public const float GalleyBenchFarZ = 1.3f, GalleyBenchNearZ = -0.6f;
         public const float ChairX = 7.65f, ChairSpacing = 1.05f;
         public const int BunkBays = 4, BunkLevels = 2;
@@ -51,7 +53,7 @@ namespace GameDevTV.RTS.MainGame
         {
             switch (r)
             {
-                case StarshipRoom.Lounge: return 6;     // 4 on the sofa, 2 in the reading nook
+                case StarshipRoom.Lounge: return 4;     // 4 on the sofa (Brian t811u: the reading-nook couch by the stair is gone)
                 case StarshipRoom.Galley: return 6;     // 3 on each bench
                 case StarshipRoom.Cockpit: return 3;    // pilot chairs
                 case StarshipRoom.Bunks: return BunkBays * BunkLevels + HoldBerthBays.Length * MainGameData.CrewQuartersBunksPerBay; // fitted hold bunks first, then the 8 deck berths

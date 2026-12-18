@@ -145,7 +145,8 @@ namespace GameDevTV.RTS.MainGame
                 {
                     var s = Board.Sites[i];
                     if (!SiteCrewed(s)) continue;
-                    s.WorkHours += SiteCrewRate(s); // Part C: one crew-hour per builder on the pad
+                    // Part C: one crew-hour per builder on the pad. Dust storm: outdoor builds run at 0.5x (Brian t907u).
+                    s.WorkHours += SiteCrewRate(s) * OutdoorStormBuildMult;
                     if (s.WorkHours + 1e-3f < SiteWorkHoursTotal(s)) continue;
                     s.WeeksDone = s.WeeksTotal;
                     CompleteSite(s, rtLog);

@@ -124,7 +124,10 @@ namespace GameDevTV.RTS.UI
             if (activeSince < 0f) activeSince = Time.unscaledTime;
             if (col != seenColony) { seenColony = col; nextPoll = 0f; }
 
-            if (Time.unscaledTime - activeSince >= StartDelay && Time.unscaledTime >= nextPoll)
+            // HGW-195: don't stack LIVE MISSION CONTROL on top of an open briefing card; it plays once the card is closed.
+            var hudNow = MainGameHUD.Instance;
+            bool briefingOpen = hudNow != null && hudNow.BriefingBlocksClicks;
+            if (!briefingOpen && Time.unscaledTime - activeSince >= StartDelay && Time.unscaledTime >= nextPoll)
             {
                 nextPoll = Time.unscaledTime + 0.5f;
                 CheckTriggers(col);
@@ -174,11 +177,17 @@ namespace GameDevTV.RTS.UI
                     return col.ScienceLabCount > 0;
                 case MainGameFmvBriefingData.PressurizedRoverPlanetMap:
                     return col.Research != null && col.Research.IsUnlocked(MainGameResearchId.PressurizedRover);
+                // PK item 62: same moment as the Pressurized Rover briefing; listed after it in All, so it queues right behind it.
+                case MainGameFmvBriefingData.ResourceFuelRequirements:
+                    return col.Research != null && col.Research.IsUnlocked(MainGameResearchId.PressurizedRover);
                 case MainGameFmvBriefingData.FirstDustStorm:
                     // Same moment the crew's "dust storm incoming" call fires (3 weeks out), or the storm itself.
                     return col.DustStormActive || (col.StormLandWeek >= 0 && col.StormLandWeek > col.Week && col.StormLandWeek - col.Week <= 3);
                 case MainGameFmvBriefingData.EarthIndependence:
                     return MainGameEarthDependence.EarthNeedCount(col) == 0;
+                // PK item 52: the Terraforming chapter starts after Earth Independence / Keep Playing.
+                case MainGameFmvBriefingData.WarmingMars:
+                    return col.TerraformChapterActive;
             }
             return false;
         }

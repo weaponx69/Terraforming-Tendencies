@@ -526,6 +526,8 @@ namespace GameDevTV.RTS.MainGame
 
         public static void OnBuildingOnline(string buildingName, MainGameColonist who = null)
         {
+            // HGW-205: never announce buildings that are only being restored from a save (no text, no voice).
+            if (MainGameSaveSlots.ApplyingSnapshot) return;
             if (string.IsNullOrEmpty(buildingName)) return;
             if (buildingName.IndexOf("Power Cable", StringComparison.OrdinalIgnoreCase) >= 0) return;
             bool hydro = buildingName.IndexOf("Hydroponics", StringComparison.OrdinalIgnoreCase) >= 0;

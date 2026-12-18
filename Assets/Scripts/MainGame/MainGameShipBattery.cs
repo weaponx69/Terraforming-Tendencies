@@ -86,7 +86,9 @@ namespace GameDevTV.RTS.MainGame
 
         bool IsGridNode(MainGameTile t)
         {
-            if (t == null || t.Building == MainGameBuildingId.None || t.Broken) return false;
+            // HGW-180: a broken building stays on its grid (it makes and draws 0 kW) so a storm-damaged Windmill in a row of
+            // touching generators no longer splits the grid in two.
+            if (t == null || t.Building == MainGameBuildingId.None) return false;
             if (!IsPowerEndpointId(t.Building) && t.Building != MainGameBuildingId.PowerCable) return false;
             return !SiteOnTile(t.Index);
         }
@@ -111,6 +113,7 @@ namespace GameDevTV.RTS.MainGame
             var ta = Board.At(a);
             var tb = Board.At(b);
             if (!IsGridNode(ta) || !IsGridNode(tb)) return false;
+            if (IsUnpluggedLink(a, b)) return false; // HGW-180: the player disconnected this building here
             int d = Dist(a, b);
             if (d <= 0 || d > PowerReach()) return false;
             bool ca = ta.Building == MainGameBuildingId.PowerCable;
@@ -181,16 +184,136 @@ namespace GameDevTV.RTS.MainGame
             return g != null ? $"Feeding a local grid ({g.GeneratorKw} kW supply / {g.WantedKw} kW use)." : "";
         }
 
-        /// <summary>"30 kW supply / 46 kW use" for the Starship's grid, plus how many generators are not connected.</summary>
+        /// <summary>
+        /// Single shared source of truth for colony and Ship Grid power math (HGW-197).
+        /// Top HUD banner, POWER FORECAST, Best Power Routing, and Power Panel all read from this snapshot.
+        /// </summary>
+        public sealed class PowerSummary
+        {
+            public int ShipSupplyKw;
+            public int ShipLoadKw;
+            public int ShipRunningKw;
+            public int ShipBatteryDrawKw;
+            public int ShipSpareKw;
+            public int ShipShortKw;
+            public bool ShipHasGenerator;
+
+            public int ColonySupplyKw;
+            public int ColonyLoadKw;
+            public int ColonyRunningKw;
+            public int ColonyNetKw;
+            public int ColonyShortKw;
+
+            /// <summary>Deficit across grids that have a source (Ship Grid or a generator grid).</summary>
+            public int SplitGridShortKw;
+            /// <summary>Total kW of finished buildings that need power and are not cabled to any source.</summary>
+            public int UncabledLoadKw;
+            /// <summary>Total kW of finished generators not connected to the Starship or any consumer.</summary>
+            public int UnconnectedGeneratorKw;
+            /// <summary>Total spare kW on non-ship grids that have generators.</summary>
+            public int OffShipSpareKw;
+            /// <summary>Total kW lost to scrammed reactors right now.</summary>
+            public int ScrammedLostKw;
+
+            public readonly List<int> UnconnectedGenerators = new();
+            public readonly List<int> UnconnectedConsumers = new();
+            public readonly List<int> ScrammedReactors = new();
+            public readonly List<int> BrokenGenerators = new();
+        }
+
+        public PowerSummary GetPowerSummary()
+        {
+            EnsurePowerSolved();
+            var s = new PowerSummary();
+            var sg = ShipGrid();
+            if (sg != null)
+            {
+                s.ShipSupplyKw = sg.GeneratorKw;
+                s.ShipLoadKw = sg.WantedKw;
+                s.ShipRunningKw = sg.RunningKw;
+                s.ShipBatteryDrawKw = ShipBatteryOnline ? sg.BatteryKw : 0;
+                s.ShipSpareKw = Math.Max(0, sg.GeneratorKw - sg.WantedKw);
+                s.ShipShortKw = Math.Max(0, sg.WantedKw - sg.GeneratorKw);
+                s.ShipHasGenerator = sg.Generators.Count > 0;
+            }
+
+            foreach (var g in powerGrids)
+            {
+                if (g.Tiles.Count == 0) continue;
+                s.ColonySupplyKw += g.GeneratorKw;
+                s.ColonyLoadKw += g.WantedKw;
+                s.ColonyRunningKw += g.RunningKw;
+                bool hasSource = g.HasShip || g.Generators.Count > 0;
+                if (hasSource && g.WantedKw > g.GeneratorKw)
+                    s.SplitGridShortKw += g.WantedKw - g.GeneratorKw;
+                if (!g.HasShip && g.Generators.Count > 0)
+                {
+                    int spare = Math.Max(0, g.GeneratorKw - g.RunningKw);
+                    s.OffShipSpareKw += spare;
+                }
+            }
+            s.ColonyNetKw = s.ColonySupplyKw - s.ColonyLoadKw;
+            s.ColonyShortKw = Math.Max(0, s.ColonyLoadKw - s.ColonySupplyKw);
+
+            foreach (var t in Board.Tiles)
+            {
+                if (t.Building == MainGameBuildingId.None || t.Building == MainGameBuildingId.PowerCable || SiteOnTile(t.Index)) continue;
+                if (IsReactor(t.Building) && t.ScramLeft > 0)
+                {
+                    s.ScrammedReactors.Add(t.Index);
+                    s.ScrammedLostKw += MainGameData.Get(t.Building).PowerOutput;
+                }
+                if (IsGeneratorTile(t))
+                {
+                    if (t.Broken) s.BrokenGenerators.Add(t.Index);
+                    else if (GeneratorNotConnected(t.Index))
+                    {
+                        s.UnconnectedGenerators.Add(t.Index);
+                        s.UnconnectedGeneratorKw += PowerFor(t);
+                    }
+                }
+                else if (MainGameData.Get(t.Building).NeedsPower && !t.Broken && !PowerSwitchedOff(t.Index) && !IsUnplugged(t.Index)
+                    && NeedsPowerConnection(t.Index))
+                {
+                    s.UnconnectedConsumers.Add(t.Index);
+                    s.UncabledLoadKw += LoadKwFor(t.Building);
+                }
+            }
+            return s;
+        }
+
+        public bool AnyReactorScrammed()
+        {
+            foreach (var t in Board.Tiles)
+                if (IsReactor(t.Building) && t.ScramLeft > 0 && !SiteOnTile(t.Index)) return true;
+            return false;
+        }
+
+        public string ReactorScramAlertText()
+        {
+            var sum = GetPowerSummary();
+            if (sum.ScrammedReactors.Count == 0) return "";
+            int idx = sum.ScrammedReactors[0];
+            string name = BuildingNameOn(idx);
+            int days = CycleDays(Board.At(idx).ScramLeft);
+            string extra = sum.ScrammedReactors.Count > 1 ? $" (+{sum.ScrammedReactors.Count - 1} more)" : "";
+            return $"REACTOR SCRAMMED: {name}{extra} shut down in dust storm (0 kW) — Engineer restarting (~{days}d).";
+        }
+
+        /// <summary>"30 kW supply / 46 kW use" for the Starship's grid, plus unconnected/scrammed generator status.</summary>
         public string ShipGridSupplyText()
         {
             var g = ShipGrid();
             if (g == null) return "";
-            string s = $"{g.GeneratorKw} kW supply / {g.WantedKw} kW use";
-            int loose = 0;
-            foreach (var t in Board.Tiles)
-                if (GeneratorNotConnected(t.Index)) loose++;
-            if (loose > 0) s += loose == 1 ? " · 1 generator NOT CONNECTED" : $" · {loose} generators NOT CONNECTED";
+            var sum = GetPowerSummary();
+            string s = $"{sum.ShipSupplyKw} kW supply / {sum.ShipLoadKw} kW use";
+            int loose = sum.UnconnectedGenerators.Count;
+            if (loose > 0)
+                s += loose == 1
+                    ? $" · 1 generator NOT CONNECTED (+{sum.UnconnectedGeneratorKw} kW)"
+                    : $" · {loose} generators NOT CONNECTED (+{sum.UnconnectedGeneratorKw} kW)";
+            if (sum.ScrammedReactors.Count > 0)
+                s += sum.ScrammedReactors.Count == 1 ? " · 1 reactor SCRAMMED" : $" · {sum.ScrammedReactors.Count} reactors SCRAMMED";
             return s;
         }
 
@@ -215,6 +338,7 @@ namespace GameDevTV.RTS.MainGame
                 h = (h ^ ShipRoomsKw()) * 1099511628211L;
                 h = (h ^ (cableJob != null ? cableJob.Target + 100003 : 17)) * 1099511628211L;
                 h = (h ^ PowerReach()) * 1099511628211L;
+                h = (h ^ (unplugVersion + 31)) * 1099511628211L; // HGW-180
                 return h;
             }
         }
@@ -278,7 +402,7 @@ namespace GameDevTV.RTS.MainGame
                     g.GeneratorKw += PowerFor(t);
                 }
                 if (t.Building == MainGameBuildingId.Kilopower && IsGeneratorNow(t)) g.HasKilopower = true;
-                if (MainGameData.Get(t.Building).NeedsPower)
+                if (MainGameData.Get(t.Building).NeedsPower && !t.Broken) // HGW-180: a broken building draws nothing
                 {
                     g.Consumers.Add(i);
                     int kw = LoadKwFor(t.Building);
@@ -501,7 +625,7 @@ namespace GameDevTV.RTS.MainGame
         string BuildingNameOn(int tile)
         {
             var id = Board.At(tile).Building;
-            return id == MainGameBuildingId.CommandPost ? "Starship" : MainGameData.Get(id).DisplayName;
+            return id == MainGameBuildingId.CommandPost ? MainGameOutpostHub.HubName : MainGameData.Get(id).DisplayName;
         }
 
         /// <summary>Right-click menu line for a finished building: which grid it is on and whether it runs.</summary>
@@ -513,8 +637,11 @@ namespace GameDevTV.RTS.MainGame
             if (!info.NeedsPower) return "";
             string offLine = SwitchedOffLine(tile); // item 46
             if (offLine.Length > 0) return offLine;
-            var g = PowerGridAt(tile);
             int kw = LoadKwFor(t.Building);
+            if (t.Broken) return $"BROKEN: uses no power until it is repaired ({kw} kW when running).";
+            if (IsUnplugged(tile) && NeedsPowerConnection(tile))
+                return $"DISCONNECTED: you unplugged this ({kw} kW). Choose Connect Power to run it from another source, or Plug back in.";
+            var g = PowerGridAt(tile);
             if (g == null || (!g.HasShip && g.Generators.Count == 0))
                 return $"NO POWER: needs {kw} kW and is not hooked up. Choose Connect Power.";
             bool on = PoweredBySolve(tile);
@@ -524,13 +651,26 @@ namespace GameDevTV.RTS.MainGame
                 return SolarDarkened
                     ? $"NO POWER: hooked up to the Starship, but the ship battery is offline in the storm ({kw} kW)."
                     : $"NO POWER: hooked up to the Starship, but the ship battery is empty ({kw} kW).";
-            return $"NO POWER: {src} is overloaded. It needs {kw} kW more ({g.WantedKw} kW hooked up, {g.GeneratorKw + (g.HasShip && ShipBatteryOnline ? MainGameData.ShipBatteryMaxKw : 0)} kW available).";
+            // HGW-180: say plainly that every source on the grid shares one pool, and point at Best Power Routing.
+            int availKw = g.GeneratorKw + (g.HasShip && ShipBatteryOnline ? MainGameData.ShipBatteryMaxKw : 0);
+            string storm = g.HasShip && SolarDarkened ? " The ship battery is offline in the storm." : "";
+            return $"NO POWER: {src} is overloaded: {availKw} kW supply vs {g.WantedKw} kW use ({Math.Max(0, g.WantedKw - availKw)} kW short), so this {kw} kW load is off.{storm} "
+                + "All sources on one grid share one pool, so more hookups add no kW. Choose Best Power Routing.";
         }
 
         string SourceText(PowerGridInfo g)
         {
+            // HGW-180: "3 Windmills + 3 Kilopower Units", not every name repeated.
+            var counts = new Dictionary<string, int>();
+            var order = new List<string>();
+            foreach (int i in g.Generators)
+            {
+                string n = BuildingNameOn(i);
+                if (!counts.ContainsKey(n)) { counts[n] = 0; order.Add(n); }
+                counts[n]++;
+            }
             var names = new List<string>();
-            foreach (int i in g.Generators) names.Add(BuildingNameOn(i));
+            foreach (string n in order) names.Add(counts[n] == 1 ? n : $"{counts[n]} {n}s");
             if (g.HasShip && (g.BatteryKw > 0 || names.Count == 0)) names.Add("the Starship battery");
             if (names.Count == 0) return "no source";
             return string.Join(" + ", names);
@@ -553,7 +693,14 @@ namespace GameDevTV.RTS.MainGame
                 foreach (int i in g.Generators)
                     sb.Append($"\nOn this grid: {BuildingNameOn(i)} {PowerFor(Board.At(i))} kW");
             }
-            if (ShipOnGeneratorPower()) return sb.ToString();
+            if (ShipOnGeneratorPower()) return MainGameOutpostHub.Relabel(sb.ToString());
+            if (ActiveCampIndex != 0)
+            {
+                sb.Append(AnyGeneratorOnBoard()
+                    ? "\nNot on generator power yet: choose Connect Power to run a cable to a generator."
+                    : "\nBuild a power generator (Solar Array, Windmill, or Reactor), then Connect Power here to run the outpost off it.");
+                return MainGameOutpostHub.Relabel(sb.ToString());
+            }
             sb.Append(AnyGeneratorOnBoard()
                 ? "\nNot on generator power yet: choose Connect Power to run a cable to a generator."
                 : "\nDeploy the Kilopower Unit from the cargo hold, then Connect Power here to run the ship off it.");
@@ -570,6 +717,7 @@ namespace GameDevTV.RTS.MainGame
             var t = Board.At(tile);
             if (!MainGameData.Get(t.Building).NeedsPower) return "";
             if (PowerSwitchedOff(tile)) return "SWITCHED OFF"; // item 46
+            if (t.Broken) return ""; // HGW-180: broken, not a power problem
             if (PoweredBySolve(tile)) return "";
             var g = PowerGridAt(tile);
             if (g == null || (!g.HasShip && g.Generators.Count == 0)) return "NOT CABLED";
@@ -617,9 +765,33 @@ namespace GameDevTV.RTS.MainGame
         {
             int lvl = ShipBatteryAlertLevel();
             if (lvl == 0) return "";
-            string fix = AnyGeneratorOnBoard()
-                ? "Right-click the Starship and choose Connect Power to cable it to the Kilopower or another generator."
-                : "Deploy the Kilopower Unit from the cargo hold, then right-click the Starship and choose Connect Power.";
+            var sum = GetPowerSummary();
+            string fix;
+            if (sum.ScrammedReactors.Count > 0)
+            {
+                string rName = BuildingNameOn(sum.ScrammedReactors[0]);
+                fix = $"{rName} is SCRAMMED (0 kW) — an Engineer will restart it; link another generator or shed non-essential load.";
+            }
+            else if (!sum.ShipHasGenerator)
+            {
+                fix = AnyGeneratorOnBoard()
+                    ? "Right-click the Starship and choose Connect Power to cable it to the Kilopower or another generator."
+                    : "Deploy the Kilopower Unit from the cargo hold, then right-click the Starship and choose Connect Power.";
+            }
+            else if (sum.UnconnectedGenerators.Count > 0)
+            {
+                int gTile = sum.UnconnectedGenerators[0];
+                int gKw = PowerFor(Board.At(gTile));
+                fix = $"Link your idle {BuildingNameOn(gTile)} (+{gKw} kW) to the Ship Grid (click Apply Best Power Route).";
+            }
+            else if (sum.OffShipSpareKw > 0)
+            {
+                fix = $"Link your spare +{sum.OffShipSpareKw} kW generator grid to the Ship Grid (click Apply Best Power Route).";
+            }
+            else
+            {
+                fix = $"Build another generator ({sum.ShipSupplyKw} kW supply / {sum.ShipLoadKw} kW use, short {sum.ShipShortKw} kW).";
+            }
             if (lvl == 4) return "SHIP BATTERY EMPTY: everything hooked up to the ship has no power. " + fix;
             string head = $"SHIP BATTERY {ShipBatteryPercent}%: {Kwh(ShipBatteryKwh)}, {ShipBatteryDrawKw()} kW draw, {HoursLeftText(ShipBatteryHoursLeft())}.";
             string rest = head.Substring("SHIP BATTERY ".Length);
@@ -687,6 +859,12 @@ namespace GameDevTV.RTS.MainGame
             switch (MainGameStep)
             {
                 case 0:
+                    // HGW-195: once the Kilopower is out of the hold or cabled to the ship, this line is stale;
+                    // the Kilopower day-1 line (or nothing) takes over.
+                    if (KilopowerOnShipGrid()) return "";
+                    if (!KilopowerInCargo || CountFinished(MainGameBuildingId.Kilopower) > 0) return "";
+                    foreach (var ks in Board.Sites)
+                        if (ks.Id == MainGameBuildingId.Kilopower) return "";
                     return "The ship battery powers the camp for now. The Kilopower Unit is in the cargo hold.";
                 case 1:
                 case 2:

@@ -30,6 +30,8 @@ namespace GameDevTV.RTS.MainGame
         public bool scrammedThisStorm;
         // PK t606u: piled foundation on thawed ground. Old slots read false.
         public bool piled;
+        // Repair sign-off: player approved the repair / restart. Old slots have no repairSignoffSaved and load as approved.
+        public bool repairApproved;
     }
 
     [Serializable]
@@ -116,6 +118,10 @@ namespace GameDevTV.RTS.MainGame
     [Serializable]
     public class MainGameColonySnapshot
     {
+        // Repair sign-off: written by new saves; false in old slots (their broken/scrammed buildings load as approved).
+        public bool repairSignoffSaved;
+        // Outpost Command Center: built on this outpost camp (per-camp snapshot). False in old slots: landing pad.
+        public bool outpostCommandCenterBuilt;
         /// <summary>Part C (2026-12-11): tile repairs are stored in crew-hours (older saves stored weeks).</summary>
         public bool repairsInCrewHours;
         /// <summary>Part C: research lab-hours toward the next point.</summary>
@@ -327,6 +333,8 @@ namespace GameDevTV.RTS.MainGame
         public int[] powerSetOff = new int[0];
         public int[] powerSetPriority = new int[0];
         public int[] cableRunTiles = new int[0];
+        // HGW-180: buildings the player disconnected, as (building tile, building id, linked tile) triples. Old slots read empty.
+        public int[] powerUnplugged = new int[0];
         // Prologue power cords on the ship (Brian t737u). -1 in old slots = the full starting stock.
         public int shipCordsLeft = -1;
         // Ship cord tiles paid for the cable job in progress (for refunds). Old slots read 0.

@@ -36,9 +36,9 @@ namespace GameDevTV.RTS.MainGame
         {
             float w = MainGameDayNight.StormBlend;
             var cam = Camera.main;
-            if (!MainGameController.IsActive || cam == null)
+            if (!MainGameController.IsActive || cam == null || MainGameSpectate.IsInsideEnclosedInterior)
             {
-                if (root != null) root.SetActive(false);
+                if (root != null && root.activeSelf) root.SetActive(false);
                 return;
             }
             if (w <= 0.001f)

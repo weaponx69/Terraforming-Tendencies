@@ -71,21 +71,42 @@ namespace GameDevTV.RTS.MainGame
             return " 3) Tap Pressurized Rover in the MOBILITY column (6 pts, about 12 workdays with one Scientist).";
         }
 
-        /// <summary>Short reason for the small Found camp button.</summary>
+        /// <summary>
+        /// Short reason for the small Found camp button: always ONE short line (under ~32 chars) so the label can never
+        /// spill out of the button. The full WhyCannotFoundCamp explanation is shown in the note band under the buttons.
+        /// </summary>
         public string FoundCampShortWhy(int index)
         {
             string why = WhyCannotFoundCamp(index);
             if (why.Length == 0) return why;
+            if (why.StartsWith("Finish the prologue")) return "Finish the prologue first";
+            if (why.StartsWith("No such sector")) return "No such sector";
+            if (why.StartsWith("This is your home camp")) return "This is your home camp";
+            if (why.StartsWith("You already have a camp")) return "Camp already here";
+            if (why.StartsWith("The crew is on the way"))
+            {
+                var sec = index >= 0 && index < planetSectors.Count ? planetSectors[index] : null;
+                int days = sec != null ? sec.TravelShiftsLeft * 7 : 0;
+                return days > 0 ? $"Crew on the way ({days} day{(days == 1 ? "" : "s")})" : "Crew on the way";
+            }
+            if (why.StartsWith("Too far")) return "Too far";
+            if (why.Contains("needs to keep at least")) return $"Keep {MainGamePlanetData.HomeMinimumCrew} crew at home";
+            if (why.Contains("idle colonists"))
+                return $"Need {MainGamePlanetData.CampCrew} idle crew (have {CampVolunteers().Count})";
             int mats = GetStock(MainGameResourceId.Minerals);
-            if (mats < MainGamePlanetData.CampMaterialsCost && why.StartsWith("Needs ") && why.Contains(" Materials (you have"))
-                return $"Not enough Materials: need {MainGamePlanetData.CampMaterialsCost}, you have {mats}";
+            if (why.StartsWith("Not enough Materials"))
+                return $"Need {MainGamePlanetData.CampMaterialsCost} Materials (have {mats})";
+            if (why.Contains("rations to pack"))
+                return $"Need {MainGamePlanetData.CampRationsPacked} rations (have {AvailableRations})";
             var v = VehicleFor(index);
             if (!HasVehicle(v) && why.Contains(VehicleName(v)))
             {
-                bool researched = Research != null && Research.IsUnlocked(NodeForVehicle(v));
-                return researched ? $"Needs a {VehicleName(v)}: build one (top of map)" : $"Needs a {VehicleName(v)}: see the steps at the top";
+                string n = VehicleName(v);
+                return v == MainGameVehicle.Hopper ? "Need Hopper" : "Need Pressurized Rover";
             }
-            return why;
+            if (why.Contains("under repair")) return $"{VehicleName(v)} under repair";
+            if (why.Contains("methane")) return "Need more trip fuel";
+            return why.Length <= 32 ? why : "Can't found camp yet";
         }
 
         /// <summary>Long teaching text for the Planet Map detail panel while a new camp cannot be founded.</summary>

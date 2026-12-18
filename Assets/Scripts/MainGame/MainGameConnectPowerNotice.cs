@@ -51,8 +51,9 @@ namespace GameDevTV.RTS.MainGame
                 if (!ColonistsWorking)
                     return $"The crew is stopped until Satisfaction reaches {MainGameData.WorkThreshold}.";
                 int free = FreeCableBuilders();
-                if (free < ConnectPowerCrewSize)
-                    return $"No cable crew free: {what} needs {ConnectPowerCrewSize} free builders, {free} free"
+                int needCrew = EffectiveCableCrewSize;
+                if (free < needCrew)
+                    return $"No cable crew free: {what} needs {needCrew} free {(needCrew == 1 ? "builder" : "builders")}, {free} free"
                         + RefusersFor(BuilderSlot, null) + ". Wait for a builder to finish, then confirm.";
                 return "";
             }
@@ -73,7 +74,7 @@ namespace GameDevTV.RTS.MainGame
             {
                 if (tile < 0 || tile >= Board.Tiles.Count) return "building";
                 var id = Board.At(tile).Building;
-                return id == MainGameBuildingId.CommandPost ? "Starship" : MainGameData.Get(id).DisplayName;
+                return id == MainGameBuildingId.CommandPost ? MainGameOutpostHub.HubName : MainGameData.Get(id).DisplayName;
             }
 
             /// <summary>Lasting GUIDE line: the last refused cable start, or why a confirmed cable job is not moving.</summary>
@@ -84,8 +85,8 @@ namespace GameDevTV.RTS.MainGame
                     string stall = "";
                     if (HazardPauseShifts > 0) stall = "the cable crew is sheltering from the storm, laying resumes after it";
                     else if (!ColonistsWorking) stall = $"the cable crew is stopped until Satisfaction reaches {MainGameData.WorkThreshold}";
-                    else if (CableCrewCount() < ConnectPowerCrewSize)
-                        stall = $"waiting for free builders ({CableCrewCount()}/{ConnectPowerCrewSize} on the cable crew)";
+                    else if (CableCrewCount() < EffectiveCableCrewSize)
+                        stall = $"waiting for free builders ({CableCrewCount()}/{EffectiveCableCrewSize} on the cable crew)";
                     if (stall.Length == 0) return "";
                     return $"CABLE: The cable to the {CableJobTargetName()} is not being laid: {stall}.";
                 }

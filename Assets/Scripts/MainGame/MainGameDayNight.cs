@@ -222,8 +222,10 @@ namespace GameDevTV.RTS.MainGame
             RenderSettings.fogColor = h;
             if (baseFogEnd > 0f)
             {
-                RenderSettings.fogStartDistance = Mathf.Lerp(baseFogStart, StormFogStart, storm);
-                RenderSettings.fogEndDistance = Mathf.Lerp(baseFogEnd, StormFogEnd, storm);
+                // HGW-189: keep outdoor dust-storm fog out of enclosed 1st-person interiors.
+                bool indoor = MainGameSpectate.IsInsideEnclosedInterior;
+                RenderSettings.fogStartDistance = indoor ? Mathf.Max(baseFogStart, 80f) : Mathf.Lerp(baseFogStart, StormFogStart, storm);
+                RenderSettings.fogEndDistance = indoor ? Mathf.Max(baseFogEnd, 400f) : Mathf.Lerp(baseFogEnd, StormFogEnd, storm);
             }
 
             GameDevTV.RTS.Environment.ClimateVisualStages.ApplyRuntimeSkybox(skyProgress, z, h, sunset);

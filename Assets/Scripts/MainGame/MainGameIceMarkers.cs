@@ -840,6 +840,12 @@ namespace GameDevTV.RTS.MainGame
             var shader = Shader.Find("Universal Render Pipeline/Unlit")
                          ?? Shader.Find("Unlit/Color")
                          ?? Shader.Find("Standard");
+            if (shader == null) shader = GameDevTV.RTS.Utilities.TTShader.Unlit();
+            if (shader == null)
+            {
+                Debug.LogWarning("[MainGameIceMarkers] No shader available for ice marker material.");
+                return null;
+            }
             var m = new Material(shader);
             if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", c);
             if (m.HasProperty("_Color")) m.SetColor("_Color", c);

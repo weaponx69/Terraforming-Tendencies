@@ -29,6 +29,7 @@ namespace GameDevTV.RTS.MainGame
         /// <summary>Materials a tile. The old card was 4 Materials per cable that reached 2 tiles.</summary>
         public const int ConnectPowerCostPerTile = MainGameData.PowerCableMineralCost / 2;
         public const int ConnectPowerCrewSize = 2;
+        int EffectiveCableCrewSize => (ActiveCampIndex != 0 && Roster.Count <= 4) ? 1 : ConnectPowerCrewSize;
 
         // Brian t461u (2026-12-11): cable laying is velocity based, in colony time, not a weekly lump.
         // The crew walks out, hooks up at the source (30 s), rolls the spool out at 0.7 m/s along the route, hooks up at
@@ -134,7 +135,7 @@ namespace GameDevTV.RTS.MainGame
             if (cableJob == null) return false;
             float u = CableUnspoolSeconds(cableJob.Route.Count);
             float t = cableJob.Elapsed;
-            if (CableCrewCount() < ConnectPowerCrewSize || !CableCrewArrived()) phase = CableLayPhase.Walking;
+            if (CableCrewCount() < EffectiveCableCrewSize || !CableCrewArrived()) phase = CableLayPhase.Walking;
             else if (t < CableHookupSeconds) phase = CableLayPhase.SourceHookup;
             else if (t < CableHookupSeconds + u) phase = CableLayPhase.Unspooling;
             else phase = CableLayPhase.TargetHookup;
@@ -152,8 +153,8 @@ namespace GameDevTV.RTS.MainGame
             if (HazardPauseShifts > 0) return "Cable crew sheltering from the storm, laying resumes after it";
             if (!ColonistsWorking) return $"Cable crew stopped until Satisfaction reaches {MainGameData.WorkThreshold}";
             int crewNow = CableCrewCount();
-            if (crewNow < ConnectPowerCrewSize)
-                return $"Cable job waiting for a free builder ({crewNow}/{ConnectPowerCrewSize} crew)";
+            if (crewNow < EffectiveCableCrewSize)
+                return $"Cable job waiting for a free builder ({crewNow}/{EffectiveCableCrewSize} crew)";
             if (MainGameWorkday.OffDuty)
                 return phase == CableLayPhase.Walking
                     ? "Cable crew off duty, they head out at the next work block"
@@ -198,7 +199,7 @@ namespace GameDevTV.RTS.MainGame
         {
             if (cableJob == null || cableJob.Target < 0 || cableJob.Target >= Board.Tiles.Count) return "building";
             var id = Board.At(cableJob.Target).Building;
-            return id == MainGameBuildingId.CommandPost ? "Starship" : MainGameData.Get(id).DisplayName;
+            return id == MainGameBuildingId.CommandPost ? MainGameOutpostHub.HubName : MainGameData.Get(id).DisplayName;
         }
 
         // ── Sources ─────────────────────────────────────────────────────────
@@ -350,7 +351,7 @@ namespace GameDevTV.RTS.MainGame
             }
             if (starship && !AnyGeneratorOnBoard() && !(cableJob != null))
             {
-                reason = "The Starship runs on its own battery until a generator exists. Build a Kilopower Unit, Windmill or Solar Array first.";
+                reason = MainGameOutpostHub.Relabel("The Starship runs on its own battery until a generator exists. Build a Kilopower Unit, Windmill or Solar Array first.");
                 return false;
             }
             if (cableJob != null)
@@ -458,8 +459,9 @@ namespace GameDevTV.RTS.MainGame
 
         List<MainGameColonist> PickCableCrew()
         {
-            var picked = new List<MainGameColonist>(ConnectPowerCrewSize);
-            for (int i = 0; i < ConnectPowerCrewSize; i++)
+            int need = EffectiveCableCrewSize;
+            var picked = new List<MainGameColonist>(need);
+            for (int i = 0; i < need; i++)
             {
                 var c = PickFor(BuilderSlot, picked);
                 if (c == null) return null;
@@ -491,7 +493,7 @@ namespace GameDevTV.RTS.MainGame
                 int free = 0;
                 foreach (var c in Roster)
                     if (CanTakeNewJob(c) && (c.Traits & BuilderSlot) != 0) free++;
-                message = $"No cable crew free: Connect Power needs {ConnectPowerCrewSize} free builders, {free} free"
+                message = $"No cable crew free: Connect Power needs {EffectiveCableCrewSize} free {(EffectiveCableCrewSize == 1 ? "builder" : "builders")}, {free} free"
                     + RefusersFor(BuilderSlot, null) + ".";
                 NoteCableStartFailure(target, link, message); // t732u
                 return false;
@@ -523,7 +525,7 @@ namespace GameDevTV.RTS.MainGame
         void TryCrewCableJob(List<string> log)
         {
             if (cableJob == null) return;
-            int need = ConnectPowerCrewSize - CableCrewCount();
+            int need = EffectiveCableCrewSize - CableCrewCount();
             int tile = cableJob.Route[0]; // the crew stays on the line; the dots follow the cable end from here
             while (need > 0)
             {
@@ -590,12 +592,12 @@ namespace GameDevTV.RTS.MainGame
                 EndCableJob();
                 return;
             }
-            if (CableCrewCount() < ConnectPowerCrewSize) TryCrewCableJob(log);
+            if (CableCrewCount() < EffectiveCableCrewSize) TryCrewCableJob(log);
             if (!advance) return;
             if (HazardPauseShifts > 0)
                 log?.Add("Cable laying paused — the crew is sheltering from the solar radiation storm.");
-            else if (CableCrewCount() < ConnectPowerCrewSize)
-                log?.Add($"Cable crew waited — needs {ConnectPowerCrewSize} free builders ({CableStatusText()}).");
+            else if (CableCrewCount() < EffectiveCableCrewSize)
+                log?.Add($"Cable crew waited — needs {EffectiveCableCrewSize} free builders ({CableStatusText()}).");
         }
 
         /// <summary>
@@ -610,8 +612,8 @@ namespace GameDevTV.RTS.MainGame
             if (!ColonistsWorking || HazardPauseShifts > 0) return false;
             int target = cableJob.Target;
             if (target < 0 || target >= Board.Tiles.Count || Board.At(target).Building == MainGameBuildingId.None) return false;
-            if (CableCrewCount() < ConnectPowerCrewSize) TryCrewCableJob(null);
-            if (CableCrewCount() < ConnectPowerCrewSize || !CableCrewArrived()) return false;
+            if (CableCrewCount() < EffectiveCableCrewSize) TryCrewCableJob(null);
+            if (CableCrewCount() < EffectiveCableCrewSize || !CableCrewArrived()) return false;
 
             int n = cableJob.Route.Count;
             float spool = CableUnspoolSeconds(n);
@@ -637,6 +639,7 @@ namespace GameDevTV.RTS.MainGame
                 RecordCableRun(cableJob.Route); // item 46: Disconnect takes up this run as one piece
                 EndCableJob();
                 AssignJobs(null);
+                DrainAutoCableQueue();
                 return true;
             }
             TryGetCableLay(out var phaseNow, out _);
@@ -648,9 +651,87 @@ namespace GameDevTV.RTS.MainGame
 
         // ── Save / reset ────────────────────────────────────────────────────
 
+        // ── HGW-197: Auto-queue cabling for newly finished generators & powered buildings ──
+
+        public const int AutoCableMaxTiles = 16;
+        readonly List<int> autoCableQueue = new();
+
+        public void TryAutoCableOnFinished(int tile, List<string> log = null)
+        {
+            if (!RealtimeClock) return;
+            if (tile < 0 || tile >= Board.Tiles.Count) return;
+            var t = Board.At(tile);
+            if (t.Building == MainGameBuildingId.None
+                || t.Building == MainGameBuildingId.CommandPost
+                || t.Building == MainGameBuildingId.PowerCable
+                || t.Broken || SiteOnTile(tile) || IsUnplugged(tile))
+                return;
+
+            EnsurePowerSolved();
+            bool isGen = IsGeneratorTile(t) && GeneratorOffShipGrid(tile);
+            bool isConsumer = !isGen && MainGameData.Get(t.Building).NeedsPower && NeedsPowerConnection(tile);
+            if (!isGen && !isConsumer) return;
+
+            if (cableJob != null)
+            {
+                if (cableJob.Target != tile && !autoCableQueue.Contains(tile))
+                    autoCableQueue.Add(tile);
+                return;
+            }
+
+            int ship = ShipTile();
+            MainGameCablePlan plan;
+            string reason;
+            bool ok;
+            if (isGen)
+            {
+                if (ship < 0) return;
+                ok = PlanPowerLink(tile, ship, out plan, out reason);
+            }
+            else
+            {
+                ok = PlanConnectPower(tile, out plan, out reason);
+            }
+
+            string bName = BuildingNameOn(tile);
+            if (ok && plan != null && plan.Route.Count > 0)
+            {
+                if (plan.Route.Count <= AutoCableMaxTiles && ShipCordsLeft >= plan.Route.Count)
+                {
+                    if (TryStartConnectPower(tile, isGen ? ship : -1, isGen, out _))
+                    {
+                        string note = $"Auto-cabling {bName} to {(isGen ? "Ship Grid" : "power")} ({plan.Route.Count} tiles, ship cords).";
+                        log?.Add(note);
+                        PowerNote(note);
+                        MainGamePowerCableVisuals.Refresh(MainGameController.Instance);
+                    }
+                    return;
+                }
+                string why = ShipCordsLeft < plan.Route.Count
+                    ? $"needs {plan.Route.Count} cable tiles ({ShipCordsLeft} ship cords left)"
+                    : $"{plan.Route.Count} tiles from grid";
+                PowerNote($"{bName} finished — not auto-cabled ({why}). Click Apply Best Power Route or right-click to cable.");
+            }
+            else if (!string.IsNullOrEmpty(reason))
+            {
+                PowerNote($"{bName} finished — needs cable ({reason}).");
+            }
+        }
+
+        void DrainAutoCableQueue()
+        {
+            while (cableJob == null && autoCableQueue.Count > 0)
+            {
+                int next = autoCableQueue[0];
+                autoCableQueue.RemoveAt(0);
+                TryAutoCableOnFinished(next, null);
+            }
+        }
+
         void ResetConnectPowerForNewRun()
         {
             cableJob = null;
+            autoCableQueue.Clear();
             ResetPowerRouting();
         }
 
@@ -670,6 +751,7 @@ namespace GameDevTV.RTS.MainGame
         public void RestoreConnectPowerFrom(MainGameColonySnapshot s, Func<int, int> map)
         {
             cableJob = null;
+            autoCableQueue.Clear();
             RestorePowerRoutingFrom(s, map);
             if (s == null || !s.cableJobActive || s.cableJobRoute == null || s.cableJobRoute.Length == 0) return;
             int target = map != null ? map(s.cableJobTarget) : s.cableJobTarget;

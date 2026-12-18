@@ -648,6 +648,8 @@ namespace GameDevTV.RTS.MainGame
                 if (t.Building != id || t.Broken) continue;
                 if (CountCrew(t.Index, ColonistState.Operating) > 0) continue;
                 var c = PickFor(slot, null);
+                if (c == null && id == MainGameBuildingId.Greenhouse)
+                    c = PickFor(~ColonistTrait.None, null);
                 if (c == null) continue;
                 c.TrySetState(ColonistState.Operating, Week, t.Index);
             }
@@ -791,17 +793,10 @@ namespace GameDevTV.RTS.MainGame
                 }
             }
 
-            var op = OperatorFor(id);
-            if (id == MainGameBuildingId.Greenhouse)
+            if (id == MainGameBuildingId.Greenhouse && Roster.Count == 0)
             {
-                bool any = false;
-                foreach (var c in Roster)
-                    if ((c.Traits & op) != 0) { any = true; break; }
-                if (!any)
-                {
-                    reason = $"No one can run a {name} — it needs a Grower or a Generalist.";
-                    return false;
-                }
+                reason = $"No one is here to run a {name}.";
+                return false;
             }
             return true;
         }
@@ -1360,7 +1355,13 @@ namespace GameDevTV.RTS.MainGame
                     Add(list, "food", weeks < 2f ? 2 : 1, $"Rations run out in about {weeks * 7f:0.#} days — {FoodFix()}");
             }
             if (food + yield >= foodNeed && CountFinished(MainGameBuildingId.Greenhouse) > 0 && ForecastGreenhouseYield() == 0 && ColonistsWorking)
-                Add(list, "greenhouse", 1, "Solar Greenhouse will sit idle — no free Grower or Generalist.");
+            {
+                bool anyPowered = false;
+                foreach (var gt in Board.Tiles)
+                    if (gt.Building == MainGameBuildingId.Greenhouse && !gt.Broken && IsPowered(gt.Index)) { anyPowered = true; break; }
+                if (anyPowered)
+                    Add(list, "greenhouse", 1, "Solar Greenhouse will sit idle — no free colonist to staff it.");
+            }
 
             // Water: tanks + Command Post + recycled waste, then only spare ice above the processor's.
             int waterNeed = n * MainGameData.WaterPerColonistPerWeek;
@@ -1541,12 +1542,13 @@ namespace GameDevTV.RTS.MainGame
         int ForecastGreenhouseYield()
         {
             if (!ColonistsWorking) return 0;
-            bool growerFree = false, generalistFree = false;
+            bool growerFree = false, generalistFree = false, otherFree = false;
             foreach (var c in Roster)
             {
                 if (!CanTakeNewJob(c)) continue;
                 if (c.Has(ColonistTrait.Grower)) growerFree = true;
                 else if (c.Has(ColonistTrait.Generalist)) generalistFree = true;
+                else otherFree = true;
             }
             int yield = 0;
             foreach (var t in Board.Tiles)
@@ -1556,6 +1558,7 @@ namespace GameDevTV.RTS.MainGame
                 if (op != null) yield += GreenhouseYieldFor(op, t.UpgradeTier);
                 else if (growerFree) { yield += GreenhouseYieldForTrait(ColonistTrait.Grower, MainGameData.ColonistSkillTrained, t.UpgradeTier); growerFree = false; }
                 else if (generalistFree) { yield += GreenhouseYieldForTrait(ColonistTrait.Generalist, MainGameData.ColonistSkillTrained, t.UpgradeTier); generalistFree = false; }
+                else if (otherFree) { yield += GreenhouseYieldForTrait(ColonistTrait.Generalist, MainGameData.ColonistSkillTrained, t.UpgradeTier); otherFree = false; }
             }
             return yield;
         }
@@ -1627,10 +1630,17 @@ namespace GameDevTV.RTS.MainGame
             return "the Solar Greenhouse card unlocks when the beds goal is done.";
         }
 
-        string RestFix() =>
-            CanSuggestBuilding(MainGameBuildingId.Commons)
+        string RestFix()
+        {
+            // An Urban Green Commons that is already built or building is not the fix (it may just be unpowered),
+            // so don't ask the player to build one they already have.
+            if (CountFinished(MainGameBuildingId.Commons) > 0) return "";
+            foreach (var s in Board.Sites)
+                if (s.Id == MainGameBuildingId.Commons) return "";
+            return CanSuggestBuilding(MainGameBuildingId.Commons)
                 ? "A Commons would make our days off count."
                 : "";
+        }
 
         bool CanSuggestBuilding(MainGameBuildingId id)
         {
@@ -1712,12 +1722,64 @@ namespace GameDevTV.RTS.MainGame
             sb.AppendLine();
         }
 
+        /// <summary>
+        /// Item 57: plain-words activity for the colonist hover tooltip ("Surveying", "Repairing Windmill",
+        /// "Laying power cable", "Unloading cargo pod", "Operating Oxygen Generator", "Sick — Quarantined (3 days left)"...).
+        /// </summary>
+        public string ColonistActivityText(MainGameColonist c)
+        {
+            if (c == null) return "";
+            switch (c.State)
+            {
+                case ColonistState.Building:
+                {
+                    if (IsHydroRackBuilder(c))
+                        return HydroJobActive
+                            ? $"Fitting Hydroponics Rack {HydroJobRack() + 1}"
+                            : $"Fitting {QuartersName(CrewQuartersJob())}";
+                    if (IsCableCrew(c)) return "Laying power cable to the " + CableJobTargetName();
+                    string repair = RepairJobLabel(c.JobTile);
+                    if (repair != null) return repair;
+                    string site = null;
+                    foreach (var st in Board.Sites)
+                        if (st.Tile == c.JobTile) { site = MainGameData.Get(st.Id).DisplayName; break; }
+                    if (site == null && c.JobTile >= 0 && c.JobTile < Board.Tiles.Count
+                        && Board.Tiles[c.JobTile].Building != MainGameBuildingId.None)
+                        site = MainGameData.Get(Board.Tiles[c.JobTile].Building).DisplayName;
+                    return "Building " + (site ?? "a pad");
+                }
+                case ColonistState.Operating:
+                {
+                    var tile = c.JobTile >= 0 && c.JobTile < Board.Tiles.Count ? Board.Tiles[c.JobTile] : null;
+                    return "Operating " + (tile != null ? MainGameData.Get(tile.Building).DisplayName : "a building");
+                }
+                case ColonistState.Surveying: return "Surveying";
+                case ColonistState.SuitingUp: return "Suiting up for the survey";
+                case ColonistState.Researching: return "Researching";
+                case ColonistState.Resting: return "Resting";
+                case ColonistState.Sick:
+                {
+                    int days = CycleDays(Math.Max(0, c.SickWeeksLeft));
+                    return days > 0
+                        ? $"Sick — Quarantined ({days} {(days == 1 ? "day" : "days")} left)"
+                        : "Sick — Quarantined";
+                }
+                default:
+                    if (IsPodCrew(c))
+                    {
+                        TryGetPodCrewLeg(c.Id, out _, out bool salvage);
+                        return salvage ? "Salvaging cargo pod" : "Unloading cargo pod";
+                    }
+                    return "Idle";
+            }
+        }
+
         // ── Map dots (MainGameColonistDots reads these; no Unity calls here) ─────
 
         /// <summary>
         /// Tile a colonist's map dot belongs on: the build pad or building they run, the Survey Team's
         /// current trail tile, a bed when resting, else their home (a finished Habitat Domes, or the
-        /// Command Post if none are finished). Idle, suiting up, research, and sick use home.
+        /// Command Post if none are finished). Idle, suiting up, and research use home; sick go to the Starship (item 59).
         /// </summary>
         public int ColonistDotTile(MainGameColonist c, int homeTile, int restTile, int surveyTile)
         {
@@ -1735,6 +1797,9 @@ namespace GameDevTV.RTS.MainGame
                 case ColonistState.Idle:
                     // PK item 49: cargo pod haulers work out of the Starship's door.
                     return IsPodCrew(c) ? HomeTileIndex() : home;
+                case ColonistState.Sick:
+                    // Item 59: sick crew quarantine in the Starship Rest & Med Bay, not in a shared Habitat Dome.
+                    return HomeTileIndex();
                 default:
                     return home;
             }
@@ -2353,6 +2418,13 @@ namespace GameDevTV.RTS.MainGame
             return true;
         }
 
+        bool RosterHasTrait(ColonistTrait trait)
+        {
+            foreach (var c in Roster)
+                if (c.Has(trait)) return true;
+            return false;
+        }
+
         public string CrewRequestRefusal(ColonistTrait trait)
         {
             if ((int)trait == 0 || Array.IndexOf(RequestableTraits, trait) < 0)
@@ -2380,9 +2452,16 @@ namespace GameDevTV.RTS.MainGame
             int food = AvailableRations;
             if (foodNeed > yield)
             {
+                bool needsFirstGrower = trait == ColonistTrait.Grower && !RosterHasTrait(ColonistTrait.Grower);
+                float minWeeks = needsFirstGrower ? 1f : 3f;
                 float weeks = food / (float)(foodNeed - yield);
-                if (food + yield < foodNeed || weeks < 3f)
-                    return $"Food would last only {(food + yield < foodNeed ? 0 : weeks * 7f):0.#} days with one more person ({food} rations, the colony would eat {MainGameColony.PerDay(foodNeed)} a day). Build a Solar Greenhouse first.";
+                if (food + yield < foodNeed || weeks < minWeeks)
+                {
+                    string buildHint = ActiveCampIndex != 0 && !AnyHydroRackComplete
+                        ? "Build a Hydroponics Rack (right-click Command Center) or Solar Greenhouse first."
+                        : "Build a Solar Greenhouse first.";
+                    return $"Food would last only {(food + yield < foodNeed ? 0 : weeks * 7f):0.#} days with one more person ({food} rations, the colony would eat {MainGameColony.PerDay(foodNeed)} a day). {buildHint}";
+                }
             }
             int have = GetStock(MainGameResourceId.Minerals);
             if (have < MainGameData.CrewRequestMaterialsCost)

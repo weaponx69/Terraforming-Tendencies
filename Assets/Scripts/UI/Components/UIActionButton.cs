@@ -194,6 +194,7 @@ namespace GameDevTV.RTS.UI.Components
                     GameDevTV.RTS.MainGame.MainGameBuildingId.Kilopower => GameDevTV.RTS.MainGame.MainGameColony.KilopowerBadgeText(),
                     GameDevTV.RTS.MainGame.MainGameBuildingId.ColonyReactor => GameDevTV.RTS.MainGame.MainGameColony.ColonyReactorBadgeText(),
                     GameDevTV.RTS.MainGame.MainGameBuildingId.PowerCable => GameDevTV.RTS.MainGame.MainGameColony.PowerCableBadgeText(),
+                    GameDevTV.RTS.MainGame.MainGameBuildingId.GhgFactory => GameDevTV.RTS.MainGame.MainGameColony.GhgFactoryBadgeText(),
                     _ => null
                 };
                 if (tb != null)
@@ -348,8 +349,9 @@ namespace GameDevTV.RTS.UI.Components
             costLabel.overflowMode = TextOverflowModes.Overflow;
             if (label != null && label.font != null) costLabel.font = label.font;
             RectTransform costRt = costLabel.rectTransform;
+            // Left half only: the top-right goal / "+N POWER" badge owns the right half, so they never collide.
             costRt.anchorMin = new Vector2(0.04f, 0.70f);
-            costRt.anchorMax = new Vector2(0.62f, 0.98f);
+            costRt.anchorMax = new Vector2(0.50f, 0.98f);
             costRt.offsetMin = Vector2.zero;
             costRt.offsetMax = Vector2.zero;
             costRt.pivot = new Vector2(0f, 1f);
@@ -575,7 +577,8 @@ namespace GameDevTV.RTS.UI.Components
             if (!string.IsNullOrEmpty(cargoText) && isActive && costLabel != null && cost <= 0)
             {
                 costLabel.gameObject.SetActive(true);
-                costLabel.text = cargoText.Replace(" · ", "\n");
+                // HGW-195: break "Ship cargo (N left)" so the cost lines stay left of the +POWER badge.
+                costLabel.text = cargoText.Replace(" · ", "\n").Replace("Ship cargo (", "Ship cargo\n(");
                 costLabel.color = new Color(0.62f, 0.9f, 1f, 1f);
                 return;
             }
@@ -724,10 +727,13 @@ namespace GameDevTV.RTS.UI.Components
             goalBadge.alignment = TextAlignmentOptions.TopRight;
             goalBadge.richText = true;
             goalBadge.raycastTarget = false;
+            goalBadge.enableAutoSizing = true;
+            goalBadge.fontSizeMin = 8f;
+            goalBadge.fontSizeMax = 14f;
 
             RectTransform rt = goalBadge.rectTransform;
-            rt.anchorMin = new Vector2(0.05f, 0.86f);
-            rt.anchorMax = new Vector2(0.95f, 0.98f);
+            rt.anchorMin = new Vector2(0.50f, 0.70f);
+            rt.anchorMax = new Vector2(0.96f, 0.98f);
             rt.offsetMin = Vector2.zero;
             rt.offsetMax = Vector2.zero;
 
@@ -744,7 +750,7 @@ namespace GameDevTV.RTS.UI.Components
         {
             if (goalBadge == null) return;
             RectTransform rt = goalBadge.rectTransform;
-            rt.anchorMin = new Vector2(0.04f, 0.72f);
+            rt.anchorMin = new Vector2(0.50f, 0.62f);
             rt.anchorMax = new Vector2(0.96f, 0.98f);
             rt.offsetMin = Vector2.zero;
             rt.offsetMax = Vector2.zero;
@@ -757,8 +763,8 @@ namespace GameDevTV.RTS.UI.Components
         {
             if (goalBadge == null) return;
             RectTransform rt = goalBadge.rectTransform;
-            rt.anchorMin = new Vector2(0.05f, 0.86f);
-            rt.anchorMax = new Vector2(0.95f, 0.98f);
+            rt.anchorMin = new Vector2(0.50f, 0.70f);
+            rt.anchorMax = new Vector2(0.96f, 0.98f);
             rt.offsetMin = Vector2.zero;
             rt.offsetMax = Vector2.zero;
         }
@@ -803,6 +809,7 @@ namespace GameDevTV.RTS.UI.Components
                 if (tTipId == GameDevTV.RTS.MainGame.MainGameBuildingId.Kilopower) return GameDevTV.RTS.MainGame.MainGameColony.KilopowerCardText();
                 if (tTipId == GameDevTV.RTS.MainGame.MainGameBuildingId.ColonyReactor) return GameDevTV.RTS.MainGame.MainGameColony.ColonyReactorCardText();
                 if (tTipId == GameDevTV.RTS.MainGame.MainGameBuildingId.PowerCable) return GameDevTV.RTS.MainGame.MainGameColony.PowerCableCardText();
+                if (tTipId == GameDevTV.RTS.MainGame.MainGameBuildingId.GhgFactory) return GameDevTV.RTS.MainGame.MainGameColony.GhgFactoryCardText();
             }
 
             string tooltipText = command.Name + "\n";

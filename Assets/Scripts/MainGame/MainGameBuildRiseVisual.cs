@@ -160,6 +160,7 @@ namespace GameDevTV.RTS.MainGame
             else dir /= dcp;
             float dist = Mathf.Clamp(dcp - 2.2f, 2.8f, 6f);
             pile = center + dir * dist;
+            pile = KeepOffCrewLift(pile, center, dir, dist); // HGW-179: never on the crew lift or its walk-off path
             pile.y = GroundAt(pile, gy);
             var pileRoot = new GameObject("Pile") { layer = 2 }.transform;
             pileRoot.SetParent(transform, false);
@@ -172,6 +173,74 @@ namespace GameDevTV.RTS.MainGame
             pileParts.Add(MakeBox(pileRoot, pile + pileRoot.rotation * new Vector3(-0.12f, 0.1f, 0f), new Vector3(0.2f, 0.2f, 0.2f), crateMat, pileRoot.rotation));
 
             if (tile >= 0) ByTile[tile] = this;
+        }
+
+        // HGW-179 (Brian t802u): exclusion zone round the Starship crew lift, ship metres. The lift tower sits at
+        // x 0, z -5.7 (half 0.9); colonists step off at z -7.6 and wait / gather in the door rows out to about z -11,
+        // x -2.6..+2.6. Margins cover the pile's own size (about 0.6 m).
+        const float LiftZoneHalfX = 3.8f, LiftZoneZMin = -12.5f, LiftZoneZMax = -3.2f;
+
+        /// <summary>
+        /// HGW-179: the pile is placed on the Command Post side of its site, so for sites on the crew-lift side it could
+        /// land on the lift tower or the walk-off path in front of it. If it does, slide it sideways (along the ship's
+        /// axis) to just outside the lift zone, on the side toward its own site, staying off the hull and lift tower.
+        /// </summary>
+        static bool InLiftZone(float x, float z) => Mathf.Abs(x) < LiftZoneHalfX && z > LiftZoneZMin && z < LiftZoneZMax;
+
+        static Vector3 KeepOffCrewLift(Vector3 pile, Vector3 center, Vector3 dir, float dist)
+        {
+            if (!GameDevTV.RTS.Units.StarshipCommandPostMesh.UseStarship || commandPost == null) return pile;
+            var cp = commandPost;
+            Vector3 o = GameDevTV.RTS.Units.StarshipCommandPostMesh.SurveyTestShipPoint(cp, 0f, 0f);
+            Vector3 ax = GameDevTV.RTS.Units.StarshipCommandPostMesh.SurveyTestShipPoint(cp, 1f, 0f) - o;
+            Vector3 az = GameDevTV.RTS.Units.StarshipCommandPostMesh.SurveyTestShipPoint(cp, 0f, 1f) - o;
+            float w2 = ax.sqrMagnitude;
+            if (w2 < 1e-6f || az.sqrMagnitude < 1e-6f) return pile;
+            Vector3 d = pile - o; d.y = 0f;
+            float px = Vector3.Dot(d, ax) / w2, pz = Vector3.Dot(d, az) / az.sqrMagnitude;
+            if (!InLiftZone(px, pz)) return pile;
+            // Sites on the lift side stand outside the old airbag-lobe keep-out (6.9 m), so beside the tower, past about
+            // 5.3 m off the hull axis, is open ground.
+            System.Func<float, float, bool> onShip = (x, z) =>
+                GameDevTV.RTS.Units.StarshipCommandPostMesh.InsideHull(cp, o + ax * x + az * z, 0.6f)
+                || (Mathf.Abs(x) <= 2.2f && z <= -3.6f && z >= -7.6f);
+            Vector3 ds = center - o; ds.y = 0f;
+            float sx = Vector3.Dot(ds, ax) / w2;
+            float first = sx < 0f ? -1f : sx > 0f ? 1f : (px < 0f ? -1f : 1f);
+            for (int pass = 0; pass < 2; pass++)
+            {
+                float side = pass == 0 ? first : -first;
+                for (int step = 0; step < 6; step++)
+                {
+                    float nx = side * (LiftZoneHalfX + 0.3f + step * 0.8f);
+                    Vector3 w = o + ax * nx + az * pz;
+                    w.y = pile.y;
+                    if (onShip(nx, pz) || InLiftZone(nx, pz)) continue;
+                    Vector3 toSite = w - center; toSite.y = 0f;
+                    if (toSite.magnitude < 1.8f) continue; // keep it outside the scaffold
+                    return w;
+                }
+            }
+            // Last resort: spiral out from the old spot to the nearest clear ground off the lift zone and the ship.
+            Vector2 best = Vector2.zero; float bestD = float.MaxValue;
+            for (int ring = 1; ring <= 16; ring++)
+            {
+                float rr = ring * 0.6f;
+                for (int k = 0; k < 24; k++)
+                {
+                    float a = k * Mathf.PI * 2f / 24f;
+                    float qx = px + Mathf.Cos(a) * rr, qz = pz + Mathf.Sin(a) * rr;
+                    if (InLiftZone(qx, qz) || onShip(qx, qz)) continue;
+                    Vector3 w = o + ax * qx + az * qz;
+                    Vector3 toSite = w - center; toSite.y = 0f;
+                    if (toSite.magnitude < 1.8f) continue;
+                    float dd = (w - pile).sqrMagnitude + (center - w).sqrMagnitude * 0.05f;
+                    if (dd < bestD) { bestD = dd; best = new Vector2(qx, qz); }
+                }
+                if (bestD < float.MaxValue) break;
+            }
+            if (bestD < float.MaxValue) { Vector3 w = o + ax * best.x + az * best.y; w.y = pile.y; return w; }
+            return pile;
         }
 
         static float GroundAt(Vector3 p, float fallback)

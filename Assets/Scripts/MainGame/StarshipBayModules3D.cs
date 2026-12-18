@@ -182,7 +182,7 @@ namespace GameDevTV.RTS.MainGame
         /// Replace the module props under <paramref name="lowerRoot"/> (lower deck + hold) and <paramref name="upperRoot"/>
         /// (upper deck, lifts with it). Returns the per-bay container objects by bay index (null for locked rooms).
         /// </summary>
-        public static GameObject[] Build(Transform lowerRoot, Transform upperRoot, MainGameColony colony, float far, int selectedBay, int hoverBay = -1)
+        public static GameObject[] Build(Transform lowerRoot, Transform upperRoot, MainGameColony colony, float far, int selectedBay, int hoverBay = -1, bool showBuildPads = true)
         {
             Clear(lowerRoot); Clear(upperRoot);
             var made = new GameObject[StarshipInteriorLayout.BayCount];
@@ -194,7 +194,7 @@ namespace GameDevTV.RTS.MainGame
                 var parent = z.Level == 1 ? rootU : rootL;
                 if (z.Bay == selectedBay) Frame(parent, z, far, Yellow, "SelectedBayFrame");
                 else if (z.Bay == hoverBay) Frame(parent, z, far, Color.white, "HoverBayFrame");
-                if (StarshipBayActions.ActionOf(colony, z.Bay) != StarshipBayAction.None)
+                if (showBuildPads && StarshipBayActions.ActionOf(colony, z.Bay) != StarshipBayAction.None)
                     Pad(parent, z, far, StarshipBayActions.Affordable(colony, z.Bay));
                 if (stage == StarshipModuleStage.None) continue;
                 var go = new GameObject("Bay" + z.Bay + "_" + stage + (level > 0 ? "_Mk" + level : ""));

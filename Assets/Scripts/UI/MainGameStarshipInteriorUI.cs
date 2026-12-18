@@ -205,6 +205,7 @@ namespace GameDevTV.RTS.UI
         {
             // PK 42D v4 (Brian t550u / t555u): Enter Ship opens the 3D cutaway; the flat map is only a fallback when
             // there is no 3D Starship (old Command Post model).
+            if (MainGameController.Instance != null && MainGameOutpostHub.IsOutpost) return; // outpost camps have no Starship
             if (MainGameShipView3D.TryOpen()) { if (IsOpen && Instance != null) Instance.Hide(); return; }
             if (!MainGameController.IsActive) return;
             EnsureInstance();
@@ -241,6 +242,7 @@ namespace GameDevTV.RTS.UI
         public static bool ConsumeEscape()
         {
             if (MainGameShipView3D.ConsumeEscape()) return true;
+            if (IsOpen && OpenedFromSpectate && GameDevTV.RTS.MainGame.MainGameSpectate.IsActive) return false; // HGW-183: one Esc leaves ride-along, which closes this too
             if (!IsOpen || PauseMenuUI.IsOpen) return false;
             Close();
             return true;

@@ -116,6 +116,8 @@ namespace GameDevTV.RTS.MainGame
         ClockGate gate;
         int controlledId = -1;
         bool ctlIndoor; // PK 42D: possessed aboard the Starship, walking the 3D deck
+        bool ctlBuildingRoom; // HGW-186: possessed inside an open BuildingInterior3D room (Commons, Habitat, Empty)
+        int ladderEnterDir;
         bool shipLowerLatch; // followed colonist counted as on the lower deck (hysteresis on the stair)
         bool shipFramed; // PK 42D: camera raised over the open cutaway
         float shipZoomBefore = -1f;
@@ -125,8 +127,45 @@ namespace GameDevTV.RTS.MainGame
         static readonly Collider[] overlapHits = new Collider[16];
         Transform commandPost;
 
+        // HGW-182: Tab goes to the colonist wherever they are, including inside colony buildings.
+        BaseBuilding roomBuilding;   // cutaway building ride-along opened for the followed colonist
+        BaseBuilding indoorBuilding; // the building the followed colonist is inside (hidden dot), or null
+        bool roomFramed;
+        float roomZoomBefore = -1f;
+        float roomCheckAt;
+        int insideTile = -1;
+        bool insideCommons;
+
+        // HGW-183 (Brian t807u/t809u/t810u): first-person ride-along.
+        /// <summary>Tab ride-along starts in first person; V or the follow-bar button switches. Kept for the session.</summary>
+        public static bool FirstPersonWanted { get; private set; } = true;
+        /// <summary>True while the camera is at the followed colonist's eyes.</summary>
+        public static bool FirstPersonEngaged { get; private set; }
+        /// <summary>HGW-189: true while the player camera is inside an enclosed 1st-person interior (Starship or building room).</summary>
+        public static bool IsInsideEnclosedInterior =>
+            (MainGameStarshipInterior.IsOpen && MainGameStarshipInterior.Enclosed)
+            || (BuildingInteriorView.IsOpen && BuildingInteriorView.OpenEnclosed);
+        const float Wpm = GameDevTV.RTS.Units.StarshipCommandPostMesh.WorldPerMeter;
+        public const float FpNearClip = 0.06f, FpFov = 68f, FpPitchMin = -65f, FpPitchMax = 75f, FpDefaultPitch = -6f;
+        const float FpEyeAboveHead = 0.09f * Wpm, FpEyeForward = 0.06f * Wpm, FpEyeBelowTop = 0.12f * Wpm, FpStandingEye = 1.62f * Wpm;
+        const float FpEyeSharpness = 18f, FpTurnSharpness = 5f, FpDoubleTapSeconds = 0.35f;
+        bool fpOn, fpEyeSet, fpBodyYawSet, fpAbsMode;
+        float fpSavedNear, fpSavedFov;
+        float fpYawOff, fpPitch = FpDefaultPitch, fpBodyYaw, fpAbsYaw;
+        float fpLastTapAt = -10f, fpBoneRetryAt, fpCueRetryAt;
+        Vector3 fpEye;
+        Transform fpHead, fpBody;
+        Canvas fpCue;
+        readonly List<Renderer> fpHidden = new(16);
+        readonly List<bool> fpHiddenWas = new(16);
+        readonly List<Renderer> fpScratch = new(16);
+        static readonly List<Transform> fpScratchT = new(64);
+        TextMeshProUGUI fpButtonText;
+
         // Nameplate.
         GameObject plateRoot;
+        RectTransform platePanelRt;
+        GameObject cachedTeachBar, cachedBatteryBox;
         TextMeshProUGUI plateText;
         int shownState = -999, shownJob = -999, shownId = -999;
         bool shownInside, shownControl, shownPlacing;
@@ -139,6 +178,7 @@ namespace GameDevTV.RTS.MainGame
             Instance = null;
             IsControlling = false;
             MainGameColonistDots.ControlledId = -1;
+            FirstPersonEngaged = false;
         }
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
@@ -159,6 +199,7 @@ namespace GameDevTV.RTS.MainGame
 
         void OnDestroy()
         {
+            EndFirstPerson(null); // HGW-183: give the colonist's renderers and the camera back
             if (Instance == this) Instance = null;
         }
 
@@ -300,15 +341,16 @@ namespace GameDevTV.RTS.MainGame
 
             bool hidden = DotHidden();
             if (hidden != inside) SetInside(hidden);
+            TickIndoorFollow(hidden); // HGW-182
             var shipDots = MainGameColonistDots.Instance;
-            ApplyShipCutawayZoom(!inside && MainGameStarshipInterior.IsOpen && shipDots != null && shipDots.IsInShip(ColonistId));
+            ApplyShipCutawayZoom(!inside && MainGameStarshipInterior.IsOpen && !MainGameStarshipInterior.Enclosed && shipDots != null && shipDots.IsInShip(ColonistId));
             // PK 42D v2: following someone on the lower deck, the upper deck lifts away so the view is not a ceiling.
             Vector3 shipAt = Vector3.zero;
             bool onShip = false;
             if (MainGameStarshipInterior.IsOpen && shipDots != null) onShip = shipDots.TryShipSpot(ColonistId, out shipAt, out _);
             if (onShip) shipLowerLatch = LowerDeckLatch(shipLowerLatch, shipAt.y);
-            MainGameStarshipInterior.ShowUpperDeck(!(onShip && shipLowerLatch));
-            Vector3 target = inside ? doorPoint : DotGroundPoint();
+            MainGameStarshipInterior.ShowUpperDeck(!(onShip && shipLowerLatch) || MainGameStarshipInterior.Enclosed); // HGW-183: closed for first person, the upper deck is the ceiling
+            Vector3 target = inside && !RoomOpenForFollowed() ? doorPoint : DotGroundPoint();
             float k = focusPlaced ? 1f - Mathf.Exp(-FollowSharpness * Time.unscaledDeltaTime) : 1f;
             focus = Vector3.Lerp(focus, target, k);
             focusPlaced = true;
@@ -393,11 +435,19 @@ namespace GameDevTV.RTS.MainGame
         /// <summary>After PlayerInput.LateUpdate (order 0) has posed the camera, re-pose it when the player is looking around.</summary>
         void LateUpdate()
         {
-            if (!IsActive || !MainGameController.IsActive) { StopLook(); return; }
+            if (!IsActive || !MainGameController.IsActive) { StopLook(); EndFirstPerson(null); return; }
             var pi = PlayerInput.Instance;
             var cam = pi != null ? pi.GameplayCamera : null;
             var mouse = Mouse.current;
-            if (cam == null || mouse == null) { SetCursorLock(false); return; }
+            if (cam == null || mouse == null) { SetCursorLock(false); EndFirstPerson(cam); return; }
+            // HGW-183: first person at the colonist's eyes whenever there is a place to stand; otherwise the third-person follow below.
+            if (FirstPersonWanted && FirstPersonPossible())
+            {
+                TickFirstPersonLook(mouse);
+                ApplyFirstPerson(cam);
+                return;
+            }
+            if (fpOn) { EndFirstPerson(cam); lookDragging = false; }
 
             if (lookDragging)
             {
@@ -520,6 +570,7 @@ namespace GameDevTV.RTS.MainGame
         {
             StopLook();
             ReleaseControl(true);
+            EndFirstPerson(null);
         }
 
         // ── Step (d): take control ────────────────────────────────────────────────────
@@ -571,18 +622,29 @@ namespace GameDevTV.RTS.MainGame
             if (!IsActive || IsControlling || dots == null || dot == null || followed == null
                 || clock == null || clock.RunEnded || SurveyArmed()) return;
             // PK 42D: someone aboard stays aboard: the cutaway opens and they walk the deck where they stand.
+            // Brian t811u: F keeps the view ride-along had: whole hull in first person, cutaway only in third person.
+            if (dots.IsInShip(ColonistId) && (!MainGameStarshipInterior.IsOpen || MainGameStarshipInterior.OpenedBySpectate))
+                MainGameStarshipInterior.SetEnclosed(FirstPersonWanted);
             bool aboard = dots.IsInShip(ColonistId) && MainGameStarshipInterior.OpenCutaway(true);
-            Vector3 p = aboard || !inside ? dot.position : doorPoint;
+            // HGW-186 (Brian t816u): someone inside an open building interior stays on its floor instead of snapping outside.
+            bool inRoom = !aboard && BuildingInteriorView.IsOpen && BuildingInterior3D.Open != null
+                && (dots.IsInBuildingInterior(ColonistId) || RoomOpenForFollowed());
+            Vector3 p = aboard || inRoom || !inside ? dot.position : doorPoint;
+            // HGW-189: if taking control of a seated/lying colonist, step them onto clear floor in front of the seat.
+            if ((aboard || inRoom) && dots.TryStandClearWorld(ColonistId, out Vector3 clearPos)) p = clearPos;
             if (aboard) p = MainGameStarshipInterior.Current.ClampDotWorld(p, DotGroundLift);
+            else if (inRoom) p = BuildingInterior3D.Open.ClampDotWorld(p, DotGroundLift);
             else p.y = GroundY(p, dot.position.y - DotGroundLift) + DotGroundLift;
             if (commandPost == null)
             {
                 commandPost = GameDevTV.RTS.Units.StarshipCommandPostMesh.FindCommandPost(); // once, on a key press (t70u: by type; renamed in play)
             }
-            if (!dots.BeginControl(ColonistId, p)) return;
+            if (!dots.BeginControl(ColonistId, p, inRoom)) return;
             controlledId = ColonistId;
             ctlOrigin = p;
             ctlIndoor = aboard;
+            ctlBuildingRoom = inRoom;
+            if (inRoom && inside) { inside = false; ApplyDoorCamZoom(false); }
             gate.Begin(clock.CurrentSpeed);
             IsControlling = true;
             RefreshPlate(true);
@@ -595,6 +657,9 @@ namespace GameDevTV.RTS.MainGame
             var dots = MainGameColonistDots.Instance;
             if (dots != null) dots.EndControl(controlledId); else MainGameColonistDots.ControlledId = -1;
             controlledId = -1;
+            ctlIndoor = false;
+            ctlBuildingRoom = false;
+            ladderEnterDir = 0;
             var clock = MainGameTimeLapse.Instance;
             if (restoreClock && clock != null && !clock.RunEnded && !LookBlocked())
             {
@@ -614,6 +679,7 @@ namespace GameDevTV.RTS.MainGame
             bool moving = false;
             Vector2 input = ReadMove(kb);
             if (input.sqrMagnitude > 0.01f) moving = StepControlled(input, dots);
+            else ladderEnterDir = 0;
             var want = gate.Tick(clock.CurrentSpeed, moving);
             if (want != clock.CurrentSpeed) clock.SetSpeed(want);
         }
@@ -650,7 +716,46 @@ namespace GameDevTV.RTS.MainGame
             if (ctlIndoor && ship != null)
             {
                 if (!MainGameStarshipInterior.IsOpen) MainGameStarshipInterior.OpenCutaway(true);
-                dots.MoveControlled(controlledId, ship.ClampStepWorld(dot.position, np, DotGroundLift), true); // clamped to the deck
+                Vector3 fromShip = ship.ToShip(dot.position - Vector3.up * DotGroundLift);
+                bool wasOnLadder = StarshipInteriorDeck.OnLadder(fromShip, ship.Far);
+                bool wasInHold = fromShip.y < StarshipInteriorDeck.LowerY - 0.5f;
+                if (wasOnLadder)
+                {
+                    // HGW-191: keep climbing smoothly in the entered direction while W is held, or follow look pitch / facing.
+                    float climb;
+                    if (Mathf.Abs(input.y) > 0.1f)
+                    {
+                        if (ladderEnterDir != 0) climb = input.y * ladderEnterDir;
+                        else if (FirstPersonEngaged && cam.transform.forward.y < -0.18f) climb = -input.y;
+                        else if (FirstPersonEngaged && cam.transform.forward.y > 0.15f) climb = input.y;
+                        else climb = Vector3.Dot(ship.Root.InverseTransformDirection(dir), Vector3.forward * ship.Far);
+                    }
+                    else
+                    {
+                        ladderEnterDir = 0;
+                        climb = Vector3.Dot(ship.Root.InverseTransformDirection(dir), Vector3.forward * ship.Far);
+                    }
+                    float stepDist = ControlWalkSpeed * Time.unscaledDeltaTime * Mathf.Clamp(climb, -1f, 1f);
+                    Vector3 toShip = new Vector3(StarshipInteriorDeck.HatchX, fromShip.y, fromShip.z + stepDist * ship.Far);
+                    Vector3 nextWorld = ship.ToWorld(StarshipInteriorDeck.Clamp(fromShip, toShip, ship.Far)) + Vector3.up * DotGroundLift;
+                    dots.MoveControlled(controlledId, nextWorld, true);
+                    if (!StarshipInteriorDeck.OnLadder(ship.ToShip(nextWorld - Vector3.up * DotGroundLift), ship.Far))
+                        ladderEnterDir = 0;
+                    return true;
+                }
+                ladderEnterDir = 0;
+                Vector3 movedWorld = ship.ClampStepWorld(dot.position, np, DotGroundLift);
+                Vector3 afterShip = ship.ToShip(movedWorld - Vector3.up * DotGroundLift);
+                if (StarshipInteriorDeck.OnLadder(afterShip, ship.Far))
+                    ladderEnterDir = wasInHold ? 1 : -1;
+                dots.MoveControlled(controlledId, movedWorld, true); // clamped to the deck
+                return true;
+            }
+            if (ctlBuildingRoom)
+            {
+                var room = BuildingInterior3D.Open;
+                if (room == null || !room.IsShown) { ReleaseControl(true); return false; }
+                dots.MoveControlled(controlledId, room.ClampStepWorld(dot.position, np, DotGroundLift), true); // HGW-186: clamped to room floor
                 return true;
             }
             Vector3 off = np - ctlOrigin;
@@ -692,7 +797,8 @@ namespace GameDevTV.RTS.MainGame
             else if (kb.digit3Key.wasPressedThisFrame || kb.numpad3Key.wasPressedThisFrame) digit = 3;
             else if (kb.digit4Key.wasPressedThisFrame || kb.numpad4Key.wasPressedThisFrame) digit = 4;
             bool take = kb.fKey.wasPressedThisFrame;
-            if (!tab && !take && digit == 0) return;
+            bool view = kb.vKey.wasPressedThisFrame; // HGW-183: first / third person
+            if (!tab && !take && !view && digit == 0) return;
             if (PauseMenuUI.IsOpen || MainMenuUI.IsOpen || TypingInField()) return;
             var hud = MainGameHUD.Instance;
             if (hud != null && hud.BriefingBlocksClicks) return;
@@ -703,6 +809,8 @@ namespace GameDevTV.RTS.MainGame
             {
                 if (IsControlling) ReleaseControl(true); else BeginControl();
             }
+
+            if (view && IsActive) ToggleFirstPerson();
 
             if (tab)
             {
@@ -765,8 +873,13 @@ namespace GameDevTV.RTS.MainGame
 
         void OnEntered(bool fresh)
         {
+            // HGW-183: the last colonist gets their body back; Tab also looks straight ahead again.
+            RestoreFollowedRenderers();
+            fpEyeSet = false;
+            fpBodyYawSet = false;
+            RecenterFirstPerson();
             if (IsControlling && controlledId != ColonistId) ReleaseControl(true);
-            if (!IsControlling) ctlIndoor = false;
+            if (!IsControlling) { ctlIndoor = false; ctlBuildingRoom = false; }
             var ctrl = MainGameController.Instance;
             colony = ctrl != null ? ctrl.Colony : null;
             followed = null;
@@ -796,6 +909,8 @@ namespace GameDevTV.RTS.MainGame
             bool shipCutaway = SyncShipCutaway(followed);
             // Ship people use the Enter Ship panel; door-cam is for Habitat / other hulls only.
             if (!shipCutaway && dot != null && DotHidden()) SetInside(true);
+            roomCheckAt = 0f;
+            TickIndoorFollow(!shipCutaway && dot != null && DotHidden()); // HGW-182
             ShowPlate(true);
             RefreshPlate(true);
         }
@@ -806,10 +921,15 @@ namespace GameDevTV.RTS.MainGame
         /// </summary>
         bool SyncShipCutaway(MainGameColonist c)
         {
-            if (colony != null && colony.TryShipInteriorBayFor(c, out int bay))
+            var shipDots = MainGameColonistDots.Instance;
+            bool aboardShip = shipDots != null && shipDots.IsInShip(ColonistId); // Brian t812u: anyone drawn on the deck counts, bay or not
+            if ((colony != null && colony.TryShipInteriorBayFor(c, out int bay)) || aboardShip)
             {
+                int bayIndex = colony != null && colony.TryShipInteriorBayFor(c, out int bb) ? bb : 0;
                 // PK 42D: the 3D living deck, cut open; the 2D bay panel stays as the fallback without a Starship.
-                if (!MainGameStarshipInterior.OpenCutaway(true)) MainGameStarshipInteriorUI.OpenForSpectate(bay);
+                // HGW-183: first person goes aboard with the hull whole (no cutaway); third person keeps the cut-open deck.
+                if (!MainGameStarshipInterior.IsOpen || MainGameStarshipInterior.OpenedBySpectate) MainGameStarshipInterior.SetEnclosed(FirstPersonWanted);
+                if (!MainGameStarshipInterior.OpenCutaway(true)) MainGameStarshipInteriorUI.OpenForSpectate(bayIndex);
                 return true;
             }
             if (MainGameStarshipInterior.IsOpen && MainGameStarshipInterior.OpenedBySpectate) MainGameStarshipInterior.CloseCutaway();
@@ -821,14 +941,18 @@ namespace GameDevTV.RTS.MainGame
         void OnExited(bool restoreCamera)
         {
             StopLook(); // the tactical camera pose is rebuilt by PlayerInput next frame
+            EndFirstPerson(null); // HGW-183: renderers, near clip and FOV back
             ReleaseControl(true);
             ctlIndoor = false;
+            ctlBuildingRoom = false;
             shipFramed = false;
             MainGameStarshipInterior.ShowUpperDeck(true);
             shipZoomBefore = -1f;
             if (MainGameStarshipInterior.IsOpen && MainGameStarshipInterior.OpenedBySpectate) MainGameStarshipInterior.CloseCutaway();
             if (MainGameStarshipInteriorUI.IsOpen && MainGameStarshipInteriorUI.OpenedFromSpectate)
                 MainGameStarshipInteriorUI.Close();
+            CloseRoomForFollow(false); // HGW-182
+            indoorBuilding = null;
             var pi = PlayerInput.Instance;
             if (pi != null && savedZoom > 0f) pi.PlaytestSetZoomDistance(savedZoom);
             if (restoreCamera && pi != null && hasSavedFocus) pi.SpectateSetFocus(savedFocus);
@@ -870,6 +994,7 @@ namespace GameDevTV.RTS.MainGame
             dotRenderers.Clear();
             if (dot == null) return false;
             dot.GetComponentsInChildren(true, dotRenderers);
+            ResolveFirstPersonBones();
             return true;
         }
 
@@ -1001,22 +1126,443 @@ namespace GameDevTV.RTS.MainGame
             }
         }
 
+        // ── HGW-182: follow indoor colonists ──────────────────────────────────────────
+
+        bool RoomOpenForFollowed() =>
+            roomBuilding != null && BuildingInteriorView.IsOpen && BuildingInteriorView.OpenedBySpectate
+            && BuildingInteriorView.OpenBuilding == roomBuilding;
+
+        static string BuildingLabel(BaseBuilding b)
+        {
+            var layout = b != null ? BuildingInteriorView.LayoutFor(b) : null;
+            if (layout != null) return layout.DisplayName;
+            if (b == null) return "building";
+            string n = b.ResolvedBuildingSO != null ? b.ResolvedBuildingSO.Name : b.name;
+            return n == "Command Post" && GameDevTV.RTS.Units.StarshipCommandPostMesh.UseStarship ? "Starship" : n;
+        }
+
+        /// <summary>
+        /// Followed colonist hidden inside a colony building: open that building's cutaway (Habitat, Urban Green Commons) and
+        /// ride along with them inside; a building without a cutaway (Greenhouse, Science Lab, ...) gets the camera framed on it
+        /// and the plate names it. Leaving for outdoors or the Starship closes a cutaway ride-along opened.
+        /// </summary>
+        void TickIndoorFollow(bool hidden)
+        {
+            if (IsControlling && ctlBuildingRoom)
+            {
+                // HGW-186: keep the open building room while walking a colonist inside it (V still switches whole / cutaway).
+                if (roomBuilding != null && RoomOpenForFollowed() && BuildingInteriorView.OpenEnclosed != FirstPersonWanted)
+                    BuildingInteriorView.TryOpen(roomBuilding, true, FirstPersonWanted);
+                if (inside) { inside = false; ApplyDoorCamZoom(false); }
+                return;
+            }
+            var dots = MainGameColonistDots.Instance;
+            bool shipHere = dots != null && (dots.IsInShip(ColonistId)
+                || (colony != null && colony.TryShipInteriorBayFor(followed, out _)));
+            // Once ride-along opened the cutaway the colonist is drawn (not hidden) inside it, so "hidden" is not required.
+            int tile = -1;
+            bool commons = false;
+            bool settledInside = !shipHere && dots != null && dots.TryIndoorSpot(ColonistId, colony, out tile, out commons);
+            if (!settledInside)
+            {
+                if (roomBuilding != null || indoorBuilding != null) { CloseRoomForFollow(true); indoorBuilding = null; }
+                return;
+            }
+            if (tile == insideTile && commons == insideCommons && indoorBuilding != null
+                && (roomBuilding == null || (RoomOpenForFollowed() && BuildingInteriorView.OpenEnclosed == FirstPersonWanted))
+                && Time.unscaledTime < roomCheckAt) return;
+            roomCheckAt = Time.unscaledTime + ValidateSeconds;
+            insideTile = tile;
+            insideCommons = commons;
+
+            BaseBuilding b = FindBuildingForIndoor(dots, tile, commons);
+            indoorBuilding = b;
+            if (b != null && BuildingInteriorView.CanEnter(b))
+            {
+                if (roomBuilding != b || !RoomOpenForFollowed() || BuildingInteriorView.OpenEnclosed != FirstPersonWanted)
+                {
+                    if (BuildingInteriorView.IsOpen && BuildingInteriorView.OpenBuilding != b) BuildingInteriorView.Close(restoreCamera: false);
+                    var pi = PlayerInput.Instance;
+                    if (pi != null && !roomFramed) { roomZoomBefore = pi.MainGameTargetZoom; roomFramed = true; }
+                    roomBuilding = BuildingInteriorView.TryOpen(b, true, FirstPersonWanted) ? b : null; // HGW-183: whole room in first person
+                }
+                if (roomBuilding != null && inside) { inside = false; ApplyDoorCamZoom(false); }
+                RefreshPlate(true);
+                return;
+            }
+            CloseRoomForFollow(true);
+            // No cutaway: frame the building itself (closer than the tactical view, wide enough to see the whole hull).
+            var pip = PlayerInput.Instance;
+            if (pip != null && !placeFramed)
+            {
+                if (dots.TryTileCenter(tile, out Vector3 c)) { insideCenter = c; doorPoint = DoorFocus(); }
+                float z = DoorCamZoomFor(pip.MainGameTargetZoom);
+                if (pip.MainGameTargetZoom < z - 5f)
+                {
+                    if (!roomFramed) { roomZoomBefore = pip.MainGameTargetZoom; roomFramed = true; }
+                    pip.SpectateGlideZoom(z);
+                }
+            }
+            RefreshPlate(true);
+        }
+
+        /// <summary>Scene building on the indoor tile (or the finished Commons for a Commons day off).</summary>
+        BaseBuilding FindBuildingForIndoor(MainGameColonistDots dots, int tile, bool commons)
+        {
+            var ctrl = MainGameController.Instance;
+            if (ctrl == null || colony == null) return null;
+            int want = tile;
+            if (commons)
+            {
+                var tiles = colony.Board.Tiles;
+                for (int i = 0; i < tiles.Count; i++)
+                    if (tiles[i] != null && tiles[i].Building == MainGameBuildingId.Commons && !tiles[i].Broken) { want = i; break; }
+            }
+            if (want < 0 || want >= colony.Board.Tiles.Count) return null;
+            var bt = colony.Board.Tiles[want];
+            if (bt == null) return null;
+            // HGW-185: mines and other site buildings may not carry a board id; still look for the building on the tile.
+            if (bt.Building == MainGameBuildingId.None && !commons)
+            {
+                if (!dots.TryTileCenter(want, out Vector3 mc)) return null;
+                BaseBuilding near = null; float nearSq = 9f;
+                foreach (var nb in FindObjectsByType<BaseBuilding>(FindObjectsInactive.Exclude, FindObjectsSortMode.None))
+                {
+                    if (nb == null || !BuildingInteriorView.CanEnter(nb)) continue;
+                    Vector3 nd = nb.transform.position - mc;
+                    float nsq = nd.x * nd.x + nd.z * nd.z;
+                    if (nsq < nearSq) { nearSq = nsq; near = nb; }
+                }
+                return near;
+            }
+            if (!dots.TryTileCenter(want, out Vector3 c)) return null;
+            BaseBuilding best = null;
+            float bestSq = 36f; // within 6 m of the tile centre
+            // Brian t812u: hexes are about 4.3 m apart, so the plain nearest building could be a neighbour on the next hex
+            // (a Greenhouse beside the Habitat), and ride-along then framed the outside instead of opening the room.
+            // Prefer the building that matches the tile's own building.
+            string wantName = MainGameData.Get(bt.Building).DisplayName;
+            var wantLayout = BuildingInteriorLayouts.For(bt.Building);
+            BaseBuilding bestMatch = null;
+            float bestMatchSq = 36f;
+            foreach (var b in FindObjectsByType<BaseBuilding>(FindObjectsInactive.Exclude, FindObjectsSortMode.None))
+            {
+                if (b == null) continue;
+                var so = b.ResolvedBuildingSO;
+                bool match = so != null && (string.Equals(so.Name, wantName, System.StringComparison.OrdinalIgnoreCase)
+                    || (wantLayout != null && BuildingInteriorView.LayoutFor(b) == wantLayout)
+                    // HGW-185: empty-room buildings whose scene name differs from the board name (e.g. Wind Turbine / Windmill).
+                    || (wantLayout == null && MainGameCardMap.TryGetMainGameId(so, out var bid) && bid == bt.Building));
+                if (match)
+                {
+                    Vector3 dm = b.transform.position - c;
+                    float sqm = dm.x * dm.x + dm.z * dm.z;
+                    if (sqm < bestMatchSq) { bestMatchSq = sqm; bestMatch = b; }
+                }
+                Vector3 d = b.transform.position - c;
+                float sq = d.x * d.x + d.z * d.z;
+                if (sq < bestSq) { bestSq = sq; best = b; }
+            }
+            return bestMatch != null ? bestMatch : best;
+        }
+
+        void CloseRoomForFollow(bool restoreZoom)
+        {
+            if (roomBuilding != null && BuildingInteriorView.IsOpen && BuildingInteriorView.OpenedBySpectate)
+                BuildingInteriorView.Close(restoreCamera: false);
+            roomBuilding = null;
+            if (roomFramed)
+            {
+                var pi = PlayerInput.Instance;
+                if (restoreZoom && pi != null && roomZoomBefore > 0f && !placeFramed) pi.SpectateGlideZoom(roomZoomBefore);
+                roomFramed = false;
+                roomZoomBefore = -1f;
+            }
+        }
+
         // ── Nameplate ─────────────────────────────────────────────────────────────────
+
+        // ── HGW-183: first-person ride-along ──────────────────────────────────────────
+
+        public const string FpButtonTo3rd = "[V] 3rd Person", FpButtonTo1st = "[V] 1st Person";
+
+        /// <summary>V / the follow-bar button: switch first and third person while riding along (kept for the session).</summary>
+        public static void ToggleFirstPerson() => SetFirstPerson(!FirstPersonWanted);
+
+        public static void SetFirstPerson(bool on)
+        {
+            FirstPersonWanted = on;
+            var me = Instance;
+            if (me == null || !IsActive) return;
+            me.RecenterFirstPerson();
+            me.roomCheckAt = 0f; // a Habitat / Commons room switches whole (first person) or cut open (third person) next frame
+            if (MainGameStarshipInterior.IsOpen && MainGameStarshipInterior.OpenedBySpectate) MainGameStarshipInterior.SetEnclosed(on);
+            me.RefreshPlate(true);
+        }
+
+        /// <summary>Pure: first-person pitch limits (degrees, + = up).</summary>
+        public static float ClampFpPitch(float pitchDeg) => Mathf.Clamp(pitchDeg, FpPitchMin, FpPitchMax);
+
+        /// <summary>
+        /// First person needs somewhere to stand: outdoors, aboard the live Starship deck, or inside a Habitat / Commons room.
+        /// Inside a building with no room yet (Greenhouse, Science Lab, ...), a hull door cam, or while placing a building, it stays third person.
+        /// </summary>
+        bool FirstPersonPossible()
+        {
+            if (dot == null || followed == null || !dot.gameObject.activeInHierarchy) return false;
+            if (CardPlacementActive() || placeFramed) return false;
+            if (indoorBuilding != null && !RoomOpenForFollowed()) return false;
+            if (inside && !RoomOpenForFollowed()) return false;
+            var dots = MainGameColonistDots.Instance;
+            if (dots != null && dots.IsInShip(ColonistId)) return MainGameStarshipInterior.IsOpen; // 2D bay panel fallback; aboard crew are drawn once it is open
+            // Brian t812u: inside an open room, go first person even if this colonist is not drawn there (more crew than spots).
+            if (RoomOpenForFollowed()) return true;
+            return !DotHidden();
+        }
+
+        void RecenterFirstPerson()
+        {
+            fpYawOff = 0f;
+            fpPitch = FpDefaultPitch;
+            fpAbsYaw = fpBodyYaw;
+        }
+
+        void BeginFirstPerson(Camera cam)
+        {
+            fpOn = true;
+            FirstPersonEngaged = true;
+            fpSavedNear = cam.nearClipPlane;
+            fpSavedFov = cam.fieldOfView;
+            fpEyeSet = false;
+            fpBodyYawSet = false;
+            fpAbsMode = false;
+            lookEngaged = false; // third-person orbit starts fresh when it comes back
+        }
+
+        /// <summary>Leave first person: colonist renderers, near clip and FOV back (PlayerInput re-poses the rig every LateUpdate).</summary>
+        void EndFirstPerson(Camera cam)
+        {
+            RestoreFollowedRenderers();
+            if (!fpOn) return;
+            fpOn = false;
+            FirstPersonEngaged = false;
+            if (cam == null && PlayerInput.Instance != null) cam = PlayerInput.Instance.GameplayCamera;
+            if (cam != null)
+            {
+                cam.nearClipPlane = fpSavedNear;
+                cam.fieldOfView = fpSavedFov;
+            }
+            SetCursorLock(false);
+        }
+
+        /// <summary>Hold right mouse to look around (clamped pitch); double right-click looks straight ahead again.</summary>
+        void TickFirstPersonLook(Mouse mouse)
+        {
+            lookEngaged = false; // the orbit look is third person only
+            if (lookDragging)
+            {
+                if (!mouse.rightButton.isPressed || LookBlocked())
+                {
+                    bool tap = !IsLookDrag(lookDragAccum) && !lookPressOnUi;
+                    lookDragging = false;
+                    if (tap)
+                    {
+                        if (Time.unscaledTime - fpLastTapAt < FpDoubleTapSeconds) { RecenterFirstPerson(); fpLastTapAt = -10f; }
+                        else fpLastTapAt = Time.unscaledTime;
+                    }
+                }
+            }
+            else if (mouse.rightButton.wasPressedThisFrame && !LookBlocked())
+            {
+                lookPressOnUi = PointerOverUi();
+                if (!lookPressOnUi) { lookDragging = true; lookDragAccum = 0f; }
+            }
+            if (lookDragging)
+            {
+                Vector2 d = mouse.delta.ReadValue();
+                lookDragAccum += d.magnitude;
+                if (IsLookDrag(lookDragAccum))
+                {
+                    float dyaw = d.x * LookDegPerPixel;
+                    if (fpAbsMode) fpAbsYaw = Mathf.Repeat(fpAbsYaw + dyaw, 360f);
+                    else fpYawOff = Mathf.DeltaAngle(0f, fpYawOff + dyaw);
+                    fpPitch = ClampFpPitch(fpPitch + d.y * LookDegPerPixel); // Brian t811u: inverted up/down look
+                }
+            }
+            SetCursorLock(lookDragging && IsLookDrag(lookDragAccum));
+        }
+
+        void ApplyFirstPerson(Camera cam)
+        {
+            if (!fpOn) BeginFirstPerson(cam);
+            if (fpBody == null && Time.unscaledTime >= fpBoneRetryAt) { fpBoneRetryAt = Time.unscaledTime + ValidateSeconds; ResolveFirstPersonBones(); }
+            HideFollowedRenderers();
+            float dt = Time.unscaledDeltaTime;
+            Vector3 eye = FirstPersonEyePoint();
+            fpEye = fpEyeSet && (eye - fpEye).sqrMagnitude < 1f ? Vector3.Lerp(fpEye, eye, 1f - Mathf.Exp(-FpEyeSharpness * dt)) : eye;
+            fpEyeSet = true;
+            float body = FollowedFacingYaw();
+            if (!float.IsNaN(body))
+            {
+                if (!fpBodyYawSet) { fpBodyYaw = body; fpAbsYaw = body; fpBodyYawSet = true; }
+                else fpBodyYaw = Mathf.LerpAngle(fpBodyYaw, body, 1f - Mathf.Exp(-FpTurnSharpness * dt));
+            }
+            // Walking them (F): the view is the player's (WASD goes where you look), so it stops turning with the body.
+            if (IsControlling != fpAbsMode)
+            {
+                if (IsControlling) fpAbsYaw = fpBodyYaw + fpYawOff;
+                else fpYawOff = Mathf.DeltaAngle(fpBodyYaw, fpAbsYaw);
+                fpAbsMode = IsControlling;
+            }
+            float yaw = fpAbsMode ? fpAbsYaw : fpBodyYaw + fpYawOff;
+            cam.transform.SetPositionAndRotation(fpEye, Quaternion.Euler(-fpPitch, yaw, 0f));
+            cam.nearClipPlane = FpNearClip;
+            cam.fieldOfView = FpFov;
+        }
+
+        /// <summary>Eye point: just above the model's head bone; otherwise near the top of what the dot draws.</summary>
+        Vector3 FirstPersonEyePoint()
+        {
+            if (fpHead != null && fpHead.gameObject.activeInHierarchy)
+            {
+                Vector3 fwd = fpBody != null ? fpBody.forward : dot.forward;
+                fwd.y = 0f;
+                fwd = fwd.sqrMagnitude > 1e-4f ? fwd.normalized : Vector3.zero;
+                return fpHead.position + Vector3.up * FpEyeAboveHead + fwd * FpEyeForward;
+            }
+            bool any = false;
+            Bounds bb = default;
+            for (int i = 0; i < dotRenderers.Count; i++)
+            {
+                var r = dotRenderers[i];
+                if (r == null || !r.enabled || !r.gameObject.activeInHierarchy) continue;
+                if (!any) { bb = r.bounds; any = true; } else bb.Encapsulate(r.bounds);
+            }
+            if (any) return new Vector3(bb.center.x, bb.max.y - FpEyeBelowTop, bb.center.z);
+            return dot.position + Vector3.up * (FpStandingEye - DotGroundLift);
+        }
+
+        /// <summary>World yaw the followed colonist faces, or NaN when it cannot be read (lying down).</summary>
+        float FollowedFacingYaw()
+        {
+            Transform t = fpBody != null ? fpBody : dot;
+            if (t == null) return float.NaN;
+            Vector3 f = t.forward;
+            f.y = 0f;
+            if (f.sqrMagnitude < 0.04f) return float.NaN;
+            return Mathf.Atan2(f.x, f.z) * Mathf.Rad2Deg;
+        }
+
+        /// <summary>The people model ("Body") and its head bone; enter / cycle / rebuild only.</summary>
+        void ResolveFirstPersonBones()
+        {
+            fpBody = dot != null ? dot.Find("Body") : null;
+            fpHead = null;
+            if (fpBody == null) return;
+            Transform endsHead = null;
+            fpBody.GetComponentsInChildren(true, fpScratchT);
+            for (int i = 0; i < fpScratchT.Count; i++)
+            {
+                string key = LettersLower(fpScratchT[i].name);
+                if (key == "head") { fpHead = fpScratchT[i]; break; }
+                if (endsHead == null && key.EndsWith("head", System.StringComparison.Ordinal)) endsHead = fpScratchT[i];
+            }
+            if (fpHead == null) fpHead = endsHead;
+            fpScratchT.Clear();
+        }
+
+        static string LettersLower(string s)
+        {
+            var sb = new System.Text.StringBuilder(s.Length);
+            foreach (char ch in s) if (char.IsLetter(ch)) sb.Append(char.ToLowerInvariant(ch));
+            return sb.ToString();
+        }
+
+        /// <summary>Hide the followed colonist (body, tools, chat cue) so nothing clips the eye; their own enabled state is untouched.</summary>
+        void HideFollowedRenderers()
+        {
+            if (dot == null) return;
+            dot.GetComponentsInChildren(true, fpScratch);
+            for (int i = 0; i < fpScratch.Count; i++)
+            {
+                var r = fpScratch[i];
+                if (r == null) continue;
+                if (!fpHidden.Contains(r)) { fpHidden.Add(r); fpHiddenWas.Add(r.forceRenderingOff); }
+                r.forceRenderingOff = true;
+            }
+            fpScratch.Clear();
+            if (fpCue == null && dotsRoot != null && Time.unscaledTime >= fpCueRetryAt)
+            {
+                fpCueRetryAt = Time.unscaledTime + ValidateSeconds;
+                var t = dotsRoot.Find("ColonistCue_" + ColonistId);
+                fpCue = t != null ? t.GetComponent<Canvas>() : null;
+            }
+            if (fpCue != null && fpCue.enabled) fpCue.enabled = false;
+        }
+
+        void RestoreFollowedRenderers()
+        {
+            for (int i = 0; i < fpHidden.Count; i++)
+                if (fpHidden[i] != null) fpHidden[i].forceRenderingOff = fpHiddenWas[i];
+            fpHidden.Clear();
+            fpHiddenWas.Clear();
+            if (fpCue != null) fpCue.enabled = true;
+            fpCue = null;
+            fpCueRetryAt = 0f;
+        }
 
         void ShowPlate(bool on)
         {
-            if (on) EnsurePlate();
+            if (on) { EnsurePlate(); UpdatePlatePosition(); }
             if (plateRoot != null && plateRoot.activeSelf != on) plateRoot.SetActive(on);
             if (!on) shownId = -999;
         }
 
+        /// <summary>HGW-189: keep the follow bar cleanly below ShipBatteryReadout and CameraTeachBar so they never overlap.</summary>
+        void UpdatePlatePosition()
+        {
+            if (platePanelRt == null) return;
+            if (cachedTeachBar == null) cachedTeachBar = GameObject.Find("CameraTeachBar");
+            if (cachedBatteryBox == null) cachedBatteryBox = GameObject.Find("ShipBatteryReadout");
+            float yOff;
+            if (cachedTeachBar != null && cachedTeachBar.activeInHierarchy) yOff = MainGameUiLayout.BannerHeight + 76f;
+            else if (cachedBatteryBox != null && cachedBatteryBox.activeInHierarchy)
+            {
+                // The battery readout grows with its lines (grid supply/use, scram alert), so measure its real bottom
+                // instead of a fixed offset that let a two-line readout cover the follow bar.
+                yOff = MainGameUiLayout.BannerHeight + 58f;
+                var brt = cachedBatteryBox.transform as RectTransform;
+                var prt = plateRoot != null ? plateRoot.transform as RectTransform : null;
+                if (brt != null && prt != null && prt.rect.height > 1f)
+                {
+                    brt.GetWorldCorners(cornerBuf);
+                    float batteryBottom = prt.InverseTransformPoint(cornerBuf[0]).y; // from the canvas centre
+                    float fromTop = prt.rect.yMax - batteryBottom;
+                    yOff = Mathf.Max(yOff, fromTop + 8f);
+                }
+            }
+            else yOff = MainGameUiLayout.BannerHeight + 14f;
+            if (!Mathf.Approximately(platePanelRt.anchoredPosition.y, -yOff))
+                platePanelRt.anchoredPosition = new Vector2(0f, -yOff);
+        }
+
+        static readonly Vector3[] cornerBuf = new Vector3[4];
+
         void RefreshPlate(bool force)
         {
+            UpdatePlatePosition();
+            if (fpButtonText != null) fpButtonText.text = FirstPersonWanted ? FpButtonTo3rd : FpButtonTo1st;
             if (plateText == null || followed == null) return;
             int st = (int)followed.State, job = followed.JobTile;
             if (!force && st == shownState && job == shownJob && inside == shownInside && ColonistId == shownId && IsControlling == shownControl && placeFramed == shownPlacing) return;
             shownState = st; shownJob = job; shownInside = inside; shownId = ColonistId; shownControl = IsControlling; shownPlacing = placeFramed;
-            plateText.text = NameplateText(colony, followed, inside, insideName, IsControlling, placeFramed);
+            if (inside && indoorBuilding != null && !RoomOpenForFollowed())
+            {
+                // HGW-182: name the building a hidden indoor colonist is in.
+                string bn = BuildingLabel(indoorBuilding);
+                plateText.text = $"<b>{followed.Name} — inside {bn}</b>  ·  {JobLabel(colony, followed)}\n<size=13><color=#9FB3C8>{HintLine}</color></size>";
+            }
+            else plateText.text = NameplateText(colony, followed, inside, insideName, IsControlling, placeFramed);
         }
 
         void EnsurePlate()
@@ -1038,10 +1584,11 @@ namespace GameDevTV.RTS.MainGame
             bg.color = new Color(0.04f, 0.07f, 0.16f, 0.82f);
             bg.raycastTarget = false;
             var rt = bg.rectTransform;
+            platePanelRt = rt;
             rt.anchorMin = rt.anchorMax = new Vector2(0.5f, 1f);
             rt.pivot = new Vector2(0.5f, 1f);
-            rt.anchoredPosition = new Vector2(0f, -(MainGameUiLayout.BannerHeight + 14f));
-            rt.sizeDelta = new Vector2(960f, 62f);
+            rt.anchoredPosition = new Vector2(0f, -(MainGameUiLayout.BannerHeight + 58f));
+            rt.sizeDelta = new Vector2(1100f, 62f);
 
             var textGo = new GameObject("Text", typeof(RectTransform));
             textGo.transform.SetParent(panel.transform, false);
@@ -1055,7 +1602,35 @@ namespace GameDevTV.RTS.MainGame
             trt.anchorMin = Vector2.zero;
             trt.anchorMax = Vector2.one;
             trt.offsetMin = new Vector2(12f, 4f);
-            trt.offsetMax = new Vector2(-12f, -4f);
+            trt.offsetMax = new Vector2(-170f, -4f);
+            // HGW-183: compact first / third person switch on the follow bar (V does the same).
+            plateRoot.AddComponent<GraphicRaycaster>();
+            var btnGo = new GameObject("Btn_FirstPerson", typeof(RectTransform), typeof(Image), typeof(Button));
+            btnGo.transform.SetParent(panel.transform, false);
+            var brt = (RectTransform)btnGo.transform;
+            brt.anchorMin = brt.anchorMax = new Vector2(1f, 0.5f);
+            brt.pivot = new Vector2(1f, 0.5f);
+            brt.anchoredPosition = new Vector2(-10f, 0f);
+            brt.sizeDelta = new Vector2(148f, 36f);
+            var bimg = btnGo.GetComponent<Image>();
+            bimg.color = new Color(0.07f, 0.16f, 0.36f, 1f);
+            var btn = btnGo.GetComponent<Button>();
+            btn.targetGraphic = bimg;
+            btn.onClick.AddListener(ToggleFirstPerson);
+            var blGo = new GameObject("Label", typeof(RectTransform));
+            blGo.transform.SetParent(btnGo.transform, false);
+            fpButtonText = blGo.AddComponent<TextMeshProUGUI>();
+            fpButtonText.fontSize = 16f;
+            fpButtonText.fontStyle = FontStyles.Bold;
+            fpButtonText.alignment = TextAlignmentOptions.Center;
+            fpButtonText.color = new Color(0f, 0.76f, 1f, 1f);
+            fpButtonText.raycastTarget = false;
+            var blrt = fpButtonText.rectTransform;
+            blrt.anchorMin = Vector2.zero;
+            blrt.anchorMax = Vector2.one;
+            blrt.offsetMin = Vector2.zero;
+            blrt.offsetMax = Vector2.zero;
+            fpButtonText.text = FirstPersonWanted ? FpButtonTo3rd : FpButtonTo1st;
             plateRoot.SetActive(false);
         }
     }

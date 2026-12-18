@@ -67,7 +67,12 @@ namespace GameDevTV.RTS.MainGame
             // Brian 2026-12-16 (t731u): day-1 Kilopower deploy + Starship hookup, in the top hint too.
             string kilo = KilopowerDayOneLine(colony);
             if (!string.IsNullOrEmpty(kilo))
+            {
+                // HGW-195: the POWER: lead is printed once, not again in front of the Kilopower day-1 line.
+                if (extra.Contains("POWER: "))
+                    kilo = kilo.Replace("POWER: ", "");
                 extra += " " + kilo;
+            }
 
             // t732u: a refused or stalled cable stays in the top hint too.
             string cableNote = colony.CableNoticeGuideLine();
@@ -215,9 +220,9 @@ namespace GameDevTV.RTS.MainGame
         {
             // HGW-32 (t95u): the landing briefing is a find-ice card. The existing opening still shows once per
             // new run (MainGameController.openingBriefingShown); it is not reshown on load when step > 0.
+            // HGW-195: the card header already reads "Mara Voss / FIRST: FIND ICE"; don't repeat it in the body.
             return
-                "FIRST: FIND ICE\n\n"
-                + "No ice means no water and no air. The Atmosphere Processor and Ice Aquifer cards stay locked until you find ice.\n\n"
+                "No ice means no water and no air. The Atmosphere Processor and Ice Aquifer cards stay locked until you find ice.\n\n"
                 + "Play Survey Team, paint a trail toward a yellow ?, press the green [OK], then unpause (Space or 1x) so the search can run. "
                 + "For food: Click the Starship, then Enter Ship to build a Hydroponics Rack. Extra bunks are fitted the same way, not from these cards.";
         }

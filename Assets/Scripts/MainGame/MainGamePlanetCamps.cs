@@ -173,7 +173,10 @@ namespace GameDevTV.RTS.MainGame
             c.week = Week;
             c.roster.Clear();
             c.roster.AddRange(tgt.Crew);
-            c.rations = tgt.Rations;
+            // Guarantee starter rations on the first visit to a fresh outpost so background weeks before
+            // arrival never leave the crew starving below 40 Satisfaction during Steps 1-4 setup.
+            c.rations = fresh ? Math.Max(tgt.Rations, MainGamePlanetData.OutpostStarterRations) : tgt.Rations;
+            if (fresh) tgt.Rations = c.rations;
             c.terraformChapterActive = TerraformChapterActive;
             c.terraformMilestone = TerraformMilestone;
             c.planetAtmosphere = PlanetAtmosphere;

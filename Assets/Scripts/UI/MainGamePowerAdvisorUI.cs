@@ -25,6 +25,34 @@ namespace GameDevTV.RTS.UI
         int minimizedShort = -1;
         float nextRefresh;
         string noteText = "";
+        float noteSetAt;
+        readonly List<int> noteShedTiles = new();
+
+        // HGW-180 / HGW-188 Best Power Routing view: one-click "Apply Best Power Route" + ranked fixes.
+        Button applyBestBtn;
+        TextMeshProUGUI applyBestLabel;
+        Button routeBtn;
+        TextMeshProUGUI routeBtnLabel, routeText;
+        readonly List<Button> fixBtns = new();
+        readonly List<TextMeshProUGUI> fixLabels = new();
+        MainGameColony.PowerRoutingAdvice advice;
+        bool routingOpen;
+        int routingFocus = -1;
+        float nextRouting;
+
+        /// <summary>HGW-180: open the card on Best Power Routing (Power panel or a building's right-click menu).</summary>
+        public static void OpenRouting(int focusTile)
+        {
+            EnsureExists();
+            if (Instance == null) return;
+            Instance.routingOpen = true;
+            Instance.routingFocus = focusTile;
+            Instance.minimized = false;
+            Instance.advice = null;
+            Instance.noteText = "";
+            Instance.nextRefresh = 0f;
+            Instance.nextRouting = 0f;
+        }
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         static void EnsureExists()
@@ -58,29 +86,82 @@ namespace GameDevTV.RTS.UI
         {
             var col = MainGameController.Instance.Colony;
             forecast = col.BuildPowerForecast();
-            if (!forecast.Show)
+            if (!forecast.Show && !routingOpen)
             {
                 minimized = false;
+                noteText = "";
+                noteShedTiles.Clear();
                 if (cardRt != null && cardRt.gameObject.activeSelf) cardRt.gameObject.SetActive(false);
                 return;
+            }
+            // HGW-197: clear stale "Applied: Switched off ..." / status notes once resolved or superseded.
+            if (noteShedTiles.Count > 0)
+            {
+                bool anyStillOff = false;
+                foreach (int st in noteShedTiles)
+                    if (col.PowerSwitchedOff(st)) { anyStillOff = true; break; }
+                if (!anyStillOff)
+                {
+                    noteText = "";
+                    noteShedTiles.Clear();
+                }
+            }
+            if (noteText.Length > 0 && Time.unscaledTime - noteSetAt > 15f && forecast.ShortKw <= 0 && !col.CableJobActive)
+            {
+                noteText = "";
+                noteShedTiles.Clear();
             }
             if (minimized && forecast.ShortKw > minimizedShort + 2) minimized = false;
             EnsureBuilt();
             if (!cardRt.gameObject.activeSelf) cardRt.gameObject.SetActive(true);
-            title.text = minimized ? "POWER" : MainGameUiText.SanitizeForTmp(forecast.Headline);
-            detail.gameObject.SetActive(!minimized);
+            bool routing = routingOpen && !minimized;
+            if (routing && (advice == null || Time.unscaledTime >= nextRouting))
+            {
+                advice = col.BestPowerRouting(routingFocus);
+                nextRouting = Time.unscaledTime + 2f; // cable routes are planned here, so not every half second
+            }
+            string head = routing ? advice.Headline : forecast.Show ? forecast.Headline : "POWER";
+            title.text = minimized ? "POWER" : MainGameUiText.SanitizeForTmp(head);
+            bool fc = !minimized && !routing && forecast.Show;
+            detail.gameObject.SetActive(fc);
             detail.text = MainGameUiText.SanitizeForTmp(forecast.Detail);
             minLabel.text = minimized ? "+" : "_";
-            SetBtn(kiloBtn, !minimized && forecast.CanDeployKilopower);
-            SetBtn(dropBtn, !minimized && forecast.DropGenerator != MainGameBuildingId.None);
+            SetBtn(kiloBtn, fc && forecast.CanDeployKilopower);
+            SetBtn(dropBtn, fc && forecast.DropGenerator != MainGameBuildingId.None);
             if (forecast.DropGenerator != MainGameBuildingId.None)
                 dropLabel.text = forecast.DropGenerator == MainGameBuildingId.Solar ? "Drop Solar Array" : "Drop Windmill";
-            SetBtn(cableBtn, !minimized && forecast.CableTarget >= 0);
-            SetBtn(shedBtn, !minimized && forecast.ShedTiles.Count > 0);
+            SetBtn(cableBtn, fc && forecast.CableTarget >= 0);
+            SetBtn(shedBtn, fc && forecast.ShedTiles.Count > 0);
+            bool showApplyBest = !minimized && (routing ? (advice != null && advice.Fixes.Count > 0) : (forecast.Show || col.HasBestPowerRouteFix()));
+            SetBtn(applyBestBtn, showApplyBest);
+            if (showApplyBest && applyBestLabel != null)
+                applyBestLabel.text = MainGameUiText.SanitizeForTmp(col.BestPowerRouteButtonLabel(routingOpen ? routingFocus : -1));
             SetBtn(panelBtn, !minimized);
+            SetBtn(routeBtn, !minimized);
+            routeBtnLabel.text = !routing ? "Best Power Routing" : forecast.Show ? "< Back to forecast" : "Close routing";
+            routeText.gameObject.SetActive(routing);
+            if (routing)
+            {
+                var sb = new System.Text.StringBuilder();
+                int shown = 0;
+                foreach (var w in advice.Why)
+                {
+                    if (shown++ >= 6) break;
+                    if (sb.Length > 0) sb.Append('\n');
+                    sb.Append("- ").Append(w);
+                }
+                if (advice.Fixes.Count > 0) sb.Append("\n<b><color=#FFD84A>Individual fixes (click any to apply):</color></b>");
+                routeText.text = MainGameUiText.SanitizeForTmp(sb.ToString());
+            }
+            for (int i = 0; i < fixBtns.Count; i++)
+            {
+                bool on = routing && i < advice.Fixes.Count;
+                SetBtn(fixBtns[i], on);
+                if (on) fixLabels[i].text = MainGameUiText.SanitizeForTmp($"<b><color=#7CFF9A>[Apply]</color></b> {i + 1}. {advice.Fixes[i].Label}");
+            }
             note.gameObject.SetActive(!minimized && noteText.Length > 0);
             note.text = MainGameUiText.SanitizeForTmp(noteText);
-            cardRt.sizeDelta = new Vector2(minimized ? 110f : 300f, cardRt.sizeDelta.y);
+            cardRt.sizeDelta = new Vector2(minimized ? 110f : routing ? 430f : 300f, cardRt.sizeDelta.y);
         }
 
         static void SetBtn(Button b, bool on)
@@ -105,11 +186,77 @@ namespace GameDevTV.RTS.UI
             nextRefresh = 0f;
         }
 
+        void OnApplyBestRoute()
+        {
+            var ctrl = MainGameController.Instance;
+            var col = ctrl?.Colony;
+            if (col == null) return;
+            bool applied = col.ApplyBestPowerRoute(routingOpen ? routingFocus : -1, out var buildToPlace, out string msg);
+            MainGamePowerCableVisuals.Refresh(ctrl);
+            MainGamePowerPanelUI.RefreshNow();
+            if (!string.IsNullOrEmpty(msg)) MainGameHUD.Instance?.PrependNote(msg);
+            noteShedTiles.Clear();
+            if (!applied && buildToPlace != MainGameBuildingId.None)
+            {
+                string cardName = MainGameColony.GeneratorCardName(buildToPlace);
+                bool placing = BottomBarActionsUI.AdvisorPlayBuildingCard(cardName);
+                noteText = placing ? $"Placing {cardName} — click a clear tile to drop it." : msg;
+            }
+            else
+            {
+                noteText = msg;
+                if (!string.IsNullOrEmpty(msg) && msg.Contains("Switched off"))
+                {
+                    foreach (var t in col.Board.Tiles)
+                        if (col.PowerSwitchedOff(t.Index)) noteShedTiles.Add(t.Index);
+                }
+            }
+            noteSetAt = Time.unscaledTime;
+            advice = null;
+            nextRouting = 0f;
+            nextRefresh = 0f;
+        }
+
+        void OnFix(int i)
+        {
+            var ctrl = MainGameController.Instance;
+            var col = ctrl?.Colony;
+            if (col == null || advice == null || i < 0 || i >= advice.Fixes.Count) return;
+            var f = advice.Fixes[i];
+            bool applied = col.ApplyPowerFix(f, out var buildToPlace, out string msg);
+            MainGamePowerCableVisuals.Refresh(ctrl);
+            MainGamePowerPanelUI.RefreshNow();
+            if (!string.IsNullOrEmpty(msg)) MainGameHUD.Instance?.PrependNote(msg);
+            noteShedTiles.Clear();
+            if (!applied && buildToPlace != MainGameBuildingId.None)
+            {
+                string cardName = MainGameColony.GeneratorCardName(buildToPlace);
+                bool placing = BottomBarActionsUI.AdvisorPlayBuildingCard(cardName);
+                noteText = placing ? $"Placing {cardName} — click a clear tile to drop it." : msg;
+            }
+            else
+            {
+                noteText = msg;
+                if (!string.IsNullOrEmpty(msg) && msg.Contains("Switched off"))
+                {
+                    foreach (var t in col.Board.Tiles)
+                        if (col.PowerSwitchedOff(t.Index)) noteShedTiles.Add(t.Index);
+                }
+            }
+            noteSetAt = Time.unscaledTime;
+            advice = null;
+            nextRouting = 0f;
+            nextRefresh = 0f;
+        }
+
         void OnShed()
         {
             var col = MainGameController.Instance?.Colony;
             if (col == null || forecast == null) return;
+            noteShedTiles.Clear();
+            noteShedTiles.AddRange(forecast.ShedTiles);
             noteText = col.ShedForecastLoads(forecast);
+            noteSetAt = Time.unscaledTime;
             nextRefresh = 0f;
         }
 
@@ -151,9 +298,17 @@ namespace GameDevTV.RTS.UI
 
             var bar = new GameObject("Title", typeof(RectTransform), typeof(HorizontalLayoutGroup), typeof(LayoutElement));
             bar.transform.SetParent(card.transform, false);
-            bar.GetComponent<LayoutElement>().preferredHeight = 24f;
+            var barHl = bar.GetComponent<HorizontalLayoutGroup>();
+            barHl.childControlHeight = true;
+            barHl.childControlWidth = true;
+            barHl.childForceExpandHeight = false;
+            barHl.childForceExpandWidth = false;
+            barHl.spacing = 6f;
+            bar.GetComponent<LayoutElement>().minHeight = 26f;
             title = MakeText(bar.transform, 15f, FontStyles.Bold, new Color(1f, 0.85f, 0.35f, 1f));
+            title.gameObject.AddComponent<LayoutElement>().flexibleWidth = 1f;
             minBtn = MakeButton(bar.transform, "_", out minLabel, 26f);
+            minBtn.GetComponent<LayoutElement>().preferredWidth = 26f;
             minBtn.onClick.AddListener(() =>
             {
                 minimized = !minimized;
@@ -162,6 +317,52 @@ namespace GameDevTV.RTS.UI
             });
 
             detail = MakeText(card.transform, 13f, FontStyles.Normal, new Color(0.85f, 0.9f, 1f, 1f));
+
+            // HGW-188: Prominent one-click primary button to apply the best power route immediately.
+            applyBestBtn = MakeButton(card.transform, "Apply Best Power Route", out applyBestLabel, 36f);
+            applyBestBtn.GetComponent<Image>().color = new Color(0.11f, 0.50f, 0.24f, 1f);
+            var applyOutline = applyBestBtn.gameObject.AddComponent<Outline>();
+            applyOutline.effectColor = new Color(1f, 0.85f, 0.30f, 0.95f);
+            applyOutline.effectDistance = new Vector2(1.5f, -1.5f);
+            applyBestLabel.fontSize = 14f;
+            applyBestLabel.fontStyle = FontStyles.Bold;
+            applyBestLabel.color = Color.white;
+            applyBestBtn.onClick.AddListener(OnApplyBestRoute);
+            applyBestBtn.gameObject.SetActive(false);
+
+            // HGW-180: Best Power Routing (why buildings have no power, and ranked one-click fixes).
+            routeBtn = MakeButton(card.transform, "Best Power Routing", out routeBtnLabel, 30f);
+            routeBtn.GetComponent<Image>().color = new Color(0.55f, 0.4f, 0.05f, 1f);
+            routeBtnLabel.color = new Color(1f, 0.92f, 0.55f, 1f);
+            routeBtn.onClick.AddListener(() =>
+            {
+                routingOpen = !routingOpen;
+                routingFocus = -1;
+                advice = null;
+                noteText = "";
+                nextRefresh = 0f;
+            });
+            routeText = MakeText(card.transform, 12f, FontStyles.Normal, new Color(0.88f, 0.92f, 1f, 1f));
+            routeText.richText = true;
+            routeText.gameObject.SetActive(false);
+            for (int i = 0; i < 5; i++)
+            {
+                int idx = i;
+                var fb = MakeButton(card.transform, "Fix " + i, out var fl, 52f);
+                fb.GetComponent<Image>().color = new Color(0.14f, 0.30f, 0.54f, 1f);
+                var fo = fb.gameObject.AddComponent<Outline>();
+                fo.effectColor = new Color(0.45f, 0.72f, 1f, 0.65f);
+                fo.effectDistance = new Vector2(1f, -1f);
+                fl.fontSize = 12f;
+                fl.fontStyle = FontStyles.Normal;
+                fl.richText = true;
+                fl.alignment = TextAlignmentOptions.MidlineLeft;
+                fl.margin = new Vector4(8f, 2f, 8f, 2f);
+                fb.onClick.AddListener(() => OnFix(idx));
+                fb.gameObject.SetActive(false);
+                fixBtns.Add(fb);
+                fixLabels.Add(fl);
+            }
             kiloBtn = MakeButton(card.transform, "Deploy Kilopower", out _, 28f);
             kiloBtn.onClick.AddListener(() => StartPlacing("Kilopower"));
             dropBtn = MakeButton(card.transform, "Drop Solar Array", out dropLabel, 28f);

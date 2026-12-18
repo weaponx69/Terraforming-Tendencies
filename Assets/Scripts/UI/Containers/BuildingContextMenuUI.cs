@@ -31,6 +31,8 @@ namespace GameDevTV.RTS.UI.Containers
         private Button enterBuildingButton; // HGW-168: Enter Habitat (building cutaway)
         private TextMeshProUGUI enterBuildingLabel;
         private readonly System.Collections.Generic.List<Button> crewTypeButtons = new();
+        private TextMeshProUGUI crewReasonInfo;
+        private Button crewBackButton;
         private bool pickingCrew;
         // PK 33: Connect Power
         private Button connectButton;
@@ -140,6 +142,7 @@ namespace GameDevTV.RTS.UI.Containers
                     : $"Demolish (+{refund} Mat)"
                 : "Demolish";
 
+            RevertPendingMove(); // HGW-180
             pickingCrew = false;
             previewingConnect = false;
             connectLink = false; // item 46
@@ -160,6 +163,7 @@ namespace GameDevTV.RTS.UI.Containers
 
         public void Hide()
         {
+            RevertPendingMove(); // HGW-180: a Move preview closed without Confirm plugs the building back in
             target = null;
             connectNote = "";
             pickingCrew = false;
@@ -202,7 +206,7 @@ namespace GameDevTV.RTS.UI.Containers
             if (requestButton != null)
                 requestButton.gameObject.SetActive(cp && !pickingCrew);
             if (enterShipButton != null)
-                enterShipButton.gameObject.SetActive(cp && !pickingCrew && StarshipCommandPostMesh.UseStarship);
+                enterShipButton.gameObject.SetActive(cp && !pickingCrew && StarshipCommandPostMesh.UseStarship && !MainGameOutpostHub.IsOutpost);
             if (enterBuildingButton != null)
             {
                 var interiorLayout = pickingCrew ? null : GameDevTV.RTS.UI.BuildingInteriorView.LayoutFor(target);
@@ -214,6 +218,10 @@ namespace GameDevTV.RTS.UI.Containers
                 if (crewTypeButtons[i] != null)
                     crewTypeButtons[i].gameObject.SetActive(cp && pickingCrew);
             }
+            if (crewReasonInfo != null && (!cp || !pickingCrew))
+                crewReasonInfo.gameObject.SetActive(false);
+            if (crewBackButton != null)
+                crewBackButton.gameObject.SetActive(cp && pickingCrew);
             if (!cp || requestLabel == null) return;
 
             var col = MainGameController.Instance != null ? MainGameController.Instance.Colony : null;
@@ -248,19 +256,68 @@ namespace GameDevTV.RTS.UI.Containers
                 ColonistTrait.Builder, ColonistTrait.Engineer, ColonistTrait.Surveyor,
                 ColonistTrait.Scientist, ColonistTrait.Grower, ColonistTrait.Hauler, ColonistTrait.Generalist
             };
+            var reasons = new string[types.Length];
+            var counts = new System.Collections.Generic.Dictionary<string, int>();
+            for (int i = 0; i < types.Length; i++)
+            {
+                reasons[i] = col.CrewRequestRefusal(types[i]) ?? "";
+                if (reasons[i].Length > 0)
+                {
+                    counts.TryGetValue(reasons[i], out int c);
+                    counts[reasons[i]] = c + 1;
+                }
+            }
+            string sharedReason = "";
+            int bestCount = 0;
+            foreach (var kv in counts)
+            {
+                if (kv.Value >= 2 && kv.Value > bestCount)
+                {
+                    bestCount = kv.Value;
+                    sharedReason = kv.Key;
+                }
+            }
+            if (crewReasonInfo != null)
+            {
+                bool showNote = sharedReason.Length > 0;
+                crewReasonInfo.gameObject.SetActive(showNote);
+                if (showNote)
+                {
+                    crewReasonInfo.text = sharedReason;
+                    FitLabelHeight(crewReasonInfo, crewReasonInfo.GetComponent<LayoutElement>(), 0f, 26f, 6f);
+                }
+            }
             for (int i = 0; i < crewTypeButtons.Count && i < types.Length; i++)
             {
-                var label = crewTypeButtons[i].GetComponentInChildren<TextMeshProUGUI>();
+                var btn = crewTypeButtons[i];
+                var label = btn.GetComponentInChildren<TextMeshProUGUI>();
                 if (label == null) continue;
                 var t = types[i];
-                string reason = col.CrewRequestRefusal(t);
+                string reason = reasons[i];
                 string typeName = t.ToString();
                 int have = col.ExtraCrewOf(t);
                 if (string.IsNullOrEmpty(reason))
-                    label.text = $"{typeName} — {MainGameData.CrewRequestMaterialsCost} materials ({have}/{MainGameData.CrewRequestMaxPerType})";
+                {
+                    label.text = $"{typeName} — {MainGameData.CrewRequestMaterialsCost} Mat ({have}/{MainGameData.CrewRequestMaxPerType})";
+                    label.color = Color.white;
+                }
+                else if (reason == sharedReason)
+                {
+                    label.text = $"{typeName} — unavailable ({have}/{MainGameData.CrewRequestMaxPerType})";
+                    label.color = new Color(0.68f, 0.70f, 0.74f, 1f);
+                }
                 else
+                {
                     label.text = $"{typeName} — {reason}";
-                crewTypeButtons[i].interactable = string.IsNullOrEmpty(reason);
+                    label.color = new Color(0.85f, 0.72f, 0.62f, 1f);
+                }
+                btn.interactable = string.IsNullOrEmpty(reason);
+                var le = btn.GetComponent<LayoutElement>();
+                if (le != null)
+                {
+                    float pref = label.GetPreferredValues(label.text, 240f, 0f).y + 12f;
+                    le.preferredHeight = Mathf.Max(34f, Mathf.Ceil(pref));
+                }
             }
         }
 
@@ -349,6 +406,8 @@ namespace GameDevTV.RTS.UI.Containers
             }
             RefreshPowerRows(); // item 46
             RefreshThaw();
+            RefreshRepairSignoff(); // repair sign-off
+            RefreshCommandCenterRow(); // outpost Command Center
         }
 
         /// <summary>PK t606u: after the thaw goal, say whether this building's ground is shifting and offer to pile it.</summary>
@@ -402,6 +461,8 @@ namespace GameDevTV.RTS.UI.Containers
             col.TryPileFoundation(thawTile, out string message);
             GameDevTV.RTS.UI.MainGameHUD.Instance?.PrependNote(message);
             RefreshThaw();
+            RefreshRepairSignoff(); // repair sign-off
+            RefreshCommandCenterRow(); // outpost Command Center
             if (panelRt != null) LayoutRebuilder.ForceRebuildLayoutImmediate(panelRt);
         }
 
@@ -427,6 +488,7 @@ namespace GameDevTV.RTS.UI.Containers
                 return;
             }
             bool ok = col.TryStartConnectPower(connectTile, connectPick, connectLink, out string message);
+            if (ok) pendingMoveTile = -1; // HGW-180: the moved building's new line is on its way
             GameDevTV.RTS.UI.MainGameHUD.Instance?.PrependNote(message);
             // t476u: never close quietly. A refusal stays on screen with its reason; a start shows the live crew status
             // (the Connect Power button is gone while the job runs, so it can't be confirmed twice).
@@ -436,6 +498,7 @@ namespace GameDevTV.RTS.UI.Containers
 
         void ExitConnectPreview()
         {
+            RevertPendingMove(); // HGW-180
             previewingConnect = false;
             connectPlan = null;
             connectLink = false; // item 46
@@ -479,7 +542,41 @@ namespace GameDevTV.RTS.UI.Containers
             pickingCrew = true;
             if (titleText != null) titleText.text = "Request crew — pick a type";
             RefreshCrewRequestButtons();
-            if (panelRt != null) LayoutRebuilder.ForceRebuildLayoutImmediate(panelRt);
+            RefreshConnectPower();
+            if (panelRt != null)
+            {
+                LayoutRebuilder.ForceRebuildLayoutImmediate(panelRt);
+                ClampPanelOnScreen();
+            }
+        }
+
+        void OnCrewBackClicked()
+        {
+            pickingCrew = false;
+            if (titleText != null && target != null)
+                titleText.text = MainGameOutpostHub.IsOutpost && IsMainGameCommandPost()
+                    ? MainGameOutpostHub.HubName
+                    : (target.ResolvedBuildingSO != null ? target.ResolvedBuildingSO.Name : target.name);
+            RefreshCrewRequestButtons();
+            RefreshConnectPower();
+            if (panelRt != null)
+            {
+                LayoutRebuilder.ForceRebuildLayoutImmediate(panelRt);
+                ClampPanelOnScreen();
+            }
+        }
+
+        void ClampPanelOnScreen()
+        {
+            if (panelRt == null || rootCanvas == null) return;
+            var canvasRt = rootCanvas.transform as RectTransform;
+            Vector2 canvasSize = canvasRt != null ? canvasRt.rect.size : new Vector2(Screen.width, Screen.height);
+            float w = panelRt.rect.width > 1f ? panelRt.rect.width : panelRt.sizeDelta.x;
+            float h = panelRt.rect.height > 1f ? panelRt.rect.height : panelRt.sizeDelta.y;
+            Vector2 pos = panelRt.anchoredPosition;
+            pos.x = Mathf.Clamp(pos.x, -canvasSize.x * 0.5f + 8f, canvasSize.x * 0.5f - w - 8f);
+            pos.y = Mathf.Clamp(pos.y, -canvasSize.y * 0.5f + h + 8f, canvasSize.y * 0.5f - 8f);
+            panelRt.anchoredPosition = pos;
         }
 
         void OnCrewTypeClicked(ColonistTrait trait)
@@ -657,6 +754,8 @@ namespace GameDevTV.RTS.UI.Containers
             connectButton.gameObject.SetActive(false);
 
             BuildPowerRows(panelGo.transform, font); // item 46: link, source picker, switch, priority, disconnect, panel
+            BuildRepairSignoffRows(panelGo.transform, font); // repair sign-off
+            BuildCommandCenterRow(panelGo.transform, font); // outpost Command Center
 
             confirmButton = CreateMenuButton(panelGo.transform, "Confirm Connect Button", out confirmLabel, font);
             confirmButton.onClick.AddListener(OnConnectConfirmClicked);
@@ -670,6 +769,11 @@ namespace GameDevTV.RTS.UI.Containers
             cancelLabel.text = "Cancel";
             cancelButton.gameObject.SetActive(false);
 
+            crewReasonInfo = CreateLabel(panelGo.transform, "Crew Reason Info", font, 12.5f, FontStyles.Normal);
+            crewReasonInfo.textWrappingMode = TextWrappingModes.Normal;
+            crewReasonInfo.color = new Color(1f, 0.78f, 0.45f, 1f);
+            crewReasonInfo.gameObject.SetActive(false);
+
             var types = new[]
             {
                 ColonistTrait.Builder, ColonistTrait.Engineer, ColonistTrait.Surveyor,
@@ -681,10 +785,18 @@ namespace GameDevTV.RTS.UI.Containers
                 var type = t;
                 var btn = CreateMenuButton(panelGo.transform, "Request " + t, out var lbl, font);
                 lbl.text = t.ToString();
+                lbl.textWrappingMode = TextWrappingModes.Normal;
+                lbl.fontSize = 13.5f;
                 btn.onClick.AddListener(() => OnCrewTypeClicked(type));
                 btn.gameObject.SetActive(false);
                 crewTypeButtons.Add(btn);
             }
+
+            crewBackButton = CreateMenuButton(panelGo.transform, "Crew Back Button", out var backLabel, font);
+            backLabel.text = "← Back";
+            backLabel.color = new Color(0.75f, 0.85f, 1f, 1f);
+            crewBackButton.onClick.AddListener(OnCrewBackClicked);
+            crewBackButton.gameObject.SetActive(false);
 
             panelRt.sizeDelta = new Vector2(280f, 0f);
             panelGo.SetActive(false);

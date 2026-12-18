@@ -15,7 +15,7 @@ namespace GameDevTV.RTS.MainGame
     /// the eave of the dome stay so it reads as the inside of the dome. Visual only (beds and capacity are unchanged).
     /// Interior metres, +z = far side (away from the camera).
     /// </summary>
-    public sealed class HabitatInteriorLayout : IBuildingInteriorLayout
+    public sealed class HabitatInteriorLayout : IBuildingInteriorLayout, IEnclosedInteriorLayout
     {
         public string BuildingName => "Habitat";
         public string DisplayName => "Habitat";
@@ -24,6 +24,20 @@ namespace GameDevTV.RTS.MainGame
         public string Hint => "Crew quarters: 10 berths, lockers and the mess table. Crew at home show in their indoor jumpsuits.";
         public float FloorY => FY;
         public float ViewRadius => R + 0.6f;
+
+        public Vector3 ClampWalk(Vector3 localPos)
+        {
+            float maxR = R - Thick - 0.35f;
+            float rSq = localPos.x * localPos.x + localPos.z * localPos.z;
+            if (rSq > maxR * maxR)
+            {
+                float k = maxR / Mathf.Sqrt(rSq);
+                localPos.x *= k;
+                localPos.z *= k;
+            }
+            localPos.y = FY;
+            return localPos;
+        }
 
         public const float R = 3.4f, Thick = 0.1f, FY = 0.62f, WallTop = 3.9f, CapRise = 1.7f;
         /// <summary>Cut: the wall runs from -14.5 to 194.5 degrees (z >= -R/4); the eave runs to 40 degrees up the cap.</summary>
@@ -217,6 +231,37 @@ namespace GameDevTV.RTS.MainGame
                 {
                     float t0 = EaveDeg * j / rings, t1 = EaveDeg * (j + 1) / rings;
                     b.Quad(M.Navy, Ell(a, t0, 0f), Ell(a, t0, Thick), Ell(a, t1, Thick), Ell(a, t1, 0f), n);
+                }
+            }
+        }
+
+        /// <summary>HGW-183: the near wall and the whole roof the cutaway leaves out, so first-person ride-along stands in a closed dome.</summary>
+        public void BuildClosure(InteriorMeshBuilder b)
+        {
+            const int segs = 32;
+            float ri = R - Thick;
+            float c0 = CutA1, c1 = CutA0 + 360f;
+            b.Cyl(M.Shell, Vector3.zero, R, 0.6f, WallTop, c0, c1, segs, true);
+            b.Cyl(M.Panel, Vector3.zero, ri, FY, WallTop, c0, c1, segs, false);
+            b.Cyl(M.Navy, Vector3.zero, ri - 0.01f, FY, FY + 0.14f, c0, c1, segs, false);
+            b.Cyl(M.Navy, Vector3.zero, ri - 0.01f, FY + 2.92f, FY + 3.0f, c0, c1, segs, false);
+            b.Cyl(M.Strip, Vector3.zero, ri - 0.012f, WallTop - 0.16f, WallTop - 0.08f, c0, c1, segs, false);
+            CapPatch(b, c0, c1, 0f, EaveDeg, segs, 5);      // near eave
+            CapPatch(b, 0f, 360f, EaveDeg, 90f, 64, 8);     // the cap above the eave, all round, to the crown
+        }
+
+        static void CapPatch(InteriorMeshBuilder b, float a0d, float a1d, float t0d, float t1d, int segs, int rings)
+        {
+            for (int j = 0; j < rings; j++)
+            {
+                float t0 = Mathf.Lerp(t0d, t1d, j / (float)rings), t1 = Mathf.Lerp(t0d, t1d, (j + 1) / (float)rings);
+                for (int i = 0; i < segs; i++)
+                {
+                    float a0 = Mathf.Lerp(a0d, a1d, i / (float)segs), a1 = Mathf.Lerp(a0d, a1d, (i + 1) / (float)segs);
+                    Vector3 n00 = EllN(a0, t0), n10 = EllN(a1, t0), n11 = EllN(a1, t1), n01 = EllN(a0, t1);
+                    Vector3 nf = EllN((a0 + a1) * 0.5f, (t0 + t1) * 0.5f);
+                    b.Quad(M.Shell, Ell(a0, t0, 0f), Ell(a1, t0, 0f), Ell(a1, t1, 0f), Ell(a0, t1, 0f), n00, n10, n11, n01, nf);
+                    b.Quad(M.Panel, Ell(a0, t0, Thick), Ell(a1, t0, Thick), Ell(a1, t1, Thick), Ell(a0, t1, Thick), -n00, -n10, -n11, -n01, -nf);
                 }
             }
         }

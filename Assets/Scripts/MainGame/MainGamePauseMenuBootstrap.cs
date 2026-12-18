@@ -86,10 +86,44 @@ namespace GameDevTV.RTS.MainGame
         {
             bool ok = MainGameSaveSlots.SaveNow("Save button");
             string text = ok ? $"Saved to slot {MainGameSaveSlots.ActiveSlot + 1}"
-                : MainGameSaveSlots.IsValidSlot(MainGameSaveSlots.ActiveSlot) ? "Can't save yet"
-                : "No save slot";
+                : "Can't save yet";
             var label = save != null ? save.GetComponentInChildren<TextMeshProUGUI>() : null;
-            if (label != null) label.text = text;
+            if (label == null) return;
+            label.text = text;
+            // Item 63: the confirmation used to stay on the button ("Saved to slot 5") until the game quit.
+            // Show it briefly, then put "Save" back (unscaled time: the pause menu stops the game clock).
+            var reset = save.GetComponent<SaveSlotLabelReset>();
+            if (reset == null) reset = save.gameObject.AddComponent<SaveSlotLabelReset>();
+            reset.ShowFor(label, SaveConfirmSeconds);
+        }
+
+        const float SaveConfirmSeconds = 2.5f;
+
+        /// <summary>Item 63: returns the pause-menu Save button label to "Save" after a short confirmation.</summary>
+        sealed class SaveSlotLabelReset : MonoBehaviour
+        {
+            TextMeshProUGUI label;
+            float revertAt = -1f;
+
+            public void ShowFor(TextMeshProUGUI target, float seconds)
+            {
+                label = target;
+                revertAt = Time.unscaledTime + seconds;
+            }
+
+            void Revert()
+            {
+                revertAt = -1f;
+                if (label != null && label.text != "Save") label.text = "Save";
+            }
+
+            void Update()
+            {
+                if (revertAt >= 0f && Time.unscaledTime >= revertAt) Revert();
+            }
+
+            // Closing the pause menu (or hiding the button) also clears the confirmation.
+            void OnDisable() => Revert();
         }
 
         static TextMeshProUGUI MakeLabel(Transform parent, string name, string text, float size)

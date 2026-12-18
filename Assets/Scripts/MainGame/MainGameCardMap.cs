@@ -75,6 +75,14 @@ namespace GameDevTV.RTS.MainGame
             id = MainGameBuildingId.None;
             if (string.IsNullOrEmpty(n)) return false;
 
+            // Brian 2026-12-17 (t821u): GHG Factory before the generic "Greenhouse" check below.
+            if (n.IndexOf("GHG", StringComparison.OrdinalIgnoreCase) >= 0
+                || n.IndexOf("Greenhouse-gas", StringComparison.OrdinalIgnoreCase) >= 0
+                || n.IndexOf("Greenhouse Gas", StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                id = MainGameBuildingId.GhgFactory;
+                return true;
+            }
             // PK 26: research-tree buildings before the generic checks below.
             if (n.IndexOf("Science Lab", StringComparison.OrdinalIgnoreCase) >= 0)
             {

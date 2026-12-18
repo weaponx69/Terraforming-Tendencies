@@ -205,9 +205,9 @@ namespace GameDevTV.RTS.MainGame
             }
             ArriveRequestedCrew(log);
             LandSupplyDrop(log);
-            if (StormLandWeek >= 0 && !DustStormActive && StormLandWeek - Week <= 3 && Week + 1 < StormLandWeek)
+            if (MainGameStep <= 5 && StormLandWeek >= 0 && !DustStormActive && StormLandWeek - Week <= 3 && Week + 1 < StormLandWeek)
                 MainGameRadioChatter.OnDustStormIncoming(this);
-            if (StormLandWeek >= 0 && Week + 1 >= StormLandWeek)
+            if (MainGameStep <= 5 && StormLandWeek >= 0 && Week + 1 >= StormLandWeek)
             {
                 bool stormArrived = !DustStormActive;
                 DustStormActive = true;

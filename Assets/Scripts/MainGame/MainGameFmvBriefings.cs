@@ -3,7 +3,7 @@ using System.Collections.Generic;
 namespace GameDevTV.RTS.MainGame
 {
     /// <summary>
-    /// PK item 48 (Brian t746u-t747u, approved 2026-12-16; built t756u): FMV comms briefings. Six short Mission Director
+    /// PK item 48 (Brian t746u-t747u, approved 2026-12-16; built t756u; items 52 and 62 added 2026-12-18): FMV comms briefings. Eight short Mission Director
     /// transmissions streamed from StreamingAssets/FMV at the game's teaching moments. Text and ids only; no rule changes.
     /// </summary>
     public static class MainGameFmvBriefingData
@@ -20,8 +20,12 @@ namespace GameDevTV.RTS.MainGame
         public const string PowerBatteryWarning = "power_battery_warning";
         public const string ScienceLabResearch = "science_lab_research";
         public const string PressurizedRoverPlanetMap = "pressurized_rover_planet_map";
+        /// <summary>PK item 62: resources and fuel requirements, queued right after the Pressurized Rover / Planet Map briefing.</summary>
+        public const string ResourceFuelRequirements = "resource_fuel_requirements";
         public const string FirstDustStorm = "first_dust_storm";
         public const string EarthIndependence = "earth_independence";
+        /// <summary>PK item 52: how to warm Mars, played when the Terraforming chapter starts.</summary>
+        public const string WarmingMars = "warming_mars";
 
         public static readonly Briefing[] All =
         {
@@ -30,13 +34,17 @@ namespace GameDevTV.RTS.MainGame
             new() { Id = PowerBatteryWarning, File = "power-battery-warning-comms",
                 Caption = "Commander, ship battery is draining fast. Build solar arrays or windmills, and link them with power cords before the grid drops offline." },
             new() { Id = ScienceLabResearch, File = "science-lab-research-comms",
-                Caption = "The Science Lab is online. Assign a scientist and open Research\u2014unlocking Sabatier fuel and new tech is how this colony grows." },
+                Caption = "The Science Lab is online. Assign a scientist and open Research. Unlock Sabatier fuel and new tech to grow this colony." },
             new() { Id = PressurizedRoverPlanetMap, File = "pressurized-rover-planet-map-comms",
                 Caption = "Rover schematics are ready. Open the Planet Map, build your Pressurized Rover, and launch into neighboring sectors for fresh ice and iron." },
+            new() { Id = ResourceFuelRequirements, File = "resource-fuel-requirements-comms",
+                Caption = "Mine iron and regolith for Materials. Run Sabatier for methane and oxygen. Founding a camp needs four methane, eight oxygen. Supply runs need two and four." },
             new() { Id = FirstDustStorm, File = "first-dust-storm-comms",
                 Caption = "Dust storm inbound, Commander. Solar output is going to plunge\u2014keep your windmills spinning, watch the battery, and brace for the front." },
             new() { Id = EarthIndependence, File = "earth-independence-comms",
                 Caption = "It's official\u2014your colony is self-sustaining. You don't need Earth supply drops anymore. Mars has a permanent home. Well done, Commander." },
+            new() { Id = WarmingMars, File = "warming-mars-comms",
+                Caption = "Commander, build Greenhouse Gas Factories to warm Mars. Later, release polar CO2." },
         };
 
         public static Briefing Get(string id)

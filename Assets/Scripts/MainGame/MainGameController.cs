@@ -1582,6 +1582,10 @@ namespace GameDevTV.RTS.MainGame
             // pending load, so the reloaded scene started a fresh run and the next autosave replaced the slot (Brian t259u).
             if (!MainGameSaveSlots.LoadMayApplyNow) return;
             MainGameSaveSlots.PendingLoad = null;
+            // HGW-205: restoring saved buildings runs their normal Finish(), which radios
+            // "<building> is complete and coming online." Saved buildings are not new completions, so the
+            // build-online radio line (text and voice) is short-circuited for the whole load.
+            MainGameSaveSlots.ApplyingSnapshot = true;
             try
             {
                 ApplyLoadedSnapshot(snap);
@@ -1592,6 +1596,10 @@ namespace GameDevTV.RTS.MainGame
             {
                 Debug.LogError($"[MainGameController] Load failed: {e}");
                 MainGameSaveSlots.PendingNotice = "Part of that save couldn't be loaded, so the colony may be missing something. Autosave is off for this run so the slot keeps its save. The Console has the details.";
+            }
+            finally
+            {
+                MainGameSaveSlots.ApplyingSnapshot = false;
             }
         }
 

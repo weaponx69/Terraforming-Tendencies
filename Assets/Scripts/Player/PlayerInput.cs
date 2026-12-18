@@ -2689,7 +2689,13 @@ namespace GameDevTV.RTS.Player
             var active = new List<RectTransform>(comboLinkLabels.Count + 1);
             RectTransform summaryRt = null;
 
-            if (comboSummaryLabel != null && comboSummaryLabel.gameObject.activeSelf)
+            // HGW-195: while the red placement toast shows the same reason, hide the cursor chip (no duplicate message).
+            if (comboSummaryLabel != null && GameDevTV.RTS.UI.PlacementErrorUI.IsShowing)
+            {
+                var chipHide = comboSummaryLabel.transform.parent != null ? comboSummaryLabel.transform.parent.gameObject : comboSummaryLabel.gameObject;
+                if (chipHide.activeSelf) chipHide.SetActive(false);
+            }
+            else if (comboSummaryLabel != null && comboSummaryLabel.gameObject.activeSelf)
             {
                 summaryRt = comboSummaryLabel.transform.parent as RectTransform;
                 if (summaryRt == null) summaryRt = comboSummaryLabel.rectTransform;

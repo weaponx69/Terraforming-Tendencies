@@ -22,6 +22,14 @@ namespace GameDevTV.RTS.UI.Containers
         private Button disconnectButton;
         private TextMeshProUGUI disconnectLabel;
         private Button powerPanelButton;
+        // HGW-180 / HGW-188: Apply Best Power Route, Best Power Routing, Disconnect from power / Plug back in, Move.
+        private Button applyBestRouteButton;
+        private Button routingButton;
+        private Button unplugButton;
+        private TextMeshProUGUI unplugLabel;
+        private Button moveButton;
+        private TextMeshProUGUI moveLabel;
+        private int pendingMoveTile = -1;
         private readonly List<Button> sourceButtons = new();
         private readonly List<TextMeshProUGUI> sourceLabels = new();
         private List<MainGameColony.PowerSourceOption> sourceOptions = new();
@@ -61,6 +69,34 @@ namespace GameDevTV.RTS.UI.Containers
             disconnectButton.onClick.AddListener(OnDisconnectClicked);
             disconnectLabel.color = new Color(1f, 0.55f, 0.45f, 1f);
             disconnectButton.gameObject.SetActive(false);
+
+            applyBestRouteButton = CreateMenuButton(parent, "Apply Best Power Route Button", out var applyBestLabel, font);
+            applyBestRouteButton.onClick.AddListener(OnApplyBestRouteClicked);
+            applyBestRouteButton.GetComponent<Image>().color = new Color(0.11f, 0.50f, 0.24f, 1f);
+            var applyBestOut = applyBestRouteButton.gameObject.AddComponent<Outline>();
+            applyBestOut.effectColor = new Color(1f, 0.85f, 0.30f, 0.95f);
+            applyBestOut.effectDistance = new Vector2(1.5f, -1.5f);
+            applyBestLabel.text = "Apply Best Power Route";
+            applyBestLabel.fontStyle = FontStyles.Bold;
+            applyBestLabel.color = Color.white;
+            applyBestRouteButton.gameObject.SetActive(false);
+
+            routingButton = CreateMenuButton(parent, "Best Power Routing Button", out var routingLabel, font);
+            routingButton.onClick.AddListener(OnRoutingClicked);
+            routingLabel.text = "Best Power Routing";
+            routingLabel.fontStyle = FontStyles.Bold;
+            routingLabel.color = new Color(1f, 0.85f, 0.25f, 1f);
+            routingButton.gameObject.SetActive(false);
+
+            unplugButton = CreateMenuButton(parent, "Unplug Button", out unplugLabel, font);
+            unplugButton.onClick.AddListener(OnUnplugClicked);
+            unplugButton.gameObject.SetActive(false);
+
+            moveButton = CreateMenuButton(parent, "Move Power Button", out moveLabel, font);
+            moveButton.onClick.AddListener(OnMoveClicked);
+            moveLabel.color = new Color(0.55f, 0.85f, 1f, 1f);
+            moveLabel.textWrappingMode = TextWrappingModes.Normal;
+            moveButton.gameObject.SetActive(false);
 
             powerPanelButton = CreateMenuButton(parent, "Power Panel Button", out var panelLabel, font);
             powerPanelButton.onClick.AddListener(OnPowerPanelClicked);
@@ -137,6 +173,28 @@ namespace GameDevTV.RTS.UI.Containers
                     ? $"Disconnect cable (+{MainGameColony.CableRunRefund(col.CableRunAt(powerTile).Count)} Materials)"
                     : "Can't disconnect: " + why;
             }
+
+            // HGW-180: any power building (not only cable tiles) can be disconnected, moved, or plugged back in.
+            bool endpoint = idle && id != MainGameBuildingId.PowerCable && id != MainGameBuildingId.CommandPost
+                && MainGameColony.IsPowerEndpointId(id);
+            bool canUnplug = endpoint && col.CanUnplugBuilding(powerTile);
+            bool isUnplugged = endpoint && col.IsUnplugged(powerTile);
+            unplugButton.gameObject.SetActive(canUnplug || isUnplugged);
+            if (canUnplug || isUnplugged)
+            {
+                unplugLabel.text = canUnplug ? "Disconnect from power" : "Plug back in";
+                unplugLabel.color = canUnplug ? new Color(1f, 0.55f, 0.45f, 1f) : new Color(0.6f, 1f, 0.65f, 1f);
+            }
+            int movePick = -1, moveSpare = 0;
+            if (canUnplug && MainGameData.Get(id).NeedsPower) movePick = col.BestMoveGridFor(powerTile, out moveSpare);
+            moveButton.gameObject.SetActive(movePick >= 0);
+            if (movePick >= 0) moveLabel.text = $"Move to another power source (+{moveSpare} kW spare)";
+            string noPower = endpoint ? col.NoPowerShortReason(powerTile) : "";
+            bool showRouting = endpoint
+                && ((noPower.Length > 0 && noPower != "SWITCHED OFF") || col.GeneratorOffShipGrid(powerTile) || isUnplugged);
+            routingButton.gameObject.SetActive(showRouting);
+            if (applyBestRouteButton != null)
+                applyBestRouteButton.gameObject.SetActive(showRouting && col.HasBestPowerRouteFix(powerTile));
 
             powerPanelButton.gameObject.SetActive(idle
                 && (id == MainGameBuildingId.PowerCable || MainGameColony.IsPowerEndpointId(id)));
@@ -264,6 +322,86 @@ namespace GameDevTV.RTS.UI.Containers
             ctrl.RefreshHandUnlocks();
             GameDevTV.RTS.UI.MainGameHUD.Instance?.Refresh(col);
             GameDevTV.RTS.UI.MainGamePowerPanelUI.RefreshNow();
+        }
+
+        void OnUnplugClicked()
+        {
+            var col = ConnectColony;
+            if (col == null || powerTile < 0) return;
+            string msg = col.CanUnplugBuilding(powerTile) ? col.UnplugBuilding(powerTile) : col.PlugBackIn(powerTile);
+            if (!string.IsNullOrEmpty(msg)) GameDevTV.RTS.UI.MainGameHUD.Instance?.PrependNote(msg);
+            var ctrl = MainGameController.Instance;
+            if (ctrl != null) MainGamePowerCableVisuals.Refresh(ctrl);
+            GameDevTV.RTS.UI.MainGameHUD.Instance?.Refresh(col);
+            AfterPowerChange();
+        }
+
+        void OnMoveClicked()
+        {
+            var col = ConnectColony;
+            if (col == null || powerTile < 0) return;
+            BeginMove(col, powerTile, col.BestMoveGridFor(powerTile, out _));
+        }
+
+        /// <summary>HGW-180 Move: unplug here, then preview a Connect Power line from the picked grid. Cancel plugs it back in.</summary>
+        bool BeginMove(MainGameColony col, int tile, int pick)
+        {
+            if (col == null || tile < 0 || pick < 0) return false;
+            RevertPendingMove();
+            if (string.IsNullOrEmpty(col.UnplugBuilding(tile))) return false;
+            pendingMoveTile = tile;
+            powerTile = tile;
+            connectTile = tile;
+            if (!BeginPowerPreview(col, false, pick))
+            {
+                RevertPendingMove();
+                return false;
+            }
+            var ctrl = MainGameController.Instance;
+            if (ctrl != null) MainGamePowerCableVisuals.Refresh(ctrl);
+            return true;
+        }
+
+        /// <summary>A Move preview closed without starting its cable: plug the building back in where it was.</summary>
+        void RevertPendingMove()
+        {
+            if (pendingMoveTile < 0) return;
+            int t = pendingMoveTile;
+            pendingMoveTile = -1;
+            var col = ConnectColony;
+            if (col == null) return;
+            col.PlugBackIn(t);
+            var ctrl = MainGameController.Instance;
+            if (ctrl != null) MainGamePowerCableVisuals.Refresh(ctrl);
+        }
+
+        void OnApplyBestRouteClicked()
+        {
+            var ctrl = MainGameController.Instance;
+            var col = ConnectColony;
+            if (col == null || powerTile < 0) return;
+            bool applied = col.ApplyBestPowerRoute(powerTile, out var buildToPlace, out string msg);
+            if (ctrl != null) MainGamePowerCableVisuals.Refresh(ctrl);
+            GameDevTV.RTS.UI.MainGamePowerPanelUI.RefreshNow();
+            if (!string.IsNullOrEmpty(msg)) GameDevTV.RTS.UI.MainGameHUD.Instance?.PrependNote(msg);
+            if (!applied && buildToPlace != MainGameBuildingId.None)
+            {
+                string cardName = MainGameColony.GeneratorCardName(buildToPlace);
+                if (BottomBarActionsUI.AdvisorPlayBuildingCard(cardName))
+                {
+                    Hide();
+                    return;
+                }
+            }
+            connectNote = msg;
+            AfterPowerChange();
+        }
+
+        void OnRoutingClicked()
+        {
+            int t = powerTile;
+            Hide();
+            GameDevTV.RTS.UI.MainGamePowerAdvisorUI.OpenRouting(t);
         }
 
         void OnPowerPanelClicked()

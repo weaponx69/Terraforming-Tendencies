@@ -65,6 +65,8 @@ namespace GameDevTV.RTS.MainGame
                 extraCrewTotal = extraCrewTotal,
                 wasteWeeksOver = wasteWeeksOver,
                 countdownsInDays = RealtimeClock,
+                repairSignoffSaved = true, // repair sign-off
+                outpostCommandCenterBuilt = OutpostCommandCenterBuilt,
                 commonsFaithGain = commonsFaithGain,
                 siteOrderCounter = siteOrderCounter,
                 shuttleArrivals = shuttleArrivals,
@@ -115,7 +117,8 @@ namespace GameDevTV.RTS.MainGame
                     trail = surveyTrailTiles.Contains(t.Index),
                     scramLeft = t.ScramLeft,
                     scrammedThisStorm = t.ScrammedThisStorm,
-                    piled = t.Piled
+                    piled = t.Piled,
+                    repairApproved = t.RepairApproved
                 });
             }
             foreach (var site in Board.Sites)
@@ -192,6 +195,7 @@ namespace GameDevTV.RTS.MainGame
         public void ApplySnapshot(MainGameColonySnapshot s, Func<MainGameTileSave, int> tileFor)
         {
             if (s == null) return;
+            OutpostCommandCenterBuilt = s.outpostCommandCenterBuilt;
             var map = new Dictionary<int, int>();
             surveyTrailTiles.Clear();
             foreach (var ts in s.tiles)
@@ -213,6 +217,8 @@ namespace GameDevTV.RTS.MainGame
                 t.ScramLeft = MainGameColony.IsReactor(t.Building) ? System.Math.Max(0, ts.scramLeft) : 0;
                 t.ScrammedThisStorm = ts.scrammedThisStorm;
                 t.Piled = ts.piled && t.Building != MainGameBuildingId.None;
+                // Repair sign-off: old slots (saved before sign-off existed) keep their old auto-repair behaviour.
+                t.RepairApproved = !s.repairSignoffSaved || ts.repairApproved;
                 if (ts.trail) surveyTrailTiles.Add(index);
                 map[ts.index] = index;
             }
@@ -254,6 +260,13 @@ namespace GameDevTV.RTS.MainGame
             ShuttleLandWeek = s.shuttleLandWeek;
             ShuttleLanded = s.shuttleLanded;
             StormLandWeek = s.stormLandWeek;
+            // PK 54 part 1: saves stuck in the permanent post-prologue storm (step 6+ with the prologue storm week kept)
+            // recover on load: the prologue storm is over.
+            if (MainGameStep >= 6 && StormLandWeek >= 0)
+            {
+                StormLandWeek = -1;
+                DustStormActive = false;
+            }
             ApplyShipBattery(s);
             ApplyStormPower(s);
             materialsMinePending = s.materialsMinePending;

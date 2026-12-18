@@ -66,6 +66,8 @@ namespace GameDevTV.RTS.MainGame
         /// <summary>Personal space centre to centre (0.9 m).</summary>
         public const float SeparationUnits = 0.36f;
         static readonly float[] Fan = { 0f, 22f, 44f, 66f, 88f, 112f, 136f };
+        /// <summary>PK 56: rear headings tried only when every forward probe is blocked (boxed in).</summary>
+        static readonly float[] RearFan = { 158f, 180f };
 
         public delegate float GroundFn(Vector3 world);
         public delegate bool BlockedFn(Vector3 world);
@@ -104,6 +106,23 @@ namespace GameDevTV.RTS.MainGame
                 || Mathf.Abs(ground(pos + new Vector3(0f, 0f, r)) - h0) > lim || Mathf.Abs(ground(pos - new Vector3(0f, 0f, r)) - h0) > lim;
         }
 
+        /// <summary>
+        /// PK 56: distance from an inside point to the nearest edge of the footprint (grown by the body radius);
+        /// negative when the point is outside.
+        /// </summary>
+        static float EdgeDepth(WalkFootprint f, Vector3 p)
+        {
+            float g = BodyRadiusUnits;
+            if (!f.Contains(p, g)) return -1f;
+            return Mathf.Min(Mathf.Min(p.x - (f.MinX - g), f.MaxX + g - p.x), Mathf.Min(p.z - (f.MinZ - g), f.MaxZ + g - p.z));
+        }
+
+        /// <summary>
+        /// PK 56: footprints block unless the walker is entering or leaving that one building.
+        /// Goal inside: the walker is going to that building, so it may enter it. Currently inside and goal outside:
+        /// the walker may only move toward the nearest way out, so it leaves by the closest wall side instead of
+        /// crossing the whole building and coming out the far side.
+        /// </summary>
         static bool InFootprints(IReadOnlyList<WalkFootprint> fps, Vector3 p, Vector3 start, Vector3 goal)
         {
             if (fps == null) return false;
@@ -111,11 +130,80 @@ namespace GameDevTV.RTS.MainGame
             {
                 var f = fps[i];
                 if (!f.Contains(p, BodyRadiusUnits)) continue;
-                // A walker heading into (or already standing in) a footprint is going to that building: let them.
-                if (f.Contains(start, BodyRadiusUnits) || f.Contains(goal, BodyRadiusUnits)) continue;
+                if (f.Contains(goal, BodyRadiusUnits)) continue;
+                if (f.Contains(start, BodyRadiusUnits) && EdgeDepth(f, p) < EdgeDepth(f, start) - 1e-4f) continue;
                 return true;
             }
             return false;
+        }
+
+        /// <summary>PK 56: true when <paramref name="p"/> is inside a footprint the walker is not entering (goal outside it).</summary>
+        static bool InsideBlocking(IReadOnlyList<WalkFootprint> fps, Vector3 p, Vector3 goal)
+        {
+            if (fps == null) return false;
+            for (int i = 0; i < fps.Count; i++)
+                if (fps[i].Contains(p, BodyRadiusUnits) && !fps[i].Contains(goal, BodyRadiusUnits)) return true;
+            return false;
+        }
+
+        /// <summary>
+        /// PK 56: direction out of the building footprint the walker stands in (goal outside it), through its nearest side.
+        /// </summary>
+        public static bool TryExitDirection(IReadOnlyList<WalkFootprint> fps, Vector3 pos, Vector3 goal, out Vector3 dir)
+        {
+            dir = Vector3.zero;
+            if (fps == null) return false;
+            for (int i = 0; i < fps.Count; i++)
+            {
+                var f = fps[i];
+                if (!f.Contains(pos, BodyRadiusUnits) || f.Contains(goal, BodyRadiusUnits)) continue;
+                float g = BodyRadiusUnits;
+                float dMinX = pos.x - (f.MinX - g), dMaxX = f.MaxX + g - pos.x;
+                float dMinZ = pos.z - (f.MinZ - g), dMaxZ = f.MaxZ + g - pos.z;
+                float m = Mathf.Min(Mathf.Min(dMinX, dMaxX), Mathf.Min(dMinZ, dMaxZ));
+                if (m == dMinX) dir = Vector3.left;
+                else if (m == dMaxX) dir = Vector3.right;
+                else if (m == dMinZ) dir = Vector3.back;
+                else dir = Vector3.forward;
+                return true;
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// PK 56: direction out of the building footprint that blocks the way straight ahead (nearest side of it),
+        /// used when every forward probe is blocked. Falls back to stepping straight back out of the way.
+        /// </summary>
+        static Vector3 EscapeDirection(IReadOnlyList<WalkFootprint> fps, BlockedFn hull, bool hullOff, Vector3 pos, Vector3 want, Vector3 goal, float look)
+        {
+            Vector3 ahead = pos + want * look;
+            if (fps != null)
+                for (int i = 0; i < fps.Count; i++)
+                {
+                    var f = fps[i];
+                    if (!f.Contains(ahead, BodyRadiusUnits) && !f.Contains(pos, BodyRadiusUnits)) continue;
+                    if (f.Contains(goal, BodyRadiusUnits)) continue;
+                    float g = BodyRadiusUnits;
+                    float dMinX = Mathf.Abs(pos.x - (f.MinX - g)), dMaxX = Mathf.Abs(f.MaxX + g - pos.x);
+                    float dMinZ = Mathf.Abs(pos.z - (f.MinZ - g)), dMaxZ = Mathf.Abs(f.MaxZ + g - pos.z);
+                    float m = Mathf.Min(Mathf.Min(dMinX, dMaxX), Mathf.Min(dMinZ, dMaxZ));
+                    Vector3 outDir;
+                    if (m == dMinX) outDir = Vector3.left;
+                    else if (m == dMaxX) outDir = Vector3.right;
+                    else if (m == dMinZ) outDir = Vector3.back;
+                    else outDir = Vector3.forward;
+                    Vector3 probe = pos + outDir * look;
+                    bool outBlocked = InsideBlocking(fps, probe, goal) || (!hullOff && hull != null && hull(probe));
+                    if (outBlocked)
+                    {
+                        float cx = (f.MinX + f.MaxX) * 0.5f, cz = (f.MinZ + f.MaxZ) * 0.5f;
+                        outDir = Mathf.Abs(outDir.x) > 0.5f
+                            ? (pos.z >= cz ? Vector3.forward : Vector3.back)
+                            : (pos.x >= cx ? Vector3.right : Vector3.left);
+                    }
+                    return outDir;
+                }
+            return -want; // hull or unknown blocker ahead: back off
         }
 
         /// <summary>
@@ -194,7 +282,27 @@ namespace GameDevTV.RTS.MainGame
                 found = true;
                 side = ang == 0f ? 0 : (ang > 0f ? 1 : -1);
             }
-            if (!found) best = flatFound ? flatBest : want; // boxed in or all steep: least-bad heading, never stuck
+            if (!found && !flatFound)
+            {
+                // PK 56: boxed in. Try the rear headings before anything else; never walk straight through a wall.
+                int prefR = side == 0 ? 1 : side;
+                for (int k = 0; k < RearFan.Length * 2 && !found; k++)
+                {
+                    float ang = RearFan[k / 2] * ((k & 1) == 0 ? prefR : -prefR);
+                    Vector3 dir = Quaternion.Euler(0f, ang, 0f) * head;
+                    Vector3 probe = pos + dir * look, near = pos + dir * step;
+                    if (!hullOff && (hull(probe) || hull(near))) continue;
+                    if (InFootprints(footprints, probe, pos, goal) || InFootprints(footprints, near, pos, goal)) continue;
+                    best = dir;
+                    found = true;
+                }
+            }
+            if (!found)
+            {
+                if (flatFound) best = flatBest; // all steep: least-bad building-clear heading
+                else if (TryExitDirection(footprints, pos, goal, out Vector3 exitDir)) best = exitDir;
+                else best = EscapeDirection(footprints, hull, hullOff, pos, want, goal, look);
+            }
             Vector3 n = pos + best * step;
             float u = step / dist;
             n.y = Mathf.Lerp(pos.y, goal.y, u);

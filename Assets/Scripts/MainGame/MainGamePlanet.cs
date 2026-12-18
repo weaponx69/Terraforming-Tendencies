@@ -24,6 +24,8 @@ namespace GameDevTV.RTS.MainGame
         public const int CampMaterialsCost = 20;
         /// <summary>Rations packed with a new camp: four shifts for three people.</summary>
         public const int CampRationsPacked = 84;
+        /// <summary>Minimum starter rations guaranteed on the first visit to a newly founded outpost (2 weeks for 3 colonists) so Satisfaction stays above 40 through Steps 1-4 setup.</summary>
+        public const int OutpostStarterRations = 42;
         public const int SupplyRunRations = 42;
         /// <summary>The home camp keeps at least this many people.</summary>
         public const int HomeMinimumCrew = 6;

@@ -62,6 +62,18 @@ namespace GameDevTV.RTS.MainGame
         InteriorSpot Spot(int index);
         /// <summary>Spot order for a colonist who wants a bed (true) or to be up and about (false); a paused clock skips seats that need a sit pose.</summary>
         IEnumerable<int> SpotOrder(bool wantsBed, bool clockRunning);
+        /// <summary>HGW-186: clamp a local interior point (metres) onto this room's walkable floor inside its walls.</summary>
+        Vector3 ClampWalk(Vector3 localPos);
+    }
+
+    /// <summary>
+    /// HGW-183 (Brian t807u/t810u): a layout that can close its cut side, so first-person ride-along stands inside a whole room
+    /// (roof and near wall on) instead of a cutaway.
+    /// </summary>
+    public interface IEnclosedInteriorLayout
+    {
+        /// <summary>The near wall and roof the cutaway leaves out (same sub-mesh slots as Build).</summary>
+        void BuildClosure(InteriorMeshBuilder b);
     }
 
     public static class BuildingInteriorLayouts
@@ -319,6 +331,9 @@ namespace GameDevTV.RTS.MainGame
 
         readonly List<Renderer> hidden = new List<Renderer>();
         GameObject geo;
+        GameObject closure; // HGW-183: near wall + roof, on only while Enclosed
+        /// <summary>HGW-183: open whole (first-person ride-along): the cut side is closed and the room stops turning to the camera.</summary>
+        public bool Enclosed { get; private set; }
         bool shown;
         float nextPick;
 
@@ -328,6 +343,12 @@ namespace GameDevTV.RTS.MainGame
             if (building == null || layout == null) return null;
             var existing = building.GetComponentInChildren<BuildingInterior3D>(true);
             if (existing != null && existing.Layout == layout) { existing.Tile = tile; return existing; }
+            // HGW-185: an empty room built for another building name on this object is rebuilt for this one.
+            if (existing != null && existing.Layout is EmptyBuildingInteriorLayout && layout is EmptyBuildingInteriorLayout)
+            {
+                existing.gameObject.SetActive(false);
+                Object.Destroy(existing.gameObject);
+            }
             var go = new GameObject("BuildingInterior3D_" + layout.BuildingName);
             go.transform.SetParent(building, false);
             var me = go.AddComponent<BuildingInterior3D>();
@@ -353,6 +374,7 @@ namespace GameDevTV.RTS.MainGame
             else
             {
                 if (Open == this) Open = null;
+                Enclosed = false;
                 SetShown(false);
             }
         }
@@ -362,6 +384,7 @@ namespace GameDevTV.RTS.MainGame
         {
             if (!shown) return;
             HideShell();
+            if (Enclosed) return; // HGW-183: the player stands inside; turning the room would swing the furniture round them
             if (Time.unscaledTime < nextPick) return;
             nextPick = Time.unscaledTime + 0.4f;
             FaceCamera(cam, force: false);
@@ -391,6 +414,20 @@ namespace GameDevTV.RTS.MainGame
 
         public Vector3 ToWorld(Vector3 m) => transform.TransformPoint(m);
 
+        /// <summary>Convert a world position into interior metres.</summary>
+        public Vector3 ToLocal(Vector3 world) => transform.InverseTransformPoint(world);
+
+        /// <summary>HGW-186: clamp a colonist dot world position onto this room's walkable floor.</summary>
+        public Vector3 ClampDotWorld(Vector3 dotWorld, float lift)
+        {
+            if (Layout == null) return dotWorld;
+            Vector3 m = Layout.ClampWalk(ToLocal(dotWorld - Vector3.up * lift));
+            return ToWorld(m) + Vector3.up * lift;
+        }
+
+        /// <summary>HGW-186: clamp one player-controlled step onto this room's walkable floor.</summary>
+        public Vector3 ClampStepWorld(Vector3 fromDot, Vector3 toDot, float lift) => ClampDotWorld(toDot, lift);
+
         void Build()
         {
             float parentScale = Building != null ? Mathf.Max(0.0001f, Building.lossyScale.x) : 1f;
@@ -409,10 +446,35 @@ namespace GameDevTV.RTS.MainGame
             Layout.AddLights(geo.transform);
         }
 
+        /// <summary>HGW-183: close the cut side (first-person ride-along) or open it again (cutaway).</summary>
+        public void SetEnclosed(bool on)
+        {
+            Enclosed = on && Layout is IEnclosedInteriorLayout;
+            if (Enclosed && closure == null) BuildClosure();
+            if (closure != null && closure.activeSelf != (Enclosed && shown)) closure.SetActive(Enclosed && shown);
+        }
+
+        void BuildClosure()
+        {
+            if (!(Layout is IEnclosedInteriorLayout enc)) return;
+            closure = new GameObject("Closure");
+            closure.transform.SetParent(transform, false);
+            var cmf = closure.AddComponent<MeshFilter>();
+            var cmr = closure.AddComponent<MeshRenderer>();
+            cmr.sharedMaterials = InteriorMats.Get();
+            cmr.shadowCastingMode = ShadowCastingMode.On;
+            cmr.receiveShadows = true;
+            var b = new InteriorMeshBuilder(InteriorMats.Count);
+            enc.BuildClosure(b);
+            cmf.sharedMesh = b.ToMesh(null, "InteriorClosure_" + Layout.BuildingName);
+            closure.SetActive(false);
+        }
+
         void SetShown(bool on)
         {
             shown = on;
             if (geo != null && geo.activeSelf != on) geo.SetActive(on);
+            if (closure != null && closure.activeSelf != (on && Enclosed)) closure.SetActive(on && Enclosed);
             if (on) HideShell();
             else
             {

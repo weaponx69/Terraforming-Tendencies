@@ -565,11 +565,63 @@ namespace GameDevTV.RTS.MainGame
         public int ShiftsSinceGoal { get; private set; } = MainGameWorksData.MinShiftsPerGoal;
         public IReadOnlyList<MainGameWorksJob> WorksJobs => worksJobs;
 
-        public int Built(MainGamePlanetProject p) => projectsBuilt[(int)p];
+        /// <summary>Finished, unbroken Greenhouse-Gas Factories placed on the colony map.</summary>
+        public int GhgFactoryCount => CountFinished(MainGameBuildingId.GhgFactory);
+
+        /// <summary>Finished, unbroken, powered Greenhouse-Gas Factories currently warming Mars.</summary>
+        public int GhgFactoryPoweredCount
+        {
+            get
+            {
+                int n = 0;
+                foreach (var t in Board.Tiles)
+                    if (t.Building == MainGameBuildingId.GhgFactory && !t.Broken && IsPowered(t.Index)) n++;
+                return n;
+            }
+        }
+
+        /// <summary>Greenhouse-Gas Factory construction sites currently being built on the colony map.</summary>
+        public int GhgFactorySitesCount
+        {
+            get
+            {
+                int n = 0;
+                foreach (var s in Board.Sites)
+                    if (s.Id == MainGameBuildingId.GhgFactory) n++;
+                return n;
+            }
+        }
+
+        /// <summary>All finished + under-construction + legacy GHG Factories toward the max-5 cap.</summary>
+        public int GhgFactoryTotalCount =>
+            projectsBuilt[(int)MainGamePlanetProject.GreenhouseFactory] + GhgFactoryCount + GhgFactorySitesCount;
+
+        /// <summary>Operational (powered) placed GHG Factories plus any legacy saved off-map GHG projects, capped at max 5.</summary>
+        public int ActiveGhgFactoryCount =>
+            Math.Min(MainGameWorksData.GreenhouseFactoryMax,
+                projectsBuilt[(int)MainGamePlanetProject.GreenhouseFactory] + GhgFactoryPoweredCount);
+
+        public static string GhgFactoryBadgeText() => "+6°C WARM";
+
+        public static string GhgFactoryCardText() =>
+            $"<b>Greenhouse-Gas Factory</b>\nCosts <b>{MainGameData.GhgFactoryMineralCost} Materials</b>, {MainGameData.BuildTimeText(MainGameBuildingId.GhgFactory)}.\n"
+            + $"Draws <b>{MainGameData.GhgFactoryPowerKw} kW</b> power. Max {MainGameWorksData.GreenhouseFactoryMax} on the colony.\n"
+            + $"Each powered factory adds <b>+{MainGameWorksData.GreenhouseFactoryHeat:0}°C</b> to Mars's warming target.";
+
+        public int Built(MainGamePlanetProject p)
+        {
+            if (p == MainGamePlanetProject.GreenhouseFactory)
+                return Math.Min(MainGameWorksData.GreenhouseFactoryMax,
+                    projectsBuilt[(int)p] + GhgFactoryCount);
+            return projectsBuilt[(int)p];
+        }
+
         public int Queued(MainGamePlanetProject p)
         {
             int n = 0;
             foreach (var j in worksJobs) if (j.Project == p) n++;
+            if (p == MainGamePlanetProject.GreenhouseFactory)
+                n += GhgFactorySitesCount;
             return n;
         }
 
@@ -589,7 +641,7 @@ namespace GameDevTV.RTS.MainGame
             get
             {
                 float t = MainGameWorksData.BaseTemperature;
-                t += MainGameWorksData.GreenhouseFactoryHeat * Math.Min(Built(MainGamePlanetProject.GreenhouseFactory), MainGameWorksData.GreenhouseFactoryMax);
+                t += MainGameWorksData.GreenhouseFactoryHeat * ActiveGhgFactoryCount;
                 if (Built(MainGamePlanetProject.NanorodLoft) > 0) t += MainGameWorksData.NanorodHeat;
                 t += MainGameWorksData.MirrorHeat * Math.Min(Built(MainGamePlanetProject.OrbitalMirror), MainGameWorksData.MirrorMax);
                 t += MainGameWorksData.AirGreenhousePerAtm * Math.Min(PlanetAtmosphere, MainGameWorksData.AirGreenhouseCapAtm);
@@ -625,7 +677,7 @@ namespace GameDevTV.RTS.MainGame
         string HeatSourcesText()
         {
             var b = new List<string>();
-            int f = Math.Min(Built(MainGamePlanetProject.GreenhouseFactory), MainGameWorksData.GreenhouseFactoryMax);
+            int f = ActiveGhgFactoryCount;
             if (f > 0) b.Add(Count(f, "greenhouse-gas factory", "greenhouse-gas factories"));
             if (Built(MainGamePlanetProject.NanorodLoft) > 0) b.Add("the nanorod loft");
             int m = Math.Min(Built(MainGamePlanetProject.OrbitalMirror), MainGameWorksData.MirrorMax);
@@ -883,6 +935,37 @@ namespace GameDevTV.RTS.MainGame
             return why.Length == 0 || why.Contains("Materials") ? gate : gate + " Also: " + why;
         }
 
+        /// <summary>Science Lab research node required for an environmental terraforming project, or None.</summary>
+        public static MainGameResearchId RequiredResearchForProject(MainGamePlanetProject p) => p switch
+        {
+            MainGamePlanetProject.GreenhouseFactory => MainGameResearchId.GreenhouseGasFactories,
+            MainGamePlanetProject.PolarRelease => MainGameResearchId.GreenhouseGasFactories,
+            MainGamePlanetProject.NanorodLoft => MainGameResearchId.NanorodAerosols,
+            MainGamePlanetProject.OrbitalMirror => MainGameResearchId.OrbitalEngineering,
+            MainGamePlanetProject.CometImport => MainGameResearchId.OrbitalEngineering,
+            MainGamePlanetProject.MagneticShield => MainGameResearchId.OrbitalEngineering,
+            MainGamePlanetProject.SeedMicrobes => MainGameResearchId.MicrobeSeeding,
+            MainGamePlanetProject.SeedLichen => MainGameResearchId.MicrobeSeeding,
+            MainGamePlanetProject.SeedPlants => MainGameResearchId.OutdoorCrops,
+            _ => MainGameResearchId.None
+        };
+
+        public bool IsProjectResearchUnlocked(MainGamePlanetProject p)
+        {
+            var req = RequiredResearchForProject(p);
+            return req == MainGameResearchId.None || (Research != null && Research.IsUnlocked(req));
+        }
+
+        public string ProjectResearchLockReason(MainGamePlanetProject p)
+        {
+            var req = RequiredResearchForProject(p);
+            if (req == MainGameResearchId.None || (Research != null && Research.IsUnlocked(req))) return "";
+            string name = MainGameResearch.DisplayName(req);
+            return ScienceLabCount == 0
+                ? $"Build a Science Lab and research {name} first."
+                : $"Research {name} in the Science Lab first.";
+        }
+
         string WhyCannotStartProjectCore(MainGamePlanetProject p)
         {
             if (!TerraformChapterActive) return "Finish the prologue contract first.";
@@ -891,6 +974,10 @@ namespace GameDevTV.RTS.MainGame
             bool seed = p == MainGamePlanetProject.SeedMicrobes || p == MainGamePlanetProject.SeedLichen || p == MainGamePlanetProject.SeedPlants;
             if (d.Max > 0 && have >= d.Max)
                 return seed ? (Built(p) > 0 ? "Seeded." : "Seeding now.") : (Queued(p) > 0 && Built(p) + Queued(p) >= d.Max ? "Being built." : "Built.");
+            string researchLock = ProjectResearchLockReason(p);
+            if (researchLock.Length > 0) return researchLock;
+            if (p == MainGamePlanetProject.GreenhouseFactory)
+                return "Build on the colony map from your hand.";
             switch (p)
             {
                 case MainGamePlanetProject.OrbitalMirror:
@@ -986,6 +1073,8 @@ namespace GameDevTV.RTS.MainGame
             };
             void Consider(MainGamePlanetProject p)
             {
+                // GHG Factory is a real placeable building card in the hand once researched, not an off-map project card.
+                if (p == MainGamePlanetProject.GreenhouseFactory) return;
                 if (result.Count >= max || result.Contains(p)) return;
                 string why = WhyCannotStartProject(p);
                 if (why.Length == 0 || why.StartsWith("Needs ", StringComparison.Ordinal) && why.Contains("Materials"))
@@ -1301,13 +1390,39 @@ namespace GameDevTV.RTS.MainGame
             if (index < 0 || index >= MainGameWorksData.Goals.Length) return "";
             string key = MainGameWorksData.Goals[index].Key;
             string P = $"{PlanetAtmosphere:0.000} atm", T = $"{PlanetTemperature:0.0}°C", W = $"{PlanetWater:0.0}%", C = $"{PlantCover:0.0}%", O = $"{PlanetOxygen:0.00}%";
+            string WarmingHint()
+            {
+                if (!IsProjectResearchUnlocked(MainGamePlanetProject.GreenhouseFactory))
+                    return $"Warm the planet to −50°C (now {T}). {ProjectResearchLockReason(MainGamePlanetProject.GreenhouseFactory)}";
+                return $"Warm the planet to −50°C (now {T}). Build a Greenhouse-Gas Factory on the colony map (or research Nanorod Aerosols for the Nanorod loft).";
+            }
+            string PolarHint()
+            {
+                if (!IsProjectResearchUnlocked(MainGamePlanetProject.PolarRelease))
+                    return $"Release polar CO2 to 0.012 atm (now {P}). {ProjectResearchLockReason(MainGamePlanetProject.PolarRelease)}";
+                return $"Release polar CO2 to 0.012 atm (now {P}). Found a polar camp, then build Polar CO2 release.";
+            }
+            string ArmstrongHint()
+            {
+                if (!IsProjectResearchUnlocked(MainGamePlanetProject.CometImport))
+                    return $"Thicken the air past 0.062 atm (now {P}). {ProjectResearchLockReason(MainGamePlanetProject.CometImport)}";
+                return $"Thicken the air past 0.062 atm (now {P}). Import comets / ammonia.";
+            }
+            string PlantsHint()
+            {
+                if (!MicrobesSeeded && !IsProjectResearchUnlocked(MainGamePlanetProject.SeedMicrobes))
+                    return $"Reach 5°C and seed plants (now {T}). {ProjectResearchLockReason(MainGamePlanetProject.SeedMicrobes)}";
+                if (!IsProjectResearchUnlocked(MainGamePlanetProject.SeedPlants))
+                    return $"Reach 5°C and seed plants (now {T}). {ProjectResearchLockReason(MainGamePlanetProject.SeedPlants)}";
+                return $"Reach 5°C and seed plants (now {T}). Seed microbes, then lichen, then plants.";
+            }
             return key switch
             {
-                "warming" => $"Warm the planet to −50°C (now {T}). Build a Greenhouse-gas factory or the Nanorod loft (Planet Map).",
-                "polar" => $"Release polar CO2 to 0.012 atm (now {P}). Found a polar camp, then build Polar CO2 release.",
-                "armstrong" => $"Thicken the air past 0.062 atm (now {P}). Import comets / ammonia.",
+                "warming" => WarmingHint(),
+                "polar" => PolarHint(),
+                "armstrong" => ArmstrongHint(),
                 "thaw" => $"Reach 0°C with 1% standing water (now {T}, {W}).",
-                "plants" => $"Reach 5°C and seed plants (now {T}). Seed microbes, then lichen, then plants.",
+                "plants" => PlantsHint(),
                 "living" => $"A living planet: {MainGameWorksData.WinAtmosphere:0.00} atm (now {P}), {MainGameWorksData.WinTemperature:0}°C (now {T}), {MainGameWorksData.WinWater:0}% water (now {W}), {MainGameWorksData.WinPlantCover:0}% plants (now {C}), breathable O2 {MainGameWorksData.BreathableOxygen:0}% (now {O}), {MainGameWorksData.WinPopulation} people (now {PopulationTotal}).",
                 _ when key.StartsWith("pop") => $"{MainGameWorksData.Goals[index].Title} (now {PopulationTotal}). Build Habitat Domes and Greenhouses: colony ships land every {(MainGamePopulationData.ShipEveryShifts) * 7} days, and children are born across the 12-year skips.",
                 _ => key.StartsWith("air") ? $"{MainGameWorksData.Goals[index].Title} (now {P})."

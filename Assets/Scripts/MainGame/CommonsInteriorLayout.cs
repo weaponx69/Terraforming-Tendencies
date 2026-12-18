@@ -15,7 +15,7 @@ namespace GameDevTV.RTS.MainGame
     /// perimeter planters, airlock with hazard landing). The near half of the tube and the near skylight are cut away.
     /// Visual only: Commons seats, morale and day-off rules are unchanged. Interior metres, +z = far side.
     /// </summary>
-    public sealed class CommonsInteriorLayout : IBuildingInteriorLayout
+    public sealed class CommonsInteriorLayout : IBuildingInteriorLayout, IEnclosedInteriorLayout
     {
         public string BuildingName => "Urban Green Commons";
         public string DisplayName => "Urban Green Commons";
@@ -24,6 +24,31 @@ namespace GameDevTV.RTS.MainGame
         public InteriorCrew Crew => InteriorCrew.CommonsDayOff;
         public float FloorY => FY;
         public float ViewRadius => 4.9f;
+
+        public Vector3 ClampWalk(Vector3 localPos)
+        {
+            float maxR = FloorR - 0.35f;
+            const float minR = 1.15f; // clear of the central raised tree planter (r 0.9 m)
+            float rSq = localPos.x * localPos.x + localPos.z * localPos.z;
+            if (rSq > maxR * maxR)
+            {
+                float k = maxR / Mathf.Sqrt(rSq);
+                localPos.x *= k;
+                localPos.z *= k;
+            }
+            else if (rSq < minR * minR)
+            {
+                if (rSq < 1e-6f) { localPos.x = minR; localPos.z = 0f; }
+                else
+                {
+                    float k = minR / Mathf.Sqrt(rSq);
+                    localPos.x *= k;
+                    localPos.z *= k;
+                }
+            }
+            localPos.y = FY;
+            return localPos;
+        }
 
         public const float Rm = 3.0f, Rt = 1.35f, Rv = 1.215f, Yc = 1.515f, T = 0.08f, BaseY = 0.3f, FY = 0.6f;
         public const float CutA0 = -14.48f, CutA1 = 194.48f, AirlockDeg = 180f;
@@ -245,6 +270,40 @@ namespace GameDevTV.RTS.MainGame
             }
             // Floor rim between the floor and the outer skin.
             b.Annulus(M.Navy, new Vector3(0f, FY, 0f), FloorR - 0.01f, OuterFloorR, 0f, 360f, 72, true);
+        }
+
+        /// <summary>
+        /// HGW-183: the near half of the ring tube, the ring-hall ceiling between the tube crown and the hub, and the near half of the
+        /// skylight frame, so first-person ride-along stands in a closed Commons. The hub stays the glass skylight (frame only).
+        /// </summary>
+        public void BuildClosure(B b)
+        {
+            float c0 = CutA1, c1 = CutA0 + 360f;
+            Tube(b, M.Shell, c0, c1, PhOut, 90f, 32, 16, 0f, false);
+            Tube(b, M.Panel, c0, c1, PhIn, 90f, 32, 16, T, true);
+            Tube(b, M.Navy, c0, c1, PhIn, PhIn + 8f, 32, 1, T + 0.01f, true);
+            Tube(b, M.Strip, c0, c1, 24f, 28.5f, 32, 1, T + 0.012f, true);
+            Tube(b, M.Navy, c0, c1, 52f, 55f, 32, 1, T + 0.01f, true);
+            // Ring-hall ceiling from the tube crown in to the skylight hoop (all round).
+            b.Annulus(M.Shell, new Vector3(0f, Yc + Rv, 0f), HubR, Rm, 0f, 360f, 72, true);
+            b.Annulus(M.Panel, new Vector3(0f, Yc + Rv - T, 0f), HubR, Rm, 0f, 360f, 72, false);
+            b.Cyl(M.Navy, Vector3.zero, HubR, Yc + Rv - T, Yc + Rv, 0f, 360f, 72, false);
+            // Near half of the skylight hoop and its ribs.
+            b.Cyl(M.Rib, Vector3.zero, HubR + 0.03f, HoopY - 0.05f, HoopY + 0.05f, c0, c1, 32, true);
+            b.Cyl(M.Rib, Vector3.zero, HubR - 0.03f, HoopY - 0.05f, HoopY + 0.05f, c0, c1, 32, false);
+            b.Annulus(M.Rib, new Vector3(0f, HoopY + 0.05f, 0f), HubR - 0.03f, HubR + 0.03f, c0, c1, 32, true);
+            b.Annulus(M.Rib, new Vector3(0f, HoopY - 0.05f, 0f), HubR - 0.03f, HubR + 0.03f, c0, c1, 32, false);
+            foreach (float th in new[] { 195f, 225f, 255f, 285f, 315f, 345f })
+            {
+                Vector3 prev = B.Polar(th, HubR, 0f, HoopY);
+                for (int k = 1; k <= 10; k++)
+                {
+                    float t = k * 9f * Mathf.Deg2Rad;
+                    Vector3 p = B.Radial(th) * (HubR * Mathf.Cos(t)) + Vector3.up * (HoopY + (CrownY - HoopY) * Mathf.Sin(t));
+                    b.Beam(M.Rib, prev, p, 0.05f);
+                    prev = p;
+                }
+            }
         }
 
         void BuildFloor(B b)

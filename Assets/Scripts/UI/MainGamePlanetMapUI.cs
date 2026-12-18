@@ -323,6 +323,9 @@ namespace GameDevTV.RTS.UI
                 string why = c.WhyCannotFoundCamp(selected);
                 foundButton.interactable = why.Length == 0;
                 foundLabel.text = MainGameUiText.SanitizeForTmp(why.Length == 0 ? "Found camp here" : c.FoundCampShortWhy(selected));
+                // 2026-12-18: the full reason lives in the note band under the buttons, not inside the button.
+                if (why.Length > 0 && string.IsNullOrEmpty(noteText.text))
+                    noteText.text = MainGameUiText.SanitizeForTmp(why);
             }
             bool other = sel.Founded && !here;
             goButton.gameObject.SetActive(other);
@@ -401,8 +404,46 @@ namespace GameDevTV.RTS.UI
             {
                 var p = (MainGamePlanetProject)i;
                 var d = MainGameWorksData.Def(p);
-                string why = c.WhyCannotStartProject(p);
                 int built = c.Built(p), queued = c.Queued(p);
+                if (p == MainGamePlanetProject.GreenhouseFactory)
+                {
+                    int unpowered = Math.Max(0, c.GhgFactoryCount - c.GhgFactoryPoweredCount);
+                    string countGhg = $" · {built}/{d.Max} built";
+                    string buildingGhg = queued > 0 ? $" · {queued} building on colony map" : "";
+                    if (unpowered > 0) buildingGhg += $" · {unpowered} unpowered";
+                    string lockReason = c.ProjectResearchLockReason(p);
+                    bool canPlace = false;
+                    string stateGhg;
+                    if (!c.TerraformChapterActive)
+                    {
+                        stateGhg = "<color=#fc9>Finish the prologue contract first.</color>";
+                    }
+                    else if (lockReason.Length > 0)
+                    {
+                        stateGhg = $"<color=#fc9>{lockReason}</color>";
+                    }
+                    else if (built + queued >= d.Max)
+                    {
+                        stateGhg = built >= d.Max ? "<color=#fc9>Built (max 5).</color>" : "<color=#fc9>Being built on colony map.</color>";
+                    }
+                    else
+                    {
+                        int mats = c.GetStock(MainGameResourceId.Minerals);
+                        if (mats < MainGameData.GhgFactoryMineralCost)
+                        {
+                            stateGhg = $"<color=#fc9>Build on colony map: needs {MainGameData.GhgFactoryMineralCost} Materials (you have {mats}).</color>";
+                        }
+                        else
+                        {
+                            canPlace = true;
+                            stateGhg = $"<color=#9f9>Build on colony map: {MainGameData.GhgFactoryMineralCost} Materials, {MainGameData.GhgFactoryPowerKw} kW — click to place</color>";
+                        }
+                    }
+                    projectButtons[i].button.interactable = canPlace;
+                    projectButtons[i].label.text = MainGameUiText.SanitizeForTmp($"<b>{d.Name}</b> <color=#8fe3a0><b>[{d.Tag}]</b></color>{countGhg}{buildingGhg}\n<size=80%>{d.Effect}. {stateGhg}</size>");
+                    continue;
+                }
+                string why = c.WhyCannotStartProject(p);
                 string count = d.Max == 1 ? "" : d.Max > 1 ? $" · {built}/{d.Max}" : built > 0 ? $" · {built} so far" : "";
                 string building = "";
                 foreach (var j in c.WorksJobs) if (j.Project == p) { building = $" · building, {(j.ShiftsLeft) * 7} day{((j.ShiftsLeft) * 7 == 1 ? "" : "s")} left"; break; }
@@ -423,7 +464,37 @@ namespace GameDevTV.RTS.UI
         {
             var c = Colony;
             if (c == null) return;
-            c.TryStartProject((MainGamePlanetProject)index, new List<string>());
+            var proj = (MainGamePlanetProject)index;
+            if (proj == MainGamePlanetProject.GreenhouseFactory)
+            {
+                if (!c.IsProjectResearchUnlocked(proj))
+                {
+                    noteText.text = MainGameUiText.SanitizeForTmp(c.ProjectResearchLockReason(proj));
+                    Refresh();
+                    return;
+                }
+                Close();
+                MainGameController.Instance?.RefreshHandUnlocks();
+                var deck = GameDevTV.RTS.Player.CardDeckController.Instance;
+                var bar = UnityEngine.Object.FindAnyObjectByType<GameDevTV.RTS.UI.Containers.BottomBarActionsUI>();
+                if (deck != null && bar != null)
+                {
+                    for (int h = 0; h < deck.Hand.Count; h++)
+                    {
+                        if (deck.Hand[h] is GameDevTV.RTS.Player.UnlockBuildingCardSO u
+                            && u.buildingToUnlock != null
+                            && MainGameCardMap.TryGetMainGameId(u.buildingToUnlock, out var bid)
+                            && bid == MainGameBuildingId.GhgFactory)
+                        {
+                            bar.PlayBuildingCard(h, u.buildingToUnlock);
+                            return;
+                        }
+                    }
+                }
+                MainGameHUD.Instance?.ShowNote(new List<string> { "Select the Greenhouse-Gas Factory card in your hand to place it on the colony map." });
+                return;
+            }
+            c.TryStartProject(proj, new List<string>());
             noteText.text = MainGameUiText.SanitizeForTmp(c.LastPlanetNote);
             MainGameHUD.Instance?.Refresh(c);
             Refresh();
@@ -488,7 +559,8 @@ namespace GameDevTV.RTS.UI
             panel.transform.SetParent(transform, false);
             var prt = panel.GetComponent<RectTransform>();
             prt.anchorMin = Vector2.zero; prt.anchorMax = Vector2.one; prt.offsetMin = prt.offsetMax = Vector2.zero;
-            panel.GetComponent<Image>().color = new Color(0f, 0f, 0f, 0.6f);
+            // 2026-12-18: opaque navy so the hand cards and the 3D scene never bleed through the map text.
+            panel.GetComponent<Image>().color = new Color(0.03f, 0.05f, 0.09f, 1f);
 
             var box = new GameObject("Box", typeof(RectTransform), typeof(Image));
             box.transform.SetParent(panel.transform, false);
@@ -496,7 +568,7 @@ namespace GameDevTV.RTS.UI
             brt.anchorMin = brt.anchorMax = brt.pivot = new Vector2(0.5f, 0.5f);
             brt.sizeDelta = new Vector2(1180f, 860f);
             brt.anchoredPosition = new Vector2(-330f, 0f);
-            box.GetComponent<Image>().color = new Color(0.05f, 0.07f, 0.1f, 0.97f);
+            box.GetComponent<Image>().color = new Color(0.05f, 0.07f, 0.1f, 1f);
 
             // Planetary projects (item 18 phases 2–5) and the trade route of the selected outpost (phase 7).
             var pbox = new GameObject("Projects", typeof(RectTransform), typeof(Image));
@@ -505,7 +577,7 @@ namespace GameDevTV.RTS.UI
             pbrt.anchorMin = pbrt.anchorMax = pbrt.pivot = new Vector2(0.5f, 0.5f);
             pbrt.sizeDelta = new Vector2(620f, 860f);
             pbrt.anchoredPosition = new Vector2(600f, 0f);
-            pbox.GetComponent<Image>().color = new Color(0.06f, 0.08f, 0.11f, 0.97f);
+            pbox.GetComponent<Image>().color = new Color(0.06f, 0.08f, 0.11f, 1f);
             Label(pbox.transform, "Projects Title", "PLANETARY PROJECTS", 26f, FontStyles.Bold, new Vector2(0f, 400f), new Vector2(580f, 36f), TextAlignmentOptions.Center);
             projectsHeader = Label(pbox.transform, "Goal", "", 16f, FontStyles.Normal, new Vector2(0f, 335f), new Vector2(590f, 96f), TextAlignmentOptions.TopLeft);
             projectsHeader.color = new Color(0.8f, 0.92f, 1f, 1f);
@@ -561,8 +633,10 @@ namespace GameDevTV.RTS.UI
                 tiles.Add((b.GetComponent<Image>(), label, ring));
             }
 
-            detailText = Label(box.transform, "Detail", "", 18f, FontStyles.Normal, new Vector2(0f, -206f), new Vector2(1100f, 124f), TextAlignmentOptions.TopLeft);
-            detailText.enableAutoSizing = true; detailText.fontSizeMin = 12f; detailText.fontSizeMax = 18f;
+            // Map bottom is -106, action buttons top is -295: use the whole gap so long sector text fits.
+            detailText = Label(box.transform, "Detail", "", 18f, FontStyles.Normal, new Vector2(0f, -201f), new Vector2(1100f, 186f), TextAlignmentOptions.TopLeft);
+            detailText.enableAutoSizing = true; detailText.fontSizeMin = 11f; detailText.fontSizeMax = 18f;
+            detailText.overflowMode = TextOverflowModes.Truncate;
             foundButton = MakeButton(box.transform, "Found Camp Button", "Found camp here", new Vector2(0.5f, 0.5f), new Vector2(-370f, -320f),
                 new Vector2(360f, 50f), new Color(0.15f, 0.45f, 0.28f, 1f), Found, 18f, out foundLabel);
             goButton = MakeButton(box.transform, "Go To Camp Button", "Go to this camp", new Vector2(0.5f, 0.5f), new Vector2(-370f, -320f),
@@ -571,6 +645,16 @@ namespace GameDevTV.RTS.UI
                 new Vector2(360f, 50f), new Color(0.2f, 0.36f, 0.5f, 1f), SendSupplies, 18f, out supplyLabel);
             recallButton = MakeButton(box.transform, "Recall Colonist Button", "Recall 1 colonist home", new Vector2(0.5f, 0.5f), new Vector2(370f, -320f),
                 new Vector2(360f, 50f), new Color(0.45f, 0.32f, 0.18f, 1f), Recall, 18f, out recallLabel);
+            // 2026-12-18: action-button labels stay on one line inside the button (never spill over the text above/below).
+            foreach (var bl in new[] { foundLabel, goLabel, supplyLabel, recallLabel })
+            {
+                bl.textWrappingMode = TextWrappingModes.NoWrap;
+                bl.overflowMode = TextOverflowModes.Ellipsis;
+                bl.enableAutoSizing = true;
+                bl.fontSizeMin = 11f;
+                bl.fontSizeMax = 18f;
+            }
+
             vehicleButton = MakeButton(box.transform, "Build Vehicle Button", "Build rover", new Vector2(0.5f, 0.5f), new Vector2(-272f, 395f),
                 new Vector2(190f, 44f), new Color(0.42f, 0.3f, 0.12f, 1f), BuildVehicle, 15f, out vehicleLabel);
             vehicleLabel.enableAutoSizing = true;
@@ -581,7 +665,11 @@ namespace GameDevTV.RTS.UI
                 new Vector2(180f, 44f), new Color(0.3f, 0.3f, 0.34f, 1f), Close, 18f, out _);
             BuildNextStepStrip(box.transform);
 
-            noteText = Label(box.transform, "Note", "", 18f, FontStyles.Italic, new Vector2(0f, -380f), new Vector2(1100f, 40f), TextAlignmentOptions.Center);
+            // Long notes ("Not enough Materials: ... Get Materials from ...") wrap to 3-4 lines; give them the band
+            // between the action buttons (bottom -345) and the box bottom (-430), top-aligned and kept inside it.
+            noteText = Label(box.transform, "Note", "", 18f, FontStyles.Italic, new Vector2(0f, -387f), new Vector2(1130f, 80f), TextAlignmentOptions.Top);
+            noteText.enableAutoSizing = true; noteText.fontSizeMin = 11f; noteText.fontSizeMax = 18f;
+            noteText.overflowMode = TextOverflowModes.Truncate;
             noteText.color = new Color(1f, 0.92f, 0.55f, 1f);
 
             // Clarity pass (t690u): "How to win" toggles a panel over the map with the six win meters.

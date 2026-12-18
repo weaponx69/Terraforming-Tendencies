@@ -23,6 +23,8 @@ namespace GameDevTV.RTS.MainGame
         public bool ScrammedThisStorm;
         /// <summary>PK t606u: piled foundation, safe on thawed ground (MainGameThawGround.cs). Cleared on demolish.</summary>
         public bool Piled;
+        /// <summary>Repair sign-off: the player approved repairing this broken building / restarting this scrammed reactor.</summary>
+        public bool RepairApproved;
     }
 
     public sealed class MainGameSite

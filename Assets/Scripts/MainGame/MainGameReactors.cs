@@ -353,6 +353,11 @@ namespace GameDevTV.RTS.MainGame
                 if (t.ScramLeft <= 0) continue;
                 if (!IsReactor(t.Building)) { t.ScramLeft = 0; continue; }
                 string name = MainGameData.Get(t.Building).DisplayName;
+                if (!t.RepairApproved)
+                {
+                    log?.Add($"The {name} is scrammed — waiting for your approval (right-click it: Restart Reactor).");
+                    continue;
+                }
                 var crew = crewWorking ? RestartCrew() : null;
                 if (crew == null)
                 {
@@ -360,9 +365,17 @@ namespace GameDevTV.RTS.MainGame
                     continue;
                 }
                 t.ScramLeft--;
-                log?.Add(t.ScramLeft == 0
-                    ? $"{crew.Name} restarted the {name} after its scram. Power is back."
-                    : $"{crew.Name} is restarting the {name} ({CycleDays(t.ScramLeft)} more day{(CycleDays(t.ScramLeft) == 1 ? "" : "s")}).");
+                if (t.ScramLeft == 0)
+                {
+                    t.RepairApproved = false;
+                    string back = $"{crew.Name} restarted the {name} after its scram. Power is back.";
+                    log?.Add(back);
+                    PowerNote(back);
+                }
+                else
+                {
+                    log?.Add($"{crew.Name} is restarting the {name} ({CycleDays(t.ScramLeft)} more day{(CycleDays(t.ScramLeft) == 1 ? "" : "s")}).");
+                }
             }
 
             // 2) Dust storms can foul a radiator: a rare, safe scram, at most once per reactor per storm.
@@ -375,7 +388,12 @@ namespace GameDevTV.RTS.MainGame
                     if (NextScramRoll() >= SliceChance(ReactorScramPercent(t.Building) / 100.0)) continue;
                     t.ScramLeft = CycleCount(Math.Max(1, ReactorRestartShifts(t.Building)));
                     t.ScrammedThisStorm = true;
-                    log?.Add($"SCRAM: dust fouled the {MainGameData.Get(t.Building).DisplayName}'s radiator and it shut itself down safely. No power from it until an Engineer restarts it.");
+                    t.RepairApproved = false; // repair sign-off: waits for the player
+                    string rName = MainGameData.Get(t.Building).DisplayName;
+                    string scramMsg = $"REACTOR SCRAM: dust fouled the {rName}'s radiator — 0 kW until an Engineer restarts it.";
+                    log?.Add(scramMsg);
+                    PowerNote(scramMsg);
+                    MainGameRadioChatter.Push(MainGameRadioChatter.Priority.Warning, "reactor-scram-" + t.Index, null, null, scramMsg);
                 }
             }
             else
@@ -449,6 +467,7 @@ namespace GameDevTV.RTS.MainGame
             if (!IsReactor(t.Building)) return;
             t.ScramLeft = Math.Max(1, ReactorRestartShifts(t.Building));
             t.ScrammedThisStorm = true;
+            t.RepairApproved = false;
         }
 
         // ── Card text ───────────────────────────────────────────────────────

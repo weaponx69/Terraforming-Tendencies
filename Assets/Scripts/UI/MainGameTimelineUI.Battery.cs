@@ -48,6 +48,40 @@ namespace GameDevTV.RTS.UI
             else
                 SetMark(batteryLowMark, false);
             PlaceBatteryMark(batteryEmptyMark, now + emptyH * MainGameTimeLapse.SecondsPerHour, "BATTERY EMPTY");
+            SeparateBatteryLabels();
+        }
+
+        /// <summary>
+        /// 2026-12-18: past the visible window both marks pin to the right edge, and nearby projections put the two red
+        /// labels on top of each other. When their label spans are within ~140 px, lift BATTERY LOW onto its own line
+        /// above BATTERY EMPTY so both stay readable.
+        /// </summary>
+        void SeparateBatteryLabels()
+        {
+            if (batteryLowMark == null || batteryEmptyMark == null) return;
+            var low = batteryLowMark.Label.rectTransform;
+            var empty = batteryEmptyMark.Label.rectTransform;
+            float baseY = MainGameUiLayout.TimelineStripHeight - 40f + 3f;
+            low.anchoredPosition = new Vector2(low.anchoredPosition.x, baseY);
+            empty.anchoredPosition = new Vector2(empty.anchoredPosition.x, baseY);
+            if (!batteryLowMark.Rt.gameObject.activeSelf || !batteryEmptyMark.Rt.gameObject.activeSelf) return;
+            GetLabelSpan(batteryLowMark, out float l0, out float l1);
+            GetLabelSpan(batteryEmptyMark, out float e0, out float e1);
+            // Gap between the two label spans (negative when they overlap).
+            float gap = Mathf.Max(l0, e0) - Mathf.Min(l1, e1);
+            if (gap < 12f || Mathf.Abs((l0 + l1) - (e0 + e1)) * 0.5f < 140f)
+                low.anchoredPosition = new Vector2(low.anchoredPosition.x, baseY + 20f);
+        }
+
+        void GetLabelSpan(BatteryMark mk, out float left, out float right)
+        {
+            var lrt = mk.Label.rectTransform;
+            float tickX = mk.Rt.anchorMin.x * root.rect.width + mk.Rt.anchoredPosition.x;
+            float w = Mathf.Max(mk.Label.GetPreferredValues(mk.Label.text).x, 0f);
+            w = Mathf.Min(w, lrt.rect.width > 0f ? lrt.rect.width : w);
+            float px = lrt.pivot.x;
+            left = tickX + lrt.anchoredPosition.x - px * w;
+            right = left + w;
         }
 
         static void SetMark(BatteryMark mk, bool on)
@@ -89,7 +123,7 @@ namespace GameDevTV.RTS.UI
             var labelGo = new GameObject("Label");
             labelGo.transform.SetParent(go.transform, false);
             var label = labelGo.AddComponent<TextMeshProUGUI>();
-            label.fontSize = 13f; // readability (t769u)
+            label.fontSize = 15f; // readability (t769u); 2026-12-18 bigger
             label.fontStyle = FontStyles.Bold;
             label.color = color;
             label.alignment = TextAlignmentOptions.Bottom;
@@ -100,8 +134,10 @@ namespace GameDevTV.RTS.UI
             var lrt = label.rectTransform;
             lrt.anchorMin = lrt.anchorMax = new Vector2(0.5f, 1f);
             lrt.pivot = new Vector2(0.5f, 0f);
-            lrt.anchoredPosition = Vector2.zero;
-            lrt.sizeDelta = new Vector2(200f, 17f);
+            // The tick is 40 tall but the strip (with the HOLD SPEED row at its top right) is 76 tall: lift the label
+            // above the whole strip so "BATTERY LOW" never sits on the speed buttons.
+            lrt.anchoredPosition = new Vector2(0f, MainGameUiLayout.TimelineStripHeight - 40f + 3f);
+            lrt.sizeDelta = new Vector2(230f, 20f);
 
             var arrowGo = new GameObject("PastArrow");
             arrowGo.transform.SetParent(go.transform, false);

@@ -66,6 +66,11 @@ namespace GameDevTV.RTS.MainGame
         // Brian 2026-12-16 (t690u): the Company Orbital Scan satellite card comes from research. Appended: saves store the int.
         /// <summary>Survival: seats the Orbital Scan card. STARTING VALUE 2 pts, awaiting Brian's review.</summary>
         OrbitalScan = 34,
+        // Brian 2026-12-17 (t821u): research-gate environmental terraforming projects behind Science Lab. Appended.
+        /// <summary>Terraforming: unlocks the Nanorod loft warming project (+30C).</summary>
+        NanorodAerosols = 35,
+        /// <summary>Terraforming: unlocks Orbital mirror, Comet / ammonia import, and L1 Magnetic shield.</summary>
+        OrbitalEngineering = 36,
     }
 
     /// <summary>PK 26 tiers, in tree order.</summary>
@@ -182,18 +187,26 @@ namespace GameDevTV.RTS.MainGame
             new() { Id = MainGameResearchId.HabitatRelocation, Name = "Habitat Relocation", Tier = MainGameTechTier.Engineering, Points = 10, NeedsLab = true,
                 AnyOf = new[] { MainGameResearchId.Levees }, What = "Move key buildings and crew to higher ground",
                 Planned = "No consumer: Move to higher ground is a Planet Map project open without research; gating it needs Brian's OK." },
+            // Brian 2026-12-17 (t821u): environmental terraforming tech gated behind Science Lab research.
             new() { Id = MainGameResearchId.GreenhouseGasFactories, Name = "Greenhouse Gas Factories", Tier = MainGameTechTier.Terraforming, Points = 8, NeedsLab = true,
-                AnyOf = new[] { MainGameResearchId.SabatierFuel }, What = "Invent the greenhouse-gas factory",
-                Planned = "Would lock the Greenhouse-gas factory Planet Map project, which is open today; gating planet projects needs Brian's OK." },
+                AnyOf = new[] { MainGameResearchId.SabatierFuel },
+                Unlocks = new[] { MainGameBuildingId.GhgFactory },
+                What = "Greenhouse-Gas Factory building (+6°C each, max 5) and Polar CO2 release project" },
+            new() { Id = MainGameResearchId.NanorodAerosols, Name = "Nanorod Aerosols", Tier = MainGameTechTier.Terraforming, Points = 10, NeedsLab = true,
+                AnyOf = new[] { MainGameResearchId.GreenhouseGasFactories },
+                What = "Nanorod loft project (+30°C to the planet's warming target)" },
+            new() { Id = MainGameResearchId.OrbitalEngineering, Name = "Orbital Engineering", Tier = MainGameTechTier.Terraforming, Points = 12, NeedsLab = true,
+                AnyOf = new[] { MainGameResearchId.GreenhouseGasFactories },
+                What = "Orbital mirror (+5°C), Comet / ammonia import (+air +water), and L1 Magnetic shield projects" },
             new() { Id = MainGameResearchId.AtmosphericProcessor88, Name = "8.8 m Atmospheric Processor", Tier = MainGameTechTier.Terraforming, Points = 12, NeedsLab = true,
                 AnyOf = new[] { MainGameResearchId.GreenhouseGasFactories }, What = "Bigger air processor",
                 Planned = "No such building yet; it needs its own building and a planet-air effect." },
             new() { Id = MainGameResearchId.MicrobeSeeding, Name = "Microbe Seeding", Tier = MainGameTechTier.Terraforming, Points = 8, NeedsLab = true,
-                AnyOf = new[] { MainGameResearchId.ScienceLab }, What = "Invent microbe seeding",
-                Planned = "Would lock the Seed microbes Planet Map project, which is open today; gating planet projects needs Brian's OK." },
+                AnyOf = new[] { MainGameResearchId.ScienceLab },
+                What = "Seed microbes and Seed lichen projects (start building breathable oxygen)" },
             new() { Id = MainGameResearchId.OutdoorCrops, Name = "Outdoor Crops", Tier = MainGameTechTier.Terraforming, Points = 10, NeedsLab = true,
-                AnyOf = new[] { MainGameResearchId.MicrobeSeeding }, What = "Crops that grow outside",
-                Planned = "Would lock the Seed plants Planet Map project, which is open today; gating planet projects needs Brian's OK." },
+                AnyOf = new[] { MainGameResearchId.MicrobeSeeding },
+                What = "Seed plants project (outdoor plant cover and faster oxygen rise)" },
             new() { Id = MainGameResearchId.MarsBornTraining, Name = "Mars-Born Training", Tier = MainGameTechTier.Colony, Points = 10, NeedsLab = true,
                 AnyOf = new[] { MainGameResearchId.ScienceLab }, What = "Train Mars-born colonists",
                 Planned = "No producer: the game has no Mars-born colonists (no births) yet." },

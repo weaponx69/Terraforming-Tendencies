@@ -130,8 +130,8 @@ namespace GameDevTV.RTS.MainGame
             return true;
         }
 
-        /// <summary>Part C: crew-hours to fit one Crew Quarters bay (Materials x 2 + 8).</summary>
-        public static int CrewQuartersCrewHours => (int)MainGameData.BuildCrewHours(MainGameData.CrewQuartersMineralCost);
+        /// <summary>Crew-hours to fit one Crew Quarters (bunk) bay: 4 per unit, about half a shift (Brian t907u, 2026-12-18; was Materials x 2 + 8 = 24).</summary>
+        public static int CrewQuartersCrewHours => ShipRackCrewHours;
 
         public void TickCrewQuarters(List<string> log, bool advance) => TickCrewQuartersBy(log, advance, -1);
 

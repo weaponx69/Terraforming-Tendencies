@@ -126,6 +126,7 @@ namespace GameDevTV.RTS.MainGame
             foreach (var c in crew)
                 if (!(colony.BuilderTravelEnabled && c.WalkSecondsLeft > 0f)) here++;
             string hours = $"{done} of {total} crew-hours";
+            if (colony.DustStormActive) hours += " · dust storm: 0.5x";
             if (assigned < need)
                 return $"{hours} · needs {need} builder{(need == 1 ? "" : "s")} on the pad, {assigned} here";
             return $"{hours} · {here} of {need} builder{(need == 1 ? "" : "s")} on site";
@@ -156,6 +157,11 @@ namespace GameDevTV.RTS.MainGame
                 if (ctrl.TryGetCell(tile, out var cell))
                     e.Go.transform.position = ColonyTileGrid.CellToWorldOnGround(cell) + Vector3.up * LabelLift;
             }
+            // Colony world labels sit metres above the pads; seen from inside the Starship / a building interior the
+            // camera is close to them and they blow up across the screen ("Crew en route (Lena and..."). Hide them there.
+            bool insideView = GameDevTV.RTS.UI.MainGameShipView3D.IsOpen || MainGameStarshipInterior.IsOpen
+                || GameDevTV.RTS.UI.BuildingInteriorView.IsOpen || MainGameSpectate.IsInsideEnclosedInterior;
+            if (e.Go.activeSelf == insideView) e.Go.SetActive(!insideView);
             e.Tmp.color = status == BuilderSiteStatus.CrewEnRoute
                 ? new Color(1f, 0.88f, 0.3f, 1f)
                 : status == BuilderSiteStatus.Working ? new Color(0.55f, 1f, 0.6f, 1f)

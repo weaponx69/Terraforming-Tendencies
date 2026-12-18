@@ -94,8 +94,10 @@ namespace GameDevTV.RTS.UI
             // clicks fall through to the world, so clicking the timebar over the Starship opened Enter Ship.
             chrome.raycastTarget = true;
 
-            weekRow = MakeRow("WeekRow", 4f, 10f, new Color(0.08f, 0.12f, 0.16f, 0.95f));
-            jobRow = MakeRow("JobRow", 16f, 28f, new Color(0.06f, 0.09f, 0.12f, 0.96f));
+            // 2026-12-18 taller strip (112): bottom stamp band 4..26, event-chip area 28..84 (three 18 px lanes),
+            // hint / HOLD SPEED row 86..110.
+            weekRow = MakeRow("WeekRow", 4f, 22f, new Color(0.08f, 0.12f, 0.16f, 0.95f));
+            jobRow = MakeRow("JobRow", 28f, 56f, new Color(0.06f, 0.09f, 0.12f, 0.96f));
             WireScrubSurface(weekRow.gameObject);
             WireScrubSurface(jobRow.gameObject);
             WireScrubSurface(gameObject); // hold on the strip background works like the rows
@@ -107,7 +109,7 @@ namespace GameDevTV.RTS.UI
             var labelGo = new GameObject("JobHint");
             labelGo.transform.SetParent(root, false);
             jobLabel = labelGo.AddComponent<TextMeshProUGUI>();
-            jobLabel.fontSize = 15f; // readability (t769u)
+            jobLabel.fontSize = 19f; // readability (t769u); 2026-12-18 bigger
             jobLabel.fontStyle = FontStyles.Bold;
             jobLabel.color = new Color(0.95f, 0.97f, 1f, 1f);
             jobLabel.raycastTarget = false;
@@ -117,8 +119,8 @@ namespace GameDevTV.RTS.UI
             lrt.anchorMin = new Vector2(0f, 1f);
             lrt.anchorMax = new Vector2(1f, 1f);
             lrt.pivot = new Vector2(0f, 1f);
-            lrt.anchoredPosition = new Vector2(8f, -4f);
-            lrt.sizeDelta = new Vector2(-16f - SpeedRowWidth - 12f, 20f);
+            lrt.anchoredPosition = new Vector2(8f, -3f);
+            lrt.sizeDelta = new Vector2(-16f - SpeedRowWidth - 12f, 25f);
         }
 
         void BuildPlayhead()
@@ -164,18 +166,22 @@ namespace GameDevTV.RTS.UI
             var nowGo = new GameObject("NowLabel");
             nowGo.transform.SetParent(phGo.transform, false);
             playheadLabel = nowGo.AddComponent<TextMeshProUGUI>();
-            playheadLabel.fontSize = 14f; // readability (t769u)
+            playheadLabel.fontSize = 17f; // readability (t769u); 2026-12-18 bigger
             playheadLabel.fontStyle = FontStyles.Bold;
             playheadLabel.color = new Color(1f, 0.92f, 0.45f, 1f);
             playheadLabel.alignment = TextAlignmentOptions.Center;
             playheadLabel.raycastTarget = false;
             playheadLabel.text = MainGameUiText.SanitizeForTmp("NOW");
             var nrt = playheadLabel.rectTransform;
-            nrt.anchorMin = new Vector2(0.5f, 1f);
-            nrt.anchorMax = new Vector2(0.5f, 1f);
-            nrt.pivot = new Vector2(0.5f, 0f);
-            nrt.anchoredPosition = new Vector2(0f, 2f);
-            nrt.sizeDelta = new Vector2(84f, 18f);
+            nrt.anchorMin = new Vector2(0.5f, 0f);
+            nrt.anchorMax = new Vector2(0.5f, 0f);
+            nrt.pivot = new Vector2(0f, 0.5f);
+            // 2026-12-18: the now stamp sits centred under the playhead in the bottom stamp band, clear of the event chips.
+            nrt.pivot = new Vector2(0.5f, 0.5f);
+            nrt.anchoredPosition = new Vector2(0f, 15f);
+            nrt.sizeDelta = new Vector2(110f, 21f);
+            playheadLabel.outlineWidth = 0.2f;
+            playheadLabel.outlineColor = new Color(0f, 0.02f, 0.05f, 1f);
 
             WireScrubSurface(phGo);
         }
@@ -205,13 +211,13 @@ namespace GameDevTV.RTS.UI
             var rrt = row.AddComponent<RectTransform>();
             rrt.anchorMin = rrt.anchorMax = new Vector2(1f, 1f);
             rrt.pivot = new Vector2(1f, 1f);
-            rrt.anchoredPosition = new Vector2(-8f, -2f);
-            rrt.sizeDelta = new Vector2(SpeedRowWidth, 20f);
+            rrt.anchoredPosition = new Vector2(-8f, -3f);
+            rrt.sizeDelta = new Vector2(SpeedRowWidth, 24f);
 
             var capGo = new GameObject("HoldSpeedCaption");
             capGo.transform.SetParent(row.transform, false);
             var cap = capGo.AddComponent<TextMeshProUGUI>();
-            cap.fontSize = 13f; // readability (t769u)
+            cap.fontSize = 16f; // readability (t769u); 2026-12-18 bigger
             cap.fontStyle = FontStyles.Bold;
             cap.color = new Color(0.95f, 0.97f, 1f, 1f);
             cap.alignment = TextAlignmentOptions.Right;
@@ -243,13 +249,13 @@ namespace GameDevTV.RTS.UI
                 var tGo = new GameObject("Label");
                 tGo.transform.SetParent(go.transform, false);
                 var t = tGo.AddComponent<TextMeshProUGUI>();
-                t.fontSize = 14f; // readability (t769u)
+                t.fontSize = 16f; // readability (t769u); 2026-12-18 bigger
                 t.fontStyle = FontStyles.Bold;
                 t.alignment = TextAlignmentOptions.Center;
                 t.raycastTarget = false;
                 t.enableAutoSizing = true;
-                t.fontSizeMin = 10f;
-                t.fontSizeMax = 14f;
+                t.fontSizeMin = 12f;
+                t.fontSizeMax = 16f;
                 t.text = SpeedText(sp);
                 var trt = t.rectTransform;
                 trt.anchorMin = Vector2.zero;
@@ -308,7 +314,7 @@ namespace GameDevTV.RTS.UI
             targetRt.anchorMin = targetRt.anchorMax = new Vector2(0f, 0f);
             targetRt.pivot = new Vector2(0.5f, 0f);
             targetRt.anchoredPosition = new Vector2(0f, 2f);
-            targetRt.sizeDelta = new Vector2(4f, 46f);
+            targetRt.sizeDelta = new Vector2(4f, 82f);
             targetStem = go.AddComponent<Image>();
             targetStem.color = new Color(0.35f, 0.9f, 1f, 1f);
             targetStem.raycastTarget = false;
@@ -316,7 +322,7 @@ namespace GameDevTV.RTS.UI
             var lGo = new GameObject("TargetLabel");
             lGo.transform.SetParent(go.transform, false);
             targetLabel = lGo.AddComponent<TextMeshProUGUI>();
-            targetLabel.fontSize = 14f; // readability (t769u)
+            targetLabel.fontSize = 17f; // readability (t769u); 2026-12-18 bigger
             targetLabel.fontStyle = FontStyles.Bold;
             targetLabel.color = new Color(0.7f, 0.97f, 1f, 1f);
             targetLabel.alignment = TextAlignmentOptions.Center;
@@ -325,7 +331,7 @@ namespace GameDevTV.RTS.UI
             lrt.anchorMin = lrt.anchorMax = new Vector2(0.5f, 1f);
             lrt.pivot = new Vector2(0.5f, 0f);
             lrt.anchoredPosition = new Vector2(0f, 1f);
-            lrt.sizeDelta = new Vector2(130f, 18f);
+            lrt.sizeDelta = new Vector2(150f, 21f);
             go.SetActive(false);
         }
 
@@ -460,7 +466,7 @@ namespace GameDevTV.RTS.UI
             travelRt.anchorMin = new Vector2(Mathf.Min(n01, t01), 0f);
             travelRt.anchorMax = new Vector2(Mathf.Max(n01, t01), 0f);
             travelRt.offsetMin = new Vector2(0f, 4f);
-            travelRt.offsetMax = new Vector2(0f, 44f);
+            travelRt.offsetMax = new Vector2(0f, 84f);
         }
 
         RectTransform MakeRow(string name, float yFromBottom, float h, Color bg)
@@ -504,6 +510,7 @@ namespace GameDevTV.RTS.UI
                 }
             }
             UpdatePlayheadPosition(cachedClock);
+            if (jobRow != null && !Mathf.Approximately(jobRow.rect.width, lastChipRowW)) LayoutChips();
             UpdateTargetMarker();
             UpdateBatteryMarks(); // t737u
         }
@@ -534,6 +541,7 @@ namespace GameDevTV.RTS.UI
             UpdateBatteryMarks(); // t737u
 
             var fp = new System.Text.StringBuilder(128);
+            bool chipsChanged = false;
             stale.Clear();
             foreach (var kv in jobButtons) stale.Add(kv.Key);
 
@@ -546,6 +554,7 @@ namespace GameDevTV.RTS.UI
                     continue;
                 fp.Append(m.Id).Append('@').Append((long)m.AbsoluteSeconds).Append(';');
                 stale.Remove(m.Id);
+                if (!jobButtons.ContainsKey(m.Id)) chipsChanged = true;
                 EnsureJobButton(m, now);
                 double d = m.AbsoluteSeconds - now;
                 if (d >= 0 && d < nearestDelta) { nearestDelta = d; nearest = m.Label; }
@@ -555,7 +564,9 @@ namespace GameDevTV.RTS.UI
                 if (jobButtons.TryGetValue(stale[i], out var btn) && btn != null)
                     Destroy(btn.gameObject);
                 jobButtons.Remove(stale[i]);
+                chipsChanged = true;
             }
+            if (chipsChanged) LayoutChips(); // new / removed chips: refit widths and lanes
 
             string nextFp = fp.ToString();
             if (nextFp != lastJobFingerprint || jobLabel != null)
@@ -596,9 +607,10 @@ namespace GameDevTV.RTS.UI
                 if (!visible) continue;
                 var rt = btn.GetComponent<RectTransform>();
                 t01 = Mathf.Clamp01(t01);
-                rt.anchorMin = new Vector2(t01, 0.15f);
-                rt.anchorMax = new Vector2(t01, 0.85f);
+                rt.anchorMin = new Vector2(t01, 0f);
+                rt.anchorMax = new Vector2(t01, 0f);
             }
+            LayoutChips();
         }
 
         void UpdatePlayheadPosition(MainGameTimeLapse clock)
@@ -606,7 +618,10 @@ namespace GameDevTV.RTS.UI
             if (playheadRt == null || clock == null || spanEnd <= spanStart + 1) return;
             double now = MainGameTimeline.AbsoluteNow(cachedColony, clock);
             float play01 = Mathf.Clamp01((float)((now - spanStart) / (spanEnd - spanStart)));
-            playheadRt.anchorMin = playheadRt.anchorMax = new Vector2(play01, 0.5f);
+            // 2026-12-18: keep the playhead stretched over the full strip height. Collapsing it to a point at mid-height
+            // moved the "D1 14:07" now stamp up into the event-chip lanes, so chips covered the day/time readout.
+            playheadRt.anchorMin = new Vector2(play01, 0f);
+            playheadRt.anchorMax = new Vector2(play01, 1f);
 
             if (playheadLabel != null)
             {
@@ -635,27 +650,30 @@ namespace GameDevTV.RTS.UI
                 var img = go.AddComponent<Image>();
                 img.color = MarkColor(m, true);
                 var rt = img.rectTransform;
-                rt.anchorMin = new Vector2(t01, 0.15f);
-                rt.anchorMax = new Vector2(t01, 0.85f);
-                rt.pivot = new Vector2(0.5f, 0.5f);
-                rt.sizeDelta = new Vector2(comms ? 72f : 88f, 0f);
+                rt.anchorMin = new Vector2(t01, 0f);
+                rt.anchorMax = new Vector2(t01, 0f);
+                rt.pivot = new Vector2(0.5f, 0f);
+                rt.sizeDelta = new Vector2(comms ? 104f : 88f, ChipHeight); // width fitted to the label in LayoutChips
 
                 var textGo = new GameObject("Label");
                 textGo.transform.SetParent(go.transform, false);
                 var tmp = textGo.AddComponent<TextMeshProUGUI>();
-                tmp.fontSize = 13f; // readability (t769u)
+                tmp.fontSize = 16f; // readability (t769u); 2026-12-18 bigger
                 tmp.fontStyle = FontStyles.Bold;
                 tmp.alignment = TextAlignmentOptions.Center;
                 tmp.color = Color.white;
                 tmp.outlineWidth = 0.2f;
                 tmp.outlineColor = new Color(0f, 0.02f, 0.05f, 1f);
                 tmp.raycastTarget = false;
-                tmp.text = MainGameUiText.SanitizeForTmp(ShortLabel(m.Label));
+                tmp.textWrappingMode = TextWrappingModes.NoWrap;
+                tmp.overflowMode = TextOverflowModes.Ellipsis;
+                // 2026-12-18: full label (data already caps it at 28 chars); the chip widens to fit in LayoutChips.
+                tmp.text = MainGameUiText.SanitizeForTmp(string.IsNullOrEmpty(m.Label) ? "?" : m.Label);
                 var trt = tmp.rectTransform;
                 trt.anchorMin = Vector2.zero;
                 trt.anchorMax = Vector2.one;
-                trt.offsetMin = new Vector2(2f, 0f);
-                trt.offsetMax = new Vector2(-2f, 0f);
+                trt.offsetMin = new Vector2(6f, 0f);
+                trt.offsetMax = new Vector2(-6f, 0f);
 
                 string id = m.Id;
                 double target = m.AbsoluteSeconds;
@@ -667,8 +685,8 @@ namespace GameDevTV.RTS.UI
             else
             {
                 var rt = btn.GetComponent<RectTransform>();
-                rt.anchorMin = new Vector2(t01, 0.15f);
-                rt.anchorMax = new Vector2(t01, 0.85f);
+                rt.anchorMin = new Vector2(t01, 0f);
+                rt.anchorMax = new Vector2(t01, 0f);
                 btn.interactable = m.Clickable && (comms || m.AbsoluteSeconds > now + 0.5);
                 var img = btn.GetComponent<Image>();
                 if (img != null) img.color = MarkColor(m, btn.interactable);
@@ -684,6 +702,79 @@ namespace GameDevTV.RTS.UI
             return active
                 ? new Color(0.22f, 0.55f, 0.85f, 0.95f)
                 : new Color(0.25f, 0.28f, 0.32f, 0.85f);
+        }
+
+        // ── 2026-12-18 readability: full-width chips in up to three vertical lanes so labels never overlap or get cut ──
+        const float ChipHeight = 18f;
+        const float ChipLaneStep = 19f;
+        const int ChipLanes = 3;
+        const float ChipMaxWidth = 320f;
+        float lastChipRowW = -1f;
+        readonly List<RectTransform> chipOrder = new(16);
+        readonly List<float> chipX = new(16);
+        readonly List<float> chipW = new(16);
+        readonly List<float>[] laneRight = { new List<float>(), new List<float>(), new List<float>() };
+
+        void LayoutChips()
+        {
+            if (jobRow == null) return;
+            float rowW = jobRow.rect.width;
+            lastChipRowW = rowW;
+            chipOrder.Clear();
+            foreach (var kv in jobButtons)
+            {
+                var btn = kv.Value;
+                if (btn == null || !btn.gameObject.activeSelf || !markTimes.TryGetValue(kv.Key, out double t)) continue;
+                var rt = btn.GetComponent<RectTransform>();
+                var tmp = btn.GetComponentInChildren<TextMeshProUGUI>();
+                float w = 72f;
+                if (tmp != null)
+                {
+                    tmp.fontSize = 16f;
+                    w = Mathf.Clamp(tmp.GetPreferredValues(tmp.text).x + 14f, 64f, ChipMaxWidth);
+                }
+                float t01 = spanEnd > spanStart + 1 ? Mathf.Clamp01((float)((t - spanStart) / (spanEnd - spanStart))) : 0f;
+                float x = t01 * rowW;
+                if (rowW > w) x = Mathf.Clamp(x, w * 0.5f + 1f, rowW - w * 0.5f - 1f); // keep whole chip inside the track
+                rt.sizeDelta = new Vector2(w, ChipHeight);
+                rt.anchoredPosition = new Vector2(x - t01 * rowW, rt.anchoredPosition.y);
+                chipOrder.Add(rt);
+            }
+            chipOrder.Sort((a, b) => ChipCentre(a, rowW).CompareTo(ChipCentre(b, rowW)));
+            for (int l = 0; l < ChipLanes; l++) laneRight[l].Clear();
+            for (int i = 0; i < chipOrder.Count; i++)
+            {
+                var rt = chipOrder[i];
+                float cx = ChipCentre(rt, rowW);
+                float w = rt.sizeDelta.x;
+                float left = cx - w * 0.5f;
+                int lane = -1;
+                for (int l = 0; l < ChipLanes && lane < 0; l++)
+                {
+                    bool free = true;
+                    foreach (var r in laneRight[l]) if (left < r + 4f) { free = false; break; }
+                    if (free) lane = l;
+                }
+                if (lane < 0)
+                {
+                    // Crowded: use the lane whose last chip ends furthest left (least overlap).
+                    lane = 0;
+                    float best = float.MaxValue;
+                    for (int l = 0; l < ChipLanes; l++)
+                    {
+                        float r = float.MinValue;
+                        foreach (var v in laneRight[l]) r = Mathf.Max(r, v);
+                        if (r < best) { best = r; lane = l; }
+                    }
+                }
+                laneRight[lane].Add(cx + w * 0.5f);
+                rt.anchoredPosition = new Vector2(rt.anchoredPosition.x, 0f + lane * ChipLaneStep);
+            }
+        }
+
+        static float ChipCentre(RectTransform rt, float rowW)
+        {
+            return rt.anchorMin.x * rowW + rt.anchoredPosition.x;
         }
 
         static string ShortLabel(string label)

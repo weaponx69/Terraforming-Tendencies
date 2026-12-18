@@ -22,6 +22,7 @@ namespace GameDevTV.RTS.UI
         const float HeaderHeight = 46f;
         const float SwitchWidth = 84f;
         const float PriorityWidth = 84f;
+        const float PlugWidth = 72f; // HGW-180
 
         sealed class Row
         {
@@ -33,12 +34,24 @@ namespace GameDevTV.RTS.UI
             public Button Priority;
             public TextMeshProUGUI PriorityLabel;
             public int Tile = -1;
+            // HGW-180: Unplug / Plug in and Move on each building row.
+            public Button Plug;
+            public TextMeshProUGUI PlugLabel;
+            public Button Move;
+            public TextMeshProUGUI MoveLabel;
+            public int PowerTile = -1;
+            public int MovePick = -1;
             public Image Bg;
             public bool Header;
         }
 
         RectTransform panelRt;
         RectTransform contentRt;
+        Button applyBestBtn;
+        TextMeshProUGUI applyBestLbl;
+        TextMeshProUGUI applyNote;
+        string applyNoteText = "";
+        float applyNoteSetAt;
         TMP_FontAsset font;
         bool built;
         float nextRefresh;
@@ -87,7 +100,7 @@ namespace GameDevTV.RTS.UI
             if (open && !MainGameController.IsActive) return;
             EnsureBuilt();
             panelRt.gameObject.SetActive(open);
-            if (open) { PlaceBelowGuideBar(); Rebuild(); }
+            if (open) { applyNoteText = ""; PlaceBelowGuideBar(); Rebuild(); }
         }
 
         void Update()
@@ -120,6 +133,17 @@ namespace GameDevTV.RTS.UI
             nextRefresh = Time.unscaledTime + 0.5f;
             var col = MainGameController.Instance != null ? MainGameController.Instance.Colony : null;
             if (col == null || contentRt == null) return;
+            bool hasFix = col.HasBestPowerRouteFix();
+            if (applyBestBtn != null) applyBestBtn.gameObject.SetActive(hasFix);
+            if (hasFix && applyBestLbl != null)
+                applyBestLbl.text = "<b>" + MainGameUiText.SanitizeForTmp(col.BestPowerRouteButtonLabel(-1)) + "</b>";
+            if (!string.IsNullOrEmpty(applyNoteText) && (!hasFix || Time.unscaledTime - applyNoteSetAt > 15f))
+                applyNoteText = "";
+            if (applyNote != null)
+            {
+                applyNote.gameObject.SetActive(!string.IsNullOrEmpty(applyNoteText));
+                if (!string.IsNullOrEmpty(applyNoteText)) applyNote.text = MainGameUiText.SanitizeForTmp(applyNoteText);
+            }
             var grids = col.PowerPanelGrids();
             int r = 0;
             if (grids.Count == 0)
@@ -153,6 +177,16 @@ namespace GameDevTV.RTS.UI
             row.Header = header;
             if (row.Bg != null)
                 row.Bg.color = header ? new Color(0.09f, 0.16f, 0.31f, 0.95f) : new Color(1f, 1f, 1f, (i % 2 == 0) ? 0.035f : 0.0f);
+            // HGW-180: Unplug / Plug in and Move on every building row (not the ship rooms).
+            int pt = !header && load != null && col != null && load.Tile >= 0 && load.Tile < col.Board.Tiles.Count
+                && col.Board.At(load.Tile).Building != MainGameBuildingId.CommandPost ? load.Tile : -1;
+            bool canUnplug = pt >= 0 && col.CanUnplugBuilding(pt);
+            bool unplugged = pt >= 0 && col.IsUnplugged(pt);
+            row.PowerTile = pt;
+            row.Plug.gameObject.SetActive(canUnplug || unplugged);
+            if (canUnplug || unplugged) row.PlugLabel.text = canUnplug ? "Unplug" : "Plug in";
+            row.MovePick = canUnplug ? col.BestMoveGridFor(pt, out _) : -1;
+            row.Move.gameObject.SetActive(row.MovePick >= 0);
             bool canRoute = !header && load != null && col != null && col.CanRoutePower(load.Tile);
             row.Tile = canRoute ? load.Tile : -1;
             row.Switch.gameObject.SetActive(canRoute);
@@ -171,12 +205,53 @@ namespace GameDevTV.RTS.UI
             Rebuild();
         }
 
+        void OnPlug(Row row)
+        {
+            var col = MainGameController.Instance != null ? MainGameController.Instance.Colony : null;
+            if (col == null || row.PowerTile < 0) return;
+            string msg = col.CanUnplugBuilding(row.PowerTile) ? col.UnplugBuilding(row.PowerTile) : col.PlugBackIn(row.PowerTile);
+            if (!string.IsNullOrEmpty(msg)) MainGameHUD.Instance?.PrependNote(msg);
+            Rebuild();
+        }
+
+        void OnMove(Row row)
+        {
+            if (row.PowerTile < 0 || row.MovePick < 0) return;
+            int tile = row.PowerTile, pick = row.MovePick;
+            SetOpen(false);
+            var menu = Containers.BuildingContextMenuUI.Instance;
+            if (menu == null || !menu.ShowMovePreviewForTile(tile, pick))
+                MainGameHUD.Instance?.PrependNote("Couldn't route that move. Right-click the building and choose Move to another power source.");
+        }
+
         void OnPriority(Row row)
         {
             var col = MainGameController.Instance != null ? MainGameController.Instance.Colony : null;
             if (col == null || row.Tile < 0) return;
             string msg = col.CyclePowerPriority(row.Tile);
             if (!string.IsNullOrEmpty(msg)) MainGameHUD.Instance?.PrependNote(msg);
+            Rebuild();
+        }
+
+        void OnApplyBestRoute()
+        {
+            var ctrl = MainGameController.Instance;
+            var col = ctrl != null ? ctrl.Colony : null;
+            if (col == null) return;
+            bool applied = col.ApplyBestPowerRoute(-1, out var buildToPlace, out string msg);
+            MainGamePowerCableVisuals.Refresh(ctrl);
+            if (!string.IsNullOrEmpty(msg)) MainGameHUD.Instance?.PrependNote(msg);
+            if (!applied && buildToPlace != MainGameBuildingId.None)
+            {
+                string cardName = MainGameColony.GeneratorCardName(buildToPlace);
+                if (Containers.BottomBarActionsUI.AdvisorPlayBuildingCard(cardName))
+                {
+                    SetOpen(false);
+                    return;
+                }
+            }
+            applyNoteText = msg;
+            applyNoteSetAt = Time.unscaledTime;
             Rebuild();
         }
 
@@ -245,6 +320,17 @@ namespace GameDevTV.RTS.UI
             title.textWrappingMode = TextWrappingModes.Normal;
             var titleLe = title.GetComponent<LayoutElement>();
             titleLe.flexibleWidth = 1f;
+            // HGW-180: ask the game for the best power routing (why buildings have no power + one-click fixes).
+            var routeBtn = MakeButton(bar.transform, "Best Power Routing", 160f, out var routeLabel);
+            var routeLe = routeBtn.GetComponent<LayoutElement>();
+            routeLe.preferredHeight = 30f;
+            routeLe.minHeight = 30f;
+            routeLe.flexibleHeight = 0f;
+            routeBtn.GetComponent<Image>().color = new Color(0.55f, 0.4f, 0.05f, 1f);
+            routeLabel.text = "<b>Best Power Routing</b>";
+            routeLabel.richText = true;
+            routeLabel.color = new Color(1f, 0.92f, 0.55f, 1f);
+            routeBtn.onClick.AddListener(() => { SetOpen(false); MainGamePowerAdvisorUI.OpenRouting(-1); });
             var close = MakeButton(bar.transform, "Close", 64f, out var closeLabel);
             var closeLe = close.GetComponent<LayoutElement>();
             closeLe.preferredHeight = 26f;
@@ -261,6 +347,29 @@ namespace GameDevTV.RTS.UI
             div.GetComponent<Image>().color = new Color(0.36f, 0.52f, 0.78f, 0.45f);
             div.GetComponent<Image>().raycastTarget = false;
             div.GetComponent<LayoutElement>().preferredHeight = 2f;
+
+            // HGW-188: Prominent one-click "Apply Best Power Route" primary button + live confirmation note.
+            applyBestBtn = MakeButton(panelGo.transform, "Apply Best Power Route", 200f, out applyBestLbl);
+            var applyLe = applyBestBtn.GetComponent<LayoutElement>();
+            applyLe.preferredHeight = 34f;
+            applyLe.minHeight = 34f;
+            applyLe.flexibleWidth = 1f;
+            applyBestBtn.GetComponent<Image>().color = new Color(0.11f, 0.50f, 0.24f, 1f);
+            var applyOut = applyBestBtn.gameObject.AddComponent<Outline>();
+            applyOut.effectColor = new Color(1f, 0.85f, 0.30f, 0.95f);
+            applyOut.effectDistance = new Vector2(1.5f, -1.5f);
+            applyBestLbl.text = "<b>Apply Best Power Route</b>";
+            applyBestLbl.richText = true;
+            applyBestLbl.fontSize = 14f;
+            applyBestLbl.color = Color.white;
+            applyBestBtn.onClick.AddListener(OnApplyBestRoute);
+            applyBestBtn.gameObject.SetActive(false);
+
+            applyNote = MakeLabel(panelGo.transform, "Apply Note", 12f);
+            applyNote.fontStyle = FontStyles.Italic;
+            applyNote.color = new Color(0.7f, 1f, 0.75f, 1f);
+            applyNote.textWrappingMode = TextWrappingModes.Normal;
+            applyNote.gameObject.SetActive(false);
 
             // Scroll area (only needed when there are many grids and loads).
             var view = new GameObject("View", typeof(RectTransform), typeof(RectMask2D), typeof(ScrollRect), typeof(LayoutElement));
@@ -320,7 +429,9 @@ namespace GameDevTV.RTS.UI
             float canvasH = canvasRt != null ? canvasRt.rect.height : 1080f;
             float top = panelTop;
             float bottomReserve = MainGameUiLayout.AboveCardDockY + MainGameUiLayout.HintBarHeight + 16f;
-            float maxView = Mathf.Max(80f, canvasH - top - bottomReserve - HeaderHeight - 2f - 4f * 2f - 20f);
+            float extraH = (applyBestBtn != null && applyBestBtn.gameObject.activeSelf ? 38f : 0f)
+                + (applyNote != null && applyNote.gameObject.activeSelf ? 34f : 0f);
+            float maxView = Mathf.Max(80f, canvasH - top - bottomReserve - HeaderHeight - extraH - 2f - 4f * 2f - 20f);
             LayoutRebuilder.ForceRebuildLayoutImmediate(contentRt);
             float want = LayoutUtility.GetPreferredHeight(contentRt);
             viewLe.preferredHeight = Mathf.Min(want, maxView);
@@ -348,6 +459,13 @@ namespace GameDevTV.RTS.UI
             row.Switch.onClick.AddListener(() => OnSwitch(row));
             row.Priority = MakeButton(go.transform, "Priority", PriorityWidth, out row.PriorityLabel);
             row.Priority.onClick.AddListener(() => OnPriority(row));
+            row.Plug = MakeButton(go.transform, "Plug", PlugWidth, out row.PlugLabel);
+            row.Plug.onClick.AddListener(() => OnPlug(row));
+            row.Plug.gameObject.SetActive(false);
+            row.Move = MakeButton(go.transform, "Move", PlugWidth, out row.MoveLabel);
+            row.Move.onClick.AddListener(() => OnMove(row));
+            row.MoveLabel.text = "Move";
+            row.Move.gameObject.SetActive(false);
             return row;
         }
 

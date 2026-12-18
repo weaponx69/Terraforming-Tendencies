@@ -228,7 +228,7 @@ namespace GameDevTV.RTS.MainGame
         {
             if (g == null) return "";
             var names = new List<string>();
-            if (g.HasShip) names.Add("Starship");
+            if (g.HasShip) names.Add(MainGameOutpostHub.HubName);
             int more = 0;
             foreach (int i in g.Generators)
             {
@@ -401,12 +401,77 @@ namespace GameDevTV.RTS.MainGame
             return result;
         }
 
+        // ── HGW-180: disconnect a building from its power links ────────────
+        // Brian t803u: any building can be unplugged where it is (its links to nearby cables / touching generators are cut,
+        // the cables stay for other buildings) and then cabled to another source. A new cable laid later links normally.
+
+        readonly Dictionary<int, (MainGameBuildingId id, HashSet<int> links)> unplugged = new();
+        int unplugVersion;
+
+        /// <summary>Changes whenever a building is unplugged or plugged back in (cable visuals redraw on it).</summary>
+        public int PowerUnplugVersion => unplugVersion;
+
+        bool IsUnpluggedLink(int a, int b)
+        {
+            if (unplugged.Count == 0) return false;
+            return UnplugHas(a, b) || UnplugHas(b, a);
+        }
+
+        bool UnplugHas(int building, int other) =>
+            unplugged.TryGetValue(building, out var u) && Board.At(building).Building == u.id && u.links.Contains(other);
+
+        /// <summary>The player unplugged this building (and it is still the same building).</summary>
+        public bool IsUnplugged(int tile) =>
+            tile >= 0 && tile < Board.Tiles.Count && unplugged.TryGetValue(tile, out var u) && Board.At(tile).Building == u.id;
+
+        List<int> PowerLinksOf(int tile)
+        {
+            var list = new List<int>();
+            foreach (var t in Board.Tiles)
+                if (t.Index != tile && PowerLinked(tile, t.Index)) list.Add(t.Index);
+            return list;
+        }
+
+        /// <summary>A finished building (not a cable or the Starship) that is linked to a cable or generator right now.</summary>
+        public bool CanUnplugBuilding(int tile)
+        {
+            if (tile < 0 || tile >= Board.Tiles.Count) return false;
+            if (cableJob != null && cableJob.Target == tile) return false;
+            var t = Board.At(tile);
+            if (t.Building == MainGameBuildingId.None || t.Building == MainGameBuildingId.PowerCable || SiteOnTile(tile)) return false;
+            if (t.Building == MainGameBuildingId.CommandPost || !IsPowerEndpointId(t.Building)) return false;
+            return PowerLinksOf(tile).Count > 0;
+        }
+
+        /// <summary>Cut this building's power links. Returns the note ("" when nothing to cut).</summary>
+        public string UnplugBuilding(int tile)
+        {
+            if (!CanUnplugBuilding(tile)) return "";
+            var links = PowerLinksOf(tile);
+            if (IsUnplugged(tile)) unplugged[tile].links.UnionWith(links);
+            else unplugged[tile] = (Board.At(tile).Building, new HashSet<int>(links));
+            unplugVersion++;
+            MarkPowerDirty();
+            return $"{BuildingNameOn(tile)} disconnected from its power grid. Choose Connect Power to run it from another source, or Plug back in.";
+        }
+
+        /// <summary>Undo <see cref="UnplugBuilding"/>. Returns the note ("" when it was not unplugged).</summary>
+        public string PlugBackIn(int tile)
+        {
+            if (!unplugged.Remove(tile)) return "";
+            unplugVersion++;
+            MarkPowerDirty();
+            return $"{BuildingNameOn(tile)} plugged back in.";
+        }
+
         // ── Save / reset ────────────────────────────────────────────────────
 
         void ResetPowerRouting()
         {
             powerSettings.Clear();
             cableRuns.Clear();
+            unplugged.Clear();
+            unplugVersion++;
             MarkPowerDirty();
         }
 
@@ -442,6 +507,13 @@ namespace GameDevTV.RTS.MainGame
                 if (added > 0) runs.Add(-1);
             }
             s.cableRunTiles = runs.ToArray();
+            var up = new List<int>();
+            foreach (var kv in unplugged)
+            {
+                if (!IsUnplugged(kv.Key)) continue;
+                foreach (int o in kv.Value.links) { up.Add(kv.Key); up.Add((int)kv.Value.id); up.Add(o); }
+            }
+            s.powerUnplugged = up.ToArray();
         }
 
         /// <summary>Old slots carry none of these: everything on, Normal priority, no recorded runs.</summary>
@@ -449,8 +521,23 @@ namespace GameDevTV.RTS.MainGame
         {
             powerSettings.Clear();
             cableRuns.Clear();
+            unplugged.Clear();
+            unplugVersion++;
             MarkPowerDirty();
             if (s == null) return;
+            if (s.powerUnplugged != null)
+                for (int i = 0; i + 2 < s.powerUnplugged.Length; i += 3)
+                {
+                    int b = map != null ? map(s.powerUnplugged[i]) : s.powerUnplugged[i];
+                    int o = map != null ? map(s.powerUnplugged[i + 2]) : s.powerUnplugged[i + 2];
+                    if (b < 0 || b >= Board.Tiles.Count || o < 0 || o >= Board.Tiles.Count) continue;
+                    if (!unplugged.TryGetValue(b, out var u))
+                    {
+                        u = ((MainGameBuildingId)s.powerUnplugged[i + 1], new HashSet<int>());
+                        unplugged[b] = u;
+                    }
+                    u.links.Add(o);
+                }
             int n = s.powerSetTiles?.Length ?? 0;
             n = Math.Min(n, s.powerSetIds?.Length ?? 0);
             n = Math.Min(n, s.powerSetOff?.Length ?? 0);

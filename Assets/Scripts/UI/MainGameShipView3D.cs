@@ -319,7 +319,9 @@ namespace GameDevTV.RTS.UI
                 return;
             }
             // Tactical heading over the ship's middle, then a close cutaway zoom: whole hull, both decks and the hold readable.
-            pi.FrameMainGameStartOnCamp(me.ToWorld(new Vector3(-4f, StarshipInteriorDeck.LowerY, 0f)));
+            // PK 55: FrameMainGameStartOnCamp early-returns once the player has moved the camera, so clicking the
+            // Starship only zoomed in place. Centre on the hull directly, like the deck views do.
+            pi.SpectateSetFocus(me.ToWorld(new Vector3(-4f, StarshipInteriorDeck.LowerY, 0f)));
             pi.PlaytestSetZoomDistance(75f);
             pi.ClearMainGameLookPitch();
         }
@@ -373,9 +375,15 @@ namespace GameDevTV.RTS.UI
         {
             var me = MainGameStarshipInterior.Current;
             if (me == null) return;
+            builtSelected = -2;
+            lastSig = null;
+            if (MainGameStarshipInterior.IsOpen)
+            {
+                me.RefreshBayModules(true);
+                return;
+            }
             StarshipBayModules3D.Clear(me.LowerRoot);
             StarshipBayModules3D.Clear(me.UpperRoot);
-            builtSelected = -2;
         }
 
         // ── badges ──
@@ -397,6 +405,7 @@ namespace GameDevTV.RTS.UI
             var cam = pi != null ? pi.GameplayCamera : Camera.main;
             var want = BadgeBays(colony);
             foreach (var kv in badges) kv.Value.rt.gameObject.SetActive(false);
+            shownBadges.Clear();
             if (me == null || cam == null || MainGameSpectate.IsActive) return;
             foreach (int bay in want)
             {
@@ -413,7 +422,45 @@ namespace GameDevTV.RTS.UI
                 bool ok = StarshipBayActions.Affordable(colony, bay);
                 b.bg.color = bay == SelectedBay ? Orange : ok ? Emerald : Amber;
                 b.text.text = StarshipBayActions.BadgeText(colony, bay);
+                shownBadges.Add(b.rt);
             }
+            SeparateBadges();
+        }
+
+        readonly List<RectTransform> shownBadges = new List<RectTransform>();
+
+        /// <summary>HGW-195: neighbouring bays (e.g. the two Hydroponics bays on the right of the lower deck) can project
+        /// close together; nudge overlapping badges apart sideways, then stack any that still overlap.</summary>
+        void SeparateBadges()
+        {
+            const float gap = 8f;
+            shownBadges.Sort((a, b) => a.anchoredPosition.x.CompareTo(b.anchoredPosition.x));
+            float halfW = canvasRt.rect.width * 0.5f;
+            for (int pass = 0; pass < 3; pass++)
+            for (int i = 0; i < shownBadges.Count; i++)
+                for (int j = i + 1; j < shownBadges.Count; j++)
+                {
+                    var a = shownBadges[i]; var c = shownBadges[j];
+                    Vector2 pa = a.anchoredPosition, pc = c.anchoredPosition;
+                    float needX = (a.rect.width + c.rect.width) * 0.5f + gap;
+                    float needY = (a.rect.height + c.rect.height) * 0.5f + 4f;
+                    float dx = pc.x - pa.x, dy = Mathf.Abs(pc.y - pa.y);
+                    if (dx >= needX || dy >= needY) continue;
+                    float push = needX - dx;
+                    float leftRoom = pa.x - a.rect.width * 0.5f + halfW;
+                    float rightRoom = halfW - (pc.x + c.rect.width * 0.5f);
+                    if (leftRoom + rightRoom >= push)
+                    {
+                        float pl = Mathf.Min(push * 0.5f + Mathf.Max(0f, push * 0.5f - rightRoom), leftRoom);
+                        float pr = push - pl;
+                        a.anchoredPosition = new Vector2(pa.x - pl, pa.y);
+                        c.anchoredPosition = new Vector2(pc.x + pr, pc.y);
+                    }
+                    else
+                    {
+                        c.anchoredPosition = new Vector2(pc.x, pa.y + needY);
+                    }
+                }
         }
 
         (RectTransform rt, Image bg, TextMeshProUGUI text) Badge(int bay)

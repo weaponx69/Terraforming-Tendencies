@@ -340,6 +340,11 @@ namespace GameDevTV.RTS.Environment
         private void OnGUI()
         {
             if (Camera.main == null || Supply == null || !IsVisible) return;
+            // HGW-193: outdoor deposit names (Regolith, Minerals, ...) must not bleed through enclosed
+            // 1st-person interiors (Starship or building room), same rule as the HGW-189 outdoor labels.
+            if (GameDevTV.RTS.MainGame.MainGameController.IsActive
+                && GameDevTV.RTS.MainGame.MainGameSpectate.IsInsideEnclosedInterior)
+                return;
             if (Event.current != null && Event.current.type != EventType.Repaint) return;
 
             // Only show name if we're close to the camera

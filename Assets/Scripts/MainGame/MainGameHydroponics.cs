@@ -111,10 +111,12 @@ namespace GameDevTV.RTS.MainGame
 
         public static int HydroFitCost(int rack) => rack == 0 ? MainGameData.HydroRackMineralCost : MainGameData.HydroRack2MineralCost;
         public static int HydroFitWeeks(int rack) => rack == 0 ? MainGameData.HydroRackBuildWeeks : MainGameData.HydroRack2BuildWeeks;
-        /// <summary>Part C: crew-hours to fit a rack (Materials x 2 + 8).</summary>
-        public static int HydroFitCrewHours(int rack) => (int)MainGameData.BuildCrewHours(HydroFitCost(rack));
-        /// <summary>Part C: crew-hours to raise a rack from <paramref name="level"/>.</summary>
-        public static int HydroUpgradeCrewHours(int level) => (int)MainGameData.BuildCrewHours(HydroUpgradeCost(level));
+        /// <summary>Starship rack fits: 4 crew-hours per unit (Brian t907u, 2026-12-18).</summary>
+        public const int ShipRackCrewHours = 4;
+        /// <summary>Crew-hours to fit a Hydroponics Rack: 4 per unit (Brian t907u, 2026-12-18; was Materials x 2 + 8).</summary>
+        public static int HydroFitCrewHours(int rack) => ShipRackCrewHours;
+        /// <summary>Crew-hours to raise a rack from <paramref name="level"/>: 4 to Mk II, 6 to Mk III (Brian t907u, 2026-12-18).</summary>
+        public static int HydroUpgradeCrewHours(int level) => level <= 1 ? ShipRackCrewHours : 6;
         /// <summary>Builders inside the ship on the current ship job (each adds one crew-hour per work hour).</summary>
         public int ShipFitCrewRate()
         {
@@ -147,10 +149,17 @@ namespace GameDevTV.RTS.MainGame
             return "";
         }
 
-        /// <summary>Legacy saves stored ship-fit weeks (1-4): convert to crew-hours, keeping the share done.</summary>
+        /// <summary>
+        /// Bring a saved ship-fit job onto the current crew-hours, keeping the share done. Legacy saves stored weeks
+        /// (1-2); saves from before 2026-12-18 stored the old Materials x 2 + 8 crew-hours (18-32, incl. Faster Build).
+        /// Current jobs are 3-6 crew-hours (4, or 6 for Mk III; Faster Build x0.75), so a total of 3-6 is left alone.
+        /// </summary>
         static void MigrateFitWeeks(ref int done, ref int total, int crewHours)
         {
-            if (total <= 0 || total > 4) return;
+            if (total <= 0) return;
+            bool legacyWeeks = total <= 2;
+            bool oldCrewHours = total >= 7;
+            if (!legacyWeeks && !oldCrewHours) return;
             done = crewHours * System.Math.Min(done, total) / total;
             total = crewHours;
         }
@@ -473,8 +482,7 @@ namespace GameDevTV.RTS.MainGame
             if (home < 0) return list;
             foreach (var c in Roster)
             {
-                if (c.State == ColonistState.Operating && c.JobTile == home
-                    && (c.Has(ColonistTrait.Grower) || c.Has(ColonistTrait.Generalist)))
+                if (c.State == ColonistState.Operating && c.JobTile == home)
                     list.Add(c);
             }
             return list;
@@ -491,7 +499,8 @@ namespace GameDevTV.RTS.MainGame
             int have = HydroOperators().Count;
             while (have < complete)
             {
-                var c = PickFor(ColonistTrait.Grower | ColonistTrait.Generalist, null);
+                var c = PickFor(ColonistTrait.Grower | ColonistTrait.Generalist, null)
+                        ?? PickFor(~ColonistTrait.None, null);
                 if (c == null) return;
                 c.TrySetState(ColonistState.Operating, Week, home);
                 have++;
@@ -520,8 +529,7 @@ namespace GameDevTV.RTS.MainGame
         {
             if (c == null || !AnyHydroRackComplete) return false;
             int home = HomeTileIndex();
-            return home >= 0 && c.State == ColonistState.Operating && c.JobTile == home
-                && (c.Has(ColonistTrait.Grower) || c.Has(ColonistTrait.Generalist));
+            return home >= 0 && c.State == ColonistState.Operating && c.JobTile == home;
         }
 
         /// <summary>
@@ -631,6 +639,12 @@ namespace GameDevTV.RTS.MainGame
                         foreach (var c in Roster)
                             if (!used.Contains(c) && CanTakeNewJob(c) && c.Has(ColonistTrait.Generalist)) { pick = c; break; }
                     }
+                    if (pick == null)
+                    {
+                        kind = ColonistTrait.Generalist;
+                        foreach (var c in Roster)
+                            if (!used.Contains(c) && CanTakeNewJob(c)) { pick = c; break; }
+                    }
                     if (pick != null)
                     {
                         used.Add(pick);
@@ -711,6 +725,12 @@ namespace GameDevTV.RTS.MainGame
                     : $"Hydroponics Rack {job + 1} is being upgraded to {HydroLevelName(hydroRacks[job].Level + 1)} (Enter Ship).";
             int kit = HydroNextKit();
             if (!AnyHydroRackComplete && kit >= 0)
+                if (ActiveCampIndex != 0)
+                {
+                    if (!OutpostCommandCenterBuilt)
+                        return $"Right-click the Outpost Landing Pad to build a Command Center ({MainGameOutpostHub.CommandCenterCost} Materials), then build a Hydroponics Rack.";
+                    return $"Right-click the Command Center to build a Hydroponics Rack ({HydroFitCost(kit)} Materials, {MainGameData.BuildTimeText(HydroFitCrewHours(kit), 1)}).";
+                }
                 return $"Click the Starship to go inside and build a Hydroponics Rack ({HydroFitCost(kit)} Materials, {MainGameData.BuildTimeText(HydroFitCrewHours(kit), 1)}).";
             if (AnyHydroRackComplete && !IsHydroponicsPowered())
                 return "the Hydroponics Rack needs power.";

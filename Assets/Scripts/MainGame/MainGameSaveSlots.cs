@@ -41,6 +41,9 @@ namespace GameDevTV.RTS.MainGame
         /// <summary>Continue: the snapshot the controller applies once the board is ready (PK item 16).</summary>
         public static MainGameGameSnapshot PendingLoad;
 
+        /// <summary>HGW-205: true while the controller is restoring a Continue / camp-switch snapshot.</summary>
+        public static bool ApplyingSnapshot;
+
         /// <summary>
         /// True from the moment a reload of the game scene is asked for until the new scene has loaded. The old scene still
         /// runs one more frame: it must not apply a pending Continue (the reloaded scene would then start fresh) or save.
@@ -82,15 +85,52 @@ namespace GameDevTV.RTS.MainGame
         /// <summary>Colony Ledger file (meta points between runs), beside the slots.</summary>
         public static string LedgerPath => Path.Combine(Root, "ledger.json");
 
-        public static bool IsValidSlot(int slot) => slot >= 0 && slot < SlotCount;
+        /// <summary>Slots 1..SlotCount are on the main menu; a run with no slot may also be given a later slot (slot_4, ...).</summary>
+        public static bool IsValidSlot(int slot) => slot >= 0;
+
+        /// <summary>
+        /// A run with no slot (Editor Play with the main menu off, a playtest build) gets the lowest slot that has no file,
+        /// so Pause &gt; Save always works. Existing saves are never picked, so none is overwritten (HGW-181).
+        /// </summary>
+        public static bool EnsureActiveSlot()
+        {
+            if (IsValidSlot(ActiveSlot)) return true;
+            if (SceneReloadPending || PendingLoad != null) return false;
+            for (int i = 0; i < 999; i++)
+            {
+                if (File.Exists(PathFor(i))) continue;
+                ActiveSlot = i;
+                RunOwnsSlot = true;
+                Debug.Log($"[MainGameSaveSlots] This run had no save slot; using free slot {i + 1}.");
+                return true;
+            }
+            return false;
+        }
+
+        /// <summary>Every slot index that has a slot_N.json file on disk, lowest first (read-only).</summary>
+        public static System.Collections.Generic.List<int> ListUsedSlots()
+        {
+            var list = new System.Collections.Generic.List<int>();
+            try
+            {
+                if (!Directory.Exists(Root)) return list;
+                foreach (var f in Directory.GetFiles(Root, "slot_*.json"))
+                {
+                    string n = Path.GetFileNameWithoutExtension(f).Substring("slot_".Length);
+                    if (int.TryParse(n, out int num) && num >= 1 && !list.Contains(num - 1)) list.Add(num - 1);
+                }
+            }
+            catch (Exception) { /* unreadable folder: show nothing extra */ }
+            list.Sort();
+            return list;
+        }
 
         public static bool IsUsed(int slot) => IsValidSlot(slot) && File.Exists(PathFor(slot));
 
         public static bool AnyUsed()
         {
-            for (int i = 0; i < SlotCount; i++)
-                if (IsUsed(i)) return true;
-            return false;
+            try { return Directory.Exists(Root) && Directory.GetFiles(Root, "slot_*.json").Length > 0; }
+            catch (Exception) { return false; }
         }
 
         public static MainGameSlotInfo Read(int slot)
@@ -185,6 +225,7 @@ namespace GameDevTV.RTS.MainGame
         /// </summary>
         public static bool SaveNow(string reason)
         {
+            if (!IsValidSlot(ActiveSlot)) EnsureActiveSlot();
             if (!CanSaveNow(out string why))
             {
                 if (IsValidSlot(ActiveSlot)) Debug.Log($"[MainGameSaveSlots] Not saving slot {ActiveSlot + 1} ({reason}): {why}.");

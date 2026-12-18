@@ -127,6 +127,16 @@ namespace GameDevTV.RTS.UI
             researchPicker.Build(rootPanel.transform);
         }
 
+        GameObject hintBarGo;
+
+        /// <summary>HGW-195: the STEP hint bar hides while a briefing card or the pause menu is open, so it never bleeds through them.</summary>
+        void SyncHintBarVisibility()
+        {
+            if (hintBarGo == null) return;
+            bool hide = chromeRetracted || BriefingBlocksClicks || PauseMenuUI.IsOpen;
+            if (hintBarGo.activeSelf == hide) hintBarGo.SetActive(!hide);
+        }
+
         void Update()
         {
             if (!MainGameController.IsActive)
@@ -134,6 +144,7 @@ namespace GameDevTV.RTS.UI
                 if (rootPanel != null) rootPanel.SetActive(false);
                 return;
             }
+            SyncHintBarVisibility();
 
             if (rootPanel != null) rootPanel.SetActive(true);
             var kb = UnityEngine.InputSystem.Keyboard.current;
@@ -160,11 +171,8 @@ namespace GameDevTV.RTS.UI
             SyncChipEndWeekState();
             UpdateBatteryReadout();
 
-            if (weekReportText != null && Time.unscaledTime > reportClearAt)
-            {
-                weekReportText.text = "";
-                weekReportText.gameObject.SetActive(false);
-            }
+            // Status entries stay in the scrollbox until the player dismisses or clears them (no 8-second auto-hide).
+            SyncStatusBoxBounds();
             SyncWeekReportBackdrop();
             TickComplaintBubble();
             if ((Time.frameCount % 3) == 0)
@@ -213,24 +221,33 @@ namespace GameDevTV.RTS.UI
             }
             if (!batteryBox.activeSelf) batteryBox.SetActive(true);
             int lvl = colony.ShipBatteryAlertLevel();
+            bool scrammed = colony.AnyReactorScrammed();
+            int showLvl = scrammed ? System.Math.Max(lvl, 3) : lvl;
             string text = lvl > 0 ? colony.ShipBatteryAlertText() : colony.ShipBatteryReadout();
-            // t771u: always show the ship grid's supply vs use, and any generator that is not connected.
+            if (scrammed)
+            {
+                string scramLine = colony.ReactorScramAlertText();
+                if (!string.IsNullOrEmpty(scramLine) && !text.Contains("SCRAMMED"))
+                    text = "<color=#FF7070>" + scramLine + "</color>\n" + text;
+            }
+            // t771u / HGW-197: always show the ship grid's supply vs use from the shared PowerSummary.
             string gridLine = colony.ShipGridSupplyText();
             if (!string.IsNullOrEmpty(gridLine))
                 text += "\n<color=#9FD8FF>" + gridLine + "</color>"
-                    + (gridLine.Contains("NOT CONNECTED") ? "  <color=#FF8A7A>(right-click it, choose Connect to Ship Grid)</color>" : "");
+                    + (gridLine.Contains("NOT CONNECTED") ? "  <color=#FF8A7A>(click Apply Best Power Route or right-click it)</color>" : "");
+            text = MainGameOutpostHub.Relabel(text); // outpost camps: no Starship wording
             if (batteryText.text != text) batteryText.text = text;
             var brt = batteryBox.GetComponent<RectTransform>();
-            float w = lvl > 0 ? 900f : 620f;
+            float w = showLvl > 0 ? 900f : 620f;
             float pref = batteryText.GetPreferredValues(text, w - 20f, 0f).y + 10f;
-            brt.sizeDelta = new Vector2(w, Mathf.Max(lvl > 0 ? 56f : 34f, pref));
+            brt.sizeDelta = new Vector2(w, Mathf.Max(showLvl > 0 ? 56f : 34f, pref));
             PlaceBatteryReadout(brt);
-            batteryBg.color = lvl >= 3 ? new Color(0.45f, 0.05f, 0.04f, 0.92f)
-                : lvl == 2 ? new Color(0.5f, 0.22f, 0.02f, 0.9f)
-                : lvl == 1 ? new Color(0.36f, 0.28f, 0.02f, 0.88f)
+            batteryBg.color = showLvl >= 3 ? new Color(0.45f, 0.05f, 0.04f, 0.92f)
+                : showLvl == 2 ? new Color(0.5f, 0.22f, 0.02f, 0.9f)
+                : showLvl == 1 ? new Color(0.36f, 0.28f, 0.02f, 0.88f)
                 : new Color(0.04f, 0.08f, 0.16f, 0.8f);
-            batteryText.color = lvl > 0 ? new Color(1f, 0.93f, 0.7f, 1f) : Color.white;
-            TickBatteryAlarmAndFlash(colony, lvl);
+            batteryText.color = showLvl > 0 ? new Color(1f, 0.93f, 0.7f, 1f) : Color.white;
+            TickBatteryAlarmAndFlash(colony, showLvl);
         }
 
         /// <summary>
@@ -359,6 +376,10 @@ namespace GameDevTV.RTS.UI
         const float WeekReportHeight = 180f;
         Image weekReportBg;
         string weekReportBgText;
+        /// <summary>Left status feed as a dismissible scrollbox (replaces the 8-second corner note).</summary>
+        MainGameStatusScrollbox statusBox;
+        /// <summary>Repair sign-off: the left status scrollbox, so alerts can be added with a click-to-focus tile.</summary>
+        public MainGameStatusScrollbox StatusBox => statusBox;
 
         void SyncWeekReportBackdrop()
         {
@@ -423,6 +444,9 @@ namespace GameDevTV.RTS.UI
             if (hud.complaintBubbleRt != null && hud.complaintBubble.activeInHierarchy
                 && (hud.complaintBubbleGroup == null || hud.complaintBubbleGroup.alpha > 0.01f)
                 && BoxTouches(hud.complaintBubbleRt, center, halfWidth, halfHeight))
+                return true;
+            if (hud.statusBox != null && hud.statusBox.IsShown
+                && BoxTouches(hud.statusBox.BoxRect, center, halfWidth, halfHeight))
                 return true;
             if (hud.weekReportBg != null && hud.weekReportBg.gameObject.activeInHierarchy
                 && BoxTouches(hud.weekReportBg.rectTransform, center, halfWidth, halfHeight))
@@ -762,8 +786,7 @@ namespace GameDevTV.RTS.UI
             ClearSolvedComplaintBubble(colony);
 
             // Colonist early warnings: one new corner note at a time, never over a note already showing.
-            if (weekReportText != null && !weekReportText.gameObject.activeSelf && !BriefingBlocksClicks
-                && !colony.ContractCancelled)
+            if (!BriefingBlocksClicks && !colony.ContractCancelled)
             {
                 // One-time tip: build a materials producer as soon as one can be built (Brian 2026-12-09).
                 string materialsTip = colony.TakeMaterialsProducerTip();
@@ -776,6 +799,13 @@ namespace GameDevTV.RTS.UI
 
             if (scanButton != null)
                 scanButton.gameObject.SetActive(false);
+
+            // Brian t925u: outpost setup guide (numbered steps) while the loaded outpost is not online yet.
+            string outpostTag = null, outpostBody = null; bool outpostGuide = !colony.ContractCancelled && (!won || chapter)
+                && MainGameOutpostSetupGuide.TryGetHint(colony, out outpostTag, out outpostBody);
+            if (outpostGuide) hintTag = outpostTag;
+            string outpostOnline = MainGameOutpostSetupGuide.TakeOnlineNote(colony);
+            if (!string.IsNullOrEmpty(outpostOnline)) ShowNote(new List<string> { outpostOnline });
 
             if (hintText != null)
             {
@@ -792,7 +822,7 @@ namespace GameDevTV.RTS.UI
                 }
                 else
                 {
-                    hintText.text = HintWithTag(hintOverride ?? MainGameGuidance.ActionHint(colony, out _, out _));
+                    hintText.text = HintWithTag(outpostGuide ? outpostBody : hintOverride ?? MainGameGuidance.ActionHint(colony, out _, out _));
                 }
             }
 
@@ -1123,6 +1153,7 @@ namespace GameDevTV.RTS.UI
             if (bannerChromeGo != null) bannerChromeGo.SetActive(show);
             if (statsChromeGo != null) statsChromeGo.SetActive(show);
             if (hintText != null) hintText.gameObject.SetActive(show);
+            SyncHintBarVisibility();
             if (chromeToggleLabel != null)
                 chromeToggleLabel.text = chromeRetracted ? "Show UI (H)" : "Hide UI (H)";
             if (chromeChipGo != null)
@@ -1276,12 +1307,8 @@ namespace GameDevTV.RTS.UI
         /// <summary>A short line in the corner. Does not bring a person on screen.</summary>
         public void ShowNote(List<string> log)
         {
-            if (weekReportText == null) return;
-            weekReportText.text = MainGameUiText.SanitizeForTmp(log == null || log.Count == 0
-                ? "7-day report."
-                : string.Join("\n", log));
-            reportClearAt = Time.unscaledTime + 8f;
-            weekReportText.gameObject.SetActive(true);
+            if (statusBox == null) return;
+            statusBox.Push(MainGameOutpostHub.Relabel(log == null || log.Count == 0 ? "7-day report." : string.Join("\n", log)));
             if (briefing == null || !briefing.IsBlocking)
                 PresentUpgradeIfPending();
         }
@@ -1289,11 +1316,29 @@ namespace GameDevTV.RTS.UI
         /// <summary>Put one line above the corner note that is showing (or show it alone).</summary>
         public void PrependNote(string line)
         {
-            if (weekReportText == null || string.IsNullOrEmpty(line)) return;
-            string current = weekReportText.gameObject.activeSelf ? weekReportText.text : "";
-            weekReportText.text = MainGameUiText.SanitizeForTmp(string.IsNullOrEmpty(current) ? line : line + "\n" + current);
-            reportClearAt = Time.unscaledTime + 8f;
-            weekReportText.gameObject.SetActive(true);
+            if (statusBox == null || string.IsNullOrEmpty(line)) return;
+            statusBox.Push(MainGameOutpostHub.Relabel(line));
+        }
+
+        /// <summary>
+        /// Status scrollbox bottom sits above the yellow hint bar; its top stays below the top banner and the
+        /// camera teach bar. The complaint bubble stacks just above whatever height the box currently has.
+        /// </summary>
+        void SyncStatusBoxBounds()
+        {
+            if (statusBox == null || rootPanel == null) return;
+            float bottom = AboveCardDockY + MainGameUiLayout.HintBarHeight + 8f + MainGameRadioChatterUI.ReservedHeight;
+            float rootH = ((RectTransform)rootPanel.transform).rect.height;
+            if (rootH < 1f) rootH = 1080f;
+            // Banner (8 + BannerHeight) + gap + camera teach bar (52) + gap.
+            float topLimit = rootH - (BannerHeight + 16f + 52f + 10f);
+            statusBox.SetBounds(bottom, topLimit);
+            if (complaintBubbleRt != null)
+            {
+                float y = bottom + statusBox.ShownHeight + 14f;
+                if (!Mathf.Approximately(complaintBubbleRt.anchoredPosition.y, y))
+                    complaintBubbleRt.anchoredPosition = new Vector2(LeftHudInset, y);
+            }
         }
 
         public void BeginDroneScanFromUi()
@@ -1586,7 +1631,7 @@ namespace GameDevTV.RTS.UI
             scanButton.gameObject.SetActive(false);
 
             // Hint above the card dock. Dark bar + bold yellow + black outline so it stays readable.
-            var hintBarGo = new GameObject("HintBar");
+            hintBarGo = new GameObject("HintBar");
             hintBarGo.transform.SetParent(rootPanel.transform, false);
             var hintBarBg = hintBarGo.AddComponent<Image>();
             hintBarBg.color = new Color(0.02f, 0.04f, 0.08f, 0.88f);
@@ -1620,30 +1665,10 @@ namespace GameDevTV.RTS.UI
             camTeachGo.transform.SetParent(rootPanel.transform, false);
             camTeachGo.AddComponent<MainGameCameraTeach>().Build();
 
-            // Week notes sit fully ABOVE the yellow hint bar (bar spans AboveCardDockY..+76).
-            // Bottom-aligned so extra lines grow upward, never down into the bar.
-            // Dark backdrop behind the notes so they read on bright sand (sized to the text).
-            var weekReportBgGo = new GameObject("WeekReportBackdrop", typeof(RectTransform));
-            weekReportBgGo.transform.SetParent(rootPanel.transform, false);
-            weekReportBg = weekReportBgGo.AddComponent<Image>();
-            weekReportBg.color = new Color(0.02f, 0.04f, 0.08f, 0.86f);
-            weekReportBg.raycastTarget = false;
-            var weekReportBgRt = weekReportBg.rectTransform;
-            weekReportBgRt.anchorMin = weekReportBgRt.anchorMax = new Vector2(0f, 0f);
-            weekReportBgRt.pivot = new Vector2(0f, 0f);
-            weekReportBgRt.anchoredPosition = new Vector2(16f - 10f, AboveCardDockY + MainGameUiLayout.HintBarHeight + 8f - 7f + MainGameRadioChatterUI.ReservedHeight);
-            weekReportBgRt.sizeDelta = new Vector2(WeekReportWidth + 20f, 40f);
-            weekReportBgGo.SetActive(false);
+            // Status feed: dismissible scrollbox on the left, fully ABOVE the yellow hint bar (bar spans AboveCardDockY..+100).
+            statusBox = MainGameStatusScrollbox.Build(rootPanel.transform, 16f,
+                AboveCardDockY + MainGameUiLayout.HintBarHeight + 8f + MainGameRadioChatterUI.ReservedHeight);
 
-            weekReportText = MakeLabel(rootPanel.transform, "WeekReport", 20, TextAlignmentOptions.BottomLeft,
-                new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(16f, AboveCardDockY + MainGameUiLayout.HintBarHeight + 8f + MainGameRadioChatterUI.ReservedHeight), new Vector2(WeekReportWidth, WeekReportHeight));
-            weekReportText.overflowMode = TextOverflowModes.Overflow;
-            weekReportText.color = new Color(1f, 1f, 1f, 1f);
-            weekReportText.fontStyle = FontStyles.Bold;
-            weekReportText.outlineWidth = 0.18f;
-            weekReportText.outlineColor = new Color(0f, 0f, 0f, 1f);
-            weekReportText.lineSpacing = 2f;
-            weekReportText.gameObject.SetActive(false);
             BuildComplaintBubble(rootPanel.transform);
 
             var briefingGo = new GameObject("Briefing");

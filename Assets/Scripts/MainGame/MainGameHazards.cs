@@ -637,6 +637,7 @@ namespace GameDevTV.RTS.MainGame
             t.Broken = true;
             t.BrokenBy = (int)h;
             t.RepairLeft = Math.Max(t.RepairLeft, MainGameHazardData.RepairShiftsFor(h));
+            t.RepairApproved = false; // repair sign-off: waits for the player
         }
 
         int LoseStock(MainGameResourceId id, int amount)
@@ -717,7 +718,8 @@ namespace GameDevTV.RTS.MainGame
         // ── Repairs and impending hazards, each shift ─────────────────────────────
 
         bool RepairOnTile(int tile) =>
-            tile >= 0 && tile < Board.Tiles.Count && Board.Tiles[tile].Broken && Board.Tiles[tile].RepairLeft > 0;
+            tile >= 0 && tile < Board.Tiles.Count && Board.Tiles[tile].Broken && Board.Tiles[tile].RepairLeft > 0
+            && Board.Tiles[tile].RepairApproved; // repair sign-off: crew only after the player approves
 
         const ColonistTrait RepairCrew = ColonistTrait.Engineer | ColonistTrait.Builder;
 
@@ -729,7 +731,7 @@ namespace GameDevTV.RTS.MainGame
         {
             foreach (var t in Board.Tiles)
             {
-                if (!t.Broken || t.RepairLeft <= 0) continue;
+                if (!t.Broken || t.RepairLeft <= 0 || !t.RepairApproved) continue;
                 int want = RepairCrewWanted(t.RepairLeft);
                 while (CountCrew(t.Index, ColonistState.Building) < want)
                 {
@@ -758,7 +760,7 @@ namespace GameDevTV.RTS.MainGame
             if (OutdoorWorkPaused) return;
             foreach (var t in Board.Tiles)
             {
-                if (!t.Broken || t.RepairLeft <= 0) continue;
+                if (!t.Broken || t.RepairLeft <= 0 || !t.RepairApproved) continue;
                 var crew = CrewAt(t.Index, ColonistState.Building);
                 int rate = RepairRate(crew);
                 if (rate <= 0) continue;
@@ -766,6 +768,7 @@ namespace GameDevTV.RTS.MainGame
                 if (t.RepairLeft > 0) continue;
                 t.Broken = false;
                 t.BrokenBy = 0;
+                t.RepairApproved = false;
                 log?.Add($"{NameList(crew)} repaired the {MainGameData.Get(t.Building).DisplayName}. It is back online.");
             }
         }
@@ -777,6 +780,11 @@ namespace GameDevTV.RTS.MainGame
                 if (!t.Broken || t.RepairLeft <= 0) continue;
                 string bname = MainGameData.Get(t.Building).DisplayName;
                 if (!crewWorking) continue;
+                if (!t.RepairApproved)
+                {
+                    log?.Add($"{bname} is broken — waiting for your approval (right-click it: Approve Repair).");
+                    continue;
+                }
                 if (HazardPauseShifts > 0)
                 {
                     log?.Add($"{bname} repair waited — crews are sheltering from the radiation storm.");
@@ -795,6 +803,7 @@ namespace GameDevTV.RTS.MainGame
                 {
                     t.Broken = false;
                     t.BrokenBy = 0;
+                    t.RepairApproved = false;
                     log?.Add($"{NameList(crew)} repaired the {bname}. It is back online.");
                 }
                 else
@@ -860,6 +869,7 @@ namespace GameDevTV.RTS.MainGame
                 string why = MainGameHazardData.HazardName((MainGameHazard)t.BrokenBy);
                 if (t.BrokenBy == (int)MainGameHazard.Flood) { sb.AppendLine($"{bname} offline (flood): under water until it drains."); continue; }
                 if (t.BrokenBy == (int)MainGameHazard.GroundThaw) why = MainGameThawData.Reason;
+                if (!t.RepairApproved) { sb.AppendLine($"{bname} offline ({why}): waiting for your approval — right-click it and choose Approve Repair."); continue; }
                 sb.AppendLine(crew.Count > 0
                     ? $"{bname} offline ({why}): {NameList(crew)} repairing, {t.RepairLeft} crew-hours left."
                     : $"{bname} offline ({why}): waiting for a free Engineer or Builder.");

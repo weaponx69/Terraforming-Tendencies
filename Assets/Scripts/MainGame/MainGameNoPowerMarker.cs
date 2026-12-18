@@ -25,6 +25,9 @@ namespace GameDevTV.RTS.MainGame
         const float BottomHudScreenFraction = 0.36f; // card dock + hint bar take roughly the bottom third
         static Material overlayMaterial;
         const float CanvasScale = 0.062f;
+        // HGW-180 (Brian t804u): the badge keeps a fixed on-screen width at every zoom (it used to fill half the screen).
+        const float MarkerScreenWidthPx = 190f; // at 1080p
+        const float MarkerRectWidth = 300f;
 
         static readonly Color TextColor = new(1f, 0.86f, 0.2f, 1f);
         static readonly Color PlateColor = new(0.16f, 0.03f, 0.02f, 1f);
@@ -97,7 +100,7 @@ namespace GameDevTV.RTS.MainGame
             if (colony == null || tile < 0 || tile >= colony.Board.Tiles.Count) return "";
             var id = colony.Board.At(tile).Building;
             if (id == MainGameBuildingId.None) return "";
-            string n = id == MainGameBuildingId.CommandPost ? "Starship" : MainGameData.Get(id).DisplayName;
+            string n = id == MainGameBuildingId.CommandPost ? MainGameOutpostHub.HubName : MainGameData.Get(id).DisplayName;
             return string.IsNullOrEmpty(n) ? "" : n.ToUpperInvariant();
         }
 
@@ -110,9 +113,11 @@ namespace GameDevTV.RTS.MainGame
         void Update()
         {
             Running = true;
-            if (!MainGameController.IsActive || MainGameController.Instance == null || MainGameController.Instance.Colony == null)
+            if (!MainGameController.IsActive || MainGameController.Instance == null || MainGameController.Instance.Colony == null
+                || MainGameSpectate.IsInsideEnclosedInterior)
             {
                 HideAll();
+                nextCheck = 0f;
                 return;
             }
             if (Time.unscaledTime >= nextCheck)
@@ -157,6 +162,7 @@ namespace GameDevTV.RTS.MainGame
                 Vector3 p = ColonyTileGrid.CellToWorldOnGround(cell);
                 p.y = RoofY(cell, p.y) + HeightAboveRoof + ExtraLift;
                 m.Root.transform.position = p;
+                KeepAboveNameplate(m, cell, cam0());
                 KeepAboveBottomHud(m, cam0());
                 if (!m.Root.activeSelf) m.Root.SetActive(true);
             }
@@ -192,6 +198,52 @@ namespace GameDevTV.RTS.MainGame
                 if (cam.orthographic) worldPerPixel = 2f * cam.orthographicSize / Mathf.Max(1, Screen.height);
                 m.Root.transform.position += up * ((minY - sp.y) * worldPerPixel + 0.05f);
             }
+        }
+
+        static readonly Vector3[] plateCorners = new Vector3[4];
+
+        /// <summary>Lift the marker along the camera's up axis so its bottom edge sits above the building's always-on
+        /// nameplate ("URBAN GREEN COMMONS", "SCIENCE LAB") instead of covering it.</summary>
+        static void KeepAboveNameplate(Marker m, Vector2Int cell, Camera cam)
+        {
+            if (cam == null || m.Root == null) return;
+            RectTransform plate = null;
+            foreach (var b in MainGameBuildingRegistry.PlacedBuildings)
+            {
+                if (b == null) continue;
+                if (ColonyTileGrid.WorldToCell(b.transform.position) != cell) continue;
+                foreach (var c in b.GetComponentsInChildren<Canvas>(true))
+                {
+                    if (c == null || !c.gameObject.activeInHierarchy) continue;
+                    if (c.name != "Label Canvas" && c.GetComponentInChildren<Canvas>(true) != c) continue;
+                    var tmp = c.GetComponentInChildren<TextMeshProUGUI>(false);
+                    if (tmp == null || !tmp.gameObject.activeInHierarchy) continue;
+                    plate = tmp.rectTransform;
+                    break;
+                }
+                if (plate != null) break;
+            }
+            if (plate == null) return;
+            plate.GetWorldCorners(plateCorners);
+            float plateTop = float.MinValue;
+            for (int i = 0; i < 4; i++)
+            {
+                Vector3 sp = cam.WorldToScreenPoint(plateCorners[i]);
+                if (sp.z <= 0f) return;
+                plateTop = Mathf.Max(plateTop, sp.y);
+            }
+            var rt = m.Root.GetComponent<RectTransform>();
+            float halfH = rt.rect.height * 0.5f * Mathf.Max(0.0001f, m.Root.transform.lossyScale.y);
+            Vector3 up = cam.transform.up;
+            Vector3 bottom = m.Root.transform.position - up * halfH * 1.25f; // include the pulse growth
+            Vector3 bsp = cam.WorldToScreenPoint(bottom);
+            if (bsp.z <= 0f) return;
+            float gap = 6f * Screen.height / 1080f;
+            float want = plateTop + gap;
+            if (bsp.y >= want) return;
+            float worldPerPixel = 2f * bsp.z * Mathf.Tan(cam.fieldOfView * 0.5f * Mathf.Deg2Rad) / Mathf.Max(1, Screen.height);
+            if (cam.orthographic) worldPerPixel = 2f * cam.orthographicSize / Mathf.Max(1, Screen.height);
+            m.Root.transform.position += up * ((want - bsp.y) * worldPerPixel);
         }
 
         static void MakeOverlay(UnityEngine.UI.Graphic g)
@@ -294,9 +346,13 @@ namespace GameDevTV.RTS.MainGame
                 {
                     m.Root.transform.rotation = cam.transform.rotation;
                     float dist = Vector3.Distance(cam.transform.position, m.Root.transform.position);
-                    distScale = Mathf.Clamp(dist / 42f, 0.7f, 2.6f);
+                    float worldPerPixel = cam.orthographic
+                        ? 2f * cam.orthographicSize / Mathf.Max(1, Screen.height)
+                        : 2f * dist * Mathf.Tan(cam.fieldOfView * 0.5f * Mathf.Deg2Rad) / Mathf.Max(1, Screen.height);
+                    float wantWorldWidth = MarkerScreenWidthPx * (Screen.height / 1080f) * worldPerPixel;
+                    distScale = wantWorldWidth / (MarkerRectWidth * CanvasScale);
                 }
-                float pulse = Mathf.Lerp(0.88f, 1.22f, w);
+                float pulse = Mathf.Lerp(0.95f, 1.08f, w);
                 m.Root.transform.localScale = Vector3.one * (CanvasScale * distScale * pulse);
                 var c = m.Connecting ? ConnectingTextColor : m.LooseGen ? LooseTextColor : TextColor;
                 c.a = m.Connecting ? Mathf.Lerp(0.8f, 1f, w) : Mathf.Lerp(0.55f, 1f, w);

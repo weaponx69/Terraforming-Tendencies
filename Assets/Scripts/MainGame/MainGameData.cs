@@ -107,6 +107,7 @@ namespace GameDevTV.RTS.MainGame
             MainGameBuildingId.Habitat => 6, // inflatable hab (Brian t736u, was 30)
             MainGameBuildingId.Greenhouse => 3,
             MainGameBuildingId.Commons => 6, // Brian t736u, was 12
+            MainGameBuildingId.GhgFactory => GhgFactoryPowerKw,
             _ => 0
         };
 
@@ -161,6 +162,10 @@ namespace GameDevTV.RTS.MainGame
         public const int ScienceLabPointsWithScientist = 3;
         public const int ScienceLabPointsUnstaffed = 1;
         public const int SabatierMineralCost = 20;
+        // Brian 2026-12-17 (t821u): placeable Greenhouse-Gas Factory (replaces off-map timer project).
+        public const int GhgFactoryMineralCost = 30;
+        public const int GhgFactoryBuildWeeks = 3;
+        public const int GhgFactoryPowerKw = 10;
         /// <summary>CO2 + 2 H2O → CH4 + 2 O2 (Sabatier plus electrolysis), scaled to shift units.</summary>
         public const int SabatierCo2PerWeek = 4;
         public const int SabatierIcePerWeek = 2;
@@ -402,6 +407,7 @@ namespace GameDevTV.RTS.MainGame
             MainGameBuildingId.Kilopower => new(id, "Kilopower Unit", KilopowerBuildWeeks, 0, KilopowerPowerOutput, false, 0, 0, 0),
             MainGameBuildingId.ColonyReactor => new(id, "Colony Reactor", ColonyReactorBuildWeeks, 0, ColonyReactorPowerOutput, false, 0, 0, 0),
             MainGameBuildingId.PowerCable => new(id, "Power Cable", PowerCableBuildWeeks, 0, 0, false, 0, 0, 0),
+            MainGameBuildingId.GhgFactory => new(id, "Greenhouse-Gas Factory", GhgFactoryBuildWeeks, 0, 0, true, 0, 0, 0),
             _ => new(MainGameBuildingId.None, "", 0, 0, 0, false, 0, 0, 0)
         };
 
@@ -497,6 +503,7 @@ namespace GameDevTV.RTS.MainGame
             MainGameBuildingId.Kilopower => KilopowerMineralCost,
             MainGameBuildingId.ColonyReactor => ColonyReactorMineralCost,
             MainGameBuildingId.PowerCable => PowerCableMineralCost,
+            MainGameBuildingId.GhgFactory => GhgFactoryMineralCost,
             _ => 0
         };
 

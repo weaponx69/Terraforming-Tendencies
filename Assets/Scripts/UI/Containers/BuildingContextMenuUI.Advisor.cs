@@ -4,10 +4,13 @@ using UnityEngine;
 
 namespace GameDevTV.RTS.UI.Containers
 {
-    /// <summary>Power advisor (t736u): open a building's right-click menu straight on the Connect Power / Link route preview.</summary>
+    /// <summary>
+    /// Power advisor (t736u): open a building's right-click menu straight on the Connect Power / Link route preview.
+    /// HGW-180: Best Power Routing opens a link from a picked grid, or a Move (unplug, then cable to a grid with spare kW).
+    /// </summary>
     public partial class BuildingContextMenuUI
     {
-        public bool ShowPowerPreviewForTile(int tile, bool link)
+        bool OpenMenuOnTile(int tile)
         {
             var ctrl = MainGameController.Instance;
             if (ctrl == null || ctrl.Colony == null) return false;
@@ -23,8 +26,25 @@ namespace GameDevTV.RTS.UI.Containers
             Show(found, sp);
             powerTile = tile;
             connectTile = tile;
-            return BeginPowerPreview(ctrl.Colony, link, -1);
+            return true;
+        }
+
+        public bool ShowPowerPreviewForTile(int tile, bool link) => ShowPowerPreviewForTile(tile, link, -1);
+
+        /// <summary><paramref name="pick"/> is a tile on the grid to run from / link to (-1 = nearest).</summary>
+        public bool ShowPowerPreviewForTile(int tile, bool link, int pick)
+        {
+            if (!OpenMenuOnTile(tile)) return false;
+            var col = MainGameController.Instance.Colony;
+            if (BeginPowerPreview(col, link, pick)) return true;
+            return pick >= 0 && BeginPowerPreview(col, link, -1);
+        }
+
+        /// <summary>HGW-180: unplug the building and preview a cable from the grid at <paramref name="pick"/>.</summary>
+        public bool ShowMovePreviewForTile(int tile, int pick)
+        {
+            if (!OpenMenuOnTile(tile)) return false;
+            return BeginMove(MainGameController.Instance.Colony, tile, pick);
         }
     }
 }
-

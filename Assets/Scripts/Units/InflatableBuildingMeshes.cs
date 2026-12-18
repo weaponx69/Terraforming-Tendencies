@@ -23,6 +23,7 @@ namespace GameDevTV.RTS.Units
             { "Solar Greenhouse", "TT_Inflatable_Greenhouse" },
             { "Inflatable Bio-Dome", "TT_Inflatable_BioDome" },
             { "Greenery Dome", "TT_Inflatable_GreeneryDome" },
+            { "Command Center", "TT_Inflatable_CommandCenter" },
         };
 
         static readonly string[] SlotPrefixes = { "Hull", "Steel", "Pit", "Glass", "Trim" };

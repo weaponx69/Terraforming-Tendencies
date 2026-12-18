@@ -26,10 +26,23 @@ namespace GameDevTV.RTS.UI.Components
         private static readonly System.Collections.Generic.List<Transform> mainGamePlates =
             new System.Collections.Generic.List<Transform>(32);
 
+        private static bool indoorHidden;
         /// <summary>Called by the MainGame HUD every few frames (these components stay disabled for FPS).</summary>
         public static void TickMainGameNameplates()
         {
             if (mainGamePlates.Count == 0) return;
+            bool hideIndoor = MainGameSpectate.IsInsideEnclosedInterior;
+            if (hideIndoor != indoorHidden)
+            {
+                indoorHidden = hideIndoor;
+                for (int i = mainGamePlates.Count - 1; i >= 0; i--)
+                {
+                    var t = mainGamePlates[i];
+                    if (t == null) { mainGamePlates.RemoveAt(i); continue; }
+                    t.gameObject.SetActive(!hideIndoor);
+                }
+            }
+            if (hideIndoor) return;
             var cam = Camera.main;
             if (cam == null) return;
             Vector3 camPos = cam.transform.position;

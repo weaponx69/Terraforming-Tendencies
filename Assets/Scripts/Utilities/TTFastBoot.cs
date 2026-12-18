@@ -59,6 +59,19 @@ namespace GameDevTV.RTS.Utilities
                 shaderCache[name] = sh;
                 return sh;
             }
+#if !UNITY_EDITOR
+            // Desktop/standalone players strip shaders that are only referenced through Shader.Find.
+            // Returning null made new Material(Shader.Find(...)) throw and aborted MainGame boot
+            // (no hex disk, no colonists, no time bar). Hand back the Resources fallback shader instead.
+            // Hidden/* shaders are engine/pipeline internals (e.g. URP FallbackLoading); never substitute those.
+            var fallback = name.StartsWith("Hidden/", StringComparison.Ordinal) ? null : TTShader.RuntimeFallbackShader();
+            if (fallback != null)
+            {
+                shaderCache[name] = fallback;
+                Debug.LogWarning("[TT_SHADER_FALLBACK] Shader.Find('" + name + "') unavailable; using '" + fallback.name + "'");
+                return fallback;
+            }
+#endif
             return null;
         }
 
@@ -104,6 +117,21 @@ namespace GameDevTV.RTS.Utilities
             "Sprites/Default",
             "Universal Render Pipeline/Lit"
         };
+
+        static Shader runtimeFallback;
+        static bool runtimeFallbackLooked;
+        /// <summary>Last-resort shader for player builds: TT/WebGLUnlit kept in Resources, else any always-included unlit.</summary>
+        internal static Shader RuntimeFallbackShader()
+        {
+            if (runtimeFallback != null) return runtimeFallback;
+            if (runtimeFallbackLooked) return null;
+            runtimeFallbackLooked = true;
+            runtimeFallback = Resources.Load<Shader>("TT/WebGLUnlit");
+            if (runtimeFallback == null)
+                foreach (var sh in Resources.FindObjectsOfTypeAll<Shader>())
+                    if (sh != null && (sh.name == "TT/WebGLUnlit" || sh.name == "Sprites/Default")) { runtimeFallback = sh; if (sh.name == "TT/WebGLUnlit") break; }
+            return runtimeFallback;
+        }
 
         /// <summary>Shader asset kept in Boot Resources (not Addressables) so WebGL fast-boot always has a fallback.</summary>
         static Shader BootFallback()

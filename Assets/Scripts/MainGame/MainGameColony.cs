@@ -10,6 +10,8 @@ namespace GameDevTV.RTS.MainGame
     public sealed partial class MainGameColony
     {
         public MainGameBoardState Board { get; } = new();
+        /// <summary>Outpost Command Center (Brian 2026-12-18): built on this outpost camp's hub. Saved per camp.</summary>
+        public bool OutpostCommandCenterBuilt { get; set; }
         public int Week { get; private set; }
         public int Oxygen { get; private set; } = MainGameData.LandingOxygen;
         public int IceStock { get; private set; }
@@ -29,6 +31,8 @@ namespace GameDevTV.RTS.MainGame
         int stepMarked;
         public bool DustStormActive { get; private set; }
         public bool SolarDarkened => DustStormActive;
+        /// <summary>Dust storm: outdoor construction runs at half speed (takes 2x as long). Brian t907u, 2026-12-18. Indoor Starship fits are unaffected.</summary>
+        public float OutdoorStormBuildMult => DustStormActive ? 0.5f : 1f;
         public int Energy { get; private set; }
         public int ShuttleLandWeek { get; private set; } = -1;
         public bool ShuttleLanded { get; private set; }
@@ -534,6 +538,11 @@ namespace GameDevTV.RTS.MainGame
                 reason = ReactorSitingReason(tile, id);
                 return false;
             }
+            if (id == MainGameBuildingId.GhgFactory && GhgFactoryTotalCount >= MainGameWorksData.GreenhouseFactoryMax)
+            {
+                reason = $"Maximum {MainGameWorksData.GreenhouseFactoryMax} Greenhouse-Gas Factories built.";
+                return false;
+            }
             if (!ignoreUnlock && !Unlocked.Contains(id))
             {
                 reason = "Not yet: finish the objective at the top first";
@@ -713,6 +722,7 @@ namespace GameDevTV.RTS.MainGame
             cell.ScramLeft = 0;
             cell.ScrammedThisStorm = false;
             cell.Piled = false;
+            cell.RepairApproved = false;
             OnReactorRemoved(id);
             MainGameCampLights.RemovePadLight(tile);
             StoryCheck(new List<string>());
@@ -733,6 +743,7 @@ namespace GameDevTV.RTS.MainGame
             Board.At(tile).Revealed = true;
             Board.Sites.RemoveAll(s => s.Tile == tile);
             OnReactorPlaced(id);
+            TryAutoCableOnFinished(tile, null);
             StoryCheck(new List<string>());
             reason = "";
             return true;
@@ -1490,6 +1501,8 @@ namespace GameDevTV.RTS.MainGame
             float left = SiteWorkHoursTotal(site) - site.WorkHours;
             if (left <= 0.05f) return "finishing";
             int crew = Math.Max(1, Math.Max(CountCrew(site.Tile, ColonistState.Building), BuildCrewSize(site.Id)));
+            if (DustStormActive) // outdoor builds run at 0.5x in a dust storm
+                return $"{MainGameWorkday.WorkLeftText(left / crew / OutdoorStormBuildMult)} of work left · dust storm: 0.5x";
             return $"{MainGameWorkday.WorkLeftText(left / crew)} of work left";
         }
 
@@ -1721,6 +1734,7 @@ namespace GameDevTV.RTS.MainGame
             if (s.Id != MainGameBuildingId.CommandPost && MainGameController.Instance != null
                 && MainGameController.Instance.TryGetCell(s.Tile, out var cell))
                 MainGameCampLights.EnsurePadLight(s.Tile, ColonyTileGrid.CellToWorldOnGround(cell));
+            TryAutoCableOnFinished(s.Tile, log);
         }
 
         /// <summary>Time-lapse reached 100% before the next End Week — match board state to the pad.</summary>
@@ -1882,10 +1896,10 @@ namespace GameDevTV.RTS.MainGame
             // 5b) PK Phase 2 orbital supply drop from Earth (MainGameSupplyDrops.cs; Brian t638u).
             LandSupplyDrop(log);
 
-            // 6) Storm start
-            if (StormLandWeek >= 0 && !DustStormActive && StormLandWeek - Week <= 3 && Week + 1 < StormLandWeek)
+            // 6) Storm start (PK 54 part 1: prologue storm only, never after step 5)
+            if (MainGameStep <= 5 && StormLandWeek >= 0 && !DustStormActive && StormLandWeek - Week <= 3 && Week + 1 < StormLandWeek)
                 MainGameRadioChatter.OnDustStormIncoming(this);
-            if (StormLandWeek >= 0 && Week + 1 >= StormLandWeek)
+            if (MainGameStep <= 5 && StormLandWeek >= 0 && Week + 1 >= StormLandWeek)
             {
                 bool stormArrived = !DustStormActive;
                 DustStormActive = true;
@@ -2172,6 +2186,8 @@ namespace GameDevTV.RTS.MainGame
                         if (StepIsComplete(5))
                         {
                             DustStormActive = false;
+                            // PK 54 part 1: the prologue storm is over; forget its landing week so it never restarts.
+                            StormLandWeek = -1;
                             MainGameStep = 6;
                             EnqueueUpgradeJuncture("prologue:6");
                             log.Add(MainGameGuidance.StepAdvancedNarration(MainGameStep));

@@ -34,6 +34,8 @@ namespace GameDevTV.RTS.UI
         TMP_FontAsset font;
         TextMeshProUGUI titleText, hintText;
         static PlayerInput.MainGameCameraPose savedCamera;
+        bool enclosedMode;        // HGW-183: opened whole for first-person ride-along
+        static bool decluttered;  // the outdoor HUD was stepped aside by this view
 
         /// <summary>The layout for this building when it can be entered now (finished, has an interior), else null.</summary>
         public static IBuildingInteriorLayout LayoutFor(BaseBuilding b)
@@ -41,36 +43,78 @@ namespace GameDevTV.RTS.UI
             if (b == null || !MainGameController.IsActive) return null;
             if (b.Progress.State != BuildingProgress.BuildingState.Completed) return null;
             string name = b.ResolvedBuildingSO != null ? b.ResolvedBuildingSO.Name : b.name;
-            return BuildingInteriorLayouts.For(name);
+            var known = BuildingInteriorLayouts.For(name);
+            if (known != null) return known;
+            // HGW-185 (Brian t815u): every other colony building gets a clean empty enclosed room for now.
+            return EmptyBuildingInteriorLayout.For(b);
         }
 
         public static bool CanEnter(BaseBuilding b) => LayoutFor(b) != null;
 
         /// <summary>Open this building's cutaway. False when it has no interior (caller does what it did before).</summary>
-        public static bool TryOpen(BaseBuilding b)
+        public static bool TryOpen(BaseBuilding b) => TryOpen(b, false);
+
+        /// <summary>HGW-182: the cutaway Tab-to-colonist opened, so ride-along closes it again when it moves on.</summary>
+        public static bool OpenedBySpectate { get; private set; }
+        /// <summary>The colony board tile of the open building, or -1.</summary>
+        public static int OpenTile => IsOpen && Instance.interior != null ? Instance.interior.Tile : -1;
+
+        /// <summary>Open this building's cutaway. <paramref name="bySpectate"/> keeps ride-along running instead of leaving it.</summary>
+        public static bool TryOpen(BaseBuilding b, bool bySpectate) => TryOpen(b, bySpectate, false);
+
+        /// <summary>HGW-183: the open room was opened whole (first-person ride-along), not as a cutaway.</summary>
+        public static bool OpenEnclosed => IsOpen && Instance.enclosedMode;
+
+        /// <summary>
+        /// HGW-183 (Brian t807u/t810u): <paramref name="enclosed"/> (ride-along only) opens the room whole for first person: roof and near
+        /// wall on, no cutaway bar, no camera framing, outdoor HUD left alone. Switching an open room between the two keeps it open.
+        /// </summary>
+        public static bool TryOpen(BaseBuilding b, bool bySpectate, bool enclosed)
         {
             var layout = LayoutFor(b);
             if (layout == null) return false;
-            if (IsOpen && Instance.target == b) return true;
+            bool closed = enclosed && bySpectate;
+            if (IsOpen && Instance.target == b)
+            {
+                if (!bySpectate) OpenedBySpectate = false;
+                if (Instance.enclosedMode != closed) Instance.ApplyMode(closed, layout);
+                return true;
+            }
             bool firstOpen = !IsOpen;
             if (IsOpen) Instance.CloseInterior();
             // One interior at a time: leave the Starship first (it hands back the colony camera), then capture that camera.
             if (MainGameShipView3D.IsOpen || MainGameStarshipInteriorUI.IsOpen) { MainGameStarshipInteriorUI.Close(); firstOpen = true; }
-            if (MainGameSpectate.IsActive) MainGameSpectate.Exit(restoreCamera: true);
+            if (!bySpectate && MainGameSpectate.IsActive) MainGameSpectate.Exit(restoreCamera: true);
             PlayerInput.CancelActivePlacement();
             int tile = FindTile(b, layout);
             var room = BuildingInterior3D.Ensure(b.transform, layout, tile);
             if (room == null) return false;
             if (Instance == null) Instance = new GameObject(nameof(BuildingInteriorView)).AddComponent<BuildingInteriorView>();
+            OpenedBySpectate = bySpectate;
             Instance.target = b;
             Instance.interior = room;
             var pi = PlayerInput.Instance;
             if (firstOpen && pi != null) savedCamera = pi.CaptureMainGameCameraPose();
             room.SetOpen(true, Cam());
-            ShipHudDeclutter.Hide();
-            Instance.Show(layout);
-            Instance.FrameCamera();
+            Instance.ApplyMode(closed, layout);
             return true;
+        }
+
+        /// <summary>HGW-183: whole room for first person, or the cutaway with its bar, framing and HUD declutter.</summary>
+        void ApplyMode(bool closed, IBuildingInteriorLayout layout)
+        {
+            enclosedMode = closed;
+            if (interior != null) interior.SetEnclosed(closed);
+            if (closed)
+            {
+                if (decluttered) { ShipHudDeclutter.Restore(); decluttered = false; }
+                if (canvasGo != null) canvasGo.SetActive(false);
+                return;
+            }
+            ShipHudDeclutter.Hide();
+            decluttered = true;
+            Show(layout);
+            FrameCamera();
         }
 
         /// <summary>EXIT / Esc: close the cutaway, put the shell, the HUD and the colony camera back.</summary>
@@ -80,7 +124,8 @@ namespace GameDevTV.RTS.UI
         {
             if (Instance == null || Instance.target == null) { if (BuildingInterior3D.Open != null) BuildingInterior3D.Open.SetOpen(false, null); return; }
             Instance.CloseInterior();
-            ShipHudDeclutter.Restore();
+            OpenedBySpectate = false;
+            if (decluttered) { ShipHudDeclutter.Restore(); decluttered = false; }
             if (restoreCamera && savedCamera.Valid && PlayerInput.Instance != null)
                 PlayerInput.Instance.RestoreMainGameCameraPose(savedCamera);
             savedCamera = default;
@@ -89,6 +134,7 @@ namespace GameDevTV.RTS.UI
         public static bool ConsumeEscape()
         {
             if (!IsOpen || PauseMenuUI.IsOpen) return false;
+            if (OpenedBySpectate && MainGameSpectate.IsActive) return false; // HGW-183: one Esc leaves ride-along, which closes this room too
             Close();
             return true;
         }
@@ -98,6 +144,7 @@ namespace GameDevTV.RTS.UI
             if (interior != null) interior.SetOpen(false, null);
             interior = null;
             target = null;
+            enclosedMode = false;
             if (canvasGo != null) canvasGo.SetActive(false);
         }
 
@@ -120,15 +167,42 @@ namespace GameDevTV.RTS.UI
             for (int i = 0; i < tiles.Count; i++)
             {
                 var t = tiles[i];
-                if (t == null || t.Building == MainGameBuildingId.None) continue;
-                var id = BuildingInteriorLayouts.For(t.Building);
-                if (id != layout) continue;
+                if (t == null) continue;
+                if (layout is EmptyBuildingInteriorLayout empty)
+                {
+                    if (t.Building == MainGameBuildingId.None && empty.Id != MainGameBuildingId.None) continue;
+                    // HGW-185: match the tile's building id, or (mines / site buildings) the building standing on the tile.
+                    if (empty.Id != MainGameBuildingId.None) { if (t.Building != empty.Id) continue; }
+                    else if (!TileHasBuildingNamed(ctrl, i, empty.BuildingName)) continue;
+                }
+                else
+                {
+                    if (t.Building == MainGameBuildingId.None) continue;
+                    var id = BuildingInteriorLayouts.For(t.Building);
+                    if (id != layout) continue;
+                }
                 if (!ctrl.TryGetCell(i, out Vector2Int cell)) continue;
                 Vector3 w = GameDevTV.RTS.Player.ColonyTileGrid.CellToWorldOnGround(cell);
                 float sq = (new Vector2(w.x - p.x, w.z - p.z)).sqrMagnitude;
                 if (sq < bestSq) { bestSq = sq; best = i; }
             }
             return best;
+        }
+
+        /// <summary>HGW-185: a scene building with this name stands on colony tile <paramref name="tile"/> (within 3 m of its centre).</summary>
+        static bool TileHasBuildingNamed(MainGameController ctrl, int tile, string name)
+        {
+            if (!ctrl.TryGetCell(tile, out Vector2Int cell)) return false;
+            Vector3 w = GameDevTV.RTS.Player.ColonyTileGrid.CellToWorldOnGround(cell);
+            foreach (var b in FindObjectsByType<BaseBuilding>(FindObjectsInactive.Exclude, FindObjectsSortMode.None))
+            {
+                if (b == null) continue;
+                string n = b.ResolvedBuildingSO != null ? b.ResolvedBuildingSO.Name : b.name;
+                if (!string.Equals(n, name, System.StringComparison.OrdinalIgnoreCase)) continue;
+                Vector3 d = b.transform.position - w;
+                if (d.x * d.x + d.z * d.z < 9f) return true;
+            }
+            return false;
         }
 
         void FrameCamera()
@@ -150,7 +224,7 @@ namespace GameDevTV.RTS.UI
                 return;
             }
             interior.Tick(Cam());
-            ShipHudDeclutter.Enforce();
+            if (!enclosedMode) ShipHudDeclutter.Enforce();
         }
 
         void OnDestroy()

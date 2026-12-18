@@ -343,6 +343,13 @@ namespace GameDevTV.RTS.UI.Containers
         private void UpdateLabelPositions()
         {
             if (cam == null || labels.Count == 0) return;
+            if (GameDevTV.RTS.MainGame.MainGameSpectate.IsInsideEnclosedInterior)
+            {
+                for (int i = 0; i < labels.Count; i++)
+                    if (labels[i].Rect != null && labels[i].Rect.gameObject.activeSelf)
+                        labels[i].Rect.gameObject.SetActive(false);
+                return;
+            }
             var sm = SectorManager.Instance;
             if (sm?.Sectors == null) return;
 
@@ -380,26 +387,37 @@ namespace GameDevTV.RTS.UI.Containers
         private void CullWorldLabelsOverActs()
         {
             if (cam == null) return;
+            bool hideIndoor = GameDevTV.RTS.MainGame.MainGameSpectate.IsInsideEnclosedInterior;
 
             var stillMuted = new HashSet<TextMeshPro>();
             foreach (var tmp in Object.FindObjectsByType<TextMeshPro>(FindObjectsInactive.Exclude))
             {
                 if (tmp == null) continue;
+                bool isDeposit = tmp.gameObject.name == "DepositLabel";
                 Transform root = tmp.transform;
-                while (root.parent != null
-                       && !root.name.StartsWith("QuestionMark_", System.StringComparison.Ordinal))
-                    root = root.parent;
-                if (!root.name.StartsWith("QuestionMark_", System.StringComparison.Ordinal))
-                    continue;
-
-                Vector3 screen = cam.WorldToScreenPoint(root.position);
-                bool overActs = screen.z > 0f && IsInActsColumn(screen);
-                if (overActs)
+                if (!isDeposit)
                 {
-                    if (tmp.enabled)
-                        tmp.enabled = false;
-                    mutedWorldLabels.Add(tmp);
-                    stillMuted.Add(tmp);
+                    while (root.parent != null
+                           && !root.name.StartsWith("QuestionMark_", System.StringComparison.Ordinal))
+                        root = root.parent;
+                    if (!root.name.StartsWith("QuestionMark_", System.StringComparison.Ordinal))
+                        continue;
+                }
+
+                bool shouldMute = hideIndoor;
+                if (!shouldMute && !isDeposit)
+                {
+                    Vector3 screen = cam.WorldToScreenPoint(root.position);
+                    shouldMute = screen.z > 0f && IsInActsColumn(screen);
+                }
+                if (shouldMute)
+                {
+                    if (tmp.enabled || mutedWorldLabels.Contains(tmp))
+                    {
+                        if (tmp.enabled) tmp.enabled = false;
+                        mutedWorldLabels.Add(tmp);
+                        stillMuted.Add(tmp);
+                    }
                 }
             }
 

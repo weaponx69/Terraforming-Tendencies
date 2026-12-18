@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using GameDevTV.RTS.Player;
 using UnityEngine;
 using UnityEngine.Rendering;
+using GameDevTV.RTS.UI;
 
 namespace GameDevTV.RTS.MainGame
 {
@@ -25,7 +26,7 @@ namespace GameDevTV.RTS.MainGame
     /// Not walking avatars: no NavMesh, no pathfinding, no labels, no colliders, no lights.
     /// Hidden while the Survey Team card is armed so they can't be mistaken for a ? or the snap.
     /// </summary>
-    public sealed class MainGameColonistDots : MonoBehaviour
+    public sealed partial class MainGameColonistDots : MonoBehaviour
     {
         public static MainGameColonistDots Instance { get; private set; }
 
@@ -225,9 +226,59 @@ namespace GameDevTV.RTS.MainGame
                 return;
             }
             Instance = this;
+            MainGameColonistHoverTooltip.EnsureExists(); // item 57
+            MainGameColonistNameplates.EnsureExists(); // overhead name + activity plates (2026-12-18)
             var root = new GameObject("Dots");
             root.transform.SetParent(transform, false);
             dotsRoot = root.transform;
+        }
+
+        // ── Item 57: hover readout for visible colonist dots (dots stay collider-free) ──
+
+        const float HoverPickPixels = 26f;
+
+        /// <summary>
+        /// Item 57: the visible colonist dot nearest the mouse (screen-space proximity, within ~26 px of the dot's body),
+        /// with its two tooltip lines. Read-only; no colliders, no allocation unless a colonist is actually hovered.
+        /// </summary>
+        public bool TryGetHoveredColonist(Vector2 mouseScreenPos, out int colonistId, out string title, out string activity)
+        {
+            colonistId = -1; title = null; activity = null;
+            var cam = Camera.main;
+            var colony = MainGameController.Instance != null ? MainGameController.Instance.Colony : null;
+            if (cam == null || colony == null || dotsRoot == null || !dotsRoot.gameObject.activeInHierarchy) return false;
+            float scale = Screen.height / 1080f;
+            float best = HoverPickPixels * HoverPickPixels * scale * scale;
+            Dot hit = null;
+            foreach (var d in dots.Values)
+            {
+                if (d.T == null || !d.T.gameObject.activeInHierarchy || !DotVisibleForHover(d)) continue;
+                Vector3 body = d.T.position + Vector3.up * 0.8f;
+                Vector3 sp = cam.WorldToScreenPoint(body);
+                if (sp.z <= 0f) continue;
+                float dx = sp.x - mouseScreenPos.x, dy = sp.y - mouseScreenPos.y;
+                float d2 = dx * dx + dy * dy;
+                if (d2 <= best) { best = d2; hit = d; }
+            }
+            if (hit == null) return false;
+            MainGameColonist c = null;
+            var roster = colony.Roster;
+            for (int i = 0; i < roster.Count; i++)
+                if (roster[i].Id == hit.ColonistId) { c = roster[i]; break; }
+            if (c == null) return false;
+            colonistId = c.Id;
+            title = c.Name + "  |  " + MainGameColony.SkillTitle(c.Skill);
+            activity = colony.ColonistActivityText(c);
+            return true;
+        }
+
+        static bool DotVisibleForHover(Dot d)
+        {
+            if (d.R != null && d.R.enabled) return true;
+            if (d.SuitParts != null)
+                for (int i = 0; i < d.SuitParts.Count; i++)
+                    if (d.SuitParts[i] != null && d.SuitParts[i].enabled) return true;
+            return false;
         }
 
         void OnApplicationQuit() => quitting = true;
@@ -242,16 +293,26 @@ namespace GameDevTV.RTS.MainGame
         // ── Item 28 step (d): the player walks one colonist's dot. Visual only; the sim is untouched. ──
 
         /// <summary>Put the colonist's dot at <paramref name="position"/> (shown) and stop the AI walk.</summary>
-        public bool BeginControl(int id, Vector3 position)
+        public bool BeginControl(int id, Vector3 position, bool inBuildingRoom = false)
         {
             if (!dots.TryGetValue(id, out var d) || d.T == null) return false;
             ControlledId = id;
             if (!d.T.gameObject.activeSelf) d.T.gameObject.SetActive(true);
+            if (inBuildingRoom)
+            {
+                // HGW-186: keep the colonist inside the open building room, standing in their indoor jumpsuit.
+                d.InHab = true;
+                d.Elevated = true;
+                if (d.LieOverride && d.Body != null) { d.Body.rotation = d.StandRot; d.LieOverride = false; }
+                ClearPose(d);
+                SetJumpsuit(d, true);
+            }
             d.T.position = position;
             d.From = d.To = position;
             d.Progress = 1f;
             d.Placed = true;
             SetDotShown(d, true);
+            if (inBuildingRoom && d.SuitParts != null) ColonistJumpsuit.Apply(d.R, d.SuitParts, d.R.enabled, d.JumpsuitOn);
             return true;
         }
 
@@ -274,6 +335,13 @@ namespace GameDevTV.RTS.MainGame
                 d.From = d.To = d.T.position;
                 d.Progress = 1f;
                 d.ShipSlot = -1;
+                return;
+            }
+            if (d.InHab)
+            {
+                // HGW-186: let go inside an open building room: stay inside instead of teleporting outside.
+                d.From = d.To = d.T.position;
+                d.Progress = 1f;
                 return;
             }
             d.From = d.To = d.T.position;
@@ -493,6 +561,8 @@ namespace GameDevTV.RTS.MainGame
                     d.HasBrain ? d.Behaviour.Aboard : ColonistAboardSpot.Lounge,
                     d.ColonistId,
                     ColonistIsGrower(d.ColonistId));
+                // Item 59: sick crew always quarantine in the Rest & Med Bay (cots first, then overflow floor spots).
+                if (d.State == ColonistState.Sick) want = StarshipRoom.RestBay;
                 int slot = roomFill[(int)want]++;
                 if (!d.InShip || d.ShipVer != ver)
                 {
@@ -504,6 +574,9 @@ namespace GameDevTV.RTS.MainGame
                     d.ShipRoom = want;
                     d.ShipSlot = slot;
                     if (d.ChatWith >= 0) EndChat(d, Time.unscaledTime);
+                    // HGW-189: step cleanly in front of the old seat before walking away so legs never clip through it.
+                    if (d.SeatValid && d.Seat.Pose == SeatPose.Sit)
+                        d.ShipPos = StarshipInteriorDeck.Clamp(d.ShipPos + d.Seat.Facing * 0.55f, far);
                     StarshipInteriorDeck.PathTo(d.ShipPos, AssignSeat(d, want, slot, far), far, d.ShipPath);
                     d.ShipFaced = false;
                 }
@@ -552,7 +625,15 @@ namespace GameDevTV.RTS.MainGame
             d.ShipPos = fresh ? StarshipInteriorDeck.Entry(far) : seatSpot;
             d.ShipRoom = fresh ? StarshipRoom.Airlock : want;
             d.ShipSlot = fresh ? -1 : slot;
-            d.ShipFaced = false;
+            // HGW-189: crew placed straight onto a seat start already seated (no standing-through-seat frames).
+            if (!fresh && d.SeatValid)
+            {
+                d.ShipFaced = true;
+                d.PoseWant = d.Seat.Pose;
+                d.PoseShown = d.Seat.Pose;
+                d.PoseW = 1f;
+            }
+            else d.ShipFaced = false;
         }
 
         /// <summary>
@@ -569,10 +650,11 @@ namespace GameDevTV.RTS.MainGame
             return spot;
         }
 
-        /// <summary>Arrived at the seat, not chatting, not walking, not possessed: sit or lie down. Anything else: stand up.</summary>
+        /// <summary>Arrived at the seat, not walking, not possessed: sit or lie down (seated crew stay seated while chatting so legs never clip the chair).</summary>
         static void UpdatePose(Dot d, Transform shipRoot)
         {
-            bool settled = d.SeatValid && d.ShipFaced && d.ShipPath.Count == 0 && d.ChatWith < 0 && d.ColonistId != ControlledId;
+            bool settled = d.SeatValid && d.ShipFaced && d.ShipPath.Count == 0 && d.ColonistId != ControlledId
+                && (d.ChatWith < 0 || d.Seat.Pose == SeatPose.Sit);
             d.PoseWant = settled ? d.Seat.Pose : SeatPose.None;
             if (!settled) return;
             Vector3 fw = shipRoot.TransformDirection(d.Seat.Facing);
@@ -602,8 +684,46 @@ namespace GameDevTV.RTS.MainGame
         /// <summary>True while this colonist is drawn inside the open building cutaway.</summary>
         public bool IsInBuildingInterior(int colonistId) => dots.TryGetValue(colonistId, out var d) && d.InHab;
 
+        /// <summary>
+        /// HGW-182: where a settled indoor colonist is. <paramref name="tile"/> is their dot tile; <paramref name="commonsDayOff"/>
+        /// when the dots would draw them in the Commons cutaway (Commons day off, same rule as <see cref="ShowsIn"/>).
+        /// False outdoors, walking, on the lift, or controlled by the player.
+        /// </summary>
+        public bool TryIndoorSpot(int colonistId, MainGameColony colony, out int tile, out bool commonsDayOff)
+        {
+            tile = -1;
+            commonsDayOff = false;
+            if (!dots.TryGetValue(colonistId, out var d) || d.T == null || (d.ColonistId == ControlledId && !d.InHab)) return false;
+            if (!d.Placed || !d.Indoor || d.LiftWay >= 0 || d.PendingEnter || d.Progress < 1f) return false;
+            tile = d.Tile;
+            if (colony != null && !d.InShip && d.State != ColonistState.Resting && d.State != ColonistState.Sick
+                && (d.State != ColonistState.Operating || MainGameWorkday.OffDuty))
+                foreach (var c in colony.Roster)
+                    if (c.Id == colonistId) { commonsDayOff = c.CommonsDayOff; break; }
+            return true;
+        }
+
+        /// <summary>World position of the tile centre (cached), for framing the building a hidden indoor colonist is in.</summary>
+        public bool TryTileCenter(int tile, out Vector3 world) => TryTileWorld(MainGameController.Instance, tile, out world);
+
         /// <summary>Interior spot index of a colonist drawn inside the open building (tests and diagnostics), or -1.</summary>
         public int BuildingInteriorSpot(int colonistId) => dots.TryGetValue(colonistId, out var d) && d.InHab ? d.HabSpot : -1;
+
+        /// <summary>HGW-189: if this colonist is seated/lying on furniture, return a clear standing position in front of it.</summary>
+        public bool TryStandClearWorld(int colonistId, out Vector3 clearWorldPos)
+        {
+            clearWorldPos = default;
+            if (!dots.TryGetValue(colonistId, out var d) || d.T == null || !d.SeatValid || d.Seat.Pose == SeatPose.None) return false;
+            Transform root = d.InShip ? MainGameStarshipInterior.Current?.Root : (d.InHab ? BuildingInterior3D.Open?.Root : null);
+            Vector3 fwd = root != null ? root.TransformDirection(d.Seat.Facing) : d.T.forward;
+            fwd.y = 0f;
+            if (fwd.sqrMagnitude < 1e-6f) fwd = d.T.forward;
+            fwd.y = 0f;
+            if (fwd.sqrMagnitude < 1e-6f) return false;
+            float stepOut = d.Seat.Pose == SeatPose.Lie ? 0.75f : 0.65f;
+            clearWorldPos = d.T.position + fwd.normalized * stepOut;
+            return true;
+        }
 
         readonly HashSet<int> dayOffIds = new HashSet<int>();
 
@@ -633,10 +753,11 @@ namespace GameDevTV.RTS.MainGame
                 foreach (var c in lastColony.Roster) if (c.CommonsDayOff) dayOffIds.Add(c.Id);
             if (live)
                 foreach (var d in dots.Values)
-                    if (d.InHab && d.HabSerial == room.Serial && d.HabSpot >= 0 && ShowsIn(d, room)) habTaken.Add(d.HabSpot);
+                    if (d.InHab && d.HabSerial == room.Serial && d.HabSpot >= 0 && (ShowsIn(d, room) || d.ColonistId == ControlledId)) habTaken.Add(d.HabSpot);
             foreach (var d in dots.Values)
             {
                 if (d.T == null) continue;
+                if (d.ColonistId == ControlledId && d.InHab && live) continue; // HGW-186: player is walking this colonist inside the open room
                 if (!live || !ShowsIn(d, room)) { if (d.InHab) LeaveBuilding(d); continue; }
                 if (!d.InHab || d.HabSerial != room.Serial || d.HabSpot < 0)
                 {
@@ -679,15 +800,28 @@ namespace GameDevTV.RTS.MainGame
                     d.PoseVals = spot.Pose == SeatPose.Lie ? ColonistPoseMath.Lie(d.Seat) : ColonistPoseMath.Sit(d.Seat);
                 }
                 UpdatePose(d, root);
-                if (dt <= 0f && spot.Pose == SeatPose.Lie && d.Body != null)
+                if (d.PoseWant == spot.Pose && (d.PoseShown != spot.Pose || dt <= 0f))
                 {
-                    // Clock paused (no animation runs): lay them on the mattress at once instead of standing in the bunk.
-                    d.PoseShown = SeatPose.Lie;
+                    // HGW-189: start already seated/lying on furniture instead of standing up through the chair/bunk.
+                    d.PoseShown = spot.Pose;
                     d.PoseW = 1f;
-                    d.StandRot = Quaternion.Euler(0f, d.PoseYaw, 0f);
-                    d.Body.position = d.T.position + d.LieOffsetW;
-                    d.Body.rotation = d.LieRotW;
-                    d.LieOverride = true;
+                    if (d.Body != null)
+                    {
+                        if (spot.Pose == SeatPose.Lie)
+                        {
+                            d.StandRot = Quaternion.Euler(0f, d.PoseYaw, 0f);
+                            d.Body.position = d.T.position + d.LieOffsetW;
+                            d.Body.rotation = d.LieRotW;
+                            d.LieOverride = true;
+                        }
+                        else
+                        {
+                            d.Body.rotation = Quaternion.Euler(0f, d.PoseYaw, 0f);
+                            d.BodyOff = d.PoseVals.BodyOff;
+                            d.FaceYaw = d.PoseYaw;
+                            d.FaceSeen = true;
+                        }
+                    }
                 }
             }
             else
@@ -934,19 +1068,31 @@ namespace GameDevTV.RTS.MainGame
                 if (bb == null || !bb.isActiveAndEnabled) continue;
                 if (cp != null && (bb.transform == cp || cp.IsChildOf(bb.transform) || bb.transform.IsChildOf(cp))) continue;
                 if (bb.BuildingSO != null && bb.BuildingSO.Name.IndexOf("Command Post", System.StringComparison.OrdinalIgnoreCase) >= 0) continue;
-                if (bb.TryGetComponent<MainGameConstruction>(out var job) && !job.IsFinished) continue; // scaffolding: builders work in it
+                // PK 56: under-construction sites count too (their meshes are hidden until built, builders walk in because
+                // a goal inside a footprint is allowed to enter it).
+                bool building = bb.TryGetComponent<MainGameConstruction>(out var job) && !job.IsFinished;
                 float baseY = bb.transform.position.y;
                 bool any = false;
                 Bounds b = default;
                 foreach (var r in bb.GetComponentsInChildren<MeshRenderer>(false))
                 {
-                    if (r == null || !r.enabled) continue;
+                    if (r == null || (!r.enabled && !building)) continue;
                     var rb = r.bounds;
-                    if (rb.min.y > baseY + 1.2f || rb.size.x > 12f || rb.size.z > 12f) continue; // labels, markers, cables
+                    if (rb.min.y > baseY + 1.2f) continue; // floating labels, markers
+                    string rn = r.gameObject.name;
+                    if (rn.IndexOf("label", System.StringComparison.OrdinalIgnoreCase) >= 0
+                        || rn.IndexOf("canvas", System.StringComparison.OrdinalIgnoreCase) >= 0
+                        || rn.IndexOf("marker", System.StringComparison.OrdinalIgnoreCase) >= 0
+                        || rn.IndexOf("cable", System.StringComparison.OrdinalIgnoreCase) >= 0
+                        || rn.IndexOf("selection", System.StringComparison.OrdinalIgnoreCase) >= 0) continue;
+                    // PK 56: large buildings (wider than 12 units) are kept; only long thin strips (cables, tubes) are skipped.
+                    if ((rb.size.x > 12f || rb.size.z > 12f) && Mathf.Min(rb.size.x, rb.size.z) < 1.5f) continue;
                     if (!any) { b = rb; any = true; } else b.Encapsulate(rb);
                 }
                 if (!any) continue;
-                footprints.Add(new WalkFootprint(b.center, Mathf.Min(b.extents.x, 2.4f), Mathf.Min(b.extents.z, 2.4f)));
+                // PK 56: the whole building footprint (was clamped to 2.4 half-extents, 4.8 x 4.8). Walkers keep their body
+                // radius clear of it, and a goal inside it (the building's own door / work spot) may still enter.
+                footprints.Add(new WalkFootprint(b.center, b.extents.x, b.extents.z));
             }
         }
 
@@ -959,10 +1105,180 @@ namespace GameDevTV.RTS.MainGame
             if (steerCp != null)
                 GameDevTV.RTS.Units.StarshipCommandPostMesh.RouteAroundHull(steerCp, from, d.To, d.Via,
                     GameDevTV.RTS.Units.StarshipCommandPostMesh.RouteClearWorld, visualFootprint: true);
+            RouteAroundBuildings(from, d.To, d.Via); // PK 56: detour round building footprints too, not just the hull
             // Walk time matches the detour (PK 41/42B), not the straight chord — otherwise SteerGiveUp cuts through the ship.
             float pace = d.PendingEnter ? Mathf.Clamp(d.BrainPace, 0.5f, 1f) : 1f;
             float remain = RouteFlatLength(from, d.Via, d.To) / (VisualWalkSpeed * pace);
             d.Duration = Mathf.Max(0.4f, d.SteerT + remain);
+        }
+
+        const float BuildingClearUnits = MainGameWalkSteering.BodyRadiusUnits + 0.14f;
+        readonly List<Vector3> routeScratch = new List<Vector3>();
+        readonly List<Vector3> routeOut = new List<Vector3>();
+
+        /// <summary>PK 56: true when the flat segment a→b crosses the footprint grown by <paramref name="grow"/>.</summary>
+        static bool SegmentHitsFootprint(Vector3 a, Vector3 b, WalkFootprint f, float grow)
+        {
+            float minX = f.MinX - grow, maxX = f.MaxX + grow, minZ = f.MinZ - grow, maxZ = f.MaxZ + grow;
+            float t0 = 0f, t1 = 1f;
+            float dx = b.x - a.x, dz = b.z - a.z;
+            if (!ClipSeg(-dx, a.x - minX, ref t0, ref t1)) return false;
+            if (!ClipSeg(dx, maxX - a.x, ref t0, ref t1)) return false;
+            if (!ClipSeg(-dz, a.z - minZ, ref t0, ref t1)) return false;
+            if (!ClipSeg(dz, maxZ - a.z, ref t0, ref t1)) return false;
+            return true;
+        }
+
+        static bool ClipSeg(float p, float q, ref float t0, ref float t1)
+        {
+            if (Mathf.Abs(p) < 1e-7f) return q >= 0f;
+            float r = q / p;
+            if (p < 0f)
+            {
+                if (r > t1) return false;
+                if (r > t0) t0 = r;
+            }
+            else
+            {
+                if (r < t0) return false;
+                if (r < t1) t1 = r;
+            }
+            return true;
+        }
+
+        bool FootprintBlocks(WalkFootprint f, Vector3 a, Vector3 b, float grow)
+        {
+            // The building the walker starts in or is going to is not an obstacle for this leg (it exits / enters it).
+            if (RouteEndExempt(f, a) || RouteEndExempt(f, b)) return false;
+            if (f.Contains(a, MainGameWalkSteering.BodyRadiusUnits) || f.Contains(b, MainGameWalkSteering.BodyRadiusUnits)) return true;
+            return SegmentHitsFootprint(a, b, f, grow);
+        }
+
+        /// <summary>Index of the first footprint blocking segment a→b, or -1.</summary>
+        int FirstBlockingFootprint(Vector3 a, Vector3 b, float grow)
+        {
+            for (int i = 0; i < footprints.Count; i++)
+                if (FootprintBlocks(footprints[i], a, b, grow)) return i;
+            return -1;
+        }
+
+        Vector3 routeFrom, routeTo;
+
+        /// <summary>An end of a candidate leg that may sit inside a building: the walker's own start or its destination.</summary>
+        bool RouteEndExempt(WalkFootprint f, Vector3 p) =>
+            (SameFlat(p, routeFrom) || SameFlat(p, routeTo))
+            && (f.Contains(routeFrom, MainGameWalkSteering.BodyRadiusUnits) || f.Contains(routeTo, MainGameWalkSteering.BodyRadiusUnits))
+            && (f.Contains(p, MainGameWalkSteering.BodyRadiusUnits));
+
+        static bool SameFlat(Vector3 a, Vector3 b) => Mathf.Abs(a.x - b.x) < 1e-4f && Mathf.Abs(a.z - b.z) < 1e-4f;
+
+        bool SegmentClearOfBuildings(Vector3 a, Vector3 b, float grow, int skip = -1)
+        {
+            for (int i = 0; i < footprints.Count; i++)
+            {
+                if (i == skip) continue;
+                var f = footprints[i];
+                // A corner that lands inside another building is never clear.
+                if ((f.Contains(a, MainGameWalkSteering.BodyRadiusUnits) && !RouteEndExempt(f, a))
+                    || (f.Contains(b, MainGameWalkSteering.BodyRadiusUnits) && !RouteEndExempt(f, b))) return false;
+                // Only the walker's own start / destination building may be left or entered.
+                if (SegmentHitsFootprint(a, b, f, grow) && !RouteEndExempt(f, a) && !RouteEndExempt(f, b)) return false;
+            }
+            return steerCp == null || steerHull == null || !SegmentHitsHullSamples(a, b);
+        }
+
+        bool SegmentHitsHullSamples(Vector3 a, Vector3 b)
+        {
+            for (int k = 1; k < 6; k++)
+            {
+                Vector3 p = Vector3.Lerp(a, b, k / 6f);
+                if (steerHull(p)) return true;
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// PK 56: inserts corner waypoints so each leg of from → via → to goes round building footprints.
+        /// Bounded (at most 6 detours per leg) and only run when a route is planned, not per frame.
+        /// </summary>
+        void RouteAroundBuildings(Vector3 from, Vector3 to, List<Vector3> via)
+        {
+            if (footprints.Count == 0) return;
+            routeFrom = from;
+            routeTo = to;
+            routeScratch.Clear();
+            routeScratch.Add(from);
+            for (int i = 0; i < via.Count; i++) routeScratch.Add(via[i]);
+            routeScratch.Add(to);
+            routeOut.Clear();
+            for (int i = 0; i < routeScratch.Count - 1; i++)
+            {
+                DetourLeg(routeScratch[i], routeScratch[i + 1], 0);
+                if (i + 1 < routeScratch.Count - 1) routeOut.Add(routeScratch[i + 1]);
+            }
+            via.Clear();
+            for (int i = 0; i < routeOut.Count; i++) via.Add(routeOut[i]);
+        }
+
+        /// <summary>Appends the waypoints needed to get from a to b round buildings (not b itself) to routeOut.</summary>
+        void DetourLeg(Vector3 a, Vector3 b, int depth)
+        {
+            int hit = FirstBlockingFootprint(a, b, MainGameWalkSteering.BodyRadiusUnits);
+            if (hit < 0 || depth >= 4) return;
+            var f = footprints[hit];
+            float c = BuildingClearUnits;
+            float x0 = f.MinX - c, x1 = f.MaxX + c, z0 = f.MinZ - c, z1 = f.MaxZ + c;
+            // Two ways round: the low-z side or the high-z side, and the low-x / high-x side. Pick the shortest clear one.
+            float bestLen = float.PositiveInfinity;
+            int bestKind = -1;
+            for (int kind = 0; kind < 4; kind++)
+            {
+                CornerPair(kind, x0, x1, z0, z1, a.y, out Vector3 c1, out Vector3 c2);
+                if (!LegClear(a, c1, hit) || !LegClear(c1, c2, hit) || !LegClear(c2, b, hit)) continue;
+                float len = Flat(a, c1) + Flat(c1, c2) + Flat(c2, b);
+                if (len < bestLen) { bestLen = len; bestKind = kind; }
+            }
+            if (bestKind < 0)
+            {
+                // No clear two-corner way (tight gaps): take the shortest corner pair anyway; steering handles the rest.
+                for (int kind = 0; kind < 4; kind++)
+                {
+                    CornerPair(kind, x0, x1, z0, z1, a.y, out Vector3 c1, out Vector3 c2);
+                    float len = Flat(a, c1) + Flat(c1, c2) + Flat(c2, b);
+                    if (len < bestLen) { bestLen = len; bestKind = kind; }
+                }
+            }
+            CornerPair(bestKind, x0, x1, z0, z1, a.y, out Vector3 p1, out Vector3 p2);
+            bool same = (p1 - p2).sqrMagnitude < 1e-6f;
+            DetourLeg(a, p1, depth + 1);
+            routeOut.Add(p1);
+            if (!same)
+            {
+                DetourLeg(p1, p2, depth + 1);
+                routeOut.Add(p2);
+                DetourLeg(p2, b, depth + 1);
+            }
+            else DetourLeg(p1, b, depth + 1);
+        }
+
+        bool LegClear(Vector3 a, Vector3 b, int skip) => SegmentClearOfBuildings(a, b, MainGameWalkSteering.BodyRadiusUnits * 0.5f, skip)
+            && !SegmentHitsFootprint(a, b, footprints[skip], MainGameWalkSteering.BodyRadiusUnits * 0.5f);
+
+        static void CornerPair(int kind, float x0, float x1, float z0, float z1, float y, out Vector3 c1, out Vector3 c2)
+        {
+            switch (kind)
+            {
+                case 0: c1 = new Vector3(x0, y, z0); c2 = new Vector3(x1, y, z0); break; // south side
+                case 1: c1 = new Vector3(x0, y, z1); c2 = new Vector3(x1, y, z1); break; // north side
+                case 2: c1 = new Vector3(x0, y, z0); c2 = new Vector3(x0, y, z1); break; // west side
+                default: c1 = new Vector3(x1, y, z0); c2 = new Vector3(x1, y, z1); break; // east side
+            }
+        }
+
+        static float Flat(Vector3 a, Vector3 b)
+        {
+            float dx = b.x - a.x, dz = b.z - a.z;
+            return Mathf.Sqrt(dx * dx + dz * dz);
         }
 
         static float RouteFlatLength(Vector3 from, List<Vector3> via, Vector3 to)
@@ -981,13 +1297,36 @@ namespace GameDevTV.RTS.MainGame
         }
 
         /// <summary>
+        /// PK 56: one steered move, split into sub-steps no longer than half the look-ahead probe so a long frame step
+        /// (high sim speed, hitches) cannot hop over a building footprint. No allocations.
+        /// </summary>
+        Vector3 SteeredStep(Vector3 pos, Vector3 target, float step, List<Vector3> others, ref int side)
+        {
+            const float maxSub = MainGameWalkSteering.ProbeUnits * 0.5f;
+            if (step <= maxSub)
+                return MainGameWalkSteering.Step(pos, target, step, steerGround, steerHull, footprints, others, ref side);
+            int n = Mathf.Clamp(Mathf.CeilToInt(step / maxSub), 1, 16);
+            float sub = step / n;
+            Vector3 cur = pos;
+            for (int i = 0; i < n; i++)
+            {
+                Vector3 next = MainGameWalkSteering.Step(cur, target, sub, steerGround, steerHull, footprints, others, ref side);
+                bool done = (next - target).sqrMagnitude < 1e-8f;
+                cur = next;
+                if (done) break;
+            }
+            return cur;
+        }
+
+        /// <summary>
         /// One frame of a steered walk at 1 m/s: follow the footprint route, probe ahead for the ship, buildings, steep
         /// ground and other colonists. False for quick slot shuffles and 100x+ (those keep the straight glide).
         /// </summary>
         bool SteerWalk(Dot d, float dt, out Vector3 p)
         {
             p = default;
-            if (!SteerEnabled || d.Duration <= 0.35f || Outpaced() || d.T == null) { d.Steering = false; return false; }
+            // PK 56: short legs (<= 0.35 s) and 100x+ outpaced walks steer too, so they no longer glide straight through buildings.
+            if (!SteerEnabled || d.T == null) { d.Steering = false; return false; }
             if (!d.Steering || d.Progress <= 0f)
             {
                 d.Steering = true;
@@ -1005,19 +1344,15 @@ namespace GameDevTV.RTS.MainGame
             float step = VisualWalkSpeed * dt * (d.PendingEnter ? d.BrainPace : 1f); // PK 42C: own pace on their own walk aboard only
             if (d.SteerGiveUp)
             {
-                float hurry = step * 2f;
-                if (onVia) p = Vector3.MoveTowards(pos, target, hurry);
-                else if (steerHull != null && (steerHull(pos) || steerHull(d.To)
-                    || steerHull(new Vector3((pos.x + d.To.x) * 0.5f, pos.y, (pos.z + d.To.z) * 0.5f))))
-                    p = MainGameWalkSteering.Step(pos, d.To, hurry, steerGround, steerHull, footprints, null, ref d.SteerSide);
-                else p = Vector3.MoveTowards(pos, d.To, hurry);
+                // PK 56: hurrying still steers round the hull and building footprints (it used to cut straight through buildings).
+                p = SteeredStep(pos, target, step * 2f, null, ref d.SteerSide);
             }
             else
             {
                 steerOthers.Clear();
                 foreach (var o in steerPeople)
                     if (o.id != d.ColonistId && (o.pos - pos).sqrMagnitude < 1.5f) steerOthers.Add(o.pos);
-                p = MainGameWalkSteering.Step(pos, target, step, steerGround, steerHull, footprints, steerOthers, ref d.SteerSide);
+                p = SteeredStep(pos, target, step, steerOthers, ref d.SteerSide);
             }
             float fx = p.x - target.x, fz = p.z - target.z;
             if (onVia && fx * fx + fz * fz < 0.3f * 0.3f) d.ViaAt++;
@@ -1173,7 +1508,7 @@ namespace GameDevTV.RTS.MainGame
         /// tool out; while the spool rolls out they walk beside the cable end (one pulling the cable) at the spool speed.
         /// When the job ends they are released and walk back to the ship like any idle crew.
         /// </summary>
-        static void UpdateCableWork(Dot d, float dt, Vector3 tip, Vector3 ahead)
+        void UpdateCableWork(Dot d, float dt, Vector3 tip, Vector3 ahead)
         {
             var ctrl = MainGameController.Instance;
             var col = ctrl != null ? ctrl.Colony : null;
@@ -1193,7 +1528,14 @@ namespace GameDevTV.RTS.MainGame
             {
                 if (d.Working || d.Carrying != pulling) { d.Working = false; d.Carrying = pulling; SyncWorkProps(d); }
                 float speed = Mathf.Max(MainGameColony.CableSpoolUnitsPerSecond * 1.05f, Mathf.Min(0.9f, flat * 1.5f));
-                d.T.position = Vector3.MoveTowards(d.T.position, spot, speed * dt);
+                // PK 56: the cable crew steers round building footprints instead of sliding straight through them.
+                if (SteerEnabled && d.T != null && footprints.Count > 0 && flat > 0.05f)
+                {
+                    Vector3 np = SteeredStep(d.T.position, spot, speed * dt, null, ref d.SteerSide);
+                    np.y = spot.y;
+                    d.T.position = np;
+                }
+                else d.T.position = Vector3.MoveTowards(d.T.position, spot, speed * dt);
                 d.HaulLeg = 2;
                 return;
             }
@@ -2789,6 +3131,167 @@ namespace GameDevTV.RTS.MainGame
                     stateMats[i] = m;
                 }
             }
+        }
+    }
+}
+
+namespace GameDevTV.RTS.MainGame
+{
+    /// <summary>
+    /// Item 57: colonist hover tooltip. A small navy panel with bold white text that follows the mouse while it rests
+    /// on a visible colonist dot, showing the colonist's name, skill and what they are doing right now. Hidden over UI,
+    /// while a blocking menu / map is open, or when no colonist is under the pointer. Allocates nothing while idle.
+    /// </summary>
+    public sealed class MainGameColonistHoverTooltip : MonoBehaviour
+    {
+        static MainGameColonistHoverTooltip instance;
+        static readonly System.Collections.Generic.List<UnityEngine.EventSystems.RaycastResult> hits =
+            new System.Collections.Generic.List<UnityEngine.EventSystems.RaycastResult>(16);
+        static UnityEngine.EventSystems.PointerEventData ped;
+
+        RectTransform panel;
+        TMPro.TextMeshProUGUI titleText, activityText;
+        Canvas canvas;
+        int shownId = -1;
+        string shownTitle, shownActivity;
+        Vector2 lastMouse = new Vector2(-1f, -1f);
+        float nextCheck;
+
+        public static void EnsureExists()
+        {
+            if (!Application.isPlaying || instance != null) return;
+            var go = new GameObject("MainGameColonistHoverTooltip");
+            instance = go.AddComponent<MainGameColonistHoverTooltip>();
+        }
+
+        void OnDestroy()
+        {
+            if (instance == this) instance = null;
+        }
+
+        void Build()
+        {
+            var canvasGo = new GameObject("Canvas", typeof(RectTransform), typeof(Canvas), typeof(UnityEngine.UI.CanvasScaler));
+            canvasGo.transform.SetParent(transform, false);
+            canvas = canvasGo.GetComponent<Canvas>();
+            canvas.renderMode = RenderMode.ScreenSpaceOverlay;
+            canvas.sortingOrder = 1300; // under the pause menu (1400)
+            var scaler = canvasGo.GetComponent<UnityEngine.UI.CanvasScaler>();
+            scaler.uiScaleMode = UnityEngine.UI.CanvasScaler.ScaleMode.ScaleWithScreenSize;
+            scaler.referenceResolution = new Vector2(1920f, 1080f);
+            scaler.matchWidthOrHeight = 0.5f;
+
+            var panelGo = new GameObject("Colonist Tooltip", typeof(RectTransform), typeof(UnityEngine.UI.Image),
+                typeof(UnityEngine.UI.VerticalLayoutGroup), typeof(UnityEngine.UI.ContentSizeFitter));
+            panelGo.transform.SetParent(canvasGo.transform, false);
+            panel = panelGo.GetComponent<RectTransform>();
+            panel.anchorMin = panel.anchorMax = Vector2.zero;
+            panel.pivot = new Vector2(0f, 0f);
+            var bg = panelGo.GetComponent<UnityEngine.UI.Image>();
+            bg.color = new Color(0.05f, 0.09f, 0.22f, 0.94f); // navy
+            bg.raycastTarget = false;
+            var outline = panelGo.AddComponent<UnityEngine.UI.Outline>();
+            outline.effectColor = new Color(0.55f, 0.75f, 1f, 0.9f);
+            outline.effectDistance = new Vector2(2f, -2f);
+            var vlg = panelGo.GetComponent<UnityEngine.UI.VerticalLayoutGroup>();
+            vlg.padding = new RectOffset(12, 12, 8, 8);
+            vlg.spacing = 2f;
+            vlg.childAlignment = TextAnchor.UpperLeft;
+            vlg.childControlWidth = vlg.childControlHeight = true;
+            vlg.childForceExpandWidth = vlg.childForceExpandHeight = false;
+            var fit = panelGo.GetComponent<UnityEngine.UI.ContentSizeFitter>();
+            fit.horizontalFit = fit.verticalFit = UnityEngine.UI.ContentSizeFitter.FitMode.PreferredSize;
+
+            titleText = MakeText(panelGo.transform, "Name", 20f, Color.white);
+            activityText = MakeText(panelGo.transform, "Activity", 18f, new Color(1f, 0.82f, 0.3f));
+            panelGo.SetActive(false);
+        }
+
+        static TMPro.TextMeshProUGUI MakeText(Transform parent, string name, float size, Color color)
+        {
+            var go = new GameObject(name, typeof(RectTransform));
+            go.transform.SetParent(parent, false);
+            var t = go.AddComponent<TMPro.TextMeshProUGUI>();
+            t.fontSize = size;
+            t.fontStyle = TMPro.FontStyles.Bold;
+            t.color = color;
+            t.alignment = TMPro.TextAlignmentOptions.MidlineLeft;
+            t.textWrappingMode = TMPro.TextWrappingModes.NoWrap;
+            t.raycastTarget = false;
+            return t;
+        }
+
+        static bool Blocked()
+        {
+            if (PauseMenuUI.IsOpen || MainMenuUI.IsOpen || MainGamePlanetMapUI.IsShowing) return true;
+            var es = UnityEngine.EventSystems.EventSystem.current;
+            if (es == null) return false;
+            Vector2 pos = UnityEngine.InputSystem.Mouse.current != null
+                ? UnityEngine.InputSystem.Mouse.current.position.ReadValue()
+                : (Vector2)Input.mousePosition;
+            if (ped == null || ped.Equals(null)) ped = new UnityEngine.EventSystems.PointerEventData(es);
+            else if (ped.position == pos && hits.Count > 0) { /* reuse below */ }
+            ped.position = pos;
+            hits.Clear();
+            es.RaycastAll(ped, hits);
+            for (int i = 0; i < hits.Count; i++)
+            {
+                var g = hits[i].gameObject;
+                if (g == null || g.GetComponentInParent<Canvas>() == null) continue;
+                // Any interactive UI element under the pointer owns it; decorative HUD chrome has raycastTarget off.
+                return true;
+            }
+            return false;
+        }
+
+        void Hide()
+        {
+            shownId = -1;
+            if (panel != null && panel.gameObject.activeSelf) panel.gameObject.SetActive(false);
+        }
+
+        void LateUpdate()
+        {
+            var dots = MainGameColonistDots.Instance;
+            if (dots == null || !MainGameController.IsActive) { Hide(); return; }
+            Vector2 mouse = UnityEngine.InputSystem.Mouse.current != null
+                ? UnityEngine.InputSystem.Mouse.current.position.ReadValue()
+                : (Vector2)Input.mousePosition;
+
+            if (Blocked()) { Hide(); lastMouse = mouse; return; }
+
+            int id; string title, activity;
+            if (!dots.TryGetHoveredColonist(mouse, out id, out title, out activity)) { Hide(); lastMouse = mouse; return; }
+
+            if (panel == null) Build();
+            if (id != shownId || title != shownTitle)
+            {
+                shownTitle = title;
+                titleText.text = title;
+            }
+            if (id != shownId || activity != shownActivity)
+            {
+                shownActivity = activity;
+                activityText.text = activity;
+            }
+            shownId = id;
+            if (!panel.gameObject.activeSelf) panel.gameObject.SetActive(true);
+            Place(mouse);
+            lastMouse = mouse;
+        }
+
+        void Place(Vector2 mouse)
+        {
+            float sf = canvas != null ? canvas.scaleFactor : 1f;
+            if (sf <= 0f) sf = 1f;
+            Vector2 size = panel.rect.size;
+            Vector2 p = mouse / sf + new Vector2(18f, 18f);
+            float sw = Screen.width / sf, sh = Screen.height / sf;
+            if (p.x + size.x > sw - 4f) p.x = mouse.x / sf - size.x - 18f;
+            if (p.y + size.y > sh - 4f) p.y = mouse.y / sf - size.y - 12f;
+            p.x = Mathf.Max(4f, p.x);
+            p.y = Mathf.Max(4f, p.y);
+            panel.anchoredPosition = p;
         }
     }
 }
