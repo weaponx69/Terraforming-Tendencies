@@ -230,6 +230,9 @@ namespace GameDevTV.RTS.MainGame
             SectorManager.EnsureExists();
             PlanetGenerator.Instance?.EnsureSectorResourceNodesPlaced();
             LandingSiteResourceLayout.EnsureMainGameLandingChosen();
+            PlanetGenerator.Instance?.ApplyMainGameTerrainReliefAfterLanding();
+            try
+            {
             MainGameHandStripBootstrap.EnsureExists();
             MainGamePauseMenuBootstrap.EnsureExists();
             if (Application.isPlaying && IsMainGamePlayScene())
@@ -294,6 +297,19 @@ namespace GameDevTV.RTS.MainGame
             else if (horizontalSlice)
                 MainGameHorizontalSlice.Apply(this);
             FrameCameraOnCommandPost();
+            }
+            finally
+            {
+                PlanetGenerator.Instance?.ApplyMainGameRockScatterAfterCampReady();
+                RefreshMainGameGroundAlignedVisuals();
+            }
+        }
+
+        /// <summary>Deposit marks and path overlay Y after terrain relief (safe if called multiple times).</summary>
+        void RefreshMainGameGroundAlignedVisuals()
+        {
+            PlanetGenerator.Instance?.RefreshMainGameGroundAlignedVisuals();
+            MainGamePathGroundOverlay.Instance?.RefreshQuadGroundHeight();
         }
 
         public void BeginHorizontalSliceChapter(MainGameHorizontalSlice.Chapter chapter)
@@ -1591,6 +1607,12 @@ namespace GameDevTV.RTS.MainGame
                 ApplyLoadedSnapshot(snap);
                 MainGameSaveSlots.MarkLoadApplied();
                 MainGameRevealGhosts.RefreshIceGhostsForRevealedPads(); // ghosts follow the loaded board: covered or still-hidden ice keeps none
+                if (PlanetGenerator.Instance != null)
+                {
+                    MartianSurfaceRockScatter.Rebuild(PlanetGenerator.Instance);
+                    PlanetGenerator.Instance.ApplyMainGameRockScatterAfterCampReady();
+                    RefreshMainGameGroundAlignedVisuals();
+                }
             }
             catch (System.Exception e)
             {
