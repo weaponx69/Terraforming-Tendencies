@@ -68,7 +68,7 @@ If this file and `plans/project_knowledge.md` disagree, follow **this file**.
 | **M74** | Hide Ice Aquifer card on dry camps | Equatorial Belt & Tharsis: card not in hand; polar/home/hellas unchanged; no new `?` on dry maps; tests: `IcePolicy_*` extended — **built** (`MainGameExplore.CampAllowsIceAquifer`, hand filter in `CardDeckController`, ghosts in `ShouldShowAquiferGhost`) |
 | **M75** | Tharsis glacier **bonus** survey targets | 1–2 optional ice sites reachable only after hopper + extended survey; do not break `HasNearSurfaceIce`; Survey snap files untouched unless Brian unlocks |
 | **M76** | **Rover recon** expedition (short) | Planet map or hand action spends fuel; 1–2 shift timer; reveals sector resource summary OR one hidden pad within N hex of outpost; failure strings if no rover/fuel — **built** (Planet Map **Rover recon** at camp, `MainGameExplore.TryStartRoverRecon`, 2 shifts) |
-| **M77** | Anomaly cards | After full survey of a cluster, roll one of 3 scripted anomalies (meteorite fragment, brine pocket, cave) → one-time choice with named crew line; uses crisis-card UI — **built** (`MainGameBriefingPanel.PresentExploreDilemma`, roll on `OnSurveySearchFinished`) |
+| **M77** | Anomaly cards | After full survey of a cluster, roll one of 3 scripted anomalies (meteorite fragment, brine pocket, cave) → one-time choice with named crew line; uses crisis-card UI — **built** (`MainGameBriefingPanel.PresentExploreDilemma`, roll on `OnSurveyClustersCleared` when dismissals clear a `?` cluster) |
 
 #### eXpand
 
