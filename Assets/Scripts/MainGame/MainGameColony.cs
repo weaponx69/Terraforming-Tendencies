@@ -538,9 +538,9 @@ namespace GameDevTV.RTS.MainGame
                 reason = ReactorSitingReason(tile, id);
                 return false;
             }
-            if (id == MainGameBuildingId.GhgFactory && GhgFactoryTotalCount >= MainGameWorksData.GreenhouseFactoryMax)
+            if (id == MainGameBuildingId.GhgFactory && GhgFactoryTotalHere >= MainGameWorksData.GreenhouseFactoryMax)
             {
-                reason = $"Maximum {MainGameWorksData.GreenhouseFactoryMax} Greenhouse-Gas Factories built.";
+                reason = $"Maximum {MainGameWorksData.GreenhouseFactoryMax} Greenhouse-Gas Factories at this camp (build more at outposts).";
                 return false;
             }
             if (!ignoreUnlock && !Unlocked.Contains(id))

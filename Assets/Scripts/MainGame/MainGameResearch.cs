@@ -76,6 +76,8 @@ namespace GameDevTV.RTS.MainGame
         AutonomousFlatbed = 37,
         /// <summary>Mobility Tier 4: Mars Rail / Maglev Line between founded camps — zero-methane electric convoys.</summary>
         MarsRail = 38,
+        /// <summary>Realistic terraforming Stage 7 (approved Brian 2026-12-19): unlocks Soil perchlorate treatment works at each camp.</summary>
+        SoilTreatment = 39,
     }
 
     /// <summary>PK 26 tiers, in tree order.</summary>
@@ -212,6 +214,9 @@ namespace GameDevTV.RTS.MainGame
             new() { Id = MainGameResearchId.AtmosphericProcessor88, Name = "8.8 m Atmospheric Processor", Tier = MainGameTechTier.Terraforming, Points = 12, NeedsLab = true,
                 AnyOf = new[] { MainGameResearchId.GreenhouseGasFactories }, What = "Bigger air processor",
                 Planned = "No such building yet; it needs its own building and a planet-air effect." },
+            new() { Id = MainGameResearchId.SoilTreatment, Name = "Soil Perchlorate Treatment", Tier = MainGameTechTier.Terraforming, Points = 8, NeedsLab = true,
+                AnyOf = new[] { MainGameResearchId.GreenhouseGasFactories },
+                What = "Soil perchlorate treatment works at each camp (cleans toxic perchlorates so plants can spread)" },
             new() { Id = MainGameResearchId.MicrobeSeeding, Name = "Microbe Seeding", Tier = MainGameTechTier.Terraforming, Points = 8, NeedsLab = true,
                 AnyOf = new[] { MainGameResearchId.ScienceLab },
                 What = "Seed microbes and Seed lichen projects (start building breathable oxygen)" },

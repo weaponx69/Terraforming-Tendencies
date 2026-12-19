@@ -87,6 +87,10 @@ namespace GameDevTV.RTS.MainGame
         public int BgIce;
         /// <summary>Materials this camp's Regolith Processors made in its last shift in view (PK 25 (a)); they keep working while you are away.</summary>
         public int BgMaterials;
+        /// <summary>Realistic terraforming (2026-12-19): Greenhouse-Gas Factories at this camp while inactive.</summary>
+        public int BgGhgCount;
+        public int BgGhgPowered;
+        public int BgGhgSites;
         /// <summary>Trade route (item 18 phase 7): the camp this outpost ships its goods to, or −1 to keep them.</summary>
         public int RouteTarget = -1;
         /// <summary>Goods delivered while the player is elsewhere; added to this camp's stock on the next visit.</summary>
@@ -116,6 +120,9 @@ namespace GameDevTV.RTS.MainGame
         public float bgAir;
         public int bgIce;
         public int bgMaterials;
+        public int bgGhgCount;
+        public int bgGhgPowered;
+        public int bgGhgSites;
         /// <summary>RouteTarget + 1, so 0 (the default in older saves) means "keeps its goods".</summary>
         public int route;
         public int inboxMaterials;
@@ -369,6 +376,7 @@ namespace GameDevTV.RTS.MainGame
                 {
                     index = s.Index, founded = s.Founded, foundedWeek = s.FoundedWeek, rations = s.Rations, stalled = s.Stalled,
                     seed = s.Seed, snapshotJson = s.SnapshotJson ?? "", bgHeat = s.BgHeat, bgAir = s.BgAir, bgIce = s.BgIce, bgMaterials = s.BgMaterials,
+                    bgGhgCount = s.BgGhgCount, bgGhgPowered = s.BgGhgPowered, bgGhgSites = s.BgGhgSites,
                     route = s.RouteTarget + 1, inboxMaterials = s.InboxMaterials, inboxIce = s.InboxIce, floodShifts = s.FloodShifts,
                     travelShiftsLeft = s.TravelShiftsLeft
                 };
@@ -401,6 +409,9 @@ namespace GameDevTV.RTS.MainGame
                 s.BgAir = save.bgAir;
                 s.BgIce = save.bgIce;
                 s.BgMaterials = save.bgMaterials;
+                s.BgGhgCount = save.bgGhgCount;
+                s.BgGhgPowered = save.bgGhgPowered;
+                s.BgGhgSites = save.bgGhgSites;
                 s.RouteTarget = save.route - 1;
                 s.InboxMaterials = save.inboxMaterials;
                 s.InboxIce = save.inboxIce;

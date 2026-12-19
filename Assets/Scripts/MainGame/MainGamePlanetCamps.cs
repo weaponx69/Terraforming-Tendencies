@@ -149,6 +149,9 @@ namespace GameDevTV.RTS.MainGame
             src.BgAir = AirProducedThisWeek * MainGameData.TerraformAtmospherePerAir;
             src.BgIce = IceHarvestedThisWeek;
             src.BgMaterials = RegolithMaterialsThisWeek;
+            src.BgGhgCount = GhgFactoryCountHere;
+            src.BgGhgPowered = GhgFactoryPoweredCountHere;
+            src.BgGhgSites = GhgFactorySitesCountHere;
             src.Stalled = false;
             var stored = JsonUtility.FromJson<MainGameGameSnapshot>(JsonUtility.ToJson(current));
             stored.colony.planetSectors.Clear(); // the planet travels with the camp in view, not inside stored camps

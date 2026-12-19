@@ -211,11 +211,15 @@ namespace GameDevTV.RTS.MainGame
                 MainGamePlanetProject.CometImport => (MainGameHazard.MeteoriteImpact, 0.20f),
                 MainGamePlanetProject.NanorodLoft => (MainGameHazard.EquipmentBreakdown, 0.20f),
                 MainGamePlanetProject.MagneticShield => (MainGameHazard.EquipmentBreakdown, 0.20f),
+                MainGamePlanetProject.EquatorialCables => (MainGameHazard.EquipmentBreakdown, 0.20f),
                 MainGamePlanetProject.GreenhouseFactory => (MainGameHazard.PressureBlowout, 0.15f),
                 MainGamePlanetProject.OrbitalMirror => (MainGameHazard.EquipmentBreakdown, 0.15f),
                 MainGamePlanetProject.PolarRelease => (MainGameHazard.EquipmentBreakdown, 0.15f),
                 MainGamePlanetProject.LowlandLevee => (MainGameHazard.CaveIn, 0.15f),
                 MainGamePlanetProject.HigherGround => (MainGameHazard.EquipmentBreakdown, 0.10f),
+                MainGamePlanetProject.BakeSoilCo2 => (MainGameHazard.EquipmentBreakdown, 0.15f),
+                MainGamePlanetProject.PermafrostDistribution => (MainGameHazard.EquipmentBreakdown, 0.15f),
+                MainGamePlanetProject.SoilTreatment => (MainGameHazard.EquipmentBreakdown, 0.10f),
                 _ => (MainGameHazard.CropWilt, 0.10f) // seeding microbes, lichen, plants: greenhouse contamination
             };
             return new MainGameCardRisk { Category = MainGameRiskCategory.Project, Hazard = h, Chance = c, Strong = true };

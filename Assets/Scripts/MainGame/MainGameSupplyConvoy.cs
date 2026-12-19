@@ -604,6 +604,7 @@ namespace GameDevTV.RTS.MainGame
                         break;
                     case MainGameSupplyKind.Materials:
                         tgt.InboxMaterials += convoy.Amount;
+                        RecordMinedMaterials(convoy.Amount);
                         break;
                     case MainGameSupplyKind.Water:
                         tgt.InboxIce += convoy.Amount;

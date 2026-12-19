@@ -19,7 +19,15 @@ namespace GameDevTV.RTS.MainGame
         SeedPlants,
         LowlandLevee,
         /// <summary>The flood choice (PK t606u, Brian t634u 2026-12-15): move the Hellas camp to the rocky rim instead of building the levee.</summary>
-        HigherGround
+        HigherGround,
+        /// <summary>Realistic terraforming Stage 4 (approved Brian 2026-12-19): bake CO2 out of Martian soil and carbonates at mining camps.</summary>
+        BakeSoilCo2,
+        /// <summary>Realistic terraforming Stage 5 (approved Brian 2026-12-19): equatorial superconducting cables built from Equatorial Belt camp as an alternative to the L1 shield.</summary>
+        EquatorialCables,
+        /// <summary>Realistic terraforming Stage 6 (approved Brian 2026-12-19): melt buried permafrost and route lowland meltwater at polar/lowland camps.</summary>
+        PermafrostDistribution,
+        /// <summary>Realistic terraforming Stage 7 (approved Brian 2026-12-19): wash toxic perchlorates out of Martian soil around a camp (1 per founded camp).</summary>
+        SoilTreatment
     }
 
     /// <summary>
@@ -38,6 +46,8 @@ namespace GameDevTV.RTS.MainGame
         // Warming: the temperature moves toward a target set by what is running.
         public const float GreenhouseFactoryHeat = 6f;
         public const int GreenhouseFactoryMax = 5;
+        /// <summary>Each extra camp running powered GHG factories speeds up global warming mixing (+35% per extra camp).</summary>
+        public const float GhgMultiCampWarmSpeedBonus = 0.35f;
         /// <summary>Ansari et al. 2024: engineered nanorods could warm Mars by ≳30 K.</summary>
         public const float NanorodHeat = 30f;
         public const float MirrorHeat = 5f;
@@ -60,6 +70,9 @@ namespace GameDevTV.RTS.MainGame
         /// <summary>Imported volatiles: one comet or ammonia shipment (compressed so it is a decision, not a grind).</summary>
         public const float CometAtmosphere = 0.07f;
         public const float CometWater = 1.5f;
+        /// <summary>CO2 baked out of regolith and carbonate rock at mining camps (2 plants per mining camp).</summary>
+        public const float CarbonateBakeAtmosphere = 0.035f;
+        public const int CarbonateBakePerMiningCamp = 2;
 
         /// <summary>The Armstrong limit: water boils at body heat below about 0.062 atm.</summary>
         public const float ArmstrongAtm = 0.062f;
@@ -72,6 +85,8 @@ namespace GameDevTV.RTS.MainGame
         // Water: only stands as liquid at 0°C or warmer and above the Armstrong limit.
         public const float MeltBase = 0.05f;
         public const float MeltPerPolarCamp = 0.08f;
+        /// <summary>Extra water melt & distribution per Permafrost & water routing network built at a polar or lowland camp.</summary>
+        public const float MeltPerPermafrostSite = 0.12f;
         public const float MeltSkipShifts = 10f;
         public const float WaterPerHarvestedIce = 0.01f;
         public const float WaterCap = 60f;
@@ -84,6 +99,17 @@ namespace GameDevTV.RTS.MainGame
         public const float PlantO2PerShiftPerCover = 0.0015f, PlantO2PerSkipPerCover = 0.08f;
         public const float OxygenCap = 21f;
         public const float CoverPerShift = 0.3f, CoverPerSkip = 8f, CoverCap = 85f;
+
+        // Soil perchlorate cleanup (Stage 7, approved Brian 2026-12-19): 1 treatment works per founded camp.
+        public const float SoilCleanPerSitePerShift = 1.2f;
+        public const float SoilCleanMicrobeBonusPerShift = 0.25f;
+        public const float SoilCleanPerSitePerSkip = 10f;
+        public const float SoilCleanMicrobeBonusPerSkip = 2f;
+        public const float SoilCleanGoalPercent = 50f;
+        public const float WinSoilCleaned = 70f;
+        public const float SoilCleanCap = 100f;
+        public const float SeedPlantsMinSoil = 10f;
+        public const float SeedPlantsExtraCampBonus = 0.25f;
 
         /// <summary>Pacing (gaps pass): a goal needs at least this many shifts of play after the last one.</summary>
         public const int MinShiftsPerGoal = 4;
@@ -101,6 +127,10 @@ namespace GameDevTV.RTS.MainGame
         public const float WinPlantCover = 70f;
         /// <summary>Breathable: at least 16% O2 of ~1 atm air (an O2 partial pressure of about 0.16 atm). TBD.</summary>
         public const float BreathableOxygen = 16f;
+
+        // Stage 3 mining & local industry goal (realistic terraforming path, approved Brian 2026-12-19).
+        public const float MiningGoalMaterials = 100f;
+        public const float MiningSkipMaterialsPerCamp = 30f;
 
         // Trade (background outposts only; the camp in view is played by hand).
         public const int HighlandsMaterials = 6;
@@ -140,9 +170,13 @@ namespace GameDevTV.RTS.MainGame
             new ProjectDef { Name = "Magnetic shield (L1)", Cost = 120, Shifts = 6, Max = 1, Effect = "Cuts atmospheric loss about 10×", Tag = "keeps air from leaking", Meters = "P" },
             new ProjectDef { Name = "Seed microbes", Cost = 15, Shifts = 2, Max = 1, Effect = "Oxygen starts to rise", Tag = "+O2", Meters = "O" },
             new ProjectDef { Name = "Seed lichen", Cost = 20, Shifts = 2, Max = 1, Effect = "Oxygen rises faster", Tag = "+O2", Meters = "O" },
-            new ProjectDef { Name = "Seed plants", Cost = 30, Shifts = 3, Max = 1, Effect = "Plant cover spreads; oxygen climbs with it", Tag = "+plants +O2", Meters = "CO" },
+            new ProjectDef { Name = "Seed plants", Cost = 30, Shifts = 3, Max = 6, Effect = "Plant cover spreads across clean soil (seed from more camps for faster spread; +O2)", Tag = "+plants +O2", Meters = "CO" },
             new ProjectDef { Name = "Lowland levee", Cost = 20, Shifts = 2, Max = 1, Effect = "Protects the Hellas camp when seas form", Tag = "protects Hellas from flooding", Meters = "X" },
             new ProjectDef { Name = "Move to higher ground", Cost = 30, Shifts = 3, Max = 1, Effect = $"Camp moves up to the rocky rim, no Hellas trade while it moves. Old low site farms +{HigherGroundFarmRations} rations every 7 days from 5°C", Tag = "protects Hellas, +farmland", Meters = "X" },
+            new ProjectDef { Name = "Bake CO2 from soil & carbonates", Cost = 35, Shifts = 3, Max = 4, Effect = $"+{CarbonateBakeAtmosphere:0.000} atm CO2 baked from regolith and carbonates at mining camps", Tag = "+air (mining)", Meters = "P" },
+            new ProjectDef { Name = "Equatorial superconducting cables", Cost = 110, Shifts = 6, Max = 1, Effect = "Global magnetic field around the equator (alternative to L1 shield; cuts air loss 10×)", Tag = "keeps air from leaking", Meters = "P" },
+            new ProjectDef { Name = "Permafrost & water routing", Cost = 35, Shifts = 3, Max = 3, Effect = $"Melts buried permafrost and routes lowland meltwater (+{MeltPerPermafrostSite:0.00}% water/shift per site)", Tag = "+water (camps)", Meters = "W" },
+            new ProjectDef { Name = "Soil perchlorate treatment", Cost = 25, Shifts = 2, Max = 6, Effect = "Washes toxic perchlorates out of the soil around a camp (1 per founded camp; +soil cleaned %)", Tag = "+clean soil", Meters = "S" },
         };
 
         public static ProjectDef Def(MainGamePlanetProject p) => Projects[(int)p];
@@ -163,11 +197,17 @@ namespace GameDevTV.RTS.MainGame
             new GoalDef { Key = "warming", Meter = 'T', Target = -50f, Title = "First warming: −50°C",
                 Narration = "The planet is warming. Next: release the CO2 frozen in the polar caps (about 0.012 atm)." },
             new GoalDef { Key = "polar", Meter = 'P', Target = 0.012f, Title = "Polar CO2 released: 0.012 atm",
-                Narration = "The caps' CO2 has about doubled the air, to 0.012 atm. That is Mars's own ceiling. Next: import comets and ammonia toward the Armstrong limit." },
+                Narration = "The caps' CO2 has about doubled the air, to 0.012 atm. That is Mars's own ceiling. Next: build remote mining outposts and supply lines so local industry can drive terraforming." },
+            new GoalDef { Key = "mining", Meter = 'M', Target = MiningGoalMaterials, Title = "Mining & local industry: 100 Materials, EARTH < 50%",
+                Narration = "Remote mining outposts and supply convoys now feed Mars's industry, and Earth dependence is under 50%. Next: thicken the air past the Armstrong limit." },
             new GoalDef { Key = "armstrong", Meter = 'P', Target = 0.062f, Title = "Past the Armstrong limit: 0.062 atm",
-                Narration = "Air is past 0.062 atm: water no longer boils at body heat, so meltwater can stand. Next: 0°C." },
+                Narration = "Air is past 0.062 atm: water no longer boils at body heat, so meltwater can stand. Next: protect the air with a global magnetic shield." },
+            new GoalDef { Key = "shield", Meter = 'X', Target = 1f, Title = "Global magnetic shield",
+                Narration = "A global magnetic field now protects Mars's atmosphere from solar wind stripping. Next: warm to 0°C with standing water." },
             new GoalDef { Key = "thaw", Meter = 'T', Target = 0f, Title = "0°C with standing water",
-                Narration = "The planet is at 0°C with standing water. Microbes and lichen can be seeded. Low basins can flood as seas form." },
+                Narration = "The planet is at 0°C with standing water. Next: wash toxic perchlorates out of the soil across your camps so plants can take hold." },
+            new GoalDef { Key = "soil", Meter = 'S', Target = SoilCleanGoalPercent, Title = "Soil detoxified: 50% clean",
+                Narration = "Half of Mars's reachable soil is cleared of toxic perchlorates. Plants can now spread across treated ground." },
             new GoalDef { Key = "plants", Meter = 'T', Target = 5f, Title = "5°C plant-safe line, first plants",
                 Narration = "Past 5°C, and the first plants grow outdoors. Oxygen will climb, mostly across the 12-year skips." },
             new GoalDef { Key = "air50", Meter = 'P', Target = 0.5f, Title = "Air pressure 0.50 atm", Narration = "Air pressure has reached 0.50 atm." },
@@ -190,7 +230,7 @@ namespace GameDevTV.RTS.MainGame
             new GoalDef { Key = "water40", Meter = 'W', Target = 40f, Title = "Liquid water 40%", Narration = "Seas cover 40% of the planet." },
             new GoalDef { Key = "plants70", Meter = 'C', Target = 70f, Title = "Plant cover 70%", Narration = "Plants cover 70% of the ground." },
             new GoalDef { Key = "living", Meter = '*', Title = "A living planet",
-                Narration = "Breathable air, 15°C, seas, plants and 48 people across the planet. Mars is a living world." },
+                Narration = "Breathable air under a global magnetic shield, 15°C, seas, clean soil, plants and 48 people across the planet. Mars is a living world." },
         };
 
         /// <summary>The phase 2–7 ladder (22 goals) as saved before the gaps pass: maps an old index to its key.</summary>
@@ -199,7 +239,14 @@ namespace GameDevTV.RTS.MainGame
             "warming", "polar", "armstrong", "thaw", "plants", "air50", "water10", "oxygen1", "plants15", "temp10", "air75",
             "water20", "oxygen5", "plants30", "temp15", "air100", "water30", "plants50", "oxygen10", "water40", "plants70", "living"
         };
-        public const int LadderVersion = 2;
+        /// <summary>The 25-goal ladder (v2, before realistic mining/shield/soil goals): maps a v2 index to its key.</summary>
+        public static readonly string[] LadderV2Keys =
+        {
+            "warming", "polar", "armstrong", "thaw", "plants", "air50", "water10", "pop24", "oxygen1", "plants15", "temp10",
+            "air75", "water20", "pop36", "oxygen5", "plants30", "temp15", "air100", "water30", "plants50", "pop48", "oxygen10",
+            "water40", "plants70", "living"
+        };
+        public const int LadderVersion = 3;
 
         public static int GoalIndex(string key)
         {
@@ -556,6 +603,30 @@ namespace GameDevTV.RTS.MainGame
         public float PolarCo2Left { get; private set; } = MainGameWorksData.PolarCo2Reservoir;
         /// <summary>Imported water still frozen; it melts in once water can stand.</summary>
         public float FrozenWaterReserve { get; private set; }
+        /// <summary>Cumulative Materials produced by mining/regolith industry and supply lines in the terraforming chapter.</summary>
+        public float PlanetMaterialsMined { get; private set; }
+        /// <summary>Percent (0–100) of Martian soil cleared of toxic perchlorates.</summary>
+        public float SoilCleaned { get; private set; }
+
+        public void RecordMinedMaterials(float amount)
+        {
+            if (TerraformChapterActive && amount > 0f) PlanetMaterialsMined += amount;
+        }
+
+        public int FoundedMiningCamps(bool workingOnly)
+        {
+            int n = 0;
+            foreach (var s in planetSectors)
+            {
+                if (!s.Founded) continue;
+                bool mining = s.Def.Specialty == MainGameSectorSpecialty.MineralHighlands
+                    || s.Def.Specialty == MainGameSectorSpecialty.LowlandBasin;
+                if (!mining) continue;
+                if (workingOnly && s.Index != ActiveCampIndex && (s.Stalled || s.FloodShifts > 0 || s.Crew.Count == 0)) continue;
+                n++;
+            }
+            return n;
+        }
         public bool LivingPlanetWon { get; private set; }
         public bool LivingPlanetCelebrated { get; private set; }
         public bool FloodWarned { get; private set; }
@@ -565,11 +636,11 @@ namespace GameDevTV.RTS.MainGame
         public int ShiftsSinceGoal { get; private set; } = MainGameWorksData.MinShiftsPerGoal;
         public IReadOnlyList<MainGameWorksJob> WorksJobs => worksJobs;
 
-        /// <summary>Finished, unbroken Greenhouse-Gas Factories placed on the colony map.</summary>
-        public int GhgFactoryCount => CountFinished(MainGameBuildingId.GhgFactory);
+        /// <summary>Finished, unbroken Greenhouse-Gas Factories at the camp currently in view.</summary>
+        public int GhgFactoryCountHere => CountFinished(MainGameBuildingId.GhgFactory);
 
-        /// <summary>Finished, unbroken, powered Greenhouse-Gas Factories currently warming Mars.</summary>
-        public int GhgFactoryPoweredCount
+        /// <summary>Finished, unbroken, powered Greenhouse-Gas Factories at the camp currently in view.</summary>
+        public int GhgFactoryPoweredCountHere
         {
             get
             {
@@ -580,8 +651,8 @@ namespace GameDevTV.RTS.MainGame
             }
         }
 
-        /// <summary>Greenhouse-Gas Factory construction sites currently being built on the colony map.</summary>
-        public int GhgFactorySitesCount
+        /// <summary>Greenhouse-Gas Factory construction sites at the camp currently in view.</summary>
+        public int GhgFactorySitesCountHere
         {
             get
             {
@@ -592,11 +663,68 @@ namespace GameDevTV.RTS.MainGame
             }
         }
 
-        /// <summary>All finished + under-construction + legacy GHG Factories toward the max-5 cap.</summary>
+        /// <summary>Finished + under-construction GHG Factories at the camp currently in view (capped per camp).</summary>
+        public int GhgFactoryTotalHere => GhgFactoryCountHere + GhgFactorySitesCountHere;
+
+        /// <summary>Finished, unbroken Greenhouse-Gas Factories across all founded camps.</summary>
+        public int GhgFactoryCount
+        {
+            get
+            {
+                int n = GhgFactoryCountHere;
+                foreach (var s in planetSectors)
+                    if (s.Founded && s.Index != ActiveCampIndex) n += s.BgGhgCount;
+                return n;
+            }
+        }
+
+        /// <summary>Finished, unbroken, powered Greenhouse-Gas Factories across all working camps.</summary>
+        public int GhgFactoryPoweredCount
+        {
+            get
+            {
+                int n = GhgFactoryPoweredCountHere;
+                foreach (var s in planetSectors)
+                    if (s.Founded && s.Index != ActiveCampIndex && !s.Stalled && s.FloodShifts <= 0 && s.Crew.Count > 0)
+                        n += s.BgGhgPowered;
+                return n;
+            }
+        }
+
+        /// <summary>Greenhouse-Gas Factory construction sites across all founded camps.</summary>
+        public int GhgFactorySitesCount
+        {
+            get
+            {
+                int n = GhgFactorySitesCountHere;
+                foreach (var s in planetSectors)
+                    if (s.Founded && s.Index != ActiveCampIndex) n += s.BgGhgSites;
+                return n;
+            }
+        }
+
+        /// <summary>Number of working camps running at least one powered GHG factory (more camps mix gases faster).</summary>
+        public int GhgActiveCampCount
+        {
+            get
+            {
+                int n = GhgFactoryPoweredCountHere > 0 ? 1 : 0;
+                foreach (var s in planetSectors)
+                    if (s.Founded && s.Index != ActiveCampIndex && !s.Stalled && s.FloodShifts <= 0 && s.Crew.Count > 0 && s.BgGhgPowered > 0)
+                        n++;
+                return n;
+            }
+        }
+
+        /// <summary>Warming approach speed multiplier from spreading GHG factories across multiple camps.</summary>
+        public float GhgWarmingSpeedFactor =>
+            1f + MainGameWorksData.GhgMultiCampWarmSpeedBonus * Math.Max(0, GhgActiveCampCount - 1);
+
+        /// <summary>All finished + under-construction + legacy GHG Factories across all camps.</summary>
         public int GhgFactoryTotalCount =>
             projectsBuilt[(int)MainGamePlanetProject.GreenhouseFactory] + GhgFactoryCount + GhgFactorySitesCount;
 
-        /// <summary>Operational (powered) placed GHG Factories plus any legacy saved off-map GHG projects, capped at max 5.</summary>
+        /// <summary>Operational (powered) placed GHG Factories across all camps plus legacy off-map projects, capped at max 5 effective heat.</summary>
         public int ActiveGhgFactoryCount =>
             Math.Min(MainGameWorksData.GreenhouseFactoryMax,
                 projectsBuilt[(int)MainGamePlanetProject.GreenhouseFactory] + GhgFactoryPoweredCount);
@@ -605,7 +733,7 @@ namespace GameDevTV.RTS.MainGame
 
         public static string GhgFactoryCardText() =>
             $"<b>Greenhouse-Gas Factory</b>\nCosts <b>{MainGameData.GhgFactoryMineralCost} Materials</b>, {MainGameData.BuildTimeText(MainGameBuildingId.GhgFactory)}.\n"
-            + $"Draws <b>{MainGameData.GhgFactoryPowerKw} kW</b> power. Max {MainGameWorksData.GreenhouseFactoryMax} on the colony.\n"
+            + $"Draws <b>{MainGameData.GhgFactoryPowerKw} kW</b> power. Max {MainGameWorksData.GreenhouseFactoryMax} per camp (build at outposts too for faster global warming).\n"
             + $"Each powered factory adds <b>+{MainGameWorksData.GreenhouseFactoryHeat:0}°C</b> to Mars's warming target.";
 
         public int Built(MainGamePlanetProject p)
@@ -625,7 +753,7 @@ namespace GameDevTV.RTS.MainGame
             return n;
         }
 
-        public bool MagneticShieldOnline => Built(MainGamePlanetProject.MagneticShield) > 0;
+        public bool MagneticShieldOnline => Built(MainGamePlanetProject.MagneticShield) > 0 || Built(MainGamePlanetProject.EquatorialCables) > 0;
         public bool MicrobesSeeded => Built(MainGamePlanetProject.SeedMicrobes) > 0;
         public bool LichenSeeded => Built(MainGamePlanetProject.SeedLichen) > 0;
         public bool PlantsSeeded => Built(MainGamePlanetProject.SeedPlants) > 0;
@@ -658,6 +786,8 @@ namespace GameDevTV.RTS.MainGame
             var c = Color.white;
             if (LiquidWaterPossible && PlanetWater > 0f)
                 c = Color.Lerp(c, new Color(0.80f, 0.74f, 0.72f), Mathf.Clamp01(PlanetWater / 15f));
+            if (SoilCleaned > 0f)
+                c = Color.Lerp(c, new Color(0.84f, 0.80f, 0.76f), Mathf.Clamp01(SoilCleaned / 100f) * 0.45f);
             if (MicrobesSeeded) c = Color.Lerp(c, new Color(c.r * 0.92f, c.g * 0.95f, c.b * 0.9f), 0.6f);
             if (LichenSeeded) c = Color.Lerp(c, new Color(0.70f, 0.78f, 0.62f), 0.35f);
             if (PlantsSeeded) c = Color.Lerp(c, new Color(0.42f, 0.70f, 0.36f), Mathf.Clamp01(PlantCover / MainGameWorksData.WinPlantCover) * 0.85f);
@@ -764,7 +894,7 @@ namespace GameDevTV.RTS.MainGame
             foreach (var p in parts)
             {
                 if (p.Contains("atm CO2 from the caps") || p.Contains("°C (heading for") || p.Contains("atm lost to space")
-                    || p.EndsWith("% water", StringComparison.Ordinal) || p.EndsWith("% plants", StringComparison.Ordinal)
+                    || p.EndsWith("% water", StringComparison.Ordinal) || p.EndsWith("% clean soil", StringComparison.Ordinal) || p.EndsWith("% plants", StringComparison.Ordinal)
                     || p.EndsWith("% O2", StringComparison.Ordinal) || p.StartsWith("caps too cold", StringComparison.Ordinal)) continue;
                 r.Add(p);
             }
@@ -801,29 +931,41 @@ namespace GameDevTV.RTS.MainGame
             {
                 Name = "Air pressure", Now = $"{PlanetAtmosphere:0.000} atm", Target = $"{MainGameWorksData.WinAtmosphere:0.00} atm",
                 Progress = Mathf.Clamp01(PlanetAtmosphere / MainGameWorksData.WinAtmosphere), Met = PlanetAtmosphere + 0.0001f >= MainGameWorksData.WinAtmosphere,
-                Pushers = $"{ProjectState(P)} (caps hold only about {MainGameWorksData.PolarCo2Ceiling:0.000} atm), {ProjectState(MainGamePlanetProject.CometImport)} (+{MainGameWorksData.CometAtmosphere:0.00} atm each; this is how you reach 1 atm). "
-                    + $"The air leaks away slowly: {ProjectState(MainGamePlanetProject.MagneticShield)} cuts that 10×."
+                Pushers = $"{ProjectState(P)}, {ProjectState(MainGamePlanetProject.BakeSoilCo2)} (at mining camps), {ProjectState(MainGamePlanetProject.CometImport)} (+{MainGameWorksData.CometAtmosphere:0.00} atm each). "
+                    + $"Air leaks slowly: {ProjectState(MainGamePlanetProject.MagneticShield)} or {ProjectState(MainGamePlanetProject.EquatorialCables)} cuts loss 10×."
             });
             L.Add(new WinMeter
             {
                 Name = "Temperature", Now = $"{PlanetTemperature:0.0}°C", Target = $"{MainGameWorksData.WinTemperature:0}°C",
                 Progress = tProg, Met = PlanetTemperature + 0.0001f >= MainGameWorksData.WinTemperature,
-                Pushers = $"{ProjectState(MainGamePlanetProject.GreenhouseFactory)} (+{MainGameWorksData.GreenhouseFactoryHeat:0}°C each), {ProjectState(MainGamePlanetProject.NanorodLoft)} (+{MainGameWorksData.NanorodHeat:0}°C), "
-                    + $"{ProjectState(MainGamePlanetProject.OrbitalMirror)} (+{MainGameWorksData.MirrorHeat:0}°C each), and thicker air ({MainGameWorksData.AirGreenhousePerAtm:0}°C per atm). Warming target now {TemperatureTarget:0}°C."
+                Pushers = $"{ProjectState(MainGamePlanetProject.GreenhouseFactory)} (+{MainGameWorksData.GreenhouseFactoryHeat:0}°C each; {GhgActiveCampCount} active camp{(GhgActiveCampCount == 1 ? "" : "s")}), {ProjectState(MainGamePlanetProject.NanorodLoft)} (+{MainGameWorksData.NanorodHeat:0}°C), "
+                    + $"{ProjectState(MainGamePlanetProject.OrbitalMirror)} (+{MainGameWorksData.MirrorHeat:0}°C each), thicker air. Target now {TemperatureTarget:0}°C."
             });
             L.Add(new WinMeter
             {
                 Name = "Liquid water", Now = $"{PlanetWater:0.0}%", Target = $"{MainGameWorksData.WinWater:0}%",
                 Progress = Mathf.Clamp01(PlanetWater / MainGameWorksData.WinWater), Met = PlanetWater + 0.0001f >= MainGameWorksData.WinWater,
                 Pushers = (LiquidWaterPossible ? "Water can stand now. " : $"Needs 0°C and {MainGameWorksData.ArmstrongAtm:0.000} atm first. ")
-                    + $"Melting caps (more with polar camps: {FoundedPolarCamps(true)} working), ice drilled at your camps, {ProjectState(MainGamePlanetProject.CometImport)} (+{MainGameWorksData.CometWater:0.#}% each). "
-                    + $"Above {MainGameWorksData.FloodWater:0}% the Hellas camp floods without the {ProjectState(MainGamePlanetProject.LowlandLevee)} or a {ProjectState(MainGamePlanetProject.HigherGround)}."
+                    + $"Polar camps ({FoundedPolarCamps(true)} working), {ProjectState(MainGamePlanetProject.PermafrostDistribution)}, drilled ice, {ProjectState(MainGamePlanetProject.CometImport)}. "
+                    + $"Hellas floods at {MainGameWorksData.FloodWater:0}% without {ProjectState(MainGamePlanetProject.LowlandLevee)} or {ProjectState(MainGamePlanetProject.HigherGround)}."
+            });
+            L.Add(new WinMeter
+            {
+                Name = "Soil cleaned", Now = $"{SoilCleaned:0.0}%", Target = $"{MainGameWorksData.WinSoilCleaned:0}%",
+                Progress = Mathf.Clamp01(SoilCleaned / MainGameWorksData.WinSoilCleaned), Met = SoilCleaned + 0.0001f >= MainGameWorksData.WinSoilCleaned,
+                Pushers = $"{ProjectState(MainGamePlanetProject.SoilTreatment)} (1 per founded camp; needs liquid water) and {ProjectState(MainGamePlanetProject.SeedMicrobes)} (slow biological breakdown). Clean soil lets plants spread."
+            });
+            L.Add(new WinMeter
+            {
+                Name = "Magnetic shield", Now = MagneticShieldOnline ? "Online" : "Offline", Target = "Online",
+                Progress = MagneticShieldOnline ? 1f : 0f, Met = MagneticShieldOnline,
+                Pushers = $"Build {ProjectState(MainGamePlanetProject.MagneticShield)} (Orbital Engineering) OR {ProjectState(MainGamePlanetProject.EquatorialCables)} (Equatorial Belt camp + Mars Rail). Cuts air loss 10×."
             });
             L.Add(new WinMeter
             {
                 Name = "Plant cover", Now = $"{PlantCover:0.0}%", Target = $"{MainGameWorksData.WinPlantCover:0}%",
                 Progress = Mathf.Clamp01(PlantCover / MainGameWorksData.WinPlantCover), Met = PlantCover + 0.0001f >= MainGameWorksData.WinPlantCover,
-                Pushers = $"{ProjectState(MainGamePlanetProject.SeedPlants)} (needs lichen, 5°C and 5% water). Then they spread on their own, faster with more water and warmth (full speed at 20% water and 15°C)."
+                Pushers = $"{ProjectState(MainGamePlanetProject.SeedPlants)} (needs lichen, 5°C, 5% water, 10% clean soil; seed from more camps for faster spread). Spread scales with water, warmth and clean soil."
             });
             L.Add(new WinMeter
             {
@@ -870,6 +1012,21 @@ namespace GameDevTV.RTS.MainGame
             return n;
         }
 
+        int FoundedWaterCamps(bool workingOnly)
+        {
+            int n = 0;
+            foreach (var s in planetSectors)
+            {
+                if (!s.Founded) continue;
+                bool waterCamp = s.Def.Specialty == MainGameSectorSpecialty.PolarIce
+                    || s.Def.Specialty == MainGameSectorSpecialty.LowlandBasin;
+                if (!waterCamp) continue;
+                if (workingOnly && s.Index != ActiveCampIndex && (s.Stalled || s.FloodShifts > 0 || s.Crew.Count == 0)) continue;
+                n++;
+            }
+            return n;
+        }
+
         int SectorOf(MainGameSectorSpecialty sp)
         {
             for (int i = 0; i < planetSectors.Count; i++)
@@ -887,6 +1044,8 @@ namespace GameDevTV.RTS.MainGame
             PlantCover = 0f;
             PolarCo2Left = MainGameWorksData.PolarCo2Reservoir;
             FrozenWaterReserve = 0f;
+            PlanetMaterialsMined = 0f;
+            SoilCleaned = 0f;
             LivingPlanetWon = false;
             LivingPlanetCelebrated = false;
             FloodWarned = false;
@@ -912,7 +1071,10 @@ namespace GameDevTV.RTS.MainGame
 
         /// <summary>PK t606u: big planet-scale structures that need local materials and parts (Earth Dependence gate).</summary>
         public static bool IsBigPlanetStructure(MainGamePlanetProject p) =>
-            p == MainGamePlanetProject.OrbitalMirror || p == MainGamePlanetProject.CometImport || p == MainGamePlanetProject.MagneticShield;
+            p == MainGamePlanetProject.OrbitalMirror
+            || p == MainGamePlanetProject.CometImport
+            || p == MainGamePlanetProject.MagneticShield
+            || p == MainGamePlanetProject.EquatorialCables;
 
         bool bigStructureGateWaived;
 
@@ -940,10 +1102,13 @@ namespace GameDevTV.RTS.MainGame
         {
             MainGamePlanetProject.GreenhouseFactory => MainGameResearchId.GreenhouseGasFactories,
             MainGamePlanetProject.PolarRelease => MainGameResearchId.GreenhouseGasFactories,
+            MainGamePlanetProject.BakeSoilCo2 => MainGameResearchId.GreenhouseGasFactories,
             MainGamePlanetProject.NanorodLoft => MainGameResearchId.NanorodAerosols,
             MainGamePlanetProject.OrbitalMirror => MainGameResearchId.OrbitalEngineering,
             MainGamePlanetProject.CometImport => MainGameResearchId.OrbitalEngineering,
             MainGamePlanetProject.MagneticShield => MainGameResearchId.OrbitalEngineering,
+            MainGamePlanetProject.EquatorialCables => MainGameResearchId.MarsRail,
+            MainGamePlanetProject.SoilTreatment => MainGameResearchId.SoilTreatment,
             MainGamePlanetProject.SeedMicrobes => MainGameResearchId.MicrobeSeeding,
             MainGamePlanetProject.SeedLichen => MainGameResearchId.MicrobeSeeding,
             MainGamePlanetProject.SeedPlants => MainGameResearchId.OutdoorCrops,
@@ -998,7 +1163,18 @@ namespace GameDevTV.RTS.MainGame
                     break;
                 case MainGamePlanetProject.MagneticShield:
                     if (TerraformMilestone < MainGameWorksData.GoalIndex("polar") + 1) return "Needs the polar CO2 goal first.";
+                    if (Built(MainGamePlanetProject.EquatorialCables) + Queued(MainGamePlanetProject.EquatorialCables) > 0)
+                        return "Global magnetic shield already covered by equatorial cables.";
                     break;
+                case MainGamePlanetProject.EquatorialCables:
+                {
+                    if (TerraformMilestone < MainGameWorksData.GoalIndex("polar") + 1) return "Needs the polar CO2 goal first.";
+                    int eq = SectorOf(MainGameSectorSpecialty.WarmEquator);
+                    if (eq < 0 || !planetSectors[eq].Founded) return "Found the Equatorial Belt camp first.";
+                    if (Built(MainGamePlanetProject.MagneticShield) + Queued(MainGamePlanetProject.MagneticShield) > 0)
+                        return "Global magnetic shield already covered by the L1 shield.";
+                    break;
+                }
                 case MainGamePlanetProject.SeedMicrobes:
                     if (!LiquidWaterPossible || PlanetWater + 0.0001f < 1f) return "Needs 0°C, 0.062 atm and 1% standing water.";
                     break;
@@ -1010,6 +1186,10 @@ namespace GameDevTV.RTS.MainGame
                     if (!LichenSeeded) return "Seed lichen first.";
                     if (PlanetTemperature + 0.0001f < 5f) return "Needs 5°C (plant-safe).";
                     if (PlanetWater + 0.0001f < 5f) return "Needs 5% water.";
+                    if (SoilCleaned + 0.0001f < MainGameWorksData.SeedPlantsMinSoil)
+                        return $"Needs at least {MainGameWorksData.SeedPlantsMinSoil:0}% clean soil (treat perchlorates first).";
+                    if (have >= FoundedCampCount)
+                        return "Already seeded from every founded camp (found more camps to seed wider).";
                     break;
                 case MainGamePlanetProject.LowlandLevee:
                 {
@@ -1025,6 +1205,29 @@ namespace GameDevTV.RTS.MainGame
                     if (h < 0 || !planetSectors[h].Founded) return "Found the Hellas Lowland camp first.";
                     if (Built(MainGamePlanetProject.LowlandLevee) + Queued(MainGamePlanetProject.LowlandLevee) > 0) return "Not needed: you chose the levee.";
                     if (Flooded) return "Too late: the sea already reached Hellas.";
+                    break;
+                }
+                case MainGamePlanetProject.BakeSoilCo2:
+                {
+                    if (TerraformMilestone < MainGameWorksData.GoalIndex("polar") + 1) return "Release the polar CO2 first (0.012 atm).";
+                    int mining = FoundedMiningCamps(false);
+                    if (mining == 0) return "Found a mining camp (Tharsis Highlands or Hellas) first.";
+                    if (have >= mining * MainGameWorksData.CarbonateBakePerMiningCamp)
+                        return $"Each mining camp runs {MainGameWorksData.CarbonateBakePerMiningCamp} carbonate-baking plants.";
+                    break;
+                }
+                case MainGamePlanetProject.PermafrostDistribution:
+                {
+                    if (!LiquidWaterPossible) return "Needs 0°C and 0.062 atm so liquid water can flow.";
+                    int waterCamps = FoundedWaterCamps(false);
+                    if (waterCamps == 0) return "Found a polar cap or Hellas Lowland camp first.";
+                    if (have >= waterCamps) return "Each polar or lowland camp runs 1 permafrost & water routing network.";
+                    break;
+                }
+                case MainGamePlanetProject.SoilTreatment:
+                {
+                    if (!LiquidWaterPossible || PlanetWater + 0.0001f < 1f) return "Needs 0°C, 0.062 atm and 1% liquid water to wash perchlorates.";
+                    if (have >= FoundedCampCount) return "Each founded camp runs 1 soil-treatment works (found more camps to clean soil faster).";
                     break;
                 }
             }
@@ -1066,9 +1269,11 @@ namespace GameDevTV.RTS.MainGame
                 'T' => new[] { MainGamePlanetProject.GreenhouseFactory, MainGamePlanetProject.NanorodLoft, MainGamePlanetProject.OrbitalMirror },
                 'P' => TerraformMilestone <= MainGameWorksData.GoalIndex("polar")
                     ? new[] { P, MainGamePlanetProject.NanorodLoft, MainGamePlanetProject.GreenhouseFactory }
-                    : new[] { MainGamePlanetProject.CometImport, MainGamePlanetProject.MagneticShield },
-                'W' => new[] { MainGamePlanetProject.CometImport, MainGamePlanetProject.SeedMicrobes, MainGamePlanetProject.LowlandLevee, MainGamePlanetProject.HigherGround },
-                'O' or 'C' => new[] { MainGamePlanetProject.SeedMicrobes, MainGamePlanetProject.SeedLichen, MainGamePlanetProject.SeedPlants },
+                    : new[] { MainGamePlanetProject.CometImport, MainGamePlanetProject.BakeSoilCo2, MainGamePlanetProject.MagneticShield, MainGamePlanetProject.EquatorialCables },
+                'X' => new[] { MainGamePlanetProject.MagneticShield, MainGamePlanetProject.EquatorialCables },
+                'W' => new[] { MainGamePlanetProject.PermafrostDistribution, MainGamePlanetProject.CometImport, MainGamePlanetProject.SeedMicrobes, MainGamePlanetProject.LowlandLevee, MainGamePlanetProject.HigherGround },
+                'S' => new[] { MainGamePlanetProject.SoilTreatment, MainGamePlanetProject.SeedMicrobes },
+                'O' or 'C' => new[] { MainGamePlanetProject.SoilTreatment, MainGamePlanetProject.SeedMicrobes, MainGamePlanetProject.SeedLichen, MainGamePlanetProject.SeedPlants },
                 _ => new MainGamePlanetProject[0]
             };
             void Consider(MainGamePlanetProject p)
@@ -1109,11 +1314,19 @@ namespace GameDevTV.RTS.MainGame
                 FrozenWaterReserve += MainGameWorksData.CometWater;
                 line = $"A comet was steered in: +{MainGameWorksData.CometAtmosphere:0.00} atm and {MainGameWorksData.CometWater:0.#}% water as ice.";
             }
+            else if (p == MainGamePlanetProject.BakeSoilCo2)
+            {
+                PlanetAtmosphere += MainGameWorksData.CarbonateBakeAtmosphere;
+                line = $"Carbonate baking released +{MainGameWorksData.CarbonateBakeAtmosphere:0.000} atm CO2 from Martian soil and rock.";
+            }
             else if (p == MainGamePlanetProject.SeedPlants)
             {
+                bool first = !HasOutdoorPlants;
                 HasOutdoorPlants = true;
                 TrySpawnOutdoorPlants();
-                line = "The first plants are in the ground outdoors.";
+                line = first
+                    ? "The first plants are in the ground outdoors."
+                    : "Outdoor plants were seeded from another camp, speeding up global spread.";
             }
             log?.Add(line);
         }
@@ -1123,14 +1336,28 @@ namespace GameDevTV.RTS.MainGame
         float MeltRate()
         {
             float ramp = Mathf.Clamp(1f + PlanetTemperature / 15f, 1f, 2f);
-            return (MainGameWorksData.MeltBase + MainGameWorksData.MeltPerPolarCamp * FoundedPolarCamps(true)) * ramp;
+            return (MainGameWorksData.MeltBase
+                + MainGameWorksData.MeltPerPolarCamp * FoundedPolarCamps(true)
+                + MainGameWorksData.MeltPerPermafrostSite * Built(MainGamePlanetProject.PermafrostDistribution)) * ramp;
+        }
+
+        float SoilCleanRate(bool skip)
+        {
+            if (!LiquidWaterPossible || PlanetWater <= 0f) return 0f;
+            int sites = Built(MainGamePlanetProject.SoilTreatment);
+            float g = sites * (skip ? MainGameWorksData.SoilCleanPerSitePerSkip : MainGameWorksData.SoilCleanPerSitePerShift);
+            if (MicrobesSeeded) g += skip ? MainGameWorksData.SoilCleanMicrobeBonusPerSkip : MainGameWorksData.SoilCleanMicrobeBonusPerShift;
+            return g;
         }
 
         float PlantGrowthFactor()
         {
             float w = Mathf.Clamp(PlanetWater / 20f, 0.3f, 1f);
             float t = Mathf.Clamp(0.5f + (PlanetTemperature - 5f) / 20f, 0.3f, 1f);
-            return w * t;
+            float s = Mathf.Clamp(SoilCleaned / MainGameWorksData.WinSoilCleaned, 0.15f, 1f);
+            int seededCamps = Math.Max(1, Built(MainGamePlanetProject.SeedPlants));
+            float spread = 1f + MainGameWorksData.SeedPlantsExtraCampBonus * (seededCamps - 1);
+            return w * t * s * spread;
         }
 
         float OxygenGain(bool skip)
@@ -1170,7 +1397,7 @@ namespace GameDevTV.RTS.MainGame
                 whyCapsCold = true;
             }
 
-            float dT = (TemperatureTarget - PlanetTemperature) * MainGameWorksData.TempApproachPerShift;
+            float dT = (TemperatureTarget - PlanetTemperature) * Math.Min(0.85f, MainGameWorksData.TempApproachPerShift * GhgWarmingSpeedFactor);
             PlanetTemperature += dT;
             whyDT = dT; whyTargetT = TemperatureTarget;
             if (Math.Abs(dT) >= 0.05f) parts.Add($"{(dT >= 0 ? "+" : "")}{dT:0.0}°C (heading for {TemperatureTarget:0}°C)");
@@ -1194,6 +1421,14 @@ namespace GameDevTV.RTS.MainGame
                 if (PlanetWater > before) parts.Add($"+{PlanetWater - before:0.00}% water");
             }
 
+            float soilGain = SoilCleanRate(false);
+            if (soilGain > 0f)
+            {
+                float before = SoilCleaned;
+                SoilCleaned = Math.Min(MainGameWorksData.SoilCleanCap, SoilCleaned + soilGain);
+                if (SoilCleaned > before) parts.Add($"+{SoilCleaned - before:0.0}% clean soil");
+            }
+
             if (PlantsSeeded)
             {
                 float before = PlantCover;
@@ -1208,6 +1443,14 @@ namespace GameDevTV.RTS.MainGame
                 PlanetOxygen = Math.Min(MainGameWorksData.OxygenCap, PlanetOxygen + o2);
                 whyO2 = o2;
                 parts.Add($"+{o2:0.000}% O2");
+            }
+            if (TerraformChapterActive)
+            {
+                int localMats = RegolithMaterialsThisWeek;
+                foreach (var s in planetSectors)
+                    if (s.Founded && s.Index != ActiveCampIndex && !s.Stalled && s.FloodShifts <= 0 && s.Crew.Count > 0)
+                        localMats += s.BgMaterials;
+                if (localMats > 0) PlanetMaterialsMined += localMats;
             }
             whyAirAfter = PlanetAtmosphere;
             CheckFlood(log, parts);
@@ -1310,6 +1553,7 @@ namespace GameDevTV.RTS.MainGame
 
         void Deliver(int target, int mats, int ice, int rations)
         {
+            if (mats > 0) RecordMinedMaterials(mats);
             if (target == ActiveCampIndex)
             {
                 if (mats > 0) AddStock(MainGameResourceId.Minerals, mats);
@@ -1355,8 +1599,13 @@ namespace GameDevTV.RTS.MainGame
             {
                 "warming" => T >= -50f,
                 "polar" => P >= MainGameWorksData.PolarCo2Ceiling,
+                "mining" => FoundedMiningCamps(false) >= 1
+                    && PlanetMaterialsMined + 0.0001f >= MainGameWorksData.MiningGoalMaterials
+                    && !BigStructuresLocked,
                 "armstrong" => P >= MainGameWorksData.ArmstrongAtm,
+                "shield" => MagneticShieldOnline,
                 "thaw" => T >= 0f && W >= 1f && P >= MainGameWorksData.ArmstrongAtm,
+                "soil" => SoilCleaned + 0.0001f >= MainGameWorksData.SoilCleanGoalPercent,
                 "plants" => T >= 5f && PlantsSeeded,
                 "air50" => P >= 0.5f,
                 "water10" => W >= 10f,
@@ -1379,6 +1628,7 @@ namespace GameDevTV.RTS.MainGame
                 "pop48" => PopulationTotal >= 48,
                 "living" => P >= MainGameWorksData.WinAtmosphere && T >= MainGameWorksData.WinTemperature
                     && W >= MainGameWorksData.WinWater && C >= MainGameWorksData.WinPlantCover && O >= MainGameWorksData.BreathableOxygen
+                    && SoilCleaned + 0.0001f >= MainGameWorksData.WinSoilCleaned && MagneticShieldOnline
                     && PopulationTotal >= MainGameWorksData.WinPopulation,
                 _ => false
             };
@@ -1402,11 +1652,31 @@ namespace GameDevTV.RTS.MainGame
                     return $"Release polar CO2 to 0.012 atm (now {P}). {ProjectResearchLockReason(MainGamePlanetProject.PolarRelease)}";
                 return $"Release polar CO2 to 0.012 atm (now {P}). Found a polar camp, then build Polar CO2 release.";
             }
+            string MiningHint()
+            {
+                int camps = FoundedMiningCamps(false);
+                int earth = MainGameEarthDependence.DependencePercent(this);
+                string campPart = camps == 0 ? "Found Tharsis Highlands (or Hellas Lowland) mining camp" : $"{camps} mining camp{(camps == 1 ? "" : "s")} founded";
+                string matsPart = $"{PlanetMaterialsMined:0}/{MainGameWorksData.MiningGoalMaterials:0} Materials supplied";
+                string earthPart = $"EARTH {earth}% (needs <{MainGameDependenceContractData.BigStructureMaxPercent}%)";
+                return $"Local mining & supply: {campPart}; {matsPart}; {earthPart}.";
+            }
             string ArmstrongHint()
             {
                 if (!IsProjectResearchUnlocked(MainGamePlanetProject.CometImport))
                     return $"Thicken the air past 0.062 atm (now {P}). {ProjectResearchLockReason(MainGamePlanetProject.CometImport)}";
                 return $"Thicken the air past 0.062 atm (now {P}). Import comets / ammonia.";
+            }
+            string ShieldHint()
+            {
+                if (MagneticShieldOnline) return "Global magnetic shield is online.";
+                return "Protect Mars's atmosphere: build the Magnetic shield (L1) [Orbital Engineering] OR Equatorial superconducting cables [Equatorial Belt camp + Mars Rail].";
+            }
+            string SoilHint()
+            {
+                if (!IsProjectResearchUnlocked(MainGamePlanetProject.SoilTreatment))
+                    return $"Clean toxic perchlorates out of Martian soil to {MainGameWorksData.SoilCleanGoalPercent:0}% (now {SoilCleaned:0.0}%). {ProjectResearchLockReason(MainGamePlanetProject.SoilTreatment)}";
+                return $"Clean toxic perchlorates out of Martian soil to {MainGameWorksData.SoilCleanGoalPercent:0}% (now {SoilCleaned:0.0}%). Build Soil perchlorate treatment at each camp (more camps clean faster).";
             }
             string PlantsHint()
             {
@@ -1420,10 +1690,13 @@ namespace GameDevTV.RTS.MainGame
             {
                 "warming" => WarmingHint(),
                 "polar" => PolarHint(),
+                "mining" => MiningHint(),
                 "armstrong" => ArmstrongHint(),
+                "shield" => ShieldHint(),
                 "thaw" => $"Reach 0°C with 1% standing water (now {T}, {W}).",
+                "soil" => SoilHint(),
                 "plants" => PlantsHint(),
-                "living" => $"A living planet: {MainGameWorksData.WinAtmosphere:0.00} atm (now {P}), {MainGameWorksData.WinTemperature:0}°C (now {T}), {MainGameWorksData.WinWater:0}% water (now {W}), {MainGameWorksData.WinPlantCover:0}% plants (now {C}), breathable O2 {MainGameWorksData.BreathableOxygen:0}% (now {O}), {MainGameWorksData.WinPopulation} people (now {PopulationTotal}).",
+                "living" => $"A living planet: {MainGameWorksData.WinAtmosphere:0.00} atm (now {P}), {MainGameWorksData.WinTemperature:0}°C (now {T}), {MainGameWorksData.WinWater:0}% water (now {W}), {MainGameWorksData.WinSoilCleaned:0}% clean soil (now {SoilCleaned:0.0}%), magnetic shield ({(MagneticShieldOnline ? "online" : "needed")}), {MainGameWorksData.WinPlantCover:0}% plants (now {C}), breathable O2 {MainGameWorksData.BreathableOxygen:0}% (now {O}), {MainGameWorksData.WinPopulation} people (now {PopulationTotal}).",
                 _ when key.StartsWith("pop") => $"{MainGameWorksData.Goals[index].Title} (now {PopulationTotal}). Build Habitat Domes and Greenhouses: colony ships land every {(MainGamePopulationData.ShipEveryShifts) * 7} days, and children are born across the 12-year skips.",
                 _ => key.StartsWith("air") ? $"{MainGameWorksData.Goals[index].Title} (now {P})."
                     : key.StartsWith("water") ? $"{MainGameWorksData.Goals[index].Title} (now {W})."
@@ -1446,7 +1719,7 @@ namespace GameDevTV.RTS.MainGame
             foreach (var j in worksJobs.ToArray()) FinishProject(j.Project, null);
             worksJobs.Clear();
 
-            float t0 = PlanetTemperature, p0 = PlanetAtmosphere, w0 = PlanetWater, c0 = PlantCover, o0 = PlanetOxygen;
+            float t0 = PlanetTemperature, p0 = PlanetAtmosphere, w0 = PlanetWater, c0 = PlantCover, o0 = PlanetOxygen, m0 = PlanetMaterialsMined, s0 = SoilCleaned;
             int stations = Built(MainGamePlanetProject.PolarRelease);
             float released = 0f;
             if (stations > 0 && PolarCo2Left > 0f && PlanetTemperature >= MainGameWorksData.PolarReleaseMinTemperature)
@@ -1462,6 +1735,9 @@ namespace GameDevTV.RTS.MainGame
                 PlanetWater = Math.Min(MainGameWorksData.WaterCap, PlanetWater + MeltRate() * MainGameWorksData.MeltSkipShifts + FrozenWaterReserve);
                 FrozenWaterReserve = 0f;
             }
+            float soilSkip = SoilCleanRate(true);
+            if (soilSkip > 0f)
+                SoilCleaned = Math.Min(MainGameWorksData.SoilCleanCap, SoilCleaned + soilSkip);
             if (PlantsSeeded)
                 PlantCover = Math.Min(MainGameWorksData.CoverCap, PlantCover + MainGameWorksData.CoverPerSkip * PlantGrowthFactor());
             PlanetOxygen = Math.Min(MainGameWorksData.OxygenCap, PlanetOxygen + OxygenGain(true));
@@ -1479,12 +1755,20 @@ namespace GameDevTV.RTS.MainGame
             }
             float capW = SkipCap('W', w0, PlanetWater);
             if (capW < PlanetWater) { FrozenWaterReserve += PlanetWater - capW; PlanetWater = capW; }
+            int miningCamps = FoundedMiningCamps(true);
+            if (miningCamps > 0)
+            {
+                PlanetMaterialsMined += MainGameWorksData.MiningSkipMaterialsPerCamp * miningCamps;
+                PlanetMaterialsMined = Math.Min(PlanetMaterialsMined, SkipCap('M', m0, PlanetMaterialsMined));
+            }
+            SoilCleaned = Math.Min(SoilCleaned, SkipCap('S', s0, SoilCleaned));
             PlantCover = Math.Min(PlantCover, SkipCap('C', c0, PlantCover));
             PlanetOxygen = Math.Min(PlanetOxygen, SkipCap('O', o0, PlanetOxygen));
 
             bits.Add($"temperature {t0:0.0} → {PlanetTemperature:0.0}°C");
             bits.Add($"air {p0:0.000} → {PlanetAtmosphere:0.000} atm");
             if (PlanetWater > w0) bits.Add($"water {w0:0.0} → {PlanetWater:0.0}%");
+            if (SoilCleaned > s0) bits.Add($"soil {s0:0.0} → {SoilCleaned:0.0}%");
             if (PlantCover > c0) bits.Add($"plants {c0:0.0} → {PlantCover:0.0}%");
             if (PlanetOxygen > o0) bits.Add($"oxygen {o0:0.00} → {PlanetOxygen:0.00}%");
             SkipPopulation(bits);
@@ -1545,8 +1829,8 @@ namespace GameDevTV.RTS.MainGame
         }
 
         public string LivingPlanetSummary() =>
-            $"Year {Year}: {PlanetAtmosphere:0.00} atm with {PlanetOxygen:0.0}% oxygen (breathable), {PlanetTemperature:0.0}°C, "
-            + $"{PlanetWater:0}% water, {PlantCover:0}% plant cover, {PopulationTotal} people in {FoundedCampCount} camps. Mars is a living planet.";
+            $"Year {Year}: {PlanetAtmosphere:0.00} atm with {PlanetOxygen:0.0}% oxygen (breathable, magnetic shield online), {PlanetTemperature:0.0}°C, "
+            + $"{PlanetWater:0}% water, {SoilCleaned:0}% clean soil, {PlantCover:0}% plant cover, {PopulationTotal} people in {FoundedCampCount} camps. Mars is a living planet.";
 
         void UpdatePlanetLook()
         {
@@ -1582,6 +1866,8 @@ namespace GameDevTV.RTS.MainGame
             snap.plantCover = PlantCover;
             snap.polarCo2Left = PolarCo2Left;
             snap.frozenWaterReserve = FrozenWaterReserve;
+            snap.planetMaterialsMined = PlanetMaterialsMined;
+            snap.soilCleaned = SoilCleaned;
             snap.livingPlanetWon = LivingPlanetWon;
             snap.livingPlanetCelebrated = LivingPlanetCelebrated;
             snap.floodWarned = FloodWarned;
@@ -1616,6 +1902,8 @@ namespace GameDevTV.RTS.MainGame
             PlantCover = snap.plantCover;
             PolarCo2Left = snap.polarCo2Left;
             FrozenWaterReserve = snap.frozenWaterReserve;
+            PlanetMaterialsMined = snap.planetMaterialsMined;
+            SoilCleaned = snap.soilCleaned;
             LivingPlanetWon = snap.livingPlanetWon;
             LivingPlanetCelebrated = snap.livingPlanetCelebrated;
             FloodWarned = snap.floodWarned;
@@ -1628,9 +1916,9 @@ namespace GameDevTV.RTS.MainGame
             foreach (var kv in snap.junctureYears)
                 if (!string.IsNullOrEmpty(kv.key)) junctureYears[kv.key] = kv.value;
             ShiftsSinceGoal = snap.shiftsSinceGoal;
-            if (snap.ladderVersion < MainGameWorksData.LadderVersion && TerraformChapterActive)
+            if (snap.ladderVersion < 2 && TerraformChapterActive)
             {
-                // Phase 2–7 saves (22 goals): same goal keys, so find the saved goal in the new 25-goal ladder.
+                // Phase 2–7 saves (v1, 22 goals): map old index to key in the current ladder.
                 int old = snap.terraformMilestone;
                 if (old >= 0 && old < MainGameWorksData.LadderV1Keys.Length)
                 {
@@ -1639,6 +1927,26 @@ namespace GameDevTV.RTS.MainGame
                 }
                 else if (old >= MainGameWorksData.LadderV1Keys.Length)
                     TerraformMilestone = MainGameWorksData.GoalIndex("living");
+            }
+            else if (snap.ladderVersion == 2 && TerraformChapterActive)
+            {
+                // v2 saves (25 goals): prefer saved key, fall back to LadderV2Keys index.
+                if (!string.IsNullOrEmpty(snap.terraformGoalKey))
+                {
+                    int k = snap.terraformGoalKey == "done" ? MainGameWorksData.Goals.Length : MainGameWorksData.GoalIndex(snap.terraformGoalKey);
+                    if (k >= 0) TerraformMilestone = k;
+                }
+                else
+                {
+                    int old = snap.terraformMilestone;
+                    if (old >= 0 && old < MainGameWorksData.LadderV2Keys.Length)
+                    {
+                        int now = MainGameWorksData.GoalIndex(MainGameWorksData.LadderV2Keys[old]);
+                        if (now >= 0) TerraformMilestone = now;
+                    }
+                    else if (old >= MainGameWorksData.LadderV2Keys.Length)
+                        TerraformMilestone = MainGameWorksData.GoalIndex("living");
+                }
             }
             else if (!string.IsNullOrEmpty(snap.terraformGoalKey) && TerraformChapterActive)
             {

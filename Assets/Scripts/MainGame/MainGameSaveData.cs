@@ -329,6 +329,8 @@ namespace GameDevTV.RTS.MainGame
         public float plantCover;
         public float polarCo2Left;
         public float frozenWaterReserve;
+        public float planetMaterialsMined;
+        public float soilCleaned;
         public bool livingPlanetWon;
         public bool livingPlanetCelebrated;
         public bool floodWarned;

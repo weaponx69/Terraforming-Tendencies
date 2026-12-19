@@ -365,7 +365,7 @@ namespace GameDevTV.RTS.UI
             var c = Colony;
             if (c == null || panel == null) return;
             metersText.text = MainGameUiText.SanitizeForTmp(
-                $"Year {c.Year}  ·  Air {c.PlanetAtmosphere:0.000} atm  ·  Oxygen {c.PlanetOxygen:0.00}% ({(c.Breathable ? "breathable" : "not breathable")})  ·  Temp {c.PlanetTemperature:0.0}°C  ·  Water {c.PlanetWater:0.0}%  ·  Plants {c.PlantCover:0.0}%");
+                $"Year {c.Year} · Air {c.PlanetAtmosphere:0.000} atm · O2 {c.PlanetOxygen:0.00}% ({(c.Breathable ? "breathable" : "not breathable")}) · Temp {c.PlanetTemperature:0.0}°C · Water {c.PlanetWater:0.0}% · Soil {c.SoilCleaned:0.0}% · Plants {c.PlantCover:0.0}% · Shield {(c.MagneticShieldOnline ? "ON" : "OFF")}");
             RefreshLook(c);
 
             for (int i = 0; i < tiles.Count && i < c.PlanetSectors.Count; i++)
@@ -561,7 +561,7 @@ namespace GameDevTV.RTS.UI
             foreach (var m in meters) if (m.Met) metCount++;
             winHeader.text = MainGameUiText.SanitizeForTmp(
                 (c.LivingPlanetWon ? "<b>Mars is a living planet.</b> " : $"<b>{metCount} of {meters.Count} win meters are met.</b> ")
-                + "You win when ALL six are met at the same time, in any order and by any mix of projects. "
+                + $"You win when ALL {meters.Count} are met at the same time, in any order and by any mix of projects. "
                 + (g < n ? $"Current step ({g + 1} of {n}): {MainGameWorksData.Goals[g].Title}." : ""));
             for (int i = 0; i < winRows.Count && i < meters.Count; i++)
             {
@@ -847,19 +847,30 @@ namespace GameDevTV.RTS.UI
             projectsHeader.enableAutoSizing = true;
             projectsHeader.fontSizeMin = 9f;
             projectsHeader.fontSizeMax = 16f;
-            for (int i = 0; i < MainGameWorksData.Projects.Length; i++)
+            int projCount = MainGameWorksData.Projects.Length;
+            float projAvail = 636f;
+            float projStep = projAvail / Math.Max(1, projCount);
+            float projBtnH = Mathf.Max(34f, projStep - 2f);
+            float projTopY = 282f - projBtnH * 0.5f;
+            for (int i = 0; i < projCount; i++)
             {
                 int idx = i;
                 var pb = MakeButton(pbox.transform, "Project " + MainGameWorksData.Projects[i].Name + " Button", MainGameWorksData.Projects[i].Name,
-                    new Vector2(0.5f, 0.5f), new Vector2(0f, 255f - i * 57f), new Vector2(590f, 56f), new Color(0.16f, 0.24f, 0.32f, 1f), () => StartProject(idx), 15f, out var pl);
+                    new Vector2(0.5f, 0.5f), new Vector2(0f, projTopY - i * projStep), new Vector2(590f, projBtnH), new Color(0.16f, 0.24f, 0.32f, 1f), () => StartProject(idx), 13f, out var pl);
                 pl.alignment = TextAlignmentOptions.Left;
+                pl.enableAutoSizing = true;
+                pl.fontSizeMin = 8f;
+                pl.fontSizeMax = 13f;
                 projectButtons.Add((pb, pl));
             }
             tradeButton = MakeButton(pbox.transform, "Trade Route Button", "Trade route", new Vector2(0.5f, 0.5f), new Vector2(0f, -385f),
                 new Vector2(590f, 54f), new Color(0.38f, 0.3f, 0.14f, 1f), CycleTrade, 15f, out tradeLabel);
 
             Label(box.transform, "Title", "PLANET MAP — MARS", 32f, FontStyles.Bold, new Vector2(0f, 395f), new Vector2(1100f, 44f), TextAlignmentOptions.Center);
-            metersText = Label(box.transform, "Meters", "", 19f, FontStyles.Normal, new Vector2(0f, 350f), new Vector2(1120f, 32f), TextAlignmentOptions.Center);
+            metersText = Label(box.transform, "Meters", "", 18f, FontStyles.Normal, new Vector2(0f, 350f), new Vector2(1140f, 32f), TextAlignmentOptions.Center);
+            metersText.enableAutoSizing = true;
+            metersText.fontSizeMin = 11f;
+            metersText.fontSizeMax = 18f;
             metersText.color = new Color(0.75f, 0.9f, 1f, 1f);
 
             // The planet: a rust-red disc area with latitude bands, sectors laid on top.
@@ -964,19 +975,20 @@ namespace GameDevTV.RTS.UI
             Label(winPanel.transform, "Win Title", "HOW TO WIN: A LIVING PLANET", 30f, FontStyles.Bold, new Vector2(0f, 365f), new Vector2(1100f, 40f), TextAlignmentOptions.Center);
             winHeader = Label(winPanel.transform, "Win Header", "", 17f, FontStyles.Normal, new Vector2(0f, 312f), new Vector2(1110f, 56f), TextAlignmentOptions.Center);
             winHeader.color = new Color(0.8f, 0.95f, 1f, 1f);
-            for (int i = 0; i < 6; i++)
+            const int winRowCount = 8;
+            for (int i = 0; i < winRowCount; i++)
             {
-                float y = 230f - i * 100f;
+                float y = 248f - i * 74f;
                 var rowGo = new GameObject("Win Row " + i, typeof(RectTransform), typeof(Image));
                 rowGo.transform.SetParent(winPanel.transform, false);
                 var rrt = rowGo.GetComponent<RectTransform>();
                 rrt.anchorMin = rrt.anchorMax = rrt.pivot = new Vector2(0.5f, 0.5f);
-                rrt.sizeDelta = new Vector2(1150f, 94f);
+                rrt.sizeDelta = new Vector2(1150f, 68f);
                 rrt.anchoredPosition = new Vector2(0f, y);
                 var rowImg = rowGo.GetComponent<Image>();
                 rowImg.raycastTarget = false;
-                var nm = Label(rowGo.transform, "Name", "", 22f, FontStyles.Bold, new Vector2(-440f, 24f), new Vector2(240f, 34f), TextAlignmentOptions.Left);
-                var now = Label(rowGo.transform, "Now", "", 17f, FontStyles.Normal, new Vector2(-300f, -22f), new Vector2(520f, 28f), TextAlignmentOptions.Left);
+                var nm = Label(rowGo.transform, "Name", "", 19f, FontStyles.Bold, new Vector2(-440f, 16f), new Vector2(240f, 28f), TextAlignmentOptions.Left);
+                var now = Label(rowGo.transform, "Now", "", 15f, FontStyles.Normal, new Vector2(-300f, -16f), new Vector2(520f, 24f), TextAlignmentOptions.Left);
                 now.color = new Color(0.85f, 0.92f, 1f, 1f);
                 var barBg = new GameObject("Bar", typeof(RectTransform), typeof(Image));
                 barBg.transform.SetParent(rowGo.transform, false);
@@ -984,7 +996,7 @@ namespace GameDevTV.RTS.UI
                 brt2.anchorMin = brt2.anchorMax = brt2.pivot = new Vector2(0.5f, 0.5f);
                 brt2.sizeDelta = new Vector2(WinBarWidth, 18f);
                 brt2.anchoredPosition = new Vector2(-300f + 0f, 24f - 0f);
-                brt2.anchoredPosition = new Vector2(-170f, 24f);
+                brt2.anchoredPosition = new Vector2(-170f, 16f);
                 barBg.GetComponent<Image>().color = new Color(0.02f, 0.03f, 0.05f, 1f);
                 barBg.GetComponent<Image>().raycastTarget = false;
                 var fillGo = new GameObject("Fill", typeof(RectTransform), typeof(Image));
@@ -995,7 +1007,7 @@ namespace GameDevTV.RTS.UI
                 frt2.anchoredPosition = Vector2.zero;
                 var fill = fillGo.GetComponent<Image>();
                 fill.raycastTarget = false;
-                var push = Label(rowGo.transform, "Pushers", "", 14f, FontStyles.Normal, new Vector2(300f, 0f), new Vector2(530f, 92f), TextAlignmentOptions.Left);
+                var push = Label(rowGo.transform, "Pushers", "", 13f, FontStyles.Normal, new Vector2(300f, 0f), new Vector2(530f, 64f), TextAlignmentOptions.Left);
                 push.enableAutoSizing = true; push.fontSizeMin = 9f; push.fontSizeMax = 14f;
                 push.color = new Color(0.82f, 0.9f, 0.82f, 1f);
                 winRows.Add((nm, fill, now, push, rowImg));

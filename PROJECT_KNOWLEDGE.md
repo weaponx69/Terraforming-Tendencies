@@ -1975,7 +1975,7 @@ Brian t419u (2026-12-11): these are for the next sprint only, not the current pu
 
 ### Realistic path to the end of the game: how the player reaches each goal (PLAN, 2026-12-19, Brian request at 5:58 PM ET)
 - **Request (Brian):** "So, can you brainstorm and build the game around realistically reaching the end of the game? We need a plan on how the player reaches the goals and how. Can you do that?"
-- **Status:** Plan only, for Brian's approval. No gameplay code changed. Every item marked **NEW** or **CHANGE** waits for his approval.
+- **Status:** APPROVED by Brian on 2026-12-19 at 6:12 PM ET ("These are not choices. They are steps. All if them should be implemented"). All steps implemented and compiled with 0 errors across all 5 projects (MainGame, MainGame.Editor, Assembly-CSharp, Assembly-CSharp-Editor, Tests). Every time jump stays at 12 years with generational handoff.
 - **Guiding rule:** Mars is terraformed the fastest way that is still realistic, by working from several camps across the planet, not by waiting for winds to spread everything from one site. The in-world span can be about 1,000 years or longer; time skips jump over it.
 
 #### What exists today (checked in code 2026-12-19)
@@ -2070,8 +2070,14 @@ Each stage lists what the player does, what makes it possible, what shows progre
 - **Exists:** warming factories, nanorods, mirrors; polar CO2 release with polar camps; comets; L1 magnetic shield (optional); water melt and Hellas flood / levee; microbes, lichen, plants; oxygen; population goals; outpost trade; supply convoys; 12-year skips and generational handoff.
 - **NEW or CHANGE (needs approval):** mining / materials goal; magnetic shield as a goal, plus optional equatorial cables; water distribution / permafrost work; soil perchlorate cleanup goal and meter; plant spread tied to clean soil; GHG factories at outposts; win line including soil and shield; possibly longer later skips.
 
-#### Open choices for Brian
-1. Add the three new goals (mining materials, soil cleanup, magnetic shield) to the goal ladder?
-2. Should the living-planet win also require clean soil and the magnetic shield?
-3. Keep every skip at 12 years, or let later skips be longer so the in-world span reaches about 1,000 years?
+#### Implemented (2026-12-19, approved Brian 6:12 PM ET)
+- **Stage 1 (GHG factories at outposts):** Greenhouse-Gas Factories can be placed at outpost camps as well as Home Camp (up to 5 per camp). Inactive camps persist BgGhgCount / BgGhgPowered / BgGhgSites across camp switches and saves. Multiple camps running powered GHG factories speed up global warming approach (+35% per extra active camp), while a single camp still works more slowly.
+- **Stage 3 (Mining & local industry goal):** Added mining goal right after polar (requires a founded mining camp — Tharsis Highlands or Hellas Lowland — 100 Materials supplied via outposts/regolith/convoys, and EARTH dependence < 50%). Bumped LadderVersion to 3 with LadderV1Keys and LadderV2Keys migration so existing v1 and v2 saves map cleanly by goal key.
+- **Stage 4 (Bake CO2 from soil & carbonates):** Added BakeSoilCo2 project at mining camps (35 Materials, 3 shifts, up to 2 per mining camp, +0.035 atm CO2 each, gated on polar CO2 + Greenhouse Gas Factories research).
+- **Stage 5 (Global magnetic shield goal + Equatorial cables):** Added shield goal right after armstrong. Added EquatorialCables project (110 Materials, 6 shifts, built from Equatorial Belt camp, gated on Mars Rail research and EARTH < 50%) as a mutually exclusive alternative to the L1 Magnetic Shield; either satisfies MagneticShieldOnline and cuts air loss 10×.
+- **Stage 6 (Permafrost & water routing):** Added PermafrostDistribution project (35 Materials, 3 shifts, 1 per founded polar or lowland camp, +0.12% water/shift per site in MeltRate(), gated on liquid water possible).
+- **Stage 7 (Soil perchlorate cleanup goal & meter):** Added SoilTreatment research (Terraforming tier, 8 pts, NeedsLab, after Greenhouse Gas Factories), SoilTreatment project (25 Materials, 2 shifts, 1 per founded camp, needs liquid water), SoilCleaned meter (0–100%, saved in snapshot, shown on meters bar and Planet Map, tints ground toward clean soil), and soil goal (50% clean soil, right after thaw).
+- **Stage 8 (Soil-gated multi-camp plant seeding):** PlantGrowthFactor() scales with SoilCleaned (slowed to 15% on untreated soil, full speed at 70% clean soil). SeedPlants can be run up to once per founded camp (max 6, requires >= 10% clean soil), with +25% spread speed per extra seeded camp.
+- **Stage 11 (Living-planet win & UI):** living win now also requires SoilCleaned >= 70% and MagneticShieldOnline. WinMeters() and MainGamePlanetMapUI updated to display all 8 win meters and all 15 planetary projects cleanly without overlap.
+- **Time skips:** Kept at 12 years per goal with generational handoff; all play between skips stays on continuous real time.
 
