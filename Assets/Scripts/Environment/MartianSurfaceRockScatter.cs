@@ -37,6 +37,15 @@ namespace GameDevTV.RTS.Environment
             public readonly List<Vector2> SupplyXz = new(128);
         }
 
+        public static void Rebuild(PlanetGenerator planet)
+        {
+            if (planet == null) return;
+            var existing = planet.transform.Find(RootName);
+            if (existing != null)
+                Object.Destroy(existing.gameObject);
+            EnsureBuilt(planet);
+        }
+
         public static void EnsureBuilt(PlanetGenerator planet)
         {
             if (planet == null || planet.Config == null) return;
@@ -137,7 +146,7 @@ namespace GameDevTV.RTS.Environment
             FlushChunk(root, pebbleCombines, pebbleMat, "Pebbles");
             FlushChunk(root, mediumCombines, mediumMat, "Rocks");
             FlushChunk(root, boulderCombines, boulderMat, "Boulders");
-            DuplicateWrapCopies(planet, root, mapW, mapH);
+            AttachEdgeChunksToTerrainGhosts(planet, root, mapW, mapH);
 
             Debug.Log(
                 $"[MartianSurfaceRockScatter] pebbles={placedPebbles} medium={placedMedium} boulders={placedBoulders} seed={seed}");
@@ -290,9 +299,9 @@ namespace GameDevTV.RTS.Environment
             combines.Clear();
         }
 
-        static void DuplicateWrapCopies(PlanetGenerator planet, Transform root, float mapW, float mapH)
+        static void AttachEdgeChunksToTerrainGhosts(PlanetGenerator planet, Transform root, float mapW, float mapH)
         {
-            if (root == null) return;
+            if (root == null || planet == null) return;
             var originals = new List<Transform>();
             for (int i = 0; i < root.childCount; i++)
                 originals.Add(root.GetChild(i));
@@ -300,13 +309,13 @@ namespace GameDevTV.RTS.Environment
             foreach (var chunk in originals)
             {
                 if (chunk == null) continue;
-                var bounds = chunk.GetComponent<MeshRenderer>()?.bounds;
-                if (!bounds.HasValue) continue;
-                Vector3 localCenter = planet.transform.InverseTransformPoint(bounds.Value.center);
-                float minX = localCenter.x - bounds.Value.extents.x;
-                float maxX = localCenter.x + bounds.Value.extents.x;
-                float minZ = localCenter.z - bounds.Value.extents.z;
-                float maxZ = localCenter.z + bounds.Value.extents.z;
+                if (!chunk.TryGetComponent<MeshRenderer>(out var srcMr) || srcMr.sharedMaterial == null) continue;
+                var bounds = srcMr.bounds;
+                Vector3 localCenter = planet.transform.InverseTransformPoint(bounds.center);
+                float minX = localCenter.x - bounds.extents.x;
+                float maxX = localCenter.x + bounds.extents.x;
+                float minZ = localCenter.z - bounds.extents.z;
+                float maxZ = localCenter.z + bounds.extents.z;
 
                 for (int gx = -1; gx <= 1; gx++)
                 {
@@ -321,12 +330,45 @@ namespace GameDevTV.RTS.Environment
                             || (gz == 1 && minZ < WrapMargin);
                         if (!xNeeded || !zNeeded) continue;
 
-                        var ghost = Object.Instantiate(chunk.gameObject, root);
-                        ghost.name = chunk.name + " (wrap)";
-                        ghost.transform.localPosition = chunk.localPosition + new Vector3(gx * mapW, 0f, gz * mapH);
+                        Transform ghost = FindTerrainGhost(planet.transform, gx, gz);
+                        if (ghost == null) continue;
+
+                        var dup = Object.Instantiate(chunk.gameObject, ghost, false);
+                        dup.name = chunk.name + " (wrap)";
+                        dup.transform.localPosition = chunk.localPosition - new Vector3(gx * mapW, 0f, gz * mapH);
+                        dup.transform.localRotation = chunk.localRotation;
+                        dup.transform.localScale = chunk.localScale;
+                        if (dup.TryGetComponent<MeshRenderer>(out var mr))
+                            mr.enabled = false;
                     }
                 }
             }
+        }
+
+        static Transform FindTerrainGhost(Transform planet, int gx, int gz)
+        {
+            for (int i = 0; i < planet.childCount; i++)
+            {
+                Transform child = planet.GetChild(i);
+                if (child == null || !child.name.StartsWith("Terrain Ghost", System.StringComparison.Ordinal))
+                    continue;
+                if (TryParseGhostTile(child.name, out int x, out int z) && x == gx && z == gz)
+                    return child;
+            }
+
+            return null;
+        }
+
+        static bool TryParseGhostTile(string name, out int x, out int z)
+        {
+            x = 0;
+            z = 0;
+            int open = name.IndexOf('(');
+            int comma = name.IndexOf(',', open + 1);
+            int close = name.IndexOf(')', comma + 1);
+            if (open < 0 || comma < 0 || close < 0) return false;
+            return int.TryParse(name.Substring(open + 1, comma - open - 1), out x)
+                && int.TryParse(name.Substring(comma + 1, close - comma - 1), out z);
         }
 
         static void BuildPrototypeMeshes(int seed, out Mesh pebble, out Mesh medium, out Mesh boulder)

@@ -101,7 +101,10 @@ namespace GameDevTV.RTS.Environment
                 bool on = near <= reach || soon <= reach;
                 if (on) shown++;
                 if (tile.Renderer != null && tile.Renderer.enabled != on)
+                {
                     tile.Renderer.enabled = on;
+                    SetMarsScatterRenderersEnabled(tile.Renderer.transform, on);
+                }
                 if (tile.Collider != null && tile.Collider.enabled != on)
                     tile.Collider.enabled = on;
             }
@@ -122,10 +125,25 @@ namespace GameDevTV.RTS.Environment
             for (int i = 0; i < tiles.Count; i++)
             {
                 Tile tile = tiles[i];
-                if (tile.Renderer != null) tile.Renderer.enabled = on;
+                if (tile.Renderer != null)
+                {
+                    tile.Renderer.enabled = on;
+                    SetMarsScatterRenderersEnabled(tile.Renderer.transform, on);
+                }
                 if (tile.Collider != null) tile.Collider.enabled = on;
             }
             VisibleTileCount = on ? tiles.Count : 0;
+        }
+
+        static void SetMarsScatterRenderersEnabled(Transform terrainGhost, bool on)
+        {
+            for (int i = 0; i < terrainGhost.childCount; i++)
+            {
+                Transform child = terrainGhost.GetChild(i);
+                if (child == null || !child.name.StartsWith("Mars ", System.StringComparison.Ordinal)) continue;
+                if (child.TryGetComponent<MeshRenderer>(out var mr) && mr.enabled != on)
+                    mr.enabled = on;
+            }
         }
 
         static float DistToRect(float px, float pz, float minX, float maxX, float minZ, float maxZ)

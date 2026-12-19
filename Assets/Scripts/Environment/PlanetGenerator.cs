@@ -286,8 +286,8 @@ namespace GameDevTV.RTS.Environment
                     StartCoroutine(CoReassertPhotoSurface());
             }
 
-            /// <summary>After MainGame landing + board sync — correct flatten center and clear pads.</summary>
-            public void ApplyMainGameSurfaceVisualsAfterCampReady()
+            /// <summary>After landing site is fixed — mesh/collider match enhanced DEM before hex, markers, overlays.</summary>
+            public void ApplyMainGameTerrainReliefAfterLanding()
             {
                 if (Config == null || !Application.isPlaying) return;
                 if (!GameDevTV.RTS.MainGame.MainGameController.IsActive
@@ -296,8 +296,27 @@ namespace GameDevTV.RTS.Environment
 
                 SyncVisibleMeshToEnhancedRelief();
                 EnsureCoarseCollider();
+                RefreshDepositMarkHeights();
+                GroundExistingWorldObjects();
+            }
+
+            /// <summary>Rock scatter after board, buildings, and optional save load (visual only).</summary>
+            public void ApplyMainGameRockScatterAfterCampReady()
+            {
+                if (Config == null || !Application.isPlaying) return;
+                if (!GameDevTV.RTS.MainGame.MainGameController.IsActive
+                    && !GameDevTV.RTS.MainGame.MainGameController.IsMainGamePlayScene())
+                    return;
+
                 MartianSurfaceRockScatter.EnsureBuilt(this);
                 GroundExistingWorldObjects();
+            }
+
+            /// <summary>After MainGame landing + board sync — correct flatten center and clear pads.</summary>
+            public void ApplyMainGameSurfaceVisualsAfterCampReady()
+            {
+                ApplyMainGameTerrainReliefAfterLanding();
+                ApplyMainGameRockScatterAfterCampReady();
             }
 
             void SyncVisibleMeshToEnhancedRelief()
@@ -526,6 +545,9 @@ namespace GameDevTV.RTS.Environment
                     return;
                 CacheDrawnVerts(filter.sharedMesh.vertices);
             }
+
+            /// <summary>Deposit marks and related floats after mesh height resync.</summary>
+            public void RefreshMainGameGroundAlignedVisuals() => RefreshDepositMarkHeights();
 
             void RefreshDepositMarkHeights()
             {
