@@ -230,8 +230,8 @@ namespace GameDevTV.RTS.MainGame
 
 
         // Procedural autonomous cargo flatbed rover (parked when colony HasRover).
-        static readonly Vector3 RoverBesideCommandCenter = new Vector3(4.6f, 0f, 0.4f);
-        static readonly Vector3 RoverOnLandingPad = new Vector3(0.6f, 0f, -1.9f);
+        static readonly Vector3 RoverBesideCommandCenter = CargoRoverVehicleMesh.OutpostRoverBesideCommandCenter;
+        static readonly Vector3 RoverOnLandingPad = CargoRoverVehicleMesh.OutpostRoverOnLandingPad;
 
         static bool CampHasRover()
         {
@@ -274,18 +274,7 @@ namespace GameDevTV.RTS.MainGame
             Prim(PrimitiveType.Cube, t, "SupplyStripe", new Vector3(-1.6f, 1.35f, 0.9f), new Vector3(2.66f, 0.22f, 1.86f), navyMat);
             Prim(PrimitiveType.Cube, t, "CrateA", new Vector3(1.9f, 0.65f, 1.4f), new Vector3(1.0f, 0.8f, 1.0f), amberMat);
             Prim(PrimitiveType.Cube, t, "CrateB", new Vector3(2.3f, 0.55f, 0.2f), new Vector3(0.8f, 0.6f, 0.8f), steelMat);
-            // Parked cargo hauler when the camp owns a rover; blocky primitives remain as fallback.
-            if (!AddParkedCargoRover(t, RoverOnLandingPad, 90f, snapToGround: true))
-            {
-                Prim(PrimitiveType.Cube, t, "RoverBody", new Vector3(0.6f, 0.85f, -1.9f), new Vector3(2.4f, 0.8f, 1.3f), hullMat);
-                Prim(PrimitiveType.Cube, t, "RoverCab", new Vector3(1.2f, 1.45f, -1.9f), new Vector3(1.0f, 0.5f, 1.2f), glassMat);
-                for (int i = 0; i < 4; i++)
-                {
-                    float x = 0.6f + ((i & 1) == 0 ? -0.85f : 0.85f);
-                    float z = -1.9f + ((i & 2) == 0 ? -0.75f : 0.75f);
-                    Prim(PrimitiveType.Cylinder, t, "RoverWheel", new Vector3(x, 0.45f, z), new Vector3(0.7f, 0.12f, 0.7f), navyMat, Quaternion.Euler(90f, 0f, 0f));
-                }
-            }
+            AddParkedCargoRover(t, RoverOnLandingPad, 90f, snapToGround: false);
             // Beacon mast
             Prim(PrimitiveType.Cylinder, t, "BeaconMast", new Vector3(-2.6f, 2.2f, -1.8f), new Vector3(0.14f, 2.0f, 0.14f), steelMat);
             Prim(PrimitiveType.Sphere, t, "BeaconLamp", new Vector3(-2.6f, 4.3f, -1.8f), Vector3.one * 0.45f, amberMat);

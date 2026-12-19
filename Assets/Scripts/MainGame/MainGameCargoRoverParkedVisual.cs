@@ -19,7 +19,6 @@ namespace GameDevTV.RTS.MainGame
         GameObject roverRoot;
         Transform commandPost;
         float nextLook;
-        bool unparented;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         static void Boot()
@@ -74,15 +73,7 @@ namespace GameDevTV.RTS.MainGame
                 return;
             }
             if (roverRoot == null)
-            {
-                roverRoot = CargoRoverVehicleMesh.Spawn(commandPost, Vector3.zero, 0f, snapToGround: false);
-                unparented = false;
-            }
-            if (!unparented)
-            {
-                roverRoot.transform.SetParent(null, true);
-                unparented = true;
-            }
+                roverRoot = CargoRoverVehicleMesh.Spawn(null, Vector3.zero, 0f, snapToGround: false);
             if (!roverRoot.activeSelf) roverRoot.SetActive(true);
             SyncPose();
         }

@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using GameDevTV.RTS.MainGame;
 using GameDevTV.RTS.Player;
 using GameDevTV.RTS.Utilities;
 using UnityEngine;
@@ -14,6 +15,13 @@ namespace GameDevTV.RTS.Units
         public const float WidthMeters = 2.45f;
         public const float LengthMeters = 5.1f;
         public const float WheelRadius = 0.52f;
+        /// <summary>Authored mesh is in metres; camp props use game units (1 m = 0.4 units).</summary>
+        public const float GameUnitsPerMetre = 0.4f;
+
+        public const string OutpostHubChildName = "OutpostHubVisual";
+        public static readonly Vector3 OutpostRoverBesideCommandCenter = new Vector3(4.6f, 0f, 0.4f);
+        public static readonly Vector3 OutpostRoverOnLandingPad = new Vector3(0.6f, 0.27f, -1.9f);
+        public const float OutpostPadDeckLocalY = 0.27f;
 
         static readonly Color Navy = new Color(19f / 255f, 35f / 255f, 71f / 255f);
         static readonly Color MarsOrange = new Color(232f / 255f, 106f / 255f, 44f / 255f);
@@ -55,12 +63,7 @@ namespace GameDevTV.RTS.Units
             yawDegrees = 90f;
             if (commandPost == null) return false;
             if (outpostCamp)
-            {
-                Vector3 local = new Vector3(4.6f, 0f, 0.4f);
-                worldPosition = commandPost.TransformPoint(local);
-                yawDegrees = commandPost.eulerAngles.y + 90f;
-                return true;
-            }
+                return TryGetOutpostParkAnchor(commandPost, out worldPosition, out yawDegrees);
             if (StarshipCommandPostMesh.UseStarship)
             {
                 Vector3 door = StarshipCommandPostMesh.DoorSpot(commandPost, 2);
@@ -80,13 +83,44 @@ namespace GameDevTV.RTS.Units
             return true;
         }
 
+        static bool TryGetOutpostParkAnchor(Transform commandPost, out Vector3 worldPosition, out float yawDegrees)
+        {
+            worldPosition = Vector3.zero;
+            yawDegrees = 90f;
+            var rover = FindSpawnedRover(commandPost);
+            if (rover != null)
+            {
+                worldPosition = rover.position;
+                yawDegrees = rover.eulerAngles.y;
+                return true;
+            }
+            var hub = commandPost.Find(OutpostHubChildName);
+            if (hub == null) return false;
+            bool cc = MainGameOutpostHub.CommandCenterBuilt;
+            Vector3 local = cc ? OutpostRoverBesideCommandCenter : OutpostRoverOnLandingPad;
+            yawDegrees = hub.eulerAngles.y + 90f;
+            worldPosition = hub.TransformPoint(local);
+            if (cc) SnapWorldToGround(ref worldPosition, hub.rotation);
+            return true;
+        }
+
+        public static Transform FindSpawnedRover(Transform commandPost)
+        {
+            if (commandPost == null) return null;
+            var hub = commandPost.Find(OutpostHubChildName);
+            if (hub == null) return null;
+            return hub.Find("CargoRover");
+        }
+
         /// <summary>Spawn the full rover hierarchy under <paramref name="parent"/> (world-upright when parent is the hub root).</summary>
         public static GameObject Spawn(Transform parent, Vector3 localPosition, float yawDegrees, bool snapToGround)
         {
             var root = new GameObject("CargoRover");
-            root.transform.SetParent(parent, false);
+            if (parent != null)
+                root.transform.SetParent(parent, false);
             root.transform.localPosition = localPosition;
             root.transform.localRotation = Quaternion.Euler(0f, yawDegrees, 0f);
+            root.transform.localScale = Vector3.one * GameUnitsPerMetre;
 
             var body = new GameObject("Body");
             body.transform.SetParent(root.transform, false);
@@ -109,22 +143,31 @@ namespace GameDevTV.RTS.Units
         {
             if (root == null || mesh == null) return;
             Vector3 worldPos = root.position;
+            SnapWorldToGround(ref worldPos, root.rotation, root.lossyScale, mesh.bounds);
+            root.position = worldPos;
+        }
+
+        static void SnapWorldToGround(ref Vector3 worldPos, Quaternion worldRot)
+        {
+            SnapWorldToGround(ref worldPos, worldRot, Vector3.one * GameUnitsPerMetre, SharedMesh.bounds);
+        }
+
+        static void SnapWorldToGround(ref Vector3 worldPos, Quaternion worldRot, Vector3 lossyScale, Bounds meshBounds)
+        {
             float groundY = ColonyTileGrid.SampleGroundY(worldPos);
-            Bounds b = mesh.bounds;
-            float rx = Mathf.Max(0.4f, b.extents.x * 0.75f);
-            float rz = Mathf.Max(0.4f, b.extents.z * 0.75f);
-            Quaternion rot = root.rotation;
+            float minYWorld = meshBounds.min.y * lossyScale.y;
+            float rx = Mathf.Max(0.16f, meshBounds.extents.x * lossyScale.x * 0.75f);
+            float rz = Mathf.Max(0.16f, meshBounds.extents.z * lossyScale.z * 0.75f);
             Vector3[] corners =
             {
-                rot * new Vector3(-rx, 0f, -rz),
-                rot * new Vector3( rx, 0f, -rz),
-                rot * new Vector3(-rx, 0f,  rz),
-                rot * new Vector3( rx, 0f,  rz),
+                worldRot * new Vector3(-rx, 0f, -rz),
+                worldRot * new Vector3( rx, 0f, -rz),
+                worldRot * new Vector3(-rx, 0f,  rz),
+                worldRot * new Vector3( rx, 0f,  rz),
             };
             for (int i = 0; i < corners.Length; i++)
                 groundY = Mathf.Max(groundY, ColonyTileGrid.SampleGroundY(worldPos + corners[i]));
-            worldPos.y = groundY - b.min.y;
-            root.position = worldPos;
+            worldPos.y = groundY - minYWorld;
         }
 
         static Material[] BuildMaterials()
@@ -442,9 +485,12 @@ namespace GameDevTV.RTS.Units
                 {
                     int i0 = ring + i * 2;
                     int i1 = ring + ((i + 1) % segments) * 2;
-                    t[sub].Add(i0); t[sub].Add(i1); t[sub].Add(i0 + 1);
-                    t[sub].Add(i1); t[sub].Add(i1 + 1); t[sub].Add(i0 + 1);
+                    t[sub].Add(i0); t[sub].Add(i0 + 1); t[sub].Add(i1);
+                    t[sub].Add(i1); t[sub].Add(i0 + 1); t[sub].Add(i1 + 1);
                 }
+                float hubR = radius * 0.38f;
+                AddCap(Suspension, center + Vector3.right * half, Vector3.right, hubR, segments, Quaternion.identity);
+                AddCap(Suspension, center - Vector3.right * half, -Vector3.right, hubR, segments, Quaternion.identity);
                 // Tread grousers.
                 for (int g = 0; g < 10; g++)
                 {
@@ -509,8 +555,8 @@ namespace GameDevTV.RTS.Units
                 float a = i * Mathf.PI * 2f / seg;
                 verts[i + 1] = new Vector3(Mathf.Cos(a) * 0.14f, 0.05f, Mathf.Sin(a) * 0.14f);
                 tris[i * 3] = 0;
-                tris[i * 3 + 1] = i + 1;
-                tris[i * 3 + 2] = (i + 1) % seg + 1;
+                tris[i * 3 + 1] = (i + 1) % seg + 1;
+                tris[i * 3 + 2] = i + 1;
             }
             discMesh.vertices = verts;
             discMesh.triangles = tris;
