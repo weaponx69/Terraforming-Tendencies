@@ -310,6 +310,8 @@ namespace GameDevTV.RTS.Environment
 
                 MartianSurfaceRockScatter.EnsureBuilt(this);
                 GroundExistingWorldObjects();
+                if (Application.isPlaying)
+                    EnsureWrapStreaming();
             }
 
             /// <summary>After MainGame landing + board sync — correct flatten center and clear pads.</summary>

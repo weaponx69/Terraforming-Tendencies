@@ -42,8 +42,13 @@ namespace GameDevTV.RTS.Environment
             if (planet == null) return;
             var existing = planet.transform.Find(RootName);
             if (existing != null)
+            {
+                existing.gameObject.name = RootName + " PendingDestroy";
                 Object.Destroy(existing.gameObject);
+            }
             EnsureBuilt(planet);
+            if (Application.isPlaying)
+                planet.EnsureWrapStreaming();
         }
 
         public static void EnsureBuilt(PlanetGenerator planet)
@@ -335,7 +340,7 @@ namespace GameDevTV.RTS.Environment
 
                         var dup = Object.Instantiate(chunk.gameObject, ghost, false);
                         dup.name = chunk.name + " (wrap)";
-                        dup.transform.localPosition = chunk.localPosition - new Vector3(gx * mapW, 0f, gz * mapH);
+                        dup.transform.localPosition = chunk.localPosition;
                         dup.transform.localRotation = chunk.localRotation;
                         dup.transform.localScale = chunk.localScale;
                         if (dup.TryGetComponent<MeshRenderer>(out var mr))

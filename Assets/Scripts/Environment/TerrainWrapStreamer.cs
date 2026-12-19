@@ -100,9 +100,10 @@ namespace GameDevTV.RTS.Environment
                 float soon = DistToRect(ahead.x, ahead.z, tile.MinX, tile.MaxX, tile.MinZ, tile.MaxZ);
                 bool on = near <= reach || soon <= reach;
                 if (on) shown++;
-                if (tile.Renderer != null && tile.Renderer.enabled != on)
+                if (tile.Renderer != null)
                 {
-                    tile.Renderer.enabled = on;
+                    if (tile.Renderer.enabled != on)
+                        tile.Renderer.enabled = on;
                     SetMarsScatterRenderersEnabled(tile.Renderer.transform, on);
                 }
                 if (tile.Collider != null && tile.Collider.enabled != on)

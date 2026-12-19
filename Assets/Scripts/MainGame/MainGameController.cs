@@ -309,7 +309,7 @@ namespace GameDevTV.RTS.MainGame
         void RefreshMainGameGroundAlignedVisuals()
         {
             PlanetGenerator.Instance?.RefreshMainGameGroundAlignedVisuals();
-            MainGamePathGroundOverlay.Instance?.FitBoard(this);
+            MainGamePathGroundOverlay.Instance?.RefreshQuadGroundHeight();
         }
 
         public void BeginHorizontalSliceChapter(MainGameHorizontalSlice.Chapter chapter)
