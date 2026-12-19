@@ -437,6 +437,8 @@ namespace GameDevTV.RTS.MainGame
 
         readonly List<int> searchPath = new();
         readonly List<int> clustersClearedThisSearch = new();
+
+        internal List<int> ClustersClearedBuffer => clustersClearedThisSearch;
         readonly List<GameObject> team = new();
         readonly List<Vector3> waypoints = new();
         /// <summary>Next waypoint index along the painted path (0…Count-1). Never wraps backward.</summary>
@@ -1164,7 +1166,6 @@ namespace GameDevTV.RTS.MainGame
 
         void CompleteSearch()
         {
-            IsSearching = false;
             brk = BreakPhase.None;
             var ctrl = MainGameController.Instance;
             ClearTeam();
@@ -1209,6 +1210,7 @@ namespace GameDevTV.RTS.MainGame
                     MainGameRadioChatter.OnIceFound(ctrl.Colony);
             }
 
+            IsSearching = false;
             searchPath.Clear();
             plan = null;
             planPathIndex.Clear();

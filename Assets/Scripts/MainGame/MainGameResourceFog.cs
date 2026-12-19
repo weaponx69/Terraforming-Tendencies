@@ -148,7 +148,13 @@ namespace GameDevTV.RTS.MainGame
             if (!spatialIndexBuilt) BuildSpatialIndex();
 
             RevealNearTile(ctrl, tileIndex);
-            DismissEmptyMysteriesAfterSurvey(ctrl, tileIndex);
+            DismissEmptyMysteriesAfterSurvey(ctrl, tileIndex, ActiveSurveyClusterSink());
+        }
+
+        static List<int> ActiveSurveyClusterSink()
+        {
+            var m = MainGameSurveyMission.Instance;
+            return m != null && m.IsSearching ? m.ClustersClearedBuffer : null;
         }
 
         /// <summary>Survey finished — clear deposit "?" touched by the trail even when tile mapping was off by one hex.</summary>
@@ -193,8 +199,11 @@ namespace GameDevTV.RTS.MainGame
                         && hr.IsDiscovered)
                         continue;
 
-                    NoteSurveyClusterCleared(clearedClusterKeys, nodeCell);
+                    if (IsHeldSecondaryIceWorld(ctrl, node.position)) continue;
+                    bool wasOpen = !node.isExplored;
                     DismissSurveyedMystery(node);
+                    if (wasOpen && node.isExplored)
+                        NoteSurveyClusterCleared(clearedClusterKeys, nodeCell);
                 }
             }
 
@@ -722,7 +731,7 @@ namespace GameDevTV.RTS.MainGame
             }
         }
 
-        static void DismissEmptyMysteriesAfterSurvey(MainGameController ctrl, int centerTile)
+        static void DismissEmptyMysteriesAfterSurvey(MainGameController ctrl, int centerTile, List<int> clearedClusterKeys = null)
         {
             if (ctrl == null || ctrl.Colony == null) return;
             if (!ctrl.TryGetCell(centerTile, out Vector2Int centerCell)) return;
@@ -749,7 +758,11 @@ namespace GameDevTV.RTS.MainGame
                         && hr.IsDiscovered)
                         continue;
 
+                    if (IsHeldSecondaryIceWorld(ctrl, node.position)) continue;
+                    bool wasOpen = !node.isExplored;
                     DismissSurveyedMystery(node);
+                    if (wasOpen && node.isExplored)
+                        NoteSurveyClusterCleared(clearedClusterKeys, nodeCell);
                 }
             }
         }
