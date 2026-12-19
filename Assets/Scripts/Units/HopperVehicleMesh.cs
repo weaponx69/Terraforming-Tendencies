@@ -39,7 +39,7 @@ namespace GameDevTV.RTS.Units
             get
             {
                 if (mats != null && mats[0] != null) return mats;
-                var hull = Lit("HopperHullSteel", new Color(0.76f, 0.78f, 0.81f), 0.82f, 0.58f);
+                var hull = Lit("HopperHullSteel", Color.white, 0.82f, 0.58f);
                 if (hull != null && PanelTexture() != null)
                 {
                     if (hull.HasProperty("_BaseMap")) hull.SetTexture("_BaseMap", panelTex);
@@ -62,6 +62,8 @@ namespace GameDevTV.RTS.Units
         }
 
         public const float FootprintRadiusM = 2.35f;
+        /// <summary>Lowest landing-foot contact in mesh metres (snap uses this, not the engine bell).</summary>
+        public const float FootPadContactY = 0.06f;
 
         public static GameObject CreateInstance(Transform parent, Vector3 localPos, float yawDegrees, bool underRepair)
         {
@@ -164,10 +166,11 @@ namespace GameDevTV.RTS.Units
             d.Cylinder(new Vector3(0f, 2.95f, 0f), 1.08f, 0.12f, Seg, HullSteel);
             d.Ring(new Vector3(0f, 2.35f, 0f), 1.09f, 1.12f, 0.05f, Seg, HullSteel);
             d.Ring(new Vector3(0f, 2.55f, 0f), 1.07f, 1.10f, 0.04f, Seg, HullSteel);
-            d.TaperFrustum(new Vector3(0f, 3.55f, 0f), 0.78f, 0.58f, 1.35f, Seg, HullSteel);
+            // Taper narrows toward the nose; dome base meets the frustum top (rTop = rBot of dome).
+            d.TaperFrustum(new Vector3(0f, 3.82f, 0f), 0.56f, 0.74f, 1.08f, Seg, HullSteel);
             d.HemisphereCap(new Vector3(0f, 4.92f, 0f), 0.56f, Seg, HullSteel);
-            d.Cylinder(new Vector3(0f, 5.18f, 0f), 0.38f, 0.14f, Seg, DarkMatte);
-            d.Cylinder(new Vector3(0f, 5.28f, 0f), 0.44f, 0.06f, Seg, Gunmetal);
+            d.Cylinder(new Vector3(0f, 5.42f, 0f), 0.38f, 0.14f, Seg, DarkMatte);
+            d.Cylinder(new Vector3(0f, 5.52f, 0f), 0.44f, 0.06f, Seg, Gunmetal);
         }
 
         static void BuildExpeditionBands(Draft d)
@@ -178,8 +181,8 @@ namespace GameDevTV.RTS.Units
 
         static void BuildCockpitAndGreebles(Draft d)
         {
-            d.Box(new Vector3(0f, 3.72f, 0.52f), new Vector3(0.42f, 0.30f, 0.06f), DarkMatte);
-            d.Box(new Vector3(0f, 3.72f, 0.56f), new Vector3(0.34f, 0.22f, 0.04f), Glass);
+            d.Box(new Vector3(0f, 3.72f, 0.76f), new Vector3(0.40f, 0.28f, 0.05f), DarkMatte);
+            d.Box(new Vector3(0f, 3.72f, 0.80f), new Vector3(0.32f, 0.20f, 0.035f), Glass);
             d.Box(new Vector3(0.42f, 3.25f, 0.38f), new Vector3(0.06f, 0.55f, 0.42f), HullSteel);
             d.Box(new Vector3(0.45f, 3.05f, 0.38f), new Vector3(0.04f, 0.38f, 0.32f), DarkMatte);
             d.Cylinder(new Vector3(0.48f, 3.55f, 0.38f), 0.025f, 0.55f, 8, Gunmetal);
@@ -188,7 +191,7 @@ namespace GameDevTV.RTS.Units
             d.Cylinder(new Vector3(-0.55f, 4.35f, 0f), 0.035f, 0.95f, 8, Gunmetal);
             d.Box(new Vector3(-0.62f, 4.82f, 0f), new Vector3(0.08f, 0.12f, 0.18f), DarkMatte);
             d.Sphere(new Vector3(-0.62f, 4.92f, 0f), 0.06f, 12, 8, Beacon);
-            float top = 5.35f;
+            float top = 5.58f;
             d.Cylinder(new Vector3(0.25f, top, -0.35f), 0.02f, 0.42f, 6, Gunmetal);
             d.Sphere(new Vector3(0.25f, top + 0.22f, -0.35f), 0.045f, 10, 6, Beacon);
         }
@@ -220,7 +223,8 @@ namespace GameDevTV.RTS.Units
             d.Cylinder(new Vector3(0f, 0.52f, 0f), 0.62f, 0.28f, Seg, Gunmetal);
             d.Ring(new Vector3(0f, 0.42f, 0f), 0.48f, 0.52f, 0.05f, Seg, Gunmetal);
             d.Ring(new Vector3(0f, 0.22f, 0f), 0.54f, 0.58f, 0.04f, Seg, Gunmetal);
-            d.Bell(new Vector3(0f, 0.38f, 0f), 0.34f, 0.58f, 0.88f, Seg, Gunmetal);
+            // Bell stays above foot contact (recessed in the skirt, not the snap point).
+            d.Bell(new Vector3(0f, 0.34f, 0f), 0.32f, 0.50f, 0.30f, Seg, Gunmetal);
             d.Cylinder(new Vector3(0f, 0.48f, 0f), 0.38f, 0.18f, Seg, Gunmetal);
             d.Box(new Vector3(0.22f, 0.58f, 0.12f), new Vector3(0.14f, 0.22f, 0.18f), Gunmetal);
             d.Box(new Vector3(-0.18f, 0.55f, -0.15f), new Vector3(0.12f, 0.18f, 0.14f), Gunmetal);

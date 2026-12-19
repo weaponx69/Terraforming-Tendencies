@@ -122,7 +122,8 @@ namespace GameDevTV.RTS.MainGame
                 Vector3 pos = cc ? OutpostCcOffset : outpost ? OutpostPadOffset : HomePadOffset;
                 float yaw = cc ? OutpostCcYaw : outpost ? OutpostYaw : HomeYaw;
                 HopperVehicleMesh.CreateInstance(root.transform, pos, yaw, repair);
-                SnapToGround(root.transform, pos);
+                bool onOutpostPad = outpost && !cc;
+                SnapToGround(root.transform, pos, onOutpostPad);
             }
             if (hopper != null && !hopper.activeSelf) hopper.SetActive(true);
             shown = true;
@@ -143,24 +144,19 @@ namespace GameDevTV.RTS.MainGame
             return go;
         }
 
-        static void SnapToGround(Transform root, Vector3 localPos)
+        static void SnapToGround(Transform root, Vector3 localPos, bool onOutpostLandingPad)
         {
             var hop = root.Find(HopperVehicleMesh.RootName);
             if (hop == null) return;
             Vector3 world = root.TransformPoint(localPos);
             float groundY = ColonyTileGrid.SampleGroundY(world);
-            bool outpost = MainGameOutpostHub.IsOutpost;
-            if (outpost)
+            if (onOutpostLandingPad)
                 groundY = Mathf.Max(groundY, root.TransformPoint(new Vector3(localPos.x, OutpostDeckLocalY, localPos.z)).y);
-            else if (StarshipCommandPostMesh.LandingPadHeightAt(world, out float padY) && padY > groundY)
+            else if (!MainGameOutpostHub.IsOutpost && StarshipCommandPostMesh.LandingPadHeightAt(world, out float padY) && padY > groundY)
                 groundY = padY;
-            Mesh mesh = HopperVehicleMesh.Mesh;
-            if (mesh == null) return;
             float scale = hop.lossyScale.y;
-            Bounds b = mesh.bounds;
-            Vector3 scaledMin = new Vector3(b.min.x * scale, b.min.y * scale, b.min.z * scale);
-            float rx = Mathf.Max(0.15f, b.extents.x * scale * 0.85f);
-            float rz = Mathf.Max(0.15f, b.extents.z * scale * 0.85f);
+            float rx = HopperVehicleMesh.FootprintRadiusM * scale * 0.72f;
+            float rz = rx;
             Quaternion rot = hop.rotation;
             Vector3[] corners =
             {
@@ -173,12 +169,13 @@ namespace GameDevTV.RTS.MainGame
             {
                 Vector3 p = world + corners[i];
                 float gy = ColonyTileGrid.SampleGroundY(p);
-                if (!outpost && StarshipCommandPostMesh.LandingPadHeightAt(p, out float py) && py > gy) gy = py;
-                else if (outpost)
+                if (onOutpostLandingPad)
                     gy = Mathf.Max(gy, root.TransformPoint(new Vector3(localPos.x, OutpostDeckLocalY, localPos.z)).y);
+                else if (!MainGameOutpostHub.IsOutpost && StarshipCommandPostMesh.LandingPadHeightAt(p, out float py) && py > gy)
+                    gy = py;
                 groundY = Mathf.Max(groundY, gy);
             }
-            float footWorldY = world.y + scaledMin.y;
+            float footWorldY = hop.TransformPoint(new Vector3(0f, HopperVehicleMesh.FootPadContactY, 0f)).y;
             hop.position += Vector3.up * (groundY - footWorldY);
         }
     }
