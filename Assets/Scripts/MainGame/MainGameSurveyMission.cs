@@ -437,8 +437,10 @@ namespace GameDevTV.RTS.MainGame
 
         readonly List<int> searchPath = new();
         readonly List<int> clustersClearedThisSearch = new();
+        bool clusterRecordingActive;
 
         internal List<int> ClustersClearedBuffer => clustersClearedThisSearch;
+        internal bool ClusterRecordingActive => clusterRecordingActive;
         readonly List<GameObject> team = new();
         readonly List<Vector3> waypoints = new();
         /// <summary>Next waypoint index along the painted path (0…Count-1). Never wraps backward.</summary>
@@ -518,6 +520,7 @@ namespace GameDevTV.RTS.MainGame
             searchPath.Clear();
             searchPath.AddRange(path);
             clustersClearedThisSearch.Clear();
+            clusterRecordingActive = true;
             if (days <= 0)
                 days = Mathf.CeilToInt(SearchDaysForPath(path.Count, TileBudget > 0 ? TileBudget : DefaultTileBudget, DefaultDays));
             DaysRequired = Mathf.Max(1f, days);
@@ -1166,6 +1169,7 @@ namespace GameDevTV.RTS.MainGame
 
         void CompleteSearch()
         {
+            IsSearching = false;
             brk = BreakPhase.None;
             var ctrl = MainGameController.Instance;
             ClearTeam();
@@ -1189,6 +1193,7 @@ namespace GameDevTV.RTS.MainGame
                 MainGameResourceFog.FinishSurveyPathDismissals(ctrl, searchPath, clustersClearedThisSearch);
                 ctrl.Colony.OnSurveyClustersCleared(clustersClearedThisSearch);
                 clustersClearedThisSearch.Clear();
+                clusterRecordingActive = false;
                 var iceRevealed = RevealIceDepositsNearPath(ctrl, searchPath);
                 foreach (int tile in iceRevealed)
                     MainGameIceMarkers.Instance?.OnTileRevealed(tile);
@@ -1210,7 +1215,7 @@ namespace GameDevTV.RTS.MainGame
                     MainGameRadioChatter.OnIceFound(ctrl.Colony);
             }
 
-            IsSearching = false;
+            clusterRecordingActive = false;
             searchPath.Clear();
             plan = null;
             planPathIndex.Clear();

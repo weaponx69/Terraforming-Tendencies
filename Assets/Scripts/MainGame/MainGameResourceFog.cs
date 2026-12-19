@@ -154,7 +154,7 @@ namespace GameDevTV.RTS.MainGame
         static List<int> ActiveSurveyClusterSink()
         {
             var m = MainGameSurveyMission.Instance;
-            return m != null && m.IsSearching ? m.ClustersClearedBuffer : null;
+            return m != null && m.ClusterRecordingActive ? m.ClustersClearedBuffer : null;
         }
 
         /// <summary>Survey finished — clear deposit "?" touched by the trail even when tile mapping was off by one hex.</summary>
