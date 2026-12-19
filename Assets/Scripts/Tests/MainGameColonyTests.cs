@@ -5268,7 +5268,10 @@ namespace GameDevTV.RTS.Tests
             var back = MainGameColony.CreateLanding();
             back.ApplySnapshot(snap, t => t.index);
             Assert.IsTrue(back.HasPendingExploreDilemma);
-            Assert.AreEqual(MainGameExploreAnomalyKind.Meteorite, back.PeekExploreDilemma().Kind);
+            var dile = back.PeekExploreDilemma();
+            Assert.AreEqual(MainGameExploreAnomalyKind.Meteorite, dile.Kind);
+            Assert.IsFalse(string.IsNullOrEmpty(dile.Speech));
+            Assert.IsFalse(string.IsNullOrEmpty(dile.OptionA));
         }
 
         [Test]

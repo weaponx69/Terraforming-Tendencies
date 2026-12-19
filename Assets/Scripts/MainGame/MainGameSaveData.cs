@@ -257,6 +257,11 @@ namespace GameDevTV.RTS.MainGame
         public List<int> surveyAnomalyDone = new();
         public int pendingExploreKind;
         public int pendingExploreClusterKey;
+        public string pendingExploreSpeaker = "";
+        public string pendingExploreRole = "";
+        public string pendingExploreSpeech = "";
+        public string pendingExploreOptionA = "";
+        public string pendingExploreOptionB = "";
         // Card hazards (PK Card disasters). hazardsSaved is false in older saves.
         public bool hazardsSaved;
         public int hazardPauseShifts;

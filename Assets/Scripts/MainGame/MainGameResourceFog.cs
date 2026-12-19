@@ -152,7 +152,7 @@ namespace GameDevTV.RTS.MainGame
         }
 
         /// <summary>Survey finished — clear deposit "?" touched by the trail even when tile mapping was off by one hex.</summary>
-        public static void FinishSurveyPathDismissals(MainGameController ctrl, IList<int> path)
+        public static void FinishSurveyPathDismissals(MainGameController ctrl, IList<int> path, List<int> clearedClusterKeys = null)
         {
             if (ctrl == null || path == null || path.Count == 0) return;
             if (!spatialIndexBuilt) BuildSpatialIndex();
@@ -193,6 +193,7 @@ namespace GameDevTV.RTS.MainGame
                         && hr.IsDiscovered)
                         continue;
 
+                    NoteSurveyClusterCleared(clearedClusterKeys, nodeCell);
                     DismissSurveyedMystery(node);
                 }
             }
@@ -214,8 +215,17 @@ namespace GameDevTV.RTS.MainGame
                 }
                 if (!near) continue;
                 if (IsHeldSecondaryIceTile(ctrl, markTile)) continue;
+                NoteSurveyClusterCleared(clearedClusterKeys, markCell);
                 mark.gameObject.SetActive(false);
             }
+        }
+
+        static void NoteSurveyClusterCleared(List<int> clearedClusterKeys, Vector2Int cell)
+        {
+            if (clearedClusterKeys == null) return;
+            int key = MainGameExploreData.PackClusterKey(cell);
+            if (!clearedClusterKeys.Contains(key))
+                clearedClusterKeys.Add(key);
         }
 
         internal static bool TrySurveyTileForGround(MainGameController ctrl, Vector3 ground, out int tileIndex)

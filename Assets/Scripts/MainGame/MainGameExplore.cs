@@ -168,77 +168,17 @@ namespace GameDevTV.RTS.MainGame
             return "Rover recon finished — nothing new in range. Try surveying on foot toward the yellow ? marks.";
         }
 
-        /// <summary>After a Survey Team search finishes (M77). Call before deposit ? dismissals so cluster marks still exist.</summary>
-        public void OnSurveySearchFinished(IList<int> path)
+        /// <summary>After a Survey Team search clears ? clusters (M77). Keys come from <see cref="MainGameResourceFog.FinishSurveyPathDismissals"/>.</summary>
+        public void OnSurveyClustersCleared(IList<int> clusterKeys)
         {
-            if (path == null || path.Count == 0 || ContractCancelled) return;
-            var ctrl = MainGameController.Instance;
-            if (ctrl == null) return;
-            if (!TryClusterKeyFromSurveyPath(ctrl, path, out int key)) return;
-            if (surveyAnomalyDone.Contains(key)) return;
-            pendingExploreDilemma = BuildAnomalyDilemma(key);
-            GameDevTV.RTS.UI.MainGameHUD.Instance?.PresentExploreDilemma(pendingExploreDilemma);
-        }
-
-        static bool TryClusterKeyFromSurveyPath(MainGameController ctrl, IList<int> path, out int key)
-        {
-            key = 0;
-            if (ctrl == null || path == null || path.Count == 0) return false;
-            var pathCells = new HashSet<Vector2Int>();
-            for (int i = 0; i < path.Count; i++)
-                if (ctrl.TryGetCell(path[i], out Vector2Int c)) pathCells.Add(c);
-            if (pathCells.Count == 0) return false;
-
-            int bestD = int.MaxValue;
-            Vector2Int bestCell = default;
-            bool found = false;
-
-            var sm = SectorManager.Instance;
-            if (sm?.Sectors != null)
+            if (clusterKeys == null || clusterKeys.Count == 0 || ContractCancelled) return;
+            foreach (int key in clusterKeys)
             {
-                foreach (var sector in sm.Sectors)
-                {
-                    if (sector?.Nodes == null) continue;
-                    foreach (var node in sector.Nodes)
-                    {
-                        if (node == null || node.isExplored || node.type == SectorNode.NodeType.Nexus) continue;
-                        if (!MainGameSectorDepositBootstrap.IsMysteryNode(node)) continue;
-                        Vector2Int nodeCell = ColonyTileGrid.WorldToCell(node.position);
-                        int d = MinHexDistance(pathCells, nodeCell);
-                        if (d > MainGameResourceFog.SurveyRevealHexRadius || d >= bestD) continue;
-                        bestD = d;
-                        bestCell = nodeCell;
-                        found = true;
-                    }
-                }
+                if (surveyAnomalyDone.Contains(key)) continue;
+                pendingExploreDilemma = BuildAnomalyDilemma(key);
+                GameDevTV.RTS.UI.MainGameHUD.Instance?.PresentExploreDilemma(pendingExploreDilemma);
+                return;
             }
-
-            foreach (var mark in MainGameInteractableIndex.DepositMarks)
-            {
-                if (mark == null) continue;
-                if (!MainGameResourceFog.TrySurveyTileForGround(ctrl, mark.GroundPoint, out int tile)) continue;
-                if (!ctrl.TryGetCell(tile, out Vector2Int markCell)) continue;
-                int d = MinHexDistance(pathCells, markCell);
-                if (d > MainGameResourceFog.SurveyRevealHexRadius || d >= bestD) continue;
-                bestD = d;
-                bestCell = markCell;
-                found = true;
-            }
-
-            if (!found) return false;
-            key = MainGameExploreData.PackClusterKey(bestCell);
-            return true;
-        }
-
-        static int MinHexDistance(HashSet<Vector2Int> pathCells, Vector2Int target)
-        {
-            int best = int.MaxValue;
-            foreach (var pc in pathCells)
-            {
-                int d = ColonyTileGrid.HexDistance(pc, target);
-                if (d < best) best = d;
-            }
-            return best;
         }
 
         MainGameExploreDilemma BuildAnomalyDilemma(int clusterKey)
@@ -354,6 +294,11 @@ namespace GameDevTV.RTS.MainGame
             var pending = pendingExploreDilemma;
             snap.pendingExploreKind = pending != null ? (int)pending.Kind : 0;
             snap.pendingExploreClusterKey = pending?.ClusterKey ?? 0;
+            snap.pendingExploreSpeaker = pending?.Speaker ?? "";
+            snap.pendingExploreRole = pending?.Role ?? "";
+            snap.pendingExploreSpeech = pending?.Speech ?? "";
+            snap.pendingExploreOptionA = pending?.OptionA ?? "";
+            snap.pendingExploreOptionB = pending?.OptionB ?? "";
         }
 
         void RestoreExplore(MainGameColonySnapshot snap)
@@ -368,8 +313,24 @@ namespace GameDevTV.RTS.MainGame
             foreach (int k in snap.surveyAnomalyDone) surveyAnomalyDone.Add(k);
             if (snap.pendingExploreKind != 0)
             {
-                pendingExploreDilemma = BuildAnomalyDilemma(snap.pendingExploreClusterKey);
-                pendingExploreDilemma.Kind = (MainGameExploreAnomalyKind)snap.pendingExploreKind;
+                if (!string.IsNullOrEmpty(snap.pendingExploreSpeech))
+                {
+                    pendingExploreDilemma = new MainGameExploreDilemma
+                    {
+                        Kind = (MainGameExploreAnomalyKind)snap.pendingExploreKind,
+                        ClusterKey = snap.pendingExploreClusterKey,
+                        Speaker = snap.pendingExploreSpeaker ?? "",
+                        Role = snap.pendingExploreRole ?? "",
+                        Speech = snap.pendingExploreSpeech ?? "",
+                        OptionA = snap.pendingExploreOptionA ?? "",
+                        OptionB = snap.pendingExploreOptionB ?? ""
+                    };
+                }
+                else
+                {
+                    pendingExploreDilemma = BuildAnomalyDilemma(snap.pendingExploreClusterKey);
+                    pendingExploreDilemma.Kind = (MainGameExploreAnomalyKind)snap.pendingExploreKind;
+                }
             }
         }
 

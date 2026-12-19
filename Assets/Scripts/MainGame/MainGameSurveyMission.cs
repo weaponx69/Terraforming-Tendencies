@@ -436,6 +436,7 @@ namespace GameDevTV.RTS.MainGame
         public int TileBudget { get; private set; } = DefaultTileBudget;
 
         readonly List<int> searchPath = new();
+        readonly List<int> clustersClearedThisSearch = new();
         readonly List<GameObject> team = new();
         readonly List<Vector3> waypoints = new();
         /// <summary>Next waypoint index along the painted path (0…Count-1). Never wraps backward.</summary>
@@ -514,6 +515,7 @@ namespace GameDevTV.RTS.MainGame
 
             searchPath.Clear();
             searchPath.AddRange(path);
+            clustersClearedThisSearch.Clear();
             if (days <= 0)
                 days = Mathf.CeilToInt(SearchDaysForPath(path.Count, TileBudget > 0 ? TileBudget : DefaultTileBudget, DefaultDays));
             DaysRequired = Mathf.Max(1f, days);
@@ -806,7 +808,7 @@ namespace GameDevTV.RTS.MainGame
             if (plan == null || k != plan.Trail.Count - 1) return;
             var one = new List<int>(searchPath);
             MainGameResourceFog.RevealAlongSurveyPath(ctrl, one);
-            MainGameResourceFog.FinishSurveyPathDismissals(ctrl, one);
+            MainGameResourceFog.FinishSurveyPathDismissals(ctrl, one, clustersClearedThisSearch);
             foreach (int tile in RevealIceDepositsNearPath(ctrl, one))
                 MainGameIceMarkers.Instance?.OnTileRevealed(tile);
             MainGameRevealGhosts.RefreshIceGhostsForRevealedPads();
@@ -1183,8 +1185,9 @@ namespace GameDevTV.RTS.MainGame
                 foreach (int tile in searchPath)
                     MainGameIceMarkers.Instance?.OnTileRevealed(tile);
                 MainGameResourceFog.RevealAlongSurveyPath(ctrl, searchPath);
-                ctrl.Colony.OnSurveySearchFinished(searchPath);
-                MainGameResourceFog.FinishSurveyPathDismissals(ctrl, searchPath);
+                MainGameResourceFog.FinishSurveyPathDismissals(ctrl, searchPath, clustersClearedThisSearch);
+                ctrl.Colony.OnSurveyClustersCleared(clustersClearedThisSearch);
+                clustersClearedThisSearch.Clear();
                 var iceRevealed = RevealIceDepositsNearPath(ctrl, searchPath);
                 foreach (int tile in iceRevealed)
                     MainGameIceMarkers.Instance?.OnTileRevealed(tile);
