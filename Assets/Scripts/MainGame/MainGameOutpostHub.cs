@@ -97,6 +97,7 @@ namespace GameDevTV.RTS.MainGame
         Transform cp;
         GameObject hub;
         int shownState = -1; // 0 pad, 1 command center
+        bool shownRover;
         float nextLook;
         static Material padMat, navyMat, amberMat, steelMat, glassMat, hullMat;
         static Material infHullMat, infSteelMat, infPitMat, infGlassMat, infTrimMat;
@@ -133,6 +134,13 @@ namespace GameDevTV.RTS.MainGame
 
             HideStarshipParts(cp);
             int want = MainGameOutpostHub.CommandCenterBuilt ? 1 : 0;
+            bool wantRover = CampHasRover();
+            if (hub != null && wantRover != shownRover)
+            {
+                Destroy(hub);
+                hub = null;
+                shownState = -1;
+            }
             if (hub == null)
             {
                 var existing = cp.Find(HubChildName);
@@ -143,6 +151,7 @@ namespace GameDevTV.RTS.MainGame
                 if (hub != null) Destroy(hub);
                 hub = want == 1 ? BuildCommandCenter(cp) : BuildLandingPad(cp);
                 shownState = want;
+                shownRover = wantRover;
             }
             if (hub != null && !hub.activeSelf) hub.SetActive(true);
         }
@@ -220,95 +229,20 @@ namespace GameDevTV.RTS.MainGame
         }
 
 
-        // ---- Blender Mars rover (item 72) ----
+        // Procedural autonomous cargo flatbed rover (parked when colony HasRover).
         static readonly Vector3 RoverBesideCommandCenter = new Vector3(4.6f, 0f, 0.4f);
-        static Mesh roverMesh;
-        static Material[] roverMats;
-        static readonly string[] RoverSlotPrefixes = { "Hull", "Steel", "Wheel", "Glass", "Trim", "Panel", "Lamp" };
+        static readonly Vector3 RoverOnLandingPad = new Vector3(0.6f, 0f, -1.9f);
 
-        static Mesh LoadRoverMesh()
+        static bool CampHasRover()
         {
-            if (roverMesh != null) return roverMesh;
-            var src0 = Resources.Load<GameObject>("InflatableBuildings/TT_MarsRover");
-            if (src0 == null) return null;
-            var filter = src0.GetComponentInChildren<MeshFilter>(true);
-            var rend = filter != null ? filter.GetComponent<MeshRenderer>() : null;
-            if (filter == null || filter.sharedMesh == null || rend == null || !filter.sharedMesh.isReadable) return null;
-            var src = filter.sharedMesh;
-            Matrix4x4 m = src0.transform.worldToLocalMatrix * filter.transform.localToWorldMatrix;
-            var verts = src.vertices;
-            var normals = src.normals;
-            for (int i = 0; i < verts.Length; i++) verts[i] = m.MultiplyPoint3x4(verts[i]);
-            bool hasN = normals != null && normals.Length == verts.Length;
-            if (hasN) for (int i = 0; i < normals.Length; i++) normals[i] = m.MultiplyVector(normals[i]).normalized;
-            var slots = new System.Collections.Generic.List<int>[RoverSlotPrefixes.Length];
-            for (int i = 0; i < slots.Length; i++) slots[i] = new System.Collections.Generic.List<int>();
-            var mats = rend.sharedMaterials;
-            for (int sub = 0; sub < src.subMeshCount; sub++)
-            {
-                string n = sub < mats.Length && mats[sub] != null ? mats[sub].name : string.Empty;
-                int slot = 1;
-                for (int k = 0; k < RoverSlotPrefixes.Length; k++)
-                    if (n.StartsWith(RoverSlotPrefixes[k], System.StringComparison.OrdinalIgnoreCase)) { slot = k; break; }
-                slots[slot].AddRange(src.GetTriangles(sub));
-            }
-            var mesh = new Mesh { name = "TT_MarsRover" };
-            mesh.vertices = verts;
-            if (hasN) mesh.normals = normals;
-            var uv = src.uv;
-            if (uv != null && uv.Length == verts.Length) mesh.uv = uv;
-            mesh.subMeshCount = slots.Length;
-            for (int k = 0; k < slots.Length; k++) mesh.SetTriangles(slots[k], k);
-            if (!hasN) mesh.RecalculateNormals();
-            mesh.RecalculateBounds();
-            roverMesh = mesh;
-            return mesh;
+            var c = MainGameController.Instance != null ? MainGameController.Instance.Colony : null;
+            return c != null && c.HasRover;
         }
 
-        /// <summary>Adds the Blender pressurized Mars rover (front = model +Z, yaw turns it). Returns false if the model is missing.</summary>
-        static bool AddMarsRover(Transform parent, Vector3 pos, float yaw, bool snapToGround = false)
+        static bool AddParkedCargoRover(Transform parent, Vector3 pos, float yaw, bool snapToGround = false)
         {
-            var mesh = LoadRoverMesh();
-            if (mesh == null) return false;
-            if (roverMats == null)
-            {
-                roverMats = new[]
-                {
-                    Lit("RoverHull", new Color(0.84f, 0.85f, 0.86f), 0.42f, 0.10f),
-                    Lit("RoverSteel", new Color(0.22f, 0.24f, 0.28f), 0.50f, 0.60f),
-                    Lit("RoverWheel", new Color(0.08f, 0.08f, 0.09f), 0.25f, 0.00f),
-                    Lit("RoverGlass", new Color(0.25f, 0.78f, 0.95f), 0.85f, 0.05f, new Color(0.05f, 0.35f, 0.48f)),
-                    Lit("RoverTrim", new Color(0.90f, 0.46f, 0.14f), 0.42f, 0.25f, new Color(0.22f, 0.07f, 0.02f)),
-                    Lit("RoverSolar", new Color(0.08f, 0.14f, 0.34f), 0.70f, 0.30f),
-                    Lit("RoverLamp", new Color(0.95f, 0.97f, 1.00f), 0.80f, 0.00f, new Color(0.9f, 0.9f, 0.8f)),
-                };
-            }
-            var go = new GameObject("MarsRover");
-            go.transform.SetParent(parent, false);
-            go.transform.localPosition = pos;
-            go.transform.localRotation = Quaternion.Euler(0f, yaw, 0f);
-            go.AddComponent<MeshFilter>().sharedMesh = mesh;
-            go.AddComponent<MeshRenderer>().sharedMaterials = roverMats;
-            if (snapToGround)
-            {
-                Vector3 worldPos = go.transform.position;
-                float groundY = ColonyTileGrid.SampleGroundY(worldPos);
-                Bounds b = mesh.bounds;
-                float rx = Mathf.Max(0.4f, b.extents.x * 0.75f);
-                float rz = Mathf.Max(0.4f, b.extents.z * 0.75f);
-                Quaternion rot = go.transform.rotation;
-                Vector3[] corners =
-                {
-                    rot * new Vector3(-rx, 0f, -rz),
-                    rot * new Vector3( rx, 0f, -rz),
-                    rot * new Vector3(-rx, 0f,  rz),
-                    rot * new Vector3( rx, 0f,  rz),
-                };
-                for (int i = 0; i < corners.Length; i++)
-                    groundY = Mathf.Max(groundY, ColonyTileGrid.SampleGroundY(worldPos + corners[i]));
-                worldPos.y = groundY - b.min.y;
-                go.transform.position = worldPos;
-            }
+            if (!CampHasRover()) return false;
+            CargoRoverVehicleMesh.Spawn(parent, pos, yaw, snapToGround);
             return true;
         }
 
@@ -340,8 +274,8 @@ namespace GameDevTV.RTS.MainGame
             Prim(PrimitiveType.Cube, t, "SupplyStripe", new Vector3(-1.6f, 1.35f, 0.9f), new Vector3(2.66f, 0.22f, 1.86f), navyMat);
             Prim(PrimitiveType.Cube, t, "CrateA", new Vector3(1.9f, 0.65f, 1.4f), new Vector3(1.0f, 0.8f, 1.0f), amberMat);
             Prim(PrimitiveType.Cube, t, "CrateB", new Vector3(2.3f, 0.55f, 0.2f), new Vector3(0.8f, 0.6f, 0.8f), steelMat);
-            // Rover: Blender Mars rover (item 72); the old blocky primitives remain only as a fallback.
-            if (!AddMarsRover(t, new Vector3(0.6f, 0.27f, -1.9f), 90f))
+            // Parked cargo hauler when the camp owns a rover; blocky primitives remain as fallback.
+            if (!AddParkedCargoRover(t, RoverOnLandingPad, 90f, snapToGround: true))
             {
                 Prim(PrimitiveType.Cube, t, "RoverBody", new Vector3(0.6f, 0.85f, -1.9f), new Vector3(2.4f, 0.8f, 1.3f), hullMat);
                 Prim(PrimitiveType.Cube, t, "RoverCab", new Vector3(1.2f, 1.45f, -1.9f), new Vector3(1.0f, 0.5f, 1.2f), glassMat);
@@ -377,8 +311,7 @@ namespace GameDevTV.RTS.MainGame
                 mf.sharedMesh = mesh;
                 var mr = modelGo.AddComponent<MeshRenderer>();
                 mr.sharedMaterials = new[] { infHullMat, infSteelMat, infPitMat, infGlassMat, infTrimMat };
-                // Parked expedition rover beside the Command Center so deployed outposts keep their rover (item 72).
-                AddMarsRover(t, RoverBesideCommandCenter, 90f, snapToGround: true);
+                AddParkedCargoRover(t, RoverBesideCommandCenter, 90f, snapToGround: true);
                 return root;
             }
             return BuildCommandCenterFallback(root, t);
