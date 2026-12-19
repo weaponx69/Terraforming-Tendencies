@@ -168,9 +168,9 @@ namespace GameDevTV.RTS.Units
             d.Ring(new Vector3(0f, 2.55f, 0f), 1.07f, 1.10f, 0.04f, Seg, HullSteel);
             // Taper narrows toward the nose; dome base meets the frustum top (rTop = rBot of dome).
             d.TaperFrustum(new Vector3(0f, 3.82f, 0f), 0.56f, 0.74f, 1.08f, Seg, HullSteel);
-            d.HemisphereCap(new Vector3(0f, 4.92f, 0f), 0.56f, Seg, HullSteel);
-            d.Cylinder(new Vector3(0f, 5.42f, 0f), 0.38f, 0.14f, Seg, DarkMatte);
-            d.Cylinder(new Vector3(0f, 5.52f, 0f), 0.44f, 0.06f, Seg, Gunmetal);
+            d.HemisphereCap(new Vector3(0f, 4.36f, 0f), 0.56f, Seg, HullSteel);
+            d.Cylinder(new Vector3(0f, 5.38f, 0f), 0.38f, 0.14f, Seg, DarkMatte);
+            d.Cylinder(new Vector3(0f, 5.48f, 0f), 0.44f, 0.06f, Seg, Gunmetal);
         }
 
         static void BuildExpeditionBands(Draft d)
