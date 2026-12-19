@@ -156,6 +156,7 @@ namespace GameDevTV.RTS.Environment
                 EnsureSectorResourceNodesPlaced();
                 if (Application.isPlaying)
                     ScheduleNavMeshBakeIfNeeded();
+                RefreshMainGameSurfacePresentation();
                 OnPlanetGenerated?.Invoke();
                 if (ShouldReassertPhotoSurfaceAfterGenerate())
                     StartCoroutine(CoReassertPhotoSurface());
@@ -263,6 +264,7 @@ namespace GameDevTV.RTS.Environment
                 HasGenerated = true;
                 EnsureDrawnHeightCache();
                 RefreshBakedSurfaceMeshNormals();
+                SyncVisibleMeshToEnhancedRelief();
                 EnsureCoarseCollider();
                 EnsureWrapStreaming();
                 RefreshDepositMarkHeights();
@@ -281,9 +283,44 @@ namespace GameDevTV.RTS.Environment
                     GameDevTV.RTS.Player.PlayerInput.EnsureOnMainCameraForSlice();
                     GameDevTV.RTS.Player.PlayerInput.Instance?.RefreshMainGameCameraAfterPlanet();
                 }
+                RefreshMainGameSurfacePresentation();
                 OnPlanetGenerated?.Invoke();
                 if (ShouldReassertPhotoSurfaceAfterGenerate())
                     StartCoroutine(CoReassertPhotoSurface());
+            }
+
+            void SyncVisibleMeshToEnhancedRelief()
+            {
+                if (Config == null || Config.Heightmap == null) return;
+                if (!TryGetComponent<MeshFilter>(out var mf) || mf.sharedMesh == null) return;
+                bool mainGame = Application.isPlaying
+                    && (GameDevTV.RTS.MainGame.MainGameController.IsActive
+                        || GameDevTV.RTS.MainGame.MainGameController.IsMainGamePlayScene());
+                if (!mainGame && !IsMainGamePlacementRun()) return;
+
+                Vector3 landingLocal = transform.InverseTransformPoint(StartingAreaCenter);
+                PlanetSurfaceMeshEnhancement.ResyncMeshHeights(mf.sharedMesh, Config.MapWidth, Config.MapHeight,
+                    CellSize, landingLocal, Config);
+                PlanetSurfaceMeshEnhancement.WeldTorusSeamNormals(mf.sharedMesh, Config.MapWidth, Config.MapHeight);
+                CacheDrawnVerts(mf.sharedMesh.vertices);
+
+                for (int i = 0; i < transform.childCount; i++)
+                {
+                    Transform child = transform.GetChild(i);
+                    if (child == null || !child.name.StartsWith("Terrain Ghost", System.StringComparison.Ordinal))
+                        continue;
+                    if (child.TryGetComponent<MeshFilter>(out var ghostMf))
+                        ghostMf.sharedMesh = mf.sharedMesh;
+                }
+            }
+
+            void RefreshMainGameSurfacePresentation()
+            {
+                bool mainGame = Application.isPlaying
+                    && (GameDevTV.RTS.MainGame.MainGameController.IsActive
+                        || GameDevTV.RTS.MainGame.MainGameController.IsMainGamePlayScene());
+                if (!mainGame && !IsMainGamePlacementRun()) return;
+                MartianSurfaceRockScatter.EnsureBuilt(this);
             }
 
             /// <summary>Asteroids-style torus wrap in planet local space (full flat patch, not landing disk).</summary>
@@ -754,6 +791,8 @@ namespace GameDevTV.RTS.Environment
                 normals[c11] = avgCorner;
             
                 mesh.normals = normals;
+                PlanetSurfaceMeshEnhancement.ApplyCraggyNormals(mesh, width, height);
+                PlanetSurfaceMeshEnhancement.WeldTorusSeamNormals(mesh, width, height);
 
                 GetComponent<MeshFilter>().mesh = mesh;
                 if (TryGetComponent<MeshCollider>(out var heavyCol))
@@ -842,6 +881,7 @@ namespace GameDevTV.RTS.Environment
                 ScheduleNavMeshBakeIfNeeded();
 
                 GroundExistingWorldObjects();
+                RefreshMainGameSurfacePresentation();
 
                 HasGenerated = true;
                 if (TryGetPatchWorldSize(out float torusW, out float torusH))
@@ -913,7 +953,7 @@ namespace GameDevTV.RTS.Environment
                     mat.SetTextureScale("_BumpMap", repeat);
                     mat.EnableKeyword("_NORMALMAP");
                     if (mat.HasProperty("_BumpScale"))
-                        mat.SetFloat("_BumpScale", mainGameSurface ? 1.15f : 0.65f);
+                        mat.SetFloat("_BumpScale", mainGameSurface ? 1.34f : 0.65f);
                 }
                 if (mat.HasProperty("_Smoothness"))
                     mat.SetFloat("_Smoothness", mainGameSurface ? 0.08f : 0.04f);
@@ -992,14 +1032,14 @@ namespace GameDevTV.RTS.Environment
                 && (GameDevTV.RTS.MainGame.MainGameController.IsActive
                     || GameDevTV.RTS.MainGame.MainGameController.IsMainGamePlayScene());
             if (mat.HasProperty("_DetailAlbedoMapScale"))
-                mat.SetFloat("_DetailAlbedoMapScale", mainGameSurface ? 0.62f : 1f);
+                mat.SetFloat("_DetailAlbedoMapScale", mainGameSurface ? 0.78f : 1f);
             if (Config.DetailNormalMap != null && mat.HasProperty("_DetailNormalMap"))
             {
                 Config.DetailNormalMap.wrapMode = TextureWrapMode.Repeat;
                 mat.SetTexture("_DetailNormalMap", Config.DetailNormalMap);
                 mat.SetTextureScale("_DetailNormalMap", repeat);
                 if (mat.HasProperty("_DetailNormalMapScale"))
-                    mat.SetFloat("_DetailNormalMapScale", mainGameSurface ? 0.28f : 0.35f);
+                    mat.SetFloat("_DetailNormalMapScale", mainGameSurface ? 0.40f : 0.35f);
             }
             mat.EnableKeyword("_DETAIL_MULX2");
         }
