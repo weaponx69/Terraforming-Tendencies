@@ -19,7 +19,7 @@ namespace GameDevTV.RTS.MainGame
         GameObject roverRoot;
         Transform commandPost;
         float nextLook;
-        bool shown;
+        bool unparented;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         static void Boot()
@@ -49,6 +49,15 @@ namespace GameDevTV.RTS.MainGame
             if (MainGameOutpostHub.IsOutpost)
             {
                 Hide();
+                if (commandPost == null)
+                    commandPost = StarshipCommandPostMesh.FindCommandPost();
+                var outpostCol = MainGameController.Instance != null ? MainGameController.Instance.Colony : null;
+                if (outpostCol != null && outpostCol.HasRover && commandPost != null
+                    && CargoRoverVehicleMesh.TryGetParkAnchor(commandPost, outpostCamp: true, out Vector3 ap, out float ay))
+                {
+                    LogisticsAnchor = ap;
+                    LogisticsYaw = ay;
+                }
                 return;
             }
             if (Time.unscaledTime < nextLook && commandPost != null) { SyncPose(); return; }
@@ -65,11 +74,17 @@ namespace GameDevTV.RTS.MainGame
                 return;
             }
             if (roverRoot == null)
+            {
                 roverRoot = CargoRoverVehicleMesh.Spawn(commandPost, Vector3.zero, 0f, snapToGround: false);
-            roverRoot.transform.SetParent(null, true);
+                unparented = false;
+            }
+            if (!unparented)
+            {
+                roverRoot.transform.SetParent(null, true);
+                unparented = true;
+            }
             if (!roverRoot.activeSelf) roverRoot.SetActive(true);
             SyncPose();
-            shown = true;
         }
 
         void SyncPose()
@@ -86,7 +101,6 @@ namespace GameDevTV.RTS.MainGame
         void Hide()
         {
             if (roverRoot != null && roverRoot.activeSelf) roverRoot.SetActive(false);
-            shown = false;
         }
     }
 }
