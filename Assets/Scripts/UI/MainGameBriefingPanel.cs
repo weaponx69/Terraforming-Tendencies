@@ -343,7 +343,9 @@ namespace GameDevTV.RTS.UI
             if (card != null) card.SetActive(false);
             var colony = MainGameController.Instance?.Colony;
             colony?.ResolveExploreDilemma(option);
-            MainGameTimeLapse.Instance?.ReleaseBriefingHold();
+            MainGameHUD.Instance?.PresentUpgradeIfPending();
+            if (MainGameHUD.Instance == null || !MainGameHUD.Instance.BriefingBlocksClicks)
+                MainGameTimeLapse.Instance?.ReleaseBriefingHold();
         }
 
         void OnPause()

@@ -1,3 +1,5 @@
+using UnityEngine;
+
 namespace GameDevTV.RTS.MainGame
 {
     /// <summary>M74–M77 Light Explore (approved 2026-12-19): rover recon and survey anomaly constants.</summary>
@@ -8,6 +10,9 @@ namespace GameDevTV.RTS.MainGame
         public const int ReconShifts = 2;
         /// <summary>Hidden deposit pads revealed within this hex range of the Command Post.</summary>
         public const int ReconPadHexRadius = 8;
+
+        /// <summary>Stable cluster id for survey anomalies (works with negative axial coords).</summary>
+        public static int PackClusterKey(Vector2Int cell) => unchecked(cell.x * 1000003 + cell.y);
     }
 
     public enum MainGameExploreAnomalyKind

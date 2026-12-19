@@ -1677,6 +1677,7 @@ namespace GameDevTV.RTS.MainGame
                 TryTriggerMainGameContractGameOver();
             else
             {
+                hud?.PresentExploreDilemmaIfPending(Colony);
                 hud?.PresentUpgradeIfPending();
                 TryCelebrateMainGameVictory();
             }

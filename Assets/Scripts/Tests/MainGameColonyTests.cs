@@ -5210,14 +5210,19 @@ namespace GameDevTV.RTS.Tests
         {
             var c = PlanetReadyColony();
             c.Unlocked.Add(MainGameBuildingId.Aquifer);
-            MainGameCampFlavor.Current = MainGameSectorSpecialty.WarmEquator;
-            Assert.IsFalse(MainGameExplore.CampAllowsIceAquifer(c));
-            MainGameCampFlavor.Current = MainGameSectorSpecialty.MineralHighlands;
-            Assert.IsFalse(MainGameExplore.CampAllowsIceAquifer(c));
-            MainGameCampFlavor.Current = MainGameSectorSpecialty.LowlandBasin;
-            Assert.IsTrue(MainGameExplore.CampAllowsIceAquifer(c));
-            MainGameCampFlavor.Current = MainGameSectorSpecialty.HomeCamp;
-            Assert.IsTrue(MainGameExplore.CampAllowsIceAquifer(c));
+            int eq = SectorIndex(MainGameSectorSpecialty.WarmEquator);
+            int high = SectorIndex(MainGameSectorSpecialty.MineralHighlands);
+            Assert.IsTrue(c.TryFoundCamp(eq));
+            Assert.IsTrue(c.TryFoundCamp(high));
+            var atEq = Load(c.PrepareCampSwitch(eq, GameOf(c, 512), out _, out _));
+            Assert.AreEqual(eq, atEq.ActiveCampIndex);
+            Assert.IsFalse(MainGameExplore.CampAllowsIceAquifer(atEq));
+            var atHigh = Load(c.PrepareCampSwitch(high, GameOf(c, 513), out _, out _));
+            Assert.AreEqual(high, atHigh.ActiveCampIndex);
+            Assert.IsFalse(MainGameExplore.CampAllowsIceAquifer(atHigh));
+            var home = Load(atHigh.PrepareCampSwitch(0, GameOf(atHigh, 514), out _, out _));
+            Assert.AreEqual(0, home.ActiveCampIndex);
+            Assert.IsTrue(MainGameExplore.CampAllowsIceAquifer(home));
         }
 
         [Test]
@@ -5256,6 +5261,14 @@ namespace GameDevTV.RTS.Tests
             c.DebugForceExploreDilemma(MainGameExploreAnomalyKind.Brine);
             c.ResolveExploreDilemma(0);
             Assert.AreEqual(w0 + 2, c.Water, 1e-4f);
+
+            var pending = MainGameColony.CreateLanding();
+            pending.DebugForceExploreDilemma(MainGameExploreAnomalyKind.Meteorite);
+            var snap = pending.CaptureSnapshot(i => new Vector2Int(i, 0));
+            var back = MainGameColony.CreateLanding();
+            back.ApplySnapshot(snap, t => t.index);
+            Assert.IsTrue(back.HasPendingExploreDilemma);
+            Assert.AreEqual(MainGameExploreAnomalyKind.Meteorite, back.PeekExploreDilemma().Kind);
         }
 
         [Test]

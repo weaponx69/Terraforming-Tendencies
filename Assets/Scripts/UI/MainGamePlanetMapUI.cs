@@ -674,7 +674,7 @@ namespace GameDevTV.RTS.UI
                 new Vector2(360f, 50f), new Color(0.2f, 0.36f, 0.5f, 1f), SendSupplies, 18f, out supplyLabel);
             recallButton = MakeButton(box.transform, "Recall Colonist Button", "Recall 1 colonist home", new Vector2(0.5f, 0.5f), new Vector2(370f, -320f),
                 new Vector2(360f, 50f), new Color(0.45f, 0.32f, 0.18f, 1f), Recall, 18f, out recallLabel);
-            reconButton = MakeButton(box.transform, "Rover Recon Button", "Rover recon", new Vector2(0.5f, 0.5f), new Vector2(0f, -380f),
+            reconButton = MakeButton(box.transform, "Rover Recon Button", "Rover recon", new Vector2(0.5f, 0.5f), new Vector2(0f, -300f),
                 new Vector2(420f, 46f), new Color(0.22f, 0.4f, 0.55f, 1f), RoverRecon, 17f, out reconLabel);
             // 2026-12-18: action-button labels stay on one line inside the button (never spill over the text above/below).
             foreach (var bl in new[] { foundLabel, goLabel, supplyLabel, recallLabel, reconLabel })

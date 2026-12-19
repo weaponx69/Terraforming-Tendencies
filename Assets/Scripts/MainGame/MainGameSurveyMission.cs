@@ -1183,6 +1183,7 @@ namespace GameDevTV.RTS.MainGame
                 foreach (int tile in searchPath)
                     MainGameIceMarkers.Instance?.OnTileRevealed(tile);
                 MainGameResourceFog.RevealAlongSurveyPath(ctrl, searchPath);
+                ctrl.Colony.OnSurveySearchFinished(searchPath);
                 MainGameResourceFog.FinishSurveyPathDismissals(ctrl, searchPath);
                 var iceRevealed = RevealIceDepositsNearPath(ctrl, searchPath);
                 foreach (int tile in iceRevealed)
@@ -1203,7 +1204,6 @@ namespace GameDevTV.RTS.MainGame
                     || (!secondFoundBefore && ctrl.Colony.SecondIceObjectiveFound);
                 if (newlyFoundIce)
                     MainGameRadioChatter.OnIceFound(ctrl.Colony);
-                ctrl.Colony.OnSurveySearchFinished(searchPath);
             }
 
             searchPath.Clear();

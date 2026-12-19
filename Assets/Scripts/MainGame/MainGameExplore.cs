@@ -82,6 +82,7 @@ namespace GameDevTV.RTS.MainGame
         {
             var def = ActiveCamp.Def;
             int minerals = 0, iron = 0, regolith = 0, mystery = 0;
+            var ctrl = MainGameController.Instance;
             var sm = SectorManager.Instance;
             if (sm?.Sectors != null)
             {
@@ -91,8 +92,21 @@ namespace GameDevTV.RTS.MainGame
                     foreach (var node in sector.Nodes)
                     {
                         if (node == null || node.type == SectorNode.NodeType.Nexus) continue;
-                        if (!node.isExplored && node.questionMarkGO != null && node.questionMarkGO.activeInHierarchy)
-                        { mystery++; continue; }
+                        if (ctrl != null && MainGameResourceFog.IsActiveMysteryTarget(ctrl, node))
+                        {
+                            mystery++;
+                            continue;
+                        }
+                        if (node.isExplored)
+                        {
+                            bool loot = node.visualGO != null
+                                && node.visualGO.TryGetComponent(out HiddenResource hr)
+                                && hr.IsDiscovered;
+                            if (!loot) continue;
+                        }
+                        else
+                            continue;
+
                         switch (node.type)
                         {
                             case SectorNode.NodeType.Minerals: minerals++; break;
@@ -154,67 +168,77 @@ namespace GameDevTV.RTS.MainGame
             return "Rover recon finished — nothing new in range. Try surveying on foot toward the yellow ? marks.";
         }
 
-        /// <summary>After a Survey Team search finishes (M77).</summary>
+        /// <summary>After a Survey Team search finishes (M77). Call before deposit ? dismissals so cluster marks still exist.</summary>
         public void OnSurveySearchFinished(IList<int> path)
         {
             if (path == null || path.Count == 0 || ContractCancelled) return;
-            if (!TryClusterKeyFromSurvey(path, out int key)) return;
+            var ctrl = MainGameController.Instance;
+            if (ctrl == null) return;
+            if (!TryClusterKeyFromSurveyPath(ctrl, path, out int key)) return;
             if (surveyAnomalyDone.Contains(key)) return;
-            if (!SurveyTouchedDepositCluster(path)) return;
-            surveyAnomalyDone.Add(key);
             pendingExploreDilemma = BuildAnomalyDilemma(key);
             GameDevTV.RTS.UI.MainGameHUD.Instance?.PresentExploreDilemma(pendingExploreDilemma);
         }
 
-        static bool TryClusterKeyFromSurvey(IList<int> path, out int key)
+        static bool TryClusterKeyFromSurveyPath(MainGameController ctrl, IList<int> path, out int key)
         {
-            key = -1;
-            var ctrl = MainGameController.Instance;
-            if (ctrl == null) return false;
-            int bestD = int.MaxValue;
-            foreach (var mark in MainGameInteractableIndex.DepositMarks)
-            {
-                if (mark == null) continue;
-                if (!MainGameResourceFog.TrySurveyTileForGround(ctrl, mark.GroundPoint, out int tile)) continue;
-                if (!ctrl.TryGetCell(tile, out Vector2Int markCell)) continue;
-                for (int i = 0; i < path.Count; i++)
-                {
-                    if (!ctrl.TryGetCell(path[i], out Vector2Int pc)) continue;
-                    int d = ColonyTileGrid.HexDistance(pc, markCell);
-                    if (d > MainGameResourceFog.SurveyRevealHexRadius || d >= bestD) continue;
-                    bestD = d;
-                    key = markCell.x * 4096 + markCell.y;
-                }
-            }
-            return key >= 0;
-        }
-
-        bool SurveyTouchedDepositCluster(IList<int> path)
-        {
-            var ctrl = MainGameController.Instance;
-            if (ctrl == null) return false;
+            key = 0;
+            if (ctrl == null || path == null || path.Count == 0) return false;
             var pathCells = new HashSet<Vector2Int>();
             for (int i = 0; i < path.Count; i++)
                 if (ctrl.TryGetCell(path[i], out Vector2Int c)) pathCells.Add(c);
+            if (pathCells.Count == 0) return false;
+
+            int bestD = int.MaxValue;
+            Vector2Int bestCell = default;
+            bool found = false;
+
+            var sm = SectorManager.Instance;
+            if (sm?.Sectors != null)
+            {
+                foreach (var sector in sm.Sectors)
+                {
+                    if (sector?.Nodes == null) continue;
+                    foreach (var node in sector.Nodes)
+                    {
+                        if (node == null || node.isExplored || node.type == SectorNode.NodeType.Nexus) continue;
+                        if (!MainGameSectorDepositBootstrap.IsMysteryNode(node)) continue;
+                        Vector2Int nodeCell = ColonyTileGrid.WorldToCell(node.position);
+                        int d = MinHexDistance(pathCells, nodeCell);
+                        if (d > MainGameResourceFog.SurveyRevealHexRadius || d >= bestD) continue;
+                        bestD = d;
+                        bestCell = nodeCell;
+                        found = true;
+                    }
+                }
+            }
 
             foreach (var mark in MainGameInteractableIndex.DepositMarks)
             {
                 if (mark == null) continue;
                 if (!MainGameResourceFog.TrySurveyTileForGround(ctrl, mark.GroundPoint, out int tile)) continue;
                 if (!ctrl.TryGetCell(tile, out Vector2Int markCell)) continue;
-                bool near = false;
-                foreach (var pc in pathCells)
-                {
-                    if (ColonyTileGrid.HexDistance(pc, markCell) <= MainGameResourceFog.SurveyRevealHexRadius)
-                    { near = true; break; }
-                }
-                if (!near) continue;
-                if (!mark.gameObject.activeInHierarchy) return true;
-                if (mark.transform.Find("Question")?.GetComponent<TMPro.TextMeshProUGUI>() is { } tmp
-                    && tmp.text != "?")
-                    return true;
+                int d = MinHexDistance(pathCells, markCell);
+                if (d > MainGameResourceFog.SurveyRevealHexRadius || d >= bestD) continue;
+                bestD = d;
+                bestCell = markCell;
+                found = true;
             }
-            return false;
+
+            if (!found) return false;
+            key = MainGameExploreData.PackClusterKey(bestCell);
+            return true;
+        }
+
+        static int MinHexDistance(HashSet<Vector2Int> pathCells, Vector2Int target)
+        {
+            int best = int.MaxValue;
+            foreach (var pc in pathCells)
+            {
+                int d = ColonyTileGrid.HexDistance(pc, target);
+                if (d < best) best = d;
+            }
+            return best;
         }
 
         MainGameExploreDilemma BuildAnomalyDilemma(int clusterKey)
@@ -286,6 +310,7 @@ namespace GameDevTV.RTS.MainGame
             var d = pendingExploreDilemma;
             if (d == null) return;
             pendingExploreDilemma = null;
+            surveyAnomalyDone.Add(d.ClusterKey);
             string note;
             switch (d.Kind)
             {
@@ -326,6 +351,9 @@ namespace GameDevTV.RTS.MainGame
             snap.reconWillSummary = reconWillSummary;
             snap.surveyAnomalyDone.Clear();
             foreach (int k in surveyAnomalyDone) snap.surveyAnomalyDone.Add(k);
+            var pending = pendingExploreDilemma;
+            snap.pendingExploreKind = pending != null ? (int)pending.Kind : 0;
+            snap.pendingExploreClusterKey = pending?.ClusterKey ?? 0;
         }
 
         void RestoreExplore(MainGameColonySnapshot snap)
@@ -338,6 +366,11 @@ namespace GameDevTV.RTS.MainGame
             reconShiftsLeft = snap.reconShiftsLeft;
             reconWillSummary = snap.reconWillSummary;
             foreach (int k in snap.surveyAnomalyDone) surveyAnomalyDone.Add(k);
+            if (snap.pendingExploreKind != 0)
+            {
+                pendingExploreDilemma = BuildAnomalyDilemma(snap.pendingExploreClusterKey);
+                pendingExploreDilemma.Kind = (MainGameExploreAnomalyKind)snap.pendingExploreKind;
+            }
         }
 
         void ResetExploreForNewRun()
