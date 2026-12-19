@@ -65,10 +65,10 @@ If this file and `plans/project_knowledge.md` disagree, follow **this file**.
 
 | ID | Milestone | Acceptance criteria (done when…) |
 |----|-----------|----------------------------------|
-| **M74** | Hide Ice Aquifer card on dry camps | Equatorial Belt & Tharsis: card not in hand; polar/home/hellas unchanged; no new `?` on dry maps; tests: `IcePolicy_*` extended |
+| **M74** | Hide Ice Aquifer card on dry camps | Equatorial Belt & Tharsis: card not in hand; polar/home/hellas unchanged; no new `?` on dry maps; tests: `IcePolicy_*` extended — **built** (`MainGameExplore.CampAllowsIceAquifer`, hand filter in `CardDeckController`, ghosts in `ShouldShowAquiferGhost`) |
 | **M75** | Tharsis glacier **bonus** survey targets | 1–2 optional ice sites reachable only after hopper + extended survey; do not break `HasNearSurfaceIce`; Survey snap files untouched unless Brian unlocks |
-| **M76** | **Rover recon** expedition (short) | Planet map or hand action spends fuel; 1–2 shift timer; reveals sector resource summary OR one hidden pad within N hex of outpost; failure strings if no rover/fuel |
-| **M77** | Anomaly cards | After full survey of a cluster, roll one of 3 scripted anomalies (meteorite fragment, brine pocket, cave) → one-time choice with named crew line; uses crisis-card UI |
+| **M76** | **Rover recon** expedition (short) | Planet map or hand action spends fuel; 1–2 shift timer; reveals sector resource summary OR one hidden pad within N hex of outpost; failure strings if no rover/fuel — **built** (Planet Map **Rover recon** at camp, `MainGameExplore.TryStartRoverRecon`, 2 shifts) |
+| **M77** | Anomaly cards | After full survey of a cluster, roll one of 3 scripted anomalies (meteorite fragment, brine pocket, cave) → one-time choice with named crew line; uses crisis-card UI — **built** (`MainGameBriefingPanel.PresentExploreDilemma`, roll on `OnSurveyClustersCleared` when dismissals clear a `?` cluster) |
 
 #### eXpand
 
@@ -1681,6 +1681,7 @@ First climate-pair join in a sector also pulses ~7% of remaining sector budget (
 | [`MainGamePlanet`](Assets/Scripts/MainGame/MainGamePlanet.cs) / [`MainGamePlanetCamps`](Assets/Scripts/MainGame/MainGamePlanetCamps.cs) | Six sectors, founding, background camps |
 | [`MainGamePlanetWorks`](Assets/Scripts/MainGame/MainGamePlanetWorks.cs) | Terraform projects, goals, win, flora/water visuals |
 | [`MainGameMobility`](Assets/Scripts/MainGame/MainGameMobility.cs) | Rover, hopper, fuel travel gates |
+| [`MainGameExplore`](Assets/Scripts/MainGame/MainGameExplore.cs) | M74–M77: dry-camp aquifer policy, rover recon, survey anomaly cards |
 | [`MainGameResearch`](Assets/Scripts/MainGame/MainGameResearch.cs) / [`MainGameTech`](Assets/Scripts/MainGame/MainGameTech.cs) | Tech tree nodes & gates |
 | [`MainGameHazards`](Assets/Scripts/MainGame/MainGameHazards.cs) | Card/vehicle/project risks |
 | [`MainGameSaveSlots`](Assets/Scripts/MainGame/MainGameSaveSlots.cs) / [`MainGameColonySave`](Assets/Scripts/MainGame/MainGameColonySave.cs) | Slots + full snapshots |

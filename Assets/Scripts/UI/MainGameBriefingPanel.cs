@@ -54,6 +54,11 @@ namespace GameDevTV.RTS.UI
         ScrollRect cardBodyScroll;
         ScrollRect crisisBodyScroll;
         static Sprite circle;
+        bool exploreDilemmaMode;
+        RectTransform dilemmaButtonA;
+        RectTransform dilemmaButtonB;
+        TextMeshProUGUI dilemmaLabelA;
+        TextMeshProUGUI dilemmaLabelB;
 
         public void Build(Transform parent)
         {
@@ -81,6 +86,28 @@ namespace GameDevTV.RTS.UI
         {
             if (colony == null || card == null) return;
             Show(colony, ComposeForAudio(colony, log), shiftChoices: true);
+        }
+
+        /// <summary>M77: survey anomaly — week briefing card with two grounded choices (not crisis full-screen).</summary>
+        public void PresentExploreDilemma(MainGameExploreDilemma dilemma)
+        {
+            if (dilemma == null || card == null) return;
+            exploreDilemmaMode = true;
+            shiftChoiceMode = false;
+            gameOver = false;
+            card.SetActive(true);
+            if (cutscene != null) cutscene.SetActive(false);
+            ApplyPortrait(portraitSuit, portraitHead, portraitVisor, MainGameBriefingTone.Concern);
+            nameText.text = MainGameUiText.SanitizeForTmp($"{dilemma.Speaker}\n{dilemma.Role}");
+            bodyText.text = MainGameUiText.SanitizeForTmp(dilemma.Speech);
+            ResizeSpeechContent(bodyText, cardBodyScroll);
+            FitPanelToSpeech(cardBodyScroll, false);
+            EnsureDilemmaButtons();
+            dilemmaLabelA.text = MainGameUiText.SanitizeForTmp(dilemma.OptionA);
+            dilemmaLabelB.text = MainGameUiText.SanitizeForTmp(dilemma.OptionB);
+            ApplyChoiceButtons();
+            transform.SetAsLastSibling();
+            MainGameTimeLapse.Instance?.HoldForBriefing(true);
         }
 
         /// <summary>Build the Mara week line and advance week-memory without opening the card.</summary>
@@ -114,6 +141,7 @@ namespace GameDevTV.RTS.UI
 
         void Show(MainGameColony colony, MainGameWeekBriefing briefing, bool shiftChoices)
         {
+            exploreDilemmaMode = false;
             memory = new MainGameWeekMemory
             {
                 Satisfaction = colony.Satisfaction,
@@ -147,6 +175,13 @@ namespace GameDevTV.RTS.UI
         void ApplyChoiceButtons()
         {
             bool two = shiftChoiceMode;
+            bool dilemma = exploreDilemmaMode;
+            if (cardContinueButton != null) cardContinueButton.gameObject.SetActive(!dilemma);
+            if (cardPauseButton != null) cardPauseButton.gameObject.SetActive(!dilemma && two);
+            SetSpeedRowVisible(cardSpeedButtons, !dilemma && two);
+            if (dilemmaButtonA != null) dilemmaButtonA.gameObject.SetActive(dilemma);
+            if (dilemmaButtonB != null) dilemmaButtonB.gameObject.SetActive(dilemma);
+            if (dilemma) return;
             string primary = gameOver ? "New game" : two ? "Next 7 days" : "Continue";
             SetPrimaryButton(cardContinueButton, cardContinueLabel, primary, two ? 168f : 140f);
             SetPrimaryButton(cutsceneContinueButton, cutsceneContinueLabel, primary, two ? 168f : 140f);
@@ -233,6 +268,7 @@ namespace GameDevTV.RTS.UI
             if (card != null) card.SetActive(false);
             if (cutscene != null) cutscene.SetActive(false);
             shiftChoiceMode = false;
+            exploreDilemmaMode = false;
             var clock = MainGameTimeLapse.Instance;
             if (runNext) clock?.ArmRunWhenHoldReleases();
             else if (pause) clock?.MarkPauseChoice(); // the report's Pause button: stays paused through a waiting Upgrade screen
@@ -254,8 +290,62 @@ namespace GameDevTV.RTS.UI
 
         void OnBackgroundTap()
         {
-            if (shiftChoiceMode) return;
+            if (shiftChoiceMode || exploreDilemmaMode) return;
             OnContinue();
+        }
+
+        void EnsureDilemmaButtons()
+        {
+            if (dilemmaButtonA != null) return;
+            Transform panel = cardContinueButton != null ? cardContinueButton.parent : null;
+            if (panel == null) return;
+            dilemmaButtonA = MakeDilemmaButton(panel, "Explore Choice A", new Vector2(-200f, 12f), OnExploreChoiceA, out dilemmaLabelA);
+            dilemmaButtonB = MakeDilemmaButton(panel, "Explore Choice B", new Vector2(-16f, 12f), OnExploreChoiceB, out dilemmaLabelB);
+            dilemmaButtonA.gameObject.SetActive(false);
+            dilemmaButtonB.gameObject.SetActive(false);
+        }
+
+        static RectTransform MakeDilemmaButton(Transform parent, string name, Vector2 pos, UnityAction action, out TextMeshProUGUI label)
+        {
+            var go = new GameObject(name);
+            go.transform.SetParent(parent, false);
+            var img = go.AddComponent<Image>();
+            img.color = new Color(0.16f, 0.38f, 0.55f, 1f);
+            var btn = go.AddComponent<Button>();
+            btn.targetGraphic = img;
+            btn.onClick.AddListener(action);
+            var rt = go.GetComponent<RectTransform>();
+            rt.anchorMin = new Vector2(1f, 0f);
+            rt.anchorMax = new Vector2(1f, 0f);
+            rt.pivot = new Vector2(1f, 0f);
+            rt.anchoredPosition = pos;
+            rt.sizeDelta = new Vector2(168f, 36f);
+            label = MakeText(go.transform, "Label", 16f, FontStyles.Bold, Vector2.zero, new Vector2(168f, 36f));
+            label.alignment = TextAlignmentOptions.Center;
+            label.enableAutoSizing = true;
+            label.fontSizeMin = 10f;
+            label.fontSizeMax = 16f;
+            var lrt = label.rectTransform;
+            lrt.anchorMin = Vector2.zero;
+            lrt.anchorMax = Vector2.one;
+            lrt.offsetMin = new Vector2(4f, 2f);
+            lrt.offsetMax = new Vector2(-4f, -2f);
+            return rt;
+        }
+
+        void OnExploreChoiceA() => CloseExploreDilemma(0);
+        void OnExploreChoiceB() => CloseExploreDilemma(1);
+
+        void CloseExploreDilemma(int option)
+        {
+            if (!exploreDilemmaMode) return;
+            exploreDilemmaMode = false;
+            if (card != null) card.SetActive(false);
+            var colony = MainGameController.Instance?.Colony;
+            colony?.ResolveExploreDilemma(option);
+            MainGameHUD.Instance?.PresentUpgradeIfPending();
+            if (MainGameHUD.Instance == null || !MainGameHUD.Instance.BriefingBlocksClicks)
+                MainGameTimeLapse.Instance?.ReleaseBriefingHold();
         }
 
         void OnPause()

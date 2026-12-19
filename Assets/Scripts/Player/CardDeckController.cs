@@ -824,6 +824,7 @@ namespace GameDevTV.RTS.Player
             foreach (MainGameBuildingId id in unlocked)
             {
                 if (id == MainGameBuildingId.None || id == MainGameBuildingId.CommandPost) continue;
+                if (id == MainGameBuildingId.Aquifer && !MainGameExplore.CampAllowsIceAquifer(colony)) continue; // M74 dry camps
                 if (id == MainGameBuildingId.PowerCable) continue; // PK 33: retired card; Connect Power lays cable
                 BlueprintCardSO match = FindMainGameCard(id);
                 if (match != null && !next.Contains(match))

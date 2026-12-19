@@ -15,7 +15,7 @@ namespace GameDevTV.RTS.MainGame
         const float RevealRadius = 14f;
 
         /// <summary>Axial hex distance for deposit / sector reveal around a survey center (not full board).</summary>
-        const int SurveyRevealHexRadius = 3;
+        public const int SurveyRevealHexRadius = 3;
 
         static readonly List<HiddenResource> CachedHidden = new(128);
         static readonly Dictionary<Vector2Int, List<HiddenResource>> HiddenByCell = new(128);
@@ -148,11 +148,17 @@ namespace GameDevTV.RTS.MainGame
             if (!spatialIndexBuilt) BuildSpatialIndex();
 
             RevealNearTile(ctrl, tileIndex);
-            DismissEmptyMysteriesAfterSurvey(ctrl, tileIndex);
+            DismissEmptyMysteriesAfterSurvey(ctrl, tileIndex, ActiveSurveyClusterSink());
+        }
+
+        static List<int> ActiveSurveyClusterSink()
+        {
+            var m = MainGameSurveyMission.Instance;
+            return m != null && m.ClusterRecordingActive ? m.ClustersClearedBuffer : null;
         }
 
         /// <summary>Survey finished — clear deposit "?" touched by the trail even when tile mapping was off by one hex.</summary>
-        public static void FinishSurveyPathDismissals(MainGameController ctrl, IList<int> path)
+        public static void FinishSurveyPathDismissals(MainGameController ctrl, IList<int> path, List<int> clearedClusterKeys = null)
         {
             if (ctrl == null || path == null || path.Count == 0) return;
             if (!spatialIndexBuilt) BuildSpatialIndex();
@@ -193,7 +199,11 @@ namespace GameDevTV.RTS.MainGame
                         && hr.IsDiscovered)
                         continue;
 
+                    if (IsHeldSecondaryIceWorld(ctrl, node.position)) continue;
+                    bool wasOpen = !node.isExplored;
                     DismissSurveyedMystery(node);
+                    if (wasOpen && node.isExplored)
+                        NoteSurveyClusterCleared(clearedClusterKeys, nodeCell);
                 }
             }
 
@@ -214,8 +224,17 @@ namespace GameDevTV.RTS.MainGame
                 }
                 if (!near) continue;
                 if (IsHeldSecondaryIceTile(ctrl, markTile)) continue;
+                NoteSurveyClusterCleared(clearedClusterKeys, markCell);
                 mark.gameObject.SetActive(false);
             }
+        }
+
+        static void NoteSurveyClusterCleared(List<int> clearedClusterKeys, Vector2Int cell)
+        {
+            if (clearedClusterKeys == null) return;
+            int key = MainGameExploreData.PackClusterKey(cell);
+            if (!clearedClusterKeys.Contains(key))
+                clearedClusterKeys.Add(key);
         }
 
         internal static bool TrySurveyTileForGround(MainGameController ctrl, Vector3 ground, out int tileIndex)
@@ -712,7 +731,7 @@ namespace GameDevTV.RTS.MainGame
             }
         }
 
-        static void DismissEmptyMysteriesAfterSurvey(MainGameController ctrl, int centerTile)
+        static void DismissEmptyMysteriesAfterSurvey(MainGameController ctrl, int centerTile, List<int> clearedClusterKeys = null)
         {
             if (ctrl == null || ctrl.Colony == null) return;
             if (!ctrl.TryGetCell(centerTile, out Vector2Int centerCell)) return;
@@ -739,7 +758,11 @@ namespace GameDevTV.RTS.MainGame
                         && hr.IsDiscovered)
                         continue;
 
+                    if (IsHeldSecondaryIceWorld(ctrl, node.position)) continue;
+                    bool wasOpen = !node.isExplored;
                     DismissSurveyedMystery(node);
+                    if (wasOpen && node.isExplored)
+                        NoteSurveyClusterCleared(clearedClusterKeys, nodeCell);
                 }
             }
         }
