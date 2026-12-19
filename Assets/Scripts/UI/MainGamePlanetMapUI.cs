@@ -32,6 +32,8 @@ namespace GameDevTV.RTS.UI
         TextMeshProUGUI goLabel;
         Button recallButton;
         TextMeshProUGUI recallLabel;
+        Button reconButton;
+        TextMeshProUGUI reconLabel;
         // PK 26 Mobility: build the researched rover / hopper.
         Button vehicleButton;
         TextMeshProUGUI vehicleLabel;
@@ -234,6 +236,16 @@ namespace GameDevTV.RTS.UI
             Refresh();
         }
 
+        void RoverRecon()
+        {
+            var c = Colony;
+            if (c == null) return;
+            c.TryStartRoverRecon(new List<string>());
+            noteText.text = MainGameUiText.SanitizeForTmp(c.LastPlanetNote);
+            MainGameHUD.Instance?.Refresh(c);
+            Refresh();
+        }
+
         public void Refresh()
         {
             var c = Colony;
@@ -349,6 +361,23 @@ namespace GameDevTV.RTS.UI
                 string why = c.WhyCannotRecall(selected);
                 recallButton.interactable = why.Length == 0;
                 recallLabel.text = MainGameUiText.SanitizeForTmp(why.Length == 0 ? "Recall 1 colonist home" : why);
+            }
+            bool showRecon = here && sel.Founded;
+            reconButton.gameObject.SetActive(showRecon);
+            if (showRecon)
+            {
+                string rw = c.WhyCannotStartRoverRecon();
+                bool active = c.RoverReconActive;
+                reconButton.interactable = !active && rw.Length == 0;
+                if (active)
+                    reconLabel.text = MainGameUiText.SanitizeForTmp(
+                        $"Rover recon — {c.RoverReconShiftsLeft} shift{(c.RoverReconShiftsLeft == 1 ? "" : "s")} left");
+                else if (rw.Length == 0)
+                    reconLabel.text = MainGameUiText.SanitizeForTmp("Rover recon (2 shifts, fuel)");
+                else
+                    reconLabel.text = MainGameUiText.SanitizeForTmp(rw);
+                if (rw.Length > 0 && string.IsNullOrEmpty(noteText.text))
+                    noteText.text = MainGameUiText.SanitizeForTmp(rw);
             }
             vehicleButton.gameObject.SetActive(false); // replaced by the next-step strip's action button
             RefreshNextStep(c);
@@ -645,8 +674,11 @@ namespace GameDevTV.RTS.UI
                 new Vector2(360f, 50f), new Color(0.2f, 0.36f, 0.5f, 1f), SendSupplies, 18f, out supplyLabel);
             recallButton = MakeButton(box.transform, "Recall Colonist Button", "Recall 1 colonist home", new Vector2(0.5f, 0.5f), new Vector2(370f, -320f),
                 new Vector2(360f, 50f), new Color(0.45f, 0.32f, 0.18f, 1f), Recall, 18f, out recallLabel);
+            // Between action row (bottom ~-345) and the note band (top -387); avoids detail text and recall/supply row.
+            reconButton = MakeButton(box.transform, "Rover Recon Button", "Rover recon", new Vector2(0.5f, 0.5f), new Vector2(0f, -366f),
+                new Vector2(400f, 36f), new Color(0.22f, 0.4f, 0.55f, 1f), RoverRecon, 17f, out reconLabel);
             // 2026-12-18: action-button labels stay on one line inside the button (never spill over the text above/below).
-            foreach (var bl in new[] { foundLabel, goLabel, supplyLabel, recallLabel })
+            foreach (var bl in new[] { foundLabel, goLabel, supplyLabel, recallLabel, reconLabel })
             {
                 bl.textWrappingMode = TextWrappingModes.NoWrap;
                 bl.overflowMode = TextOverflowModes.Ellipsis;

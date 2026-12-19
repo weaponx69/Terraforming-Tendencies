@@ -1240,6 +1240,19 @@ namespace GameDevTV.RTS.UI
             }
         }
 
+        public void PresentExploreDilemma(MainGameExploreDilemma dilemma)
+        {
+            if (MainMenuUI.IsOpen || dilemma == null) return;
+            SetChromeRetracted(false);
+            briefing?.PresentExploreDilemma(dilemma);
+        }
+
+        public void PresentExploreDilemmaIfPending(MainGameColony colony)
+        {
+            if (MainMenuUI.IsOpen || colony == null || !colony.HasPendingExploreDilemma) return;
+            PresentExploreDilemma(colony.PeekExploreDilemma());
+        }
+
         public void ShowOpeningBriefing()
         {
             if (MainMenuUI.IsOpen) return;

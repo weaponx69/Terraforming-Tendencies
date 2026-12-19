@@ -85,6 +85,7 @@ namespace GameDevTV.RTS.MainGame
             c.OutpostCommandCenterBuilt = true;
             message = $"Command Center built at {c.ActiveCamp.Def.Name} ({CommandCenterCost} Materials). It is this outpost's command, comms and power hub.";
             MainGameOutpostHubVisual.Refresh();
+            MainGameHopperCampVisual.Refresh();
             return true;
         }
     }
@@ -173,6 +174,7 @@ namespace GameDevTV.RTS.MainGame
             while (t != null)
             {
                 if (t.name == HubChildName) return true;
+                if (t.name == MainGameHopperCampVisual.VisualChild) return true;
                 t = t.parent;
             }
             return false;

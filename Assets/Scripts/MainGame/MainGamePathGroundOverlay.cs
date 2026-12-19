@@ -64,6 +64,16 @@ namespace GameDevTV.RTS.MainGame
             FitBoard(ctrl);
         }
 
+        /// <summary>Re-sample ground Y for the overlay quad without clearing survey paint.</summary>
+        public void RefreshQuadGroundHeight()
+        {
+            if (quadRenderer == null || tex == null) return;
+            float y = ColonyTileGrid.SampleGroundY(new Vector3(minX + worldW * 0.5f, 0f, minZ + worldH * 0.5f)) + 0.12f;
+            var t = quadRenderer.transform;
+            Vector3 p = t.position;
+            t.position = new Vector3(p.x, y, p.z);
+        }
+
         public void FitBoard(MainGameController ctrl)
         {
             if (ctrl?.Colony == null) return;

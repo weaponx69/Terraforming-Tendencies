@@ -202,12 +202,12 @@ namespace GameDevTV.RTS.MainGame
             var mat = mr.sharedMaterial;
             if (mat.HasProperty("_DetailAlbedoMapScale"))
             {
-                float grit = want >= 2 ? 1.05f : want >= 1 ? 0.82f : 0.68f;
+                float grit = want >= 2 ? 1.12f : want >= 1 ? 0.9f : 0.72f;
                 mat.SetFloat("_DetailAlbedoMapScale", grit);
             }
             if (mat.HasProperty("_BumpScale"))
             {
-                float bump = want >= 2 ? 1.25f : want >= 1 ? 1.15f : 1.05f;
+                float bump = want >= 2 ? 1.42f : want >= 1 ? 1.28f : 1.12f;
                 mat.SetFloat("_BumpScale", bump);
             }
         }

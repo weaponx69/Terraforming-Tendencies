@@ -250,6 +250,18 @@ namespace GameDevTV.RTS.MainGame
         public bool hasHopper;
         public int fuelMethaneBurned;
         public int fuelOxygenBurned;
+        // M74–M77 Light Explore. exploreSaved is false in older saves.
+        public bool exploreSaved;
+        public int reconShiftsLeft;
+        public bool reconWillSummary;
+        public List<int> surveyAnomalyDone = new();
+        public int pendingExploreKind;
+        public int pendingExploreClusterKey;
+        public string pendingExploreSpeaker = "";
+        public string pendingExploreRole = "";
+        public string pendingExploreSpeech = "";
+        public string pendingExploreOptionA = "";
+        public string pendingExploreOptionB = "";
         // Card hazards (PK Card disasters). hazardsSaved is false in older saves.
         public bool hazardsSaved;
         public int hazardPauseShifts;

@@ -286,6 +286,66 @@ namespace GameDevTV.RTS.Environment
                     StartCoroutine(CoReassertPhotoSurface());
             }
 
+            /// <summary>After landing site is fixed — mesh/collider match enhanced DEM before hex, markers, overlays.</summary>
+            public void ApplyMainGameTerrainReliefAfterLanding()
+            {
+                if (Config == null || !Application.isPlaying) return;
+                if (!GameDevTV.RTS.MainGame.MainGameController.IsActive
+                    && !GameDevTV.RTS.MainGame.MainGameController.IsMainGamePlayScene())
+                    return;
+
+                SyncVisibleMeshToEnhancedRelief();
+                EnsureCoarseCollider();
+                RefreshDepositMarkHeights();
+                GroundExistingWorldObjects();
+            }
+
+            /// <summary>Rock scatter after board, buildings, and optional save load (visual only).</summary>
+            public void ApplyMainGameRockScatterAfterCampReady()
+            {
+                if (Config == null || !Application.isPlaying) return;
+                if (!GameDevTV.RTS.MainGame.MainGameController.IsActive
+                    && !GameDevTV.RTS.MainGame.MainGameController.IsMainGamePlayScene())
+                    return;
+
+                MartianSurfaceRockScatter.EnsureBuilt(this);
+                GroundExistingWorldObjects();
+                if (Application.isPlaying)
+                    EnsureWrapStreaming();
+            }
+
+            /// <summary>After MainGame landing + board sync — correct flatten center and clear pads.</summary>
+            public void ApplyMainGameSurfaceVisualsAfterCampReady()
+            {
+                ApplyMainGameTerrainReliefAfterLanding();
+                ApplyMainGameRockScatterAfterCampReady();
+            }
+
+            void SyncVisibleMeshToEnhancedRelief()
+            {
+                if (Config == null || Config.Heightmap == null) return;
+                if (!TryGetComponent<MeshFilter>(out var mf) || mf.sharedMesh == null) return;
+                bool mainGame = Application.isPlaying
+                    && (GameDevTV.RTS.MainGame.MainGameController.IsActive
+                        || GameDevTV.RTS.MainGame.MainGameController.IsMainGamePlayScene());
+                if (!mainGame && !IsMainGamePlacementRun()) return;
+
+                Vector3 landingLocal = transform.InverseTransformPoint(StartingAreaCenter);
+                PlanetSurfaceMeshEnhancement.ResyncMeshHeights(mf.sharedMesh, Config.MapWidth, Config.MapHeight,
+                    CellSize, landingLocal, Config);
+                PlanetSurfaceMeshEnhancement.WeldTorusSeamNormals(mf.sharedMesh, Config.MapWidth, Config.MapHeight);
+                CacheDrawnVerts(mf.sharedMesh.vertices);
+
+                for (int i = 0; i < transform.childCount; i++)
+                {
+                    Transform child = transform.GetChild(i);
+                    if (child == null || !child.name.StartsWith("Terrain Ghost", System.StringComparison.Ordinal))
+                        continue;
+                    if (child.TryGetComponent<MeshFilter>(out var ghostMf))
+                        ghostMf.sharedMesh = mf.sharedMesh;
+                }
+            }
+
             /// <summary>Asteroids-style torus wrap in planet local space (full flat patch, not landing disk).</summary>
             public Vector3 WrapWorldOnPatch(Vector3 worldPos)
             {
@@ -487,6 +547,9 @@ namespace GameDevTV.RTS.Environment
                     return;
                 CacheDrawnVerts(filter.sharedMesh.vertices);
             }
+
+            /// <summary>Deposit marks and related floats after mesh height resync.</summary>
+            public void RefreshMainGameGroundAlignedVisuals() => RefreshDepositMarkHeights();
 
             void RefreshDepositMarkHeights()
             {
@@ -754,6 +817,8 @@ namespace GameDevTV.RTS.Environment
                 normals[c11] = avgCorner;
             
                 mesh.normals = normals;
+                PlanetSurfaceMeshEnhancement.ApplyCraggyNormals(mesh, width, height);
+                PlanetSurfaceMeshEnhancement.WeldTorusSeamNormals(mesh, width, height);
 
                 GetComponent<MeshFilter>().mesh = mesh;
                 if (TryGetComponent<MeshCollider>(out var heavyCol))
@@ -913,7 +978,7 @@ namespace GameDevTV.RTS.Environment
                     mat.SetTextureScale("_BumpMap", repeat);
                     mat.EnableKeyword("_NORMALMAP");
                     if (mat.HasProperty("_BumpScale"))
-                        mat.SetFloat("_BumpScale", mainGameSurface ? 1.15f : 0.65f);
+                        mat.SetFloat("_BumpScale", mainGameSurface ? 1.34f : 0.65f);
                 }
                 if (mat.HasProperty("_Smoothness"))
                     mat.SetFloat("_Smoothness", mainGameSurface ? 0.08f : 0.04f);
@@ -992,14 +1057,14 @@ namespace GameDevTV.RTS.Environment
                 && (GameDevTV.RTS.MainGame.MainGameController.IsActive
                     || GameDevTV.RTS.MainGame.MainGameController.IsMainGamePlayScene());
             if (mat.HasProperty("_DetailAlbedoMapScale"))
-                mat.SetFloat("_DetailAlbedoMapScale", mainGameSurface ? 0.62f : 1f);
+                mat.SetFloat("_DetailAlbedoMapScale", mainGameSurface ? 0.78f : 1f);
             if (Config.DetailNormalMap != null && mat.HasProperty("_DetailNormalMap"))
             {
                 Config.DetailNormalMap.wrapMode = TextureWrapMode.Repeat;
                 mat.SetTexture("_DetailNormalMap", Config.DetailNormalMap);
                 mat.SetTextureScale("_DetailNormalMap", repeat);
                 if (mat.HasProperty("_DetailNormalMapScale"))
-                    mat.SetFloat("_DetailNormalMapScale", mainGameSurface ? 0.28f : 0.35f);
+                    mat.SetFloat("_DetailNormalMapScale", mainGameSurface ? 0.40f : 0.35f);
             }
             mat.EnableKeyword("_DETAIL_MULX2");
         }

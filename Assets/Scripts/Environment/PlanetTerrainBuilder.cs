@@ -10,6 +10,13 @@ namespace GameDevTV.RTS.Environment
     {
         public const string ChildName = "PlanetTerrain";
 
+        /// <summary>Unsharp on DEM — stronger ridge crests without raising locked <see cref="PlanetConfig.HeightAmplitude"/>.</summary>
+        public const float MarsRidgeSharpen = 0.48f;
+
+        /// <summary>Layered/terraced cliff read on steep DEM gradients (0..1 blend).</summary>
+        public const float MarsTerraceBlend = 0.22f;
+        public const int MarsTerraceSteps = 14;
+
         public struct HeightParams
         {
             public float TerrainSize;
@@ -68,8 +75,8 @@ namespace GameDevTV.RTS.Environment
             {
                 float u = Mathf.Clamp01(wx / Mathf.Max(0.001f, p.MapWidthWorld));
                 float v = Mathf.Clamp01(wz / Mathf.Max(0.001f, p.MapHeightWorld));
-                Color c = p.Heightmap.GetPixelBilinear(u, v);
-                float h01 = c.r;
+                float h01 = SampleHeightmap01(p.Heightmap, u, v);
+                h01 = EnhanceMarsHeight01(h01, u, v, p.Heightmap);
                 y = (h01 - 0.5f) * p.HeightAmplitude;
             }
             else
@@ -199,6 +206,41 @@ namespace GameDevTV.RTS.Environment
             var col = go.GetComponent<TerrainCollider>();
             if (col != null) col.terrainData = data;
             return terrain;
+        }
+
+        public static float SampleHeightmap01(Texture2D hm, float u, float v)
+        {
+            if (hm == null) return 0.5f;
+            u = Mathf.Clamp01(u);
+            v = Mathf.Clamp01(v);
+            return hm.GetPixelBilinear(u, v).r;
+        }
+
+        /// <summary>Craggier sedimentary/basalt profiles: unsharp mask + mild crest power + terrace on steep faces.</summary>
+        public static float EnhanceMarsHeight01(float h01, float u, float v, Texture2D hm)
+        {
+            if (hm == null) return h01;
+            float du = 1.5f / Mathf.Max(1, hm.width);
+            float dv = 1.5f / Mathf.Max(1, hm.height);
+            float nL = SampleHeightmap01(hm, u - du, v);
+            float nR = SampleHeightmap01(hm, u + du, v);
+            float nD = SampleHeightmap01(hm, u, v - dv);
+            float nU = SampleHeightmap01(hm, u, v + dv);
+            float blur = (nL + nR + nD + nU) * 0.25f;
+            float sharp = Mathf.Clamp01(h01 + (h01 - blur) * MarsRidgeSharpen);
+
+            float centered = sharp - 0.5f;
+            sharp = 0.5f + Mathf.Sign(centered) * Mathf.Pow(Mathf.Abs(centered) * 2f, 0.78f) * 0.5f;
+
+            float grad = Mathf.Max(Mathf.Abs(h01 - nL), Mathf.Abs(h01 - nR), Mathf.Abs(h01 - nD), Mathf.Abs(h01 - nU));
+            if (grad > 0.035f && MarsTerraceBlend > 0.001f)
+            {
+                float t = Mathf.Clamp01((grad - 0.035f) / 0.14f) * MarsTerraceBlend;
+                float stepped = Mathf.Round(sharp * MarsTerraceSteps) / MarsTerraceSteps;
+                sharp = Mathf.Lerp(sharp, stepped, t);
+            }
+
+            return Mathf.Clamp01(sharp);
         }
 
         static float SampleHills(float wx, float wz, float ox, float oz, float wavelength, float amp)
