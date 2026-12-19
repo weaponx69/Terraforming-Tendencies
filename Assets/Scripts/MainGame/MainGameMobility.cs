@@ -147,6 +147,8 @@ namespace GameDevTV.RTS.MainGame
                 : $"Pressurized rover built ({iron} iron, {mats} Materials). It burns methane and oxygen to carry a crew to a neighboring sector.";
             log?.Add(LastPlanetNote);
             MainGameHopperCampVisual.Refresh();
+            if (v == MainGameVehicle.PressurizedRover)
+                MainGameCargoRoverParkedVisual.Refresh();
             return true;
         }
 

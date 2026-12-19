@@ -3953,6 +3953,22 @@ namespace GameDevTV.RTS.Tests
         }
 
         [Test]
+        public void CargoRoverMesh_IsProceduralFlatbedScale()
+        {
+            var mesh = GameDevTV.RTS.Units.CargoRoverVehicleMesh.SharedMesh;
+            Assert.IsNotNull(mesh);
+            Assert.Greater(mesh.vertexCount, 400);
+            Assert.AreEqual(9, mesh.subMeshCount);
+            Assert.Greater(mesh.bounds.size.x, 2.1f);
+            Assert.Less(mesh.bounds.size.x, 2.8f);
+            Assert.Greater(mesh.bounds.size.z, 4.5f);
+            Assert.Less(mesh.bounds.size.z, 5.6f);
+            var mats = GameDevTV.RTS.Units.CargoRoverVehicleMesh.SharedMaterials;
+            Assert.IsNotNull(mats);
+            Assert.AreEqual(9, mats.Length);
+        }
+
+        [Test]
         public void Mobility_PolarCapsNeedTheHopper_TwoShiftsAndMoreFuel()
         {
             var c = NoVehicleColony();
