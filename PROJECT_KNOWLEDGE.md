@@ -1971,4 +1971,107 @@ Brian t419u (2026-12-11): these are for the next sprint only, not the current pu
   8. Reach breathable air and a living planet.
 - **Camps:** More than one camp is part of terraforming as fast as realistically possible. Camps at the poles, mining regions, and lowlands handle polar CO2, mining, water distribution, and soil treatment. Depending only on winds from one camp would be too slow.
 - **Time:** The in-world terraforming can take about 1,000 years or longer, as realistic estimates allow. The player does not play through that time directly, because time skips jump over huge blocks of it. The existing 12-year jump and generational handoff stay as they are unless Brian changes their length. Continuous real time still applies to play between skips.
-- **Status:** Recorded in this plan only. The goal list in the game code has not been changed, and nothing is committed.
+- **Status:** Recorded in this plan and committed locally in cc35cc01. The goal list in the game code has not been changed. The path plan follows below.
+
+### Realistic path to the end of the game: how the player reaches each goal (PLAN, 2026-12-19, Brian request at 5:58 PM ET)
+- **Request (Brian):** "So, can you brainstorm and build the game around realistically reaching the end of the game? We need a plan on how the player reaches the goals and how. Can you do that?"
+- **Status:** Plan only, for Brian's approval. No gameplay code changed. Every item marked **NEW** or **CHANGE** waits for his approval.
+- **Guiding rule:** Mars is terraformed the fastest way that is still realistic, by working from several camps across the planet, not by waiting for winds to spread everything from one site. The in-world span can be about 1,000 years or longer; time skips jump over it.
+
+#### What exists today (checked in code 2026-12-19)
+- **Sectors (6):** Landing Basin (home), North Polar Cap, South Polar Cap, Tharsis Highlands (minerals), Equatorial Belt (warm, crops), Hellas Lowland (lowland basin). A camp can be founded only next to a sector already held. Founding costs 3 idle crew, 20 Materials and 84 rations, plus the matching vehicle (pressurized rover for neighbors, hopper for the poles).
+- **Projects (11):** Greenhouse-gas factory (a placed building, max 5, +6°C each), Nanorod loft (+30°C, 1), Orbital mirror (+5°C and polar CO2 50% faster, max 2), Polar CO2 release (needs a polar camp, 2 stations per polar camp), Comet / ammonia import (+0.07 atm and +1.5% water ice each), Magnetic shield (L1, cuts air loss about 10×), Seed microbes, Seed lichen, Seed plants, Lowland levee, Move to higher ground.
+- **Research gates:** Greenhouse Gas Factories (also unlocks Polar CO2 release), Nanorod Aerosols, Orbital Engineering (mirror, comet, shield), Microbe Seeding, Outdoor Crops. The orbital mirror, comet and magnetic shield also need EARTH dependence under 50%.
+- **Supply:** background outposts ship goods each tick (Highlands 6 Materials, Lowland 4 Materials, Equator 7 rations or 21 when warm, Polar 8 ice). Supply convoys run on continuous real time on the 4-tier transport ladder: autonomous cargo flatbed, pressurized rover, hopper, Mars rail / maglev.
+- **Goals (25):** First warming −50°C; Polar CO2 0.012 atm; Armstrong limit 0.062 atm; 0°C with standing water; 5°C first plants; then air 0.50, water 10%, population 24, O2 1%, plants 15%, 10°C, air 0.75, water 20%, population 36, O2 5%, plants 30%, 15°C, air 1.00, water 30%, plants 50%, population 48, O2 10%, water 40%, plants 70%; A living planet. Each finished goal opens the Upgrade screen and moves the calendar 12 years.
+- **Win today:** air ≥ 1.00 atm, ≥ 15°C, water ≥ 40%, plants ≥ 70%, O2 ≥ 16% (breathable); population 48 is a goal on the way.
+- **Missing for realism:** no soil / perchlorate meter or cleanup; water is one global percent with no permafrost or lowland collection; mining is only trade, not a goal; the magnetic shield is optional and never a goal; there is no equatorial-cable option.
+
+#### The ordered path, from the end of the prologue to a living planet
+Each stage lists what the player does, what makes it possible, what shows progress, and what is new.
+
+**Stage 1. Warm the planet and thicken the air with greenhouse gases (exists, first goal −50°C).**
+- *Player does:* builds a Science Lab, researches Greenhouse Gas Factories, and places up to 5 Greenhouse-gas factories at the home camp. Later adds the Nanorod loft (Nanorod Aerosols) and, after the first warming goal, up to 2 Orbital mirrors (Orbital Engineering, EARTH under 50%).
+- *Made possible by:* finishing the prologue (Keep Playing opens the Planet Map and Projects box) and having Materials from the Deep-Core Mining Laser and Regolith Processors.
+- *Progress seen:* the temperature meter climbs toward the warming target (−60°C + 6 per factory + 30 for nanorods + 5 per mirror + thicker-air bonus); the report names each source of warming.
+- *Realism:* winds and dust storms spread these gases worldwide, so one site can warm the planet, but slowly. **CHANGE (proposal):** let GHG factories also be placed at outpost camps, so more camps mean faster warming; a single camp still works, only slower.
+
+**Stage 2. Release the polar CO2 with polar camps (exists, second goal 0.012 atm).**
+- *Player does:* researches the Hopper, founds a camp on the North Polar Cap (reaching a neighbor first under the neighbor rule) and later the South Polar Cap, and starts Polar CO2 release stations there (2 per polar camp). Orbital mirrors speed the release by 50%.
+- *Made possible by:* the planet at −55°C or warmer, a founded polar camp, the Greenhouse Gas Factories research, the hopper, and supply convoys keeping the polar camp fed.
+- *Progress seen:* the air meter rises toward 0.012 atm; the polar caps fade on the planet map as CO2 is released.
+- *Realism:* most of Mars's frozen CO2 sits at the poles (mostly the south), so the fastest realistic route is to work there. The polar-camp requirement stays.
+
+**Stage 3. Mine the raw materials terraforming needs (NEW goal, proposed).**
+- *Player does:* founds the Tharsis Highlands mining camp (minerals, iron-rich basalt) and, if wanted, Hellas; runs supply convoys (flatbed, rover, hopper, later rail) to move Materials and iron between camps; builds Regolith Processors and mines at the outposts.
+- *Made possible by:* the Pressurized Rover or Hopper and the transport research; the neighbor rule.
+- *Progress seen:* **NEW** a materials / local industry progress line, and the EARTH dependence meter falling under 50%, which unlocks the orbital mirror, comets and the magnetic shield.
+- *Realism:* terraforming needs gigatons of fluorine, sulfur, nitrogen, carbon and construction material. Unless every deposit is under one base, remote mining outposts and supply lines are needed. The existing outpost trade and EARTH dependence already model this; the new part is making it a visible goal.
+
+**Stage 4. Thicken the air past the Armstrong limit with imported volatiles (exists, goal 0.062 atm).**
+- *Player does:* after the polar goal, researches Orbital Engineering and brings EARTH dependence under 50%, then launches Comet / ammonia imports one at a time (+0.07 atm and +1.5% water ice each). Keeps warming with factories, nanorods and mirrors.
+- *Made possible by:* the polar CO2 goal, Orbital Engineering, EARTH under 50%, and Materials from Stage 3.
+- *Progress seen:* the air meter climbs past 0.062 atm, the pressure where water stops boiling at body heat.
+- *Realism:* Mars's own CO2 tops out near 0.012 atm, so thicker air must come from imported or released volatiles (comets, ammonia, later CO2 baked out of soil and minerals). **Optional NEW:** a "bake CO2 out of soil and carbonates" project at mining camps, tying Stage 3 to air.
+
+**Stage 5. Protect the atmosphere with a magnetic shield (CHANGE: make it a goal, proposed).**
+- *Player does:* builds the Magnetic shield (L1), 120 Materials, after the polar goal, Orbital Engineering and EARTH under 50%. **NEW option:** equatorial superconducting cables around the planet, built out from the Equatorial Belt camp and needing the rail / industry chain, as an alternative shield.
+- *Made possible by:* Stage 3 industry and Orbital Engineering.
+- *Progress seen:* the air-loss line in the planet report drops about tenfold; imported air stops leaking away.
+- *Realism:* without a magnetic field the solar wind strips the air. A global field cannot come from one ground station; it needs a dipole shield at the Mars–Sun L1 point or superconducting cables around the equator. Today the shield is optional and never a goal.
+
+**Stage 6. Thaw and spread liquid water across the planet (exists as goals 0°C with standing water and water 10/20/30/40%; NEW distribution work).**
+- *Player does:* gets the planet to 0°C with air past 0.062 atm. Founds polar camps to melt cap ice faster (each working polar camp adds melt), drills ice at camps, and imports comet ice. Founds the Hellas Lowland camp and builds the Lowland levee or moves the camp to higher ground before seas reach 30% water.
+- *Made possible by:* 0°C and the Armstrong limit; water stands only then.
+- *Progress seen:* the water meter; a sea band rising on the planet map; flood warnings at Hellas at 20% and flooding at 30% without protection.
+- *Realism:* melting ice in one place makes a local lake; water drains toward the northern lowlands (Vastitas Borealis) and much ice stays locked in subsurface permafrost worldwide. **NEW (proposal):** permafrost / water-distribution projects at the lowland and polar camps (melt permafrost, collect and route meltwater), so spreading water rewards several camps instead of only polar camps.
+
+**Stage 7. Clean toxic perchlorates out of the soil across the planet (NEW goal, proposed).**
+- *Player does:* builds soil-treatment works at each camp (for example washing or heating regolith, or microbes that break down perchlorate), starting around the home camp and spreading with each new camp.
+- *Made possible by:* liquid water (washing needs water), materials from Stage 3, and new soil-treatment research (proposed).
+- *Progress seen:* **NEW** a "Soil cleaned %" meter on the planet map and meters line; treated ground around each camp turns from toxic rust to clean soil; untreated ground slows or blocks plants.
+- *Realism:* perchlorates are everywhere in Martian soil, and one base can clean soil only locally. Planet-wide cleanup needs treatment at several camps or slow biological spread, which is why soil is a reason for more camps. Today perchlorates appear only as a resource idea and as the unbuilt "perchlorate dust sickness".
+
+**Stage 8. Seed microbes, lichen and plants (exists, goals 5°C first plants and plants 15/30/50/70%).**
+- *Player does:* seeds microbes once there is 0°C, 0.062 atm and 1% water (Microbe Seeding); seeds lichen after microbes and 3% water; seeds plants after lichen, 5°C and 5% water (Outdoor Crops). Keeps water, warmth and (NEW) clean soil rising so cover spreads.
+- *Made possible by:* Stages 6 and 7.
+- *Progress seen:* plant cover meter; outdoor plants appearing and multiplying; ground greying with microbes and lichen, then greening.
+- *Realism:* wind carries spores and seeds once liquid water is possible, so seeding from several camps spreads life faster. **CHANGE (proposal):** plant spread also depends on the soil-cleaned meter, and seeding can be done from more than one camp.
+
+**Stage 9. Build breathable oxygen (exists, goals O2 1/5/10% and the 16% win line).**
+- *Player does:* keeps microbes, lichen and plants spreading; keeps water, warmth and clean soil up, since plant growth slows when water is low.
+- *Made possible by:* Stage 8.
+- *Progress seen:* the O2 meter rising from 0.16% toward 16%.
+- *Realism:* oxygen is the slowest part, realistically many centuries to over a thousand years, which is where long time skips matter most.
+
+**Stage 10. Grow the population across the camps (exists, goals 24, 36, 48).**
+- *Player does:* builds Habitat Domes and Greenhouses, receives colony ships, grows food, and adds people at outposts.
+- *Progress seen:* population count and the number of camps in the win summary.
+- *Realism:* a living planet is settled from several camps, not one base.
+
+**Stage 11. A living planet (exists, win).**
+- *Win today:* air ≥ 1.00 atm, ≥ 15°C, water ≥ 40%, plants ≥ 70%, O2 ≥ 16%. **CHANGE (proposal):** also require the soil-cleaned goal and the magnetic shield, so every realistic task is finished. Population 48 stays a goal on the way unless Brian wants it in the win.
+
+#### How multiple camps fit
+- **Polar camps (North and South Polar Cap):** release polar CO2 and melt cap ice; the fastest realistic route to thicker air and water.
+- **Mining camps (Tharsis Highlands, Hellas):** supply Materials and iron for factories, vehicles, rails and big orbital projects, and lower EARTH dependence.
+- **Lowland camp (Hellas):** where seas collect first; levees or higher ground; later water routing and soil treatment.
+- **Equatorial Belt:** warmest ground for crops and food; possible site for equatorial superconducting cables.
+- **Home camp (Landing Basin):** industry, research and the greenhouse-gas factories.
+- Supply convoys on continuous real time (flatbed, rover, hopper, rail) tie the camps together.
+
+#### Time skips
+- **Today:** each finished goal triggers a 12-year skip. With 25 goals the calendar runs from 2184 to about 2484 (about 300 years). During a skip, running projects finish, the planet moves most of the way toward what its machines and life are doing, each meter stops short of its next goal, and the next generation takes over.
+- **Plan:** keep the existing 12-year skip and generational handoff unless Brian changes them. Play between skips stays on continuous real time; no new chunked-time mechanics.
+- **PROPOSAL for Brian (not decided):** to cover a realistic span of about 1,000 years or more without adding many goals, later skips (once water and soil work begins, and especially while oxygen builds) could be longer than 12 years, for example decades per skip. The length is Brian's choice.
+- Adding the new goals (mining, soil, shield) adds more skips, which lengthens the in-world calendar even at 12 years each.
+
+#### Exists vs new, summary
+- **Exists:** warming factories, nanorods, mirrors; polar CO2 release with polar camps; comets; L1 magnetic shield (optional); water melt and Hellas flood / levee; microbes, lichen, plants; oxygen; population goals; outpost trade; supply convoys; 12-year skips and generational handoff.
+- **NEW or CHANGE (needs approval):** mining / materials goal; magnetic shield as a goal, plus optional equatorial cables; water distribution / permafrost work; soil perchlorate cleanup goal and meter; plant spread tied to clean soil; GHG factories at outposts; win line including soil and shield; possibly longer later skips.
+
+#### Open choices for Brian
+1. Add the three new goals (mining materials, soil cleanup, magnetic shield) to the goal ladder?
+2. Should the living-planet win also require clean soil and the magnetic shield?
+3. Keep every skip at 12 years, or let later skips be longer so the in-world span reaches about 1,000 years?
+
