@@ -40,6 +40,7 @@ namespace GameDevTV.RTS.Environment
         public static void Rebuild(PlanetGenerator planet)
         {
             if (planet == null) return;
+            DestroyWrapScatterOnTerrainGhosts(planet.transform);
             var existing = planet.transform.Find(RootName);
             if (existing != null)
             {
@@ -346,6 +347,23 @@ namespace GameDevTV.RTS.Environment
                         if (dup.TryGetComponent<MeshRenderer>(out var mr))
                             mr.enabled = false;
                     }
+                }
+            }
+        }
+
+        static void DestroyWrapScatterOnTerrainGhosts(Transform planet)
+        {
+            for (int i = 0; i < planet.childCount; i++)
+            {
+                Transform ghost = planet.GetChild(i);
+                if (ghost == null || !ghost.name.StartsWith("Terrain Ghost", System.StringComparison.Ordinal))
+                    continue;
+                for (int c = ghost.childCount - 1; c >= 0; c--)
+                {
+                    Transform child = ghost.GetChild(c);
+                    if (child == null || !child.name.StartsWith("Mars ", System.StringComparison.Ordinal))
+                        continue;
+                    Object.Destroy(child.gameObject);
                 }
             }
         }
