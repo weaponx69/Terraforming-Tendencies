@@ -1203,6 +1203,7 @@ namespace GameDevTV.RTS.MainGame
                     || (!secondFoundBefore && ctrl.Colony.SecondIceObjectiveFound);
                 if (newlyFoundIce)
                     MainGameRadioChatter.OnIceFound(ctrl.Colony);
+                ctrl.Colony.OnSurveySearchFinished(searchPath);
             }
 
             searchPath.Clear();

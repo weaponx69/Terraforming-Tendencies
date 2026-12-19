@@ -170,6 +170,7 @@ namespace GameDevTV.RTS.MainGame
             FreshCampPending = false;
             ResetWorksForNewRun();
             ResetMobilityForNewRun();
+            ResetExploreForNewRun();
         }
 
         bool IsNextToFoundedSector(int index)
@@ -296,6 +297,7 @@ namespace GameDevTV.RTS.MainGame
         void TickPlanetCamps(List<string> log, List<string> parts)
         {
             TickTravel(log);
+            TickRoverRecon(log);
             foreach (var s in planetSectors)
             {
                 if (!s.Founded) continue;

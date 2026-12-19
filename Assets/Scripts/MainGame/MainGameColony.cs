@@ -881,6 +881,7 @@ namespace GameDevTV.RTS.MainGame
         /// </summary>
         public bool ShouldShowAquiferGhost(int tileIndex)
         {
+            if (!MainGameExplore.CampAllowsIceAquifer(this)) return false;
             if (tileIndex < 0 || tileIndex >= Board.Tiles.Count) return false;
             var t = Board.At(tileIndex);
             if (t.DepositLeft <= 0) return false;

@@ -15,7 +15,7 @@ namespace GameDevTV.RTS.MainGame
         const float RevealRadius = 14f;
 
         /// <summary>Axial hex distance for deposit / sector reveal around a survey center (not full board).</summary>
-        const int SurveyRevealHexRadius = 3;
+        public const int SurveyRevealHexRadius = 3;
 
         static readonly List<HiddenResource> CachedHidden = new(128);
         static readonly Dictionary<Vector2Int, List<HiddenResource>> HiddenByCell = new(128);

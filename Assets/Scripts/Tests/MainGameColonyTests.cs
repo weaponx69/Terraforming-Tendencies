@@ -5206,6 +5206,59 @@ namespace GameDevTV.RTS.Tests
         }
 
         [Test]
+        public void IcePolicy_DryCamp_HidesAquiferFromHandPolicy()
+        {
+            var c = PlanetReadyColony();
+            c.Unlocked.Add(MainGameBuildingId.Aquifer);
+            MainGameCampFlavor.Current = MainGameSectorSpecialty.WarmEquator;
+            Assert.IsFalse(MainGameExplore.CampAllowsIceAquifer(c));
+            MainGameCampFlavor.Current = MainGameSectorSpecialty.MineralHighlands;
+            Assert.IsFalse(MainGameExplore.CampAllowsIceAquifer(c));
+            MainGameCampFlavor.Current = MainGameSectorSpecialty.LowlandBasin;
+            Assert.IsTrue(MainGameExplore.CampAllowsIceAquifer(c));
+            MainGameCampFlavor.Current = MainGameSectorSpecialty.HomeCamp;
+            Assert.IsTrue(MainGameExplore.CampAllowsIceAquifer(c));
+        }
+
+        [Test]
+        public void RoverRecon_RequiresRoverAndFuel_ThenFinishesInTwoShifts()
+        {
+            var c = NoVehicleColony();
+            StringAssert.Contains("rover", c.WhyCannotStartRoverRecon().ToLower());
+            c.DebugGiveVehicles(true, false);
+            StringAssert.Contains("fuel", c.WhyCannotStartRoverRecon().ToLower());
+            c.AddStock(MainGameResourceId.Methane, 20);
+            c.AddStock(MainGameResourceId.Oxidizer, 20);
+            Assert.IsTrue(c.TryStartRoverRecon());
+            Assert.IsTrue(c.RoverReconActive);
+            Assert.AreEqual(MainGameExploreData.ReconShifts, c.RoverReconShiftsLeft);
+            for (int i = 0; i < MainGameExploreData.ReconShifts; i++) c.EndWeek();
+            Assert.IsFalse(c.RoverReconActive);
+
+            var snap = c.CaptureSnapshot(i => new Vector2Int(i, 0));
+            snap.exploreSaved = true;
+            snap.reconShiftsLeft = 1;
+            var back = MainGameColony.CreateLanding();
+            back.ApplySnapshot(snap, t => t.index);
+            Assert.AreEqual(1, back.RoverReconShiftsLeft);
+        }
+
+        [Test]
+        public void ExploreAnomaly_MeteoriteAndBrineChoices_ChangeStocks()
+        {
+            var c = PlanetReadyColony();
+            int iron0 = c.GetStock(MainGameResourceId.Iron);
+            c.DebugForceExploreDilemma(MainGameExploreAnomalyKind.Meteorite);
+            c.ResolveExploreDilemma(0);
+            Assert.AreEqual(iron0 + 3, c.GetStock(MainGameResourceId.Iron));
+
+            float w0 = c.Water;
+            c.DebugForceExploreDilemma(MainGameExploreAnomalyKind.Brine);
+            c.ResolveExploreDilemma(0);
+            Assert.AreEqual(w0 + 2, c.Water, 1e-4f);
+        }
+
+        [Test]
         public void Co2Collector_NoEngineerOrGeneralist_OrDarkInStorm_GathersNothing()
         {
             var c = MainGameColony.CreateLanding();
