@@ -489,8 +489,10 @@ namespace GameDevTV.RTS.Units
                     t[sub].Add(i1); t[sub].Add(i0 + 1); t[sub].Add(i1 + 1);
                 }
                 float hubR = radius * 0.38f;
-                AddCap(Suspension, center + Vector3.right * half, Vector3.right, hubR, segments, Quaternion.identity);
-                AddCap(Suspension, center - Vector3.right * half, -Vector3.right, hubR, segments, Quaternion.identity);
+                // Hub caps lie in YZ (axle along X); cap rim math uses XZ with a +90° Z twist.
+                Quaternion hubAlign = Quaternion.AngleAxis(90f, Vector3.forward);
+                AddCap(Suspension, center + Vector3.right * half, Vector3.right, hubR, segments, hubAlign);
+                AddCap(Suspension, center - Vector3.right * half, -Vector3.right, hubR, segments, hubAlign);
                 // Tread grousers.
                 for (int g = 0; g < 10; g++)
                 {
