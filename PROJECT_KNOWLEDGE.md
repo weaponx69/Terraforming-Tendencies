@@ -1,6 +1,6 @@
 ### Terraforming Tendencies — Project Knowledge & Architecture Notes
 
-**Agents:** Do not read this file end-to-end. Start at [`AGENTS.md`](AGENTS.md) (task router). Default skim: **§0** + **§2**, plus **How we change things**, **Current game**, **Open bugs**, and **Proposed changes**. Cursor rules (`vertical-slice`, `player-verify`, `rts-perf-budget`, `prologue-step-order-locked`, `survey-team-snap-locked`) load automatically.
+**Agents:** Do not read this file end-to-end. Start at [`AGENTS.md`](AGENTS.md) (task router). Default skim: **Mars 4X vision** + **Implementation baseline (`80cd35f4`)**, then **§0** + **§2**, plus **How we change things**, **Current game**, **Open bugs**, **Proposed changes**, and **Mars 4X phased roadmap**. Cursor rules (`vertical-slice`, `player-verify`, `rts-perf-budget`, `prologue-step-order-locked`, `survey-team-snap-locked`) load automatically.
 
 **📚 Central Hub Documentation**
 * **Agent entry:** [`AGENTS.md`](AGENTS.md)
@@ -15,6 +15,94 @@ If this file and `plans/project_knowledge.md` disagree, follow **this file**.
 
 **Visible files:** New designs go in `docs/specs/`. Do not add a second living plan. Do not write owner-facing docs under a folder or file whose name starts with `.` (`.summer/`, `.cursor/`, and the rest) except maintaining [`.cursor/rules/`](.cursor/rules/). See [`AGENTS.md`](AGENTS.md).
 
+---
+
+## Mars 4X vision (product frame)
+
+**Genre:** A grounded **Mars colony & terraforming 4X** played as one continuous run — explore a hostile planet, expand across sectors, exploit individual resources and industry, and overcome escalating hazards (and later, human rivalries) until Mars is a living, breathable world.
+
+**Player surface (Brian t926u — locked design pillar):** **Frostpunk 2–style simplification on the surface.** Under the hood the sim stays deep (stocks, power kW, crew skills, planet physics, multi-camp snapshots), but the player meets it through **guided objectives**, **one clear “DO THIS” line**, **meaningful dilemmas** (power vs food vs expedition fuel), and **colonist voice** — not menu-fighting or spreadsheet micromanagement. New systems must route through the existing HUD layers (banner objective, yellow hint, white/status scrollbox, complaint bubble, Upgrade juncture, briefing cards).
+
+**Platform & ship target:** **Native desktop** — Windows, macOS, and Linux (Unity player builds; see `Assets/Editor/TTFellowshipBuilds.cs`). **Target launch:** **Early 2028 / Q1 2028**. WebGL remains a playtest/distro channel (Boot + Addressables fast boot, `TTWebGLFastBoot`); it is not the primary ship target.
+
+**Brian’s direction note (t701u/t702u):** long-term framing may lean **Civ-like expansion** more than pure Frostpunk narrative — record that here; do not rip out the guided-UX pillar without Brian’s explicit approval.
+
+**Authority split:** **This file** owns run rules, milestones, and architecture. [`GDD.md`](GDD.md) is lore and tone only. If they disagree on mechanics, **this file wins**.
+
+### The four pillars (how features map)
+
+| Pillar | Player fantasy | Already in the build (through `80cd35f4`) | Next (see phased queue below) |
+|--------|----------------|---------------------------------------------|-------------------------------|
+| **eXplore** | Survey-as-puzzle, fog-of-war, anomalies | Locked Survey Team snap; `?` clusters; Orbital Scan (research-gated); deposit silhouettes; ice/regolith/iron pads; geologic ice by sector (PK 26a); planet map; rover visual on outpost pad | Rover **gameplay** (scout expeditions), sector anomalies, Tharsis glacier bonus sites, dry-camp Aquifer card hiding, scan progression tiers |
+| **eXpand** | Multi-camp Mars, claim ground, move crew & supplies | Six planet-map sectors; playable outposts + camp switch; founding/supply costs; mobility (rover/hopper + fuel); trade routes; OUTPOST SETUP 4-step guide; inflatable Command Center + Mars rover mesh | Sector **claim** UI, inter-camp convoys on the tactical map, logistics lines visible, population-48 growth hooks, rival claim contests (item 21) |
+| **eXploit** | Typed stocks, mines, power, food/O₂ loops, research, terraform industry | `MainGameResourceId` stocks; Deep-Core / Iron / Regolith mines; Regolith Processor; CO2 Collector + Sabatier; Science Lab research tree; kW power grid + cables + Best Power Routing; GHG Factory on-map (HGW-190); 25-goal terraform ladder + project cards; per-colonist Upgrade Points | PK **25b** remainder (hematite, sulfates, clays, selector); **refining chains**; on-hex GHG/plant plumbing; corporate catalog (26e); moderate-content buildings (Heater, Pump, …) |
+| **eXterminate / Overcome** | Mars and the contract push back | Prologue dust storm; faith/satisfaction cancel; post-contract E5; per-card hazards + stacking strain (`MainGameHazards`); equipment breakdown repair; flood in Hellas | Late-round event deck (B-R2 partial); solar radiation shelter; perchlorate sickness; rival sabotage (21); colonist factions (20); medical/morale crises as guided dilemmas |
+
+### Implementation baseline — verified through commit `80cd35f4`
+
+**Do not list the following as unbuilt.** They are in the tree at or before `80cd35f4` (Fellowship desktop build fixes, outpost/power/FMV, inflatable Command Center, setup guide, rover art, starter rations, etc.).
+
+| Layer | Shipped highlights |
+|-------|---------------------|
+| **Opening contract** | Locked prologue steps **0–6** (`MainGameColony.StoryCheck`); `BedsGoal = 20` in code today (`MainGameData.BedsGoal`); second-ice hold; dust storm chapter |
+| **Crew & UX** | 7 traits, skills 1–4 + XP, rotation, complaints, Upgrade junctures, per-colonist Upgrade Points (item 19); autonomous colonist brain (42C); EVA/indoor rules (27); spectate + F control (28); Starship interior + cutaway (42D); airlock/lift (42A); walk steering (42B) |
+| **Economy** | Materials build currency; mines on pads; finite Deep-Core deposit; Regolith Processor (+3 Mat, +1 Iron/shift); ice → Processor (4 ice/shift) → air; greenhouses + ship hydro |
+| **Power** | kW pools, cables, storm rules, ship battery history superseded by real kW (item 43+); NO POWER markers; Apply Best Power Route (HGW-188) |
+| **Planet** | Keep Playing → **25-goal** terraform ladder with 12-year skips; six win meters incl. **O₂ ≥ 16%** and **48 people**; planet map projects + trade; green-end visuals + climate skybox |
+| **Multi-camp** | Found / switch / recall; per-camp saves; `MainGameOutpostSetupGuide`; inflatable CC + parked rover; outpost crew/food fixes (69–73) |
+| **Research** | Science Lab buildable at step 4; tree incl. ISRU, Sabatier, reactor, mobility, Orbital Scan node |
+| **Mobility** | Pressurized rover + hopper + fuel costs for found/supply trips |
+| **Saves** | Slot metadata + full colony snapshot (item 16); Ledger meta (`MainGameLedger`) |
+| **Desktop** | `TTFellowshipBuilds.cs` — Win/Mac/Linux player builds |
+
+**Known gaps (still accurate):** full snapshot was younger than today’s save story — verify `MainGameSaveSlots` behavior in §0; many **Proposed changes** items (HGW-167+) are **not committed**; PK **25** steps **(c–d)** and **25b** deposit types beyond regolith/CO2 **not built**; items **20–22** (colonist independence, rivals, sponsored settlements) **design only**; visible cable-laying crew **open**; WebGL fast boot **paused** on shader nulls.
+
+### Mars 4X phased roadmap — upcoming milestones (queue here)
+
+**How to use this section:** Each row is **one approval-sized slice**. Before coding: add or promote it under **Proposed changes**, Brian checks **Approved: [x]**, agent implements **only that slice**, then EditMode + player verify per [`AGENTS.md`](AGENTS.md). Numbers **M74+** continue the shipped **69–73** and **42A–D** numbering in **Current game**.
+
+#### eXplore
+
+| ID | Milestone | Acceptance criteria (done when…) |
+|----|-----------|----------------------------------|
+| **M74** | Hide Ice Aquifer card on dry camps | Equatorial Belt & Tharsis: card not in hand; polar/home/hellas unchanged; no new `?` on dry maps; tests: `IcePolicy_*` extended |
+| **M75** | Tharsis glacier **bonus** survey targets | 1–2 optional ice sites reachable only after hopper + extended survey; do not break `HasNearSurfaceIce`; Survey snap files untouched unless Brian unlocks |
+| **M76** | **Rover recon** expedition (short) | Planet map or hand action spends fuel; 1–2 shift timer; reveals sector resource summary OR one hidden pad within N hex of outpost; failure strings if no rover/fuel |
+| **M77** | Anomaly cards | After full survey of a cluster, roll one of 3 scripted anomalies (meteorite fragment, brine pocket, cave) → one-time choice with named crew line; uses crisis-card UI |
+
+#### eXpand
+
+| ID | Milestone | Acceptance criteria |
+|----|-----------|---------------------|
+| **M78** | HUD **Camps x/6** + map discoverability (item 23 follow-up) | Banner or hint shows camp count until first outpost; one-line hint after Keep Playing until first founding |
+| **M79** | **Supply convoy** on tactical map | When sending 42 rations to off-screen camp, show a dot/path for 1 shift; arrives with existing stock rules; no new resource type |
+| **M80** | Sector **claim outline** on planet map | Founded sector shows owned color; adjacent unowned show “Surveyed / Unclaimed”; rival overlay waits on item 21 |
+| **M81** | Second shuttle / immigration beat | At population goal 24, corporate shuttle event: +N crew if beds+food; ties to A1 population ladder without skipping E5 warnings |
+
+#### eXploit
+
+| ID | Milestone | Acceptance criteria |
+|----|-----------|---------------------|
+| **M82** | PK **25b** — hematite & sulfate **pads** | New pad tags spawn per sector flavor; matching mine/extractor cards; stocks increase; Gas stays off Mars; saves migrate |
+| **M83** | **Processing selector** (PK 25c) | Command Post or Foundry UI: pick output (Mat / Iron / water-from-sulfate) for one camp; 1-shift retarget; colonist names tradeoff |
+| **M84** | **Renewable Deep-Core** or motherlode | After primary deposit depletes, secondary vein OR trade upgrade so Materials not comet-gated for 100+ shifts (addresses PK 24 P1) |
+| **M85** | Moderate **Heater** building (C1 / D1) | Placeable card; +°C toward planet target when powered; unlock tied to terraform goal offer; tier-2 via Upgrade screen |
+| **M86** | **Water Pump** (D1) | Unlocks at water goal >5%; moves melt into `PlanetWater` faster when staffed; shortage voice when melt stalled |
+| **M87** | Corporate **catalog** (26e) | Buy rover/reactor/node for Materials+Faith; strings warn “company watching”; no prologue purchases |
+
+#### eXterminate / Overcome
+
+| ID | Milestone | Acceptance criteria |
+|----|-----------|---------------------|
+| **M88** | **Power shortage** complaint (C3) | Colony-level kW deficit triggers colonist line once/shift change; names Fix: routing, shed load, or build gen |
+| **M89** | **Thin-air / cold** complaints (C2) | After contract, name low O₂ or °C; suggest Reservoir/Heater; do not cancel alone |
+| **M90** | Round **event roll** (B-R2 remainder) | After goal 4, one event from approved D list per round; counter-building named; voiced once |
+| **M91** | **Rival claim** bar (item 21 phase 1) | UI strip + sector contest; lose sector rights if neglect; win by founding first; contract cancel unchanged |
+| **M92** | Colonist **petition** cards (item 20 phase 2) | One faction petition per 4 goals; grant/bargain/refuse; loyalty shift visible on Upgrade row |
+
+**Horizon (2027–2028, not sliced):** full rival corporations, secession breakaways, sponsored AI settlements, pre-run planet picker (`PlanetConfig` deny lists), Fabrication orbital drops, multiplayer — **out of scope** until M74–M92 and desktop polish are stable.
+
+---
 ---
 
 ## 0. Authoritative Run Model — vertical slice (today: “MainGame”)
@@ -1567,15 +1655,99 @@ First climate-pair join in a sector also pulses ~7% of remaining sector budget (
 
 ---
 
-## 2. Code map (honest)
+## 2. Code map (MainGame authoritative — `80cd35f4`)
 
-| Concern | Behavior |
-|---------|----------|
-| Win / lose Acts | `ColonyActManager` |
-| Legacy `GenerationManager` | `MaxGenerations = 1` shell; victory via `NotifyColonyActVictory` — **not** climate progress |
-| `DoesBuildingCountForActiveClimate` | True only for buildings in the **current Act focus sector** |
-| Card UI | Lower-left hand (~5-card viewport + `RectMask2D`); hover lights the dock; wheel scrolls horizontally and **stays put** (no snap-back on hand seating); cost chip shows week cost |
-| Instant card place | Completes immediately; week spent on consume; score deferred until after week when needed |
+**Active game code lives in `Assets/Scripts/MainGame/` and `Assets/Scripts/UI/`.** Colony Acts (`ColonyActManager`, Combolands) are **archived** — do not extend for new features. When this table disagrees with older §1 Status Board rows, **trust this section**.
+
+### Boot & scene
+
+| Entry | Role |
+|-------|------|
+| [`Assets/MainGame.unity`](Assets/MainGame.unity) | Single gameplay scene; menu overlay at boot (`MainMenuUI`) |
+| [`Assets/Scenes/Boot.unity`](Assets/Scenes/Boot.unity) | WebGL entry → Addressables load MainGame |
+| [`MainGameController`](Assets/Scripts/MainGame/MainGameController.cs) | Scene boot, board sync, camp switch, terraform continue, playtest reset |
+| [`MainGamePauseMenuBootstrap`](Assets/Scripts/MainGame/MainGamePauseMenuBootstrap.cs) | Esc menu, research ladder host, save hooks |
+
+### Simulation core
+
+| Entry | Role |
+|-------|------|
+| [`MainGameColony`](Assets/Scripts/MainGame/MainGameColony.cs) | Week/shift sim, stocks, `StoryCheck`, goals, mines, complaints |
+| [`MainGameData`](Assets/Scripts/MainGame/MainGameData.cs) | Constants, building costs/weeks, `BedsGoal`, research costs |
+| [`MainGameColonists`](Assets/Scripts/MainGame/MainGameColonists.cs) | Roster, jobs, needs, rotation, Request crew |
+| [`MainGameColonistDots`](Assets/Scripts/MainGame/MainGameColonistDots.cs) | Walking visuals, EVA/indoor, lift/airlock, brain hooks |
+| [`MainGameColonistBrain`](Assets/Scripts/MainGame/MainGameColonistBrain.cs) | Autonomous life (42C) |
+| [`MainGameTerraform`](Assets/Scripts/MainGame/MainGameTerraform.cs) | Climate meters, milestone ladder hooks |
+| [`MainGamePlanet`](Assets/Scripts/MainGame/MainGamePlanet.cs) / [`MainGamePlanetCamps`](Assets/Scripts/MainGame/MainGamePlanetCamps.cs) | Six sectors, founding, background camps |
+| [`MainGamePlanetWorks`](Assets/Scripts/MainGame/MainGamePlanetWorks.cs) | Terraform projects, goals, win, flora/water visuals |
+| [`MainGameMobility`](Assets/Scripts/MainGame/MainGameMobility.cs) | Rover, hopper, fuel travel gates |
+| [`MainGameResearch`](Assets/Scripts/MainGame/MainGameResearch.cs) / [`MainGameTech`](Assets/Scripts/MainGame/MainGameTech.cs) | Tech tree nodes & gates |
+| [`MainGameHazards`](Assets/Scripts/MainGame/MainGameHazards.cs) | Card/vehicle/project risks |
+| [`MainGameSaveSlots`](Assets/Scripts/MainGame/MainGameSaveSlots.cs) / [`MainGameColonySave`](Assets/Scripts/MainGame/MainGameColonySave.cs) | Slots + full snapshots |
+
+### Explore & board
+
+| Entry | Role |
+|-------|------|
+| [`ColonyTileGrid`](Assets/Scripts/Player/ColonyTileGrid.cs) | Hex grid, ground height, placement |
+| [`MainGameDroneScan`](Assets/Scripts/MainGame/MainGameDroneScan.cs) | Survey Team routing (**locked snap** — do not edit without unlock) |
+| [`MainGameIceMarkers`](Assets/Scripts/MainGame/MainGameIceMarkers.cs) | Ice `?` marks (**locked**) |
+| [`MainGameSurveyMission`](Assets/Scripts/MainGame/MainGameSurveyMission.cs) | Survey job, volunteers, foot travel |
+| [`MainGameResourceFog`](Assets/Scripts/MainGame/MainGameResourceFog.cs) | Deposit fog |
+| [`LandingSiteResourceLayout`](Assets/Scripts/MainGame/LandingSiteResourceLayout.cs) | Landing pad scatter |
+| [`MainGameSectorDepositBootstrap`](Assets/Scripts/MainGame/MainGameSectorDepositBootstrap.cs) | Camp flavor deposits |
+
+### Exploit — resources, mines, industry
+
+| Entry | Role |
+|-------|------|
+| [`MainGameResourceId`](Assets/Scripts/MainGame/MainGameResourceId.cs) | Typed stocks enum |
+| [`MainGameMineExtractor`](Assets/Scripts/MainGame/MainGameMineExtractor.cs) | Mine on pad → stock |
+| [`MainGameRegolith`](Assets/Scripts/MainGame/MainGameRegolith.cs) | Regolith Processor |
+| [`MainGameCo2`](Assets/Scripts/MainGame/MainGameCo2.cs) | CO2 Collector |
+| [`MainGameConstruction`](Assets/Scripts/MainGame/MainGameConstruction.cs) | Build sites, scaffolding weeks |
+| [`MainGameConnectPower`](Assets/Scripts/MainGame/MainGameConnectPower.cs) / [`MainGamePowerRouting`](Assets/Scripts/MainGame/MainGamePowerRouting.cs) / [`MainGamePowerBestRouting`](Assets/Scripts/MainGame/MainGamePowerBestRouting.cs) | kW grid, cables, advisor |
+| [`MainGameCardMap`](Assets/Scripts/MainGame/MainGameCardMap.cs) | Card ↔ building ids |
+| [`CardDeckController`](Assets/Scripts/Player/CardDeckController.cs) | Hand rebuild (`RebuildMainGameHand`) |
+
+### Expand — outposts
+
+| Entry | Role |
+|-------|------|
+| [`MainGameOutpostHub`](Assets/Scripts/MainGame/MainGameOutpostHub.cs) | Outpost Command Post mesh, rover, landing pad |
+| [`MainGameOutpostSetupGuide`](Assets/Scripts/MainGame/MainGameOutpostSetupGuide.cs) | OUTPOST SETUP steps 1–4 |
+| [`InflatableBuildingMeshes`](Assets/Scripts/Units/InflatableBuildingMeshes.cs) | Inflatable FBX wiring |
+
+### UI (runtime-built)
+
+| Entry | Role |
+|-------|------|
+| [`MainGameHUD`](Assets/Scripts/UI/MainGameHUD.cs) / [`MainGameUiLayout`](Assets/Scripts/UI/MainGameUiLayout.cs) | Banner, hint, stats, complaints |
+| [`MainGamePlanetMapUI`](Assets/Scripts/UI/MainGamePlanetMapUI.cs) | Planet map, projects, travel |
+| [`MainGameUpgradePanel`](Assets/Scripts/UI/MainGameUpgradePanel.cs) | Upgrade juncture |
+| [`MainGameTimelineUI`](Assets/Scripts/UI/MainGameTimelineUI.cs) | Bottom timeline hold-to-run |
+| [`BuildingContextMenuUI`](Assets/Scripts/UI/Containers/BuildingContextMenuUI.cs) | Right-click menus (power, crew, CC) |
+| [`MainGameSpectate`](Assets/Scripts/MainGame/MainGameSpectate.cs) | Tab ride-along, F control |
+
+### Editor & tools
+
+| Path | Role |
+|------|------|
+| [`Assets/Editor/PlayModeTestRunner.cs`](Assets/Editor/PlayModeTestRunner.cs) | Test menu |
+| [`Assets/Editor/TTFellowshipBuilds.cs`](Assets/Editor/TTFellowshipBuilds.cs) | Win/Mac/Linux player builds |
+| [`Assets/Editor/TTWebGLFastBoot.cs`](Assets/Editor/TTWebGLFastBoot.cs) | WebGL Boot + Addressables pipeline |
+| [`Assets/Scripts/Tests/MainGameColonyTests.cs`](Assets/Scripts/Tests/MainGameColonyTests.cs) | Primary EditMode suite |
+| [`tools/main-game-ui-playthrough.sh`](tools/main-game-ui-playthrough.sh) | UI bot playthrough |
+
+### Player input & camera
+
+| Entry | Role |
+|-------|------|
+| [`PlayerInput`](Assets/Scripts/Player/PlayerInput.cs) | Pan, look, placement, sector page, spectate hooks |
+| [`MainGameTimeLapse`](Assets/Scripts/MainGame/MainGameTimeLapse.cs) | Pause, speeds, hold-to-jog |
+| [`MainGameCameraTeach`](Assets/Scripts/UI/MainGameCameraTeach.cs) | First-run control lessons |
+
+**Legacy (reference only):** `ColonyActManager`, `BetweenActShopUI`, `SectorManager` terrain 4×4 features — may run in scene but **must not** drive win/loss when `MainGameController` is active.
 
 ---
 
