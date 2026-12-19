@@ -294,6 +294,7 @@ namespace GameDevTV.RTS.MainGame
             else if (horizontalSlice)
                 MainGameHorizontalSlice.Apply(this);
             FrameCameraOnCommandPost();
+            PlanetGenerator.Instance?.ApplyMainGameSurfaceVisualsAfterCampReady();
         }
 
         public void BeginHorizontalSliceChapter(MainGameHorizontalSlice.Chapter chapter)

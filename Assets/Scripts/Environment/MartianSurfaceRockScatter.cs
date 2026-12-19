@@ -10,7 +10,7 @@ namespace GameDevTV.RTS.Environment
 {
     /// <summary>
     /// Procedural Martian rock scatter: pebble clusters, angular rocks, and basalt boulders.
-    /// Combined static chunks + optional GPU instancing for draw-call budget (visual only, no colliders).
+    /// Combined static chunks for low draw-call cost (visual only, no colliders).
     /// </summary>
     public static class MartianSurfaceRockScatter
     {
@@ -19,10 +19,23 @@ namespace GameDevTV.RTS.Environment
         const int PebbleTarget = 3200;
         const int MediumTarget = 720;
         const int BoulderTarget = 110;
+        const float WrapMargin = 24f;
 
         static readonly Color BasaltSunlit = new(0.38f, 0.32f, 0.30f);
         static readonly Color RegolithDust = new(0.58f, 0.36f, 0.26f);
         static readonly Color OchrePebble = new(0.52f, 0.34f, 0.24f);
+
+        sealed class PlacementContext
+        {
+            public PlanetGenerator Planet;
+            public Vector3 Landing;
+            public float FlatClear;
+            public float MapW;
+            public float MapH;
+            public readonly List<Vector2> OccupiedXz = new(4096);
+            public readonly List<Vector2> BuildingXz = new(64);
+            public readonly List<Vector2> SupplyXz = new(128);
+        }
 
         public static void EnsureBuilt(PlanetGenerator planet)
         {
@@ -48,6 +61,8 @@ namespace GameDevTV.RTS.Environment
             var root = new GameObject(RootName);
             root.transform.SetParent(planet.transform, false);
 
+            var ctx = BuildPlacementContext(planet, mapW, mapH);
+
             var pebbleCombines = new List<CombineInstance>(MaxCombinesPerMesh);
             var mediumCombines = new List<CombineInstance>(MaxCombinesPerMesh);
             var boulderCombines = new List<CombineInstance>(MaxCombinesPerMesh);
@@ -57,46 +72,43 @@ namespace GameDevTV.RTS.Environment
             Material mediumMat = MakeRockMaterial("MarsRockScatter", RegolithDust, 0.04f);
             Material boulderMat = MakeRockMaterial("MarsBoulderScatter", BasaltSunlit, 0.05f);
 
-            Vector3 landing = planet.StartingAreaCenter;
-            float flatClear = Mathf.Max(planet.Config.LandingFlatRadius + 16f, 42f);
-
-            int attempts = (PebbleTarget + MediumTarget + BoulderTarget) * 18;
+            int attempts = (PebbleTarget + MediumTarget + BoulderTarget) * 10;
             int placedPebbles = 0;
             int placedMedium = 0;
             int placedBoulders = 0;
-            var occupied = new List<Vector3>(256);
 
             for (int i = 0; i < attempts; i++)
             {
+                if (placedPebbles >= PebbleTarget && placedMedium >= MediumTarget && placedBoulders >= BoulderTarget)
+                    break;
+
                 float lx = (float)rng.NextDouble() * mapW;
                 float lz = (float)rng.NextDouble() * mapH;
                 var local = new Vector3(lx, 0f, lz);
                 Vector3 world = planet.transform.TransformPoint(local);
 
-                if (!IsPlacementAllowed(planet, world, landing, flatClear, occupied, out float minSpacing))
+                if (!IsPlacementAllowed(ctx, world, out float minSpacing))
                     continue;
 
-                float y = planet.SampleGroundY(world);
-                world.y = y;
+                world.y = planet.SampleGroundY(world);
                 local = planet.transform.InverseTransformPoint(world);
 
-                float distLanding = Vector3.Distance(new Vector3(world.x, 0f, world.z),
-                    new Vector3(landing.x, 0f, landing.z));
-                float edgeBias = Mathf.Clamp01((distLanding - flatClear * 0.5f) / (mapW * 0.35f));
+                float distLanding = XzDistance(world, ctx.Landing);
+                float edgeBias = Mathf.Clamp01((distLanding - ctx.FlatClear * 0.5f) / (mapW * 0.35f));
                 float slope = SampleLocalSlope(planet, world, 1.8f);
 
                 int tierRoll = rng.Next(100);
                 if (placedBoulders < BoulderTarget && (tierRoll < 4 + edgeBias * 8 || (slope > 2.5f && tierRoll < 18)))
                 {
-                    TryAddRock(boulderCombines, boulderProto, local, rng, 1.2f, 2.8f, minSpacing, ref placedBoulders,
-                        occupied, world);
-                    FlushIfFull(root, boulderCombines, boulderMat, "Boulders", ref placedBoulders, keepCount: false);
+                    TryAddRock(ctx, boulderCombines, boulderProto, local, rng, 1.2f, 2.8f, minSpacing,
+                        ref placedBoulders, world);
+                    FlushIfFull(root, boulderCombines, boulderMat, "Boulders");
                 }
                 else if (placedMedium < MediumTarget && tierRoll < 35 + edgeBias * 25)
                 {
-                    TryAddRock(mediumCombines, mediumProto, local, rng, 0.45f, 1.15f, minSpacing * 0.85f,
-                        ref placedMedium, occupied, world);
-                    FlushIfFull(root, mediumCombines, mediumMat, "Rocks", ref placedMedium, keepCount: false);
+                    TryAddRock(ctx, mediumCombines, mediumProto, local, rng, 0.45f, 1.15f, minSpacing * 0.85f,
+                        ref placedMedium, world);
+                    FlushIfFull(root, mediumCombines, mediumMat, "Rocks");
                 }
                 else if (placedPebbles < PebbleTarget && tierRoll < 92)
                 {
@@ -109,63 +121,82 @@ namespace GameDevTV.RTS.Environment
                             0f,
                             ((float)rng.NextDouble() - 0.5f) * 1.4f);
                         var loc = local + offset;
-                        var w = planet.transform.TransformPoint(loc);
-                        w.y = planet.SampleGroundY(w);
-                        if (Vector3.Distance(new Vector3(w.x, 0f, w.z), new Vector3(landing.x, 0f, landing.z)) < flatClear)
+                        var clusterWorld = planet.transform.TransformPoint(loc);
+                        if (!IsPlacementAllowed(ctx, clusterWorld, out float clusterSpacing))
                             continue;
-                        loc = planet.transform.InverseTransformPoint(w);
-                        TryAddRock(pebbleCombines, pebbleProto, loc, rng, pebbleScale * 0.8f, pebbleScale * 1.2f,
-                            minSpacing * 0.35f, ref placedPebbles, occupied, w);
+                        clusterWorld.y = planet.SampleGroundY(clusterWorld);
+                        loc = planet.transform.InverseTransformPoint(clusterWorld);
+                        TryAddRock(ctx, pebbleCombines, pebbleProto, loc, rng, pebbleScale * 0.8f, pebbleScale * 1.2f,
+                            Mathf.Min(minSpacing, clusterSpacing) * 0.35f, ref placedPebbles, clusterWorld);
                     }
 
-                    FlushIfFull(root, pebbleCombines, pebbleMat, "Pebbles", ref placedPebbles, keepCount: false);
+                    FlushIfFull(root, pebbleCombines, pebbleMat, "Pebbles");
                 }
             }
 
             FlushChunk(root, pebbleCombines, pebbleMat, "Pebbles");
             FlushChunk(root, mediumCombines, mediumMat, "Rocks");
             FlushChunk(root, boulderCombines, boulderMat, "Boulders");
+            DuplicateWrapCopies(planet, root, mapW, mapH);
 
             Debug.Log(
                 $"[MartianSurfaceRockScatter] pebbles={placedPebbles} medium={placedMedium} boulders={placedBoulders} seed={seed}");
         }
 
-        static bool IsPlacementAllowed(PlanetGenerator planet, Vector3 world, Vector3 landing, float flatClear,
-            List<Vector3> occupied, out float minSpacing)
+        static PlacementContext BuildPlacementContext(PlanetGenerator planet, float mapW, float mapH)
         {
-            minSpacing = 0.55f;
-            float xzDist = Vector3.Distance(new Vector3(world.x, 0f, world.z), new Vector3(landing.x, 0f, landing.z));
-            if (xzDist < flatClear) return false;
-
-            if (StarshipCommandPostMesh.LandingPadHeightAt(world, out _))
+            var ctx = new PlacementContext
             {
-                if (xzDist < flatClear * 0.85f) return false;
-            }
-
-            var cell = ColonyTileGrid.WorldToCell(world);
-            if (IsBlockedGameplayCell(cell)) return false;
+                Planet = planet,
+                Landing = planet.StartingAreaCenter,
+                FlatClear = Mathf.Max(planet.Config.LandingFlatRadius + 16f, 42f),
+                MapW = mapW,
+                MapH = mapH
+            };
 
             foreach (var b in BaseBuilding.ActiveBuildings)
             {
                 if (b == null) continue;
-                float d = Vector3.Distance(new Vector3(world.x, 0f, world.z),
-                    new Vector3(b.transform.position.x, 0f, b.transform.position.z));
-                float pad = ColonyTileGrid.TileSize * 1.15f;
-                if (d < pad) return false;
+                ctx.BuildingXz.Add(new Vector2(b.transform.position.x, b.transform.position.z));
             }
 
             foreach (var gs in Object.FindObjectsByType<GatherableSupply>(FindObjectsInactive.Exclude))
             {
                 if (gs == null) continue;
-                float d = Vector3.Distance(new Vector3(world.x, 0f, world.z),
-                    new Vector3(gs.transform.position.x, 0f, gs.transform.position.z));
-                if (d < 2.2f) return false;
+                ctx.SupplyXz.Add(new Vector2(gs.transform.position.x, gs.transform.position.z));
             }
 
-            minSpacing = xzDist < flatClear * 1.8f ? 1.2f : 0.55f;
-            foreach (var p in occupied)
+            return ctx;
+        }
+
+        static bool IsPlacementAllowed(PlacementContext ctx, Vector3 world, out float minSpacing)
+        {
+            minSpacing = 0.55f;
+            float xzDist = XzDistance(world, ctx.Landing);
+            if (xzDist < ctx.FlatClear) return false;
+
+            if (StarshipCommandPostMesh.LandingPadHeightAt(world, out _) && xzDist < ctx.FlatClear * 0.85f)
+                return false;
+
+            var cell = ColonyTileGrid.WorldToCell(world);
+            if (IsBlockedGameplayCell(cell)) return false;
+
+            float buildingPad = ColonyTileGrid.TileSize * 1.15f;
+            foreach (var b in ctx.BuildingXz)
             {
-                if (Vector3.Distance(p, world) < minSpacing) return false;
+                if (Vector2.Distance(new Vector2(world.x, world.z), b) < buildingPad) return false;
+            }
+
+            foreach (var s in ctx.SupplyXz)
+            {
+                if (Vector2.Distance(new Vector2(world.x, world.z), s) < 2.2f) return false;
+            }
+
+            minSpacing = xzDist < ctx.FlatClear * 1.8f ? 1.2f : 0.55f;
+            var xz = new Vector2(world.x, world.z);
+            foreach (var p in ctx.OccupiedXz)
+            {
+                if (Vector2.Distance(p, xz) < minSpacing) return false;
             }
 
             return true;
@@ -211,9 +242,15 @@ namespace GameDevTV.RTS.Environment
             return Mathf.Max(Mathf.Abs(y1 - y0), Mathf.Abs(y2 - y0), Mathf.Abs(y3 - y0), Mathf.Abs(y4 - y0));
         }
 
-        static void TryAddRock(List<CombineInstance> list, Mesh proto, Vector3 localPos, System.Random rng,
-            float scaleMin, float scaleMax, float minSpacing, ref int placed, List<Vector3> occupied, Vector3 world)
+        static void TryAddRock(PlacementContext ctx, List<CombineInstance> list, Mesh proto, Vector3 localPos,
+            System.Random rng, float scaleMin, float scaleMax, float minSpacing, ref int placed, Vector3 world)
         {
+            var xz = new Vector2(world.x, world.z);
+            foreach (var p in ctx.OccupiedXz)
+            {
+                if (Vector2.Distance(p, xz) < minSpacing) return;
+            }
+
             float s = scaleMin + (float)rng.NextDouble() * (scaleMax - scaleMin);
             float yaw = (float)rng.NextDouble() * 360f;
             float pitch = ((float)rng.NextDouble() - 0.5f) * 18f;
@@ -225,16 +262,14 @@ namespace GameDevTV.RTS.Environment
                 mesh = proto,
                 transform = Matrix4x4.TRS(localPos, rot, scale)
             });
-            occupied.Add(world);
+            ctx.OccupiedXz.Add(xz);
             placed++;
         }
 
-        static void FlushIfFull(Transform root, List<CombineInstance> combines, Material mat, string label,
-            ref int placed, bool keepCount)
+        static void FlushIfFull(Transform root, List<CombineInstance> combines, Material mat, string label)
         {
             if (combines.Count < MaxCombinesPerMesh) return;
             FlushChunk(root, combines, mat, label);
-            if (!keepCount) placed = combines.Count > 0 ? placed : placed;
         }
 
         static void FlushChunk(Transform root, List<CombineInstance> combines, Material mat, string label)
@@ -255,12 +290,50 @@ namespace GameDevTV.RTS.Environment
             combines.Clear();
         }
 
-        static int BuildPrototypeMeshes(int seed, out Mesh pebble, out Mesh medium, out Mesh boulder)
+        static void DuplicateWrapCopies(PlanetGenerator planet, Transform root, float mapW, float mapH)
+        {
+            if (root == null) return;
+            var originals = new List<Transform>();
+            for (int i = 0; i < root.childCount; i++)
+                originals.Add(root.GetChild(i));
+
+            foreach (var chunk in originals)
+            {
+                if (chunk == null) continue;
+                var bounds = chunk.GetComponent<MeshRenderer>()?.bounds;
+                if (!bounds.HasValue) continue;
+                Vector3 localCenter = planet.transform.InverseTransformPoint(bounds.Value.center);
+                float minX = localCenter.x - bounds.Value.extents.x;
+                float maxX = localCenter.x + bounds.Value.extents.x;
+                float minZ = localCenter.z - bounds.Value.extents.z;
+                float maxZ = localCenter.z + bounds.Value.extents.z;
+
+                for (int gx = -1; gx <= 1; gx++)
+                {
+                    for (int gz = -1; gz <= 1; gz++)
+                    {
+                        if (gx == 0 && gz == 0) continue;
+                        bool xNeeded = gx == 0
+                            || (gx == -1 && maxX > mapW - WrapMargin)
+                            || (gx == 1 && minX < WrapMargin);
+                        bool zNeeded = gz == 0
+                            || (gz == -1 && maxZ > mapH - WrapMargin)
+                            || (gz == 1 && minZ < WrapMargin);
+                        if (!xNeeded || !zNeeded) continue;
+
+                        var ghost = Object.Instantiate(chunk.gameObject, root);
+                        ghost.name = chunk.name + " (wrap)";
+                        ghost.transform.localPosition = chunk.localPosition + new Vector3(gx * mapW, 0f, gz * mapH);
+                    }
+                }
+            }
+        }
+
+        static void BuildPrototypeMeshes(int seed, out Mesh pebble, out Mesh medium, out Mesh boulder)
         {
             pebble = MakeRockMesh(seed ^ 0x11, subdiv: 2, radius: 0.35f, noise: 0.22f);
             medium = MakeRockMesh(seed ^ 0x22, subdiv: 3, radius: 0.55f, noise: 0.38f);
             boulder = MakeRockMesh(seed ^ 0x33, subdiv: 3, radius: 0.9f, noise: 0.55f);
-            return 3;
         }
 
         static Mesh MakeRockMesh(int seed, int subdiv, float radius, float noise)
@@ -279,6 +352,9 @@ namespace GameDevTV.RTS.Environment
             if (mat.HasProperty("_Metallic")) mat.SetFloat("_Metallic", 0f);
             return mat;
         }
+
+        static float XzDistance(Vector3 a, Vector3 b) =>
+            Vector2.Distance(new Vector2(a.x, a.z), new Vector2(b.x, b.z));
 
         static int StableHash(string s)
         {

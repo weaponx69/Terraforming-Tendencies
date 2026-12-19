@@ -28,7 +28,55 @@ namespace GameDevTV.RTS.Environment
 
             mesh.vertices = verts;
             mesh.RecalculateBounds();
+            WeldTorusSeamHeights(verts, gridWidth, gridHeight);
+            mesh.vertices = verts;
             ApplyCraggyNormals(mesh, gridWidth, gridHeight);
+        }
+
+        /// <summary>Match <see cref="PlanetGenerator.GeneratePlanet"/> torus height ease so wrap ghosts meet cleanly.</summary>
+        public static void WeldTorusSeamHeights(Vector3[] vertices, int width, int height)
+        {
+            if (vertices == null || width < 1 || height < 1) return;
+            int stride = width + 1;
+            if (vertices.Length != stride * (height + 1)) return;
+
+            int blend = Mathf.Clamp(width / 24, 4, 12);
+            for (int y = 0; y <= height; y++)
+            {
+                int row = y * stride;
+                float avgY = (vertices[row].y + vertices[row + width].y) * 0.5f;
+                for (int k = 0; k <= blend; k++)
+                {
+                    float t = k / (float)blend;
+                    t = t * t * (3f - 2f * t);
+                    vertices[row + k].y = Mathf.Lerp(avgY, vertices[row + k].y, t);
+                    vertices[row + width - k].y = Mathf.Lerp(avgY, vertices[row + width - k].y, t);
+                }
+            }
+
+            for (int x = 0; x <= width; x++)
+            {
+                int bottom = x;
+                int top = height * stride + x;
+                float avgY = (vertices[bottom].y + vertices[top].y) * 0.5f;
+                for (int k = 0; k <= blend; k++)
+                {
+                    float t = k / (float)blend;
+                    t = t * t * (3f - 2f * t);
+                    vertices[k * stride + x].y = Mathf.Lerp(avgY, vertices[k * stride + x].y, t);
+                    vertices[(height - k) * stride + x].y = Mathf.Lerp(avgY, vertices[(height - k) * stride + x].y, t);
+                }
+            }
+
+            int c00 = 0;
+            int c10 = width;
+            int c01 = height * stride;
+            int c11 = height * stride + width;
+            float cornerY = (vertices[c00].y + vertices[c10].y + vertices[c01].y + vertices[c11].y) * 0.25f;
+            vertices[c00].y = cornerY;
+            vertices[c10].y = cornerY;
+            vertices[c01].y = cornerY;
+            vertices[c11].y = cornerY;
         }
 
         /// <summary>Split normals on steep triangles so ridge crests and cliff faces catch stronger light contrast.</summary>

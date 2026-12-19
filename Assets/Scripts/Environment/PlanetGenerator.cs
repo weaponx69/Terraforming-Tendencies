@@ -156,7 +156,6 @@ namespace GameDevTV.RTS.Environment
                 EnsureSectorResourceNodesPlaced();
                 if (Application.isPlaying)
                     ScheduleNavMeshBakeIfNeeded();
-                RefreshMainGameSurfacePresentation();
                 OnPlanetGenerated?.Invoke();
                 if (ShouldReassertPhotoSurfaceAfterGenerate())
                     StartCoroutine(CoReassertPhotoSurface());
@@ -264,7 +263,6 @@ namespace GameDevTV.RTS.Environment
                 HasGenerated = true;
                 EnsureDrawnHeightCache();
                 RefreshBakedSurfaceMeshNormals();
-                SyncVisibleMeshToEnhancedRelief();
                 EnsureCoarseCollider();
                 EnsureWrapStreaming();
                 RefreshDepositMarkHeights();
@@ -283,10 +281,23 @@ namespace GameDevTV.RTS.Environment
                     GameDevTV.RTS.Player.PlayerInput.EnsureOnMainCameraForSlice();
                     GameDevTV.RTS.Player.PlayerInput.Instance?.RefreshMainGameCameraAfterPlanet();
                 }
-                RefreshMainGameSurfacePresentation();
                 OnPlanetGenerated?.Invoke();
                 if (ShouldReassertPhotoSurfaceAfterGenerate())
                     StartCoroutine(CoReassertPhotoSurface());
+            }
+
+            /// <summary>After MainGame landing + board sync — correct flatten center and clear pads.</summary>
+            public void ApplyMainGameSurfaceVisualsAfterCampReady()
+            {
+                if (Config == null || !Application.isPlaying) return;
+                if (!GameDevTV.RTS.MainGame.MainGameController.IsActive
+                    && !GameDevTV.RTS.MainGame.MainGameController.IsMainGamePlayScene())
+                    return;
+
+                SyncVisibleMeshToEnhancedRelief();
+                EnsureCoarseCollider();
+                MartianSurfaceRockScatter.EnsureBuilt(this);
+                GroundExistingWorldObjects();
             }
 
             void SyncVisibleMeshToEnhancedRelief()
@@ -312,15 +323,6 @@ namespace GameDevTV.RTS.Environment
                     if (child.TryGetComponent<MeshFilter>(out var ghostMf))
                         ghostMf.sharedMesh = mf.sharedMesh;
                 }
-            }
-
-            void RefreshMainGameSurfacePresentation()
-            {
-                bool mainGame = Application.isPlaying
-                    && (GameDevTV.RTS.MainGame.MainGameController.IsActive
-                        || GameDevTV.RTS.MainGame.MainGameController.IsMainGamePlayScene());
-                if (!mainGame && !IsMainGamePlacementRun()) return;
-                MartianSurfaceRockScatter.EnsureBuilt(this);
             }
 
             /// <summary>Asteroids-style torus wrap in planet local space (full flat patch, not landing disk).</summary>
@@ -881,7 +883,6 @@ namespace GameDevTV.RTS.Environment
                 ScheduleNavMeshBakeIfNeeded();
 
                 GroundExistingWorldObjects();
-                RefreshMainGameSurfacePresentation();
 
                 HasGenerated = true;
                 if (TryGetPatchWorldSize(out float torusW, out float torusH))
