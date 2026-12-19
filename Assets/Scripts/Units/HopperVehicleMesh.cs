@@ -19,7 +19,7 @@ namespace GameDevTV.RTS.Units
         static readonly Color HullSteel = new Color(0.76f, 0.78f, 0.81f);
 
         const int Seg = 32;
-        const int HullSteel = 0, NavyPaint = 1, OrangePaint = 2, Gunmetal = 3, Glass = 4, DarkMatte = 5, DustPad = 6, Chrome = 7, Beacon = 8;
+        const int HullSteelMat = 0, NavyPaint = 1, OrangePaint = 2, Gunmetal = 3, Glass = 4, DarkMatte = 5, DustPad = 6, Chrome = 7, Beacon = 8;
         const int SubCount = 9;
 
         static Mesh mesh;
@@ -166,14 +166,14 @@ namespace GameDevTV.RTS.Units
 
         static void BuildFuselage(Draft d)
         {
-            d.Cylinder(new Vector3(0f, 1.45f, 0f), 1.06f, 2.75f, Seg, HullSteel);
-            d.Cylinder(new Vector3(0f, 2.95f, 0f), 1.08f, 0.12f, Seg, HullSteel);
-            d.Ring(new Vector3(0f, 2.35f, 0f), 1.09f, 1.12f, 0.05f, Seg, HullSteel);
-            d.Ring(new Vector3(0f, 2.55f, 0f), 1.07f, 1.10f, 0.04f, Seg, HullSteel);
+            d.Cylinder(new Vector3(0f, 1.45f, 0f), 1.06f, 2.75f, Seg, HullSteelMat);
+            d.Cylinder(new Vector3(0f, 2.95f, 0f), 1.08f, 0.12f, Seg, HullSteelMat);
+            d.Ring(new Vector3(0f, 2.35f, 0f), 1.09f, 1.12f, 0.05f, Seg, HullSteelMat);
+            d.Ring(new Vector3(0f, 2.55f, 0f), 1.07f, 1.10f, 0.04f, Seg, HullSteelMat);
             // Taper narrows toward the nose; dome base meets the frustum top (rTop = rBot of dome).
-            d.TaperFrustum(new Vector3(0f, 3.82f, 0f), 0.56f, 0.74f, 1.08f, Seg, HullSteel);
-            d.HemisphereCap(new Vector3(0f, 4.36f, 0f), 0.56f, Seg, HullSteel);
-            d.Cylinder(new Vector3(0f, 4.94f, 0f), 0.30f, 0.10f, Seg, HullSteel);
+            d.TaperFrustum(new Vector3(0f, 3.82f, 0f), 0.56f, 0.74f, 1.08f, Seg, HullSteelMat);
+            d.HemisphereCap(new Vector3(0f, 4.36f, 0f), 0.56f, Seg, HullSteelMat);
+            d.Cylinder(new Vector3(0f, 4.94f, 0f), 0.30f, 0.10f, Seg, HullSteelMat);
             d.Cylinder(new Vector3(0f, 5.04f, 0f), 0.38f, 0.12f, Seg, DarkMatte);
             d.Cylinder(new Vector3(0f, 5.12f, 0f), 0.44f, 0.06f, Seg, Gunmetal);
         }
@@ -189,7 +189,7 @@ namespace GameDevTV.RTS.Units
             const float viewZ = 0.66f;
             d.Box(new Vector3(0f, 3.72f, viewZ), new Vector3(0.38f, 0.26f, 0.045f), DarkMatte);
             d.Box(new Vector3(0f, 3.72f, viewZ + 0.03f), new Vector3(0.30f, 0.18f, 0.03f), Glass);
-            d.Box(new Vector3(0.42f, 3.25f, 0.38f), new Vector3(0.06f, 0.55f, 0.42f), HullSteel);
+            d.Box(new Vector3(0.42f, 3.25f, 0.38f), new Vector3(0.06f, 0.55f, 0.42f), HullSteelMat);
             d.Box(new Vector3(0.45f, 3.05f, 0.38f), new Vector3(0.04f, 0.38f, 0.32f), DarkMatte);
             d.Cylinder(new Vector3(0.48f, 3.55f, 0.38f), 0.025f, 0.55f, 8, Gunmetal);
             for (int i = 0; i < 3; i++)
@@ -214,7 +214,7 @@ namespace GameDevTV.RTS.Units
                 Vector3 knee = Vector3.Lerp(hip, foot, 0.52f) + Vector3.down * 0.08f;
                 d.Box(hip + outDir * 0.08f, new Vector3(0.22f, 0.14f, 0.18f), Gunmetal);
                 d.Strut(hip, knee, 0.095f, Gunmetal);
-                d.Strut(knee, knee + Vector3.down * 0.35f, 0.11f, HullSteel);
+                d.Strut(knee, knee + Vector3.down * 0.35f, 0.11f, HullSteelMat);
                 d.Strut(knee + Vector3.down * 0.35f, foot + Vector3.up * 0.12f, 0.07f, Chrome);
                 Vector3 skirt = new Vector3(outDir.x * 0.42f, 0.65f, outDir.z * 0.42f);
                 d.Strut(skirt, knee, 0.045f, Gunmetal);

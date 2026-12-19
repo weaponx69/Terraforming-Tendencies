@@ -83,6 +83,13 @@ namespace GameDevTV.RTS.MainGame
                 id = MainGameBuildingId.GhgFactory;
                 return true;
             }
+            // PK item 67: dedicated Waste Recycler.
+            if (n.IndexOf("Waste Recycler", StringComparison.OrdinalIgnoreCase) >= 0
+                || n.IndexOf("Septic", StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                id = MainGameBuildingId.WasteRecycler;
+                return true;
+            }
             // PK 26: research-tree buildings before the generic checks below.
             if (n.IndexOf("Science Lab", StringComparison.OrdinalIgnoreCase) >= 0)
             {

@@ -882,6 +882,71 @@ namespace GameDevTV.RTS.MainGame
             MainGameController.Instance.RefreshHandUnlocks();
         }
 
+        /// <summary>
+        /// HGW-252 (Brian 2026-12-19: "The other two outposts never show unrevealed ... Water shouldn't be the only thing that
+        /// needs to be revealed."). Outpost deposits of every type must sit under a live "?" until a survey uncovers them.
+        /// After a camp load / switch the restore replay treats every Revealed tile (building tiles included) as a survey step
+        /// and uncovers deposits within 3 hexes, and earlier saves already stored those deposits as explored. At an outpost,
+        /// put back under "?" every explored mystery deposit that no survey trail came within SurveyRevealHexRadius of and
+        /// that has no building on it. Deposits the Survey Team really uncovered stay revealed.
+        /// </summary>
+        public static int RehideOutpostDepositsAwayFromSurvey(MainGameController ctrl, IList<int> trail)
+        {
+            if (ctrl?.Colony == null || !MainGameOutpostHub.IsOutpost) return 0;
+            var sm = SectorManager.Instance;
+            if (sm?.Sectors == null) return 0;
+
+            var trailCells = new List<Vector2Int>();
+            if (trail != null)
+            {
+                for (int i = 0; i < trail.Count; i++)
+                    if (ctrl.TryGetCell(trail[i], out Vector2Int c)) trailCells.Add(c);
+            }
+
+            int hidden = 0;
+            for (int s = 0; s < sm.Sectors.Count; s++)
+            {
+                var sector = sm.Sectors[s];
+                if (sector?.Nodes == null) continue;
+                for (int n = 0; n < sector.Nodes.Count; n++)
+                {
+                    var node = sector.Nodes[n];
+                    if (node == null || !node.isExplored || node.type == SectorNode.NodeType.Nexus) continue;
+                    if (!MainGameSectorDepositBootstrap.IsMysteryNode(node)) continue;
+
+                    Vector2Int nodeCell = ColonyTileGrid.WorldToCell(node.position);
+                    bool nearTrail = false;
+                    for (int t = 0; t < trailCells.Count && !nearTrail; t++)
+                        nearTrail = ColonyTileGrid.HexDistance(trailCells[t], nodeCell) <= SurveyRevealHexRadius;
+                    if (nearTrail) continue;
+
+                    if (ctrl.TryGetTileIndex(node.position, out int tile) && tile >= 0 && tile < ctrl.Colony.Board.Tiles.Count
+                        && ctrl.Colony.Board.At(tile).Building != MainGameBuildingId.None)
+                        continue;
+
+                    node.isExplored = false;
+                    node.isDiscovered = true;
+                    if (node.visualGO != null)
+                    {
+                        if (node.visualGO.TryGetComponent(out HiddenResource hr))
+                            hr.ConcealForMainGame();
+                        node.visualGO.SetActive(true);
+                    }
+                    MainGameSectorDepositBootstrap.EnsureQuestionMarkForNode(node);
+                    ApplyUnknownVisual(node);
+                    MainGameDepositVisuals.SeatNode(node); // "?" follows the node if the layout moved it
+                    hidden++;
+                }
+            }
+
+            if (hidden > 0)
+            {
+                BuildSpatialIndex();
+                Debug.Log($"[MainGameResourceFog] Outpost: {hidden} deposit(s) not reached by any survey put back under '?' (HGW-252).");
+            }
+            return hidden;
+        }
+
         static void ApplyUnknownVisual(SectorNode node)
         {
             if (node.questionMarkGO != null)

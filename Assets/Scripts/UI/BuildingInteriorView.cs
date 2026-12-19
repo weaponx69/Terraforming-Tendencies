@@ -3,6 +3,7 @@ using GameDevTV.RTS.Units;
 using TMPro;
 using UnityEngine;
 using UnityEngine.EventSystems;
+using UnityEngine.InputSystem;
 using UnityEngine.UI;
 using PlayerInput = GameDevTV.RTS.Player.PlayerInput;
 
@@ -34,8 +35,20 @@ namespace GameDevTV.RTS.UI
         TMP_FontAsset font;
         TextMeshProUGUI titleText, hintText;
         static PlayerInput.MainGameCameraPose savedCamera;
-        bool enclosedMode;        // HGW-183: opened whole for first-person ride-along
+        bool enclosedMode;        // Always true: NO cutaways (all building interiors open fully enclosed)
         static bool decluttered;  // the outdoor HUD was stepped aside by this view
+
+        // Direct inside-the-room camera state when opened via click / "Enter" (not via MainGameSpectate).
+        Vector3 roomEyeLocal;
+        float roomYawDeg;
+        float roomPitchDeg;
+        bool savedCamOptics;
+        float savedNearClip;
+        float savedFov;
+        bool lookDragging;
+
+        /// <summary>True while BuildingInteriorView itself owns the camera inside an enclosed building room.</summary>
+        public static bool DirectInteriorCameraActive => IsOpen && !OpenedBySpectate;
 
         /// <summary>The layout for this building when it can be entered now (finished, has an interior), else null.</summary>
         public static IBuildingInteriorLayout LayoutFor(BaseBuilding b)
@@ -43,9 +56,20 @@ namespace GameDevTV.RTS.UI
             if (b == null || !MainGameController.IsActive) return null;
             if (b.Progress.State != BuildingProgress.BuildingState.Completed) return null;
             string name = b.ResolvedBuildingSO != null ? b.ResolvedBuildingSO.Name : b.name;
+            bool isCommandPost = StarshipCommandPostMesh.FindCommandPost() == b.transform
+                || (!string.IsNullOrEmpty(name) && name.IndexOf("Command Post", System.StringComparison.OrdinalIgnoreCase) >= 0);
+            if (isCommandPost)
+            {
+                // Outpost Inflatable Command Center gets its own enclosed 3D interior once built.
+                // Home Camp uses the Starship interior; unbuilt Outpost Landing Pad is open-air.
+                return MainGameOutpostHub.IsOutpost && MainGameOutpostHub.CommandCenterBuilt
+                    ? BuildingInteriorLayouts.CommandCenter
+                    : null;
+            }
+            if (MainGamePowerCableVisuals.IsPowerCableBuilding(b) || BuildingInteriorLayouts.IsOutdoorOnly(name))
+                return null;
             var known = BuildingInteriorLayouts.For(name);
             if (known != null) return known;
-            // HGW-185 (Brian t815u): every other colony building gets a clean empty enclosed room for now.
             return EmptyBuildingInteriorLayout.For(b);
         }
 
@@ -73,11 +97,12 @@ namespace GameDevTV.RTS.UI
         {
             var layout = LayoutFor(b);
             if (layout == null) return false;
-            bool closed = enclosed && bySpectate;
+            // NO cutaways: every building interior opens fully enclosed (solid walls, floor, ceiling, camera inside).
+            bool closed = true;
             if (IsOpen && Instance.target == b)
             {
                 if (!bySpectate) OpenedBySpectate = false;
-                if (Instance.enclosedMode != closed) Instance.ApplyMode(closed, layout);
+                Instance.ApplyMode(closed, layout, bySpectate);
                 return true;
             }
             bool firstOpen = !IsOpen;
@@ -96,17 +121,18 @@ namespace GameDevTV.RTS.UI
             var pi = PlayerInput.Instance;
             if (firstOpen && pi != null) savedCamera = pi.CaptureMainGameCameraPose();
             room.SetOpen(true, Cam());
-            Instance.ApplyMode(closed, layout);
+            Instance.ApplyMode(closed, layout, bySpectate);
             return true;
         }
 
-        /// <summary>HGW-183: whole room for first person, or the cutaway with its bar, framing and HUD declutter.</summary>
-        void ApplyMode(bool closed, IBuildingInteriorLayout layout)
+        /// <summary>Always opens fully enclosed (NO cutaways). Spectate owns the camera when bySpectate; otherwise we place the camera inside the room.</summary>
+        void ApplyMode(bool closed, IBuildingInteriorLayout layout, bool bySpectate)
         {
-            enclosedMode = closed;
-            if (interior != null) interior.SetEnclosed(closed);
-            if (closed)
+            enclosedMode = true;
+            if (interior != null) interior.SetEnclosed(true);
+            if (bySpectate)
             {
+                RestoreDirectCamOptics();
                 if (decluttered) { ShipHudDeclutter.Restore(); decluttered = false; }
                 if (canvasGo != null) canvasGo.SetActive(false);
                 return;
@@ -114,7 +140,7 @@ namespace GameDevTV.RTS.UI
             ShipHudDeclutter.Hide();
             decluttered = true;
             Show(layout);
-            FrameCamera();
+            EnterDirectInsideCamera(layout);
         }
 
         /// <summary>EXIT / Esc: close the cutaway, put the shell, the HUD and the colony camera back.</summary>
@@ -141,6 +167,8 @@ namespace GameDevTV.RTS.UI
 
         void CloseInterior()
         {
+            RestoreDirectCamOptics();
+            lookDragging = false;
             if (interior != null) interior.SetOpen(false, null);
             interior = null;
             target = null;
@@ -175,11 +203,22 @@ namespace GameDevTV.RTS.UI
                     if (empty.Id != MainGameBuildingId.None) { if (t.Building != empty.Id) continue; }
                     else if (!TileHasBuildingNamed(ctrl, i, empty.BuildingName)) continue;
                 }
+                else if (layout is CommandCenterInteriorLayout && MainGameOutpostHub.IsOutpost)
+                {
+                    if (t.Building != MainGameBuildingId.CommandPost) continue;
+                }
                 else
                 {
-                    if (t.Building == MainGameBuildingId.None) continue;
-                    var id = BuildingInteriorLayouts.For(t.Building);
-                    if (id != layout) continue;
+                    if (t.Building != MainGameBuildingId.None)
+                    {
+                        var id = BuildingInteriorLayouts.For(t.Building);
+                        if (id != layout) continue;
+                    }
+                    else
+                    {
+                        string bName = b.ResolvedBuildingSO != null ? b.ResolvedBuildingSO.Name : b.name;
+                        if (!TileHasBuildingNamed(ctrl, i, bName)) continue;
+                    }
                 }
                 if (!ctrl.TryGetCell(i, out Vector2Int cell)) continue;
                 Vector3 w = GameDevTV.RTS.Player.ColonyTileGrid.CellToWorldOnGround(cell);
@@ -205,13 +244,47 @@ namespace GameDevTV.RTS.UI
             return false;
         }
 
-        void FrameCamera()
+        void EnterDirectInsideCamera(IBuildingInteriorLayout layout)
         {
-            var pi = PlayerInput.Instance;
-            if (pi == null || interior == null) return;
-            var layout = interior.Layout;
-            Vector3 focus = interior.ToWorld(new Vector3(0f, layout.FloorY + 0.5f, 0.3f));
-            pi.FrameMainGameInterior(focus, layout.ViewRadius * StarshipCommandPostMesh.WorldPerMeter * 4.6f);
+            var cam = Cam();
+            if (cam != null && !savedCamOptics)
+            {
+                savedNearClip = cam.nearClipPlane;
+                savedFov = cam.fieldOfView;
+                savedCamOptics = true;
+            }
+            if (cam != null)
+            {
+                cam.nearClipPlane = MainGameSpectate.FpNearClip;
+                cam.fieldOfView = MainGameSpectate.FpFov;
+            }
+            // Start inside the enclosed room near the -z edge looking across the room toward +z.
+            Vector3 startFloor = layout.ClampWalk(new Vector3(0f, layout.FloorY, -2.35f));
+            roomEyeLocal = new Vector3(startFloor.x, layout.FloorY + 1.62f, startFloor.z);
+            roomYawDeg = 0f;
+            roomPitchDeg = -8f;
+            ApplyDirectInsideCamera();
+        }
+
+        void RestoreDirectCamOptics()
+        {
+            if (!savedCamOptics) return;
+            var cam = Cam();
+            if (cam != null)
+            {
+                cam.nearClipPlane = savedNearClip;
+                cam.fieldOfView = savedFov;
+            }
+            savedCamOptics = false;
+        }
+
+        void ApplyDirectInsideCamera()
+        {
+            var cam = Cam();
+            if (cam == null || interior == null) return;
+            Vector3 eyeWorld = interior.ToWorld(roomEyeLocal);
+            Quaternion localRot = Quaternion.Euler(roomPitchDeg, roomYawDeg, 0f);
+            cam.transform.SetPositionAndRotation(eyeWorld, interior.Root.rotation * localRot);
         }
 
         void Update()
@@ -224,7 +297,58 @@ namespace GameDevTV.RTS.UI
                 return;
             }
             interior.Tick(Cam());
-            if (!enclosedMode) ShipHudDeclutter.Enforce();
+            if (!OpenedBySpectate) ShipHudDeclutter.Enforce();
+        }
+
+        void LateUpdate()
+        {
+            if (!DirectInteriorCameraActive || interior == null || interior.Layout == null) return;
+            if (PauseMenuUI.IsOpen || MainMenuUI.IsOpen) return;
+
+            float dt = Mathf.Min(Time.unscaledDeltaTime, 0.05f);
+            var mouse = Mouse.current;
+            var kb = Keyboard.current;
+
+            if (mouse != null)
+            {
+                if (mouse.rightButton.wasPressedThisFrame && (EventSystem.current == null || !EventSystem.current.IsPointerOverGameObject()))
+                    lookDragging = true;
+                else if (!mouse.rightButton.isPressed)
+                    lookDragging = false;
+
+                if (lookDragging)
+                {
+                    Vector2 d = mouse.delta.ReadValue();
+                    roomYawDeg = Mathf.Repeat(roomYawDeg + d.x * 0.22f, 360f);
+                    roomPitchDeg = Mathf.Clamp(roomPitchDeg - d.y * 0.22f, -55f, 65f);
+                }
+            }
+
+            if (kb != null)
+            {
+                float yawInput = (kb.eKey.isPressed || kb.rightArrowKey.isPressed ? 1f : 0f)
+                               - (kb.qKey.isPressed || kb.leftArrowKey.isPressed ? 1f : 0f);
+                if (Mathf.Abs(yawInput) > 0.01f)
+                    roomYawDeg = Mathf.Repeat(roomYawDeg + yawInput * 85f * dt, 360f);
+
+                float pitchInput = (kb.upArrowKey.isPressed ? 1f : 0f) - (kb.downArrowKey.isPressed ? 1f : 0f);
+                if (Mathf.Abs(pitchInput) > 0.01f)
+                    roomPitchDeg = Mathf.Clamp(roomPitchDeg - pitchInput * 55f * dt, -55f, 65f);
+
+                float fwd = (kb.wKey.isPressed ? 1f : 0f) - (kb.sKey.isPressed ? 1f : 0f);
+                float str = (kb.dKey.isPressed ? 1f : 0f) - (kb.aKey.isPressed ? 1f : 0f);
+                if (Mathf.Abs(fwd) > 0.01f || Mathf.Abs(str) > 0.01f)
+                {
+                    float rad = roomYawDeg * Mathf.Deg2Rad;
+                    Vector3 f = new Vector3(Mathf.Sin(rad), 0f, Mathf.Cos(rad));
+                    Vector3 r = new Vector3(Mathf.Cos(rad), 0f, -Mathf.Sin(rad));
+                    Vector3 move = (f * fwd + r * str).normalized * (2.4f * dt);
+                    Vector3 nextFloor = interior.Layout.ClampWalk(new Vector3(roomEyeLocal.x + move.x, interior.Layout.FloorY, roomEyeLocal.z + move.z));
+                    roomEyeLocal = new Vector3(nextFloor.x, interior.Layout.FloorY + 1.62f, nextFloor.z);
+                }
+            }
+
+            ApplyDirectInsideCamera();
         }
 
         void OnDestroy()

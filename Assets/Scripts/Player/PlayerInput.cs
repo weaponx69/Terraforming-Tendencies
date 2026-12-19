@@ -580,6 +580,7 @@ namespace GameDevTV.RTS.Player
 
         void SyncMainGameDirectCameraPose()
         {
+            if (GameDevTV.RTS.UI.BuildingInteriorView.DirectInteriorCameraActive) return;
             if (playerCamera == null || cameraTarget == null) return;
 
             MainGameOrbitBasis(out float lift, out float pull, out _);
@@ -1165,7 +1166,7 @@ namespace GameDevTV.RTS.Player
         void PanCameraFocus(Vector3 worldDelta)
         {
             // PK item 28: riding along with a colonist owns the focus (WASD / drag / scroll pan do nothing).
-            if (GameDevTV.RTS.MainGame.MainGameSpectate.IsActive) return;
+            if (GameDevTV.RTS.MainGame.MainGameSpectate.IsActive || GameDevTV.RTS.UI.BuildingInteriorView.DirectInteriorCameraActive) return;
             var t = GetCameraFollowTransform();
             if (t == null) return;
             Vector3 pos = t.position + worldDelta;
@@ -2129,7 +2130,7 @@ namespace GameDevTV.RTS.Player
                 }
                 int cost = colony.PlacementCost(id);
                 float crewHours = colony.CrewHoursForJob(id);
-                string time = MainGameData.BuildTimeText(crewHours, MainGameColony.BuildCrewSize(id));
+                string time = MainGameData.BuildTimeText(crewHours, colony.BuildCrewSizeForPlacement(id)); // HGW-233
                 string reserve = colony.MaterialsReserveNote(cost);
                 string cargo = colony.PlacementCostText(id);
                 if (cost <= 0)
@@ -3066,7 +3067,7 @@ namespace GameDevTV.RTS.Player
         bool RightLookBlocked()
         {
             if (!MainGameDirectCamera) return true;
-            if (MainGameSpectate.IsActive) return true; // ride-along has its own right-mouse mouselook
+            if (MainGameSpectate.IsActive || GameDevTV.RTS.UI.BuildingInteriorView.DirectInteriorCameraActive) return true; // ride-along & enclosed room have their own right-mouse mouselook
             if (PauseMenuUI.IsOpen || MainMenuUI.IsOpen) return true;
             var hud = MainGameHUD.Instance;
             if (hud != null && hud.BriefingBlocksClicks) return true;
@@ -3175,7 +3176,7 @@ namespace GameDevTV.RTS.Player
         {
             // PK item 28: right mouse is mouselook while riding along (no building menu / move order on release).
             // A tap that cancels placement is handled in MainGameSpectate (drag vs click).
-            if (GameDevTV.RTS.MainGame.MainGameSpectate.IsActive) return;
+            if (GameDevTV.RTS.MainGame.MainGameSpectate.IsActive || GameDevTV.RTS.UI.BuildingInteriorView.DirectInteriorCameraActive) return;
             // Hold-right look drag: the release is not a right-click (no menu, no placement cancel, no move order).
             if (rightLookSuppressRelease)
             {
@@ -3464,7 +3465,16 @@ namespace GameDevTV.RTS.Player
                         // PK 42D v4 (Brian t550u): left-click on the Starship goes straight inside (3D cutaway). Right-click
                         // still opens the ship menu (Connect Power, Request crew, Enter Ship).
                         // HGW-168: a finished Habitat (any building with a cutaway layout) also goes straight inside.
-                        if (!IsMainGameStarship(starship) && GameDevTV.RTS.UI.BuildingInteriorView.TryOpen(starship)) { }
+                        // Fix #3: an outpost hub (Outpost Landing Pad / Command Center) is not the Starship. Left-click opens
+                        // its outpost menu, never the Starship 3D cutaway or the building-interior cutaway.
+                        // Built Outpost Command Center: left-click goes straight inside its enclosed interior, like other buildings.
+                        // Right-click still opens the outpost hub menu. An unbuilt Outpost Landing Pad keeps the hub menu.
+                        if (IsMainGameStarship(starship) && GameDevTV.RTS.MainGame.MainGameOutpostHub.IsOutpost
+                            && GameDevTV.RTS.UI.BuildingInteriorView.CanEnter(starship))
+                            GameDevTV.RTS.UI.BuildingInteriorView.TryOpen(starship);
+                        else if (IsMainGameStarship(starship) && GameDevTV.RTS.MainGame.MainGameOutpostHub.IsOutpost)
+                            TryOpenMainGameStarshipMenu(starship, Mouse.current.position.ReadValue());
+                        else if (!IsMainGameStarship(starship) && GameDevTV.RTS.UI.BuildingInteriorView.TryOpen(starship)) { }
                         else if (!(IsMainGameStarship(starship) && GameDevTV.RTS.UI.MainGameShipView3D.TryOpen()))
                             TryOpenMainGameStarshipMenu(starship, Mouse.current.position.ReadValue());
                     }

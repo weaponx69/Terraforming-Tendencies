@@ -341,6 +341,7 @@ namespace GameDevTV.RTS.MainGame
 
             bool hidden = DotHidden();
             if (hidden != inside) SetInside(hidden);
+            TickControlledOutpostHub(); // walking a colonist into the built Outpost Command Center opens its enclosed room
             TickIndoorFollow(hidden); // HGW-182
             var shipDots = MainGameColonistDots.Instance;
             ApplyShipCutawayZoom(!inside && MainGameStarshipInterior.IsOpen && !MainGameStarshipInterior.Enclosed && shipDots != null && shipDots.IsInShip(ColonistId));
@@ -919,9 +920,23 @@ namespace GameDevTV.RTS.MainGame
         /// Tab onto a Starship-interior colonist: open the cutaway and highlight their bay.
         /// Tab onto anyone else: close a cutaway that ride-along opened.
         /// </summary>
+        // Fix #3: at an outpost, drop any Starship cutaway (3D or 2D) left open, e.g. carried over from Home Base.
+        static void CloseStarshipViewsAtOutpost()
+        {
+            if (MainGameStarshipInterior.IsOpen) MainGameStarshipInterior.CloseCutaway();
+            if (MainGameShipView3D.IsOpen || MainGameStarshipInteriorUI.IsOpen) MainGameStarshipInteriorUI.Close();
+        }
+
         bool SyncShipCutaway(MainGameColonist c)
         {
             var shipDots = MainGameColonistDots.Instance;
+            // Fix #3: outpost camps have no Starship. Crew resting in the outpost hub count as "ship interior" by tile, and the
+            // 3D cutaway refuses to open there, which fell back to the 2D Starship cutaway. Never open it at an outpost.
+            if (MainGameOutpostHub.IsOutpost)
+            {
+                CloseStarshipViewsAtOutpost();
+                return false;
+            }
             bool aboardShip = shipDots != null && shipDots.IsInShip(ColonistId); // Brian t812u: anyone drawn on the deck counts, bay or not
             if ((colony != null && colony.TryShipInteriorBayFor(c, out int bay)) || aboardShip)
             {
@@ -1151,25 +1166,48 @@ namespace GameDevTV.RTS.MainGame
             if (IsControlling && ctlBuildingRoom)
             {
                 // HGW-186: keep the open building room while walking a colonist inside it (V still switches whole / cutaway).
-                if (roomBuilding != null && RoomOpenForFollowed() && BuildingInteriorView.OpenEnclosed != FirstPersonWanted)
-                    BuildingInteriorView.TryOpen(roomBuilding, true, FirstPersonWanted);
+                if (roomBuilding != null && RoomOpenForFollowed() && !BuildingInteriorView.OpenEnclosed)
+                    BuildingInteriorView.TryOpen(roomBuilding, true, true);
                 if (inside) { inside = false; ApplyDoorCamZoom(false); }
                 return;
             }
             var dots = MainGameColonistDots.Instance;
-            bool shipHere = dots != null && (dots.IsInShip(ColonistId)
+            bool outpostHub = MainGameOutpostHub.IsOutpost && MainGameOutpostHub.CommandCenterBuilt;
+            bool shipHere = !MainGameOutpostHub.IsOutpost && dots != null && (dots.IsInShip(ColonistId)
                 || (colony != null && colony.TryShipInteriorBayFor(followed, out _)));
-            // Once ride-along opened the cutaway the colonist is drawn (not hidden) inside it, so "hidden" is not required.
+            // Once ride-along opened the room the colonist is drawn (not hidden) inside it, so "hidden" is not required.
             int tile = -1;
             bool commons = false;
             bool settledInside = !shipHere && dots != null && dots.TryIndoorSpot(ColonistId, colony, out tile, out commons);
+            // Hub crew at an outpost may be hidden inside the hub without an indoor spot or a ship bay: if the followed
+            // colonist is hidden and stands within the built Command Center footprint, open its enclosed room.
+            if (!settledInside && outpostHub && hidden && dot != null && colony != null
+                && MainGameOutpostHub.TryGetHubFootprint(out Vector3 hubC, out _, out float hubR))
+            {
+                Vector3 dd = dot.position - hubC; dd.y = 0f;
+                if (dd.sqrMagnitude <= (hubR + 0.6f) * (hubR + 0.6f))
+                {
+                    var tiles = colony.Board.Tiles;
+                    for (int ti = 0; ti < tiles.Count; ti++)
+                        if (tiles[ti] != null && tiles[ti].Building == MainGameBuildingId.CommandPost) { tile = ti; settledInside = true; break; }
+                }
+            }
+            if (!settledInside && outpostHub && colony != null && colony.TryShipInteriorBayFor(followed, out _))
+            {
+                // Crew resting/working in the Outpost Inflatable Command Center open its enclosed 3D interior.
+                var tiles = colony.Board.Tiles;
+                for (int ti = 0; ti < tiles.Count; ti++)
+                {
+                    if (tiles[ti] != null && tiles[ti].Building == MainGameBuildingId.CommandPost) { tile = ti; settledInside = true; break; }
+                }
+            }
             if (!settledInside)
             {
                 if (roomBuilding != null || indoorBuilding != null) { CloseRoomForFollow(true); indoorBuilding = null; }
                 return;
             }
             if (tile == insideTile && commons == insideCommons && indoorBuilding != null
-                && (roomBuilding == null || (RoomOpenForFollowed() && BuildingInteriorView.OpenEnclosed == FirstPersonWanted))
+                && (roomBuilding == null || (RoomOpenForFollowed() && BuildingInteriorView.OpenEnclosed))
                 && Time.unscaledTime < roomCheckAt) return;
             roomCheckAt = Time.unscaledTime + ValidateSeconds;
             insideTile = tile;
@@ -1179,12 +1217,12 @@ namespace GameDevTV.RTS.MainGame
             indoorBuilding = b;
             if (b != null && BuildingInteriorView.CanEnter(b))
             {
-                if (roomBuilding != b || !RoomOpenForFollowed() || BuildingInteriorView.OpenEnclosed != FirstPersonWanted)
+                if (roomBuilding != b || !RoomOpenForFollowed() || !BuildingInteriorView.OpenEnclosed)
                 {
                     if (BuildingInteriorView.IsOpen && BuildingInteriorView.OpenBuilding != b) BuildingInteriorView.Close(restoreCamera: false);
                     var pi = PlayerInput.Instance;
                     if (pi != null && !roomFramed) { roomZoomBefore = pi.MainGameTargetZoom; roomFramed = true; }
-                    roomBuilding = BuildingInteriorView.TryOpen(b, true, FirstPersonWanted) ? b : null; // HGW-183: whole room in first person
+                    roomBuilding = BuildingInteriorView.TryOpen(b, true, true) ? b : null; // Always enclosed (NO cutaways)
                 }
                 if (roomBuilding != null && inside) { inside = false; ApplyDoorCamZoom(false); }
                 RefreshPlate(true);
@@ -1264,6 +1302,48 @@ namespace GameDevTV.RTS.MainGame
                 if (sq < bestSq) { bestSq = sq; best = b; }
             }
             return bestMatch != null ? bestMatch : best;
+        }
+
+        /// <summary>
+        /// A player-controlled colonist who walks into the built Outpost Command Center enters its enclosed 3D interior
+        /// (instead of being hidden with the outside door camera). Walking back out past the hub edge leaves the room.
+        /// </summary>
+        void TickControlledOutpostHub()
+        {
+            if (!IsControlling || dot == null) return;
+            if (!MainGameOutpostHub.IsOutpost || !MainGameOutpostHub.CommandCenterBuilt) return;
+            if (!MainGameOutpostHub.TryGetHubFootprint(out Vector3 hubC, out _, out float hubR)) return;
+            Vector3 dd = dot.position - hubC; dd.y = 0f;
+            float dSq = dd.sqrMagnitude;
+            if (ctlBuildingRoom)
+            {
+                var open = BuildingInterior3D.Open;
+                if (open != null && open.Layout is CommandCenterInteriorLayout && dSq > (hubR + 1.2f) * (hubR + 1.2f))
+                {
+                    // Stepped out of the hub: leave the room and put the colonist just outside the hub edge.
+                    ctlBuildingRoom = false;
+                    if (BuildingInteriorView.IsOpen && BuildingInteriorView.OpenedBySpectate) BuildingInteriorView.Close(restoreCamera: false);
+                    roomBuilding = null;
+                    Vector3 outp = hubC + (dSq > 1e-6f ? dd.normalized : Vector3.back) * (hubR + 0.8f);
+                    outp.y = GameDevTV.RTS.Player.ColonyTileGrid.SampleTerrainY(outp) + DotGroundLift;
+                    MainGameColonistDots.Instance?.MoveControlled(controlledId, outp, true);
+                }
+                return;
+            }
+            if (ctlIndoor || dSq > hubR * hubR) return;
+            var cp = GameDevTV.RTS.Units.StarshipCommandPostMesh.FindCommandPost();
+            var hub = cp != null ? cp.GetComponent<BaseBuilding>() : null;
+            if (hub == null || !BuildingInteriorView.CanEnter(hub)) return;
+            if (BuildingInteriorView.IsOpen && BuildingInteriorView.OpenBuilding != hub) BuildingInteriorView.Close(restoreCamera: false);
+            if (!BuildingInteriorView.TryOpen(hub, true, true)) return;
+            roomBuilding = hub;
+            var room = BuildingInterior3D.Open;
+            if (room == null) return;
+            ctlBuildingRoom = true;
+            if (inside) { inside = false; ApplyDoorCamZoom(false); }
+            Vector3 stand = room.ToWorld(room.Layout.ClampWalk(new Vector3(0f, room.Layout.FloorY, -1.6f)));
+            MainGameColonistDots.Instance?.BeginControl(controlledId, stand + Vector3.up * DotGroundLift, true); // jumpsuit, kept in room
+            MainGameColonistDots.Instance?.MoveControlled(controlledId, stand + Vector3.up * DotGroundLift, true);
         }
 
         void CloseRoomForFollow(bool restoreZoom)

@@ -278,13 +278,27 @@ namespace GameDevTV.RTS.MainGame
             string why = WhyCannotSendSupplies(index);
             if (why.Length > 0) { LastPlanetNote = why; log?.Add(why); return false; }
             var s = planetSectors[index];
+            bool byRail = HasRailLink(ActiveCampIndex, index);
+            var v = VehicleFor(index);
             TripFuel(index, true, out int runCh4, out int runO2);
-            BurnTripFuel(index, true);
+            int down = v == MainGameVehicle.Hopper ? HopperRepairShifts : RoverRepairShifts;
+            bool useFlatbed = !byRail && HasFlatbed && (!HasVehicle(v) || down > 0
+                || GetStock(MainGameResourceId.Methane) < runCh4 || GetStock(MainGameResourceId.Oxidizer) < runO2);
+            if (!byRail && !useFlatbed)
+                BurnTripFuel(index, true);
             Rations -= MainGamePlanetData.SupplyRunRations;
             s.Rations += MainGamePlanetData.SupplyRunRations;
-            LastPlanetNote = $"Sent {MainGamePlanetData.SupplyRunRations} rations to {s.Def.Name} by {VehicleName(VehicleFor(index))} ({runCh4} methane + {runO2} oxygen fuel).";
-            string runHazard = RollTripRisk(index, supplyRun: true);
-            if (runHazard.Length > 0) LastPlanetNote += " " + runHazard;
+            if (byRail)
+                LastPlanetNote = $"Sent {MainGamePlanetData.SupplyRunRations} rations to {s.Def.Name} by Mars Rail / Maglev (0 fuel, electric).";
+            else if (useFlatbed)
+                LastPlanetNote = $"Sent {MainGamePlanetData.SupplyRunRations} rations to {s.Def.Name} by autonomous cargo flatbed rover (0 fuel, electric).";
+            else
+                LastPlanetNote = $"Sent {MainGamePlanetData.SupplyRunRations} rations to {s.Def.Name} by {VehicleName(v)} ({runCh4} methane + {runO2} oxygen fuel).";
+            if (!byRail && !useFlatbed)
+            {
+                string runHazard = RollTripRisk(index, supplyRun: true);
+                if (runHazard.Length > 0) LastPlanetNote += " " + runHazard;
+            }
             log?.Add(LastPlanetNote);
             return true;
         }
@@ -297,6 +311,8 @@ namespace GameDevTV.RTS.MainGame
         void TickPlanetCamps(List<string> log, List<string> parts)
         {
             TickTravel(log);
+            TickSupplyConvoys(log, parts);
+            TickCrewTransfersWeekly(log);
             TickRoverRecon(log);
             foreach (var s in planetSectors)
             {
@@ -394,6 +410,7 @@ namespace GameDevTV.RTS.MainGame
                 if (save.crew != null) s.Crew.AddRange(save.crew);
             }
             RestoreMobility(snap);
+            MergeFmvBriefingsPlayedAtOtherCamps(); // HGW-236: briefings play once per playthrough, not once per camp
         }
     }
 }

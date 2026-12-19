@@ -51,8 +51,13 @@ namespace GameDevTV.RTS.UI
             var rt = (RectTransform)panel.transform;
             rt.anchorMin = rt.anchorMax = new Vector2(1f, 1f);
             rt.pivot = new Vector2(1f, 1f);
-            // Planet Map button: top right, y -68, height 40 (ends at -108). Sit just below it; BUILDINGS OFFLINE starts at -250.
-            rt.anchoredPosition = new Vector2(-16f, -116f);
+            // Fix #7 (Brian 2026-12-19: camp selector sitting on top of other HUD elements). At (-16, -116) this panel sat
+            // directly on the collapsed Details chip (top right, y -(BannerHeight + 12) = -104, 156 x 40, ends at -144), and
+            // with 2+ camps it also reached the BUILDINGS OFFLINE list (y -250). New slot: left of the right-hand column,
+            // right edge at -424 (left of the expanded Details panel at -316 and the 400-wide BUILDINGS OFFLINE list at -416),
+            // top at -190 (below the SUPPLY DROP chip, which ends at -146, and the battery readout, which reaches about
+            // -178 for its three lines and gets wider and taller on a battery alert).
+            rt.anchoredPosition = new Vector2(-424f, -190f);
             rt.sizeDelta = new Vector2(300f, 0f);
             panel.GetComponent<Image>().color = Navy;
             var v = panel.GetComponent<VerticalLayoutGroup>();

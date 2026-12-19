@@ -732,6 +732,9 @@ namespace GameDevTV.RTS.MainGame
         bool ShowsIn(Dot d, BuildingInterior3D room)
         {
             if (d.T == null || d.ColonistId == ControlledId || !d.Placed || !d.Indoor || d.LiftWay >= 0 || d.PendingEnter || d.Progress < 1f) return false;
+            // Outpost Command Center: hub crew count as "aboard" (InShip) by tile, but there is no Starship there, so show them in its room.
+            if (room.Layout is CommandCenterInteriorLayout && MainGameOutpostHub.IsOutpost)
+                return d.Tile == room.Tile || d.Tile == lastCpTile;
             if (room.Layout.Crew == InteriorCrew.Residents) return d.Tile == room.Tile && !d.InShip;
             if (!dayOffIds.Contains(d.ColonistId)) return false;
             if (d.State == ColonistState.Resting || d.State == ColonistState.Sick) return false;
@@ -1609,6 +1612,12 @@ namespace GameDevTV.RTS.MainGame
         {
             var cp = CpVisual();
             if (cp == null) return false;
+            // Fix #6: at an outpost only the drawn hub hides people, not the hidden 50 m Starship hull.
+            if (MainGameOutpostHub.IsOutpost && MainGameOutpostHub.TryGetHubFootprint(out Vector3 hubC, out _, out float hubR))
+            {
+                float hx = p.x - hubC.x, hz = p.z - hubC.z;
+                return hx * hx + hz * hz < hubR * hubR;
+            }
             if (GameDevTV.RTS.Units.StarshipCommandPostMesh.UseStarship) return GameDevTV.RTS.Units.StarshipCommandPostMesh.InsideHull(cp, p, 0.12f); // t70u: the long hull
             float dx = p.x - cp.position.x, dz = p.z - cp.position.z;
             float r = CpHullRadiusLocal * commandPostScale + CpHideExtra;
@@ -1853,6 +1862,7 @@ namespace GameDevTV.RTS.MainGame
             via.Clear();
             var cp = CpVisual();
             if (cp == null || !GameDevTV.RTS.Units.StarshipCommandPostMesh.UseStarship) return;
+            if (MainGameOutpostHub.IsOutpost) return; // Fix #6: the Starship hull is hidden at an outpost; walk straight
             // Survey pairs walk 0.22 either side of the route and sway up to 0.37: keep the whole walking line clear of the hull
             // (grazing it hid a surveyor inside the ship), still round the nearer end.
             // 2026-12-16: round the hull, the aft / forward flaps and the crew lift tower (not the removed airbags).
@@ -1872,6 +1882,7 @@ namespace GameDevTV.RTS.MainGame
         {
             var cp = CpVisual();
             if (cp == null || !GameDevTV.RTS.Units.StarshipCommandPostMesh.UseStarship) return p;
+            if (MainGameOutpostHub.IsOutpost) return p; // Fix #6: no hidden Starship hull to clear at an outpost
             return GameDevTV.RTS.Units.StarshipCommandPostMesh.PushOutForSurvey(cp, p, toward, SurveyClearWorld);
         }
 
@@ -1888,6 +1899,17 @@ namespace GameDevTV.RTS.MainGame
             door = GameDevTV.RTS.Units.StarshipCommandPostMesh.UseStarship && commandPostVisual != null
                 ? GameDevTV.RTS.Units.StarshipCommandPostMesh.GroundExitSpot(commandPostVisual) + Vector3.up * DotLift
                 : CommandPostDoor(center, 0, out _);
+            // Fix #6 (2026-12-19): at an outpost the Starship (and its crew lift) is hidden and replaced by the hub, so the
+            // team leaves from and returns to the drawn hub's edge, standing on bare terrain / the hub base.
+            if (MainGameOutpostHub.IsOutpost && MainGameOutpostHub.TryGetHubFootprint(out Vector3 hubC, out float hubY, out float hubR))
+            {
+                Vector3 out_ = door - hubC;
+                out_.y = 0f;
+                if (out_.sqrMagnitude < 1e-4f) out_ = Vector3.forward;
+                Vector3 edge = hubC + out_.normalized * (hubR + 0.8f);
+                edge.y = Mathf.Max(ColonyTileGrid.SampleTerrainY(edge), hubY) + DotLift;
+                door = edge;
+            }
             return true;
         }
 
@@ -2080,7 +2102,9 @@ namespace GameDevTV.RTS.MainGame
         bool SurveyLift(Dot d, int lane, MainGameSurveyMission m)
         {
             var cp = CpVisual();
-            bool ok = cp != null && GameDevTV.RTS.Units.StarshipCommandPostMesh.UseStarship && !Outpaced() && LiftReady();
+            // Fix #6: no crew lift at an outpost (hidden with the Starship); surveyors walk out of the hub door instead.
+            bool ok = cp != null && GameDevTV.RTS.Units.StarshipCommandPostMesh.UseStarship && !Outpaced() && LiftReady()
+                      && !MainGameOutpostHub.IsOutpost;
             if (!ok)
             {
                 if (d.LiftWay >= 0) CancelLift(d);

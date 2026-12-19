@@ -99,7 +99,7 @@ namespace GameDevTV.RTS.Utilities
 
             public void LogException(System.Exception exception, Object context)
             {
-                if (exception != null && !string.IsNullOrEmpty(exception.Message) && exception.Message.Contains("Curl error 3")) return;
+                if (exception != null && !string.IsNullOrEmpty(exception.Message) && (exception.Message.Contains("Curl error 3") || exception.Message.Contains("NativeAppUI_ReadTouch"))) return;
                 inner.LogException(exception, context);
             }
 

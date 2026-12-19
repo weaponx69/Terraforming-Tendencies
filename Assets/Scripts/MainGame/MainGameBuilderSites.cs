@@ -70,6 +70,7 @@ namespace GameDevTV.RTS.MainGame
             var colony = ctrl != null ? ctrl.Colony : null;
             if (colony == null || !MainGameController.IsActive) { ClearAll(); return; }
             colony.PollCableStatus(); // t476u: the cable label says when the crew is walking, off duty or short-handed
+            colony.RetryQueuedAutoCables(); // Fix #4: start auto-cables that waited for a free cable builder
 
             foreach (var site in colony.Board.Sites)
             {
@@ -119,7 +120,7 @@ namespace GameDevTV.RTS.MainGame
         {
             int total = Mathf.Max(1, Mathf.CeilToInt(MainGameColony.SiteWorkHoursTotal(site)));
             int done = Mathf.Clamp(Mathf.FloorToInt(site.WorkHours + 1e-3f), 0, total);
-            int need = Mathf.Max(1, MainGameColony.BuildCrewSize(site.Id));
+            int need = Mathf.Max(1, colony.BuildCrewSizeForSite(site)); // HGW-233: Ship Cargo drops need 1 builder
             var crew = colony.SiteCrew(site.Tile);
             int assigned = crew.Count;
             int here = 0;

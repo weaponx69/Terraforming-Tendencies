@@ -332,6 +332,7 @@ namespace GameDevTV.RTS.UI
         {
             if (!IsOpen || TestBypass) return;
             if (!MainGameController.IsActive || MainMenuUI.IsOpen) { Close(); return; }
+            if (MainGameOutpostHub.IsOutpost) { Close(); return; } // Fix #3: outpost camps have no Starship
             if (!MainGameStarshipInterior.IsOpen) MainGameStarshipInterior.OpenCutaway(false);
             if (!MainGameSpectate.IsActive) MainGameStarshipInterior.ShowUpperDeck(View == DeckView.AllDecks);
             ShipHudDeclutter.Enforce();

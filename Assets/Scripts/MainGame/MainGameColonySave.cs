@@ -132,7 +132,8 @@ namespace GameDevTV.RTS.MainGame
                     weeksTotal = site.WeeksTotal,
                     order = site.Order,
                     workHours = site.WorkHours,
-                    crewHoursTotal = site.CrewHoursTotal
+                    crewHoursTotal = site.CrewHoursTotal,
+                    shipCargoDrop = site.ShipCargoDrop
                 });
             }
             s.firstIceTiles.AddRange(Board.FirstIceTiles);
@@ -238,7 +239,9 @@ namespace GameDevTV.RTS.MainGame
                     WeeksTotal = ss.weeksTotal,
                     Order = ss.order,
                     WorkHours = ss.workHours > 0f ? ss.workHours : ss.weeksDone * WorkHoursPerBuildWeek,
-                    CrewHoursTotal = ss.crewHoursTotal
+                    CrewHoursTotal = ss.crewHoursTotal,
+                    // HGW-233: older saves have no flag; a Kilopower pad is always a Ship Cargo unit.
+                    ShipCargoDrop = ss.shipCargoDrop || (MainGameBuildingId)ss.id == MainGameBuildingId.Kilopower
                 });
             }
             Board.FirstIceTiles.Clear();
@@ -385,6 +388,9 @@ namespace GameDevTV.RTS.MainGame
             // under the old gate (after the finished aquifer) get the card on load.
             if (MainGameStep >= 1)
                 Unlocked.Add(MainGameBuildingId.Oxygen);
+            // PK item 67: saves made before the Waste Recycler get its card on load once Habitat Domes are unlocked.
+            if (MainGameStep >= 3)
+                Unlocked.Add(MainGameBuildingId.WasteRecycler);
             RestoreHydroFrom(s);
             RestoreCrewQuartersFrom(s);
             RestoreReactorsFrom(s);

@@ -127,7 +127,15 @@ namespace GameDevTV.RTS.UI
             // HGW-195: don't stack LIVE MISSION CONTROL on top of an open briefing card; it plays once the card is closed.
             var hudNow = MainGameHUD.Instance;
             bool briefingOpen = hudNow != null && hudNow.BriefingBlocksClicks;
-            if (!briefingOpen && Time.unscaledTime - activeSince >= StartDelay && Time.unscaledTime >= nextPoll)
+            // Camp switch / Continue (Brian 2026-12-19: "the video's still playing"): the reloaded scene boots a fresh landing
+            // colony (step 0, nothing played) and only applies the saved camp once the board is ready, which can take longer
+            // than StartDelay. Polling that placeholder colony queued the touchdown intro (and marked it played on a colony
+            // that is thrown away), so it played on every switch. Wait until no snapshot is pending, the scene is not about to
+            // reload, and no restore is running.
+            bool loadPending = MainGameSaveSlots.PendingLoad != null || MainGameSaveSlots.SceneReloadPending
+                || MainGameSaveSlots.ApplyingSnapshot;
+            if (loadPending) activeSince = Time.unscaledTime; // restart the boot delay once the saved camp is in
+            if (!loadPending && !briefingOpen && Time.unscaledTime - activeSince >= StartDelay && Time.unscaledTime >= nextPoll)
             {
                 nextPoll = Time.unscaledTime + 0.5f;
                 CheckTriggers(col);

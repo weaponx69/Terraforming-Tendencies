@@ -74,6 +74,8 @@ namespace GameDevTV.RTS.UI
             get
             {
 #if UNITY_EDITOR
+                // Automated helpers (horizontal slice tour) skip the menu for one Play run via a session-only flag (Fix #10).
+                if (UnityEditor.SessionState.GetBool("TT_ShowMainMenuOnPlay_AutoSuppress", false)) return false;
                 return UnityEditor.EditorPrefs.GetBool(ShowOnPlayPref, true);
 #else
                 return true;

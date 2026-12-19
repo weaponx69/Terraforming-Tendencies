@@ -46,6 +46,8 @@ namespace GameDevTV.RTS.MainGame
         public float workHours;
         /// <summary>Part C: crew-hours the job needs. Absent (0) in older saves = worked out from the building.</summary>
         public float crewHoursTotal;
+        /// <summary>HGW-233: pad deploys a Ship Cargo prefab (1 builder). Absent (false) in older saves.</summary>
+        public bool shipCargoDrop;
     }
 
     [Serializable]
@@ -82,6 +84,48 @@ namespace GameDevTV.RTS.MainGame
         public int age;
         /// <summary>HGW-39/41: real seconds this builder still has to walk to their pad. Absent (0) in older saves = already on site.</summary>
         public float walkSecondsLeft;
+    }
+
+    /// <summary>PR B (Item 74): an undirected Mars Rail / Maglev link between two founded camps.</summary>
+    [Serializable]
+    public class MainGameRailLinkSave
+    {
+        public int campA;
+        public int campB;
+    }
+
+    /// <summary>PR B (Item 74 / M79): an in-transit inter-camp supply convoy.</summary>
+    /// <summary>Fix #8: one colonist in transit from Home Base to an outpost (continuous real-time days).</summary>
+    [Serializable]
+    public class MainGameCrewTransferSave
+    {
+        public int toCamp;
+        public int role;
+        public int vehicle;
+        public bool byRail;
+        public MainGameColonistSave colonist;
+        public float travelDays;
+        public float daysLeft;
+    }
+
+    [Serializable]
+    public class MainGameSupplyConvoySave
+    {
+        public int fromCamp;
+        public int toCamp;
+        public int kind;
+        public int amount;
+        public int secondaryAmount;
+        public int vehicle;
+        public bool byRail;
+        public bool emergency;
+        public int shiftsLeft;
+        public int totalShifts;
+        /// <summary>Continuous real time (Brian 2026-12-19): travel time and time left in game days (fractions allowed).
+        /// daysTimed is false in saves written before this change; those convoys migrate from the old shift counts.</summary>
+        public bool daysTimed;
+        public float travelDays;
+        public float daysLeft;
     }
 
     [Serializable]
@@ -244,12 +288,18 @@ namespace GameDevTV.RTS.MainGame
         // Playable outposts: which camp is in view, and whether it was just founded (flavor not applied yet).
         public int activeCamp;
         public bool freshCampPending;
-        // PK 26 Mobility: vehicles and fuel burned. mobilitySaved is false in older saves (founded outposts keep their vehicle).
+        // PK 26 Mobility + PR B (Item 74) Transport: vehicles, rail links, and supply convoys.
         public bool mobilitySaved;
+        public bool transportSaved;
+        public bool hasFlatbed;
         public bool hasRover;
         public bool hasHopper;
         public int fuelMethaneBurned;
         public int fuelOxygenBurned;
+        public List<MainGameRailLinkSave> railLinks = new();
+        public List<MainGameSupplyConvoySave> activeConvoys = new();
+        // Fix #8 (Brian 2026-12-19): colonists travelling from Home Base to an outpost by role request. Empty in older saves.
+        public List<MainGameCrewTransferSave> crewTransfers = new();
         // M74–M77 Light Explore. exploreSaved is false in older saves.
         public bool exploreSaved;
         public int reconShiftsLeft;

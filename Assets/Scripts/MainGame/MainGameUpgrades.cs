@@ -536,6 +536,7 @@ namespace GameDevTV.RTS.MainGame
                 MainGameBuildingId.Commons => $"{CommonsSeatsFor(t)} day-off seats",
                 MainGameBuildingId.Solar or MainGameBuildingId.WindTurbine => $"{PowerFor(t)} power",
                 MainGameBuildingId.Oxygen => $"{MainGameColony.PerDay(OxygenProducedFor(t))} air a day (ice use stays {MainGameColony.PerDay(IceConsumedFor(t))} a day)",
+                MainGameBuildingId.WasteRecycler => $"+{MainGameData.WasteRecyclerPerDay} waste a day while powered", // PK item 67
                 _ => "tier " + t.UpgradeTier
             };
         }

@@ -181,6 +181,17 @@ namespace GameDevTV.RTS.UI.Components
                 goalBadge.fontSize = 12f;
             }
 
+            // PK item 67: the Waste Recycler card says how much waste it processes.
+            if (GameDevTV.RTS.MainGame.MainGameController.IsActive && goalBadge != null
+                && command is BuildBuildingCommand wrCmd && wrCmd.Building != null
+                && GameDevTV.RTS.MainGame.MainGameCardMap.TryGetMainGameId(wrCmd.Building, out var wrId)
+                && wrId == GameDevTV.RTS.MainGame.MainGameBuildingId.WasteRecycler)
+            {
+                goalBadge.gameObject.SetActive(true);
+                goalBadge.SetText(GameDevTV.RTS.MainGame.MainGameColony.WasteRecyclerBadgeText());
+                goalBadge.fontSize = 12f;
+            }
+
             // PK 26: research-tree building cards say what they make.
             if (GameDevTV.RTS.MainGame.MainGameController.IsActive && goalBadge != null
                 && command is BuildBuildingCommand tCmd && tCmd.Building != null
@@ -799,6 +810,11 @@ namespace GameDevTV.RTS.UI.Components
                 && GameDevTV.RTS.MainGame.MainGameCardMap.TryGetMainGameId(coTip.Building, out var coTipId)
                 && coTipId == GameDevTV.RTS.MainGame.MainGameBuildingId.Co2Collector)
                 return GameDevTV.RTS.MainGame.MainGameColony.Co2CollectorCardText();
+            if (GameDevTV.RTS.MainGame.MainGameController.IsActive
+                && command is BuildBuildingCommand wrTip && wrTip.Building != null
+                && GameDevTV.RTS.MainGame.MainGameCardMap.TryGetMainGameId(wrTip.Building, out var wrTipId)
+                && wrTipId == GameDevTV.RTS.MainGame.MainGameBuildingId.WasteRecycler)
+                return GameDevTV.RTS.MainGame.MainGameColony.WasteRecyclerCardText();
             if (GameDevTV.RTS.MainGame.MainGameController.IsActive
                 && command is BuildBuildingCommand tTip && tTip.Building != null
                 && GameDevTV.RTS.MainGame.MainGameCardMap.TryGetMainGameId(tTip.Building, out var tTipId))

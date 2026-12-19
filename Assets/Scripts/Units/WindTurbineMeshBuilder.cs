@@ -155,8 +155,20 @@ namespace GameDevTV.RTS.Units
             var verts = new List<Vector3>();
             var normals = new List<Vector3>();
             var tris = new List<int>();
-            // Vertical sail on a horizontal axle (extends +X; parent spins around Z).
-            AddBox(verts, normals, tris, new Vector3(1.02f, 0f, 0f), new Vector3(0.1f, 1.55f, 0.22f));
+            // Fix #5: radial turbine blade. Span runs outward along +X from the hub (root at x=0.14, just
+            // inside the nacelle), chord across the rotor plane along Y, thin along the axle (Z) so the broad
+            // face meets the wind. Given a small pitch about its span so the leading edge meets the spin.
+            // (Was center (1.02,0,0) size (0.1,1.55,0.22): long axis along Y, so each blade sat sideways,
+            // tangent to its circle, out beside the hub instead of radiating from it.)
+            const float root = 0.14f;
+            const float span = 1.5f;
+            AddBox(verts, normals, tris, new Vector3(root + span * 0.5f, 0f, 0f), new Vector3(span, 0.26f, 0.06f));
+            Quaternion pitch = Quaternion.Euler(18f, 0f, 0f);
+            for (int i = 0; i < verts.Count; i++)
+            {
+                verts[i] = pitch * verts[i];
+                normals[i] = pitch * normals[i];
+            }
             var mesh = new Mesh { name = "WindmillBlade" };
             mesh.SetVertices(verts);
             mesh.SetNormals(normals);
@@ -179,7 +191,10 @@ namespace GameDevTV.RTS.Units
                 center + new Vector3(h.x, h.y, h.z),
                 center + new Vector3(-h.x, h.y, h.z),
             };
-            int[] faceIndices = { 0, 1, 2, 0, 2, 3, 5, 4, 7, 5, 7, 6, 4, 0, 3, 4, 3, 7, 1, 5, 6, 1, 6, 2, 3, 2, 6, 3, 6, 7, 4, 5, 1, 4, 1, 0 };
+            // Fix #5: four corner indices per face, walking around the face. The old table held triangle
+            // indices ({ 0, 1, 2, 0, 2, 3, ... }), so half the triangles were degenerate and others cut
+            // diagonally through the box: blades rendered as broken, see-through shards.
+            int[] faceIndices = { 0, 1, 2, 3, 5, 4, 7, 6, 4, 0, 3, 7, 1, 5, 6, 2, 3, 2, 6, 7, 4, 5, 1, 0 };
             Vector3[] faceNormals = { Vector3.back, Vector3.forward, Vector3.left, Vector3.right, Vector3.up, Vector3.down };
             int face = 0;
             for (int f = 0; f < 6; f++)

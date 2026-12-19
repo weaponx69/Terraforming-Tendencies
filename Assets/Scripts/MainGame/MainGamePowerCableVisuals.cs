@@ -19,6 +19,7 @@ namespace GameDevTV.RTS.MainGame
         // thin, low-profile matte-black cord that lies on the drawn ground, routed along right-angle grid lanes, no stakes.
         const float CableRadius = 0.032f;     // ~6 cm cord, low profile
         const float CableHover = 0.035f;      // just enough to stay out of the dirt
+        const float OutpostCableHover = 0.09f; // Fix #4: outpost cords ride ~9 cm over the bare terrain
         const bool DrawStakes = false;        // steel stakes made the base look cluttered
         const float OrthoMinLeg = 0.35f;      // runs shorter than this on one axis stay straight (no tiny jog)
         const float SampleStep = 0.4f;
@@ -199,6 +200,20 @@ namespace GameDevTV.RTS.MainGame
         /// </summary>
         static float TerrainY(Vector3 p)
         {
+            // Fix #4 (2026-12-19): at an outpost the Starship is hidden, but its berm landing pad can still be registered,
+            // and ColonyTileGrid.SampleGroundY lifts anything on that invisible pad to the pad height. That raised the
+            // greenhouse-to-Command-Post cord into the air. Use the bare terrain there, and on the outpost hub itself sit
+            // on the hub base (never below it).
+            if (MainGameOutpostHub.IsOutpost)
+            {
+                float bare = ColonyTileGrid.SampleTerrainY(p);
+                if (MainGameOutpostHub.TryGetHubFootprint(out Vector3 hc, out float hubY, out float hubR))
+                {
+                    float hx = p.x - hc.x, hz = p.z - hc.z;
+                    if (hx * hx + hz * hz <= hubR * hubR) bare = Mathf.Max(bare, hubY);
+                }
+                if (!float.IsNaN(bare) && !float.IsInfinity(bare)) return bare;
+            }
             float drawn = ColonyTileGrid.SampleGroundY(p);
             if (!float.IsNaN(drawn) && !float.IsInfinity(drawn)) return drawn;
             var pg = PlanetGenerator.Instance;
@@ -219,9 +234,12 @@ namespace GameDevTV.RTS.MainGame
             return drawn;
         }
 
+        static float HoverNow => MainGameOutpostHub.IsOutpost ? OutpostCableHover : CableHover;
+
         static Vector3 OnGround(Vector3 p)
         {
-            p.y = TerrainY(p) + CableHover;
+            // Fix #4: a little more clearance on the new rocky outpost relief so ridges never swallow the cord.
+            p.y = TerrainY(p) + (MainGameOutpostHub.IsOutpost ? OutpostCableHover : CableHover);
             return p;
         }
 
@@ -331,6 +349,14 @@ namespace GameDevTV.RTS.MainGame
             var flat = p - q; flat.y = 0f;
             if (col.Board.At(tile).Building == MainGameBuildingId.CommandPost)
             {
+                // Fix #4: at an outpost, plug into the edge of the drawn hub (landing pad / Command Center) at its base.
+                if (MainGameOutpostHub.IsOutpost)
+                {
+                    if (flat.magnitude < 0.1f) return p;
+                    float hubR = MainGameOutpostHub.TryGetHubFootprint(out _, out _, out float hr) ? hr : 3.6f;
+                    float stopAt = Mathf.Min(hubR + 0.1f, Mathf.Max(0f, flat.magnitude - 0.1f));
+                    return OnGround(p - flat.normalized * stopAt);
+                }
                 // Walk toward the ship and stop just outside the hull, on the dirt.
                 float len = flat.magnitude;
                 if (len < 0.1f) return p;
@@ -441,6 +467,9 @@ namespace GameDevTV.RTS.MainGame
 
         static Transform SeatedShip()
         {
+            // Fix #4: an outpost has no Starship hull (it is hidden behind the landing pad / Command Center), so cords
+            // must not bend round the invisible hull or stop at it. That detour drew the crazy zigzags from the Kilopower.
+            if (MainGameOutpostHub.IsOutpost) return null;
             if (!StarshipCommandPostMesh.UseStarship) return null;
             var cp = StarshipCommandPostMesh.FindCommandPost();
             return cp != null && StarshipCommandPostMesh.HasSeatedShip(cp) ? cp : null;
@@ -560,7 +589,7 @@ namespace GameDevTV.RTS.MainGame
             for (int i = 0; i < pts.Count; i++)
             {
                 var p = pts[i];
-                p.y = TerrainY(p) + CableHover;
+                p.y = TerrainY(p) + HoverNow;
                 pts[i] = p;
             }
             const float tol = 0.03f;
@@ -571,7 +600,7 @@ namespace GameDevTV.RTS.MainGame
                 var flat = b - a; flat.y = 0f;
                 if (flat.magnitude < 0.12f) continue;
                 var mid = Vector3.Lerp(a, b, 0.5f);
-                float want = TerrainY(mid) + CableHover;
+                float want = TerrainY(mid) + HoverNow;
                 if (Mathf.Abs(mid.y - want) <= tol) continue;
                 mid.y = want;
                 pts.Insert(i + 1, mid);

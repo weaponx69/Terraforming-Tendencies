@@ -240,6 +240,16 @@ namespace GameDevTV.RTS.MainGame
                     to.upgradePointAwards.Add(new MainGameStringIntPair { key = kv.key, value = kv.value });
             to.ledgerRunId = from.ledgerRunId;
             to.ledgerCrewCapBonus = from.ledgerCrewCapBonus;
+            // Played FMV briefings belong to the whole playthrough: carry the camp being left's list into the camp being
+            // loaded, so the loaded snapshot itself already knows every briefing seen (once per playthrough, not per camp).
+            if (from.fmvBriefingsSaved)
+            {
+                if (!to.fmvBriefingsSaved) { to.fmvBriefingsSaved = true; to.fmvBriefingsPlayed = new List<string>(); }
+                to.fmvBriefingsPlayed ??= new List<string>();
+                if (from.fmvBriefingsPlayed != null)
+                    foreach (var id in from.fmvBriefingsPlayed)
+                        if (!string.IsNullOrEmpty(id) && !to.fmvBriefingsPlayed.Contains(id)) to.fmvBriefingsPlayed.Add(id);
+            }
         }
 
         /// <summary>A first visit: the outpost crew land on a fresh map with the prologue finished and the home camp's unlocks.</summary>

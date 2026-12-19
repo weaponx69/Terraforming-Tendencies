@@ -521,6 +521,7 @@ namespace GameDevTV.RTS.MainGame
         /// </summary>
         public void AdvancePowerHours(double hours)
         {
+            AdvanceSupplyConvoys(); // PR B: convoys move with every clock step, in continuous game time
             if (hours <= 0 || ContractCancelled) return;
             EnsurePowerSolved();
             var g = ShipGrid();

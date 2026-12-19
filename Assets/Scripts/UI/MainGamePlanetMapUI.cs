@@ -32,9 +32,27 @@ namespace GameDevTV.RTS.UI
         TextMeshProUGUI goLabel;
         Button recallButton;
         TextMeshProUGUI recallLabel;
+        // Fix #8 (Brian 2026-12-19): send crew by role from Home Base to the selected outpost.
+        Button requestCrewButton;
+        TextMeshProUGUI requestCrewLabel;
+        GameObject crewPanel;
+        TextMeshProUGUI crewHeader;
+        readonly Button[] crewRoleButtons = new Button[MainGameColony.CrewRequestRoles.Length];
+        readonly TextMeshProUGUI[] crewRoleLabels = new TextMeshProUGUI[MainGameColony.CrewRequestRoles.Length];
+        bool pickingCrewRoles;
+        int crewPanelSector = -1;
         Button reconButton;
         TextMeshProUGUI reconLabel;
-        // PK 26 Mobility: build the researched rover / hopper.
+        // PR B (Item 74): Tier 4 Mars Rail / Maglev link button + M79 convoy & rail overlays.
+        Button railButton;
+        TextMeshProUGUI railLabel;
+        Transform mapOverlayRoot;
+        readonly List<GameObject> mapOverlayObjects = new();
+        // PR B continuous time: convoy dots glide every frame along their route.
+        readonly List<(RectTransform dot, MainGameSupplyConvoy convoy, Vector2 from, Vector2 to)> convoyDots = new();
+        int overlayConvoyCount = -1;
+        int overlayRailCount = -1;
+        // PK 26 Mobility + PR B: build the researched flatbed / rover / hopper.
         Button vehicleButton;
         TextMeshProUGUI vehicleLabel;
         TextMeshProUGUI openLabel;
@@ -113,6 +131,7 @@ namespace GameDevTV.RTS.UI
                 nextStepTick = Time.unscaledTime + 0.5f;
                 RefreshNextStep(c);
             }
+            if (IsShowing && c != null) TickConvoyDots(c);
             if (canOpen && openLabel != null)
             {
                 string want = c.ActiveCampIndex == 0 ? "Planet Map" : "Planet Map · " + c.ActiveCamp.Def.Name;
@@ -217,6 +236,91 @@ namespace GameDevTV.RTS.UI
             Refresh();
         }
 
+
+        // ---------------- Fix #8: Request Crew by Role from Home Base ----------------
+
+        void BuildCrewPanel(Transform box)
+        {
+            crewPanel = new GameObject("Request Crew Panel", typeof(RectTransform), typeof(Image));
+            crewPanel.transform.SetParent(box, false);
+            var rt = crewPanel.GetComponent<RectTransform>();
+            rt.anchorMin = rt.anchorMax = rt.pivot = new Vector2(0.5f, 0.5f);
+            rt.sizeDelta = new Vector2(1120f, 186f);
+            rt.anchoredPosition = new Vector2(0f, -201f);
+            crewPanel.GetComponent<Image>().color = new Color(0.06f, 0.09f, 0.14f, 0.98f);
+            crewHeader = Label(crewPanel.transform, "Header", "", 16f, FontStyles.Normal, new Vector2(0f, 66f), new Vector2(1090f, 46f), TextAlignmentOptions.Center);
+            crewHeader.enableAutoSizing = true; crewHeader.fontSizeMin = 10f; crewHeader.fontSizeMax = 16f;
+            crewHeader.color = new Color(1f, 0.92f, 0.7f, 1f);
+            int n = crewRoleButtons.Length;
+            const float w = 262f, gap = 10f;
+            for (int i = 0; i < n; i++)
+            {
+                int idx = i;
+                int row = i < 4 ? 0 : 1;
+                int col = i < 4 ? i : i - 4;
+                int inRow = row == 0 ? 4 : n - 4;
+                float x = (col - (inRow - 1) * 0.5f) * (w + gap);
+                if (row == 1) x -= 90f; // leave room for Close on the right
+                float y = row == 0 ? 10f : -46f;
+                crewRoleButtons[i] = MakeButton(crewPanel.transform, "Crew Role " + MainGameColony.CrewRoleName(MainGameColony.CrewRequestRoles[i]) + " Button",
+                    MainGameColony.CrewRoleName(MainGameColony.CrewRequestRoles[i]), new Vector2(0.5f, 0.5f), new Vector2(x, y),
+                    new Vector2(w, 50f), new Color(0.2f, 0.34f, 0.46f, 1f), () => RequestCrewRole(idx), 15f, out crewRoleLabels[i]);
+                crewRoleLabels[i].enableAutoSizing = true; crewRoleLabels[i].fontSizeMin = 9f; crewRoleLabels[i].fontSizeMax = 15f;
+            }
+            MakeButton(crewPanel.transform, "Crew Panel Close Button", "Close", new Vector2(0.5f, 0.5f), new Vector2(470f, -46f),
+                new Vector2(150f, 50f), new Color(0.3f, 0.3f, 0.34f, 1f), ToggleCrewPanel, 15f, out _);
+            crewPanel.SetActive(false);
+        }
+
+        void ToggleCrewPanel()
+        {
+            pickingCrewRoles = !pickingCrewRoles;
+            crewPanelSector = selected;
+            Refresh();
+        }
+
+        void RequestCrewRole(int idx)
+        {
+            var c = Colony;
+            if (c == null) return;
+            c.TrySendCrewToOutpost(selected, MainGameColony.CrewRequestRoles[idx], new List<string>());
+            noteText.text = MainGameUiText.SanitizeForTmp(c.LastPlanetNote);
+            MainGameHUD.Instance?.Refresh(c);
+            Refresh();
+        }
+
+        void RefreshCrewRequest(MainGameColony c, bool outpost)
+        {
+            if (requestCrewButton == null || crewPanel == null) return;
+            if (crewPanelSector != selected) pickingCrewRoles = false;
+            requestCrewButton.gameObject.SetActive(outpost);
+            if (!outpost) pickingCrewRoles = false;
+            if (outpost)
+            {
+                int incoming = c.IncomingCrewCount(selected);
+                requestCrewButton.interactable = true;
+                requestCrewLabel.text = MainGameUiText.SanitizeForTmp(pickingCrewRoles ? "Hide crew roles"
+                    : incoming > 0 ? $"Request Crew ({incoming} on the way)" : "Request Crew from Home Base");
+            }
+            crewPanel.SetActive(pickingCrewRoles);
+            if (!pickingCrewRoles) return;
+            crewPanel.transform.SetAsLastSibling();
+            var sb = new System.Text.StringBuilder();
+            sb.Append($"<b>Request Crew from Home Base to {c.PlanetSectors[selected].Def.Name}</b>  ·  Home Base crew {c.HomeCrewCount} (keeps at least 1)  ·  {c.CrewTransportPreview(selected)}");
+            foreach (var t in c.CrewTransfers)
+                if (t.ToCamp == selected)
+                    sb.Append($"\n<color=#FFE08A>{t.Who} on the way by {t.TransportName}: {MainGameColony.ConvoyTimeText(t.DaysLeft)} left</color>");
+            crewHeader.text = MainGameUiText.SanitizeForTmp(sb.ToString());
+            for (int i = 0; i < crewRoleButtons.Length; i++)
+            {
+                var role = MainGameColony.CrewRequestRoles[i];
+                int n = c.HomeIdleCrewOfRole(role);
+                string why = c.WhyCannotSendCrew(selected, role);
+                crewRoleButtons[i].interactable = why.Length == 0;
+                crewRoleLabels[i].text = MainGameUiText.SanitizeForTmp($"{MainGameColony.CrewRoleName(role)}\n<size=85%>{n} idle at Home Base</size>");
+            }
+        }
+
         void BuildVehicle()
         {
             var c = Colony;
@@ -241,6 +345,16 @@ namespace GameDevTV.RTS.UI
             var c = Colony;
             if (c == null) return;
             c.TryStartRoverRecon(new List<string>());
+            noteText.text = MainGameUiText.SanitizeForTmp(c.LastPlanetNote);
+            MainGameHUD.Instance?.Refresh(c);
+            Refresh();
+        }
+
+        void BuildRailLink()
+        {
+            var c = Colony;
+            if (c == null) return;
+            c.TryBuildRailLink(selected, new List<string>());
             noteText.text = MainGameUiText.SanitizeForTmp(c.LastPlanetNote);
             MainGameHUD.Instance?.Refresh(c);
             Refresh();
@@ -315,18 +429,28 @@ namespace GameDevTV.RTS.UI
                     + $"Trip by {MainGameColony.VehicleName(MainGameColony.VehicleFor(selected))}: {tch4} methane + {to2} oxygen fuel, {(ts) * 7} day{((ts) * 7 == 1 ? "" : "s")} on the way.";
                 string tripRisk = c.TripRiskText(selected, false);
                 if (tripRisk.Length > 0) info += $" <color=#FF9A5A>{tripRisk}</color>";
-                // Brian t744u-t745u: the long "how to expand / how to get a rover" paragraphs moved into the visual
-                // next-step strip at the top; only a short cost warning stays here.
-                int haveMats = c.GetStock(MainGameResourceId.Minerals);
-                if (haveMats < MainGamePlanetData.CampMaterialsCost)
-                    info += $"\n<color=#FFD27A>Materials short: you have {haveMats} of {MainGamePlanetData.CampMaterialsCost}. Deep-Core Mining Laser and a staffed Regolith Processor make Materials.</color>";
+                // PR B (Item 74): upfront Outpost Starter Checklist + never-stranded guarantee.
+                info += "\n<size=84%>" + c.OutpostFoundingChecklist(selected) + "</size>";
             }
             if (sel.Founded && !here)
             {
-                string runRisk = c.TripRiskText(selected, true);
-                if (runRisk.Length > 0) info += $"\n<size=85%><color=#FF9A5A>Supply run {runRisk}</color></size>";
+                if (c.HasRailLink(c.ActiveCampIndex, selected))
+                    info += "\n<size=85%><color=#7CE8FF>Mars Rail / Maglev linked: zero-methane electric convoys, 2 h.</color></size>";
+                else
+                {
+                    string runRisk = c.TripRiskText(selected, true);
+                    if (runRisk.Length > 0) info += $"\n<size=85%><color=#FF9A5A>Supply run {runRisk}</color></size>";
+                }
             }
-            if (c.HasRover || c.HasHopper) info += $"\n<size=85%>{c.GarageLine()}</size>";
+            if (sel.Founded)
+            {
+                foreach (var cv in c.ActiveConvoys)
+                {
+                    if (cv.ToCamp != selected && cv.FromCamp != selected) continue;
+                    info += $"\n<size=83%><color=#FFE08A>Convoy in transit: {cv.CargoSummary} ({c.PlanetSectors[cv.FromCamp].Def.Name} -> {c.PlanetSectors[cv.ToCamp].Def.Name}, {cv.TransportName}, {MainGameColony.ConvoyTimeText(cv.DaysLeft)} left)</color></size>";
+                }
+            }
+            if (c.HasFlatbed || c.HasRover || c.HasHopper || c.RailLinkCount > 0) info += $"\n<size=85%>{c.GarageLine()}</size>";
             detailText.text = MainGameUiText.SanitizeForTmp(info);
 
             foundButton.gameObject.SetActive(!sel.Founded);
@@ -356,6 +480,7 @@ namespace GameDevTV.RTS.UI
             }
             bool outpost = sel.Founded && !sel.IsHome;
             recallButton.gameObject.SetActive(outpost);
+            RefreshCrewRequest(c, outpost);
             if (outpost)
             {
                 string why = c.WhyCannotRecall(selected);
@@ -379,7 +504,40 @@ namespace GameDevTV.RTS.UI
                 if (rw.Length > 0 && string.IsNullOrEmpty(noteText.text))
                     noteText.text = MainGameUiText.SanitizeForTmp(rw);
             }
-            vehicleButton.gameObject.SetActive(false); // replaced by the next-step strip's action button
+            // PR B Tier 4 Mars Rail / Maglev button (mutually exclusive with reconButton since other == !here).
+            bool showRail = other && (c.HasRailLink(c.ActiveCampIndex, selected) || (c.Research != null && c.Research.IsUnlocked(MainGameResearchId.MarsRail)));
+            if (railButton != null)
+            {
+                railButton.gameObject.SetActive(showRail);
+                if (showRail)
+                {
+                    if (c.HasRailLink(c.ActiveCampIndex, selected))
+                    {
+                        railButton.interactable = false;
+                        railLabel.text = MainGameUiText.SanitizeForTmp("Mars Rail / Maglev linked (0-fuel electric)");
+                    }
+                    else
+                    {
+                        string rwhy = c.WhyCannotBuildRailLink(selected);
+                        railButton.interactable = rwhy.Length == 0;
+                        railLabel.text = MainGameUiText.SanitizeForTmp(rwhy.Length == 0
+                            ? $"Build Mars Rail ({MainGameMobilityData.RailIronCost} iron, {MainGameMobilityData.RailMaterialsCost} Mat)"
+                            : rwhy);
+                    }
+                }
+            }
+            // PR B Tier 1: offer Autonomous Flatbed Rover build in top-left button whenever researched and not yet built.
+            var nextVeh = c.NextVehicleToBuild();
+            bool showFlatbedBtn = nextVeh == MainGameVehicle.AutonomousFlatbed;
+            vehicleButton.gameObject.SetActive(showFlatbedBtn);
+            if (showFlatbedBtn)
+            {
+                string vwhy = c.WhyCannotBuildVehicle(MainGameVehicle.AutonomousFlatbed);
+                vehicleButton.interactable = vwhy.Length == 0;
+                MainGameColony.VehicleCost(MainGameVehicle.AutonomousFlatbed, out int fi, out int fm);
+                vehicleLabel.text = MainGameUiText.SanitizeForTmp($"Build Flatbed ({fi} iron, {fm} Mat)");
+            }
+            RefreshTransportOverlays(c);
             RefreshNextStep(c);
             RefreshProjects(c, sel, outpost);
             RefreshWin(c);
@@ -538,6 +696,82 @@ namespace GameDevTV.RTS.UI
             Refresh();
         }
 
+        /// <summary>PR B / M79: draw Mars Rail links and live in-transit supply convoy dots/paths on the Planet Map.</summary>
+        /// <summary>Every frame while the map is open: advance convoys with the continuous clock and glide their dots.</summary>
+        void TickConvoyDots(MainGameColony c)
+        {
+            c.AdvanceSupplyConvoys();
+            if (c.ActiveConvoys.Count != overlayConvoyCount || c.RailLinkCount != overlayRailCount)
+            {
+                RefreshTransportOverlays(c);
+                Refresh();
+                return;
+            }
+            for (int i = 0; i < convoyDots.Count; i++)
+            {
+                var (dot, cv, a, b) = convoyDots[i];
+                if (dot != null) dot.anchoredPosition = Vector2.Lerp(a, b, MainGameColony.ConvoyProgress(cv));
+            }
+        }
+
+        void RefreshTransportOverlays(MainGameColony c)
+        {
+            if (mapOverlayRoot == null || c == null) return;
+            foreach (var go in mapOverlayObjects) if (go != null) Destroy(go);
+            mapOverlayObjects.Clear();
+            convoyDots.Clear();
+            overlayConvoyCount = c.ActiveConvoys.Count;
+            overlayRailCount = c.RailLinkCount;
+
+            // Draw Tier 4 Mars Rail / Maglev lines (electric cyan)
+            foreach (var link in c.RailLinks)
+            {
+                if (link.a < 0 || link.a >= MainGamePlanetData.Sectors.Length || link.b < 0 || link.b >= MainGamePlanetData.Sectors.Length) continue;
+                Vector2 pA = MainGamePlanetData.Sectors[link.a].MapPos;
+                Vector2 pB = MainGamePlanetData.Sectors[link.b].MapPos;
+                DrawMapLine(pA, pB, 5f, new Color(0.35f, 0.90f, 1f, 0.85f), "RailLink");
+            }
+
+            // Draw M79 active supply convoys (amber path + moving progress dot)
+            foreach (var cv in c.ActiveConvoys)
+            {
+                if (cv.FromCamp < 0 || cv.FromCamp >= MainGamePlanetData.Sectors.Length || cv.ToCamp < 0 || cv.ToCamp >= MainGamePlanetData.Sectors.Length) continue;
+                Vector2 pA = MainGamePlanetData.Sectors[cv.FromCamp].MapPos;
+                Vector2 pB = MainGamePlanetData.Sectors[cv.ToCamp].MapPos;
+                DrawMapLine(pA, pB, 3f, new Color(1f, 0.82f, 0.30f, 0.75f), "ConvoyPath");
+                Vector2 dotPos = Vector2.Lerp(pA, pB, MainGameColony.ConvoyProgress(cv));
+                var dot = new GameObject("ConvoyDot", typeof(RectTransform), typeof(Image));
+                dot.transform.SetParent(mapOverlayRoot, false);
+                var drt = dot.GetComponent<RectTransform>();
+                drt.anchorMin = drt.anchorMax = drt.pivot = new Vector2(0.5f, 0.5f);
+                drt.sizeDelta = new Vector2(18f, 18f);
+                drt.anchoredPosition = dotPos;
+                convoyDots.Add((drt, cv, pA, pB));
+                var img = dot.GetComponent<Image>();
+                img.color = new Color(1f, 0.92f, 0.32f, 1f);
+                img.raycastTarget = false;
+                mapOverlayObjects.Add(dot);
+            }
+        }
+
+        void DrawMapLine(Vector2 a, Vector2 b, float thickness, Color color, string name)
+        {
+            Vector2 diff = b - a;
+            float len = diff.magnitude;
+            if (len < 1f) return;
+            var line = new GameObject(name, typeof(RectTransform), typeof(Image));
+            line.transform.SetParent(mapOverlayRoot, false);
+            var lrt = line.GetComponent<RectTransform>();
+            lrt.anchorMin = lrt.anchorMax = lrt.pivot = new Vector2(0.5f, 0.5f);
+            lrt.sizeDelta = new Vector2(len, thickness);
+            lrt.anchoredPosition = (a + b) * 0.5f;
+            lrt.localRotation = Quaternion.Euler(0f, 0f, Mathf.Atan2(diff.y, diff.x) * Mathf.Rad2Deg);
+            var img = line.GetComponent<Image>();
+            img.color = color;
+            img.raycastTarget = false;
+            mapOverlayObjects.Add(line);
+        }
+
         /// <summary>Visible change (phase 6): the disc greens, the caps shrink as CO2 and ice go, and a sea fills the low south.</summary>
         void RefreshLook(MainGameColony c)
         {
@@ -651,6 +885,12 @@ namespace GameDevTV.RTS.UI
             sea.color = new Color(0.15f, 0.35f, 0.65f, 0f);
             sea.raycastTarget = false;
 
+            var overlayGo = new GameObject("TransportOverlays", typeof(RectTransform));
+            overlayGo.transform.SetParent(map.transform, false);
+            var ort = overlayGo.GetComponent<RectTransform>();
+            ort.anchorMin = Vector2.zero; ort.anchorMax = Vector2.one; ort.offsetMin = ort.offsetMax = Vector2.zero;
+            mapOverlayRoot = overlayGo.transform;
+
             var c = Colony;
             for (int i = 0; i < MainGamePlanetData.Sectors.Length; i++)
             {
@@ -672,13 +912,20 @@ namespace GameDevTV.RTS.UI
                 new Vector2(360f, 50f), new Color(0.15f, 0.45f, 0.28f, 1f), GoToCamp, 18f, out goLabel);
             supplyButton = MakeButton(box.transform, "Send Supplies Button", "Send rations", new Vector2(0.5f, 0.5f), new Vector2(0f, -320f),
                 new Vector2(360f, 50f), new Color(0.2f, 0.36f, 0.5f, 1f), SendSupplies, 18f, out supplyLabel);
-            recallButton = MakeButton(box.transform, "Recall Colonist Button", "Recall 1 colonist home", new Vector2(0.5f, 0.5f), new Vector2(370f, -320f),
-                new Vector2(360f, 50f), new Color(0.45f, 0.32f, 0.18f, 1f), Recall, 18f, out recallLabel);
+            recallButton = MakeButton(box.transform, "Recall Colonist Button", "Recall 1 colonist home", new Vector2(0.5f, 0.5f), new Vector2(278f, -320f),
+                new Vector2(176f, 50f), new Color(0.45f, 0.32f, 0.18f, 1f), Recall, 18f, out recallLabel);
+            requestCrewButton = MakeButton(box.transform, "Request Crew Button", "Request Crew", new Vector2(0.5f, 0.5f), new Vector2(462f, -320f),
+                new Vector2(176f, 50f), new Color(0.42f, 0.3f, 0.12f, 1f), ToggleCrewPanel, 18f, out requestCrewLabel);
+            requestCrewButton.gameObject.SetActive(false);
+            BuildCrewPanel(box.transform);
             // Between action row (bottom ~-345) and the note band (top -387); avoids detail text and recall/supply row.
             reconButton = MakeButton(box.transform, "Rover Recon Button", "Rover recon", new Vector2(0.5f, 0.5f), new Vector2(0f, -366f),
                 new Vector2(400f, 36f), new Color(0.22f, 0.4f, 0.55f, 1f), RoverRecon, 17f, out reconLabel);
+            railButton = MakeButton(box.transform, "Mars Rail Button", "Build Mars Rail", new Vector2(0.5f, 0.5f), new Vector2(0f, -366f),
+                new Vector2(460f, 36f), new Color(0.14f, 0.36f, 0.52f, 1f), BuildRailLink, 16f, out railLabel);
+            railButton.gameObject.SetActive(false);
             // 2026-12-18: action-button labels stay on one line inside the button (never spill over the text above/below).
-            foreach (var bl in new[] { foundLabel, goLabel, supplyLabel, recallLabel, reconLabel })
+            foreach (var bl in new[] { foundLabel, goLabel, supplyLabel, recallLabel, requestCrewLabel, reconLabel, railLabel })
             {
                 bl.textWrappingMode = TextWrappingModes.NoWrap;
                 bl.overflowMode = TextOverflowModes.Ellipsis;
@@ -903,7 +1150,8 @@ namespace GameDevTV.RTS.UI
                 string hop = c.HasHopper ? "   Hopper ready (polar caps)"
                     : research != null && research.IsUnlocked(MainGameResearchId.Hopper) ? "   Hopper researched: pick a polar cap to build it"
                     : "   Polar caps need the Hopper (pick one to see)";
-                stepActionLabel.text = MainGameUiText.SanitizeForTmp($"<color=#8CFFA0>[OK]</color> <b>ROVER READY</b>  -  Click a neighboring sector, then Found camp here{fuel}{hop}");
+                string flat = c.HasFlatbed ? "   Flatbed ready (0-fuel supply)" : "";
+                stepActionLabel.text = MainGameUiText.SanitizeForTmp($"<color=#8CFFA0>[OK]</color> <b>ROVER READY</b>  -  Click a neighboring sector, then Found camp here{fuel}{flat}{hop}");
                 return;
             }
 

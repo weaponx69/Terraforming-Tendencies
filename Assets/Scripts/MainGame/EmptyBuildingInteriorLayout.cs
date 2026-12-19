@@ -32,6 +32,7 @@ namespace GameDevTV.RTS.MainGame
             if (n.IndexOf("Command Post", System.StringComparison.OrdinalIgnoreCase) >= 0) return null;   // the Starship keeps its own interior
             if (GameDevTV.RTS.Units.StarshipCommandPostMesh.FindCommandPost() == b.transform) return null;
             if (MainGamePowerCableVisuals.IsPowerCableBuilding(b)) return null;                             // a cable is not a room
+            if (BuildingInteriorLayouts.IsOutdoorOnly(n)) return null;                                      // open-air hardware has no room
             if (cache.TryGetValue(n, out var l)) return l;
             MainGameBuildingId id = MainGameBuildingId.None;
             if (b.ResolvedBuildingSO != null) MainGameCardMap.TryGetMainGameId(b.ResolvedBuildingSO, out id);

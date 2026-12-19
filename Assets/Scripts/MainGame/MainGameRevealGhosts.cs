@@ -48,8 +48,17 @@ namespace GameDevTV.RTS.MainGame
 
         void Awake() => Instance = this;
 
+        float nextReseat;
+
         void LateUpdate()
         {
+            // Fix #2: ghosts can be spawned before the camp terrain finishes settling (camp switch / Continue load);
+            // cheap periodic re-seat keeps them above the surface.
+            if (ghosts.Count > 0 && Time.unscaledTime >= nextReseat)
+            {
+                nextReseat = Time.unscaledTime + 1.5f;
+                ReseatAllOnTerrain();
+            }
             if (!FrustumCullRevealGhosts || ghosts.Count == 0) return;
             if (cullFrame == Time.frameCount) return;
             cullFrame = Time.frameCount;
@@ -154,6 +163,29 @@ namespace GameDevTV.RTS.MainGame
         }
 
         public static void OnDepositNodeExplored(SectorNode node) => Instance?.TryEnsureAtNode(node);
+
+        /// <summary>
+        /// HGW-252: after a camp load / switch, spawn the reveal ghost for every already-explored deposit node of any type
+        /// (Minerals, Iron, Regolith, ...). RestoreWorldFog marks saved deposits explored without spawning their ghosts, and the
+        /// survey replay skips nodes that are already explored, so only ice ghosts came back. Ghosts are seated above the
+        /// highest terrain (LiftAboveHighestGround) and HideNodeMarker hides the bare deposit disc under each ghost.
+        /// </summary>
+        public static void RefreshDepositGhostsForExploredNodes()
+        {
+            if (!MainGameController.IsActive) return;
+            if (Instance == null)
+                new GameObject("MainGameRevealGhosts").AddComponent<MainGameRevealGhosts>();
+            if (Instance == null) return;
+            var sm = SectorManager.Instance;
+            if (sm?.Sectors == null) return;
+            foreach (var sector in sm.Sectors)
+            {
+                if (sector?.Nodes == null) continue;
+                foreach (var node in sector.Nodes)
+                    Instance.TryEnsureAtNode(node);
+            }
+            ReseatAllOnTerrain();
+        }
 
         public static void OnPadBuilt(Vector3 world)
         {
@@ -533,6 +565,53 @@ namespace GameDevTV.RTS.MainGame
         static void SeatOnGround(GameObject ghost, float groundY)
         {
             GameDevTV.RTS.Utilities.ReservedSiteBuildUtility.SeatVisualsOnGround(ghost, 0.06f);
+            LiftAboveHighestGround(ghost);
+        }
+
+        /// <summary>
+        /// Fix #2 (2026-12-19): SeatVisualsOnGround puts the ghost bottom on the terrain at its centre, so on the upgraded
+        /// rocky relief a pad ghost on a slope or ridge was partly or fully buried (outposts especially). Lift it so its
+        /// lowest visible point clears the highest bare terrain under its footprint, plus a small clearance.
+        /// </summary>
+        public const float GhostClearance = 0.12f;
+
+        static void LiftAboveHighestGround(GameObject ghost)
+        {
+            if (ghost == null) return;
+            Bounds b = default; bool any = false; float minY = float.PositiveInfinity;
+            foreach (var r in ghost.GetComponentsInChildren<Renderer>(true))
+            {
+                if (r == null || !r.enabled || !r.gameObject.activeInHierarchy) continue;
+                if (r is ParticleSystemRenderer || r is LineRenderer || r is TrailRenderer) continue;
+                if (r.GetComponentInParent<Canvas>() != null) continue;
+                if (!any) { b = r.bounds; any = true; } else b.Encapsulate(r.bounds);
+                minY = Mathf.Min(minY, r.bounds.min.y);
+            }
+            if (!any) return;
+            float hi = float.NegativeInfinity;
+            for (int ix = -2; ix <= 2; ix++)
+                for (int iz = -2; iz <= 2; iz++)
+                {
+                    var p = new Vector3(b.center.x + b.extents.x * ix / 2f, 0f, b.center.z + b.extents.z * iz / 2f);
+                    hi = Mathf.Max(hi, ColonyTileGrid.SampleTerrainY(p));
+                }
+            if (float.IsInfinity(hi) || float.IsNaN(hi)) return;
+            float want = hi + GhostClearance;
+            if (minY < want - 0.005f)
+                ghost.transform.position += Vector3.up * (want - minY);
+        }
+
+        /// <summary>Re-seat every live pad ghost on the current terrain (after relief/rock scatter or a camp load).</summary>
+        public static void ReseatAllOnTerrain()
+        {
+            if (Instance == null) return;
+            foreach (var kv in Instance.ghosts)
+            {
+                var go = kv.Value;
+                if (go == null) continue;
+                GameDevTV.RTS.Utilities.ReservedSiteBuildUtility.SeatVisualsOnGround(go, 0.06f);
+                LiftAboveHighestGround(go);
+            }
         }
 
         static Vector3 LabelOffsetMeters(Vector2Int cell)

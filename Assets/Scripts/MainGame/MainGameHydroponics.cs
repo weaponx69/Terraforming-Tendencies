@@ -144,7 +144,7 @@ namespace GameDevTV.RTS.MainGame
         {
             if (!ShipJobActive) return "";
             if (HazardPauseShifts > 0) return "waiting, crews are sheltering from the solar radiation storm";
-            if (!ColonistsWorking) return $"waiting, the crew is stopped until Satisfaction reaches {MainGameData.WorkThreshold}";
+            if (!ColonistsWorking && !HydroJobActive) return $"waiting, the crew is stopped until Satisfaction reaches {MainGameData.WorkThreshold}"; // HGW-233
             if (!HydroFitCrewed()) return "waiting, needs a Builder or Generalist inside the ship";
             return "";
         }
@@ -461,7 +461,8 @@ namespace GameDevTV.RTS.MainGame
             if (!ShipJobActive || HydroFitCrewed()) return;
             int home = HomeTileIndex();
             if (home < 0) return;
-            var c = PickFor(ColonistTrait.Builder | ColonistTrait.Generalist, null);
+            // HGW-233: a Hydroponics Rack is a food build, so an unhappy idle builder still fits it.
+            var c = PickFor(ColonistTrait.Builder | ColonistTrait.Generalist, null, HydroJobActive);
             if (c == null)
             {
                 log?.Add($"{(HydroJobActive ? $"Hydroponics Rack {HydroJobRack() + 1}" : QuartersName(CrewQuartersJob()))} waited — needs a Builder or Generalist inside the ship.");

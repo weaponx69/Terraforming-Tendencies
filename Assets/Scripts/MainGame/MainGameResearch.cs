@@ -71,6 +71,11 @@ namespace GameDevTV.RTS.MainGame
         NanorodAerosols = 35,
         /// <summary>Terraforming: unlocks Orbital mirror, Comet / ammonia import, and L1 Magnetic shield.</summary>
         OrbitalEngineering = 36,
+        // PR B (Item 74, approved 2026-12-19): 4-tier inter-camp transport ladder. Appended: saves store the int.
+        /// <summary>Mobility Tier 1: unmanned electric Autonomous Cargo Flatbed Rover for early inter-camp supply convoys.</summary>
+        AutonomousFlatbed = 37,
+        /// <summary>Mobility Tier 4: Mars Rail / Maglev Line between founded camps — zero-methane electric convoys.</summary>
+        MarsRail = 38,
     }
 
     /// <summary>PK 26 tiers, in tree order.</summary>
@@ -133,6 +138,9 @@ namespace GameDevTV.RTS.MainGame
             new() { Id = MainGameResearchId.SmallNuclearReactor, Name = "Small Nuclear Reactor", Tier = MainGameTechTier.Industry, Points = 10, NeedsLab = true,
                 AnyOf = new[] { MainGameResearchId.RegolithProcessing, MainGameResearchId.SabatierFuel },
                 Unlocks = new[] { MainGameBuildingId.SmallReactor }, What = "Storm-proof power for processors, collectors and the Sabatier Plant" },
+            new() { Id = MainGameResearchId.AutonomousFlatbed, Name = "Autonomous Cargo Flatbed Rover", Tier = MainGameTechTier.Mobility, Points = 3, NeedsLab = true,
+                AnyOf = new[] { MainGameResearchId.ScienceLab },
+                What = "Unmanned electric cargo flatbed (Planet Map: 4 iron + 10 Materials). Zero-fuel supply convoys between camps" },
             new() { Id = MainGameResearchId.PressurizedRover, Name = "Pressurized Rover", Tier = MainGameTechTier.Mobility, Points = 6, NeedsLab = true,
                 AnyOf = new[] { MainGameResearchId.SabatierFuel },
                 What = "Pressurized rover (build on the Planet Map: iron + Materials). Burns methane + oxygen to found camps next door and run supplies" },
@@ -142,6 +150,9 @@ namespace GameDevTV.RTS.MainGame
             new() { Id = MainGameResearchId.SinteredRoads, Name = "Sintered Roads and Pads", Tier = MainGameTechTier.Mobility, Points = 6, NeedsLab = true,
                 AnyOf = new[] { MainGameResearchId.PressurizedRover },
                 What = "Roads and landing pads: trips and supply runs burn half the fuel and take 7 days less" },
+            new() { Id = MainGameResearchId.MarsRail, Name = "Mars Rail / Maglev Line", Tier = MainGameTechTier.Mobility, Points = 14, NeedsLab = true,
+                AnyOf = new[] { MainGameResearchId.Hopper, MainGameResearchId.SinteredRoads },
+                What = "Electric maglev rail between two founded camps (30 iron + 50 Materials per link). Zero-methane instant high-capacity convoys" },
             new() { Id = MainGameResearchId.ColonyReactor, Name = "Colony Reactor", Tier = MainGameTechTier.Industry, Points = MainGameData.ColonyReactorResearchPoints, NeedsLab = true,
                 AnyOf = new[] { MainGameResearchId.SmallNuclearReactor },
                 Unlocks = new[] { MainGameBuildingId.ColonyReactor }, What = "Tier 3 reactor (power 5) for the industrial base, with wider rings" },

@@ -25,9 +25,14 @@ namespace GameDevTV.RTS.MainGame
         // Hub-root offsets in upright metres (cleared of the outpost rover and off the main foot traffic line).
         static readonly Vector3 HomePadOffset = new Vector3(7.5f, 0f, 4.8f);
         static readonly float HomeYaw = -24f;
-        static readonly Vector3 OutpostPadOffset = new Vector3(-2.4f, 0f, 2.2f);
+        // HGW-254: was (-2.4, 0, 2.2), which overlapped the landing pad supply module; now on the open +Z side of the pad,
+        // clear of the supply module, crates, beacon mast and both parked rovers.
+        static readonly Vector3 OutpostPadOffset = new Vector3(0f, 0f, 2.8f);
         static readonly float OutpostYaw = 35f;
-        static readonly Vector3 OutpostCcOffset = new Vector3(-3.6f, 0f, -2.8f);
+        // HGW-254: was (-3.6, 0, -2.8) (4.6 from the hub centre), inside the inflatable Command Center body (scaled 1.25 it
+        // reaches about 6-8 units), so the hopper was hidden inside the building. Now on the open +Z apron outside it, clear of
+        // the parked flatbed (+X side) and the parked pressurized rover (-X side).
+        static readonly Vector3 OutpostCcOffset = new Vector3(0f, 0f, 7.6f);
         static readonly float OutpostCcYaw = 15f;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
@@ -151,8 +156,10 @@ namespace GameDevTV.RTS.MainGame
             Vector3 world = root.TransformPoint(localPos);
             bool skipStarshipPad = MainGameOutpostHub.IsOutpost;
             float groundY = SampleFootingY(world, skipStarshipPad);
+            // HGW-254: beside the Command Center the hopper now parks outside the foundation skirt on the bare terrain, so
+            // it is seated on the terrain under its feet (no longer lifted to the raised hub base).
             if (onOutpostLandingPad)
-                groundY = Mathf.Max(groundY, root.TransformPoint(new Vector3(localPos.x, OutpostDeckLocalY, localPos.z)).y);
+                groundY = Mathf.Max(groundY, OutpostDeckWorldY(root, localPos));
             else if (!MainGameOutpostHub.IsOutpost && StarshipCommandPostMesh.LandingPadHeightAt(world, out float padY) && padY > groundY)
                 groundY = padY;
             float scale = hop.lossyScale.y;
@@ -171,11 +178,26 @@ namespace GameDevTV.RTS.MainGame
                 Vector3 p = world + corners[i];
                 float gy = SampleFootingY(p, skipStarshipPad);
                 if (onOutpostLandingPad)
-                    gy = Mathf.Max(gy, root.TransformPoint(new Vector3(localPos.x, OutpostDeckLocalY, localPos.z)).y);
+                    gy = Mathf.Max(gy, OutpostDeckWorldY(root, localPos));
                 groundY = Mathf.Max(groundY, gy);
             }
             float footWorldY = hop.TransformPoint(new Vector3(0f, HopperVehicleMesh.FootPadContactY, 0f)).y;
             hop.position += Vector3.up * (groundY - footWorldY);
+        }
+
+        /// <summary>Deck height of the outpost landing pad. Fix #2: the hub is seated on the highest terrain under its footprint
+        /// (MainGameOutpostHubVisual), so read the deck from the hub itself instead of the unseated Command Post root.</summary>
+        static float OutpostHubBaseWorldY(Transform root, float fallback)
+        {
+            var hub = root.parent != null ? root.parent.Find("OutpostHubVisual") : null;
+            return hub != null ? hub.position.y : fallback;
+        }
+
+        static float OutpostDeckWorldY(Transform root, Vector3 localPos)
+        {
+            var hub = root.parent != null ? root.parent.Find("OutpostHubVisual") : null;
+            if (hub != null) return hub.TransformPoint(new Vector3(localPos.x, OutpostDeckLocalY, localPos.z)).y;
+            return root.TransformPoint(new Vector3(localPos.x, OutpostDeckLocalY, localPos.z)).y;
         }
 
         static float SampleFootingY(Vector3 world, bool skipStarshipPad)

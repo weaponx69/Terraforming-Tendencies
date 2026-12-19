@@ -108,6 +108,7 @@ namespace GameDevTV.RTS.MainGame
             MainGameBuildingId.Greenhouse => 3,
             MainGameBuildingId.Commons => 6, // Brian t736u, was 12
             MainGameBuildingId.GhgFactory => GhgFactoryPowerKw,
+            MainGameBuildingId.WasteRecycler => WasteRecyclerPowerKw,
             _ => 0
         };
 
@@ -366,6 +367,11 @@ namespace GameDevTV.RTS.MainGame
         public const int CommandPostWastePerDay = 12;
         /// <summary>Extra waste each finished Habitat Domes processes per colony day (stand-in for a Recycler).</summary>
         public const int HabitatWastePerDay = 5;
+        // ── Waste Recycler (PK item 67, TOP PRIORITY 2026-12-19). Starting values, TBD after Brian's Play check. ──
+        /// <summary>Waste each finished, powered Waste Recycler processes per colony day.</summary>
+        public const int WasteRecyclerPerDay = 20;
+        public const int WasteRecyclerMineralCost = 14;
+        public const int WasteRecyclerPowerKw = 4;
         public const int WasteStorage = 40;
         public const int WasteMoraleLossPerDay = 2;
         /// <summary>Weeks in a row over waste storage before someone falls sick for a week.</summary>
@@ -408,6 +414,7 @@ namespace GameDevTV.RTS.MainGame
             MainGameBuildingId.ColonyReactor => new(id, "Colony Reactor", ColonyReactorBuildWeeks, 0, ColonyReactorPowerOutput, false, 0, 0, 0),
             MainGameBuildingId.PowerCable => new(id, "Power Cable", PowerCableBuildWeeks, 0, 0, false, 0, 0, 0),
             MainGameBuildingId.GhgFactory => new(id, "Greenhouse-Gas Factory", GhgFactoryBuildWeeks, 0, 0, true, 0, 0, 0),
+            MainGameBuildingId.WasteRecycler => new(id, "Waste Recycler", 2, 0, 0, true, 0, 0, 0),
             _ => new(MainGameBuildingId.None, "", 0, 0, 0, false, 0, 0, 0)
         };
 
@@ -454,6 +461,7 @@ namespace GameDevTV.RTS.MainGame
             MainGameBuildingId.RegolithProcessor => 8f,
             MainGameBuildingId.Co2Collector => 8f,
             MainGameBuildingId.SabatierPlant => 8f,
+            MainGameBuildingId.WasteRecycler => 8f,
             _ => 0f
         };
 
@@ -504,6 +512,7 @@ namespace GameDevTV.RTS.MainGame
             MainGameBuildingId.ColonyReactor => ColonyReactorMineralCost,
             MainGameBuildingId.PowerCable => PowerCableMineralCost,
             MainGameBuildingId.GhgFactory => GhgFactoryMineralCost,
+            MainGameBuildingId.WasteRecycler => WasteRecyclerMineralCost,
             _ => 0
         };
 

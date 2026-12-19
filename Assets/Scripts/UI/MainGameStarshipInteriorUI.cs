@@ -219,6 +219,7 @@ namespace GameDevTV.RTS.UI
         public static void OpenForSpectate(int bayIndex)
         {
             if (!MainGameController.IsActive) return;
+            if (MainGameOutpostHub.IsOutpost) return; // Fix #3: outpost camps have no Starship
             EnsureInstance();
             Instance.Show(endSpectate: false, highlightBay: bayIndex);
         }
@@ -293,6 +294,7 @@ namespace GameDevTV.RTS.UI
         {
             if (!IsOpen) return;
             if (!MainGameController.IsActive || MainMenuUI.IsOpen) { Close(); return; }
+            if (MainGameController.Instance != null && MainGameOutpostHub.IsOutpost) { Close(); return; } // Fix #3
             var scan = MainGameDroneScan.Instance;
             if (scan != null && (scan.AwaitingMarkPick || scan.ScanMode)) Close();
             var colony = MainGameController.Instance?.Colony;

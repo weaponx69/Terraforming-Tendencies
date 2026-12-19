@@ -1,3 +1,4 @@
+using UnityEngine;
 using System.Collections.Generic;
 
 namespace GameDevTV.RTS.MainGame
@@ -91,6 +92,30 @@ namespace GameDevTV.RTS.MainGame
                 foreach (var id in s.fmvBriefingsPlayed)
                     if (!string.IsNullOrEmpty(id)) fmvBriefingsPlayed.Add(id);
             FmvBriefingsTracked = saved;
+        }
+
+        /// <summary>
+        /// HGW-236 (Brian 2026-12-19: "Whenever I switch camps, it plays all the initial intro videos again."): the played list is
+        /// saved per camp, and a camp switch loads that camp's own snapshot. A fresh outpost starts from a new landing snapshot
+        /// (tracked, nothing played) and an outpost last left before a briefing played lacks it, so due briefings replayed.
+        /// After the planet (with every other camp's stored snapshot) is restored, add every briefing any stored camp has played,
+        /// so a briefing plays once per playthrough across camp switches and save/load. Reads stored JSON only; stored camps are
+        /// not rewritten. Saves from before item 48 (not tracked) keep their existing silent "already passed" handling.
+        /// </summary>
+        internal void MergeFmvBriefingsPlayedAtOtherCamps()
+        {
+            if (!FmvBriefingsTracked) return;
+            foreach (var sector in planetSectors)
+            {
+                if (sector == null || string.IsNullOrEmpty(sector.SnapshotJson)) continue;
+                MainGameGameSnapshot stored;
+                try { stored = JsonUtility.FromJson<MainGameGameSnapshot>(sector.SnapshotJson); }
+                catch (System.Exception) { continue; }
+                var c = stored?.colony;
+                if (c == null || !c.fmvBriefingsSaved || c.fmvBriefingsPlayed == null) continue;
+                foreach (var id in c.fmvBriefingsPlayed)
+                    if (!string.IsNullOrEmpty(id)) fmvBriefingsPlayed.Add(id);
+            }
         }
     }
 }

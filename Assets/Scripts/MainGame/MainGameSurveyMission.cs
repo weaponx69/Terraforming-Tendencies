@@ -612,7 +612,7 @@ namespace GameDevTV.RTS.MainGame
 
         void BeginLiftExit()
         {
-            liftExitLeft = LiftVisualsSnap ? 0f : SurveyLiftExitSeconds;
+            liftExitLeft = LiftVisualsSnap || MainGameOutpostHub.IsOutpost ? 0f : SurveyLiftExitSeconds; // Fix #6: no crew lift at an outpost
             brkLiftExitLeft = 0f;
         }
 
@@ -735,7 +735,7 @@ namespace GameDevTV.RTS.MainGame
         {
             brk = leg;
             brkLiftLag[0] = brkLiftLag[1] = -1f;
-            brkLiftExitLeft = leg == BreakPhase.ComingBack && !LiftVisualsSnap ? SurveyLiftExitSeconds : 0f;
+            brkLiftExitLeft = leg == BreakPhase.ComingBack && !LiftVisualsSnap && !MainGameOutpostHub.IsOutpost ? SurveyLiftExitSeconds : 0f;
             brkFrom = brkPos = from;
             brkTo = to;
             brkT = 0f;
@@ -1150,7 +1150,10 @@ namespace GameDevTV.RTS.MainGame
                 MainGameResourceFog.RevealAlongSurveyPath(ctrl, trail);
                 MainGameResourceFog.FinishSurveyPathDismissals(ctrl, trail);
             }
+            // HGW-252: at an outpost, deposits the load replay uncovered without a survey go back under "?".
+            MainGameResourceFog.RehideOutpostDepositsAwayFromSurvey(ctrl, trail);
             MainGameRevealGhosts.RefreshIceGhostsForRevealedPads();
+            MainGameRevealGhosts.RefreshDepositGhostsForExploredNodes(); // HGW-252: Minerals/Iron/Regolith ghosts too, not only ice
             MainGameIceMarkers.Instance?.EnsureMarkersForActiveObjectives();
             MainGameVisionThrottle.PumpPendingUntilIdle(64);
         }

@@ -1,3 +1,4 @@
+using System.Linq;
 using System;
 using System.Collections.Generic;
 using System.Text;
@@ -247,6 +248,8 @@ namespace GameDevTV.RTS.MainGame
         const ColonistTrait BuilderSlot = ColonistTrait.Builder | ColonistTrait.Generalist;
         static readonly ColonistTrait[] NoCrew = new ColonistTrait[0];
         static readonly ColonistTrait[] TwoBuilders = { BuilderSlot, BuilderSlot };
+        /// <summary>HGW-233: a pre-assembled Ship Cargo prefab only needs 1 builder to set it down.</summary>
+        static readonly ColonistTrait[] OneBuilder = { BuilderSlot };
         static readonly ColonistTrait[] ProcessorCrew = { ColonistTrait.Engineer, BuilderSlot };
 
         /// <summary>Named colonists. <see cref="Colonists"/> is this list's count.</summary>
@@ -315,7 +318,45 @@ namespace GameDevTV.RTS.MainGame
         }
 
         public int WasteCapacityPerDay =>
-            MainGameData.CommandPostWastePerDay + CountFinished(MainGameBuildingId.Habitat) * MainGameData.HabitatWastePerDay;
+            MainGameData.CommandPostWastePerDay + CountFinished(MainGameBuildingId.Habitat) * MainGameData.HabitatWastePerDay
+            + WasteRecyclerActiveCount * MainGameData.WasteRecyclerPerDay;
+
+        /// <summary>PK item 67: finished Waste Recyclers that are not broken and have power.</summary>
+        public int WasteRecyclerActiveCount
+        {
+            get
+            {
+                int n = 0;
+                foreach (var t in Board.Tiles)
+                    if (t.Building == MainGameBuildingId.WasteRecycler && !t.Broken && IsPowered(t.Index)) n++;
+                return n;
+            }
+        }
+
+        /// <summary>PK item 67: finished Waste Recyclers that are dark or broken (not processing).</summary>
+        public int WasteRecyclerOfflineCount => CountFinished(MainGameBuildingId.WasteRecycler) - WasteRecyclerActiveCount;
+
+        int WasteRecyclerSitesCount
+        {
+            get
+            {
+                int n = 0;
+                foreach (var s in Board.Sites)
+                    if (s.Id == MainGameBuildingId.WasteRecycler) n++;
+                return n;
+            }
+        }
+
+        /// <summary>PK item 67: card badge.</summary>
+        public static string WasteRecyclerBadgeText() => $"+{MainGameData.WasteRecyclerPerDay} WASTE\nper day";
+
+        /// <summary>PK item 67: card tooltip.</summary>
+        public static string WasteRecyclerCardText() =>
+            $"<b>Waste Recycler</b>\nCosts <b>{MainGameData.WasteRecyclerMineralCost} Materials</b>, {MainGameData.BuildTimeText(MainGameBuildingId.WasteRecycler)}.\n"
+            + $"Processes <b>+{MainGameData.WasteRecyclerPerDay} waste a day</b> while finished and powered ({MainGameData.WasteRecyclerPowerKw} kW).\n"
+            + $"The Command Post handles {MainGameData.CommandPostWastePerDay} a day; each Habitat Dome adds {MainGameData.HabitatWastePerDay}.\n"
+            + $"Processed waste returns water: 1 water per {MainGameData.WastePerRecycledWater} waste.\n"
+            + "Place it on an empty hex and Connect Power to it.";
 
         // ── Roster ───────────────────────────────────────────────────────────────
 
@@ -484,8 +525,51 @@ namespace GameDevTV.RTS.MainGame
             _ => TwoBuilders
         };
 
+        /// <summary>
+        /// HGW-233 (Brian, 2026-12-19): crew for a build. A Ship Cargo drop (a pre-assembled prefab from the hold) that
+        /// normally takes <see cref="TwoBuilders"/> needs only 1 builder, so a new outpost with one builder is not blocked.
+        /// </summary>
+        static ColonistTrait[] BuildCrewFor(MainGameBuildingId id, bool shipCargoDrop) =>
+            shipCargoDrop && BuildCrewFor(id) == TwoBuilders ? OneBuilder : BuildCrewFor(id);
+
+        /// <summary>Crew for the pad <paramref name="site"/>.</summary>
+        ColonistTrait[] BuildCrewForSite(MainGameSite site) =>
+            site == null ? NoCrew : BuildCrewFor(site.Id, site.ShipCargoDrop);
+
         /// <summary>Crew size a build needs (0 for instant pads).</summary>
         public static int BuildCrewSize(MainGameBuildingId id) => BuildCrewFor(id).Length;
+
+        /// <summary>HGW-233: crew size for the pad <paramref name="site"/> (1 for a Ship Cargo drop).</summary>
+        public int BuildCrewSizeForSite(MainGameSite site) => BuildCrewForSite(site).Length;
+
+        /// <summary>HGW-233: crew size the next placement of <paramref name="id"/> needs (1 if it comes from Ship Cargo).</summary>
+        public int BuildCrewSizeForPlacement(MainGameBuildingId id) => BuildCrewFor(id, IsShipCargoDropNow(id)).Length;
+
+        /// <summary>HGW-233: placing <paramref name="id"/> now deploys a pre-assembled Ship Cargo prefab from the hold.</summary>
+        public bool IsShipCargoDropNow(MainGameBuildingId id)
+        {
+            if (id == MainGameBuildingId.Kilopower) return KilopowerInCargo; // every Kilopower comes out of the hold
+            return ShipCargoLeft(id) > 0;
+        }
+
+        /// <summary>
+        /// HGW-233 (Brian, 2026-12-19): emergency survival builds — food, water and power. Unhappy colonists
+        /// (morale under <see cref="MainGameData.WorkThreshold"/>) still build these, so a starving colony can build its way out.
+        /// </summary>
+        public static bool IsEmergencySurvivalBuild(MainGameBuildingId id) => id switch
+        {
+            MainGameBuildingId.Greenhouse => true,  // food
+            MainGameBuildingId.Aquifer => true,     // water
+            MainGameBuildingId.Solar => true,       // power
+            MainGameBuildingId.WindTurbine => true, // power
+            MainGameBuildingId.Kilopower => true,   // power
+            MainGameBuildingId.SmallReactor => true,
+            MainGameBuildingId.ColonyReactor => true,
+            _ => false
+        };
+
+        /// <summary>HGW-233: an emergency survival pad keeps advancing while colony Satisfaction is under the work threshold.</summary>
+        public bool SiteWorksDuringStrike(MainGameSite site) => site != null && IsEmergencySurvivalBuild(site.Id);
 
         /// <summary>Shift worker a finished building wants. Only the Greenhouse's output depends on it.</summary>
         public static ColonistTrait OperatorFor(MainGameBuildingId id) => id switch
@@ -513,8 +597,15 @@ namespace GameDevTV.RTS.MainGame
         }
 
         /// <summary>Idle, and willing (morale at the work threshold or above).</summary>
-        static bool CanTakeNewJob(MainGameColonist c) =>
-            c.State == ColonistState.Idle && c.Morale >= MainGameData.WorkThreshold;
+        static bool CanTakeNewJob(MainGameColonist c) => CanTakeNewJob(c, false);
+
+        /// <summary>
+        /// Idle, and willing (morale at the work threshold or above). HGW-233: <paramref name="emergency"/> lets an idle
+        /// but unhappy colonist take an emergency survival build (food, water, power). Only Idle people qualify, so Sick,
+        /// Resting, Surveying, SuitingUp and busy colonists are still skipped.
+        /// </summary>
+        static bool CanTakeNewJob(MainGameColonist c, bool emergency) =>
+            c.State == ColonistState.Idle && (emergency || c.Morale >= MainGameData.WorkThreshold);
 
         static bool BetterFit(MainGameColonist a, MainGameColonist b, ColonistTrait slot)
         {
@@ -527,12 +618,12 @@ namespace GameDevTV.RTS.MainGame
             return a.Id < b.Id;
         }
 
-        MainGameColonist PickFor(ColonistTrait slot, List<MainGameColonist> exclude)
+        MainGameColonist PickFor(ColonistTrait slot, List<MainGameColonist> exclude, bool emergency = false)
         {
             MainGameColonist best = null;
             foreach (var c in Roster)
             {
-                if (!CanTakeNewJob(c) || (c.Traits & slot) == 0) continue;
+                if (!CanTakeNewJob(c, emergency) || (c.Traits & slot) == 0) continue;
                 if (exclude != null && exclude.Contains(c)) continue;
                 if (best == null || BetterFit(c, best, slot)) best = c;
             }
@@ -543,7 +634,7 @@ namespace GameDevTV.RTS.MainGame
         public bool SiteCrewAssigned(MainGameSite site)
         {
             if (site == null) return false;
-            var slots = BuildCrewFor(site.Id);
+            var slots = BuildCrewForSite(site);
             if (slots.Length == 0) return true;
             return CountCrew(site.Tile, ColonistState.Building) >= slots.Length;
         }
@@ -567,8 +658,9 @@ namespace GameDevTV.RTS.MainGame
         }
 
         /// <summary>"; Tomas and Lena refuse (morale under 40)" when idle people with the skill won't work.</summary>
-        string RefusersFor(ColonistTrait slot, List<MainGameColonist> exclude)
+        string RefusersFor(ColonistTrait slot, List<MainGameColonist> exclude, bool emergency = false)
         {
+            if (emergency) return ""; // HGW-233: unhappy idle crew still take emergency survival builds
             var refusing = new List<MainGameColonist>();
             foreach (var c in Roster)
             {
@@ -582,7 +674,8 @@ namespace GameDevTV.RTS.MainGame
 
         bool TryCrewSite(MainGameSite site, List<string> log)
         {
-            var slots = BuildCrewFor(site.Id);
+            var slots = BuildCrewForSite(site);
+            bool emergency = IsEmergencySurvivalBuild(site.Id); // HGW-233
             if (slots.Length == 0)
             {
                 siteWaitReason.Remove(site.Tile);
@@ -616,10 +709,10 @@ namespace GameDevTV.RTS.MainGame
             var picked = new List<MainGameColonist>(open.Count);
             foreach (var slot in open)
             {
-                var c = PickFor(slot, picked);
+                var c = PickFor(slot, picked, emergency);
                 if (c == null)
                 {
-                    siteWaitReason[site.Tile] = DescribeOpenSlots(open) + RefusersFor(slot, picked);
+                    siteWaitReason[site.Tile] = DescribeOpenSlots(open) + RefusersFor(slot, picked, emergency);
                     return false;
                 }
                 picked.Add(c);
@@ -755,7 +848,7 @@ namespace GameDevTV.RTS.MainGame
         {
             reason = "";
             string name = MainGameData.Get(id).DisplayName;
-            var slots = new List<ColonistTrait>(BuildCrewFor(id));
+            var slots = new List<ColonistTrait>(BuildCrewFor(id, IsShipCargoDropNow(id))); // HGW-233: Ship Cargo drops need 1 builder
             if (slots.Count > 0)
             {
                 slots.Sort((x, y) => TraitCount(x).CompareTo(TraitCount(y)));
@@ -813,7 +906,7 @@ namespace GameDevTV.RTS.MainGame
                 return SiteCrewOnSiteNow(site)
                     ? $"{NameList(CrewAt(tile, ColonistState.Building))} started the {name}."
                     : $"{NameList(CrewAt(tile, ColonistState.Building))} heading out to the {name}.";
-            if (!ColonistsWorking)
+            if (!ColonistsWorking && !IsEmergencySurvivalBuild(id)) // HGW-233: survival builds go ahead during a strike
                 return $"{name} placed — the crew is stopped until Satisfaction reaches {MainGameData.WorkThreshold}.";
             string need = SiteWaitingFor(tile);
             return string.IsNullOrEmpty(need)
@@ -857,9 +950,16 @@ namespace GameDevTV.RTS.MainGame
                 return false;
             int team = MainGameData.SurveyTeamSize;
             eligible.Sort(CompareVolunteers);
+            // Fix #6: idle volunteers go before operators who stepped off a shift.
+            eligible = eligible.OrderBy(c => c.State == ColonistState.Operating ? 1 : 0).ToList(); // stable: keeps the score order inside each group
             var chosen = eligible.GetRange(0, team);
             foreach (var c in chosen)
+            {
+                // Fix #6: an outpost operator who volunteered steps off the shift first (Operating cannot go straight to SuitingUp).
+                if (c.State == ColonistState.Operating)
+                    c.TrySetState(ColonistState.Idle, Week);
                 c.TrySetState(ColonistState.SuitingUp, Week);
+            }
             ReservedRations = rations;
             surveyReserved = true;
             LastSurveyNote = $"{NameList(chosen)} volunteered for the Survey Team.";
@@ -907,6 +1007,23 @@ namespace GameDevTV.RTS.MainGame
                         held.Add(eligible[i]);
                         eligible.RemoveAt(i);
                     }
+                }
+            }
+
+            // Fix #6 (2026-12-19): a small outpost crew is mostly on shift (Tharsis: 3 crew, the Grower on the Solar
+            // Greenhouse and the Scientist on the Hydroponics Rack, only the Builder idle), so the Survey Team card was
+            // refused with "needs 2 volunteers — only Noor is free" and the team could never be sent. At an outpost, when
+            // fewer than 2 idle colonists can go, healthy colonists on an operating shift step off their post to volunteer
+            // (idle volunteers are still picked first). Builders on a site, resting and sick crew still stay put.
+            if (eligible.Count < team && ActiveCampIndex != 0)
+            {
+                foreach (var c in Roster)
+                {
+                    if (c.State != ColonistState.Operating) continue;
+                    if (c.Thirsty || c.Hungry) continue;
+                    if (c.Fatigue >= MainGameData.FatigueRestThreshold) continue;
+                    if (c.Morale < MainGameData.WorkThreshold) continue;
+                    eligible.Add(c);
                 }
             }
 
@@ -1373,7 +1490,9 @@ namespace GameDevTV.RTS.MainGame
             int waterSupply = Water + waterMade + spareIce * MainGameData.WaterPerIce;
             string waterFix = processed < WasteBacklog + produced
                 ? (CanSuggestBuilding(MainGameBuildingId.Habitat)
-                    ? "Habitat Domes recycle more waste into water."
+                    ? (CanSuggestBuilding(MainGameBuildingId.WasteRecycler)
+                        ? "a Waste Recycler processes more waste into water."
+                        : "Habitat Domes recycle more waste into water.")
                     : "keep an Ice Aquifer running so there is spare ice for water.")
                 : $"ice above {keepIce} can be refined into water.";
             if (waterSupply < waterNeed)
@@ -1676,10 +1795,20 @@ namespace GameDevTV.RTS.MainGame
             return "The ship's bunks are in use. Habitat Domes unlock after the Deep-Core Mining Laser.";
         }
 
-        string WasteFix() =>
-            CanSuggestBuilding(MainGameBuildingId.Habitat)
+        string WasteFix()
+        {
+            // PK item 67: point to the dedicated Waste Recycler first.
+            if (WasteRecyclerOfflineCount > 0 && WasteRecyclerSitesCount == 0)
+                return $"Connect Power to the Waste Recycler (+{MainGameData.WasteRecyclerPerDay} a day), or build another Waste Recycler.";
+            if (WasteRecyclerSitesCount > 0)
+                return $"finish the Waste Recycler under construction (+{MainGameData.WasteRecyclerPerDay} a day).";
+            if (CanSuggestBuilding(MainGameBuildingId.WasteRecycler))
+                return $"build a Waste Recycler (+{MainGameData.WasteRecyclerPerDay} a day)"
+                    + (CanSuggestBuilding(MainGameBuildingId.Habitat) ? $", or Habitat Domes (+{MainGameData.HabitatWastePerDay} a day each)." : ".");
+            return CanSuggestBuilding(MainGameBuildingId.Habitat)
                 ? $"build Habitat Domes (+{MainGameData.HabitatWastePerDay} a day each)."
                 : "the Command Post handles waste until Habitat Domes unlock after the Deep-Core Mining Laser.";
+        }
 
         // ── HUD readout ──────────────────────────────────────────────────────────
 
@@ -1696,6 +1825,7 @@ namespace GameDevTV.RTS.MainGame
                 .Append(" days)")
                 .Append(" · Rest ").Append(Roster.Count).Append('/').Append(Roster.Count)
                 .Append(" · Waste ").Append(WasteBacklog).Append('/').Append(MainGameData.WasteStorage)
+                .Append(" (handles ").Append(WasteCapacityPerDay).Append('/').Append(Roster.Count * MainGameData.WastePerColonistPerDay).Append(" a day)") // PK item 67
                 .AppendLine();
 
             sb.Append("CREW · ").Append(CountState(ColonistState.Idle)).Append(" idle");

@@ -132,11 +132,127 @@ namespace GameDevTV.RTS.Units
 
             var lidar = new GameObject("LidarPuck");
             lidar.transform.SetParent(root.transform, false);
-            lidar.transform.localPosition = new Vector3(0f, 1.42f, 2.05f);
+            lidar.transform.localPosition = new Vector3(0f, 1.425f, 2.02f);
             lidar.AddComponent<CargoRoverLidarSpin>();
 
             if (snapToGround) SnapToGround(root.transform, SharedMesh);
             return root;
+        }
+
+        // HGW-253 (2026-12-19): the parked outpost flatbed was a child of the raised OutpostHubVisual at local
+        // (4.6, 0, 0.4), which left part of it hanging past the raised pad / foundation skirt in midair over the lower slope,
+        // level with the pad instead of on the terrain. Park it wholly outside the skirt on the bare Martian terrain, nose
+        // outward, and seat it on its six wheel contacts so it follows the slope (pitch / roll) with the treads touching.
+        public const float OutpostCommandCenterSkirtRadius = 5.0f;
+        const float OutpostParkGap = 0.2f;
+
+        /// <summary>World wheel-contact points (local y = 0 under each of the six wheels), in rover-root local metres.</summary>
+        static Vector3[] WheelContactsLocal()
+        {
+            var pts = new Vector3[WheelZ.Length * 2];
+            int i = 0;
+            for (int side = -1; side <= 1; side += 2)
+                foreach (float z in WheelZ)
+                    pts[i++] = new Vector3(side * WheelX, 0f, z);
+            return pts;
+        }
+
+        /// <summary>Place and ground the parked Command Center flatbed (child of the hub root) on the terrain outside the skirt.</summary>
+        public static void SeatOutpostCommandCenterRover(Transform rover, Transform hub, float skirtRadius)
+        {
+            if (rover == null || hub == null) return;
+            Mesh mesh = SharedMesh;
+            Bounds mb = mesh.bounds;
+            float s = Mathf.Abs(rover.lossyScale.x) > 0.001f ? Mathf.Abs(rover.lossyScale.x) : GameUnitsPerMetre;
+            // Hub world-upright frame (hub yaw only).
+            Quaternion hubYaw = Quaternion.Euler(0f, hub.eulerAngles.y, 0f);
+            Vector3 dirLocal = new Vector3(OutpostRoverBesideCommandCenter.x, 0f, OutpostRoverBesideCommandCenter.z).normalized;
+            Vector3 dir = hubYaw * dirLocal; dir.y = 0f; dir.Normalize();
+            Quaternion yawRot = Quaternion.LookRotation(dir, Vector3.up); // nose (+Z) points outward
+            Vector3 hc = hub.position;
+
+            // Furthest reach of the mesh behind its pivot, projected back toward the hub, plus the wheel track.
+            float back = Mathf.Max(-mb.min.z, 0f) * s;
+            float dist = skirtRadius + OutpostParkGap + back;
+
+            Vector3[] contacts = WheelContactsLocal();
+            // Keep every wheel contact outside the skirt radius (iterate: moving out changes nothing else).
+            for (int it = 0; it < 4; it++)
+            {
+                Vector3 c = hc + dir * dist;
+                float worst = 0f;
+                foreach (var lp in contacts)
+                {
+                    Vector3 wp = c + yawRot * (lp * s);
+                    float dx = wp.x - hc.x, dz = wp.z - hc.z;
+                    float r = Mathf.Sqrt(dx * dx + dz * dz);
+                    if (r < skirtRadius + OutpostParkGap * 0.5f)
+                    {
+                        // push outward along dir by the radial deficit (approx.)
+                        worst = Mathf.Max(worst, (skirtRadius + OutpostParkGap * 0.5f) - r);
+                    }
+                }
+                if (worst <= 0.001f) break;
+                dist += worst + 0.02f;
+            }
+
+            Vector3 centre = hc + dir * dist;
+            centre.y = 0f;
+
+            // Fit the terrain under the six contacts: heights at front / middle / rear axle and left / right.
+            float front = 0f, rear = 0f, left = 0f, right = 0f;
+            int nl = 0, nr = 0;
+            for (int i = 0; i < contacts.Length; i++)
+            {
+                Vector3 wp = centre + yawRot * (contacts[i] * s);
+                float hi = ColonyTileGrid.SampleTerrainY(wp);
+                if (contacts[i].z > 0.1f) front += hi;
+                if (contacts[i].z < -0.1f) rear += hi;
+                if (contacts[i].x < 0f) { left += hi; nl++; } else { right += hi; nr++; }
+            }
+            front *= 0.5f; rear *= 0.5f; left /= Mathf.Max(1, nl); right /= Mathf.Max(1, nr);
+            float wheelBase = (WheelZ[0] - WheelZ[WheelZ.Length - 1]) * s;
+            float track = 2f * WheelX * s;
+            float pitch = -Mathf.Atan2(front - rear, wheelBase) * Mathf.Rad2Deg;   // +pitch = nose down
+            float roll = Mathf.Atan2(right - left, track) * Mathf.Rad2Deg;          // +roll = right side up
+            pitch = Mathf.Clamp(pitch, -20f, 20f);
+            roll = Mathf.Clamp(roll, -20f, 20f);
+            Quaternion rot = yawRot * Quaternion.Euler(pitch, 0f, roll);
+
+            // Height: no tread sinks into the terrain; on the fitted slope every wheel then touches.
+            float y = float.NegativeInfinity;
+            for (int i = 0; i < contacts.Length; i++)
+            {
+                Vector3 wp = centre + rot * (contacts[i] * s);
+                float g = ColonyTileGrid.SampleTerrainY(new Vector3(wp.x, 0f, wp.z));
+                y = Mathf.Max(y, g - (wp.y - centre.y));
+            }
+            // Mesh parts below the tread line (none by design) would also be lifted.
+            float minY = mb.min.y * s;
+            if (minY < -0.001f) y -= minY;
+            rover.SetPositionAndRotation(new Vector3(centre.x, y, centre.z), rot);
+        }
+
+        /// <summary>Keep the flatbed parked on the unbuilt outpost landing pad sitting level on the pad deck.</summary>
+        public static void SeatOutpostLandingPadRover(Transform rover, bool pressurizedOnPad = false)
+        {
+            if (rover == null || rover.parent == null) return;
+            Vector3 lp = rover.localPosition;
+            // HGW-254: with the pressurized rover back on its old pad spot (0.6, 0.27, -1.9), the flatbed parks on the
+            // beacon side of the pad instead, clear of the rover, the supply module, the beacon and the hopper spot.
+            if (pressurizedOnPad)
+            {
+                Vector3 slot = MainGamePressurizedRoverMesh.FlatbedLandingPadWithRover;
+                lp.x = slot.x;
+                lp.z = slot.z;
+            }
+            if (Mathf.Abs(lp.y - OutpostPadDeckLocalY) > 0.002f)
+            {
+                lp.y = OutpostPadDeckLocalY;
+                rover.localPosition = lp;
+            }
+            Quaternion want = Quaternion.Euler(0f, 90f, 0f);
+            if (Quaternion.Angle(rover.localRotation, want) > 0.1f) rover.localRotation = want;
         }
 
         public static void SnapToGround(Transform root, Mesh mesh)
@@ -258,99 +374,139 @@ namespace GameDevTV.RTS.Units
             return m;
         }
 
+        // Wheel layout (metres). Tread outer radius = WheelRadius, so the tread touches local y = 0.
+        const float WheelX = 1.02f;          // wheel centre offset from centreline
+        const float WheelHalfWidth = 0.19f;
+        static readonly float[] WheelZ = { 1.8f, 0f, -1.8f };
+
         static Mesh BuildMesh()
         {
             var b = new Builder(SubCount);
-            float halfW = WidthMeters * 0.5f - 0.18f;
-            float deckZ0 = -2.15f;
-            float deckZ1 = 0.65f;
-            float deckY = 0.78f;
+            const float R = WheelRadius;
+            float deckY = 0.92f;          // deck plate centre
+            float deckTop = deckY + 0.04f;
+            float deckZ0 = -2.25f, deckZ1 = 1.05f;
 
-            // Lower skid rails & cross members.
+            // ---------- Chassis: armoured belly tub, chamfered bumpers ----------
+            b.Box(Suspension, new Vector3(0f, 0.56f, -0.35f), Quaternion.identity, new Vector3(0.775f, 0.17f, 1.95f));
+            b.Box(Chassis, new Vector3(0f, 0.80f, -0.35f), Quaternion.identity, new Vector3(0.975f, 0.08f, 2.15f));
+            // Front armoured bumper with chamfered lower lip and orange hazard band.
+            b.Box(Chassis, new Vector3(0f, 0.62f, 2.36f), Quaternion.identity, new Vector3(1.025f, 0.2f, 0.13f));
+            b.Box(Chassis, new Vector3(0f, 0.40f, 2.30f), Quaternion.Euler(-38f, 0f, 0f), new Vector3(1f, 0.05f, 0.15f));
+            b.Box(Trim, new Vector3(0f, 0.66f, 2.50f), Quaternion.identity, new Vector3(0.95f, 0.035f, 0.01f));
+            for (int side = -1; side <= 1; side += 2)
+                b.Box(Chassis, new Vector3(side * 1.0f, 0.62f, 2.30f), Quaternion.Euler(0f, side * 32f, 0f), new Vector3(0.11f, 0.19f, 0.15f));
+            // Rear bumper.
+            b.Box(Chassis, new Vector3(0f, 0.62f, -2.50f), Quaternion.identity, new Vector3(1.025f, 0.19f, 0.1f));
+            b.Box(Trim, new Vector3(0f, 0.66f, -2.61f), Quaternion.identity, new Vector3(0.8f, 0.03f, 0.01f));
+            // Side rock guards / sill plates between the wheels.
             for (int side = -1; side <= 1; side += 2)
             {
-                float x = side * halfW;
-                b.Cylinder(Suspension, new Vector3(x, 0.34f, 0f), 0.07f, LengthMeters - 0.8f, 10, Vector3.forward);
-            }
-            for (int i = 0; i < 5; i++)
-            {
-                float z = Mathf.Lerp(deckZ0 + 0.5f, deckZ1 - 0.2f, i / 4f);
-                b.Box(Suspension, new Vector3(0f, 0.28f, z), Quaternion.identity, new Vector3(WidthMeters - 0.5f, 0.08f, 0.1f));
+                b.Box(NavyMark, new Vector3(side * 0.80f, 0.52f, 0.9f), Quaternion.identity, new Vector3(0.02f, 0.11f, 0.55f));
+                b.Box(NavyMark, new Vector3(side * 0.80f, 0.52f, -0.9f), Quaternion.identity, new Vector3(0.02f, 0.11f, 0.55f));
             }
 
-            // Rocker-bogie pairs (six wheels).
-            float[] wheelZ = { 1.85f, 0f, -1.85f };
+            // ---------- Six-wheel rocker-bogie suspension ----------
             for (int side = -1; side <= 1; side += 2)
             {
-                float xRail = side * halfW;
-                for (int wi = 0; wi < wheelZ.Length; wi++)
+                float xa = side * 0.84f;          // suspension arms sit just inboard of the wheels
+                Vector3 pivot = new Vector3(xa, 0.98f, 0.55f);
+                Vector3 bogiePivot = new Vector3(xa, 0.72f, -0.9f);
+                b.Beam(Suspension, pivot, new Vector3(xa, R + 0.04f, WheelZ[0]), 0.045f);
+                b.Beam(Suspension, pivot, bogiePivot, 0.045f);
+                b.Beam(Suspension, bogiePivot, new Vector3(xa, R + 0.04f, WheelZ[1]), 0.04f);
+                b.Beam(Suspension, bogiePivot, new Vector3(xa, R + 0.04f, WheelZ[2]), 0.04f);
+                b.Cylinder(Suspension, pivot, 0.06f, 0.16f, 10, Vector3.right);
+                b.Cylinder(Suspension, bogiePivot, 0.05f, 0.14f, 10, Vector3.right);
+                for (int wi = 0; wi < WheelZ.Length; wi++)
                 {
-                    float z = wheelZ[wi];
-                    Vector3 hub = new Vector3(xRail, 0.48f, z);
-                    b.Box(Suspension, hub, Quaternion.identity, new Vector3(0.22f, 0.12f, 0.38f));
-                    Vector3 wheelCenter = new Vector3(xRail + side * 0.08f, WheelRadius, z);
-                    b.Beam(Suspension, hub, wheelCenter + Vector3.up * 0.1f, 0.05f);
-                    b.Wheel(Wheels, wheelCenter, WheelRadius, 0.44f, side);
-                    b.DustSkirt(wheelCenter, side);
+                    float z = WheelZ[wi];
+                    Vector3 wc = new Vector3(side * WheelX, R, z);
+                    b.Cylinder(Suspension, new Vector3(side * 0.84f, R, z), 0.11f, 0.16f, 12, Vector3.right);
+                    b.Cylinder(Suspension, new Vector3(side * 0.90f, R, z), 0.05f, 0.14f, 8, Vector3.right);
+                    b.Wheel(Wheels, wc, R, WheelHalfWidth * 2f, side);
+                    // Fender over each wheel (three plates following the tyre).
+                    float fx = side * WheelX;
+                    b.Box(Chassis, new Vector3(fx, R + R + 0.05f, z), Quaternion.identity, new Vector3(0.22f, 0.0175f, 0.23f));
+                    b.Box(Chassis, new Vector3(fx, R + R * 0.78f, z + R * 0.86f), Quaternion.Euler(48f, 0f, 0f), new Vector3(0.22f, 0.0175f, 0.17f));
+                    b.Box(Chassis, new Vector3(fx, R + R * 0.78f, z - R * 0.86f), Quaternion.Euler(-48f, 0f, 0f), new Vector3(0.22f, 0.0175f, 0.17f));
                 }
             }
+            b.Cylinder(Suspension, new Vector3(0f, 0.98f, 0.55f), 0.05f, 1.7f, 8, Vector3.right); // differential cross shaft
 
-            // Front autonomous nose (electronics / battery) — no cab glass.
-            float noseZ = 2.35f;
-            b.Box(Chassis, new Vector3(0f, 0.62f, noseZ), Quaternion.identity, new Vector3(WidthMeters - 0.35f, 0.55f, 1.05f));
-            b.Box(Chassis, new Vector3(0f, 0.95f, noseZ + 0.15f), Quaternion.identity, new Vector3(WidthMeters - 0.55f, 0.28f, 0.62f));
-            b.Box(Trim, new Vector3(0f, 0.72f, noseZ + 0.48f), Quaternion.identity, new Vector3(WidthMeters - 0.2f, 0.12f, 0.08f)); // orange hazard band
-            b.Box(NavyMark, new Vector3(-halfW + 0.12f, 0.55f, noseZ), Quaternion.Euler(0f, 0f, 90f), new Vector3(0.45f, 0.04f, 1.0f));
-            b.Box(NavyMark, new Vector3(halfW - 0.12f, 0.55f, noseZ), Quaternion.Euler(0f, 0f, 90f), new Vector3(0.45f, 0.04f, 1.0f));
-
-            // Lidar puck base, navcam bar, comms dish mast (mesh base — spinner is a child object).
-            b.Cylinder(Chassis, new Vector3(0f, 1.38f, noseZ - 0.1f), 0.16f, 0.1f, 14, Vector3.up);
-            b.Box(Glass, new Vector3(0f, 0.88f, noseZ + 0.52f), Quaternion.identity, new Vector3(0.42f, 0.08f, 0.12f));
-            b.Cylinder(Suspension, new Vector3(0.22f, 1.05f, noseZ - 0.35f), 0.03f, 0.55f, 6, Vector3.up);
-            b.Cylinder(Trim, new Vector3(0.22f, 1.42f, noseZ - 0.35f), 0.38f, 0.04f, 16, Vector3.up);
-
-            // Headlights & autonomous beacon mast.
+            // ---------- Front autonomous sensor deck ----------
+            b.Box(Chassis, new Vector3(0f, 1.06f, 1.72f), Quaternion.identity, new Vector3(0.925f, 0.12f, 0.55f));
+            b.Box(NavyMark, new Vector3(0f, 1.19f, 1.72f), Quaternion.identity, new Vector3(0.935f, 0.02f, 0.56f));
+            b.Box(Chassis, new Vector3(0f, 1.02f, 2.26f), Quaternion.Euler(32f, 0f, 0f), new Vector3(0.9f, 0.08f, 0.11f));
+            // Forward LiDAR / camera sensor mast.
+            b.Box(Suspension, new Vector3(0f, 1.30f, 2.02f), Quaternion.identity, new Vector3(0.11f, 0.09f, 0.11f));
+            b.Cylinder(Chassis, new Vector3(0f, 1.30f, 2.02f), 0.07f, 0.42f, 10, Vector3.up);
+            b.Box(Glass, new Vector3(0f, 1.50f, 2.10f), Quaternion.identity, new Vector3(0.15f, 0.05f, 0.025f)); // stereo navcams
+            b.Cylinder(Suspension, new Vector3(0f, 1.40f, 2.02f), 0.15f, 0.05f, 14, Vector3.up); // lidar base (spinner sits on top)
+            // Amber / white LED lightbar across the front of the sensor deck.
+            b.Box(Suspension, new Vector3(0f, 1.22f, 2.22f), Quaternion.identity, new Vector3(0.6f, 0.035f, 0.04f));
+            for (int i = -2; i <= 2; i++)
+                b.Box(i % 2 == 0 ? Lamp : Trim, new Vector3(i * 0.22f, 1.225f, 2.265f), Quaternion.identity, new Vector3(0.08f, 0.0225f, 0.0075f));
+            // Headlights low on the bumper, comms dish on a short mast, autonomy beacon.
             for (int side = -1; side <= 1; side += 2)
-            {
-                float x = side * (halfW - 0.25f);
-                b.Box(Lamp, new Vector3(x, 0.62f, noseZ + 0.55f), Quaternion.identity, new Vector3(0.18f, 0.12f, 0.06f));
-            }
-            b.Cylinder(Suspension, new Vector3(-0.55f, 1.25f, noseZ - 0.2f), 0.025f, 0.75f, 6, Vector3.up);
-            b.Sphere(Lamp, new Vector3(-0.55f, 1.68f, noseZ - 0.2f), 0.09f);
+                b.Cylinder(Lamp, new Vector3(side * 0.72f, 0.66f, 2.50f), 0.08f, 0.03f, 12, Vector3.forward);
+            b.Cylinder(Suspension, new Vector3(-0.62f, 1.42f, 1.45f), 0.025f, 0.45f, 6, Vector3.up);
+            b.Cylinder(Chassis, new Vector3(-0.62f, 1.66f, 1.45f), 0.24f, 0.04f, 16, Vector3.up + Vector3.forward * 0.35f);
+            b.Cylinder(Suspension, new Vector3(0.66f, 1.42f, 1.40f), 0.02f, 0.44f, 6, Vector3.up);
+            b.Sphere(Trim, new Vector3(0.66f, 1.67f, 1.40f), 0.07f);
 
-            // Flatbed deck & tie-down rails.
+            // ---------- Ribbed flatbed cargo deck ----------
             b.Box(Deck, new Vector3(0f, deckY, (deckZ0 + deckZ1) * 0.5f), Quaternion.identity,
-                new Vector3(WidthMeters - 0.08f, 0.1f, deckZ1 - deckZ0 + 0.35f));
-            for (int i = 0; i < 9; i++)
+                new Vector3(1.15f, 0.04f, (deckZ1 - deckZ0) * 0.5f));
+            for (int i = 0; i < 12; i++)
             {
-                float z = Mathf.Lerp(deckZ0, deckZ1, i / 8f);
-                b.Box(Deck, new Vector3(0f, deckY + 0.055f, z), Quaternion.identity, new Vector3(WidthMeters - 0.25f, 0.03f, 0.06f));
+                float z = Mathf.Lerp(deckZ0 + 0.1f, deckZ1 - 0.1f, i / 11f);
+                b.Box(Suspension, new Vector3(0f, deckTop + 0.012f, z), Quaternion.identity, new Vector3(1.07f, 0.0125f, 0.025f));
             }
             for (int side = -1; side <= 1; side += 2)
             {
-                float x = side * (halfW - 0.02f);
-                b.Box(Trim, new Vector3(x, deckY + 0.22f, (deckZ0 + deckZ1) * 0.5f), Quaternion.identity,
-                    new Vector3(0.06f, 0.22f, deckZ1 - deckZ0 + 0.1f));
+                b.Box(Chassis, new Vector3(side * 1.15f, deckY + 0.05f, (deckZ0 + deckZ1) * 0.5f), Quaternion.identity,
+                    new Vector3(0.025f, 0.09f, (deckZ1 - deckZ0) * 0.5f));
+                b.Box(Trim, new Vector3(side * 1.18f, deckY + 0.12f, (deckZ0 + deckZ1) * 0.5f), Quaternion.identity,
+                    new Vector3(0.006f, 0.02f, (deckZ1 - deckZ0) * 0.5f));
+                for (int k = 0; k < 4; k++)
+                {
+                    float z = Mathf.Lerp(deckZ0 + 0.25f, deckZ1 - 0.25f, k / 3f);
+                    b.Box(Suspension, new Vector3(side * 1.08f, deckTop + 0.03f, z), Quaternion.identity, new Vector3(0.04f, 0.025f, 0.02f));
+                }
             }
-            // Corner bumpers.
-            for (int q = 0; q < 4; q++)
+            b.Box(Chassis, new Vector3(0f, deckTop + 0.22f, deckZ1 + 0.02f), Quaternion.identity, new Vector3(1.15f, 0.22f, 0.025f));
+
+            // ---------- Secured cargo: pressurized pods and strapped supply crates ----------
+            for (int side = -1; side <= 1; side += 2)
             {
-                float sx = (q & 1) == 0 ? -1f : 1f;
-                float sz = (q & 2) == 0 ? deckZ0 : deckZ1;
-                b.Box(Chassis, new Vector3(sx * (halfW - 0.05f), deckY - 0.05f, sz), Quaternion.identity, new Vector3(0.22f, 0.18f, 0.22f));
+                float px = side * 0.56f;
+                b.Cylinder(Chassis, new Vector3(px, deckTop + 0.36f, -1.35f), 0.33f, 1.55f, 16, Vector3.forward);
+                b.Sphere(Chassis, new Vector3(px, deckTop + 0.36f, -0.575f), 0.30f);
+                b.Sphere(Chassis, new Vector3(px, deckTop + 0.36f, -2.125f), 0.30f);
+                b.Cylinder(NavyMark, new Vector3(px, deckTop + 0.36f, -1.35f), 0.335f, 0.18f, 16, Vector3.forward);
+                for (int k = 0; k < 2; k++)
+                    b.Box(Suspension, new Vector3(px, deckTop + 0.05f, -1.35f + (k == 0 ? -0.5f : 0.5f)), Quaternion.identity, new Vector3(0.25f, 0.05f, 0.07f));
+                for (int k = 0; k < 2; k++)
+                    b.Cylinder(Trim, new Vector3(px, deckTop + 0.36f, -1.35f + (k == 0 ? -0.42f : 0.42f)), 0.35f, 0.05f, 16, Vector3.forward);
             }
+            b.Box(Cargo, new Vector3(-0.55f, deckTop + 0.30f, 0.35f), Quaternion.identity, new Vector3(0.475f, 0.3f, 0.475f));
+            b.Box(NavyMark, new Vector3(-0.55f, deckTop + 0.61f, 0.35f), Quaternion.identity, new Vector3(0.49f, 0.02f, 0.49f));
+            b.Box(Trim, new Vector3(-0.55f, deckTop + 0.30f, 0.35f), Quaternion.identity, new Vector3(0.485f, 0.05f, 0.03f));
+            b.Box(Trim, new Vector3(-0.55f, deckTop + 0.30f, 0.35f), Quaternion.identity, new Vector3(0.03f, 0.31f, 0.485f));
+            b.Box(Cargo, new Vector3(0.52f, deckTop + 0.26f, 0.30f), Quaternion.Euler(0f, 9f, 0f), new Vector3(0.45f, 0.26f, 0.425f));
+            b.Box(NavyMark, new Vector3(0.52f, deckTop + 0.53f, 0.30f), Quaternion.Euler(0f, 9f, 0f), new Vector3(0.465f, 0.02f, 0.44f));
+            b.Box(Trim, new Vector3(0.52f, deckTop + 0.26f, 0.30f), Quaternion.Euler(0f, 9f, 0f), new Vector3(0.46f, 0.03f, 0.435f));
+            b.Box(Cargo, new Vector3(0.50f, deckTop + 0.72f, 0.28f), Quaternion.Euler(0f, -6f, 0f), new Vector3(0.31f, 0.18f, 0.3f));
+            b.Box(Trim, new Vector3(0.50f, deckTop + 0.72f, 0.28f), Quaternion.Euler(0f, -6f, 0f), new Vector3(0.32f, 0.025f, 0.025f));
 
-            // Strapped cargo load (mixed).
-            b.Box(Cargo, new Vector3(-0.55f, deckY + 0.42f, -0.35f), Quaternion.identity, new Vector3(0.95f, 0.75f, 0.85f)); // ore bin
-            b.Box(Cargo, new Vector3(0.55f, deckY + 0.35f, 0.25f), Quaternion.Euler(0f, 8f, 0f), new Vector3(1.05f, 0.55f, 0.95f)); // crate
-            b.Box(Cargo, new Vector3(0f, deckY + 0.48f, -1.1f), Quaternion.identity, new Vector3(1.15f, 0.62f, 0.72f)); // insulated canister
-            b.Box(Trim, new Vector3(0f, deckY + 0.82f, -0.35f), Quaternion.identity, new Vector3(1.0f, 0.04f, 0.04f)); // strap
-            b.Box(Trim, new Vector3(0.55f, deckY + 0.62f, 0.25f), Quaternion.Euler(0f, 8f, 0f), new Vector3(1.08f, 0.03f, 0.03f));
-            b.Box(Trim, new Vector3(-0.55f, deckY + 0.82f, -0.35f), Quaternion.identity, new Vector3(0.98f, 0.05f, 0.05f));
-
-            // Rear power module & expedition marking.
-            b.Box(Chassis, new Vector3(0f, 0.58f, deckZ0 - 0.45f), Quaternion.identity, new Vector3(WidthMeters - 0.4f, 0.42f, 0.55f));
-            b.Box(Trim, new Vector3(0f, 0.78f, deckZ0 - 0.65f), Quaternion.identity, new Vector3(1.4f, 0.08f, 0.06f));
+            // ---------- Rear power pack: battery housing, radiator fins, small solar panel ----------
+            b.Box(Chassis, new Vector3(0f, 0.98f, -2.40f), Quaternion.identity, new Vector3(0.85f, 0.15f, 0.11f));
+            for (int i = 0; i < 7; i++)
+                b.Box(Suspension, new Vector3(-0.66f + i * 0.22f, 1.02f, -2.55f), Quaternion.identity, new Vector3(0.015f, 0.13f, 0.06f));
+            b.Box(NavyMark, new Vector3(0f, 1.16f, -2.38f), Quaternion.Euler(-12f, 0f, 0f), new Vector3(0.75f, 0.015f, 0.15f));
+            for (int side = -1; side <= 1; side += 2)
+                b.Box(Trim, new Vector3(side * 0.88f, 0.66f, -2.61f), Quaternion.identity, new Vector3(0.08f, 0.04f, 0.01f));
 
             return b.ToMesh("CargoRoverFlatbed");
         }
@@ -465,20 +621,21 @@ namespace GameDevTV.RTS.Units
                 Cylinder(sub, center, radius, radius * 2f, 12, Vector3.up);
             }
 
+            /// <summary>Knobby Mars wheel: ribbed cylindrical tyre, chevron grousers across the tread (outer radius = radius,
+            /// so the tread bottom is exactly centre.y - radius), raised rims and a metallic hub.</summary>
             public void Wheel(int sub, Vector3 center, float radius, float width, int side)
             {
-                int segments = 20;
-                Quaternion roll = Quaternion.Euler(0f, 0f, 90f);
+                int segments = 28;
                 float half = width * 0.5f;
+                float tyreR = radius - 0.035f;
                 int ring = v.Count;
                 for (int i = 0; i < segments; i++)
                 {
                     float ang = (Mathf.PI * 2f * i) / segments;
-                    Vector3 radial = new Vector3(0f, Mathf.Cos(ang), Mathf.Sin(ang)) * radius;
-                    Vector3 norm = new Vector3(0f, Mathf.Cos(ang), Mathf.Sin(ang));
-                    v.Add(center + Vector3.right * half + radial);
-                    v.Add(center - Vector3.right * half + radial);
-                    n.Add(norm); n.Add(norm);
+                    Vector3 radial = new Vector3(0f, Mathf.Cos(ang), Mathf.Sin(ang));
+                    v.Add(center + Vector3.right * half + radial * tyreR);
+                    v.Add(center - Vector3.right * half + radial * tyreR);
+                    n.Add(radial); n.Add(radial);
                     uv.Add(new Vector2(i / (float)segments, 1f)); uv.Add(new Vector2(i / (float)segments, 0f));
                 }
                 for (int i = 0; i < segments; i++)
@@ -488,25 +645,24 @@ namespace GameDevTV.RTS.Units
                     t[sub].Add(i0); t[sub].Add(i0 + 1); t[sub].Add(i1);
                     t[sub].Add(i1); t[sub].Add(i0 + 1); t[sub].Add(i1 + 1);
                 }
-                float hubR = radius * 0.38f;
-                // Hub caps lie in YZ (axle along X); cap rim math uses XZ with a +90° Z twist.
                 Quaternion hubAlign = Quaternion.AngleAxis(90f, Vector3.forward);
-                AddCap(Suspension, center + Vector3.right * half, Vector3.right, hubR, segments, hubAlign);
-                AddCap(Suspension, center - Vector3.right * half, -Vector3.right, hubR, segments, hubAlign);
-                // Tread grousers.
-                for (int g = 0; g < 10; g++)
+                AddCap(sub, center + Vector3.right * half, Vector3.right, tyreR, segments, hubAlign);
+                AddCap(sub, center - Vector3.right * half, -Vector3.right, tyreR, segments, hubAlign);
+                float rimR = radius * 0.62f;
+                AddCap(Suspension, center + Vector3.right * (half + 0.012f), Vector3.right, rimR, segments, hubAlign);
+                AddCap(Suspension, center - Vector3.right * (half + 0.012f), -Vector3.right, rimR, segments, hubAlign);
+                float hubR = radius * 0.26f;
+                Cylinder(Chassis, center + Vector3.right * side * (half + 0.02f), hubR, 0.05f, 12, Vector3.right);
+                int grousers = 18;
+                for (int g = 0; g < grousers; g++)
                 {
-                    float ang = g * Mathf.PI * 2f / 10f;
-                    Vector3 outW = new Vector3(0f, Mathf.Cos(ang), Mathf.Sin(ang)) * (radius + 0.03f);
-                    Box(sub, center + outW, roll, new Vector3(0.04f, 0.05f, 0.09f));
+                    float ang = g * Mathf.PI * 2f / grousers;
+                    Vector3 radial = new Vector3(0f, Mathf.Cos(ang), Mathf.Sin(ang));
+                    Quaternion q = Quaternion.AngleAxis(-ang * Mathf.Rad2Deg, Vector3.right);
+                    float gr = radius - 0.02f;
+                    Box(sub, center + radial * gr + Vector3.right * half * 0.5f, q * Quaternion.Euler(0f, 22f, 0f), new Vector3(half * 0.5f + 0.005f, 0.02f, 0.035f));
+                    Box(sub, center + radial * gr - Vector3.right * half * 0.5f, q * Quaternion.Euler(0f, -22f, 0f), new Vector3(half * 0.5f + 0.005f, 0.02f, 0.035f));
                 }
-            }
-
-            public void DustSkirt(Vector3 wheelCenter, int side)
-            {
-                // Lower rocker fairings (wheel submesh uses dusty tread albedo).
-                Box(Wheels, wheelCenter + new Vector3(side * 0.15f, 0.22f, 0f), Quaternion.identity,
-                    new Vector3(0.55f, 0.18f, 0.65f));
             }
 
             public Mesh ToMesh(string name)

@@ -368,6 +368,10 @@ namespace GameDevTV.RTS.Units
             }
         }
 
+        /// <summary>PK item 67: true for the dedicated Waste Recycler definition.</summary>
+        static bool IsWasteRecyclerDef(BuildingSO def) =>
+            def != null && ((def.Name ?? def.name) ?? "").IndexOf("Waste Recycler", System.StringComparison.OrdinalIgnoreCase) >= 0;
+
         protected override void Start()
         {
             base.Start();
@@ -377,6 +381,8 @@ namespace GameDevTV.RTS.Units
             ColonyGroundMesh.Apply(gameObject);
             if (WindTurbineMeshBuilder.IsWindBuilding(BuildingSO))
                 WindTurbineMeshBuilder.Apply(gameObject);
+            if (IsWasteRecyclerDef(ResolvedBuildingSO)) // PK item 67
+                ColonyBuildingMeshLibrary.ApplyWasteRecycler(gameObject);
 
             // Automatically attach damaged status indicator programmatically
             if (gameObject.GetComponent<GameDevTV.RTS.UI.Components.DamagedIndicator>() == null)
@@ -1506,6 +1512,8 @@ namespace GameDevTV.RTS.Units
             ApplyGhostMaterialToRenderers(effectiveMat);
             if (WindTurbineMeshBuilder.IsWindBuilding(BuildingSO))
                 WindTurbineMeshBuilder.Apply(gameObject);
+            if (IsWasteRecyclerDef(ResolvedBuildingSO)) // PK item 67: placement ghost
+                ColonyBuildingMeshLibrary.ApplyWasteRecycler(gameObject);
 
             SuppressNavMeshCarving();
 

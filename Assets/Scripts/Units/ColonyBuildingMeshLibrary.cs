@@ -40,6 +40,7 @@ namespace GameDevTV.RTS.Units
                 case "Gas Well":
                 case "CO2 Collector": GasWell(d); break;
                 case "GHG Factory": Factory(d); break;
+                case "Waste Recycler": WasteRecycler(d); break; // PK item 67
                 case "Carbon Dioxide Import Laser": ImportLaser(d); break;
                 case "Atmospheric Condenser":
                 case "Sabatier Plant": Condenser(d); break;
@@ -133,6 +134,79 @@ namespace GameDevTV.RTS.Units
             d.Cylinder(new Vector3(0.7f, 1.55f, -0.35f), 0.12f, 0.7f, 8, Vector3.up, Steel);
             d.Box(new Vector3(1.55f, 0.35f, 0.9f), new Vector3(0.5f, 0.55f, 0.7f), Trim);
             d.Box(new Vector3(0f, 0.45f, 1.15f), new Vector3(1.1f, 0.7f, 0.08f), Glass);
+        }
+
+        /// <summary>
+        /// PK item 67: Waste Recycler. Square pad, a tall domed bio-digester tank and a shorter filtration tank with
+        /// steel bands, a pipe manifold and risers between them, a pump skid, a control cabinet with a status lamp,
+        /// and a vent stack. Fits inside a hex (about 4.5 m across).
+        /// </summary>
+        static void WasteRecycler(Draft d)
+        {
+            d.SquarePad(FoundationHalf(2.05f), 0.04f, 0.025f, Pit);
+            // Bio-digester: tall tank with a domed roof.
+            Vector3 dig = new Vector3(-0.62f, 0f, 0.18f);
+            d.Cylinder(dig + new Vector3(0f, 0.14f, 0f), 0.78f, 0.2f, 20, Vector3.up, Steel);
+            d.Cylinder(dig + new Vector3(0f, 0.95f, 0f), 0.68f, 1.45f, 24, Vector3.up, Hull);
+            d.Cylinder(dig + new Vector3(0f, 0.62f, 0f), 0.71f, 0.08f, 24, Vector3.up, Trim);
+            d.Cylinder(dig + new Vector3(0f, 1.32f, 0f), 0.71f, 0.08f, 24, Vector3.up, Trim);
+            d.DomeCap(dig + new Vector3(0f, 1.67f, 0f), 0.68f, Vector3.up, 24, 6, Steel);
+            d.Cylinder(dig + new Vector3(0f, 2.38f, 0f), 0.1f, 0.18f, 8, Vector3.up, Steel);
+            // Filtration tank: shorter, flat top with a hatch.
+            Vector3 filt = new Vector3(0.82f, 0f, -0.32f);
+            d.Cylinder(filt + new Vector3(0f, 0.12f, 0f), 0.56f, 0.16f, 18, Vector3.up, Steel);
+            d.Cylinder(filt + new Vector3(0f, 0.72f, 0f), 0.48f, 1.05f, 20, Vector3.up, Hull);
+            d.Cylinder(filt + new Vector3(0f, 0.5f, 0f), 0.51f, 0.07f, 20, Vector3.up, Trim);
+            d.Cylinder(filt + new Vector3(0f, 1.26f, 0f), 0.5f, 0.06f, 20, Vector3.up, Steel);
+            d.Cylinder(filt + new Vector3(0.12f, 1.33f, 0.05f), 0.16f, 0.08f, 10, Vector3.up, Glass);
+            // Overhead manifold from the digester to the filtration tank, with a valve wheel.
+            d.Beam(dig + new Vector3(0.3f, 1.5f, -0.1f), filt + new Vector3(-0.2f, 1.5f, 0.05f), 0.11f, Steel);
+            d.Cylinder(filt + new Vector3(-0.2f, 1.38f, 0.05f), 0.07f, 0.26f, 8, Vector3.up, Steel);
+            d.Cylinder((dig + filt) * 0.5f + new Vector3(0.05f, 1.58f, -0.02f), 0.13f, 0.04f, 10, Vector3.up, Trim);
+            // Ground-level return pipe and risers.
+            d.Cylinder(new Vector3(0.1f, 0.2f, 0.95f), 0.07f, 1.9f, 8, Vector3.right, Steel);
+            d.Cylinder(new Vector3(-0.85f, 0.42f, 0.95f), 0.07f, 0.45f, 8, Vector3.up, Steel);
+            d.Cylinder(new Vector3(1.05f, 0.42f, 0.95f), 0.07f, 0.45f, 8, Vector3.up, Steel);
+            d.Beam(new Vector3(-0.85f, 0.62f, 0.95f), dig + new Vector3(-0.1f, 0.62f, 0.55f), 0.1f, Steel);
+            d.Beam(new Vector3(1.05f, 0.62f, 0.95f), filt + new Vector3(0.15f, 0.62f, 0.42f), 0.1f, Steel);
+            // Pump skid at the front.
+            d.Box(new Vector3(0.15f, 0.2f, 1.38f), new Vector3(0.9f, 0.32f, 0.5f), Steel);
+            d.Cylinder(new Vector3(-0.05f, 0.5f, 1.38f), 0.17f, 0.42f, 12, Vector3.right, Hull);
+            d.Box(new Vector3(0.42f, 0.5f, 1.38f), new Vector3(0.22f, 0.28f, 0.26f), Trim);
+            // Control cabinet with status lamp, and a vent stack behind the filtration tank.
+            d.Box(new Vector3(1.42f, 0.5f, 0.72f), new Vector3(0.42f, 0.92f, 0.3f), Steel);
+            d.Box(new Vector3(1.42f, 0.78f, 0.88f), new Vector3(0.12f, 0.12f, 0.04f), Glass);
+            d.Cylinder(new Vector3(1.42f, 1.02f, 0.72f), 0.06f, 0.12f, 8, Vector3.up, Trim);
+            d.Cylinder(new Vector3(0.95f, 1.75f, -0.95f), 0.09f, 1.0f, 8, Vector3.up, Steel);
+            d.Cylinder(new Vector3(0.95f, 2.27f, -0.95f), 0.13f, 0.06f, 8, Vector3.up, Trim);
+        }
+
+        static Mesh wasteRecyclerShared;
+
+        /// <summary>PK item 67: shared Waste Recycler mesh.</summary>
+        public static Mesh WasteRecyclerMesh
+        {
+            get
+            {
+                if (wasteRecyclerShared == null) wasteRecyclerShared = Build("Waste Recycler");
+                return wasteRecyclerShared;
+            }
+        }
+
+        /// <summary>
+        /// PK item 67: the Waste Recycler prefab is a copy of the CO2 Collector, so swap its "Building Mesh"
+        /// for the recycler tanks (placement ghost, build site, finished building and loaded saves).
+        /// </summary>
+        public static void ApplyWasteRecycler(UnityEngine.GameObject root)
+        {
+            if (root == null) return;
+            foreach (var filter in root.GetComponentsInChildren<UnityEngine.MeshFilter>(true))
+            {
+                if (filter == null || filter.gameObject.name != "Building Mesh") continue;
+                var mesh = WasteRecyclerMesh;
+                if (mesh == null || filter.sharedMesh == mesh) continue;
+                filter.sharedMesh = mesh;
+            }
         }
 
         static void ImportLaser(Draft d)

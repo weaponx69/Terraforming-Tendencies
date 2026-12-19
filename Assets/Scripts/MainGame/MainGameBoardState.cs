@@ -39,6 +39,8 @@ namespace GameDevTV.RTS.MainGame
         public float WorkHours;
         /// <summary>Part C: crew-hours the job needs (Materials x 2 + 8). 0 = work it out from <see cref="Id"/>.</summary>
         public float CrewHoursTotal;
+        /// <summary>HGW-233 (Brian, 2026-12-19): this pad deploys a pre-assembled Ship Cargo prefab, so it needs only 1 builder.</summary>
+        public bool ShipCargoDrop;
     }
 
     public sealed class MainGameBoardState

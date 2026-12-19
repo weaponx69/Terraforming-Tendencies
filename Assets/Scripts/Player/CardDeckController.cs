@@ -924,6 +924,7 @@ namespace GameDevTV.RTS.Player
             MainGameBuildingId.ColonyReactor => EnsureStarterCardSafe<UnlockBuildingCardSO>("Cards/ColonyReactorCard"),
             MainGameBuildingId.PowerCable => EnsureStarterCardSafe<UnlockBuildingCardSO>("Cards/PowerCableCard"),
             MainGameBuildingId.GhgFactory => EnsureStarterCardSafe<UnlockBuildingCardSO>("Cards/GHGFactoryCard"),
+            MainGameBuildingId.WasteRecycler => EnsureStarterCardSafe<UnlockBuildingCardSO>("Cards/WasteRecyclerCard"),
             _ => null
         };
 

@@ -78,18 +78,91 @@ namespace GameDevTV.RTS.MainGame
 
     public static class BuildingInteriorLayouts
     {
-        static readonly IBuildingInteriorLayout[] All = { new HabitatInteriorLayout(), new CommonsInteriorLayout() };
+        public static readonly HabitatInteriorLayout Habitat = new HabitatInteriorLayout();
+        public static readonly CommonsInteriorLayout Commons = new CommonsInteriorLayout();
+        public static readonly CommandCenterInteriorLayout CommandCenter = new CommandCenterInteriorLayout();
+        public static readonly GreenhouseInteriorLayout Greenhouse = new GreenhouseInteriorLayout();
+        public static readonly ScienceLabInteriorLayout ScienceLab = new ScienceLabInteriorLayout();
+        public static readonly AquiferInteriorLayout Aquifer = new AquiferInteriorLayout();
+        public static readonly AtmosphereProcessorInteriorLayout AtmosphereProcessor = new AtmosphereProcessorInteriorLayout();
+        public static readonly WasteRecyclerInteriorLayout WasteRecycler = new WasteRecyclerInteriorLayout();
+        public static readonly Co2CollectorInteriorLayout Co2Collector = new Co2CollectorInteriorLayout();
+        public static readonly RegolithProcessorInteriorLayout RegolithProcessor = new RegolithProcessorInteriorLayout();
+        public static readonly SabatierPlantInteriorLayout SabatierPlant = new SabatierPlantInteriorLayout();
+        public static readonly GhgFactoryInteriorLayout GhgFactory = new GhgFactoryInteriorLayout();
+        public static readonly ReactorInteriorLayout SmallReactor = new ReactorInteriorLayout("Small Nuclear Reactor", "Small Nuclear Reactor", heavyTier: false);
+        public static readonly ReactorInteriorLayout ColonyReactor = new ReactorInteriorLayout("Colony Reactor", "Colony Reactor", heavyTier: true);
+
+        static readonly IBuildingInteriorLayout[] All =
+        {
+            Habitat, Commons, CommandCenter, Greenhouse, ScienceLab, Aquifer,
+            AtmosphereProcessor, WasteRecycler, Co2Collector, RegolithProcessor,
+            SabatierPlant, GhgFactory, SmallReactor, ColonyReactor
+        };
+
+        /// <summary>Outdoor-only hardware (no enclosed room): solar arrays, windmills, cables, Kilopower, open pads.</summary>
+        public static bool IsOutdoorOnly(MainGameBuildingId id) =>
+            id == MainGameBuildingId.Solar
+            || id == MainGameBuildingId.WindTurbine
+            || id == MainGameBuildingId.PowerCable
+            || id == MainGameBuildingId.Kilopower;
+
+        /// <summary>Outdoor-only hardware by building name (no enclosed interior room).</summary>
+        public static bool IsOutdoorOnly(string buildingName)
+        {
+            if (string.IsNullOrEmpty(buildingName)) return false;
+            bool Has(string sub) => buildingName.IndexOf(sub, System.StringComparison.OrdinalIgnoreCase) >= 0;
+            if (Has("Solar Greenhouse")) return false;
+            return Has("Solar Panel") || Has("Solar Array")
+                || Has("Windmill") || Has("Wind Turbine")
+                || Has("Power Cable")
+                || Has("Kilopower")
+                || Has("Landing Pad");
+        }
+
+        public static IBuildingInteriorLayout For(MainGameBuildingId id) => id switch
+        {
+            MainGameBuildingId.Habitat => Habitat,
+            MainGameBuildingId.Commons => Commons,
+            MainGameBuildingId.Greenhouse => Greenhouse,
+            MainGameBuildingId.ScienceLab => ScienceLab,
+            MainGameBuildingId.Aquifer => Aquifer,
+            MainGameBuildingId.Oxygen => AtmosphereProcessor,
+            MainGameBuildingId.WasteRecycler => WasteRecycler,
+            MainGameBuildingId.Co2Collector => Co2Collector,
+            MainGameBuildingId.RegolithProcessor => RegolithProcessor,
+            MainGameBuildingId.SabatierPlant => SabatierPlant,
+            MainGameBuildingId.GhgFactory => GhgFactory,
+            MainGameBuildingId.SmallReactor => SmallReactor,
+            MainGameBuildingId.ColonyReactor => ColonyReactor,
+            _ => null
+        };
 
         public static IBuildingInteriorLayout For(string buildingName)
         {
-            if (string.IsNullOrEmpty(buildingName)) return null;
+            if (string.IsNullOrEmpty(buildingName) || IsOutdoorOnly(buildingName)) return null;
             foreach (var l in All)
-                if (string.Equals(l.BuildingName, buildingName, System.StringComparison.OrdinalIgnoreCase)) return l;
+                if (string.Equals(l.BuildingName, buildingName, System.StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(l.DisplayName, buildingName, System.StringComparison.OrdinalIgnoreCase))
+                    return l;
+
+            bool Has(string sub) => buildingName.IndexOf(sub, System.StringComparison.OrdinalIgnoreCase) >= 0;
+            if (Has("Command Center") || Has("Spaceport")) return CommandCenter;
+            if (Has("GHG") || Has("Greenhouse-Gas") || Has("Greenhouse Gas")) return GhgFactory;
+            if (Has("Greenhouse") || Has("Bio-Dome") || Has("BioDome") || Has("Greenery") || Has("Lichen") || Has("Biosphere")) return Greenhouse;
+            if (Has("Commons")) return Commons;
+            if (Has("Habitat") || Has("Apartment") || Has("Lava Tube") || Has("Barracks")) return Habitat;
+            if (Has("Science Lab") || Has("Infantry School")) return ScienceLab;
+            if (Has("Aquifer") || Has("Subglacial Water")) return Aquifer;
+            if (Has("Atmosphere Processor") || Has("Oxygen Processor") || Has("Atmospheric Condenser")) return AtmosphereProcessor;
+            if (Has("Waste Recycler") || Has("Septic")) return WasteRecycler;
+            if (Has("CO2 Collector")) return Co2Collector;
+            if (Has("Regolith") || Has("Iron Ore") || Has("Strip-Mine") || Has("Mining Laser") || Has("Supply Hut")) return RegolithProcessor;
+            if (Has("Sabatier") || Has("Gas Well")) return SabatierPlant;
+            if (Has("Colony Reactor") || Has("Magnetic Shield")) return ColonyReactor;
+            if (Has("Nuclear Reactor") || Has("Geothermal")) return SmallReactor;
             return null;
         }
-
-        public static IBuildingInteriorLayout For(MainGameBuildingId id) =>
-            id == MainGameBuildingId.Habitat ? All[0] : id == MainGameBuildingId.Commons ? All[1] : null;
     }
 
     /// <summary>HGW-168: shared interior palette (navy / slate trim, warm light, no rainbow).</summary>
@@ -97,7 +170,8 @@ namespace GameDevTV.RTS.MainGame
     {
         public const int Shell = 0, Panel = 1, Floor = 2, Navy = 3, Steel = 4, White = 5, Bedding = 6, Cushion = 7, Strip = 8,
             Screen = 9, Glass = 10, Hazard = 11, Regolith = 12, Rib = 13, Green = 14, Plant = 15,
-            Leaf = 16, Leaf2 = 17, Bark = 18, Soil = 19, Grow = 20, Tile = 21, Amber = 22, Count = 23;
+            Leaf = 16, Leaf2 = 17, Bark = 18, Soil = 19, Grow = 20, Tile = 21, Amber = 22,
+            DarkSteel = 23, Copper = 24, CyanGlow = 25, RedLamp = 26, Count = 27;
         static Material[] mats;
 
         public static Material[] Get()
@@ -127,6 +201,10 @@ namespace GameDevTV.RTS.MainGame
             mats[Grow] = Make("GrowLamp", new Color(1f, 0.66f, 0.48f), new Color(1f, 0.55f, 0.36f) * 2.2f, 0f, 0.5f);
             mats[Tile] = Make("Tile", new Color(0.70f, 0.71f, 0.70f), Color.black, 0.05f, 0.45f);
             mats[Amber] = Make("Amber", new Color(0.96f, 0.64f, 0.16f), Color.black, 0f, 0.3f);
+            mats[DarkSteel] = Make("DarkSteel", new Color(0.22f, 0.25f, 0.29f), Color.black, 0.72f, 0.35f);
+            mats[Copper] = Make("Copper", new Color(0.76f, 0.44f, 0.24f), Color.black, 0.80f, 0.55f);
+            mats[CyanGlow] = Make("CyanGlow", new Color(0.18f, 0.82f, 1.0f), new Color(0.18f, 0.85f, 1.0f) * 1.8f, 0f, 0.85f);
+            mats[RedLamp] = Make("RedLamp", new Color(0.95f, 0.20f, 0.18f), new Color(0.95f, 0.18f, 0.15f) * 1.6f, 0f, 0.5f);
             return mats;
         }
 
@@ -384,6 +462,8 @@ namespace GameDevTV.RTS.MainGame
         {
             if (!shown) return;
             HideShell();
+            AlignToOutpostHub();
+            SyncExteriorHidden();
             if (Enclosed) return; // HGW-183: the player stands inside; turning the room would swing the furniture round them
             if (Time.unscaledTime < nextPick) return;
             nextPick = Time.unscaledTime + 0.4f;
@@ -452,6 +532,8 @@ namespace GameDevTV.RTS.MainGame
             Enclosed = on && Layout is IEnclosedInteriorLayout;
             if (Enclosed && closure == null) BuildClosure();
             if (closure != null && closure.activeSelf != (Enclosed && shown)) closure.SetActive(Enclosed && shown);
+            if (shown) AlignToOutpostHub();
+            SyncExteriorHidden();
         }
 
         void BuildClosure()
@@ -475,29 +557,58 @@ namespace GameDevTV.RTS.MainGame
             shown = on;
             if (geo != null && geo.activeSelf != on) geo.SetActive(on);
             if (closure != null && closure.activeSelf != (on && Enclosed)) closure.SetActive(on && Enclosed);
-            if (on) HideShell();
+            if (on) { AlignToOutpostHub(); HideShell(); }
             else
             {
+                InteriorExteriorHider.Release(this); // restore exterior terrain / rocks / rings hidden while indoors
                 foreach (var r in hidden) if (r != null) r.enabled = true;
                 hidden.Clear();
             }
         }
 
         /// <summary>The building's own solid body (its "Building Mesh"), swapped out while the cutaway shows.</summary>
+        /// <summary>Brian 2026-12-19: hide exterior terrain, rocks, berms, pads and ground rings while this room is shown enclosed.</summary>
+        void SyncExteriorHidden()
+        {
+            if (shown && Enclosed) InteriorExteriorHider.Tick(this);
+            else InteriorExteriorHider.Release(this);
+        }
+
+        /// <summary>Align the Outpost Command Center room with the raised OutpostHubVisual (seated on the highest terrain).</summary>
+        void AlignToOutpostHub()
+        {
+            if (!(Layout is CommandCenterInteriorLayout) || Building == null) return;
+            var hub = Building.Find("OutpostHubVisual");
+            if (hub == null) return;
+            Vector3 lp = transform.localPosition;
+            float localY = Building.InverseTransformPoint(hub.position).y;
+            if (Mathf.Abs(lp.y - localY) > 0.0005f) transform.localPosition = new Vector3(lp.x, localY, lp.z);
+        }
+
         void HideShell()
         {
             if (Building == null) return;
+            bool isCmd = Layout is CommandCenterInteriorLayout;
+            Transform hubVis = isCmd ? Building.Find("OutpostHubVisual") : null;
             foreach (var r in Building.GetComponentsInChildren<MeshRenderer>(false))
             {
                 if (r == null || !r.enabled || r.transform.IsChildOf(transform)) continue;
-                if (r.gameObject.name != "Building Mesh") continue;
+                bool match = r.gameObject.name == "Building Mesh"
+                    || (hubVis != null && r.transform.IsChildOf(hubVis));
+                if (!match) continue;
                 r.enabled = false;
                 if (!hidden.Contains(r)) hidden.Add(r);
             }
         }
 
+        void OnDisable()
+        {
+            InteriorExteriorHider.Release(this);
+        }
+
         void OnDestroy()
         {
+            InteriorExteriorHider.Release(this);
             if (Open == this) Open = null;
             foreach (var r in hidden) if (r != null) r.enabled = true;
             hidden.Clear();

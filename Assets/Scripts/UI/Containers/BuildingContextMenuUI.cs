@@ -365,6 +365,12 @@ namespace GameDevTV.RTS.UI.Containers
                         showInfo = true;
                     }
                 }
+                else if (GeneratorConnectPowerOffered(col, connectTile))
+                {
+                    // Fix #4 (Brian 2026-12-19): generators (Kilopower, Solar Array, Windmill, reactors) get Connect Power on
+                    // their own right-click menu, to cable them to the Command Center / Ship Grid or another grid.
+                    showButton = true;
+                }
                 else
                 {
                     // PK 33: when already in reach (or still building), say so — do not hide quietly.
@@ -466,10 +472,34 @@ namespace GameDevTV.RTS.UI.Containers
             if (panelRt != null) LayoutRebuilder.ForceRebuildLayoutImmediate(panelRt);
         }
 
+        /// <summary>Fix #4: a finished generator that is off the Ship Grid, or can link to another grid.</summary>
+        static bool GeneratorConnectPowerOffered(MainGameColony col, int tile)
+        {
+            if (col == null || tile < 0 || tile >= col.Board.Tiles.Count) return false;
+            var t = col.Board.At(tile);
+            if (t.Building == MainGameBuildingId.None || t.Building == MainGameBuildingId.CommandPost
+                || t.Building == MainGameBuildingId.PowerCable || t.Broken) return false;
+            if (MainGameData.Get(t.Building).PowerOutput <= 0) return false;
+            if (col.CableJobActive) return false;
+            return col.GeneratorOffShipGrid(tile) || col.CanLinkGrid(tile);
+        }
+
         void OnConnectPowerClicked()
         {
             var col = ConnectColony;
             if (col == null || connectTile < 0) return;
+            if (GeneratorConnectPowerOffered(col, connectTile))
+            {
+                // Fix #4: from a generator, run a link cable; aim at the Ship Grid / Command Center when it is off it.
+                int pick = -1;
+                if (col.GeneratorOffShipGrid(connectTile))
+                {
+                    int ship = col.ShipTile();
+                    if (ship >= 0 && col.PlanPowerLink(connectTile, ship, out _, out _)) pick = ship;
+                }
+                if (!BeginPowerPreview(col, true, pick) && pick >= 0) BeginPowerPreview(col, true, -1);
+                return;
+            }
             BeginPowerPreview(col, false, -1); // item 46: same preview, with the source picker
         }
 

@@ -613,6 +613,8 @@ namespace GameDevTV.RTS.MainGame
             LastPlacementNote = "";
             if (!Preview(tile, id, out reason)) return false;
             int mineralCost = PlacementCost(id);
+            // HGW-233: remember whether this placement comes out of the Ship Cargo hold (checked before the site is added).
+            bool shipCargoDrop = IsShipCargoDropNow(id);
             string reserveNote = MaterialsReserveNote(mineralCost);
             if (mineralCost > 0 && !TrySpendStock(MainGameResourceId.Minerals, mineralCost))
             {
@@ -633,7 +635,8 @@ namespace GameDevTV.RTS.MainGame
                     WeeksDone = 0,
                     WeeksTotal = buildWeeks,
                     CrewHoursTotal = CrewHoursForJob(id),
-                    Order = ++siteOrderCounter
+                    Order = ++siteOrderCounter,
+                    ShipCargoDrop = shipCargoDrop
                 });
             }
             Board.At(tile).Revealed = true;
@@ -1313,7 +1316,7 @@ namespace GameDevTV.RTS.MainGame
                 string name = MainGameData.Get(site.Id).DisplayName;
                 if (string.IsNullOrEmpty(name)) name = site.Id.ToString();
                 bool crewed = SiteCrewOnSiteNow(site);
-                string verb = !ColonistsWorking ? "Waiting on" : crewed ? "Building" : SiteCrewAssigned(site) ? "Crew en route:" : "Needs crew:";
+                string verb = !ColonistsWorking && !SiteWorksDuringStrike(site) ? "Waiting on" : crewed ? "Building" : SiteCrewAssigned(site) ? "Crew en route:" : "Needs crew:"; // HGW-233
                 string left = SiteProgressText(site);
                 sb.Append(verb).Append(' ').Append(name)
                     .Append(" · ").Append(left)
@@ -1501,7 +1504,7 @@ namespace GameDevTV.RTS.MainGame
             if (site == null) return "";
             float left = SiteWorkHoursTotal(site) - site.WorkHours;
             if (left <= 0.05f) return "finishing";
-            int crew = Math.Max(1, Math.Max(CountCrew(site.Tile, ColonistState.Building), BuildCrewSize(site.Id)));
+            int crew = Math.Max(1, Math.Max(CountCrew(site.Tile, ColonistState.Building), BuildCrewSizeForSite(site)));
             if (DustStormActive) // outdoor builds run at 0.5x in a dust storm
                 return $"{MainGameWorkday.WorkLeftText(left / crew / OutdoorStormBuildMult)} of work left · dust storm: 0.5x";
             return $"{MainGameWorkday.WorkLeftText(left / crew)} of work left";
@@ -2136,6 +2139,7 @@ namespace GameDevTV.RTS.MainGame
                                 break;
                             }
                             Unlocked.Add(MainGameBuildingId.Habitat);
+                            Unlocked.Add(MainGameBuildingId.WasteRecycler); // PK item 67: with the Habitat Domes, before the shuttle crew arrives
                             if (ShuttleLandWeek < 0)
                                 ShuttleLandWeek = Week + MainGameData.MainGameShuttleWeeks;
                             MainGameStep = 3;

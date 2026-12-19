@@ -117,13 +117,13 @@ namespace GameDevTV.RTS.Environment
                 {
                     TryAddRock(ctx, boulderCombines, boulderProto, local, rng, 1.2f, 2.8f, minSpacing,
                         ref placedBoulders, world);
-                    FlushIfFull(root, boulderCombines, boulderMat, "Boulders");
+                    FlushIfFull(root.transform, boulderCombines, boulderMat, "Boulders");
                 }
                 else if (placedMedium < MediumTarget && tierRoll < 35 + edgeBias * 25)
                 {
                     TryAddRock(ctx, mediumCombines, mediumProto, local, rng, 0.45f, 1.15f, minSpacing * 0.85f,
                         ref placedMedium, world);
-                    FlushIfFull(root, mediumCombines, mediumMat, "Rocks");
+                    FlushIfFull(root.transform, mediumCombines, mediumMat, "Rocks");
                 }
                 else if (placedPebbles < PebbleTarget && tierRoll < 92)
                 {
@@ -145,14 +145,14 @@ namespace GameDevTV.RTS.Environment
                             Mathf.Min(minSpacing, clusterSpacing) * 0.35f, ref placedPebbles, clusterWorld);
                     }
 
-                    FlushIfFull(root, pebbleCombines, pebbleMat, "Pebbles");
+                    FlushIfFull(root.transform, pebbleCombines, pebbleMat, "Pebbles");
                 }
             }
 
-            FlushChunk(root, pebbleCombines, pebbleMat, "Pebbles");
-            FlushChunk(root, mediumCombines, mediumMat, "Rocks");
-            FlushChunk(root, boulderCombines, boulderMat, "Boulders");
-            AttachEdgeChunksToTerrainGhosts(planet, root, mapW, mapH);
+            FlushChunk(root.transform, pebbleCombines, pebbleMat, "Pebbles");
+            FlushChunk(root.transform, mediumCombines, mediumMat, "Rocks");
+            FlushChunk(root.transform, boulderCombines, boulderMat, "Boulders");
+            AttachEdgeChunksToTerrainGhosts(planet, root.transform, mapW, mapH);
 
             Debug.Log(
                 $"[MartianSurfaceRockScatter] pebbles={placedPebbles} medium={placedMedium} boulders={placedBoulders} seed={seed}");

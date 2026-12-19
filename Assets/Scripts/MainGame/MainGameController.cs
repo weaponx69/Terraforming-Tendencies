@@ -310,6 +310,7 @@ namespace GameDevTV.RTS.MainGame
         {
             PlanetGenerator.Instance?.RefreshMainGameGroundAlignedVisuals();
             MainGamePathGroundOverlay.Instance?.RefreshQuadGroundHeight();
+            MainGameRevealGhosts.ReseatAllOnTerrain(); // Fix #2: pad ghosts stay above the upgraded relief after camp load
         }
 
         public void BeginHorizontalSliceChapter(MainGameHorizontalSlice.Chapter chapter)
@@ -1539,6 +1540,9 @@ namespace GameDevTV.RTS.MainGame
                     if (card is UnlockBuildingCardSO unlock) Add(unlock.buildingToUnlock);
             foreach (var d in Resources.LoadAll<BuildingSO>("Buildings")) Add(d);
             foreach (var d in Resources.FindObjectsOfTypeAll<BuildingSO>()) Add(d);
+            // PK item 67: the Waste Recycler card is loaded from Resources, so a loaded save always finds its definition.
+            var wasteCard = Resources.Load<GameDevTV.RTS.Player.UnlockBuildingCardSO>("Cards/WasteRecyclerCard");
+            if (wasteCard != null) Add(wasteCard.buildingToUnlock);
             return defs;
         }
 
@@ -1613,6 +1617,8 @@ namespace GameDevTV.RTS.MainGame
                     PlanetGenerator.Instance.ApplyMainGameRockScatterAfterCampReady();
                     RefreshMainGameGroundAlignedVisuals();
                 }
+                // HGW-252: explored Minerals/Iron/Regolith deposits get their reveal ghosts back after the terrain settles.
+                MainGameRevealGhosts.RefreshDepositGhostsForExploredNodes();
             }
             catch (System.Exception e)
             {
@@ -1724,6 +1730,11 @@ namespace GameDevTV.RTS.MainGame
             MainGameSaveSlots.PendingLoad = next;
             MainGameSaveSlots.PendingNotice = $"You are at the {name} camp. The clock runs at 1x (Space pauses); the other camps keep working on their own.";
             Debug.Log($"[MainGameController] Camp switch to {name} (seed {seed}, fresh {next.colony.freshCampPending}).");
+            // Fix #3: leave no Starship cutaway / ride-along state behind from the camp being left.
+            if (GameDevTV.RTS.UI.MainGameStarshipInteriorUI.IsOpen || GameDevTV.RTS.UI.MainGameShipView3D.IsOpen)
+                GameDevTV.RTS.UI.MainGameStarshipInteriorUI.Close();
+            if (MainGameStarshipInterior.IsOpen) MainGameStarshipInterior.CloseCutaway();
+            if (MainGameSpectate.IsActive) MainGameSpectate.Exit(restoreCamera: false);
             GameDevTV.RTS.UI.MainMenuUI.ReloadForCampSwitch();
             return true;
         }

@@ -323,7 +323,9 @@ namespace GameDevTV.RTS.MainGame
             if (tile < 0 || tile >= Board.Tiles.Count) return false;
             var t = Board.At(tile);
             if (t.Building != MainGameBuildingId.None || SiteOnTile(tile) || IsCableRouteTile(tile)) return false;
-            if (HullBlocked != null && HullBlocked(tile)) return false;
+            // Fix #4 (2026-12-19): an outpost has no Starship hull (hidden behind the landing pad / Command Center), but the
+            // hidden hull's tiles were still blocked for cables, so runs near the hub failed or detoured.
+            if (HullBlocked != null && HullBlocked(tile) && !MainGameOutpostHub.IsOutpost) return false;
             if (IsUnsurveyedPadOrDeposit(tile)) return false;
             if (t.Feature == MainGameFeature.Ice || t.Feature == MainGameFeature.Glacier || t.DepositLeft > 0) return false;
             return true;
@@ -694,6 +696,15 @@ namespace GameDevTV.RTS.MainGame
             }
 
             string bName = BuildingNameOn(tile);
+            // Fix #4: outposts have a small crew, so the cable builder is often busy when a building finishes. That used to
+            // drop the auto-cable for good. Queue it and start it as soon as a cable builder is free.
+            if (ok && plan != null && plan.Route.Count > 0 && plan.Route.Count <= AutoCableMaxTiles
+                && ShipCordsLeft >= plan.Route.Count && !CableCrewAvailableForAuto())
+            {
+                if (!autoCableQueue.Contains(tile)) autoCableQueue.Add(tile);
+                PowerNote($"{bName} finished: auto-cabling queued until a cable builder is free.");
+                return;
+            }
             if (ok && plan != null && plan.Route.Count > 0)
             {
                 if (plan.Route.Count <= AutoCableMaxTiles && ShipCordsLeft >= plan.Route.Count)
@@ -716,6 +727,23 @@ namespace GameDevTV.RTS.MainGame
             {
                 PowerNote($"{bName} finished — needs cable ({reason}).");
             }
+        }
+
+        bool CableCrewAvailableForAuto()
+        {
+            if (!ColonistsWorking) return false;
+            int free = 0;
+            foreach (var c in Roster)
+                if (CanTakeNewJob(c) && (c.Traits & BuilderSlot) != 0) free++;
+            return free >= EffectiveCableCrewSize;
+        }
+
+        /// <summary>Fix #4: retry auto-cables that waited for a free cable builder (called from the real-time builder tick).</summary>
+        public void RetryQueuedAutoCables()
+        {
+            if (autoCableQueue.Count == 0 || cableJob != null || !RealtimeClock) return;
+            if (!CableCrewAvailableForAuto()) return;
+            DrainAutoCableQueue();
         }
 
         void DrainAutoCableQueue()

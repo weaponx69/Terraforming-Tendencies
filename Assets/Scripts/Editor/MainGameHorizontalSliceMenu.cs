@@ -7,6 +7,7 @@ namespace GameDevTV.RTS.EditorTools
     /// <summary>
     /// Editor horizontal slice: six chapter snapshots of the full game arc (contract → terraform → living planet).
     /// </summary>
+    [InitializeOnLoad]
     public static class MainGameHorizontalSliceMenu
     {
         const string Root = "Tools/Terraforming/Horizontal slice tour/";
@@ -17,6 +18,7 @@ namespace GameDevTV.RTS.EditorTools
             {
                 if (state == PlayModeStateChange.ExitingPlayMode)
                 {
+                    PlayFromMainMenu.ClearAutomatedSuppression();
                     MainGameSaveSlots.SkipMenuOnBoot = false;
                     MainGameHorizontalSlice.ClearPlayPersistence();
                 }
@@ -56,7 +58,8 @@ namespace GameDevTV.RTS.EditorTools
 
         static void Play(MainGameHorizontalSlice.Chapter chapter)
         {
-            PlayFromMainMenu.SetEnabled(false);
+            // Session-only skip (Fix #10): never saves TT_ShowMainMenuOnPlay=0, and is cleared when Play mode ends.
+            PlayFromMainMenu.SuppressForAutomatedPlay();
             MainGameHorizontalSlice.PersistChapterForNextPlay(chapter);
             MainGameSaveSlots.SkipMenuOnBoot = true;
 
@@ -73,6 +76,9 @@ namespace GameDevTV.RTS.EditorTools
             if (!OpenMainGameScene())
             {
                 Debug.LogWarning("[HorizontalSlice] Open Assets/MainGame.unity and press Play, or run this menu again.");
+                // Play never started, so no ExitingPlayMode will clear the skip.
+                PlayFromMainMenu.ClearAutomatedSuppression();
+                MainGameSaveSlots.SkipMenuOnBoot = false;
                 return;
             }
 

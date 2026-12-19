@@ -346,14 +346,17 @@ namespace GameDevTV.RTS.Diagnostics
         // ── timeline playhead (drag forward to skip time) ─────────────────────────
         int playheadFails, playheadDrags, playheadOk; bool walkJogLogged, walkJumpFound;
         double playheadGameMinutes;
-        static readonly Regex GameClockRx = new Regex(@"Week\s+(\d+)\s*.\s*Day\s+(\d+)/7\s*.\s*(\d\d):(\d\d)");
+        static readonly Regex GameClockRx = new Regex(@"(?:Week\s+(\d+)\s*.\s*Day\s+(\d+)/7|Day\s+(\d+))\s*.\s*(\d\d):(\d\d)");
 
         double GameMinutes()
         {
             var m = GameClockRx.Match(hudTime ?? "");
             if (!m.Success) return -1;
-            return ((int.Parse(m.Groups[1].Value) * 7 + int.Parse(m.Groups[2].Value) - 1) * 24 + int.Parse(m.Groups[3].Value)) * 60.0
-                   + int.Parse(m.Groups[4].Value);
+            int totalDays = m.Groups[1].Success
+                ? int.Parse(m.Groups[1].Value) * 7 + int.Parse(m.Groups[2].Value) - 1
+                : int.Parse(m.Groups[3].Value) - 1;
+            return (totalDays * 24 + int.Parse(m.Groups[4].Value)) * 60.0
+                   + int.Parse(m.Groups[5].Value);
         }
 
         static bool Draggable(GameObject go) => go != null && ExecuteEvents.GetEventHandler<IBeginDragHandler>(go) != null;
@@ -363,7 +366,7 @@ namespace GameDevTV.RTS.Diagnostics
         {
             pos = default;
             foreach (var t in ui.Where(t => !t.World && t.Pos.y < Screen.height * 0.12f
-                         && (t.Text.Trim() == "NOW" || Regex.IsMatch(t.Text.Trim(), @"^D\d \d\d?:\d\d"))))
+                         && (t.Text.Trim() == "NOW" || Regex.IsMatch(t.Text.Trim(), @"^D\d+ \d\d?:\d\d"))))
             {
                 for (float dy = 0; dy <= 30; dy += 3)
                     foreach (var p in new[] { new Vector2(t.Pos.x, t.Pos.y - dy), new Vector2(t.Pos.x, t.Pos.y + dy) })
@@ -458,7 +461,7 @@ namespace GameDevTV.RTS.Diagnostics
         IEnumerator HoldTimeline(Vector2 ph, List<Btn> buttons, bool walking)
         {
             actions++; playheadDrags++;
-            string want = walking ? "1000x" : "10,000x";
+            string want = walking ? "1000x" : (prologueDoneLogged ? "100,000x" : "10,000x");
             var sp = buttons.FirstOrDefault(b => LabelIs(b.Label, want));
             if (sp.Sel != null && lastHoldSpeed != want) { yield return ClickButton(sp, "hold speed " + want); lastHoldSpeed = want; }
             var barGo = TopHit(ph);
@@ -588,7 +591,7 @@ namespace GameDevTV.RTS.Diagnostics
 
         // ── reading the HUD ─────────────────────────────────────────────────────
 
-        static readonly Regex ClockRx = new(@"Week\s+(\d+)\s*.\s*Day\s+(\d+)/7\s*.\s*(\d\d):(\d\d)");
+        static readonly Regex ClockRx = new(@"(?:Week\s+(\d+)\s*.\s*Day\s+(\d+)/7|Day\s+(\d+))\s*.\s*(\d\d):(\d\d)");
         static readonly Regex MaterialsRx = new(@"materials\s+(\d+)", RegexOptions.IgnoreCase);
 
         void ReadHud(List<Txt> ui)
@@ -601,8 +604,11 @@ namespace GameDevTV.RTS.Diagnostics
                 {
                     hudTime = t.Text.Replace("TIME", "").Trim();
                     if (hudTime.Length > 90) hudTime = hudTime.Substring(0, 90);
-                    gameHours = (int.Parse(m.Groups[1].Value) * 7 + int.Parse(m.Groups[2].Value) - 1) * 24.0
-                                + int.Parse(m.Groups[3].Value) + int.Parse(m.Groups[4].Value) / 60.0;
+                    int totalDays = m.Groups[1].Success
+                        ? int.Parse(m.Groups[1].Value) * 7 + int.Parse(m.Groups[2].Value) - 1
+                        : int.Parse(m.Groups[3].Value) - 1;
+                    gameHours = totalDays * 24.0
+                                + int.Parse(m.Groups[4].Value) + int.Parse(m.Groups[5].Value) / 60.0;
                 }
                 if (t.Text.IndexOf("materials", StringComparison.OrdinalIgnoreCase) >= 0 && t.Text.Contains("AIR")) hudRes = t.Text;
                 if (t.Text.StartsWith("DO THIS:")) hint = t.Text;
@@ -748,6 +754,14 @@ namespace GameDevTV.RTS.Diagnostics
             var newGame = buttons.FirstOrDefault(b => LabelIs(b.Label, "NEW GAME") || LabelIs(b.Label, "New Game"));
             if (newGame.Sel != null) return ClickButton(newGame, "main menu");
 
+            // 1a) New-game slot picker with an empty slot available: pick the first empty slot.
+            if (buttons.Any(b => LabelIs(b.Label, "BACK")))
+            {
+                var emptySlot = buttons.Where(b => b.Label.IndexOf("EMPTY SLOT", StringComparison.OrdinalIgnoreCase) >= 0)
+                    .OrderByDescending(b => b.Pos.y).FirstOrDefault();
+                if (emptySlot.Sel != null) return ClickButton(emptySlot, "slot picker (empty slot)");
+            }
+
             // 1b) New-game slot picker with every slot used: take slot 1 (a player would overwrite one).
             if (buttons.Any(b => LabelIs(b.Label, "BACK")) && !buttons.Any(b => b.Label.IndexOf("EMPTY SLOT", StringComparison.OrdinalIgnoreCase) >= 0))
             {
@@ -764,7 +778,7 @@ namespace GameDevTV.RTS.Diagnostics
             foreach (var w in AcceptWords)
             {
                 var b = buttons.FirstOrDefault(x => !IsControl(x) && x.Label.Length <= 40 && HasWord(x.Label, w)
-                    && x.Pos.y > Screen.height * 0.07f /* bottom timeline marks are not dialogs */
+                    && (x.Pos.y > Screen.height * 0.13f || LabelIs(x.Label, "Done")) /* bottom timeline marks are not dialogs */
                     && !AvoidWords.Any(a => x.Label.IndexOf(a, StringComparison.OrdinalIgnoreCase) >= 0));
                 if (b.Sel != null && !Spammed(b.Label)) return ClickButton(b, "dialog");
             }

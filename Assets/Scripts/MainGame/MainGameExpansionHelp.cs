@@ -56,6 +56,10 @@ namespace GameDevTV.RTS.MainGame
 
         string ResearchChainText(MainGameResearchId node)
         {
+            if (node == MainGameResearchId.AutonomousFlatbed)
+                return " 3) In the MOBILITY column, tap Autonomous Cargo Flatbed Rover (3 pts, about 6 workdays with one Scientist).";
+            if (node == MainGameResearchId.MarsRail)
+                return " 3) In the MOBILITY column, tap Mars Rail / Maglev Line (14 pts, after Hopper or Sintered Roads).";
             bool sab = Research != null && Research.IsUnlocked(MainGameResearchId.SabatierFuel);
             if (node == MainGameResearchId.Hopper)
             {

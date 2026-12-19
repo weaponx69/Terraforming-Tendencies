@@ -140,6 +140,9 @@ namespace GameDevTV.RTS.MainGame
             }
             else if (building != null && WindTurbineMeshBuilder.IsWindBuilding(building.BuildingSO))
                 WindTurbineMeshBuilder.Apply(gameObject);
+            if (building != null && building.ResolvedBuildingSO != null
+                && (building.ResolvedBuildingSO.Name ?? "").IndexOf("Waste Recycler", System.StringComparison.OrdinalIgnoreCase) >= 0)
+                GameDevTV.RTS.Units.ColonyBuildingMeshLibrary.ApplyWasteRecycler(gameObject); // PK item 67
             ApplyHaul();
             ConstructionScaffold.Ensure(transform);
 
@@ -525,6 +528,9 @@ namespace GameDevTV.RTS.MainGame
                             WaterIceAquiferMeshBuilder.Apply(building.gameObject);
                         else if (WindTurbineMeshBuilder.IsWindBuilding(building.BuildingSO))
                             WindTurbineMeshBuilder.Apply(building.gameObject);
+                        if (building.ResolvedBuildingSO != null
+                            && (building.ResolvedBuildingSO.Name ?? "").IndexOf("Waste Recycler", System.StringComparison.OrdinalIgnoreCase) >= 0)
+                            GameDevTV.RTS.Units.ColonyBuildingMeshLibrary.ApplyWasteRecycler(building.gameObject); // PK item 67
                     }
                     finally
                     {

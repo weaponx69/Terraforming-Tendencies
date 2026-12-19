@@ -139,11 +139,14 @@ namespace GameDevTV.RTS.MainGame
             }
 
             bool finished = false;
-            if (MainGameWorkday.IsWorkHour(hourEnded + 0.5f) && crewWorking && !OutdoorWorkPaused)
+            // HGW-233: while the crew is stopped (Satisfaction under the work threshold), emergency survival pads
+            // (food, water, power) and a Hydroponics Rack fit still advance, so a colony can build its way out.
+            if (MainGameWorkday.IsWorkHour(hourEnded + 0.5f) && !OutdoorWorkPaused)
             {
                 for (int i = Board.Sites.Count - 1; i >= 0; i--)
                 {
                     var s = Board.Sites[i];
+                    if (!crewWorking && !SiteWorksDuringStrike(s)) continue;
                     if (!SiteCrewed(s)) continue;
                     // Part C: one crew-hour per builder on the pad. Dust storm: outdoor builds run at 0.5x (Brian t907u).
                     s.WorkHours += SiteCrewRate(s) * OutdoorStormBuildMult;
@@ -153,10 +156,14 @@ namespace GameDevTV.RTS.MainGame
                     finished = true;
                 }
                 // Part C: ship fits, repairs and research also run hour by hour in work hours.
-                if (TickShipFitsHour(rtLog)) finished = true;
-                else NoteShipFitWaiting(rtLog);
-                TickRepairsHour(rtLog);
-                TickResearchHour(rtLog);
+                if (crewWorking)
+                {
+                    if (TickShipFitsHour(rtLog)) finished = true;
+                    else NoteShipFitWaiting(rtLog);
+                    TickRepairsHour(rtLog);
+                    TickResearchHour(rtLog);
+                }
+                else if (HydroJobActive && TickShipFitsHour(rtLog)) finished = true; // HGW-233: hydro fit is a food build
                 if (finished) AssignJobs(null);
                 AnnounceFinishedBuilds();
             }

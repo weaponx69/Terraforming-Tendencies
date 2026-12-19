@@ -117,7 +117,10 @@ namespace GameDevTV.RTS.UI.Containers
             // t771u: a generator not on the Starship grid gets a clear one-click "Connect to Ship Grid".
             bool offShip = idle && col.GeneratorOffShipGrid(powerTile);
             bool canLink = idle && col.CanLinkGrid(powerTile);
-            linkButton.gameObject.SetActive(canLink);
+            // Fix #4: a generator shows the new "Connect Power" row instead of a second "Connect to Ship Grid" row.
+            bool genConnect = idle && id != MainGameBuildingId.CommandPost && MainGameData.Get(id).PowerOutput > 0
+                && !col.CableJobActive && (col.GeneratorOffShipGrid(powerTile) || canLink);
+            linkButton.gameObject.SetActive(canLink && !genConnect);
             if (linkLabel != null)
             {
                 linkLabel.text = offShip && canLink ? "Connect to Ship Grid" : "Link to another grid";
