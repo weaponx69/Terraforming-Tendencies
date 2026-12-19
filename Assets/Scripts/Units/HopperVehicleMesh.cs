@@ -16,6 +16,7 @@ namespace GameDevTV.RTS.Units
 
         static readonly Color Orange = new Color(0.9098f, 0.4157f, 0.1725f);
         static readonly Color Navy = new Color(0.0745f, 0.1373f, 0.2784f);
+        static readonly Color HullSteel = new Color(0.76f, 0.78f, 0.81f);
 
         const int Seg = 32;
         const int HullSteel = 0, NavyPaint = 1, OrangePaint = 2, Gunmetal = 3, Glass = 4, DarkMatte = 5, DustPad = 6, Chrome = 7, Beacon = 8;
@@ -39,11 +40,14 @@ namespace GameDevTV.RTS.Units
             get
             {
                 if (mats != null && mats[0] != null) return mats;
-                var hull = Lit("HopperHullSteel", Color.white, 0.82f, 0.58f);
-                if (hull != null && PanelTexture() != null)
+                var hull = Lit("HopperHullSteel", HullSteel, 0.82f, 0.58f);
+                if (hull != null && PanelTexture() != null
+                    && (hull.HasProperty("_BaseMap") || hull.HasProperty("_MainTex")))
                 {
                     if (hull.HasProperty("_BaseMap")) hull.SetTexture("_BaseMap", panelTex);
                     if (hull.HasProperty("_MainTex")) hull.SetTexture("_MainTex", panelTex);
+                    if (hull.HasProperty("_BaseColor")) hull.SetColor("_BaseColor", Color.white);
+                    if (hull.HasProperty("_Color")) hull.SetColor("_Color", Color.white);
                 }
                 mats = new[]
                 {
@@ -169,8 +173,9 @@ namespace GameDevTV.RTS.Units
             // Taper narrows toward the nose; dome base meets the frustum top (rTop = rBot of dome).
             d.TaperFrustum(new Vector3(0f, 3.82f, 0f), 0.56f, 0.74f, 1.08f, Seg, HullSteel);
             d.HemisphereCap(new Vector3(0f, 4.36f, 0f), 0.56f, Seg, HullSteel);
-            d.Cylinder(new Vector3(0f, 5.38f, 0f), 0.38f, 0.14f, Seg, DarkMatte);
-            d.Cylinder(new Vector3(0f, 5.48f, 0f), 0.44f, 0.06f, Seg, Gunmetal);
+            d.Cylinder(new Vector3(0f, 4.94f, 0f), 0.30f, 0.10f, Seg, HullSteel);
+            d.Cylinder(new Vector3(0f, 5.04f, 0f), 0.38f, 0.12f, Seg, DarkMatte);
+            d.Cylinder(new Vector3(0f, 5.12f, 0f), 0.44f, 0.06f, Seg, Gunmetal);
         }
 
         static void BuildExpeditionBands(Draft d)
@@ -181,8 +186,9 @@ namespace GameDevTV.RTS.Units
 
         static void BuildCockpitAndGreebles(Draft d)
         {
-            d.Box(new Vector3(0f, 3.72f, 0.76f), new Vector3(0.40f, 0.28f, 0.05f), DarkMatte);
-            d.Box(new Vector3(0f, 3.72f, 0.80f), new Vector3(0.32f, 0.20f, 0.035f), Glass);
+            const float viewZ = 0.66f;
+            d.Box(new Vector3(0f, 3.72f, viewZ), new Vector3(0.38f, 0.26f, 0.045f), DarkMatte);
+            d.Box(new Vector3(0f, 3.72f, viewZ + 0.03f), new Vector3(0.30f, 0.18f, 0.03f), Glass);
             d.Box(new Vector3(0.42f, 3.25f, 0.38f), new Vector3(0.06f, 0.55f, 0.42f), HullSteel);
             d.Box(new Vector3(0.45f, 3.05f, 0.38f), new Vector3(0.04f, 0.38f, 0.32f), DarkMatte);
             d.Cylinder(new Vector3(0.48f, 3.55f, 0.38f), 0.025f, 0.55f, 8, Gunmetal);
@@ -191,7 +197,7 @@ namespace GameDevTV.RTS.Units
             d.Cylinder(new Vector3(-0.55f, 4.35f, 0f), 0.035f, 0.95f, 8, Gunmetal);
             d.Box(new Vector3(-0.62f, 4.82f, 0f), new Vector3(0.08f, 0.12f, 0.18f), DarkMatte);
             d.Sphere(new Vector3(-0.62f, 4.92f, 0f), 0.06f, 12, 8, Beacon);
-            float top = 5.58f;
+            float top = 5.20f;
             d.Cylinder(new Vector3(0.25f, top, -0.35f), 0.02f, 0.42f, 6, Gunmetal);
             d.Sphere(new Vector3(0.25f, top + 0.22f, -0.35f), 0.045f, 10, 6, Beacon);
         }

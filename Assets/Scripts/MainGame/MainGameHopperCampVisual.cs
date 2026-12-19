@@ -149,7 +149,8 @@ namespace GameDevTV.RTS.MainGame
             var hop = root.Find(HopperVehicleMesh.RootName);
             if (hop == null) return;
             Vector3 world = root.TransformPoint(localPos);
-            float groundY = ColonyTileGrid.SampleGroundY(world);
+            bool skipStarshipPad = MainGameOutpostHub.IsOutpost;
+            float groundY = SampleFootingY(world, skipStarshipPad);
             if (onOutpostLandingPad)
                 groundY = Mathf.Max(groundY, root.TransformPoint(new Vector3(localPos.x, OutpostDeckLocalY, localPos.z)).y);
             else if (!MainGameOutpostHub.IsOutpost && StarshipCommandPostMesh.LandingPadHeightAt(world, out float padY) && padY > groundY)
@@ -168,15 +169,19 @@ namespace GameDevTV.RTS.MainGame
             for (int i = 0; i < corners.Length; i++)
             {
                 Vector3 p = world + corners[i];
-                float gy = ColonyTileGrid.SampleGroundY(p);
+                float gy = SampleFootingY(p, skipStarshipPad);
                 if (onOutpostLandingPad)
                     gy = Mathf.Max(gy, root.TransformPoint(new Vector3(localPos.x, OutpostDeckLocalY, localPos.z)).y);
-                else if (!MainGameOutpostHub.IsOutpost && StarshipCommandPostMesh.LandingPadHeightAt(p, out float py) && py > gy)
-                    gy = py;
                 groundY = Mathf.Max(groundY, gy);
             }
             float footWorldY = hop.TransformPoint(new Vector3(0f, HopperVehicleMesh.FootPadContactY, 0f)).y;
             hop.position += Vector3.up * (groundY - footWorldY);
+        }
+
+        static float SampleFootingY(Vector3 world, bool skipStarshipPad)
+        {
+            if (skipStarshipPad) return ColonyTileGrid.SampleTerrainY(world);
+            return ColonyTileGrid.SampleGroundY(world);
         }
     }
 }
