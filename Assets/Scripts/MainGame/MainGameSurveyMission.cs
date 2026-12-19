@@ -1066,6 +1066,8 @@ namespace GameDevTV.RTS.MainGame
         public void AbortForPlaytest()
         {
             IsSearching = false;
+            clusterRecordingActive = false;
+            clustersClearedThisSearch.Clear();
             brk = BreakPhase.None;
             MainGameController.Instance?.Colony?.ReleaseSurveyTeam();
             searchPath.Clear();
