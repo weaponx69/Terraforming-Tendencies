@@ -11,14 +11,15 @@ namespace GameDevTV.RTS.Tests
         {
             var mesh = HopperVehicleMesh.Mesh;
             Assert.IsNotNull(mesh);
-            Assert.Greater(mesh.vertexCount, 200);
-            Assert.AreEqual(6, mesh.subMeshCount);
+            Assert.Greater(mesh.vertexCount, 800);
+            Assert.AreEqual(9, mesh.subMeshCount);
             var mats = HopperVehicleMesh.Materials;
-            Assert.AreEqual(6, mats.Length);
+            Assert.AreEqual(9, mats.Length);
             foreach (var m in mats) Assert.IsNotNull(m);
-            Assert.Less(mesh.bounds.size.y, 7f);
-            Assert.Greater(mesh.bounds.size.y, 3.5f);
-            Assert.AreEqual(0f, mesh.bounds.min.y, 0.15f);
+            Assert.Less(mesh.bounds.size.y, 6.5f);
+            Assert.Greater(mesh.bounds.size.y, 4.5f);
+            Assert.Less(mesh.bounds.min.y, 0.2f);
+            Assert.Greater(HopperVehicleMesh.WorldPerMeter, 0.35f);
         }
     }
 }

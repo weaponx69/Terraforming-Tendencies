@@ -165,6 +165,7 @@ namespace GameDevTV.RTS.MainGame
             while (t != null)
             {
                 if (t.name == HubChildName) return true;
+                if (t.name == MainGameHopperCampVisual.VisualChild) return true;
                 t = t.parent;
             }
             return false;

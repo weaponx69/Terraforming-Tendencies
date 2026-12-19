@@ -10,7 +10,9 @@ namespace GameDevTV.RTS.MainGame
     /// </summary>
     public sealed class MainGameHopperCampVisual : MonoBehaviour
     {
-        const string VisualChild = "CampHopperVisual";
+        public const string VisualChild = "CampHopperVisual";
+        /// <summary>Outpost landing pad deck height in hub-local metres (matches OutpostHubVisual pad trim).</summary>
+        public const float OutpostDeckLocalY = 0.29f;
         static MainGameHopperCampVisual instance;
         Transform cp;
         GameObject hopper;
@@ -147,13 +149,18 @@ namespace GameDevTV.RTS.MainGame
             if (hop == null) return;
             Vector3 world = root.TransformPoint(localPos);
             float groundY = ColonyTileGrid.SampleGroundY(world);
-            if (StarshipCommandPostMesh.LandingPadHeightAt(world, out float padY) && padY > groundY)
+            bool outpost = MainGameOutpostHub.IsOutpost;
+            if (outpost)
+                groundY = Mathf.Max(groundY, root.TransformPoint(new Vector3(localPos.x, OutpostDeckLocalY, localPos.z)).y);
+            else if (StarshipCommandPostMesh.LandingPadHeightAt(world, out float padY) && padY > groundY)
                 groundY = padY;
             Mesh mesh = HopperVehicleMesh.Mesh;
             if (mesh == null) return;
+            float scale = hop.lossyScale.y;
             Bounds b = mesh.bounds;
-            float rx = Mathf.Max(0.35f, b.extents.x * 0.85f);
-            float rz = Mathf.Max(0.35f, b.extents.z * 0.85f);
+            Vector3 scaledMin = new Vector3(b.min.x * scale, b.min.y * scale, b.min.z * scale);
+            float rx = Mathf.Max(0.15f, b.extents.x * scale * 0.85f);
+            float rz = Mathf.Max(0.15f, b.extents.z * scale * 0.85f);
             Quaternion rot = hop.rotation;
             Vector3[] corners =
             {
@@ -166,11 +173,13 @@ namespace GameDevTV.RTS.MainGame
             {
                 Vector3 p = world + corners[i];
                 float gy = ColonyTileGrid.SampleGroundY(p);
-                if (StarshipCommandPostMesh.LandingPadHeightAt(p, out float py) && py > gy) gy = py;
+                if (!outpost && StarshipCommandPostMesh.LandingPadHeightAt(p, out float py) && py > gy) gy = py;
+                else if (outpost)
+                    gy = Mathf.Max(gy, root.TransformPoint(new Vector3(localPos.x, OutpostDeckLocalY, localPos.z)).y);
                 groundY = Mathf.Max(groundY, gy);
             }
-            float lift = groundY - (world.y + b.min.y);
-            hop.position += Vector3.up * lift;
+            float footWorldY = world.y + scaledMin.y;
+            hop.position += Vector3.up * (groundY - footWorldY);
         }
     }
 }

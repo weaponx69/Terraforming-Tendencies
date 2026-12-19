@@ -5,22 +5,25 @@ using UnityEngine;
 namespace GameDevTV.RTS.Units
 {
     /// <summary>
-    /// Procedural Mars Sub-Orbital Hopper (cosmetic). Compact VTOL lander scale: squat propellant hull, tapered nose with
-    /// viewport, four splayed landing legs, single Raptor-style bell, side propellant lines and RCS pods, and HG Workshop /
-    /// expedition stripes (#E86A2C / #132347). 1 world metre = 1 mesh unit; pivot at foot-pad contact, nose toward +Z.
+    /// High-detail procedural Mars Sub-Orbital Hopper (cosmetic). Modelled in metres; instanced at
+    /// <see cref="WorldPerMeter"/> (0.4) to match colonists, the rover and camp buildings. Nose +Z, feet at y≈0.
     /// </summary>
     public static class HopperVehicleMesh
     {
         public const string RootName = "MarsSuborbitalHopper";
+        /// <summary>Camp world units per real metre (same as <see cref="StarshipCommandPostMesh.WorldPerMeter"/>).</summary>
+        public const float WorldPerMeter = 0.4f;
 
-        static readonly Color Orange = new Color(0.9098f, 0.4157f, 0.1725f); // #E86A2C
-        static readonly Color Navy = new Color(0.0745f, 0.1373f, 0.2784f);   // #132347
+        static readonly Color Orange = new Color(0.9098f, 0.4157f, 0.1725f);
+        static readonly Color Navy = new Color(0.0745f, 0.1373f, 0.2784f);
 
-        const int Hull = 0, NavyBand = 1, OrangeBand = 2, Engine = 3, Glass = 4, Dark = 5;
-        const int SubCount = 6;
+        const int Seg = 32;
+        const int HullSteel = 0, NavyPaint = 1, OrangePaint = 2, Gunmetal = 3, Glass = 4, DarkMatte = 5, DustPad = 6, Chrome = 7, Beacon = 8;
+        const int SubCount = 9;
 
         static Mesh mesh;
         static Material[] mats;
+        static Texture2D panelTex;
 
         public static Mesh Mesh
         {
@@ -36,20 +39,28 @@ namespace GameDevTV.RTS.Units
             get
             {
                 if (mats != null && mats[0] != null) return mats;
+                var hull = Lit("HopperHullSteel", new Color(0.76f, 0.78f, 0.81f), 0.82f, 0.58f);
+                if (hull != null && PanelTexture() != null)
+                {
+                    if (hull.HasProperty("_BaseMap")) hull.SetTexture("_BaseMap", panelTex);
+                    if (hull.HasProperty("_MainTex")) hull.SetTexture("_MainTex", panelTex);
+                }
                 mats = new[]
                 {
-                    Lit("HopperHull", new Color(0.76f, 0.78f, 0.81f), 0.55f, 0.58f),
+                    hull,
                     Lit("HopperNavy", Navy, 0.35f, 0.48f),
                     Lit("HopperOrange", Orange, 0.28f, 0.42f),
-                    Lit("HopperEngine", new Color(0.20f, 0.19f, 0.21f), 0.72f, 0.38f),
-                    Lit("HopperGlass", new Color(0.10f, 0.14f, 0.20f), 0.12f, 0.88f),
-                    Lit("HopperDark", new Color(0.11f, 0.11f, 0.12f), 0.45f, 0.32f),
+                    Lit("HopperGunmetal", new Color(0.18f, 0.17f, 0.19f), 0.88f, 0.45f),
+                    Lit("HopperGlass", new Color(0.08f, 0.12f, 0.18f), 0.15f, 0.92f),
+                    Lit("HopperDark", new Color(0.10f, 0.10f, 0.11f), 0.42f, 0.28f),
+                    Lit("HopperDust", new Color(0.52f, 0.38f, 0.28f), 0.12f, 0.18f),
+                    Lit("HopperChrome", new Color(0.82f, 0.84f, 0.86f), 0.90f, 0.72f),
+                    Lit("HopperBeacon", Orange, 0.1f, 0.65f, new Color(1f, 0.42f, 0.08f) * 1.4f),
                 };
                 return mats;
             }
         }
 
-        /// <summary>Approximate horizontal radius in metres for placement clearance.</summary>
         public const float FootprintRadiusM = 2.35f;
 
         public static GameObject CreateInstance(Transform parent, Vector3 localPos, float yawDegrees, bool underRepair)
@@ -58,7 +69,7 @@ namespace GameDevTV.RTS.Units
             go.transform.SetParent(parent, false);
             go.transform.localPosition = localPos;
             go.transform.localRotation = Quaternion.Euler(0f, yawDegrees, 0f);
-            go.transform.localScale = Vector3.one;
+            go.transform.localScale = Vector3.one * WorldPerMeter;
             var mf = go.AddComponent<MeshFilter>();
             mf.sharedMesh = Mesh;
             go.AddComponent<MeshRenderer>().sharedMaterials = Materials;
@@ -68,25 +79,54 @@ namespace GameDevTV.RTS.Units
 
         static void AttachRepairCue(Transform hopper)
         {
+            float top = Mesh.bounds.max.y + 0.35f;
             var cue = new GameObject("HopperRepairCue");
             cue.transform.SetParent(hopper, false);
-            cue.transform.localPosition = new Vector3(0f, 3.6f, 0.2f);
-            var mat = Lit("HopperRepairLamp", Orange, 0.1f, 0.55f, Orange * 0.65f);
+            cue.transform.localPosition = new Vector3(0.15f, top, 0.35f);
+            var mat = Lit("HopperRepairLamp", Orange, 0.15f, 0.62f, Orange * 0.7f);
             var lamp = GameObject.CreatePrimitive(PrimitiveType.Sphere);
             lamp.name = "RepairBeacon";
             Object.Destroy(lamp.GetComponent<Collider>());
             lamp.transform.SetParent(cue.transform, false);
-            lamp.transform.localScale = Vector3.one * 0.22f;
+            lamp.transform.localScale = Vector3.one * 0.18f;
             var r = lamp.GetComponent<MeshRenderer>();
             if (r != null && mat != null) r.sharedMaterial = mat;
             var stand = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
             stand.name = "RepairStand";
             Object.Destroy(stand.GetComponent<Collider>());
             stand.transform.SetParent(cue.transform, false);
-            stand.transform.localPosition = new Vector3(0f, -0.35f, 0f);
-            stand.transform.localScale = new Vector3(0.06f, 0.35f, 0.06f);
+            stand.transform.localPosition = new Vector3(0f, -0.28f, 0f);
+            stand.transform.localScale = new Vector3(0.05f, 0.28f, 0.05f);
             var sr = stand.GetComponent<MeshRenderer>();
-            if (sr != null && mat != null) sr.sharedMaterial = Materials[Dark];
+            if (sr != null) sr.sharedMaterial = Materials[DarkMatte];
+        }
+
+        static Texture2D PanelTexture()
+        {
+            if (panelTex != null) return panelTex;
+            const int w = 128, h = 128;
+            panelTex = new Texture2D(w, h, TextureFormat.RGBA32, false)
+            {
+                wrapMode = TextureWrapMode.Repeat,
+                filterMode = FilterMode.Bilinear,
+                name = "HopperPanelLines"
+            };
+            var px = new Color[w * h];
+            var baseC = new Color(0.76f, 0.78f, 0.81f);
+            for (int y = 0; y < h; y++)
+            for (int x = 0; x < w; x++)
+            {
+                float u = x / (float)w, v = y / (float)h;
+                float seamH = Mathf.PerlinNoise(u * 18f, v * 2f) * 0.04f;
+                float seamV = Mathf.PerlinNoise(u * 2f, v * 24f) * 0.04f;
+                float ring = (Mathf.Abs(Mathf.Repeat(v * 14f, 1f) - 0.5f) < 0.04f) ? -0.06f : 0f;
+                float rivet = (Mathf.Repeat(u * 32f, 1f) < 0.06f && Mathf.Repeat(v * 8f, 1f) < 0.06f) ? -0.08f : 0f;
+                float g = 1f + ring + rivet + seamH + seamV;
+                px[y * w + x] = baseC * Mathf.Clamp(g, 0.82f, 1.08f);
+            }
+            panelTex.SetPixels(px);
+            panelTex.Apply(false, true);
+            return panelTex;
         }
 
         static Material Lit(string name, Color c, float metallic, float smooth, Color? emission = null)
@@ -109,76 +149,125 @@ namespace GameDevTV.RTS.Units
         static Mesh Build()
         {
             var d = new Draft(SubCount);
-            // Propellant tank (squat cylinder)
-            d.Cylinder(new Vector3(0f, 1.55f, 0f), 1.05f, 3.0f, 20, Hull);
-            d.Cylinder(new Vector3(0f, 3.05f, 0f), 0.72f, 1.45f, 16, Hull);
-            // Intertank band + expedition markings
-            d.Cylinder(new Vector3(0f, 2.05f, 0f), 1.08f, 0.22f, 20, NavyBand);
-            d.Cylinder(new Vector3(0f, 2.62f, 0f), 1.02f, 0.14f, 20, OrangeBand);
-            // Nose crew/cargo pod
-            d.Cone(new Vector3(0f, 4.35f, 0f), 0.62f, 1.55f, 14, Hull);
-            d.Box(new Vector3(0f, 4.15f, 0.48f), new Vector3(0.38f, 0.32f, 0.08f), Glass);
-            d.Box(new Vector3(0f, 4.0f, 0.52f), new Vector3(0.44f, 0.38f, 0.04f), Dark);
-            // Side LOX/LCH4 lines
+            BuildFuselage(d);
+            BuildExpeditionBands(d);
+            BuildCockpitAndGreebles(d);
+            BuildLandingGear(d);
+            BuildEngineBay(d);
+            BuildPlumbingAndRcs(d);
+            return d.ToMesh("MarsSuborbitalHopper");
+        }
+
+        static void BuildFuselage(Draft d)
+        {
+            d.Cylinder(new Vector3(0f, 1.45f, 0f), 1.06f, 2.75f, Seg, HullSteel);
+            d.Cylinder(new Vector3(0f, 2.95f, 0f), 1.08f, 0.12f, Seg, HullSteel);
+            d.Ring(new Vector3(0f, 2.35f, 0f), 1.09f, 1.12f, 0.05f, Seg, HullSteel);
+            d.Ring(new Vector3(0f, 2.55f, 0f), 1.07f, 1.10f, 0.04f, Seg, HullSteel);
+            d.TaperFrustum(new Vector3(0f, 3.55f, 0f), 0.78f, 0.58f, 1.35f, Seg, HullSteel);
+            d.HemisphereCap(new Vector3(0f, 4.92f, 0f), 0.56f, Seg, HullSteel);
+            d.Cylinder(new Vector3(0f, 5.18f, 0f), 0.38f, 0.14f, Seg, DarkMatte);
+            d.Cylinder(new Vector3(0f, 5.28f, 0f), 0.44f, 0.06f, Seg, Gunmetal);
+        }
+
+        static void BuildExpeditionBands(Draft d)
+        {
+            d.Cylinder(new Vector3(0f, 3.15f, 0f), 0.80f, 0.18f, Seg, NavyPaint);
+            d.Cylinder(new Vector3(0f, 3.38f, 0f), 0.78f, 0.10f, Seg, OrangePaint);
+        }
+
+        static void BuildCockpitAndGreebles(Draft d)
+        {
+            d.Box(new Vector3(0f, 3.72f, 0.52f), new Vector3(0.42f, 0.30f, 0.06f), DarkMatte);
+            d.Box(new Vector3(0f, 3.72f, 0.56f), new Vector3(0.34f, 0.22f, 0.04f), Glass);
+            d.Box(new Vector3(0.42f, 3.25f, 0.38f), new Vector3(0.06f, 0.55f, 0.42f), HullSteel);
+            d.Box(new Vector3(0.45f, 3.05f, 0.38f), new Vector3(0.04f, 0.38f, 0.32f), DarkMatte);
+            d.Cylinder(new Vector3(0.48f, 3.55f, 0.38f), 0.025f, 0.55f, 8, Gunmetal);
+            for (int i = 0; i < 3; i++)
+                d.Cylinder(new Vector3(0.49f, 3.15f + i * 0.14f, 0.48f), 0.018f, 0.10f, 6, Chrome);
+            d.Cylinder(new Vector3(-0.55f, 4.35f, 0f), 0.035f, 0.95f, 8, Gunmetal);
+            d.Box(new Vector3(-0.62f, 4.82f, 0f), new Vector3(0.08f, 0.12f, 0.18f), DarkMatte);
+            d.Sphere(new Vector3(-0.62f, 4.92f, 0f), 0.06f, 12, 8, Beacon);
+            float top = 5.35f;
+            d.Cylinder(new Vector3(0.25f, top, -0.35f), 0.02f, 0.42f, 6, Gunmetal);
+            d.Sphere(new Vector3(0.25f, top + 0.22f, -0.35f), 0.045f, 10, 6, Beacon);
+        }
+
+        static void BuildLandingGear(Draft d)
+        {
+            for (int i = 0; i < 4; i++)
+            {
+                float deg = 38f + i * 90f;
+                float a = deg * Mathf.Deg2Rad;
+                Vector3 outDir = new Vector3(Mathf.Cos(a), 0f, Mathf.Sin(a));
+                Vector3 hip = new Vector3(outDir.x * 0.95f, 2.05f, outDir.z * 0.95f);
+                Vector3 foot = new Vector3(outDir.x * 1.62f, 0.06f, outDir.z * 1.62f);
+                Vector3 knee = Vector3.Lerp(hip, foot, 0.52f) + Vector3.down * 0.08f;
+                d.Box(hip + outDir * 0.08f, new Vector3(0.22f, 0.14f, 0.18f), Gunmetal);
+                d.Strut(hip, knee, 0.095f, Gunmetal);
+                d.Strut(knee, knee + Vector3.down * 0.35f, 0.11f, HullSteel);
+                d.Strut(knee + Vector3.down * 0.35f, foot + Vector3.up * 0.12f, 0.07f, Chrome);
+                Vector3 skirt = new Vector3(outDir.x * 0.42f, 0.65f, outDir.z * 0.42f);
+                d.Strut(skirt, knee, 0.045f, Gunmetal);
+                d.Strut(skirt, foot + Vector3.up * 0.18f, 0.04f, Gunmetal);
+                d.Cylinder(foot + Vector3.up * 0.05f, 0.20f, 0.06f, Seg, DustPad);
+                d.Cylinder(foot + Vector3.up * 0.10f, 0.12f, 0.08f, 16, DustPad);
+            }
+        }
+
+        static void BuildEngineBay(Draft d)
+        {
+            d.Cylinder(new Vector3(0f, 0.52f, 0f), 0.62f, 0.28f, Seg, Gunmetal);
+            d.Ring(new Vector3(0f, 0.42f, 0f), 0.48f, 0.52f, 0.05f, Seg, Gunmetal);
+            d.Ring(new Vector3(0f, 0.22f, 0f), 0.54f, 0.58f, 0.04f, Seg, Gunmetal);
+            d.Bell(new Vector3(0f, 0.38f, 0f), 0.34f, 0.58f, 0.88f, Seg, Gunmetal);
+            d.Cylinder(new Vector3(0f, 0.48f, 0f), 0.38f, 0.18f, Seg, Gunmetal);
+            d.Box(new Vector3(0.22f, 0.58f, 0.12f), new Vector3(0.14f, 0.22f, 0.18f), Gunmetal);
+            d.Box(new Vector3(-0.18f, 0.55f, -0.15f), new Vector3(0.12f, 0.18f, 0.14f), Gunmetal);
+            d.Cylinder(new Vector3(0.22f, 0.62f, 0.12f), 0.04f, 0.16f, 8, Chrome);
+            d.Cylinder(new Vector3(-0.18f, 0.58f, -0.15f), 0.035f, 0.14f, 8, Chrome);
+        }
+
+        static void BuildPlumbingAndRcs(Draft d)
+        {
             for (int side = -1; side <= 1; side += 2)
             {
-                float x = side * 1.12f;
-                d.Cylinder(new Vector3(x, 1.85f, 0.15f), 0.07f, 2.5f, 8, Dark);
-                d.Box(new Vector3(x * 0.92f, 2.95f, 0.35f), new Vector3(0.22f, 0.16f, 0.28f), Engine);
+                float x = side * 1.08f;
+                d.Cylinder(new Vector3(x, 1.35f, 0.18f), 0.055f, 2.65f, 12, Gunmetal);
+                for (int k = 0; k < 4; k++)
+                {
+                    float y = 1.1f + k * 0.55f;
+                    d.Ring(new Vector3(x, y, 0.18f), 0.07f, 0.09f, 0.03f, 10, Gunmetal);
+                }
             }
-            // RCS thruster pods (four around intertank)
             for (int i = 0; i < 4; i++)
             {
                 float a = (45f + i * 90f) * Mathf.Deg2Rad;
-                float cx = Mathf.Cos(a) * 1.18f, cz = Mathf.Sin(a) * 1.18f;
-                d.Box(new Vector3(cx, 2.75f, cz), new Vector3(0.18f, 0.14f, 0.22f), Dark);
-                d.Cylinder(new Vector3(cx, 2.62f, cz + 0.12f), 0.04f, 0.12f, 6, Engine);
+                Vector3 p = new Vector3(Mathf.Cos(a) * 0.98f, 3.05f, Mathf.Sin(a) * 0.98f);
+                Vector3 n = new Vector3(Mathf.Cos(a), 0f, Mathf.Sin(a));
+                d.Box(p + n * 0.08f, new Vector3(0.16f, 0.12f, 0.14f), DarkMatte);
+                for (int q = 0; q < 4; q++)
+                {
+                    float qa = q * 90f * Mathf.Deg2Rad;
+                    Vector3 off = new Vector3(Mathf.Cos(qa) * 0.05f, 0f, Mathf.Sin(qa) * 0.05f);
+                    d.Cylinder(p + n * 0.12f + off, 0.018f, 0.08f, 6, Gunmetal);
+                }
             }
-            // Landing legs (four splayed)
-            for (int i = 0; i < 4; i++)
-            {
-                float a = (35f + i * 90f) * Mathf.Deg2Rad;
-                float ex = Mathf.Cos(a) * 1.55f, ez = Mathf.Sin(a) * 1.55f;
-                Vector3 foot = new Vector3(ex, 0.08f, ez);
-                Vector3 knee = new Vector3(ex * 0.55f, 1.35f, ez * 0.55f);
-                Vector3 hip = new Vector3(ex * 0.32f, 2.25f, ez * 0.32f);
-                d.Strut(hip, knee, 0.11f, Hull);
-                d.Strut(knee, foot, 0.10f, Hull);
-                d.Box(foot + Vector3.up * 0.04f, new Vector3(0.34f, 0.06f, 0.34f), Dark);
-            }
-            // Main engine bell
-            d.Cone(new Vector3(0f, 0.55f, 0f), 0.55f, 0.95f, 18, Engine, flip: true);
-            d.Cylinder(new Vector3(0f, 0.18f, 0f), 0.38f, 0.22f, 14, Engine);
-            d.Cylinder(new Vector3(0f, 0.05f, 0f), 0.42f, 0.08f, 12, Dark);
-            // Subtle HG stripe on nose
-            d.Cylinder(new Vector3(0f, 3.55f, 0f), 0.74f, 0.10f, 16, OrangeBand);
-
-            return d.ToMesh("MarsSuborbitalHopper");
         }
 
         sealed class Draft
         {
             readonly List<Vector3> verts = new List<Vector3>();
             readonly List<Vector3> norms = new List<Vector3>();
+            readonly List<Vector2> uvs = new List<Vector2>();
             readonly List<int>[] tris;
+            readonly bool hasUv;
 
             public Draft(int subs)
             {
                 tris = new List<int>[subs];
                 for (int i = 0; i < subs; i++) tris[i] = new List<int>();
-            }
-
-            public void Box(Vector3 center, Vector3 half, int sub)
-            {
-                Vector3 hx = new Vector3(half.x, 0f, 0f), hy = new Vector3(0f, half.y, 0f), hz = new Vector3(0f, 0f, half.z);
-                Vector3 a = center - hx - hy - hz, b = center + hx - hy - hz, c = center + hx + hy - hz, d0 = center - hx + hy - hz;
-                Vector3 e = center - hx - hy + hz, f = center + hx - hy + hz, g = center + hx + hy + hz, h = center - hx + hy + hz;
-                Quad(a, b, c, d0, -Vector3.forward, sub);
-                Quad(f, e, h, g, Vector3.forward, sub);
-                Quad(e, a, d0, h, -Vector3.right, sub);
-                Quad(b, f, g, c, Vector3.right, sub);
-                Quad(d0, c, g, h, Vector3.up, sub);
-                Quad(e, f, b, a, Vector3.down, sub);
+                hasUv = true;
             }
 
             public void Cylinder(Vector3 center, float radius, float height, int segments, int sub)
@@ -190,10 +279,8 @@ namespace GameDevTV.RTS.Units
                     float a = (Mathf.PI * 2f * i) / segments;
                     float c = Mathf.Cos(a), s = Mathf.Sin(a);
                     Vector3 n = new Vector3(c, 0f, s);
-                    verts.Add(center + n * radius + Vector3.up * half);
-                    norms.Add(n);
-                    verts.Add(center + n * radius - Vector3.up * half);
-                    norms.Add(n);
+                    Add(center + n * radius + Vector3.up * half, n, new Vector2(i / (float)segments, 1f));
+                    Add(center + n * radius - Vector3.up * half, n, new Vector2(i / (float)segments, 0f));
                 }
                 for (int i = 0; i < segments; i++)
                 {
@@ -205,27 +292,114 @@ namespace GameDevTV.RTS.Units
                 Cap(center - Vector3.up * half, Vector3.down, radius, segments, sub);
             }
 
-            public void Cone(Vector3 tip, float radius, float height, int segments, int sub, bool flip = false)
+            public void Ring(Vector3 center, float rInner, float rOuter, float height, int segments, int sub)
             {
-                Vector3 baseCenter = tip + (flip ? Vector3.up : Vector3.down) * height;
-                Vector3 axis = flip ? Vector3.down : Vector3.up;
-                int hub = verts.Count;
-                verts.Add(flip ? baseCenter : tip);
-                norms.Add(axis);
-                int rim = verts.Count;
+                float half = height * 0.5f;
+                int ring = verts.Count;
                 for (int i = 0; i < segments; i++)
                 {
                     float a = (Mathf.PI * 2f * i) / segments;
-                    Vector3 n = new Vector3(Mathf.Cos(a), 0.35f * (flip ? -1f : 1f), Mathf.Sin(a)).normalized;
-                    verts.Add(baseCenter + new Vector3(Mathf.Cos(a) * radius, 0f, Mathf.Sin(a) * radius));
-                    norms.Add(n);
+                    float c = Mathf.Cos(a), s = Mathf.Sin(a);
+                    Vector3 n = new Vector3(c, 0f, s);
+                    Add(center + n * rOuter + Vector3.up * half, n, Vector2.zero);
+                    Add(center + n * rOuter - Vector3.up * half, n, Vector2.zero);
+                    Add(center + n * rInner + Vector3.up * half, n, Vector2.zero);
+                    Add(center + n * rInner - Vector3.up * half, n, Vector2.zero);
+                }
+                for (int i = 0; i < segments; i++)
+                {
+                    int b = ring + i * 4;
+                    int b1 = ring + ((i + 1) % segments) * 4;
+                    Quad(b, b1, b1 + 1, b + 1, sub);
+                    Quad(b + 2, b + 3, b1 + 3, b1 + 2, sub);
+                    Quad(b, b + 2, b1 + 2, b1, sub);
+                    Quad(b + 1, b1 + 1, b1 + 3, b + 3, sub);
+                }
+            }
+
+            public void TaperFrustum(Vector3 center, float rTop, float rBot, float height, int segments, int sub)
+            {
+                int ring = verts.Count;
+                float half = height * 0.5f;
+                for (int i = 0; i < segments; i++)
+                {
+                    float a = (Mathf.PI * 2f * i) / segments;
+                    float c = Mathf.Cos(a), s = Mathf.Sin(a);
+                    Vector3 n = new Vector3(c, 0.18f, s).normalized;
+                    Add(center + new Vector3(c * rTop, half, s * rTop), n, Vector2.zero);
+                    Add(center + new Vector3(c * rBot, -half, s * rBot), n, Vector2.zero);
+                }
+                for (int i = 0; i < segments; i++)
+                {
+                    int i0 = ring + i * 2, i1 = ring + ((i + 1) % segments) * 2;
+                    tris[sub].Add(i0); tris[sub].Add(i1); tris[sub].Add(i0 + 1);
+                    tris[sub].Add(i1); tris[sub].Add(i1 + 1); tris[sub].Add(i0 + 1);
+                }
+                Cap(center + Vector3.up * half, Vector3.up, rTop, segments, sub);
+                Cap(center - Vector3.up * half, Vector3.down, rBot, segments, sub);
+            }
+
+            public void HemisphereCap(Vector3 center, float radius, int segments, int sub)
+            {
+                int stacks = segments / 2;
+                int start = verts.Count;
+                for (int y = 0; y <= stacks; y++)
+                {
+                    float phi = (y / (float)stacks) * Mathf.PI * 0.5f;
+                    float rr = Mathf.Cos(phi) * radius;
+                    float yy = Mathf.Sin(phi) * radius;
+                    for (int x = 0; x <= segments; x++)
+                    {
+                        float theta = (x / (float)segments) * Mathf.PI * 2f;
+                        Vector3 p = center + new Vector3(Mathf.Cos(theta) * rr, yy, Mathf.Sin(theta) * rr);
+                        Add(p, (p - center).normalized, Vector2.zero);
+                    }
+                }
+                int stride = segments + 1;
+                for (int y = 0; y < stacks; y++)
+                for (int x = 0; x < segments; x++)
+                {
+                    int i = start + y * stride + x;
+                    tris[sub].Add(i); tris[sub].Add(i + stride); tris[sub].Add(i + 1);
+                    tris[sub].Add(i + 1); tris[sub].Add(i + stride); tris[sub].Add(i + stride + 1);
+                }
+            }
+
+            public void Bell(Vector3 throat, float throatR, float lipR, float length, int segments, int sub)
+            {
+                int hub = verts.Count;
+                Add(throat, Vector3.up, Vector2.zero);
+                int rim = verts.Count;
+                Vector3 lip = throat + Vector3.down * length;
+                for (int i = 0; i < segments; i++)
+                {
+                    float a = (Mathf.PI * 2f * i) / segments;
+                    Vector3 p = lip + new Vector3(Mathf.Cos(a) * lipR, 0f, Mathf.Sin(a) * lipR);
+                    Vector3 n = (p - throat).normalized;
+                    Add(p, n, Vector2.zero);
                 }
                 for (int i = 0; i < segments; i++)
                 {
                     int a = rim + i, b = rim + (i + 1) % segments;
-                    if (flip) { tris[sub].Add(hub); tris[sub].Add(b); tris[sub].Add(a); }
-                    else { tris[sub].Add(hub); tris[sub].Add(a); tris[sub].Add(b); }
+                    tris[sub].Add(hub); tris[sub].Add(b); tris[sub].Add(a);
                 }
+                Cap(lip, Vector3.down, lipR, segments, sub);
+                d_throatRing(throat, throatR, segments, sub);
+            }
+
+            void d_throatRing(Vector3 c, float r, int seg, int sub) => Ring(c, r * 0.85f, r, 0.06f, seg, sub);
+
+            public void Box(Vector3 center, Vector3 half, int sub)
+            {
+                Vector3 hx = new Vector3(half.x, 0f, 0f), hy = new Vector3(0f, half.y, 0f), hz = new Vector3(0f, 0f, half.z);
+                Vector3 a = center - hx - hy - hz, b = center + hx - hy - hz, c = center + hx + hy - hz, d0 = center - hx + hy - hz;
+                Vector3 e = center - hx - hy + hz, f = center + hx - hy + hz, g = center + hx + hy + hz, h = center - hx + hy + hz;
+                QuadTri(a, b, c, d0, -Vector3.forward, sub);
+                QuadTri(f, e, h, g, Vector3.forward, sub);
+                QuadTri(e, a, d0, h, -Vector3.right, sub);
+                QuadTri(b, f, g, c, Vector3.right, sub);
+                QuadTri(d0, c, g, h, Vector3.up, sub);
+                QuadTri(e, f, b, a, Vector3.down, sub);
             }
 
             public void Strut(Vector3 a, Vector3 b, float radius, int sub)
@@ -235,15 +409,13 @@ namespace GameDevTV.RTS.Units
                 if (len < 0.001f) return;
                 Quaternion rot = Quaternion.FromToRotation(Vector3.up, d / len);
                 int ring = verts.Count;
-                const int seg = 6;
+                const int seg = 8;
                 for (int i = 0; i < seg; i++)
                 {
                     float ang = (Mathf.PI * 2f * i) / seg;
                     Vector3 off = rot * new Vector3(Mathf.Cos(ang) * radius, 0f, Mathf.Sin(ang) * radius);
-                    verts.Add(a + off);
-                    norms.Add(off.normalized);
-                    verts.Add(b + off);
-                    norms.Add(off.normalized);
+                    Add(a + off, off.normalized, Vector2.zero);
+                    Add(b + off, off.normalized, Vector2.zero);
                 }
                 for (int i = 0; i < seg; i++)
                 {
@@ -253,17 +425,40 @@ namespace GameDevTV.RTS.Units
                 }
             }
 
+            public void Sphere(Vector3 center, float radius, int segU, int segV, int sub)
+            {
+                int start = verts.Count;
+                for (int y = 0; y <= segV; y++)
+                {
+                    float v = y / (float)segV;
+                    float phi = v * Mathf.PI;
+                    for (int x = 0; x <= segU; x++)
+                    {
+                        float u = x / (float)segU;
+                        float theta = u * Mathf.PI * 2f;
+                        Vector3 n = new Vector3(Mathf.Sin(phi) * Mathf.Cos(theta), Mathf.Cos(phi), Mathf.Sin(phi) * Mathf.Sin(theta));
+                        Add(center + n * radius, n, new Vector2(u, v));
+                    }
+                }
+                int stride = segU + 1;
+                for (int y = 0; y < segV; y++)
+                for (int x = 0; x < segU; x++)
+                {
+                    int i = start + y * stride + x;
+                    tris[sub].Add(i); tris[sub].Add(i + stride); tris[sub].Add(i + 1);
+                    tris[sub].Add(i + 1); tris[sub].Add(i + stride); tris[sub].Add(i + stride + 1);
+                }
+            }
+
             void Cap(Vector3 center, Vector3 normal, float radius, int segments, int sub)
             {
                 int hub = verts.Count;
-                verts.Add(center);
-                norms.Add(normal);
+                Add(center, normal, Vector2.zero);
                 int rim = verts.Count;
                 for (int i = 0; i < segments; i++)
                 {
                     float a = (Mathf.PI * 2f * i) / segments;
-                    verts.Add(center + new Vector3(Mathf.Cos(a) * radius, 0f, Mathf.Sin(a) * radius));
-                    norms.Add(normal);
+                    Add(center + new Vector3(Mathf.Cos(a) * radius, 0f, Mathf.Sin(a) * radius), normal, Vector2.zero);
                 }
                 bool flip = normal.y < 0f;
                 for (int i = 0; i < segments; i++)
@@ -274,20 +469,34 @@ namespace GameDevTV.RTS.Units
                 }
             }
 
-            void Quad(Vector3 a, Vector3 b, Vector3 c, Vector3 d0, Vector3 n, int sub)
+            void Quad(int a, int b, int c, int d, int sub)
+            {
+                tris[sub].Add(a); tris[sub].Add(b); tris[sub].Add(c);
+                tris[sub].Add(a); tris[sub].Add(c); tris[sub].Add(d);
+            }
+
+            void QuadTri(Vector3 a, Vector3 b, Vector3 c, Vector3 d0, Vector3 n, int sub)
             {
                 int i0 = verts.Count;
-                verts.Add(a); verts.Add(b); verts.Add(c); verts.Add(d0);
-                norms.Add(n); norms.Add(n); norms.Add(n); norms.Add(n);
+                Add(a, n, Vector2.zero); Add(b, n, Vector2.zero); Add(c, n, Vector2.zero); Add(d0, n, Vector2.zero);
                 tris[sub].Add(i0); tris[sub].Add(i0 + 1); tris[sub].Add(i0 + 2);
                 tris[sub].Add(i0); tris[sub].Add(i0 + 2); tris[sub].Add(i0 + 3);
+            }
+
+            void Add(Vector3 p, Vector3 n, Vector2 uv)
+            {
+                verts.Add(p);
+                norms.Add(n);
+                if (hasUv) uvs.Add(uv);
             }
 
             public Mesh ToMesh(string name)
             {
                 var m = new Mesh { name = name };
+                m.indexFormat = verts.Count > 65535 ? UnityEngine.Rendering.IndexFormat.UInt32 : UnityEngine.Rendering.IndexFormat.UInt16;
                 m.SetVertices(verts);
                 m.SetNormals(norms);
+                if (hasUv && uvs.Count == verts.Count) m.SetUVs(0, uvs);
                 m.subMeshCount = tris.Length;
                 for (int i = 0; i < tris.Length; i++) m.SetTriangles(tris[i], i);
                 m.RecalculateBounds();
