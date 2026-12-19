@@ -1,0 +1,32 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 85eb7fe236bb438cb8a8d47685a60f67, type: 3}
+  m_Name: SmallReactorCard
+  m_EditorClassIdentifier: 
+  cardName: Small Nuclear Reactor
+  cardDescription: 'Small Nuclear Reactor: compact fission power that keeps working
+    in dust storms and at night. Powers buildings within 2 tiles. No crew.'
+  icon: {fileID: 21300000, guid: ca369e8757b4467ab08ee704fefc6c13, type: 3}
+  materialsCost: 0
+  hazardEventPrefabs: []
+  disasterChance: 0
+  rarity: 0
+  buildingToUnlock: {fileID: 11400000, guid: 580abd00b4d06c1269b77322fd26d86d, type: 2}
+  minTemperature: -9999
+  maxTemperature: 9999
+  minOxygen: -9999
+  maxOxygen: 9999
+  minAtmosphere: -9999
+  maxAtmosphere: 9999
+  minWater: -9999
+  maxWater: 9999
+  requiredSectorFeature: 0

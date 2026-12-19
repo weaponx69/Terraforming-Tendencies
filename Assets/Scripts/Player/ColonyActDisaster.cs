@@ -14,6 +14,8 @@ namespace GameDevTV.RTS.Player
 
         public static void TryProc(BlueprintCardSO card)
         {
+            // MainGame rolls its own per-card hazards (MainGameHazards.cs); this meteor roll is Colony Acts only.
+            if (GameDevTV.RTS.MainGame.MainGameController.IsActive) return;
             var acts = ColonyActManager.Instance;
             if (acts == null || !acts.IsRunActive || acts.IsBetweenActs || acts.IsRunEnded)
                 return;

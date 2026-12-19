@@ -24,7 +24,8 @@ namespace GameDevTV.RTS.UI.Components
 
         private void Awake()
         {
-            building = GetComponent<BaseBuilding>();
+            // Retired (Brian t705u, GB-46): no floating "LOW POWER" tag. Any copy baked into a prefab removes itself.
+            Destroy(this);
         }
 
         private void Start()

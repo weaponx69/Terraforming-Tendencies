@@ -34,6 +34,8 @@ namespace GameDevTV.RTS.UI.Containers
         private int lastSectorCount = -1;
         private int displayedFocusIndex = -1;
         private float focusShownAt = -999f;
+        private float navCheckAt;
+        private bool navShow = true;
 
         private struct SectorLabel
         {
@@ -48,6 +50,7 @@ namespace GameDevTV.RTS.UI.Containers
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         private static void AutoSpawn()
         {
+            if (GameDevTV.RTS.Utilities.TTFastBoot.InBootScene) return; // web fast boot: the Boot title scene runs no game helpers (replayed when MainGame loads)
             if (FindAnyObjectByType<SectorTravelUI>() != null) return;
             var go = new GameObject("SectorTravelUI");
             go.AddComponent<SectorTravelUI>();
@@ -109,7 +112,7 @@ namespace GameDevTV.RTS.UI.Containers
             currentSectorRt.anchorMax = new Vector2(0.5f, 1f);
             currentSectorRt.pivot = new Vector2(0.5f, 1f);
             currentSectorRt.sizeDelta = new Vector2(360f, 42f);
-            currentSectorRt.anchoredPosition = new Vector2(0f, -86f);
+            currentSectorRt.anchoredPosition = new Vector2(0f, -(MainGameUiLayout.BannerHeight + 16f));
             currentSectorGroup = hudGo.AddComponent<CanvasGroup>();
             currentSectorGroup.blocksRaycasts = false;
             currentSectorText = hudGo.AddComponent<TextMeshProUGUI>();
@@ -120,11 +123,11 @@ namespace GameDevTV.RTS.UI.Containers
             currentSectorText.raycastTarget = false;
 
             // Q/E dock left under Weeks Left — never beside Colony Acts.
-            navPrevRt = CreateLeftNavButton(canvasGo.transform, font, "◀ Q", 18f, () =>
+            navPrevRt = CreateLeftNavButton(canvasGo.transform, font, "< Q", 18f, () =>
             {
                 PlayerInput.Instance?.PageSectors(-1);
             });
-            navNextRt = CreateLeftNavButton(canvasGo.transform, font, "E ▶", 114f, () =>
+            navNextRt = CreateLeftNavButton(canvasGo.transform, font, "E >", 114f, () =>
             {
                 PlayerInput.Instance?.PageSectors(1);
             });
@@ -172,21 +175,21 @@ namespace GameDevTV.RTS.UI.Containers
         private void LayoutTopSectorChrome()
         {
             if (currentSectorRt != null)
-                currentSectorRt.anchoredPosition = new Vector2(0f, -86f);
+                currentSectorRt.anchoredPosition = new Vector2(0f, -(MainGameUiLayout.BannerHeight + 16f));
 
             if (navPrevRt != null)
             {
                 navPrevRt.anchorMin = new Vector2(0f, 1f);
                 navPrevRt.anchorMax = new Vector2(0f, 1f);
                 navPrevRt.pivot = new Vector2(0f, 1f);
-                navPrevRt.anchoredPosition = new Vector2(18f, -230f);
+                navPrevRt.anchoredPosition = new Vector2(18f, -(MainGameUiLayout.BannerHeight + 84f));
             }
             if (navNextRt != null)
             {
                 navNextRt.anchorMin = new Vector2(0f, 1f);
                 navNextRt.anchorMax = new Vector2(0f, 1f);
                 navNextRt.pivot = new Vector2(0f, 1f);
-                navNextRt.anchoredPosition = new Vector2(114f, -230f);
+                navNextRt.anchoredPosition = new Vector2(114f, -(MainGameUiLayout.BannerHeight + 84f));
             }
         }
 
@@ -195,11 +198,38 @@ namespace GameDevTV.RTS.UI.Containers
             EnsureUi();
             if (cam == null) cam = Camera.main;
             LayoutTopSectorChrome();
+            UpdateNavVisibility();
             RebuildLabelsIfNeeded();
             UpdateFocusFade();
             UpdateLabelPositions();
             UpdateCurrentSectorReadout();
             CullWorldLabelsOverActs();
+        }
+
+        /// <summary>
+        /// t559u declutter: in the colony game the Q / E buttons only show once the player has camps in 2+ sectors
+        /// (nothing to switch between before that). The Q / E keys keep working either way.
+        /// </summary>
+        private void UpdateNavVisibility()
+        {
+            if (Time.unscaledTime >= navCheckAt)
+            {
+                navCheckAt = Time.unscaledTime + 0.5f;
+                navShow = !GameDevTV.RTS.MainGame.MainGameController.IsActive || CountSectorsWithCamp(2) >= 2;
+            }
+            if (navPrevRt != null && navPrevRt.gameObject.activeSelf != navShow) navPrevRt.gameObject.SetActive(navShow);
+            if (navNextRt != null && navNextRt.gameObject.activeSelf != navShow) navNextRt.gameObject.SetActive(navShow);
+        }
+
+        /// <summary>Sectors holding a player Command Post, counting up to <paramref name="stopAt"/>.</summary>
+        public static int CountSectorsWithCamp(int stopAt = int.MaxValue)
+        {
+            var sm = SectorManager.Instance;
+            if (sm?.Sectors == null) return 0;
+            int n = 0;
+            foreach (var s in sm.Sectors)
+                if (SectorColonization.SectorHasCommandPost(s) && ++n >= stopAt) break;
+            return n;
         }
 
         private void RebuildLabelsIfNeeded()
@@ -313,6 +343,13 @@ namespace GameDevTV.RTS.UI.Containers
         private void UpdateLabelPositions()
         {
             if (cam == null || labels.Count == 0) return;
+            if (GameDevTV.RTS.MainGame.MainGameSpectate.IsInsideEnclosedInterior)
+            {
+                for (int i = 0; i < labels.Count; i++)
+                    if (labels[i].Rect != null && labels[i].Rect.gameObject.activeSelf)
+                        labels[i].Rect.gameObject.SetActive(false);
+                return;
+            }
             var sm = SectorManager.Instance;
             if (sm?.Sectors == null) return;
 
@@ -350,26 +387,37 @@ namespace GameDevTV.RTS.UI.Containers
         private void CullWorldLabelsOverActs()
         {
             if (cam == null) return;
+            bool hideIndoor = GameDevTV.RTS.MainGame.MainGameSpectate.IsInsideEnclosedInterior;
 
             var stillMuted = new HashSet<TextMeshPro>();
             foreach (var tmp in Object.FindObjectsByType<TextMeshPro>(FindObjectsInactive.Exclude))
             {
                 if (tmp == null) continue;
+                bool isDeposit = tmp.gameObject.name == "DepositLabel";
                 Transform root = tmp.transform;
-                while (root.parent != null
-                       && !root.name.StartsWith("QuestionMark_", System.StringComparison.Ordinal))
-                    root = root.parent;
-                if (!root.name.StartsWith("QuestionMark_", System.StringComparison.Ordinal))
-                    continue;
-
-                Vector3 screen = cam.WorldToScreenPoint(root.position);
-                bool overActs = screen.z > 0f && IsInActsColumn(screen);
-                if (overActs)
+                if (!isDeposit)
                 {
-                    if (tmp.enabled)
-                        tmp.enabled = false;
-                    mutedWorldLabels.Add(tmp);
-                    stillMuted.Add(tmp);
+                    while (root.parent != null
+                           && !root.name.StartsWith("QuestionMark_", System.StringComparison.Ordinal))
+                        root = root.parent;
+                    if (!root.name.StartsWith("QuestionMark_", System.StringComparison.Ordinal))
+                        continue;
+                }
+
+                bool shouldMute = hideIndoor;
+                if (!shouldMute && !isDeposit)
+                {
+                    Vector3 screen = cam.WorldToScreenPoint(root.position);
+                    shouldMute = screen.z > 0f && IsInActsColumn(screen);
+                }
+                if (shouldMute)
+                {
+                    if (tmp.enabled || mutedWorldLabels.Contains(tmp))
+                    {
+                        if (tmp.enabled) tmp.enabled = false;
+                        mutedWorldLabels.Add(tmp);
+                        stillMuted.Add(tmp);
+                    }
                 }
             }
 
@@ -400,7 +448,7 @@ namespace GameDevTV.RTS.UI.Containers
             }
 
             int idx = displayedFocusIndex >= 0 ? displayedFocusIndex : 0;
-            currentSectorText.text = SectorColonization.GetSectorDisplayName(idx) + "   <size=70%>(Q / E)</size>";
+            currentSectorText.text = SectorColonization.GetSectorDisplayName(idx) + (navShow ? "   <size=70%>(Q / E)</size>" : "");
         }
     }
 }

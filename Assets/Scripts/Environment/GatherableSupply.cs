@@ -293,9 +293,59 @@ namespace GameDevTV.RTS.Environment
                 culledVisuals.gameObject.SetActive(true);
             }
         }
+        static bool OverlapsMainGameHud(Vector3 screenPos)
+        {
+            // HUD canvases use 1920x1080 reference, match 0.5 (log blend of width/height).
+            float sw = Screen.width, sh = Screen.height;
+            if (sw <= 0f || sh <= 0f) return false;
+            float scale = Mathf.Pow(2f, Mathf.Lerp(Mathf.Log(sw / 1920f, 2f), Mathf.Log(sh / 1080f, 2f), 0.5f));
+            float pad = 22f * scale;
+            float bottomReserve = (GameDevTV.RTS.UI.MainGameUiLayout.AboveCardDockY + 76f) * scale + pad;
+            float rightReserve = (GameDevTV.RTS.UI.MainGameUiLayout.StatsPanelWidth + 24f) * scale + 50f * scale;
+            float topReserve = (GameDevTV.RTS.UI.MainGameUiLayout.BannerHeight + 12f) * scale + pad;
+            return screenPos.y < bottomReserve
+                || screenPos.x > sw - rightReserve
+                || screenPos.y > sh - topReserve;
+        }
+
+        static readonly System.Collections.Generic.List<UnityEngine.EventSystems.RaycastResult> uiHits = new();
+        static UnityEngine.EventSystems.PointerEventData uiProbe;
+
+        /// <summary>
+        /// True when a uGUI element (raycast target) sits under any of five points of a screen-space label box
+        /// (center + half size, pixels, origin bottom-left). OnGUI text can not be sorted under canvases, so
+        /// the label is skipped instead (research tree / drill menu overlap, 2026-12-15).
+        /// </summary>
+        static bool IsUnderUi(Vector2 center, float halfWidth, float halfHeight)
+        {
+            var es = UnityEngine.EventSystems.EventSystem.current;
+            if (es == null) return false;
+            uiProbe ??= new UnityEngine.EventSystems.PointerEventData(es);
+            for (int i = 0; i < 5; i++)
+            {
+                var p = center;
+                if (i == 1) p += new Vector2(-halfWidth, -halfHeight);
+                else if (i == 2) p += new Vector2(halfWidth, -halfHeight);
+                else if (i == 3) p += new Vector2(-halfWidth, halfHeight);
+                else if (i == 4) p += new Vector2(halfWidth, halfHeight);
+                uiProbe.position = p;
+                uiHits.Clear();
+                es.RaycastAll(uiProbe, uiHits);
+                for (int h = 0; h < uiHits.Count; h++)
+                    if (uiHits[h].module is UnityEngine.UI.GraphicRaycaster) return true;
+            }
+            return false;
+        }
+
         private void OnGUI()
         {
             if (Camera.main == null || Supply == null || !IsVisible) return;
+            // HGW-193: outdoor deposit names (Regolith, Minerals, ...) must not bleed through enclosed
+            // 1st-person interiors (Starship or building room), same rule as the HGW-189 outdoor labels.
+            if (GameDevTV.RTS.MainGame.MainGameController.IsActive
+                && GameDevTV.RTS.MainGame.MainGameSpectate.IsInsideEnclosedInterior)
+                return;
+            if (Event.current != null && Event.current.type != EventType.Repaint) return;
 
             // Only show name if we're close to the camera
             float dist = Vector3.Distance(transform.position, Camera.main.transform.position);
@@ -305,6 +355,20 @@ namespace GameDevTV.RTS.Environment
             
             // If behind the camera, ignore
             if (screenPos.z < 0) return;
+
+            // OnGUI draws above every UGUI canvas, so in MainGame keep these names off
+            // the card dock / hint bar, the right stats panel and the top banner.
+            if (GameDevTV.RTS.MainGame.MainGameController.IsActive && OverlapsMainGameHud(screenPos))
+                return;
+            // Nor over the colonist speech bubble or the white notes (label box is 100 x 40).
+            if (GameDevTV.RTS.MainGame.MainGameController.IsActive
+                && GameDevTV.RTS.UI.MainGameHUD.OverlapsNotesOrComplaint(screenPos, 56f, 24f))
+                return;
+            // Shared cause of labels poking through panels: OnGUI is drawn after every canvas, so any open
+            // panel (research tree, drill menu, report, ...) would sit under these names. If any UI element
+            // is under the label, skip it; with no panel open nothing is hit and the name shows as before.
+            if (IsUnderUi(screenPos, 56f, 24f))
+                return;
 
             GUIStyle style = new GUIStyle();
             style.fontSize = 16;

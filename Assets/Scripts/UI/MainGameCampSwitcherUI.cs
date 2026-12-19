@@ -1,0 +1,191 @@
+using System.Collections.Generic;
+using GameDevTV.RTS.MainGame;
+using TMPro;
+using UnityEngine;
+using UnityEngine.UI;
+
+namespace GameDevTV.RTS.UI
+{
+    /// <summary>
+    /// HUD camp switcher (Brian 2026-12-18: "I can't find the initial landing zone"). Q/E outside the Planet Map only
+    /// cycles local sectors of the current camp, so this top-right panel, just under the Planet Map button, always shows
+    /// "CAMP: <name>" and, once 2+ camps are founded, offers one-click "Home: Landing Basin" (at an outpost),
+    /// "Next camp" and "Planet Map".
+    /// </summary>
+    public sealed class MainGameCampSwitcherUI : MonoBehaviour
+    {
+        static MainGameCampSwitcherUI instance;
+        GameObject panel;
+        TextMeshProUGUI campLabel, homeLabel, nextLabel, noteLabel;
+        GameObject homeButton, nextButton, mapButton;
+        float nextTick;
+        string note = "";
+        float noteUntil;
+
+        static readonly Color Navy = new Color(0.05f, 0.10f, 0.20f, 0.94f);
+        static readonly Color ButtonNavy = new Color(0.15f, 0.32f, 0.5f, 0.95f);
+        static readonly Color Amber = new Color(1f, 0.78f, 0.36f, 1f);
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
+        static void Boot()
+        {
+            if (instance != null) return;
+            var go = new GameObject("MainGameCampSwitcher_Canvas");
+            DontDestroyOnLoad(go);
+            instance = go.AddComponent<MainGameCampSwitcherUI>();
+        }
+
+        void Awake()
+        {
+            var canvas = gameObject.AddComponent<Canvas>();
+            canvas.renderMode = RenderMode.ScreenSpaceOverlay;
+            canvas.sortingOrder = 1340;
+            var scaler = gameObject.AddComponent<CanvasScaler>();
+            scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+            scaler.referenceResolution = new Vector2(1920f, 1080f);
+            scaler.matchWidthOrHeight = 0.5f;
+            gameObject.AddComponent<GraphicRaycaster>();
+
+            panel = new GameObject("CampSwitcher", typeof(RectTransform), typeof(Image), typeof(VerticalLayoutGroup), typeof(ContentSizeFitter));
+            panel.transform.SetParent(transform, false);
+            var rt = (RectTransform)panel.transform;
+            rt.anchorMin = rt.anchorMax = new Vector2(1f, 1f);
+            rt.pivot = new Vector2(1f, 1f);
+            // Planet Map button: top right, y -68, height 40 (ends at -108). Sit just below it; BUILDINGS OFFLINE starts at -250.
+            rt.anchoredPosition = new Vector2(-16f, -116f);
+            rt.sizeDelta = new Vector2(300f, 0f);
+            panel.GetComponent<Image>().color = Navy;
+            var v = panel.GetComponent<VerticalLayoutGroup>();
+            v.padding = new RectOffset(8, 8, 6, 8);
+            v.spacing = 5f;
+            v.childControlWidth = true;
+            v.childControlHeight = true;
+            v.childForceExpandWidth = true;
+            v.childForceExpandHeight = false;
+            var fit = panel.GetComponent<ContentSizeFitter>();
+            fit.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+
+            campLabel = MakeText(panel.transform, "CampLabel", "CAMP: Landing Basin", 18f, Amber, 28f);
+            campLabel.fontStyle = FontStyles.Bold;
+            homeButton = MakeButton(panel.transform, "HomeCampButton", "Home: Landing Basin", GoHome, out homeLabel);
+            nextButton = MakeButton(panel.transform, "NextCampButton", "Next camp >", NextCamp, out nextLabel);
+            mapButton = MakeButton(panel.transform, "CampPlanetMapButton", "Planet Map", () => MainGamePlanetMapUI.Open(), out _);
+            noteLabel = MakeText(panel.transform, "CampNote", "", 14f, new Color(1f, 0.6f, 0.5f, 1f), 22f);
+            panel.SetActive(false);
+        }
+
+        static TextMeshProUGUI MakeText(Transform parent, string name, string text, float size, Color color, float height)
+        {
+            var go = new GameObject(name, typeof(RectTransform), typeof(TextMeshProUGUI), typeof(LayoutElement));
+            go.transform.SetParent(parent, false);
+            var t = go.GetComponent<TextMeshProUGUI>();
+            t.text = text;
+            t.fontSize = size;
+            t.color = color;
+            t.alignment = TextAlignmentOptions.Center;
+            t.raycastTarget = false;
+            t.textWrappingMode = TextWrappingModes.NoWrap;
+            t.overflowMode = TextOverflowModes.Ellipsis;
+            go.GetComponent<LayoutElement>().preferredHeight = height;
+            return t;
+        }
+
+        static GameObject MakeButton(Transform parent, string name, string text, UnityEngine.Events.UnityAction onClick, out TextMeshProUGUI label)
+        {
+            var go = new GameObject(name, typeof(RectTransform), typeof(Image), typeof(Button), typeof(LayoutElement));
+            go.transform.SetParent(parent, false);
+            go.GetComponent<Image>().color = ButtonNavy;
+            go.GetComponent<Button>().onClick.AddListener(onClick);
+            go.GetComponent<LayoutElement>().preferredHeight = 32f;
+            label = MakeText(go.transform, "Label", text, 16f, Color.white, 32f);
+            label.fontStyle = FontStyles.Bold;
+            var lrt = label.rectTransform;
+            lrt.anchorMin = Vector2.zero;
+            lrt.anchorMax = Vector2.one;
+            lrt.offsetMin = Vector2.zero;
+            lrt.offsetMax = Vector2.zero;
+            return go;
+        }
+
+        void Update()
+        {
+            if (Time.unscaledTime < nextTick) return;
+            nextTick = Time.unscaledTime + 0.25f;
+            var ctrl = MainGameController.Instance;
+            var c = ctrl != null ? ctrl.Colony : null;
+            bool show = MainGameController.IsActive && c != null && c.TerraformChapterActive && !c.ContractCancelled
+                        && !MainGamePlanetMapUI.IsShowing && !MainGameShipView3D.IsOpen && !MainGameStarshipInteriorUI.IsOpen
+                        && !MainMenuUI.IsOpen;
+            if (panel.activeSelf != show) panel.SetActive(show);
+            if (!show) return;
+
+            int active = c.ActiveCampIndex;
+            string name = c.ActiveCamp.Def.Name;
+            string want = "CAMP: " + name + (active == 0 ? " (Home)" : "");
+            if (campLabel.text != want) campLabel.text = want;
+
+            int founded = 0;
+            foreach (var s in c.PlanetSectors) if (s.Founded) founded++;
+            bool multi = founded >= 2;
+            bool wantHome = multi && active != 0;
+            if (homeButton.activeSelf != wantHome) homeButton.SetActive(wantHome);
+            if (nextButton.activeSelf != multi) nextButton.SetActive(multi);
+            if (mapButton.activeSelf != multi) mapButton.SetActive(multi);
+            if (multi)
+            {
+                int nx = NextFounded(c, active);
+                string nt = nx >= 0 ? "Next camp: " + c.PlanetSectors[nx].Def.Name + " >" : "Next camp >";
+                if (nextLabel.text != nt) nextLabel.text = nt;
+            }
+            bool noteOn = note.Length > 0 && Time.unscaledTime < noteUntil;
+            if (noteLabel.gameObject.activeSelf != noteOn) noteLabel.gameObject.SetActive(noteOn);
+            if (noteOn && noteLabel.text != note) noteLabel.text = note;
+        }
+
+        static int NextFounded(MainGameColony c, int from)
+        {
+            int n = c.PlanetSectors.Count;
+            for (int k = 1; k <= n; k++)
+            {
+                int i = (from + k) % n;
+                if (i != from && c.PlanetSectors[i].Founded) return i;
+            }
+            return -1;
+        }
+
+        void GoHome() => Switch(0);
+
+        void NextCamp()
+        {
+            var c = MainGameController.Instance != null ? MainGameController.Instance.Colony : null;
+            if (c == null) return;
+            int from = c.ActiveCampIndex;
+            int n = c.PlanetSectors.Count;
+            string lastWhy = "";
+            for (int k = 1; k <= n; k++)
+            {
+                int i = (from + k) % n;
+                if (i == from || !c.PlanetSectors[i].Founded) continue;
+                string why = c.WhyCannotSwitchTo(i);
+                if (why.Length == 0) { Switch(i); return; }
+                lastWhy = c.PlanetSectors[i].Def.Name + ": " + why;
+            }
+            ShowNote(lastWhy.Length > 0 ? lastWhy : "No other founded camp.");
+        }
+
+        void Switch(int index)
+        {
+            var ctrl = MainGameController.Instance;
+            if (ctrl == null) return;
+            if (!ctrl.SwitchToCamp(index, out string why)) ShowNote(why);
+        }
+
+        void ShowNote(string text)
+        {
+            note = MainGameUiText.SanitizeForTmp(text ?? "");
+            noteUntil = Time.unscaledTime + 5f;
+            nextTick = 0f;
+        }
+    }
+}
+

@@ -346,13 +346,7 @@ namespace GameDevTV.RTS.UI.Containers
             return RectTransformUtility.RectangleContainsScreenPoint(rt, Input.mousePosition, eventCam);
         }
 
-        private static void EnsureEventSystem()
-        {
-            if (EventSystem.current != null) return;
-            var es = new GameObject("EventSystem");
-            es.AddComponent<EventSystem>();
-            es.AddComponent<StandaloneInputModule>();
-        }
+        private static void EnsureEventSystem() => GameDevTV.RTS.UI.UiPlaythroughUtil.EnsureEventSystem();
 
         private void EnsurePanelBuilt()
         {

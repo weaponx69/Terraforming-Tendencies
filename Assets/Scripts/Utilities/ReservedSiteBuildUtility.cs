@@ -320,6 +320,10 @@ namespace GameDevTV.RTS.Utilities
         public static void EnsureClusterPowerForBuilding(BaseBuilding built)
         {
             if (built == null) return;
+            // Brian t742u (2026-12-16): no silent cluster-solar wiring in the MainGame; the player cables every hookup.
+            if (GameDevTV.RTS.MainGame.MainGameController.IsActive
+                || GameDevTV.RTS.MainGame.MainGameController.IsMainGamePlayScene())
+                return;
             if (!BuildingSiteRegistry.TryGetSiteForBuilding(built, out BuildingSiteSlot site)) return;
 
             EnsurePowerNodeReady(built);
@@ -458,8 +462,67 @@ namespace GameDevTV.RTS.Utilities
         public static void GroundBuilding(BaseBuilding building)
         {
             if (building == null) return;
-            Vector3 grounded = SnapToNavMesh(building.transform.position);
+            Vector3 grounded;
+            if (GameDevTV.RTS.MainGame.MainGameController.IsActive)
+            {
+                // Item 50 (Brian t749u): no NavMesh X/Z sliding in the colony. Every building sits dead-centre on its
+                // aligned grid cell (as the Starship already did); only the grounded height is sampled.
+                grounded = SnapToGround(ColonyTileGrid.SnapToCellCenterXZ(building.transform.position));
+                if (!IsStarship(building)) SquareUpFacing(building.transform);
+            }
+            else
+            {
+                grounded = SnapToNavMesh(building.transform.position);
+            }
             building.transform.position = grounded;
+            SeatVisualsOnGround(building.gameObject, 0.04f);
+            // HGW-177: level regolith berm under buildings on a slope (after seating).
+            BuildingSlopeBerm.Apply(building);
+        }
+
+        /// <summary>The seated Starship (Command Post) keeps its own authored heading and landing pad.</summary>
+        static bool IsStarship(BaseBuilding building) =>
+            building.name == "MainGameCommandPost"
+            || (building.ResolvedBuildingSO != null && building.ResolvedBuildingSO.Name == "Command Post");
+
+        /// <summary>Item 50: uniform facing. Snap the yaw to the Starship's axes (nearest 0/90/180/270°).</summary>
+        public static void SquareUpFacing(Transform t)
+        {
+            if (t == null) return;
+            float yaw = Mathf.Round(t.eulerAngles.y / 90f) * 90f;
+            t.rotation = Quaternion.Euler(0f, yaw, 0f);
+        }
+
+        /// <summary>Sample ground at XZ, then lift so lowest enabled renderer sits on the surface (slopes / hills).</summary>
+        public static void SeatVisualsOnGround(GameObject root, float groundPad = 0.04f)
+        {
+            if (root == null) return;
+            Vector3 p = root.transform.position;
+            float groundY = SnapToGround(p).y;
+            p.y = groundY + groundPad;
+            root.transform.position = p;
+
+            float minY = float.PositiveInfinity;
+            bool any = false;
+            foreach (var renderer in root.GetComponentsInChildren<Renderer>(true))
+            {
+                if (renderer == null || !renderer.enabled) continue;
+                if (renderer is ParticleSystemRenderer) continue;
+                // Grounding fix (Brian t785u, 2026-12-17): hidden legacy meshes (the Habitat's inactive old tripo model,
+                // whose bottom sits about 1 unit below the visible base) must not count as the building's bottom.
+                // Counting them lifted finished Habitats about 1 unit into the air, in new games and loaded saves alike.
+                if (!renderer.gameObject.activeInHierarchy) continue;
+                if (renderer is LineRenderer || renderer is TrailRenderer) continue;
+                if (renderer.GetComponentInParent<Canvas>() != null) continue;
+                if (BuildingSlopeBerm.IsBerm(renderer.transform)) continue; // HGW-177: never seat on the building's own berm
+                minY = Mathf.Min(minY, renderer.bounds.min.y);
+                any = true;
+            }
+
+            if (!any || float.IsInfinity(minY)) return;
+            float lift = groundY + groundPad - minY;
+            if (Mathf.Abs(lift) > 0.005f)
+                root.transform.position += Vector3.up * lift;
         }
 
         private static Vector3 SnapToNavMesh(Vector3 approximate)
@@ -485,39 +548,19 @@ namespace GameDevTV.RTS.Utilities
 
         private static Vector3 SnapToGround(Vector3 approximate)
         {
-            int terrainMask = LayerMask.GetMask("Terrain");
+            // Authoritative height field (matches visible mesh). Avoid Terrain collider offsets.
+            if (PlanetGenerator.Instance != null)
+                return ColonyTileGrid.ApplyGroundY(approximate);
+
             int groundMask = LayerMask.GetMask("Default", "Terrain");
             if (groundMask == 0) groundMask = Physics.DefaultRaycastLayers;
 
-            Vector3[] origins =
+            Vector3 origin = new Vector3(approximate.x, 200f, approximate.z);
+            if (Physics.Raycast(origin, Vector3.down, out RaycastHit hit, 400f, groundMask,
+                    QueryTriggerInteraction.Ignore)
+                && !IsIgnorableGroundHit(hit))
             {
-                new Vector3(approximate.x, approximate.y + 120f, approximate.z),
-                new Vector3(approximate.x, 200f, approximate.z),
-            };
-
-            foreach (Vector3 origin in origins)
-            {
-                if (terrainMask != 0
-                    && Physics.Raycast(origin, Vector3.down, out RaycastHit terrainHit, 400f, terrainMask,
-                        QueryTriggerInteraction.Ignore))
-                {
-                    return terrainHit.point;
-                }
-
-                if (Physics.Raycast(origin, Vector3.down, out RaycastHit hit, 400f, groundMask,
-                        QueryTriggerInteraction.Ignore))
-                {
-                    if (IsIgnorableGroundHit(hit)) continue;
-                    return hit.point;
-                }
-            }
-
-            // Last resort: any non-trigger collider that is not a building/pad ghost.
-            if (Physics.Raycast(new Vector3(approximate.x, 200f, approximate.z), Vector3.down,
-                    out RaycastHit anyHit, 400f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore)
-                && !IsIgnorableGroundHit(anyHit))
-            {
-                return anyHit.point;
+                return hit.point;
             }
 
             return new Vector3(approximate.x, approximate.y, approximate.z);

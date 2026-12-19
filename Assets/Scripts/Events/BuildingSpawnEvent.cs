@@ -3,6 +3,7 @@ using GameDevTV.RTS.Units;
 
 namespace GameDevTV.RTS.Events
 {
+    [EventPriority(EventPriority.High)]
     public struct BuildingSpawnEvent : IEvent
     {
         public BaseBuilding Building { get; private set; }

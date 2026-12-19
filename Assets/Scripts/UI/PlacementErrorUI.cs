@@ -26,6 +26,7 @@ namespace GameDevTV.RTS.UI
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         private static void AutoSpawn()
         {
+            if (GameDevTV.RTS.Utilities.TTFastBoot.InBootScene) return; // web fast boot: the Boot title scene runs no game helpers (replayed when MainGame loads)
             if (FindAnyObjectByType<PlacementErrorUI>() != null) return;
             var go = new GameObject("PlacementErrorUI");
             go.AddComponent<PlacementErrorUI>();
@@ -49,6 +50,9 @@ namespace GameDevTV.RTS.UI
             ExplorationManager.OnExplorationFailed -= HandleFailed;
             ExplorationManager.OnPlacementFailed -= HandlePlacementFailed;
         }
+
+        /// <summary>HGW-195: true while the red placement toast is on screen (the cursor chip hides meanwhile so the reason shows once).</summary>
+        public static bool IsShowing => instance != null && instance.panelRt != null && instance.panelRt.gameObject.activeSelf;
 
         private void Update()
         {
@@ -80,9 +84,9 @@ namespace GameDevTV.RTS.UI
             label.text = message ?? string.Empty;
             hideAt = Time.unscaledTime + Lifetime;
             panelRt.gameObject.SetActive(true);
+            FitPanelToText();
             PositionPanel();
-
-            ColonyActManager.Instance?.ShowStatusBanner($"<color=#ffccaa>{message}</color>", 4.5f);
+            // HGW-195: no second copy on the Colony Acts status banner; this toast is the one placement error.
         }
 
         private void Hide()
@@ -93,11 +97,24 @@ namespace GameDevTV.RTS.UI
             ColonyActManager.Instance?.ClearStatusBanner();
         }
 
+        /// <summary>HGW-195: size the red box to its wrapped text so nothing spills past the border.</summary>
+        private void FitPanelToText()
+        {
+            if (panelRt == null || label == null) return;
+            label.enableAutoSizing = false;
+            label.fontSize = 24f;
+            label.overflowMode = TextOverflowModes.Overflow;
+            float textWidth = panelRt.sizeDelta.x - 16f - 56f;
+            Vector2 pref = label.GetPreferredValues(label.text, textWidth, 0f);
+            float h = Mathf.Max(72f, pref.y + 28f);
+            panelRt.sizeDelta = new Vector2(panelRt.sizeDelta.x, h);
+        }
+
         private void PositionPanel()
         {
             if (panelRt == null) return;
-            // Fixed lower-center — always readable regardless of click world position.
-            panelRt.position = new Vector2(Screen.width * 0.5f, Screen.height * 0.32f);
+            // HGW-195: upper-middle of the play area, clear of the STEP hint bar and the hand cards.
+            panelRt.position = new Vector2(Screen.width * 0.5f, Screen.height * 0.66f);
         }
 
         private void EnsureUi()
@@ -109,7 +126,10 @@ namespace GameDevTV.RTS.UI
             overlayCanvas = canvasGo.AddComponent<Canvas>();
             overlayCanvas.renderMode = RenderMode.ScreenSpaceOverlay;
             overlayCanvas.sortingOrder = 5000;
-            canvasGo.AddComponent<CanvasScaler>().uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+            var scaler = canvasGo.AddComponent<CanvasScaler>();
+            scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+            scaler.referenceResolution = new Vector2(1920f, 1080f);
+            scaler.matchWidthOrHeight = 0.5f;
             canvasGo.AddComponent<GraphicRaycaster>();
 
             var panelGo = new GameObject("PlacementErrorPanel", typeof(RectTransform));
@@ -117,7 +137,7 @@ namespace GameDevTV.RTS.UI
             panelRt = panelGo.GetComponent<RectTransform>();
             panelRt.anchorMin = panelRt.anchorMax = new Vector2(0.5f, 0.5f);
             panelRt.pivot = new Vector2(0.5f, 0.5f);
-            panelRt.sizeDelta = new Vector2(640f, 110f);
+            panelRt.sizeDelta = new Vector2(760f, 110f);
 
             panelBg = panelGo.AddComponent<Image>();
             panelBg.color = new Color(0.55f, 0.08f, 0.08f, 0.95f);

@@ -13,6 +13,9 @@
 **/Assets/[Ee]ffectExamples/
 **/Assets/UnityTechnologies/ParticlePack
 **/Assets/UnityTechnologies/ParticlePack.meta
+# Unity Test Framework auto-created init scenes (not part of the game)
+[Aa]ssets/InitTestScene*.unity
+[Aa]ssets/InitTestScene*.unity.meta
 *.idea
 
 mono_crash.*.blob
@@ -101,3 +104,9 @@ crashlytics-build.properties
 # UnityCodeLama package
 /[Aa]ssets/UnityCodeLama/
 /[Aa]ssets/UnityCodeLama.meta
+
+# Agent harness output (local only) — not Summer/Godot; legacy path was Assets/.summer/
+.summer/
+Assets/.summer/
+Assets/Playtest/
+/Playtests/
