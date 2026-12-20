@@ -61,13 +61,17 @@ namespace GameDevTV.RTS.MainGame
         public ColonistTrait Role;
         public MainGameVehicle Vehicle;
         public bool ByRail;
+        /// <summary>Fuel-free emergency electric flatbed crew trip (Brian approved 2026-12-20).</summary>
+        public bool Emergency;
         public MainGameColonistSave Colonist;
         public float TravelDays;
         public float DaysLeft;
         double lastClockSeconds = double.NaN;
         internal double LastClockSeconds { get => lastClockSeconds; set => lastClockSeconds = value; }
 
-        public string TransportName => ByRail ? "Mars Rail / Maglev" : MainGameColony.VehicleName(Vehicle);
+        public string TransportName => ByRail ? "Mars Rail / Maglev"
+            : Emergency ? "emergency electric flatbed"
+            : MainGameColony.VehicleName(Vehicle);
         public string Who => Colonist != null && !string.IsNullOrEmpty(Colonist.name) ? Colonist.name : "A colonist";
     }
 
@@ -855,12 +859,19 @@ namespace GameDevTV.RTS.MainGame
 
         /// <summary>
         /// Best crew-capable transport from Home Base to the outpost: Mars Rail / Maglev if linked, then Hopper, then
-        /// Pressurized Rover (not to or from the poles). The Autonomous Cargo Flatbed is unmanned and never carries crew.
+        /// Pressurized Rover (not to or from the poles). The Autonomous Cargo Flatbed is unmanned.
+        /// Never-stranded safeguard (Brian approved 2026-12-20): when no normal crew transport is ready (missing fuel,
+        /// no vehicle, under repair, or a polar outpost without a Hopper or rail), one colonist can ride the fuel-free
+        /// emergency electric flatbed from Home Base, slower than the rover (EmergencyFlatbedSpeedPerDay).
         /// </summary>
         public bool SelectCrewTransport(int outpost, out MainGameVehicle vehicle, out bool byRail, out int ch4, out int o2, out string why)
+            => SelectCrewTransport(outpost, out vehicle, out byRail, out ch4, out o2, out _, out why);
+
+        public bool SelectCrewTransport(int outpost, out MainGameVehicle vehicle, out bool byRail, out int ch4, out int o2, out bool emergency, out string why)
         {
             vehicle = MainGameVehicle.None;
             byRail = false;
+            emergency = false;
             ch4 = 0; o2 = 0;
             why = "";
             if (HasRailLink(0, outpost)) { byRail = true; return true; }
@@ -892,15 +903,19 @@ namespace GameDevTV.RTS.MainGame
 
             if (problems.Count == 0)
                 problems.Add(polar ? "polar outposts need a Hopper or Mars Rail" : "build a Pressurized Rover or Hopper, or link Mars Rail");
-            why = "No crew transport ready: " + string.Join("; ", problems)
-                + (HasFlatbed ? ". The Autonomous Cargo Flatbed is unmanned and can't carry crew." : ".");
-            return false;
+            // No normal crew transport is ready: offer the fuel-free emergency electric flatbed instead.
+            vehicle = MainGameVehicle.AutonomousFlatbed;
+            emergency = true;
+            why = "";
+            return true;
         }
 
         /// <summary>Short transport preview, e.g. "Hopper, 9 h".</summary>
         public string CrewTransportPreview(int outpost)
         {
-            if (!SelectCrewTransport(outpost, out var v, out bool rail, out int ch4, out int o2, out string why)) return why;
+            if (!SelectCrewTransport(outpost, out var v, out bool rail, out int ch4, out int o2, out bool emergency, out string why)) return why;
+            if (emergency)
+                return $"Emergency electric flatbed, {ConvoyTimeText(SupplyTravelDays(0, outpost, v, rail, true))}, 0 fuel";
             string name = rail ? "Maglev" : v == MainGameVehicle.Hopper ? "Hopper" : "Rover";
             string eta = ConvoyTimeText(SupplyTravelDays(0, outpost, v, rail, false));
             return rail ? $"{name}, {eta}, 0 fuel" : $"{name}, {eta}, {ch4} CH4+{o2} O2";
@@ -918,7 +933,7 @@ namespace GameDevTV.RTS.MainGame
                 string rn = role == ColonistTrait.None ? "colonist" : role.ToString();
                 return $"No idle {rn} at Home Base.";
             }
-            if (!SelectCrewTransport(outpost, out _, out _, out _, out _, out string why)) return why;
+            if (!SelectCrewTransport(outpost, out _, out _, out _, out _, out _, out string why)) return why;
             return "";
         }
 
@@ -927,7 +942,7 @@ namespace GameDevTV.RTS.MainGame
         {
             string why = WhyCannotSendCrew(outpost, role);
             if (why.Length > 0) { LastPlanetNote = why; log?.Add(why); return false; }
-            SelectCrewTransport(outpost, out var v, out bool rail, out int ch4, out int o2, out _);
+            SelectCrewTransport(outpost, out var v, out bool rail, out int ch4, out int o2, out bool emergency, out _);
 
             MainGameColonistSave moving = null;
             if (ActiveCampIndex == 0)
@@ -966,15 +981,15 @@ namespace GameDevTV.RTS.MainGame
                 FuelOxygenBurned += o2;
             }
 
-            var t = new MainGameCrewTransfer { ToCamp = outpost, Role = role, Vehicle = v, ByRail = rail, Colonist = moving };
-            t.TravelDays = SupplyTravelDays(0, outpost, v, rail, false);
+            var t = new MainGameCrewTransfer { ToCamp = outpost, Role = role, Vehicle = v, ByRail = rail, Emergency = emergency, Colonist = moving };
+            t.TravelDays = SupplyTravelDays(0, outpost, v, rail, emergency);
             t.DaysLeft = t.TravelDays;
             t.LastClockSeconds = ClockSeconds();
             crewTransfers.Add(t);
             SyncColonistLocations(); // departed: now on the travelling roster
 
             var dest = planetSectors[outpost];
-            string fuelNote = rail ? "0 fuel, electric" : $"{ch4} CH4 + {o2} O2 fuel";
+            string fuelNote = rail || emergency ? "0 fuel, electric" : $"{ch4} CH4 + {o2} O2 fuel";
             LastPlanetNote = $"{moving.name} ({RoleName(moving)}) is travelling from Home Base to {dest.Def.Name} by {t.TransportName} ({fuelNote}). Arrives in {ConvoyTimeText(t.TravelDays)}.";
             log?.Add(LastPlanetNote);
             return true;
@@ -1055,7 +1070,7 @@ namespace GameDevTV.RTS.MainGame
             {
                 snap.crewTransfers.Add(new MainGameCrewTransferSave
                 {
-                    toCamp = t.ToCamp, role = (int)t.Role, vehicle = (int)t.Vehicle, byRail = t.ByRail,
+                    toCamp = t.ToCamp, role = (int)t.Role, vehicle = (int)t.Vehicle, byRail = t.ByRail, emergency = t.Emergency,
                     colonist = t.Colonist, travelDays = t.TravelDays, daysLeft = t.DaysLeft
                 });
             }
@@ -1072,6 +1087,8 @@ namespace GameDevTV.RTS.MainGame
                 crewTransfers.Add(new MainGameCrewTransfer
                 {
                     ToCamp = s.toCamp, Role = (ColonistTrait)s.role, Vehicle = (MainGameVehicle)s.vehicle, ByRail = s.byRail,
+                    // Older saves have no emergency flag and never sent crew by flatbed.
+                    Emergency = s.emergency || (!s.byRail && (MainGameVehicle)s.vehicle == MainGameVehicle.AutonomousFlatbed),
                     Colonist = s.colonist, TravelDays = Math.Max(Math.Max(s.travelDays, s.daysLeft), 1f / 24f), DaysLeft = s.daysLeft
                 });
             }

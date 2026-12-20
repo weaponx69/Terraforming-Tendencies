@@ -105,6 +105,8 @@ namespace GameDevTV.RTS.MainGame
         public int role;
         public int vehicle;
         public bool byRail;
+        /// <summary>Fuel-free emergency electric flatbed crew trip (2026-12-20). Older saves load false.</summary>
+        public bool emergency;
         public MainGameColonistSave colonist;
         public float travelDays;
         public float daysLeft;

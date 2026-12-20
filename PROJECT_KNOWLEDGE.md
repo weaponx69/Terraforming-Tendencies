@@ -2223,3 +2223,13 @@ Each stage lists what the player does, what makes it possible, what shows progre
 - The box is clamped fully on screen after each drag and whenever the window or box size changes. The camp switcher does not reposition the box itself, so the dragged spot stays until Play stops.
 - World input: a left press that starts on the box is already treated as UI (wasMouseDownOnUI), so dragging it does not select or box-select in the world.
 - Build: MainGame.csproj 0 errors. Not checked in game.
+
+## Emergency crew trip for outposts (2026-12-20, Brian: "Why can't I request a builder from tharsis? ..." / "Yes, add the fuel-free emergency crew trip for outposts.")
+- Problem: at Tharsis, Request Crew from Home Base was refused because Home Base had no methane/oxygen for the Rover or Hopper, and fuel could not be ordered either, so the Regolith Processor had nobody to build it.
+- Approval (Brian, 3:25 PM ET): when no normal crew transport is ready, an outpost can still request a colonist, who rides the fuel-free emergency electric flatbed from Home Base (the same never-stranded flatbed supply convoys already use).
+- Change: SelectCrewTransport (MainGameSupplyConvoy.cs) falls back to the emergency electric flatbed instead of refusing. Normal transport stays preferred: Mars Rail / Maglev, then Hopper, then Pressurized Rover (non-polar) when built, repaired and fuelled. The fallback also covers polar outposts without a Hopper or rail, and vehicles under repair.
+- Speed: EmergencyFlatbedSpeedPerDay 50 (25% faster with Sintered Roads), slower than the rover at 110. Landing Basin to Tharsis is about 6.6 game days (about 5.3 with roads), versus 3 days by rover. Continuous real time, same clock as crew transfers.
+- Display: the crew role rows and the Planet Map crew header show "Emergency electric flatbed, <time>, 0 fuel". Arrival labels and the "on the way" line say "emergency electric flatbed". The departure note says "0 fuel, electric".
+- Unchanged: Home Base keeps at least 1 colonist, only idle crew are sent, role rules and "Any colonist", and all research locks.
+- Saves: new optional crewTransfers emergency flag; older saves load with false.
+- Build: MainGame.csproj, Tests.csproj and MainGame.Editor.csproj 0 errors. Not checked in game.
