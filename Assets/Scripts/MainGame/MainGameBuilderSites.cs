@@ -133,7 +133,11 @@ namespace GameDevTV.RTS.MainGame
             string hours = $"{done} of {total} crew-hours";
             if (colony.DustStormActive) hours += " · dust storm: 0.5x";
             if (assigned < need)
+            {
+                string wait = colony.SiteWaitingFor(site.Tile);
+                if (!string.IsNullOrEmpty(wait)) return $"{hours} · needs {wait}";
                 return $"{hours} · needs {need} builder{(need == 1 ? "" : "s")} on the pad, {assigned} here";
+            }
             return $"{hours} · {here} of {need} builder{(need == 1 ? "" : "s")} on site";
         }
 
@@ -220,6 +224,9 @@ namespace GameDevTV.RTS.MainGame
                 e.Go.transform.position = e.Anchor;
                 if (!TryLabelScreenRect(cam, e, out Rect r, out Vector3 anchorScreen)) continue;
                 Vector2 shift = FindShift(r);
+                Rect placed = shift == Vector2.zero ? r : Shifted(r, shift);
+                // Keep subsequent site labels from stacking on top of this one.
+                blockers.Add(Rect.MinMaxRect(placed.xMin - 4f, placed.yMin - 4f, placed.xMax + 4f, placed.yMax + 4f));
                 if (shift == Vector2.zero) continue;
                 // Slide only across the camera plane, so the label keeps its distance from the camera and its original size.
                 float depth = anchorScreen.z;
