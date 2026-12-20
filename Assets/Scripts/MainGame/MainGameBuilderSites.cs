@@ -224,6 +224,23 @@ namespace GameDevTV.RTS.MainGame
                 e.Go.transform.position = e.Anchor;
                 if (!TryLabelScreenRect(cam, e, out Rect r, out Vector3 anchorScreen)) continue;
                 Vector2 shift = FindShift(r);
+                // When the label is too wide to sit anywhere clear of the HUD panels and the other site labels
+                // (for example a colonist speech bubble open beside the STATUS panel), shrink it just enough to fit
+                // instead of leaving it across a panel where part of the text is hidden.
+                if (!Fits(Shifted(r, shift)))
+                {
+                    Vector3 fullScale = e.Go.transform.localScale;
+                    for (int k = 1; k <= 7; k++)
+                    {
+                        e.Go.transform.localScale = fullScale * (1f - 0.07f * k);
+                        e.Go.transform.position = e.Anchor;
+                        if (!TryLabelScreenRect(cam, e, out Rect small, out _)) break;
+                        Vector2 smallShift = FindShift(small);
+                        r = small;
+                        shift = smallShift;
+                        if (Fits(Shifted(small, smallShift))) break;
+                    }
+                }
                 Rect placed = shift == Vector2.zero ? r : Shifted(r, shift);
                 // Keep subsequent site labels from stacking on top of this one.
                 blockers.Add(Rect.MinMaxRect(placed.xMin - 4f, placed.yMin - 4f, placed.xMax + 4f, placed.yMax + 4f));
@@ -231,9 +248,24 @@ namespace GameDevTV.RTS.MainGame
                 // Slide only across the camera plane, so the label keeps its distance from the camera and its original size.
                 float depth = anchorScreen.z;
                 Vector3 p0 = cam.ScreenToWorldPoint(new Vector3(0f, 0f, depth));
-                Vector3 px = cam.ScreenToWorldPoint(new Vector3(1f, 0f, depth));
-                Vector3 py = cam.ScreenToWorldPoint(new Vector3(0f, 1f, depth));
-                e.Go.transform.position = e.Anchor + (px - p0) * shift.x + (py - p0) * shift.y;
+                Vector3 ux = cam.ScreenToWorldPoint(new Vector3(1f, 0f, depth)) - p0;
+                Vector3 uy = cam.ScreenToWorldPoint(new Vector3(0f, 1f, depth)) - p0;
+                Vector2 target = r.center + shift;
+                Vector2 request = shift;
+                for (int pass = 0; pass < 4; pass++)
+                {
+                    e.Go.transform.position = e.Anchor + ux * request.x + uy * request.y;
+                    if (!TryLabelScreenRect(cam, e, out Rect got, out _)) break;
+                    Vector2 err = target - got.center;
+                    if (err.sqrMagnitude < 0.25f) break;
+                    // Correct by how far the label actually moved on screen for the requested move.
+                    Vector2 moved = got.center - r.center;
+                    float kx = Mathf.Abs(request.x) > 0.5f && Mathf.Abs(moved.x) > 0.01f ? moved.x / request.x : 1f;
+                    float ky = Mathf.Abs(request.y) > 0.5f && Mathf.Abs(moved.y) > 0.01f ? moved.y / request.y : 1f;
+                    if (Mathf.Abs(kx) > 0.2f) err.x /= kx;
+                    if (Mathf.Abs(ky) > 0.2f) err.y /= ky;
+                    request += err;
+                }
             }
         }
 
