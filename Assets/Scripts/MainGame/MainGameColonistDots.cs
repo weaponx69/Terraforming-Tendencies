@@ -1718,6 +1718,11 @@ namespace GameDevTV.RTS.MainGame
                 {
                     target = CommandPostDoor(center, slot, out packOrigin);
                 }
+                else if (IsKilopowerTile(colony, tile))
+                {
+                    // Brian t1427u (2026-12-20): repair / work crew stand outside the Kilopower's outer rim, not on the 1.05 ring.
+                    target = center + KilopowerSlotOffset(slot) + Vector3.up * DotLift;
+                }
                 else
                 {
                     target = center + SlotOffset(slot) + Vector3.up * DotLift;
@@ -2222,6 +2227,34 @@ namespace GameDevTV.RTS.MainGame
                 first += count;
                 ring++;
             }
+        }
+
+        // Brian t1427u (2026-12-20): Kilopower Unit outer rim. Baked mesh Kilopower_Unit: regolith berm ring radius 1.85,
+        // square foundation pad half 1.82 (corners 2.57), so the renderer footprint is a 1.85 half-extent square.
+        const float KilopowerRimHalf = 1.85f;
+        // Working crew face the unit and crouch / lean in (lean up to 0.5 rad), so the suit reaches ~0.4 toward it.
+        const float KilopowerLeanReach = 0.40f;
+        const float KilopowerStandMargin = 0.12f;
+
+        static bool IsKilopowerTile(MainGameColony colony, int tile)
+        {
+            var tiles = colony?.Board?.Tiles;
+            return tiles != null && tile >= 0 && tile < tiles.Count && tiles[tile] != null
+                   && tiles[tile].Building == MainGameBuildingId.Kilopower;
+        }
+
+        /// <summary>Stand spot on the ray of the usual ring slot, pushed out past the Kilopower footprint (grown by the suit
+        /// half-width, lean reach and a margin), so the colonist stays clear of the rim from every slot angle.</summary>
+        static Vector3 KilopowerSlotOffset(int slot)
+        {
+            int ring = slot / PerRing;
+            int k = slot % PerRing;
+            float angle = (k + ring * 0.5f) * (Mathf.PI * 2f / PerRing);
+            float c = Mathf.Cos(angle), s = Mathf.Sin(angle);
+            float half = KilopowerRimHalf + MainGameWalkSteering.BodyRadiusUnits + KilopowerLeanReach + KilopowerStandMargin
+                         + ring * RingStep;
+            float r = half / Mathf.Max(Mathf.Abs(c), Mathf.Abs(s));
+            return new Vector3(c * r, 0f, s * r);
         }
 
         static Vector3 SlotOffset(int slot)
