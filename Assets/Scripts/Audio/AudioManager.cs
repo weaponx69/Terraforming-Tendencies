@@ -26,6 +26,35 @@ namespace GameDevTV.RTS.Audio
         }
 
         private AudioSource musicSource;
+        // Music moods (2026-12-20): calm is musicSource; crisis and dust storm each get their own looping source.
+        private AudioSource crisisSource;
+        private AudioSource dustStormSource;
+        private AudioClip calmClip;
+        private AudioClip crisisClip;
+        private AudioClip dustStormClip;
+        private MusicMood currentMood = MusicMood.Calm;
+        private MusicMood candidateMood = MusicMood.Calm;
+        private float candidateMoodSince;
+        private float nextMoodCheck;
+        private readonly float[] moodWeights = { 1f, 0f, 0f };
+        private readonly float[] moodFrom = { 1f, 0f, 0f };
+        private readonly float[] moodTo = { 1f, 0f, 0f };
+        private float crossfadeElapsed;
+        private bool crossfading;
+        private float masterLevel;      // current music master, including the startup fade-in
+        private bool musicPaused;
+
+        /// <summary>Background music moods. Dust storm beats crisis; crisis beats calm.</summary>
+        public enum MusicMood { Calm = 0, Crisis = 1, DustStorm = 2 }
+
+        /// <summary>Seconds for a full crossfade from one track to another.</summary>
+        public const float CrossfadeSeconds = 4f;
+        /// <summary>A new mood must hold this long (real seconds) before the music follows, so brief flickers do not switch tracks.</summary>
+        public const float MoodHoldSeconds = 2f;
+        private const float MoodCheckSeconds = 0.5f;
+
+        /// <summary>The track the music is currently on or fading to.</summary>
+        public MusicMood CurrentMusicMood => currentMood;
         private AudioSource soundEffectSource;
         private AudioClip hexHoverClip;
         private AudioClip tileSnapClip;
@@ -76,6 +105,9 @@ namespace GameDevTV.RTS.Audio
                 musicSource.volume = 0f; // Start at 0 for smooth fade-in
             }
 
+            if (crisisSource == null) crisisSource = CreateMusicSource();
+            if (dustStormSource == null) dustStormSource = CreateMusicSource();
+
             if (soundEffectSource == null)
             {
                 soundEffectSource = gameObject.AddComponent<AudioSource>();
@@ -88,11 +120,17 @@ namespace GameDevTV.RTS.Audio
 
             if (!setupComplete)
             {
-                AudioClip bgm = Resources.Load<AudioClip>("Audio/Music/AtmosphericSoundtrack");
+                calmClip = Resources.Load<AudioClip>("Audio/Music/AtmosphericSoundtrack");
+                crisisClip = Resources.Load<AudioClip>("Audio/Music/CrisisSoundtrack");
+                dustStormClip = Resources.Load<AudioClip>("Audio/Music/DustStormSoundtrack");
+                if (crisisClip == null) Debug.LogWarning("[AudioManager] Crisis music clip 'Audio/Music/CrisisSoundtrack' not found; the calm track stays on during crises.");
+                if (dustStormClip == null) Debug.LogWarning("[AudioManager] Dust storm music clip 'Audio/Music/DustStormSoundtrack' not found; the calm track stays on during dust storms.");
+                AudioClip bgm = calmClip;
                 if (bgm != null)
                 {
                     musicSource.clip = bgm;
                     musicSource.Play();
+                    masterLevel = 0f;
                     FadeTo(targetVolume, 3f);
                     Debug.Log("[AudioManager] Atmospheric BGM started playing and fading in.");
                 }
@@ -107,6 +145,139 @@ namespace GameDevTV.RTS.Audio
                 ApplyMusicVolumeImmediate(targetVolume);
                 if (soundEffectSource != null) soundEffectSource.volume = sfxVolume;
             }
+        }
+
+        private AudioSource CreateMusicSource()
+        {
+            var src = gameObject.AddComponent<AudioSource>();
+            src.loop = true;
+            src.playOnAwake = false;
+            src.spatialBlend = 0f;
+            src.volume = 0f;
+            return src;
+        }
+
+        private void Update()
+        {
+            if (!setupComplete) return;
+            if (Time.unscaledTime >= nextMoodCheck)
+            {
+                nextMoodCheck = Time.unscaledTime + MoodCheckSeconds;
+                MusicMood wanted = DetectMusicMood();
+                if (wanted != candidateMood)
+                {
+                    candidateMood = wanted;
+                    candidateMoodSince = Time.unscaledTime;
+                }
+                if (candidateMood != currentMood && Time.unscaledTime - candidateMoodSince >= MoodHoldSeconds)
+                    SwitchMood(candidateMood);
+            }
+            if (crossfading)
+            {
+                crossfadeElapsed += Time.unscaledDeltaTime;
+                float t = Mathf.Clamp01(crossfadeElapsed / CrossfadeSeconds);
+                t = t * t * (3f - 2f * t); // smooth start and end
+                for (int i = 0; i < 3; i++) moodWeights[i] = Mathf.Lerp(moodFrom[i], moodTo[i], t);
+                if (crossfadeElapsed >= CrossfadeSeconds)
+                {
+                    crossfading = false;
+                    StopSilentSources();
+                }
+                ApplyMusicMix();
+            }
+        }
+
+        /// <summary>
+        /// Which track fits the game right now (read-only; changes no game state).
+        /// Outside the main game (menus) the calm track plays.
+        /// </summary>
+        public static MusicMood DetectMusicMood()
+        {
+            var controller = GameDevTV.RTS.MainGame.MainGameController.Instance;
+            if (controller == null || !controller.isActiveAndEnabled) return MusicMood.Calm;
+            return ChooseMood(controller.Colony);
+        }
+
+        /// <summary>Pure rule: dust storm active -> DustStorm; otherwise a crisis -> Crisis; otherwise Calm.</summary>
+        public static MusicMood ChooseMood(GameDevTV.RTS.MainGame.MainGameColony colony)
+        {
+            if (colony == null) return MusicMood.Calm;
+            if (colony.DustStormActive) return MusicMood.DustStorm;
+            return IsCrisis(colony, out _) ? MusicMood.Crisis : MusicMood.Calm;
+        }
+
+        /// <summary>
+        /// A crisis is any of the colony's existing urgent conditions:
+        /// the contract was cancelled; the crew stopped working (satisfaction under the work threshold);
+        /// the CONTRACT AT RISK grace period for storm power is running; someone is hungry or rations are under two weeks
+        /// (MainGameColonistVoice.FoodLow); air reserve is under two weeks (MainGameColonistVoice.AirLow);
+        /// the Atmosphere Processor has no power; anyone is sick; the ship battery has 24 h or less left or is empty
+        /// (ShipBatteryAlertLevel 2 or more); or a power grid is short of kW.
+        /// </summary>
+        public static bool IsCrisis(GameDevTV.RTS.MainGame.MainGameColony c, out string reason)
+        {
+            reason = null;
+            if (c == null) return false;
+            if (c.ContractCancelled) { reason = "contract cancelled"; return true; }
+            if (c.Roster.Count > 0 && !c.ColonistsWorking) { reason = "crew stopped working"; return true; }
+            if (c.StormPowerGraceLeft >= 0) { reason = "contract at risk (storm power)"; return true; }
+            if (GameDevTV.RTS.MainGame.MainGameColonistVoice.FoodLow(c)) { reason = "food low or colonists hungry"; return true; }
+            if (GameDevTV.RTS.MainGame.MainGameColonistVoice.AirLow(c)) { reason = "air low"; return true; }
+            if (GameDevTV.RTS.MainGame.MainGameColonistVoice.ProcessorUnpowered(c)) { reason = "atmosphere processor unpowered"; return true; }
+            foreach (var p in c.Roster)
+                if (p != null && p.SickWeeksLeft > 0) { reason = "colonist sick"; return true; }
+            if (c.ShipBatteryAlertLevel() >= 2) { reason = "ship battery low"; return true; }
+            var sum = c.GetPowerSummary();
+            if (sum != null && sum.SplitGridShortKw > 0) { reason = "power short"; return true; }
+            return false;
+        }
+
+        private AudioSource SourceFor(MusicMood mood) =>
+            mood == MusicMood.Crisis ? crisisSource : mood == MusicMood.DustStorm ? dustStormSource : musicSource;
+
+        private AudioClip ClipFor(MusicMood mood) =>
+            mood == MusicMood.Crisis ? crisisClip : mood == MusicMood.DustStorm ? dustStormClip : calmClip;
+
+        private void SwitchMood(MusicMood mood)
+        {
+            if (ClipFor(mood) == null) mood = MusicMood.Calm; // missing track: stay calm
+            if (mood == currentMood) return;
+            var src = SourceFor(mood);
+            var clip = ClipFor(mood);
+            if (src == null || clip == null) return;
+            if (src.clip != clip) src.clip = clip;
+            if (!src.isPlaying)
+            {
+                src.time = 0f;
+                src.Play();
+                if (musicPaused) src.Pause();
+            }
+            currentMood = mood;
+            for (int i = 0; i < 3; i++)
+            {
+                moodFrom[i] = moodWeights[i];
+                moodTo[i] = i == (int)mood ? 1f : 0f;
+            }
+            crossfadeElapsed = 0f;
+            crossfading = true;
+            Debug.Log("[AudioManager] Music crossfading to " + mood + ".");
+        }
+
+        private void StopSilentSources()
+        {
+            for (int i = 0; i < 3; i++)
+            {
+                var src = SourceFor((MusicMood)i);
+                if (src != null && moodWeights[i] <= 0.0001f && i != (int)currentMood && src.isPlaying)
+                    src.Stop();
+            }
+        }
+
+        private void ApplyMusicMix()
+        {
+            if (musicSource != null) musicSource.volume = masterLevel * moodWeights[0];
+            if (crisisSource != null) crisisSource.volume = masterLevel * moodWeights[1];
+            if (dustStormSource != null) dustStormSource.volume = masterLevel * moodWeights[2];
         }
 
         /// <summary>Master music volume 0–1 (persisted). Applies immediately.</summary>
@@ -135,7 +306,8 @@ namespace GameDevTV.RTS.Audio
                 StopCoroutine(fadeCoroutine);
                 fadeCoroutine = null;
             }
-            if (musicSource != null) musicSource.volume = volume;
+            masterLevel = volume;
+            ApplyMusicMix();
         }
 
         private void EnsureSfxClips()
@@ -173,17 +345,19 @@ namespace GameDevTV.RTS.Audio
 
         private IEnumerator FadeVolumeCoroutine(float target, float duration)
         {
-            float startVolume = musicSource.volume;
+            float startVolume = masterLevel;
             float elapsed = 0f;
 
             while (elapsed < duration)
             {
                 elapsed += Time.unscaledDeltaTime;
-                musicSource.volume = Mathf.Lerp(startVolume, target, elapsed / duration);
+                masterLevel = Mathf.Lerp(startVolume, target, elapsed / duration);
+                ApplyMusicMix();
                 yield return null;
             }
 
-            musicSource.volume = target;
+            masterLevel = target;
+            ApplyMusicMix();
             fadeCoroutine = null;
         }
 
@@ -192,10 +366,9 @@ namespace GameDevTV.RTS.Audio
         /// </summary>
         public void PauseMusic()
         {
-            if (musicSource != null && musicSource.isPlaying)
-            {
-                musicSource.Pause();
-            }
+            musicPaused = true;
+            foreach (var src in new[] { musicSource, crisisSource, dustStormSource })
+                if (src != null && src.isPlaying) src.Pause();
         }
 
         /// <summary>
@@ -203,10 +376,10 @@ namespace GameDevTV.RTS.Audio
         /// </summary>
         public void ResumeMusic()
         {
-            if (musicSource != null && !musicSource.isPlaying)
-            {
-                musicSource.UnPause();
-            }
+            musicPaused = false;
+            if (musicSource != null && !musicSource.isPlaying && moodWeights[0] > 0f) musicSource.UnPause();
+            if (crisisSource != null && !crisisSource.isPlaying && moodWeights[1] > 0f) crisisSource.UnPause();
+            if (dustStormSource != null && !dustStormSource.isPlaying && moodWeights[2] > 0f) dustStormSource.UnPause();
         }
 
         public void PlayHexHoverSound()
