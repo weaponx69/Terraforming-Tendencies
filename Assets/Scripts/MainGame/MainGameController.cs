@@ -1932,7 +1932,7 @@ namespace GameDevTV.RTS.MainGame
             ignoreNextDeckChanged = true;
             try
             {
-                if (Colony != null && Colony.MainGameStep == 2)
+                if (Colony != null && Colony.MainGameStep >= 2)
                 {
                     MainGameMineExtractor.RebindFinishedMines();
                     StoryCheckAndAnnounce();

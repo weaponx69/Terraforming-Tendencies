@@ -2099,7 +2099,9 @@ namespace GameDevTV.RTS.MainGame
         public void StoryCheck(List<string> log)
         {
             log ??= new List<string>();
-            if (MainGameStep == 2)
+            // Re-attach finished mines after step 2 as well: a save loaded at step 3 or later never rebound its
+            // Deep-Core, so the mine produced no Materials and a second Crew Quarters (8 Materials) stayed out of reach.
+            if (MainGameStep >= 2)
                 MainGameMineExtractor.RebindFinishedMines();
             bool advanced;
             do
