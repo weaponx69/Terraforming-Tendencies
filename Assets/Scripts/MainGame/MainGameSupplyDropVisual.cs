@@ -51,6 +51,7 @@ namespace GameDevTV.RTS.MainGame
         float fallT = -1f;
         Vector3 landAt;
         float nextCheck;
+        int lastCamp = -1;
         bool fallPending;
         float dropFrom = DropHeightMeters;
         MainGameBriefingPanel briefingPanel;
@@ -94,6 +95,14 @@ namespace GameDevTV.RTS.MainGame
                 fallT = -1f;
                 fallPending = false;
                 return;
+            }
+            if ((pod == null && shownVersion != int.MinValue) || col.ActiveCampIndex != lastCamp)
+            {
+                lastCamp = col.ActiveCampIndex;
+                shownVersion = int.MinValue;
+                fallT = -1f;
+                fallPending = false;
+                if (pod != null) pod.SetActive(false);
             }
             if (pod != null && pod.activeSelf && fallT < 0f && !fallPending) SyncCrates(col);
             if (col.SupplyPodVersion == shownVersion) return;
@@ -161,7 +170,7 @@ namespace GameDevTV.RTS.MainGame
         void TryStartFall()
         {
             var c = MainGameController.IsActive ? MainGameController.Instance : null;
-            if (c == null || c.CommandPostObject == null || pod == null || !CampInView()) return;
+            if (c == null || c.CommandPostObject == null || pod == null || chute == null || beacon == null || !CampInView()) return;
             fallPending = false;
             // Pick the spot now, with the camera where the player left it.
             landAt = PickLandingSpot(c.CommandPostObject, out dropFrom);
@@ -178,6 +187,13 @@ namespace GameDevTV.RTS.MainGame
 
         void Animate()
         {
+            if (pod == null || chute == null || beacon == null)
+            {
+                fallT = -1f;
+                fallPending = false;
+                shownVersion = int.MinValue;
+                return;
+            }
             fallT += Time.unscaledDeltaTime;
             float k = Mathf.Clamp01(fallT / FallSeconds);
             if (k < 1f)
