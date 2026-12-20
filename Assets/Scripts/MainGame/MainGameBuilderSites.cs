@@ -159,6 +159,7 @@ namespace GameDevTV.RTS.MainGame
                 e.Tmp.outlineWidth = 0.28f;
                 e.Tmp.outlineColor = new Color(0.1f, 0.07f, 0f, 1f);
                 e.Tmp.raycastTarget = false;
+                DrawLabelAboveWorldMarkers(e.Tmp);
                 if (ctrl.TryGetCell(tile, out var cell))
                     e.Go.transform.position = ColonyTileGrid.CellToWorldOnGround(cell) + Vector3.up * LabelLift;
                 e.Anchor = e.Go.transform.position;
@@ -174,6 +175,29 @@ namespace GameDevTV.RTS.MainGame
                 : status == BuilderSiteStatus.Working ? new Color(0.55f, 1f, 0.6f, 1f)
                 : new Color(1f, 0.62f, 0.3f, 1f);
             if (e.Text != text) { e.Tmp.text = text; e.Text = text; }
+        }
+
+        // The purple "?" markers over unsurveyed deposits are world-space canvases. Depending on depth and camera angle
+        // one could line up with the progress label and cover the text. Draw the label after the markers and without the
+        // depth test, so the text always reads on top of them. Screen-space overlay HUD panels still draw on top of it.
+        const int LabelRenderQueue = 4000;
+
+        static void DrawLabelAboveWorldMarkers(TextMeshPro tmp)
+        {
+            var src = tmp.fontSharedMaterial;
+            if (src == null) return;
+            var mat = new Material(src) { name = src.name + " (site label on top)" };
+            mat.renderQueue = LabelRenderQueue;
+            mat.SetInt("unity_GUIZTestMode", (int)UnityEngine.Rendering.CompareFunction.Always);
+            tmp.fontMaterial = mat;
+            tmp.outlineWidth = tmp.outlineWidth; // keep the outline on the instance material
+            foreach (var r in tmp.GetComponentsInChildren<Renderer>(true))
+            {
+                var mats = r.sharedMaterials;
+                for (int i = 0; i < mats.Length; i++)
+                    if (mats[i] != null && mats[i] != mat) { mats[i] = new Material(mats[i]) { renderQueue = LabelRenderQueue }; mats[i].SetInt("unity_GUIZTestMode", (int)UnityEngine.Rendering.CompareFunction.Always); }
+                r.sharedMaterials = mats;
+            }
         }
 
         // The floating progress label is world-space text drawn under the screen-space HUD, so near the top right the
