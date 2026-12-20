@@ -86,7 +86,7 @@ namespace GameDevTV.RTS.MainGame
         public int age;
         /// <summary>HGW-39/41: real seconds this builder still has to walk to their pad. Absent (0) in older saves = already on site.</summary>
         public float walkSecondsLeft;
-        /// <summary>Brian 2026-12-20: work hours a colonist has spent covering a role outside their specialty (56 = learns it).</summary>
+        /// <summary>Brian 2026-12-20: role-learning XP for a role outside their specialty (1 XP per work hour covering it; 300 XP = learns it).</summary>
         public float roleXpBuilder, roleXpEngineer, roleXpSurveyor, roleXpScientist, roleXpGrower, roleXpHauler;
     }
 

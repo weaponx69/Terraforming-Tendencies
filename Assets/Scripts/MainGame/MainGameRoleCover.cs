@@ -39,14 +39,17 @@ namespace GameDevTV.RTS.MainGame
     /// there is no one else to do it." When no qualified colonist is free for a role-gated job, an idle colonist of any
     /// role fills it at <see cref="SubstituteWorkSpeed"/> of normal speed. Qualified colonists are always picked first,
     /// and a qualified colonist who becomes free takes the job over from a substitute.
-    /// A substitute gains experience in that role, one hour per work hour on the job, and becomes qualified after
-    /// 56 work hours. Brian 3:52 PM ET: anyone can cross-train in anything; a high-level role (Engineer, Scientist)
+    /// A substitute gains 1 role XP per work hour on the job and becomes qualified at 300 role XP
+    /// (the D&D 5e SRD 5.1 level-2 XP threshold; Brian 4:00 PM ET). Role XP is separate from the skill-upgrade Experience. Brian 3:52 PM ET: anyone can cross-train in anything; a high-level role (Engineer, Scientist)
     /// is learned by apprenticing with a Veteran or Expert of that role who is working at the same camp.
     /// </summary>
     public sealed partial class MainGameColony
     {
         public const float SubstituteWorkSpeed = 0.25f;
-        public const float RoleLearnWorkHours = 56f; // 7 workdays of 8 work hours
+        /// <summary>D&D 5e SRD 5.1 level-2 threshold: role-learning XP needed to learn a new role.</summary>
+        public const float RoleLearnXp = 300f;
+        /// <summary>Role-learning XP per work hour spent covering that role as a substitute.</summary>
+        public const float RoleXpPerWorkHour = 1f;
         const ColonistTrait HighLevelRoles = ColonistTrait.Engineer | ColonistTrait.Scientist;
         const ColonistTrait RepairSlot = ColonistTrait.Engineer | ColonistTrait.Builder;
 
@@ -489,12 +492,12 @@ namespace GameDevTV.RTS.MainGame
                 float speed = JobSpeedOf(c, out var role);
                 if (speed >= 0.999f || role == ColonistTrait.None || c.Has(role)) continue;
                 if (!CanLearnRoleNow(c, role, out var mentor)) continue;
-                c.AddRoleXp(role, 1f);
-                if (c.RoleXp(role) + 1e-3f < RoleLearnWorkHours) continue;
+                c.AddRoleXp(role, RoleXpPerWorkHour);
+                if (c.RoleXp(role) + 1e-3f < RoleLearnXp) continue;
                 c.Traits |= role;
                 string line = mentor != null
-                    ? $"{c.Name} learned the {RoleWord(role)} role by apprenticing with {mentor.Name} and now works it at full speed."
-                    : $"{c.Name} learned the {RoleWord(role)} role by doing the job and now works it at full speed.";
+                    ? $"{c.Name} reached {(int)RoleLearnXp} {RoleWord(role)} XP by apprenticing with {mentor.Name}, learned the {RoleWord(role)} role, and now works it at full speed."
+                    : $"{c.Name} reached {(int)RoleLearnXp} {RoleWord(role)} XP by doing the job, learned the {RoleWord(role)} role, and now works it at full speed.";
                 log?.Add(line);
                 GameDevTV.RTS.UI.MainGameHUD.Instance?.PrependNote(line);
             }
