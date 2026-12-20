@@ -933,6 +933,13 @@ namespace GameDevTV.RTS.UI
             scroll.vertical = true;
             scroll.movementType = ScrollRect.MovementType.Clamped;
             scroll.scrollSensitivity = 30f;
+            // 2026-12-19 UI fix: the project list scrolled but had no visible scrollbar, so players could not tell there were
+            // more projects below. Add a draggable vertical bar in the gap to the right of the project rows (rows are 574 wide
+            // in the 600 wide viewport, leaving 13 px), so it never covers project text. Permanent visibility keeps the
+            // viewport size unchanged.
+            var projectsBar = MainGameUiScrollbar.Add(viewport.transform, scroll, 1f, 2f, 2f);
+            ((RectTransform)projectsBar.transform).offsetMin += new Vector2(2f, 0f);
+            scroll.verticalScrollbarVisibility = ScrollRect.ScrollbarVisibility.Permanent;
             int projCount = MainGameWorksData.Projects.Length;
             for (int i = 0; i < projCount; i++)
             {
