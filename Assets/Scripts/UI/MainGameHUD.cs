@@ -1346,11 +1346,16 @@ namespace GameDevTV.RTS.UI
             // Banner (8 + BannerHeight) + gap + camera teach bar (52) + gap.
             float topLimit = rootH - (BannerHeight + 16f + 52f + 10f);
             statusBox.SetBounds(bottom, topLimit);
+            // 2026-12-19 UI fix: the Mission Control comms panel (top-left, drawn above the HUD) covered the left part
+            // of the status entries. While it is open, slide the status box to the right of it.
+            bool commsOpen = MainGameFmvCommsUI.IsPanelVisible;
+            statusBox.SetLeft(commsOpen ? MainGameFmvCommsUI.PanelRightX + 12f : 16f);
             if (complaintBubbleRt != null)
             {
                 float y = bottom + statusBox.ShownHeight + 14f;
-                if (!Mathf.Approximately(complaintBubbleRt.anchoredPosition.y, y))
-                    complaintBubbleRt.anchoredPosition = new Vector2(LeftHudInset, y);
+                float cx = commsOpen ? MainGameFmvCommsUI.PanelRightX + 12f + (LeftHudInset - 16f) : LeftHudInset;
+                if (!Mathf.Approximately(complaintBubbleRt.anchoredPosition.y, y) || !Mathf.Approximately(complaintBubbleRt.anchoredPosition.x, cx))
+                    complaintBubbleRt.anchoredPosition = new Vector2(cx, y);
             }
         }
 

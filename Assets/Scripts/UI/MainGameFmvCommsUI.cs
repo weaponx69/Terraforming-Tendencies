@@ -19,6 +19,11 @@ namespace GameDevTV.RTS.UI
         public static MainGameFmvCommsUI Instance { get; private set; }
         public static bool IsPlaying => Instance != null && Instance.current != null;
 
+        /// <summary>True while the LIVE MISSION CONTROL panel is on screen.</summary>
+        public static bool IsPanelVisible => Instance != null && Instance.panelRt != null && Instance.panelRt.gameObject.activeInHierarchy;
+        /// <summary>Right edge of the comms panel in canvas units from the left (panel x 16, width VideoW + 2 * Pad).</summary>
+        public const float PanelRightX = 16f + VideoW + Pad * 2f;
+
         const float VideoW = 352f, VideoH = 198f, Pad = 8f;
         const float StartDelay = 2.5f;        // let MainGame finish booting before the first check
         const float EndLinger = 0.6f;          // auto-dismiss after the clip ends

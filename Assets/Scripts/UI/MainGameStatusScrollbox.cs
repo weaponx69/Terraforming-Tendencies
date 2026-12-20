@@ -172,6 +172,14 @@ namespace GameDevTV.RTS.UI
             gameObject.SetActive(false);
         }
 
+        /// <summary>2026-12-19 UI fix: move the box sideways (right of the Mission Control comms panel while it is open).</summary>
+        public void SetLeft(float x)
+        {
+            if (root == null || Mathf.Approximately(x, leftX)) return;
+            leftX = x;
+            root.anchoredPosition = new Vector2(leftX, bottomY);
+        }
+
         /// <summary>Keep the box inside the play area: never above <paramref name="topLimitY"/> (canvas units from the bottom).</summary>
         public void SetBounds(float bottom, float topLimitY)
         {
