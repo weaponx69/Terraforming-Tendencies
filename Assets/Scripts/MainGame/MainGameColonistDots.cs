@@ -2239,9 +2239,31 @@ namespace GameDevTV.RTS.MainGame
             return true;
         }
 
+        /// <summary>Unity tag on every colonist dot (Brian t1383u).</summary>
+        public const string ColonistTag = "Colonist";
+
+        /// <summary>
+        /// The colonist ids at the current camp whose dot is tagged Colonist, in roster order. The dots are rebuilt from the
+        /// loaded camp's roster (dots of crew who left the roster are destroyed), so this is only colonists at the current camp.
+        /// </summary>
+        public void GetTaggedCampColonistIds(MainGameColony colony, List<int> into)
+        {
+            into.Clear();
+            if (colony == null) return;
+            foreach (var c in colony.Roster)
+            {
+                if (c == null || !dots.TryGetValue(c.Id, out var d) || d.T == null) continue;
+                bool tagged;
+                try { tagged = d.T.CompareTag(ColonistTag); } catch (UnityException) { tagged = false; }
+                if (tagged) into.Add(c.Id);
+            }
+        }
+
         Dot CreateDot(int id)
         {
             var go = new GameObject("ColonistDot_" + id);
+            // 2026-12-20 (Brian t1383u): colonist dots carry the "Colonist" tag so lookups can pick only colonists.
+            try { go.tag = ColonistTag; } catch (UnityException) { }
             go.layer = 2; // Ignore Raycast (there is no collider anyway)
             go.transform.SetParent(dotsRoot, false);
             if (colonistModel != null && modelMatSets != null)

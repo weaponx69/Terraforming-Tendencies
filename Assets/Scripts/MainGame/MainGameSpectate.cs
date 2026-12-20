@@ -206,6 +206,26 @@ namespace GameDevTV.RTS.MainGame
         // ── Pure helpers (EditMode tests) ─────────────────────────────────────────────
 
         /// <summary>Next (dir = +1) or previous (dir = -1) roster id after <paramref name="currentId"/>, wrapping. -1 when the roster is empty.</summary>
+        readonly List<int> taggedCampIds = new List<int>();
+
+        /// <summary>
+        /// 2026-12-20 (Brian t1383u): Tab looks up only colonists. It cycles the colonist dots tagged "Colonist" that belong to
+        /// the current camp's roster, in roster order. Falls back to the roster itself until the dots exist.
+        /// </summary>
+        int NextCampColonistId(MainGameColony col, int currentId, int dir)
+        {
+            var dots = MainGameColonistDots.Instance;
+            if (dots != null) dots.GetTaggedCampColonistIds(col, taggedCampIds);
+            else taggedCampIds.Clear();
+            if (taggedCampIds.Count == 0)
+                return NextColonistId(col.Roster, currentId, dir);
+            int n = taggedCampIds.Count;
+            int idx = taggedCampIds.IndexOf(currentId);
+            if (idx < 0) return dir < 0 ? taggedCampIds[n - 1] : taggedCampIds[0];
+            int next = ((idx + (dir < 0 ? -1 : 1)) % n + n) % n;
+            return taggedCampIds[next];
+        }
+
         public static int NextColonistId(IReadOnlyList<MainGameColonist> roster, int currentId, int dir)
         {
             if (roster == null || roster.Count == 0) return -1;
@@ -818,7 +838,7 @@ namespace GameDevTV.RTS.MainGame
                 var col = MainGameController.Instance != null ? MainGameController.Instance.Colony : null;
                 if (col == null || col.Roster.Count == 0 || SurveyArmed()) return;
                 int dir = kb.shiftKey.isPressed ? -1 : 1;
-                int id = IsActive ? NextColonistId(col.Roster, ColonistId, dir) : FirstOutdoorColonistId(col);
+                int id = IsActive ? NextCampColonistId(col, ColonistId, dir) : FirstOutdoorColonistId(col);
                 if (IsControlling) ReleaseControl(true); // Tab lets go, then moves on to the next person
                 Enter(id);
             }
@@ -991,7 +1011,7 @@ namespace GameDevTV.RTS.MainGame
             if (colony == null) { Exit(false); return false; }
             if (followed != null && colony.Roster.Contains(followed)) return true;
             if (colony.Roster.Count == 0) { Exit(); return false; }
-            Enter(NextColonistId(colony.Roster, ColonistId, 1));
+            Enter(NextCampColonistId(colony, ColonistId, 1));
             return IsActive;
         }
 
@@ -1303,8 +1323,6 @@ namespace GameDevTV.RTS.MainGame
                 return near;
             }
             if (!dots.TryTileCenter(want, out Vector3 c)) return null;
-            BaseBuilding best = null;
-            float bestSq = 36f; // within 6 m of the tile centre
             // Brian t812u: hexes are about 4.3 m apart, so the plain nearest building could be a neighbour on the next hex
             // (a Greenhouse beside the Habitat), and ride-along then framed the outside instead of opening the room.
             // Prefer the building that matches the tile's own building.
@@ -1326,11 +1344,10 @@ namespace GameDevTV.RTS.MainGame
                     float sqm = dm.x * dm.x + dm.z * dm.z;
                     if (sqm < bestMatchSq) { bestMatchSq = sqm; bestMatch = b; }
                 }
-                Vector3 d = b.transform.position - c;
-                float sq = d.x * d.x + d.z * d.z;
-                if (sq < bestSq) { bestSq = sq; best = b; }
             }
-            return bestMatch != null ? bestMatch : best;
+            // 2026-12-20 (Brian t1383u): the lookup follows the colonist's own indoor tile, so never fall back to the nearest
+            // unrelated building (a Power Cable, ...) when no building matches that tile.
+            return bestMatch;
         }
 
         /// <summary>
