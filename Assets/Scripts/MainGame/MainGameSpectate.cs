@@ -1440,10 +1440,37 @@ namespace GameDevTV.RTS.MainGame
             if (indoorBuilding != null && !RoomOpenForFollowed()) return false;
             if (inside && !RoomOpenForFollowed()) return false;
             var dots = MainGameColonistDots.Instance;
-            if (dots != null && dots.IsInShip(ColonistId)) return MainGameStarshipInterior.IsOpen; // 2D bay panel fallback; aboard crew are drawn once it is open
+            // 2026-12-20 (Brian t1396u): at an outpost the Command Center crew count as aboard (InShip) but there is no Starship,
+            // so this kept first person off and left the high third-person camera. Inside the open Command Center room, use
+            // first person at eye level, like the greenhouse.
+            if (dots != null && dots.IsInShip(ColonistId) && !OutpostCommandCenterRoomOpenForFollowed())
+                return MainGameStarshipInterior.IsOpen; // 2D bay panel fallback; aboard crew are drawn once it is open
             // Brian t812u: inside an open room, go first person even if this colonist is not drawn there (more crew than spots).
             if (RoomOpenForFollowed()) return true;
             return !DotHidden();
+        }
+
+        /// <summary>True while ride-along has the outpost Command Center's enclosed room open for the followed colonist.</summary>
+        bool OutpostCommandCenterRoomOpenForFollowed()
+        {
+            if (!RoomOpenForFollowed() || !BuildingInteriorView.OpenEnclosed) return false;
+            var room = BuildingInterior3D.Open;
+            return room != null && room.Layout is CommandCenterInteriorLayout && MainGameOutpostHub.IsOutpost;
+        }
+
+        /// <summary>
+        /// Keep a first-person eye inside the open enclosed Command Center room: within its walls and between its floor and dome.
+        /// Returns the eye unchanged for any other room.
+        /// </summary>
+        Vector3 KeepEyeInsideCommandCenter(Vector3 eye)
+        {
+            var room = BuildingInterior3D.Open;
+            if (room == null || !room.IsShown || !(room.Layout is CommandCenterInteriorLayout) || !MainGameOutpostHub.IsOutpost) return eye;
+            Vector3 m = room.ToLocal(eye);
+            m = room.Layout.ClampWalk(m);
+            float floor = room.Layout.FloorY;
+            m.y = Mathf.Clamp(m.y, floor + 0.9f, floor + 2.6f);
+            return room.ToWorld(m);
         }
 
         void RecenterFirstPerson()
@@ -1541,6 +1568,7 @@ namespace GameDevTV.RTS.MainGame
                 fpAbsMode = IsControlling;
             }
             float yaw = fpAbsMode ? fpAbsYaw : fpBodyYaw + fpYawOff;
+            fpEye = KeepEyeInsideCommandCenter(fpEye);
             cam.transform.SetPositionAndRotation(fpEye, Quaternion.Euler(-fpPitch, yaw, 0f));
             cam.nearClipPlane = FpNearClip;
             cam.fieldOfView = FpFov;

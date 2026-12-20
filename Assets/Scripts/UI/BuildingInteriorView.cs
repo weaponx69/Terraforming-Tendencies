@@ -285,6 +285,12 @@ namespace GameDevTV.RTS.UI
         {
             var cam = Cam();
             if (cam == null || interior == null) return;
+            // 2026-12-20 (Brian t1396u): keep the left-click interior camera inside the outpost Command Center at eye level.
+            if (interior.Layout is GameDevTV.RTS.MainGame.CommandCenterInteriorLayout && GameDevTV.RTS.MainGame.MainGameOutpostHub.IsOutpost)
+            {
+                Vector3 e = interior.Layout.ClampWalk(new Vector3(roomEyeLocal.x, interior.Layout.FloorY, roomEyeLocal.z));
+                roomEyeLocal = new Vector3(e.x, interior.Layout.FloorY + 1.62f, e.z);
+            }
             Vector3 eyeWorld = interior.ToWorld(roomEyeLocal);
             Quaternion localRot = Quaternion.Euler(roomPitchDeg, roomYawDeg, 0f);
             cam.transform.SetPositionAndRotation(eyeWorld, interior.Root.rotation * localRot);

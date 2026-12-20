@@ -3920,7 +3920,10 @@ namespace GameDevTV.RTS.Player
             if (browserWheel != 0) scroll = -Mathf.Sign(browserWheel);
             bool shiftScrollPan = Keyboard.current != null && Keyboard.current.shiftKey.isPressed
                 && Mathf.Abs(scroll) > 0.01f;
-            if (!uiOwnsWheel && !shiftScrollPan && Mathf.Abs(scroll) > 0.01f)
+            // 2026-12-20 (Brian t1396u): inside an enclosed building room (e.g. the Tharsis Command Center) scrolling must not
+            // zoom the colony camera out of the building.
+            bool insideEnclosedRoom = GameDevTV.RTS.MainGame.MainGameSpectate.IsInsideEnclosedInterior;
+            if (!uiOwnsWheel && !shiftScrollPan && !insideEnclosedRoom && Mathf.Abs(scroll) > 0.01f)
             {
                 // Normalize scroll to get consistent zoom speeds across all operating systems and mice
                 float scrollSign = Mathf.Sign(scroll);
