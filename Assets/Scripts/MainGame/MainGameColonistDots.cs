@@ -1661,11 +1661,12 @@ namespace GameDevTV.RTS.MainGame
             bool offDuty = MainGameWorkday.OffDuty; // break, evening, night: outdoor crew go back aboard
             slotCounter.Clear();
             alive.Clear();
+            colony.SyncColonistLocations(); // Brian t1389u: CurrentLocation follows the roster each colonist is on
             foreach (var c in colony.Roster)
             {
                 alive.Add(c.Id);
                 if (dots.TryGetValue(c.Id, out var campDot) && campDot.T != null)
-                    ColonistCampLocation.Mark(campDot.T.gameObject, c.Id, colony); // keep the recorded camp current
+                    ColonistCampLocation.Mark(campDot.T.gameObject, c.Id, c); // from the colonist's own CurrentLocation
                 int home = colony.DotHomeTile(c);
                 // PK "Idle crew go aboard" (t284u): no job, or off shift at an outdoor post: walk to the Starship and go in.
                 bool aboard = colony.DotGoesAboard(c, offDuty);
@@ -2260,7 +2261,8 @@ namespace GameDevTV.RTS.MainGame
                 if (!tagged) continue;
                 // 2026-12-20 (Brian t1386u): also require the colonist's recorded camp location to be the current camp.
                 var loc = d.T.GetComponent<ColonistCampLocation>();
-                if (loc != null && loc.CurrentLocation >= 0 && loc.CurrentLocation != colony.ActiveCampIndex) continue;
+                // Travelling colonists (CurrentLocation -2) are never at a camp, so they are not in Tab there.
+                if (loc != null && loc.CurrentLocation != -1 && loc.CurrentLocation != colony.ActiveCampIndex) continue;
                 into.Add(c.Id);
             }
         }
@@ -2271,7 +2273,7 @@ namespace GameDevTV.RTS.MainGame
             // 2026-12-20 (Brian t1383u): colonist dots carry the "Colonist" tag so lookups can pick only colonists.
             try { go.tag = ColonistTag; } catch (UnityException) { }
             // 2026-12-20 (Brian t1386u): also record the camp this colonist belongs to.
-            ColonistCampLocation.Mark(go, id, MainGameController.Instance != null ? MainGameController.Instance.Colony : null);
+            ColonistCampLocation.Mark(go, id, null); // CurrentLocation is set from the colonist's roster on the next refresh
             go.layer = 2; // Ignore Raycast (there is no collider anyway)
             go.transform.SetParent(dotsRoot, false);
             if (colonistModel != null && modelMatSets != null)
@@ -3378,16 +3380,18 @@ namespace GameDevTV.RTS.MainGame
         }
 
         /// <summary>Record the loaded camp on this colonist dot.</summary>
-        public static void Mark(GameObject go, int colonistId, MainGameColony colony)
+        public static void Mark(GameObject go, int colonistId, MainGameColonist colonist)
         {
             if (go == null) return;
             var m = go.GetComponent<ColonistCampLocation>();
             if (m == null) m = go.AddComponent<ColonistCampLocation>();
-            int camp = colony != null ? colony.ActiveCampIndex : -1;
+            // Brian t1389u: copy the colonist's own CurrentLocation, which SyncColonistLocations writes from their roster.
+            int camp = colonist != null ? colonist.CurrentLocation : -1;
             string name = "";
             try
             {
-                if (colony != null && colony.ActiveCamp != null && colony.ActiveCamp.Def != null) name = colony.ActiveCamp.Def.Name;
+                if (camp == MainGameColony.TravellingLocation) name = "Travelling";
+                else if (camp >= 0 && camp < MainGamePlanetData.Sectors.Length) name = MainGamePlanetData.Sectors[camp].Name;
             }
             catch (System.Exception) { name = ""; }
             m.Set(colonistId, camp, name);

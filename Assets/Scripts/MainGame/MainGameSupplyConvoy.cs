@@ -971,6 +971,7 @@ namespace GameDevTV.RTS.MainGame
             t.DaysLeft = t.TravelDays;
             t.LastClockSeconds = ClockSeconds();
             crewTransfers.Add(t);
+            SyncColonistLocations(); // departed: now on the travelling roster
 
             var dest = planetSectors[outpost];
             string fuelNote = rail ? "0 fuel, electric" : $"{ch4} CH4 + {o2} O2 fuel";
@@ -1011,6 +1012,7 @@ namespace GameDevTV.RTS.MainGame
                 t.DaysLeft = 0f;
                 crewTransfers.RemoveAt(i);
                 DeliverCrewTransfer(t, log);
+                SyncColonistLocations(); // arrived: now on the destination camp roster
                 RaiseCrewArrival(t);
             }
         }
@@ -1036,6 +1038,7 @@ namespace GameDevTV.RTS.MainGame
                 crewTransfers.RemoveAt(i);
                 arrived ??= new List<string>();
                 DeliverCrewTransfer(t, arrived);
+                SyncColonistLocations(); // arrived: now on the destination camp roster
                 RaiseCrewArrival(t);
             }
             if (arrived != null && arrived.Count > 0 && UnityEngine.Application.isPlaying)

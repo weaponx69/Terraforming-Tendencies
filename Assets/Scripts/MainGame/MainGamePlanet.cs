@@ -257,6 +257,7 @@ namespace GameDevTV.RTS.MainGame
             int travel = TravelShifts(index);
             s.TravelShiftsLeft = travel;
             s.Founded = travel <= 0;
+            SyncColonistLocations(); // founding crew left home: travelling until they arrive
             s.FoundedWeek = Week;
             s.Stalled = false;
             s.RouteTarget = DefaultRouteFor(s.Def.Specialty);

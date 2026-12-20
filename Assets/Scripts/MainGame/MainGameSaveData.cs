@@ -54,6 +54,8 @@ namespace GameDevTV.RTS.MainGame
     public class MainGameColonistSave
     {
         public int id;
+        /// <summary>Camp sector this colonist is at, or -2 while travelling (derived from the rosters; recomputed on sync).</summary>
+        public int currentLocation = -1;
         public string name = "";
         public int traits;
         public int morale;

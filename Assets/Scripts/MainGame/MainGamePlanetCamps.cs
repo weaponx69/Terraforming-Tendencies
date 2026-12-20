@@ -361,9 +361,77 @@ namespace GameDevTV.RTS.MainGame
             moving.jobTile = -1;
             if (ActiveCampIndex == 0) Roster.Add(ColonistOf(moving, Week));
             else home.Crew.Add(moving);
+            SyncColonistLocations(); // recalled: now on the home camp roster
             LastPlanetNote = $"{moving.name} is heading home from {s.Def.Name}.";
             log?.Add(LastPlanetNote);
             return true;
+        }
+    
+        // ── Brian 2026-12-20 (t1390u): a roster for every location, plus a travelling roster ──
+
+        /// <summary>CurrentLocation value for a colonist who is travelling between camps.</summary>
+        public const int TravellingLocation = -2;
+
+        /// <summary>True while this outpost's founding crew is still on the way (its Crew list holds travelling colonists).</summary>
+        public bool IsFoundingCrewTravelling(int sector) =>
+            sector > 0 && sector < planetSectors.Count && !planetSectors[sector].Founded && planetSectors[sector].TravelShiftsLeft > 0;
+
+        /// <summary>
+        /// The roster of colonists who are at camp <paramref name="camp"/> right now. The camp in view keeps its crew in
+        /// Roster; every other camp keeps its crew in its sector Crew list. Empty while that camp's founding crew is travelling.
+        /// </summary>
+        public List<int> LocationRosterIds(int camp)
+        {
+            var ids = new List<int>();
+            if (camp < 0 || camp >= planetSectors.Count) return ids;
+            if (camp == ActiveCampIndex) { foreach (var c in Roster) if (c != null) ids.Add(c.Id); }
+            else if (!IsFoundingCrewTravelling(camp)) { foreach (var cs in planetSectors[camp].Crew) if (cs != null) ids.Add(cs.id); }
+            return ids;
+        }
+
+        /// <summary>The travelling roster: crew transfers between Home Base and an outpost, plus founding crews still on the way.</summary>
+        public List<int> TravellingRosterIds()
+        {
+            var ids = new List<int>();
+            foreach (var t in crewTransfers) if (t?.Colonist != null) ids.Add(t.Colonist.id);
+            for (int i = 1; i < planetSectors.Count; i++)
+                if (IsFoundingCrewTravelling(i)) foreach (var cs in planetSectors[i].Crew) if (cs != null) ids.Add(cs.id);
+            return ids;
+        }
+
+        /// <summary>
+        /// Update every colonist's CurrentLocation from the roster they belong to: the camp in view's Roster, another camp's
+        /// Crew list, or the travelling roster. Called whenever colonists move between rosters and on each dots refresh.
+        /// </summary>
+        public void SyncColonistLocations()
+        {
+            foreach (var c in Roster)
+                if (c != null) c.CurrentLocation = ActiveCampIndex;
+            for (int i = 0; i < planetSectors.Count; i++)
+            {
+                if (i == ActiveCampIndex) continue; // the camp in view's crew live in Roster; its sector Crew is a stored copy
+                int loc = IsFoundingCrewTravelling(i) ? TravellingLocation : i;
+                foreach (var cs in planetSectors[i].Crew)
+                    if (cs != null) cs.currentLocation = loc;
+            }
+            foreach (var t in crewTransfers)
+                if (t?.Colonist != null) t.Colonist.currentLocation = TravellingLocation;
+        }
+
+        /// <summary>CurrentLocation of the colonist with this id, from whichever roster holds them (-1 if none).</summary>
+        public int ColonistCurrentLocation(int id)
+        {
+            foreach (var c in Roster)
+                if (c != null && c.Id == id) return c.CurrentLocation;
+            for (int i = 0; i < planetSectors.Count; i++)
+            {
+                if (i == ActiveCampIndex) continue;
+                foreach (var cs in planetSectors[i].Crew)
+                    if (cs != null && cs.id == id) return cs.currentLocation;
+            }
+            foreach (var t in crewTransfers)
+                if (t?.Colonist != null && t.Colonist.id == id) return t.Colonist.currentLocation;
+            return -1;
         }
     }
 }

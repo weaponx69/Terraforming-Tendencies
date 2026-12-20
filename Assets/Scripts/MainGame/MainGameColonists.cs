@@ -55,6 +55,9 @@ namespace GameDevTV.RTS.MainGame
     {
         /// <summary>Arrival order (0 = first off the lander). Used to break ties.</summary>
         public int Id;
+        /// <summary>Brian 2026-12-20 (t1389u/t1390u): camp sector this colonist is at (0 = Landing Basin), or
+        /// MainGameColony.TravellingLocation while travelling. Written by SyncColonistLocations from the roster they are on.</summary>
+        public int CurrentLocation = -1;
         public string Name = "";
         public ColonistTrait Traits;
         public int Morale;
