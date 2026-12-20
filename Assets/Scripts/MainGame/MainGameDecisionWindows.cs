@@ -229,6 +229,23 @@ namespace GameDevTV.RTS.MainGame
                     return;
                 }
             }
+            else if (e.Kind == MainGameEventCardKind.DustStorm || e.Kind == MainGameEventCardKind.ColonistsOnTheWay)
+            {
+                var snap = e.siteIndex >= 0 && e.siteIndex < PlanetSectors.Count ? StoredCampSnapshot(PlanetSectors[e.siteIndex]) : null;
+                if (snap?.colony != null)
+                {
+                    if (e.Kind == MainGameEventCardKind.DustStorm && snap.colony.stormLandWeek >= 0 && !snap.colony.dustStormActive)
+                    {
+                        e.deadlineHoursLeft = Mathf.Max(0f, (float)HoursUntilWeekMark(snap.colony.stormLandWeek));
+                        return;
+                    }
+                    if (e.Kind == MainGameEventCardKind.ColonistsOnTheWay && snap.colony.shuttleLandWeek >= 0 && !snap.colony.shuttleLanded)
+                    {
+                        e.deadlineHoursLeft = Mathf.Max(0f, (float)HoursUntilWeekMark(snap.colony.shuttleLandWeek));
+                        return;
+                    }
+                }
+            }
             e.deadlineHoursLeft = Mathf.Max(0f, e.deadlineHoursLeft - dh);
         }
 
@@ -260,7 +277,9 @@ namespace GameDevTV.RTS.MainGame
             }
             else if (e.IsCrisis)
             {
-                GameDevTV.RTS.UI.MainGameHUD.Instance?.PrependNote($"{site}: Unanswered {CrisisShortLabel(e.Kind)} deadline expired while away.");
+                if (e.Kind == MainGameEventCardKind.Hunger) AdjustStoredSatisfaction(e.siteIndex, -6);
+                else if (e.Kind == MainGameEventCardKind.Sickness) AdjustStoredSatisfaction(e.siteIndex, -5);
+                GameDevTV.RTS.UI.MainGameHUD.Instance?.PrependNote($"{site}: Unanswered {CrisisShortLabel(e.Kind)} deadline expired.");
             }
         }
 
@@ -385,6 +404,49 @@ namespace GameDevTV.RTS.MainGame
 
                 // Remote sickness (HGW-275): any sick crew at that camp, or its stored waste backlog alongside
                 // offline/unrepaired buildings — the same check the camp in view uses.
+                // Dust storm / colonists on the way at a stored camp (Brian 2026-12-20: all events fire wherever the player is).
+                var rsnap = StoredCampSnapshot(s);
+                if (rsnap?.colony != null)
+                {
+                    var rc = rsnap.colony;
+                    if (rc.stormLandWeek >= 0 && !rc.dustStormActive)
+                    {
+                        float stormHours = (float)HoursUntilWeekMark(rc.stormLandWeek);
+                        if (stormHours > 0.5f && stormHours <= 21f * 24f
+                            && !HasWindowFor(i, MainGameEventCardKind.DustStorm) && !IsOnCooldown(i, MainGameEventCardKind.DustStorm))
+                        {
+                            EnqueueEventWindow(new MainGameDecisionWindowEntry
+                            {
+                                kind = (int)MainGameEventCardKind.DustStorm,
+                                siteIndex = i,
+                                siteName = s.Def.Name,
+                                hasDeadline = true,
+                                deadlineHoursLeft = stormHours,
+                                priority = 0,
+                                createdWeek = Week
+                            });
+                        }
+                    }
+                    if (rc.shuttleLandWeek >= 0 && !rc.shuttleLanded && StoredBeds(rc, i) < MainGameData.BedsGoal)
+                    {
+                        float shuttleHours = (float)HoursUntilWeekMark(rc.shuttleLandWeek);
+                        if (shuttleHours > 0.5f && shuttleHours <= 28f * 24f
+                            && !HasWindowFor(i, MainGameEventCardKind.ColonistsOnTheWay) && !IsOnCooldown(i, MainGameEventCardKind.ColonistsOnTheWay))
+                        {
+                            EnqueueEventWindow(new MainGameDecisionWindowEntry
+                            {
+                                kind = (int)MainGameEventCardKind.ColonistsOnTheWay,
+                                siteIndex = i,
+                                siteName = s.Def.Name,
+                                hasDeadline = true,
+                                deadlineHoursLeft = shuttleHours,
+                                priority = 2,
+                                createdWeek = Week
+                            });
+                        }
+                    }
+                }
+
                 if (RemoteSicknessCondition(i)
                     && !HasWindowFor(i, MainGameEventCardKind.Sickness) && !IsOnCooldown(i, MainGameEventCardKind.Sickness))
                 {
@@ -441,13 +503,13 @@ namespace GameDevTV.RTS.MainGame
             if (researchId == MainGameResearchId.None) return;
             int site = ActiveCampIndex;
             if (!IsSiteInhabited(site)) return;
-            // Avoid duplicate discovery windows for the same research id.
+            // Avoid duplicate discovery windows for the same research id (any site: windows pop wherever the player is).
             if (openDecisionWindow != null && openDecisionWindow.Kind == MainGameEventCardKind.ScientificDiscovery && openDecisionWindow.ResearchId == researchId)
                 return;
-            var q = QueueForSite(site);
-            for (int i = 0; i < q.Count; i++)
-                if (q[i].Kind == MainGameEventCardKind.ScientificDiscovery && q[i].ResearchId == researchId)
-                    return;
+            foreach (var kv in siteEventQueues)
+                for (int i = 0; i < kv.Value.Count; i++)
+                    if (kv.Value[i].Kind == MainGameEventCardKind.ScientificDiscovery && kv.Value[i].ResearchId == researchId)
+                        return;
 
             EnqueueEventWindow(new MainGameDecisionWindowEntry
             {
@@ -519,6 +581,14 @@ namespace GameDevTV.RTS.MainGame
                 }
                 if (e.Kind == MainGameEventCardKind.Sickness)
                     return RemoteSicknessCondition(e.siteIndex);
+                if (e.Kind == MainGameEventCardKind.DustStorm || e.Kind == MainGameEventCardKind.ColonistsOnTheWay)
+                {
+                    var snap = StoredCampSnapshot(s);
+                    if (snap?.colony == null) return true;
+                    if (e.Kind == MainGameEventCardKind.DustStorm)
+                        return snap.colony.stormLandWeek >= 0 && !snap.colony.dustStormActive && HoursUntilWeekMark(snap.colony.stormLandWeek) > 0f;
+                    return snap.colony.shuttleLandWeek >= 0 && !snap.colony.shuttleLanded && StoredBeds(snap.colony, e.siteIndex) < MainGameData.BedsGoal;
+                }
                 return true;
             }
         }
@@ -536,23 +606,54 @@ namespace GameDevTV.RTS.MainGame
             }
         }
 
-        /// <summary>Pop the next highest-priority valid decision window for the active site, if none is open.</summary>
+        /// <summary>
+        /// Pop the next highest-priority valid decision window across ALL founded camps, if none is open
+        /// (Brian 2026-12-20: "All events should go off no matter where the player is focusing their attention.").
+        /// Order: priority, then least time left, then the camp in view, then site index.
+        /// </summary>
         public MainGameDecisionWindowEntry TryPopNextActiveDecisionWindow()
         {
-            if (openDecisionWindow != null) return openDecisionWindow;
-            int site = ActiveCampIndex;
-            if (!siteEventQueues.TryGetValue(site, out var q) || q.Count == 0) return null;
-            SortSiteQueue(q);
-            while (q.Count > 0)
+            if (openDecisionWindow != null)
             {
-                var next = q[0];
-                q.RemoveAt(0);
-                if (!IsConditionStillValid(next)) continue;
-                openDecisionWindow = next;
-                return openDecisionWindow;
+                // An open window whose problem was fixed (or whose camp emptied) closes on its own.
+                if (IsConditionStillValid(openDecisionWindow)) return openDecisionWindow;
+                openDecisionWindow = null;
             }
-            return null;
+            PruneResolvedWindows();
+            int active = ActiveCampIndex;
+            List<MainGameDecisionWindowEntry> bestQ = null;
+            int bestIdx = -1;
+            MainGameDecisionWindowEntry best = null;
+            foreach (var kv in siteEventQueues)
+            {
+                if (!IsSiteInhabited(kv.Key)) continue;
+                var q = kv.Value;
+                for (int i = 0; i < q.Count; i++)
+                {
+                    var e = q[i];
+                    if (e == null || !IsConditionStillValid(e)) continue;
+                    if (best == null || ComesBefore(e, best, active)) { best = e; bestQ = q; bestIdx = i; }
+                }
+            }
+            if (best == null) return null;
+            bestQ.RemoveAt(bestIdx);
+            openDecisionWindow = best;
+            return openDecisionWindow;
         }
+
+        static bool ComesBefore(MainGameDecisionWindowEntry a, MainGameDecisionWindowEntry b, int active)
+        {
+            if (a.priority != b.priority) return a.priority < b.priority;
+            float da = a.hasDeadline ? a.deadlineHoursLeft : float.MaxValue;
+            float db = b.hasDeadline ? b.deadlineHoursLeft : float.MaxValue;
+            if (Mathf.Abs(da - db) > 0.001f) return da < db;
+            bool aa = a.siteIndex == active, ba = b.siteIndex == active;
+            if (aa != ba) return aa;
+            return a.siteIndex < b.siteIndex;
+        }
+
+        /// <summary>True when the open decision window belongs to a camp other than the one in view.</summary>
+        public bool OpenDecisionWindowIsRemote => openDecisionWindow != null && openDecisionWindow.siteIndex != ActiveCampIndex;
 
         public void CompleteOpenDecisionWindow(bool deferred)
         {
@@ -1072,6 +1173,7 @@ namespace GameDevTV.RTS.MainGame
             message = "";
             var e = openDecisionWindow;
             if (e == null || e.Kind != MainGameEventCardKind.Breakdown) { message = "No breakdown decision is open."; return false; }
+            if (e.siteIndex != ActiveCampIndex) return ChooseRemoteBreakdown(e, 1, out message);
             int tile = BreakdownTileNow(e);
             bool ok = ApproveRepair(tile, out message);
             if (tile >= 0 && tile < Board.Tiles.Count) Board.At(tile).BreakdownDecided = true;
@@ -1085,6 +1187,7 @@ namespace GameDevTV.RTS.MainGame
             message = "";
             var e = openDecisionWindow;
             if (e == null || e.Kind != MainGameEventCardKind.Breakdown) { message = "No breakdown decision is open."; return false; }
+            if (e.siteIndex != ActiveCampIndex) return ChooseRemoteBreakdown(e, 2, out message);
             int tile = BreakdownTileNow(e);
             if (!IsRepairableBroken(tile)) { message = "That building is no longer broken."; CompleteOpenDecisionWindow(deferred: false); return false; }
             var t = Board.At(tile);
@@ -1106,6 +1209,7 @@ namespace GameDevTV.RTS.MainGame
             message = "";
             var e = openDecisionWindow;
             if (e == null || e.Kind != MainGameEventCardKind.Breakdown) { message = "No breakdown decision is open."; return false; }
+            if (e.siteIndex != ActiveCampIndex) return ChooseRemoteBreakdown(e, 3, out message);
             int tile = BreakdownTileNow(e);
             if (tile >= 0 && tile < Board.Tiles.Count)
             {
@@ -1117,5 +1221,200 @@ namespace GameDevTV.RTS.MainGame
             return true;
         }
 
-    }
+    
+        // ── Events across all camps (Brian 2026-12-20: "All events should go off no matter where the player is focusing their attention.") ──
+        // Windows from any founded camp pop right away wherever the player is looking, and every choice acts on the
+        // window's own camp: the live board when that camp is in view, otherwise its stored snapshot.
+
+        static void StoreCampSnapshot(MainGamePlanetSector sector, MainGameGameSnapshot snap)
+        {
+            if (sector == null || snap == null) return;
+            sector.SnapshotJson = UnityEngine.JsonUtility.ToJson(snap);
+        }
+
+        void AdjustStoredSatisfaction(int siteIndex, int delta)
+        {
+            if (siteIndex < 0 || siteIndex >= PlanetSectors.Count || siteIndex == ActiveCampIndex) return;
+            var s = PlanetSectors[siteIndex];
+            var snap = StoredCampSnapshot(s);
+            if (snap?.colony == null) return;
+            snap.colony.satisfaction = Math.Max(0, snap.colony.satisfaction + delta);
+            StoreCampSnapshot(s, snap);
+        }
+
+        /// <summary>Beds at a stored camp, from its snapshot tiles (broken buildings give none).</summary>
+        static int StoredBeds(MainGameColonySnapshot c, int siteIndex)
+        {
+            if (c?.tiles == null) return 0;
+            int beds = 0;
+            foreach (var ts in c.tiles)
+            {
+                if (ts == null || ts.building == (int)MainGameBuildingId.None || ts.broken) continue;
+                var b = (MainGameBuildingId)ts.building;
+                if (b == MainGameBuildingId.CommandPost)
+                {
+                    if (siteIndex != 0) continue; // outpost hubs have no Starship bunks counted here
+                    int fitted = 0;
+                    if (c.crewQuartersState != null)
+                        for (int k = 0; k < c.crewQuartersState.Length; k++)
+                            if (c.crewQuartersState[k] == (int)MainGameHydroRackState.Complete) fitted++;
+                    beds += MainGameData.ShipStartBunks + MainGameData.CrewQuartersBunksPerBay * fitted;
+                    continue;
+                }
+                int n = MainGameData.Get(b).Beds;
+                if (b == MainGameBuildingId.Habitat) n += MainGameData.HabitatUpgradeBeds * Math.Max(0, ts.upgradeTier);
+                if (ts.bypassed) n = (int)Math.Floor(n * BreakdownBypassOutput);
+                beds += n;
+            }
+            return beds;
+        }
+
+        /// <summary>Sick crew and crew size at the window's camp (live roster in view, stored crew otherwise).</summary>
+        public void DecisionSiteCrew(MainGameDecisionWindowEntry e, out int sick, out int total)
+        {
+            sick = 0; total = 0;
+            if (e == null) return;
+            if (e.siteIndex == ActiveCampIndex)
+            {
+                sick = ActiveSickCount();
+                total = Roster.Count;
+                return;
+            }
+            if (e.siteIndex < 0 || e.siteIndex >= PlanetSectors.Count) return;
+            var crew = PlanetSectors[e.siteIndex].Crew;
+            total = crew?.Count ?? 0;
+            sick = RemoteSickCount(PlanetSectors[e.siteIndex]);
+        }
+
+        /// <summary>Rations and meal target at the window's camp.</summary>
+        public void DecisionSiteFood(MainGameDecisionWindowEntry e, out int rations, out int target)
+        {
+            if (e != null && e.siteIndex != ActiveCampIndex && e.siteIndex >= 0 && e.siteIndex < PlanetSectors.Count)
+            {
+                var s = PlanetSectors[e.siteIndex];
+                rations = s.Rations;
+                target = Math.Max(16, s.Crew.Count * MainGameData.RationsPerColonistPerDay * 7);
+                return;
+            }
+            rations = Rations;
+            target = TargetMealStock();
+        }
+
+        static bool SnapshotTileNeedsSignoff(MainGameTileSave ts)
+        {
+            if (ts == null || ts.building == (int)MainGameBuildingId.None || ts.repairApproved) return false;
+            bool repairable = ts.broken && ts.repairLeft > 0 && ts.brokenBy != (int)MainGameHazard.Flood;
+            bool bypassed = ts.bypassed && !ts.broken;
+            bool scrammed = ts.scramLeft > 0 && IsReactor((MainGameBuildingId)ts.building);
+            return repairable || bypassed || scrammed;
+        }
+
+        /// <summary>Buildings at the window's camp waiting for repair sign-off.</summary>
+        public bool DecisionSitePendingRepairs(MainGameDecisionWindowEntry e, out int count)
+        {
+            if (e == null || e.siteIndex == ActiveCampIndex) return HasPendingRepairSignoffs(out count);
+            count = 0;
+            if (e.siteIndex < 0 || e.siteIndex >= PlanetSectors.Count) return false;
+            var snap = StoredCampSnapshot(PlanetSectors[e.siteIndex]);
+            if (snap?.colony?.tiles == null) return false;
+            foreach (var ts in snap.colony.tiles)
+                if (SnapshotTileNeedsSignoff(ts)) count++;
+            return count > 0;
+        }
+
+        /// <summary>Sickness choice "Approve facility repairs" for the window's camp.</summary>
+        public int ApproveWaitingRepairsForDecision(MainGameDecisionWindowEntry e, out string summary)
+        {
+            if (e == null || e.siteIndex == ActiveCampIndex) return ApproveAllWaitingRepairs(out summary);
+            int approved = 0;
+            var s = e.siteIndex >= 0 && e.siteIndex < PlanetSectors.Count ? PlanetSectors[e.siteIndex] : null;
+            var snap = StoredCampSnapshot(s);
+            if (snap?.colony?.tiles != null)
+            {
+                foreach (var ts in snap.colony.tiles)
+                {
+                    if (!SnapshotTileNeedsSignoff(ts)) continue;
+                    ts.repairApproved = true;
+                    ts.breakdownDecided = true;
+                    approved++;
+                }
+                if (approved > 0)
+                {
+                    snap.colony.repairSignoffSaved = true;
+                    StoreCampSnapshot(s, snap);
+                }
+            }
+            string site = string.IsNullOrEmpty(e.siteName) ? SiteDisplayName(e.siteIndex) : e.siteName;
+            summary = approved == 0
+                ? $"No offline facilities at {site} are waiting for repair sign-off."
+                : approved == 1 ? $"{site}: approved repair sign-off for 1 facility — crew will head out."
+                : $"{site}: approved repair sign-off for {approved} facilities — crew will head out.";
+            return approved;
+        }
+
+        static MainGameTileSave FindStoredBreakdownTile(MainGameColonySnapshot c, MainGameDecisionWindowEntry e)
+        {
+            if (c?.tiles == null) return null;
+            if (e.hasTileCell)
+                foreach (var ts in c.tiles)
+                    if (ts != null && ts.hasCell && ts.cellX == e.tileCellX && ts.cellY == e.tileCellY) return ts;
+            foreach (var ts in c.tiles)
+                if (ts != null && ts.index == e.tileIndex) return ts;
+            return null;
+        }
+
+        /// <summary>Breakdown choices for a camp not in view, applied to that camp's stored snapshot. choice: 1 full repair, 2 bypass, 3 leave offline.</summary>
+        bool ChooseRemoteBreakdown(MainGameDecisionWindowEntry e, int choice, out string message)
+        {
+            message = "";
+            var s = e.siteIndex >= 0 && e.siteIndex < PlanetSectors.Count ? PlanetSectors[e.siteIndex] : null;
+            var snap = StoredCampSnapshot(s);
+            var ts = snap?.colony != null ? FindStoredBreakdownTile(snap.colony, e) : null;
+            string site = string.IsNullOrEmpty(e.siteName) ? SiteDisplayName(e.siteIndex) : e.siteName;
+            if (ts == null || ts.building == (int)MainGameBuildingId.None)
+            {
+                message = $"That building at {site} is no longer there.";
+                CompleteOpenDecisionWindow(deferred: false);
+                return false;
+            }
+            string name = ts.building == (int)MainGameBuildingId.CommandPost ? MainGameOutpostHub.HubName : MainGameData.Get((MainGameBuildingId)ts.building).DisplayName;
+            bool repairable = ts.broken && ts.repairLeft > 0 && ts.brokenBy != (int)MainGameHazard.Flood;
+            bool ok = true;
+            bool deferred = false;
+            if (choice == 1)
+            {
+                if (!repairable) { message = $"{site}: the {name} is no longer broken."; ok = false; }
+                else if (ts.repairApproved) { message = $"{site}: the {name} repair is already approved."; ok = false; }
+                else
+                {
+                    ts.repairApproved = true;
+                    ts.breakdownDecided = true;
+                    snap.colony.repairSignoffSaved = true;
+                    message = $"{site}: repair approved — an Engineer or Builder will repair the {name} ({ts.repairLeft} crew-hours).";
+                }
+            }
+            else if (choice == 2)
+            {
+                if (!repairable) { message = $"{site}: the {name} is no longer broken."; ok = false; }
+                else
+                {
+                    ts.broken = false;
+                    ts.bypassed = true;
+                    ts.repairApproved = false;
+                    ts.breakdownDecided = true;
+                    if (ts.repairLeft <= 0) ts.repairLeft = MainGameHazardData.DefaultRepair;
+                    message = $"{site}: JURY-RIGGED — the {name} is back online at 50% output. Approve Full Repair there later ({ts.repairLeft} crew-hours).";
+                }
+            }
+            else
+            {
+                ts.breakdownDecided = true;
+                deferred = true;
+                message = $"{site}: the {name} stays offline. Approve Repair there when you want a crew on it.";
+            }
+            StoreCampSnapshot(s, snap);
+            CompleteOpenDecisionWindow(deferred: deferred);
+            return ok;
+        }
+}
 }

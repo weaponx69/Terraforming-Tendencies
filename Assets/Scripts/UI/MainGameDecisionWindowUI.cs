@@ -95,6 +95,18 @@ namespace GameDevTV.RTS.UI
         readonly GameObject[] choiceBlocks = new GameObject[3];
         readonly Action[] choiceActions = new Action[3];
 
+        // "Go to site" button on a window that belongs to a camp other than the one in view.
+        GameObject goSiteRoot;
+        TextMeshProUGUI goSiteLabel;
+
+        // A choice that needs the event camp's own board / build menu switches there first; the follow-up runs after the load.
+        static int pendingSite = -1;
+        static string pendingCardSearch;
+        static string pendingCardDisplay;
+        static bool pendingStarship;
+        static float pendingSince;
+        static float pendingSiteArrived = -1f;
+
         // Cross-site alert banner
         GameObject remoteBannerRoot;
         Image remoteAccentImg;
@@ -334,7 +346,88 @@ namespace GameDevTV.RTS.UI
                 choiceCaptions[i] = cap;
             }
 
+            // Go-to-site button (top-right of the artwork), shown only for another camp's event.
+            goSiteRoot = new GameObject("GoToSiteBtn", typeof(RectTransform), typeof(Image), typeof(Button));
+            goSiteRoot.transform.SetParent(cardGo.transform, false);
+            var gRt = goSiteRoot.GetComponent<RectTransform>();
+            gRt.anchorMin = new Vector2(1f, 1f);
+            gRt.anchorMax = new Vector2(1f, 1f);
+            gRt.pivot = new Vector2(1f, 1f);
+            gRt.sizeDelta = new Vector2(190f, 28f);
+            gRt.anchoredPosition = new Vector2(-10f, -12f);
+            goSiteRoot.GetComponent<Image>().color = new Color(0.114f, 0.267f, 0.463f, 0.96f);
+            goSiteRoot.GetComponent<Button>().onClick.AddListener(OnGoToEventSiteClicked);
+            goSiteLabel = MakeTmp(goSiteRoot.transform, "Label", "", 10.8f, FontStyles.Bold, TextAlignmentOptions.Center, 26f);
+            var glRt = goSiteLabel.rectTransform;
+            glRt.anchorMin = Vector2.zero;
+            glRt.anchorMax = Vector2.one;
+            glRt.offsetMin = Vector2.zero;
+            glRt.offsetMax = Vector2.zero;
+            goSiteRoot.SetActive(false);
+
             modalRoot.SetActive(false);
+        }
+
+        void OnGoToEventSiteClicked()
+        {
+            if (isPreviewMode || currentEntry == null) return;
+            var ctrl = MainGameController.Instance;
+            int target = currentEntry.siteIndex;
+            string why = "";
+            CloseModal(releaseClock: true);
+            // The open window is saved back to its camp's queue by the switch and pops again after the load.
+            if (ctrl != null && !ctrl.SwitchToCamp(target, out why) && !string.IsNullOrEmpty(why))
+                MainGameHUD.Instance?.PrependNote(why);
+        }
+
+        /// <summary>Runs a choice that needs the event camp's board: at that camp now, or after switching to it.</summary>
+        bool EnsureEventSiteInView(MainGameColony col, out bool switching)
+        {
+            switching = false;
+            if (col == null || pendingSite < 0 || pendingSite == col.ActiveCampIndex) return true;
+            var ctrl = MainGameController.Instance;
+            int target = pendingSite;
+            string why = "";
+            if (ctrl != null && ctrl.SwitchToCamp(target, out why))
+            {
+                switching = true;
+                return true;
+            }
+            if (ctrl != null && !string.IsNullOrEmpty(why)) MainGameHUD.Instance?.PrependNote(why);
+            pendingSite = -1;
+            pendingCardSearch = null;
+            pendingStarship = false;
+            return false;
+        }
+
+        void RunPendingSiteAction(MainGameColony col)
+        {
+            if (pendingSite < 0) return;
+            if (col.ActiveCampIndex != pendingSite)
+            {
+                pendingSiteArrived = -1f;
+                if (Time.unscaledTime - pendingSince > 30f) { pendingSite = -1; pendingCardSearch = null; pendingStarship = false; }
+                return;
+            }
+            if (pendingSiteArrived < 0f) pendingSiteArrived = Time.unscaledTime;
+            string card = pendingCardSearch, display = pendingCardDisplay;
+            bool ship = pendingStarship;
+            pendingSite = -1;
+            pendingCardSearch = null;
+            pendingStarship = false;
+            if (ship) MainGameStarshipInteriorUI.Open();
+            else if (!string.IsNullOrEmpty(card) && !BottomBarActionsUI.AdvisorPlayBuildingCard(card))
+            {
+                // The camp just loaded: give the hand a few seconds to be ready before giving up.
+                if (Time.unscaledTime - pendingSiteArrived < 8f)
+                {
+                    pendingSite = col.ActiveCampIndex;
+                    pendingCardSearch = card;
+                    pendingCardDisplay = display;
+                    return;
+                }
+                MainGameHUD.Instance?.PrependNote($"{display} card is not in your hand right now.");
+            }
         }
 
         void BuildRemoteCrisisBanner()
@@ -446,6 +539,8 @@ namespace GameDevTV.RTS.UI
             var col = ctrl != null ? ctrl.Colony : null;
             bool inGame = MainGameController.IsActive && col != null && !col.ContractCancelled && !MainMenuUI.IsOpen && !GameOverUI.AnyVisible;
 
+            if (inGame) RunPendingSiteAction(col);
+
             if (!inGame)
             {
                 if (IsOpen) CloseModal(releaseClock: true);
@@ -470,7 +565,18 @@ namespace GameDevTV.RTS.UI
 
             if (IsOpen && currentEntry != null)
             {
-                // Keep live status bar fresh if open
+                // Keep live status bar fresh if open. A window whose problem got fixed closes on its own.
+                var still = col.TryPopNextActiveDecisionWindow();
+                if (still == null)
+                {
+                    CloseModal(releaseClock: true);
+                    return;
+                }
+                if (still != currentEntry)
+                {
+                    PresentWindow(col, still);
+                    return;
+                }
                 RefreshOpenWindow(col, currentEntry);
                 return;
             }
@@ -603,6 +709,13 @@ namespace GameDevTV.RTS.UI
             var style = entry.Style;
             Color accent = AccentForKind(entry.Kind);
             string siteName = (string.IsNullOrEmpty(entry.siteName) ? (col != null ? col.SiteDisplayName(entry.siteIndex) : "Landing Basin") : entry.siteName).ToUpperInvariant();
+            bool remoteSite = col != null && entry.siteIndex != col.ActiveCampIndex;
+            if (goSiteRoot != null)
+            {
+                goSiteRoot.SetActive(remoteSite);
+                if (remoteSite && goSiteLabel != null) goSiteLabel.text = MainGameUiText.SanitizeForTmp("GO TO " + siteName);
+            }
+            if (remoteSite) siteName += "  ·  ANOTHER CAMP";
 
             ApplyTheme(style, accent);
 
@@ -663,8 +776,8 @@ namespace GameDevTV.RTS.UI
                 + "The crew is asking what you plan to do before hunger hits morale.");
 
             string countdown = MainGameColony.FormatEventCountdown(entry.deadlineHoursLeft);
-            int rations = col != null ? col.Rations : 14;
-            int target = col != null ? col.TargetMealStock() : 48;
+            int rations = 14, target = 48;
+            if (col != null) col.DecisionSiteFood(entry, out rations, out target);
             statusText.text = MainGameUiText.SanitizeForTmp($"Food runs dry in {countdown}  ·  Current stock: {rations} / {target} Meals");
 
             bool canGreenhouse = isPreviewMode || (col != null && col.CanStartBuildingCardFromEvent(MainGameBuildingId.Greenhouse, "Greenhouse", out _));
@@ -681,7 +794,7 @@ namespace GameDevTV.RTS.UI
                 OnClick = () => ExecuteCardChoice(col, "Greenhouse", "Solar Greenhouse")
             });
 
-            bool hasStarship = isPreviewMode || !MainGameOutpostHub.IsOutpost;
+            bool hasStarship = isPreviewMode || entry.siteIndex == 0;
             choices.Add(new ChoiceSpec
             {
                 Label = "FIT HYDROPONICS RACK IN SHIP",
@@ -689,12 +802,7 @@ namespace GameDevTV.RTS.UI
                     ? "Opens Starship interior to install a Hydroponics Rack for steady meals."
                     : "No Starship at this outpost — build a Solar Greenhouse or send supplies from Planet Map.",
                 Interactable = hasStarship,
-                OnClick = () =>
-                {
-                    col?.CompleteOpenDecisionWindow(deferred: false);
-                    CloseModal(releaseClock: true);
-                    MainGameStarshipInteriorUI.Open();
-                }
+                OnClick = () => OpenStarshipForEvent(col)
             });
 
             choices.Add(new ChoiceSpec
@@ -718,8 +826,9 @@ namespace GameDevTV.RTS.UI
             titleText.text = "SICKNESS SPREADING";
             siteText.text = MainGameUiText.SanitizeForTmp(siteName);
 
-            int sick = isPreviewMode ? 3 : (col != null ? col.ActiveSickCount() : 0);
-            int total = isPreviewMode ? 18 : (col != null ? col.Roster.Count : 12);
+            int sick = 0, total = 12;
+            if (col != null) col.DecisionSiteCrew(entry, out sick, out total);
+            if (isPreviewMode) { sick = 3; total = 18; }
             string sickPhrase = sick == 1 ? "one colonist reported" : sick > 1 ? $"{sick} colonists reported" : "colonists are reporting";
             bodyText.text = MainGameUiText.SanitizeForTmp(
                 $"Commander, {sickPhrase} to the medbay with dust-lung and waste contamination symptoms. Our scrubbers are falling behind.\n\n"
@@ -743,7 +852,7 @@ namespace GameDevTV.RTS.UI
             });
 
             int repairCount = 0;
-            bool hasRepairs = isPreviewMode || (col != null && col.HasPendingRepairSignoffs(out repairCount));
+            bool hasRepairs = isPreviewMode || (col != null && col.DecisionSitePendingRepairs(entry, out repairCount));
             choices.Add(new ChoiceSpec
             {
                 Label = "APPROVE FACILITY REPAIRS",
@@ -755,7 +864,7 @@ namespace GameDevTV.RTS.UI
                 {
                     if (col != null)
                     {
-                        col.ApproveAllWaitingRepairs(out string msg);
+                        col.ApproveWaitingRepairsForDecision(currentEntry, out string msg);
                         if (!string.IsNullOrEmpty(msg)) MainGameHUD.Instance?.PrependNote(msg);
                         col.CompleteOpenDecisionWindow(deferred: false);
                     }
@@ -865,7 +974,7 @@ namespace GameDevTV.RTS.UI
                 OnClick = () => ExecuteCardChoice(col, "Habitat", "Modular Habitat Dome")
             });
 
-            bool hasStarship = isPreviewMode || !MainGameOutpostHub.IsOutpost;
+            bool hasStarship = isPreviewMode || entry.siteIndex == 0;
             choices.Add(new ChoiceSpec
             {
                 Label = "FIT CREW QUARTERS IN STARSHIP",
@@ -873,12 +982,7 @@ namespace GameDevTV.RTS.UI
                     ? "Opens Starship interior to fit extra bunks (3 kW each from ship grid)."
                     : "No Starship at this outpost — build a Modular Habitat Dome.",
                 Interactable = hasStarship,
-                OnClick = () =>
-                {
-                    col?.CompleteOpenDecisionWindow(deferred: false);
-                    CloseModal(releaseClock: true);
-                    MainGameStarshipInteriorUI.Open();
-                }
+                OnClick = () => OpenStarshipForEvent(col)
             });
 
             choices.Add(new ChoiceSpec
@@ -1053,10 +1157,45 @@ namespace GameDevTV.RTS.UI
             _ => fallback
         };
 
-        void ExecuteCardChoice(MainGameColony col, string cardSearchName, string displayName)
+        void OpenStarshipForEvent(MainGameColony col)
         {
+            bool remote = col != null && currentEntry != null && currentEntry.siteIndex != col.ActiveCampIndex;
+            if (remote)
+            {
+                pendingSite = currentEntry.siteIndex;
+                pendingStarship = true;
+                pendingCardSearch = null;
+                pendingSince = Time.unscaledTime;
+            }
             col?.CompleteOpenDecisionWindow(deferred: false);
             CloseModal(releaseClock: true);
+            if (remote)
+            {
+                EnsureEventSiteInView(col, out _);
+                return;
+            }
+            MainGameStarshipInteriorUI.Open();
+        }
+
+        void ExecuteCardChoice(MainGameColony col, string cardSearchName, string displayName)
+        {
+            bool remote = col != null && currentEntry != null && currentEntry.siteIndex != col.ActiveCampIndex;
+            if (remote)
+            {
+                pendingSite = currentEntry.siteIndex;
+                pendingCardSearch = cardSearchName;
+                pendingCardDisplay = displayName;
+                pendingStarship = false;
+                pendingSince = Time.unscaledTime;
+            }
+            col?.CompleteOpenDecisionWindow(deferred: false);
+            CloseModal(releaseClock: true);
+            if (remote)
+            {
+                // Build the card at the event's camp, not the camp in view.
+                EnsureEventSiteInView(col, out _);
+                return;
+            }
             bool ok = BottomBarActionsUI.AdvisorPlayBuildingCard(cardSearchName);
             if (!ok)
                 MainGameHUD.Instance?.PrependNote($"{displayName} card is not in your hand right now.");
