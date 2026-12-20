@@ -1201,6 +1201,16 @@ namespace GameDevTV.RTS.MainGame
                     if (tiles[ti] != null && tiles[ti].Building == MainGameBuildingId.CommandPost) { tile = ti; settledInside = true; break; }
                 }
             }
+            // 2026-12-20 (Brian t1381u): at an outpost the hub crew are put on the Starship deck (InShip) and it is closed there, so
+            // the checks above can miss them. Anyone drawn aboard, or hidden on the Command Post tile, is inside the built
+            // Command Center: open its enclosed room.
+            if (!settledInside && outpostHub && dots != null && colony != null
+                && (dots.IsInShip(ColonistId) || (hidden && IsHubTileColonist(dots))))
+            {
+                var hubTiles = colony.Board.Tiles;
+                for (int ti = 0; ti < hubTiles.Count; ti++)
+                    if (hubTiles[ti] != null && hubTiles[ti].Building == MainGameBuildingId.CommandPost) { tile = ti; settledInside = true; commons = false; break; }
+            }
             if (!settledInside)
             {
                 if (roomBuilding != null || indoorBuilding != null) { CloseRoomForFollow(true); indoorBuilding = null; }
@@ -1214,6 +1224,16 @@ namespace GameDevTV.RTS.MainGame
             insideCommons = commons;
 
             BaseBuilding b = FindBuildingForIndoor(dots, tile, commons);
+            // 2026-12-20 (Brian t1381u): the Command Post tile's room is the Command Post itself. The nearest-building search
+            // could land on a neighbouring Power Cable (5.7 m away at Tharsis), which has no interior, and ride-along then
+            // framed the outside instead of opening the Command Center.
+            if (outpostHub && !commons && colony != null && tile >= 0 && tile < colony.Board.Tiles.Count
+                && colony.Board.Tiles[tile] != null && colony.Board.Tiles[tile].Building == MainGameBuildingId.CommandPost)
+            {
+                var cpT = GameDevTV.RTS.Units.StarshipCommandPostMesh.FindCommandPost();
+                var cpB = cpT != null ? cpT.GetComponent<BaseBuilding>() : null;
+                if (cpB != null && BuildingInteriorView.CanEnter(cpB)) b = cpB;
+            }
             indoorBuilding = b;
             if (b != null && BuildingInteriorView.CanEnter(b))
             {
@@ -1242,6 +1262,15 @@ namespace GameDevTV.RTS.MainGame
                 }
             }
             RefreshPlate(true);
+        }
+
+        /// <summary>True when the followed colonist's dot is placed indoors on the Command Post tile.</summary>
+        bool IsHubTileColonist(MainGameColonistDots dots)
+        {
+            if (dots == null || colony == null) return false;
+            if (!dots.TryIndoorSpot(ColonistId, colony, out int t, out _)) return false;
+            return t >= 0 && t < colony.Board.Tiles.Count && colony.Board.Tiles[t] != null
+                && colony.Board.Tiles[t].Building == MainGameBuildingId.CommandPost;
         }
 
         /// <summary>Scene building on the indoor tile (or the finished Commons for a Commons day off).</summary>

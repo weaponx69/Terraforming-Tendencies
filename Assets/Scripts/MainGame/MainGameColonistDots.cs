@@ -734,7 +734,7 @@ namespace GameDevTV.RTS.MainGame
             if (d.T == null || d.ColonistId == ControlledId || !d.Placed || !d.Indoor || d.LiftWay >= 0 || d.PendingEnter || d.Progress < 1f) return false;
             // Outpost Command Center: hub crew count as "aboard" (InShip) by tile, but there is no Starship there, so show them in its room.
             if (room.Layout is CommandCenterInteriorLayout && MainGameOutpostHub.IsOutpost)
-                return d.Tile == room.Tile || d.Tile == lastCpTile;
+                return d.Tile == room.Tile || d.Tile == lastCpTile || d.InShip;
             if (room.Layout.Crew == InteriorCrew.Residents) return d.Tile == room.Tile && !d.InShip;
             if (!dayOffIds.Contains(d.ColonistId)) return false;
             if (d.State == ColonistState.Resting || d.State == ColonistState.Sick) return false;
@@ -749,7 +749,10 @@ namespace GameDevTV.RTS.MainGame
         void UpdateBuildingInterior(float dt)
         {
             var room = BuildingInterior3D.Open;
-            bool live = room != null && room.IsShown && room.Tile >= 0 && room.Layout != null;
+            bool cmdRoom = room != null && room.Layout is CommandCenterInteriorLayout && MainGameOutpostHub.IsOutpost;
+            // 2026-12-20 (Brian t1381u): the outpost Command Center room can show with no board tile; its crew are matched by the
+            // Command Post tile instead, so do not require room.Tile there.
+            bool live = room != null && room.IsShown && (room.Tile >= 0 || cmdRoom) && room.Layout != null;
             habTaken.Clear();
             dayOffIds.Clear();
             if (live && room.Layout.Crew == InteriorCrew.CommonsDayOff && lastColony != null)

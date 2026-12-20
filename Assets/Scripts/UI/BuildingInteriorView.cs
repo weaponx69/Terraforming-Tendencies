@@ -102,7 +102,9 @@ namespace GameDevTV.RTS.UI
             bool closed = true;
             if (IsOpen && Instance.target == b)
             {
-                if (!bySpectate) OpenedBySpectate = false;
+                // 2026-12-20: ride-along taking over a room the player opened by left-click owns it, so Tab counts it as open.
+                if (bySpectate) OpenedBySpectate = true;
+                else OpenedBySpectate = false;
                 Instance.ApplyMode(closed, layout, bySpectate);
                 return true;
             }
