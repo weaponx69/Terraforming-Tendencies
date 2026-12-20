@@ -482,7 +482,12 @@ namespace GameDevTV.RTS.UI
             {
                 string why = c.WhyCannotSendSupplies(selected);
                 supplyButton.interactable = why.Length == 0;
-                supplyLabel.text = MainGameUiText.SanitizeForTmp(why.Length == 0 ? $"Send {MainGamePlanetData.SupplyRunRations} rations" : why);
+                // 2026-12-19 UI fix: a blocked supply run put its whole rover/hopper how-to inside the button, where it was
+                // cut off with "...". The button now shows a short reason and the full instruction goes in the note band
+                // under the buttons (same as the Found camp button), where it fits in full.
+                supplyLabel.text = MainGameUiText.SanitizeForTmp(why.Length == 0 ? $"Send {MainGamePlanetData.SupplyRunRations} rations" : ShortSupplyWhy(why));
+                if (why.Length > 0 && string.IsNullOrEmpty(noteText.text))
+                    noteText.text = MainGameUiText.SanitizeForTmp(why);
             }
             bool outpost = sel.Founded && !sel.IsHome;
             recallButton.gameObject.SetActive(outpost);
@@ -555,6 +560,16 @@ namespace GameDevTV.RTS.UI
         /// note band started at the same height, so a note (for example "No pressurized rover ...") was drawn over the
         /// button label. When either of those buttons is showing, the note moves below it; otherwise it keeps its band.
         /// </summary>
+        /// <summary>Short button label for a blocked supply run; the full reason is shown in the note band.</summary>
+        static string ShortSupplyWhy(string why)
+        {
+            if (why.StartsWith("Needs a pressurized rover")) return "Needs a pressurized rover";
+            if (why.StartsWith("Needs a hopper")) return "Needs a hopper";
+            int cut = why.IndexOfAny(new[] { '.', ':', ';' });
+            string first = cut > 0 ? why.Substring(0, cut) : why;
+            return first.Length <= 34 ? first : "Can't send supplies";
+        }
+
         void LayoutNoteBand()
         {
             if (noteText == null) return;
