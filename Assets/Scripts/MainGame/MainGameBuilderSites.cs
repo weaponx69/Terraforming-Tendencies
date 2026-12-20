@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using GameDevTV.RTS.Player;
 using TMPro;
 using UnityEngine;
+using UnityEngine.UI;
 
 namespace GameDevTV.RTS.MainGame
 {
@@ -10,6 +11,7 @@ namespace GameDevTV.RTS.MainGame
     /// "Crew en route (Ava, Tomas)") and the radio callouts when a crew sets out and when it reaches the pad
     /// ("done" comes from the build finishing). Reads the colony; writes nothing to it.
     /// </summary>
+    [DefaultExecutionOrder(200)] // after MainGameBillboardLabel scales the label, so the screen fit sees this frame's size
     public sealed class MainGameBuilderSites : MonoBehaviour
     {
         const float PollSeconds = 0.25f;
@@ -21,6 +23,8 @@ namespace GameDevTV.RTS.MainGame
             public string Text = "";
             public GameObject Go;
             public TextMeshPro Tmp;
+            public Vector3 Anchor;
+            public bool HasAnchor;
         }
 
         static MainGameBuilderSites instance;
@@ -157,6 +161,8 @@ namespace GameDevTV.RTS.MainGame
                 e.Tmp.raycastTarget = false;
                 if (ctrl.TryGetCell(tile, out var cell))
                     e.Go.transform.position = ColonyTileGrid.CellToWorldOnGround(cell) + Vector3.up * LabelLift;
+                e.Anchor = e.Go.transform.position;
+                e.HasAnchor = true;
             }
             // Colony world labels sit metres above the pads; seen from inside the Starship / a building interior the
             // camera is close to them and they blow up across the screen ("Crew en route (Lena and..."). Hide them there.
@@ -168,6 +174,148 @@ namespace GameDevTV.RTS.MainGame
                 : status == BuilderSiteStatus.Working ? new Color(0.55f, 1f, 0.6f, 1f)
                 : new Color(1f, 0.62f, 0.3f, 1f);
             if (e.Text != text) { e.Tmp.text = text; e.Text = text; }
+        }
+
+        // The floating progress label is world-space text drawn under the screen-space HUD, so near the top right the
+        // CAMP panel covered its end, and near the left edge the screen cut it off. Keep the whole label on screen and
+        // clear of the HUD panels by sliding it on screen; it stays over its own pad when nothing is in the way.
+        static readonly Vector3[] labelCorners = new Vector3[4];
+        static readonly List<Rect> blockers = new();
+        static readonly List<Image> imageScratch = new();
+        const float ScreenPad = 8f;
+
+        void LateUpdate()
+        {
+            if (entries.Count == 0) return;
+            var cam = PlayerInput.Instance != null ? PlayerInput.Instance.GameplayCamera : Camera.main;
+            if (cam == null) return;
+            CollectBlockers();
+            foreach (var e in entries.Values)
+            {
+                if (e.Go == null || e.Tmp == null || !e.HasAnchor || !e.Go.activeInHierarchy) continue;
+                e.Go.transform.position = e.Anchor;
+                if (!TryLabelScreenRect(cam, e, out Rect r, out Vector3 anchorScreen)) continue;
+                Vector2 shift = FindShift(r);
+                if (shift == Vector2.zero) continue;
+                // Slide only across the camera plane, so the label keeps its distance from the camera and its original size.
+                float depth = anchorScreen.z;
+                Vector3 p0 = cam.ScreenToWorldPoint(new Vector3(0f, 0f, depth));
+                Vector3 px = cam.ScreenToWorldPoint(new Vector3(1f, 0f, depth));
+                Vector3 py = cam.ScreenToWorldPoint(new Vector3(0f, 1f, depth));
+                e.Go.transform.position = e.Anchor + (px - p0) * shift.x + (py - p0) * shift.y;
+            }
+        }
+
+        static bool TryLabelScreenRect(Camera cam, Entry e, out Rect rect, out Vector3 anchorScreen)
+        {
+            rect = default;
+            anchorScreen = cam.WorldToScreenPoint(e.Anchor);
+            if (anchorScreen.z <= 0f) return false;
+            e.Tmp.ForceMeshUpdate();
+            Bounds b = e.Tmp.textBounds;
+            if (b.size.x <= 0.001f) return false;
+            var t = e.Go.transform;
+            Vector3 c0 = cam.WorldToScreenPoint(t.TransformPoint(new Vector3(b.min.x, b.min.y, 0f)));
+            Vector3 c1 = cam.WorldToScreenPoint(t.TransformPoint(new Vector3(b.max.x, b.min.y, 0f)));
+            Vector3 c2 = cam.WorldToScreenPoint(t.TransformPoint(new Vector3(b.max.x, b.max.y, 0f)));
+            Vector3 c3 = cam.WorldToScreenPoint(t.TransformPoint(new Vector3(b.min.x, b.max.y, 0f)));
+            float minX = Mathf.Min(Mathf.Min(c0.x, c1.x), Mathf.Min(c2.x, c3.x));
+            float maxX = Mathf.Max(Mathf.Max(c0.x, c1.x), Mathf.Max(c2.x, c3.x));
+            float minY = Mathf.Min(Mathf.Min(c0.y, c1.y), Mathf.Min(c2.y, c3.y));
+            float maxY = Mathf.Max(Mathf.Max(c0.y, c1.y), Mathf.Max(c2.y, c3.y));
+            float pad = 4f; // outline
+            rect = Rect.MinMaxRect(minX - pad, minY - pad, maxX + pad, maxY + pad);
+            return true;
+        }
+
+        static void CollectBlockers()
+        {
+            blockers.Clear();
+            float sw = Screen.width, sh = Screen.height;
+            foreach (var canvas in FindObjectsByType<Canvas>(FindObjectsSortMode.None))
+            {
+                if (!canvas.isActiveAndEnabled || !canvas.isRootCanvas) continue;
+                if (canvas.renderMode == RenderMode.WorldSpace) continue;
+                imageScratch.Clear();
+                canvas.GetComponentsInChildren(false, imageScratch);
+                foreach (var img in imageScratch)
+                {
+                    if (img == null || !img.isActiveAndEnabled || img.color.a < 0.35f) continue;
+                    var cg = img.GetComponentInParent<CanvasGroup>();
+                    if (cg != null && cg.alpha < 0.35f) continue;
+                    img.rectTransform.GetWorldCorners(labelCorners);
+                    Camera uiCam = canvas.renderMode == RenderMode.ScreenSpaceOverlay ? null : canvas.worldCamera;
+                    Vector2 a = RectTransformUtility.WorldToScreenPoint(uiCam, labelCorners[0]);
+                    Vector2 c = RectTransformUtility.WorldToScreenPoint(uiCam, labelCorners[2]);
+                    var rect = Rect.MinMaxRect(Mathf.Min(a.x, c.x), Mathf.Min(a.y, c.y), Mathf.Max(a.x, c.x), Mathf.Max(a.y, c.y));
+                    if (rect.width < 24f || rect.height < 14f) continue;
+                    if (rect.width > sw * 0.92f && rect.height > sh * 0.92f) continue; // full-screen backdrop
+                    blockers.Add(rect);
+                }
+            }
+        }
+
+        static bool Fits(Rect r)
+        {
+            if (r.xMin < ScreenPad || r.yMin < ScreenPad || r.xMax > Screen.width - ScreenPad || r.yMax > Screen.height - ScreenPad)
+                return false;
+            foreach (var b in blockers)
+                if (r.Overlaps(b)) return false;
+            return true;
+        }
+
+        static Rect Shifted(Rect r, Vector2 d) => new Rect(r.x + d.x, r.y + d.y, r.width, r.height);
+
+        /// <summary>Smallest screen move that puts the label fully on screen and off every HUD panel. Zero if it already fits.</summary>
+        static Vector2 FindShift(Rect r)
+        {
+            if (Fits(r)) return Vector2.zero;
+            Vector2 best = Vector2.zero;
+            float bestCost = float.MaxValue;
+            // Candidate moves: straight left/right/down/up, plus lining the label up just beside or below each panel.
+            var xs = new List<float> { 0f };
+            var ys = new List<float> { 0f };
+            xs.Add(ScreenPad - r.xMin);
+            xs.Add(Screen.width - ScreenPad - r.xMax);
+            ys.Add(ScreenPad - r.yMin);
+            ys.Add(Screen.height - ScreenPad - r.yMax);
+            foreach (var b in blockers)
+            {
+                xs.Add(b.xMin - 6f - r.xMax);
+                xs.Add(b.xMax + 6f - r.xMin);
+                ys.Add(b.yMin - 6f - r.yMax);
+                ys.Add(b.yMax + 6f - r.yMin);
+            }
+            foreach (float dx in xs)
+            foreach (float dy in ys)
+            {
+                var d = new Vector2(dx, dy);
+                if (d == Vector2.zero) continue;
+                if (!Fits(Shifted(r, d))) continue;
+                float cost = d.magnitude;
+                if (cost < bestCost) { bestCost = cost; best = d; }
+            }
+            if (bestCost < float.MaxValue) return best;
+
+            // Nothing fully clear: stay on screen and cover as little panel area as possible, preferring the smaller move.
+            float bestPenalty = float.MaxValue;
+            for (int ix = -30; ix <= 30; ix++)
+            for (int iy = -20; iy <= 20; iy++)
+            {
+                var d = new Vector2(ix * 12f, iy * 12f);
+                var s = Shifted(r, d);
+                if (s.xMin < ScreenPad || s.yMin < ScreenPad || s.xMax > Screen.width - ScreenPad || s.yMax > Screen.height - ScreenPad) continue;
+                float overlap = 0f;
+                foreach (var b in blockers)
+                {
+                    float ox = Mathf.Min(s.xMax, b.xMax) - Mathf.Max(s.xMin, b.xMin);
+                    float oy = Mathf.Min(s.yMax, b.yMax) - Mathf.Max(s.yMin, b.yMin);
+                    if (ox > 0f && oy > 0f) overlap += ox * oy;
+                }
+                float penalty = overlap * 1000f + d.magnitude;
+                if (penalty < bestPenalty) { bestPenalty = penalty; best = d; }
+            }
+            return best;
         }
     }
 }
