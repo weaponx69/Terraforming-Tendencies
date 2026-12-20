@@ -2106,5 +2106,10 @@ Each stage lists what the player does, what makes it possible, what shows progre
   - Choices start the normal game action, such as placing a card from the hand or approving a repair. They do not apply a fix instantly or bypass the card system.
   - Research locks never get touched. A choice must not unlock a card that is still locked by research.
   - Keep the existing roguelike rounds alongside these windows, including the grade for how the player did and the chance to upgrade.
-  - Reference layouts shown to Brian: the original Frostpunk's dark window with a character portrait on the left and stacked choice buttons, including food, healthcare, and heating problems; and Frostpunk 2's lighter tall panels with a picture at the top, and its layout with text on the left and a large illustration on the right. Brian has not said whether to use the dark style, the light style, or both.
+  - Reference layouts shown to Brian: the original Frostpunk's dark window with a character portrait on the left and stacked choice buttons, including food, healthcare, and heating problems; and Frostpunk 2's lighter tall panels with a picture at the top, and its layout with text on the left and a large illustration on the right. The scenario examples below use the dark style for urgent windows and the lighter style for a heads-up.
+  - **Scenario examples added 2026-12-20, 9:21 AM ET, after Brian said "Go ahead and, uh, do that now":**
+    - **Whiteout draws near:** a dark, urgent window with a brooding tone, using the prologue colonists.
+    - **Invaders:** the same dark, urgent style.
+    - **Colonists on the way from the corporation:** a lighter-style heads-up that builds pressure to prepare beds, without being a crisis.
+  - These examples use the dark style for the urgent windows and the lighter style for the heads-up.
   - Status: plan only. No game code has been changed for it. Show Brian how it looks before treating it as finished.
