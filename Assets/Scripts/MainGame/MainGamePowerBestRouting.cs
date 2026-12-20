@@ -202,7 +202,7 @@ namespace GameDevTV.RTS.MainGame
             if (deficit.Count == 0)
             {
                 a.Fixes.Sort((x, y) => x.Rank.CompareTo(y.Rank));
-                if (a.Fixes.Count > 5) a.Fixes.RemoveRange(5, a.Fixes.Count - 5);
+                TrimFixes(a);
                 return a;
             }
 
@@ -296,22 +296,29 @@ namespace GameDevTV.RTS.MainGame
                 }
             }
 
-            // 4. Not enough kW anywhere: say which generator covers the gap best.
+            // 4. Brian 2026-12-20 (8:07): the box offers a multiple-choice solution. When the colony is short,
+            //    list each power card the player can play (unlocked when power gets low) as its own choice.
+            //    Clicking one starts normal card placement; it never deploys a generator by itself.
             int gapKw = totalShort > 0 ? totalShort : 0;
             if (gapKw > 0 || a.Fixes.Count == 0)
             {
                 int kwNeeded = Math.Max(gapKw, Math.Max(1, deficit[0].WantedKw - GridAvailKw(deficit[0])));
-                int wind = (kwNeeded + MainGameData.Get(MainGameBuildingId.WindTurbine).PowerOutput - 1) / Math.Max(1, MainGameData.Get(MainGameBuildingId.WindTurbine).PowerOutput);
-                int kilo = (kwNeeded + MainGameData.KilopowerPowerOutput - 1) / MainGameData.KilopowerPowerOutput;
-                bool cargo = KilopowerInCargo;
-                a.Fixes.Add(new PowerFix
+                foreach (var gen in new[] { MainGameBuildingId.Kilopower, MainGameBuildingId.WindTurbine, MainGameBuildingId.Solar,
+                                            MainGameBuildingId.SmallReactor, MainGameBuildingId.ColonyReactor })
                 {
-                    Kind = MainGamePowerFixKind.BuildGenerator, Rank = 400,
-                    Build = cargo ? MainGameBuildingId.Kilopower : MainGameBuildingId.WindTurbine,
-                    Label = cargo
-                        ? $"Need {kwNeeded} kW more: deploy {kilo} Kilopower Unit{(kilo == 1 ? "" : "s")} (10 kW each, steady through dust storms), then cable it to {name[deficit[0]]}"
-                        : $"Need {kwNeeded} kW more: build {wind} Windmill{(wind == 1 ? "" : "s")} (5 kW each; a dust storm can knock one out) or {kilo} Kilopower Unit{(kilo == 1 ? "" : "s")} (10 kW, steady), then cable it to {name[deficit[0]]}"
-                });
+                    if (!GeneratorUnlocked(gen)) continue;
+                    if (gen == MainGameBuildingId.Kilopower && !KilopowerInCargo) continue;
+                    int kw = GeneratorKwOf(gen);
+                    int units = (kwNeeded + kw - 1) / kw;
+                    string nm = GeneratorName(gen);
+                    string storm = SolarDarkened && gen == MainGameBuildingId.Solar ? "; makes 0 kW in a dust storm" : "";
+                    a.Fixes.Add(new PowerFix
+                    {
+                        Kind = MainGamePowerFixKind.BuildGenerator, Rank = 400 + a.Fixes.Count,
+                        Build = gen,
+                        Label = $"Place {nm} card ({kw} kW{(units > 1 ? $", {units} to cover {kwNeeded} kW" : "")}{storm}): starts placing it from your hand, then cable it to {name[deficit[0]]}"
+                    });
+                }
             }
 
             // 5. Buildings the player unplugged.
@@ -320,8 +327,36 @@ namespace GameDevTV.RTS.MainGame
                     a.Fixes.Add(new PowerFix { Kind = MainGamePowerFixKind.PlugIn, Tile = kv.Key, Rank = 500, Label = $"Plug {BuildingNameOn(kv.Key)} back in" });
 
             a.Fixes.Sort((x, y) => x.Rank.CompareTo(y.Rank));
-            if (a.Fixes.Count > 5) a.Fixes.RemoveRange(5, a.Fixes.Count - 5);
+            TrimFixes(a);
             return a;
+        }
+
+        /// <summary>Brian 2026-12-20: keep the reroute fixes and still show the power-card choices (at most 7 rows).</summary>
+        static void TrimFixes(PowerRoutingAdvice a)
+        {
+            const int max = 7;
+            if (a.Fixes.Count <= max) return;
+            var gens = a.Fixes.FindAll(f => f.Kind == MainGamePowerFixKind.BuildGenerator);
+            var others = a.Fixes.FindAll(f => f.Kind != MainGamePowerFixKind.BuildGenerator);
+            int keepOthers = Math.Max(0, max - gens.Count);
+            if (others.Count > keepOthers) others.RemoveRange(keepOthers, others.Count - keepOthers);
+            if (gens.Count > max) gens.RemoveRange(max, gens.Count - max);
+            a.Fixes.Clear();
+            a.Fixes.AddRange(others);
+            a.Fixes.AddRange(gens);
+            a.Fixes.Sort((x, y) => x.Rank.CompareTo(y.Rank));
+        }
+
+        /// <summary>
+        /// Brian 2026-12-20 (8:02/8:03): when power gets low, unlock the power cards so the player solves it from the hand.
+        /// Solar Array and Windmill only; the reactors stay behind their research. Returns true when something was unlocked.
+        /// </summary>
+        public bool UnlockPowerCardsWhenLow()
+        {
+            bool changed = false;
+            if (Unlocked.Add(MainGameBuildingId.Solar)) changed = true;
+            if (Unlocked.Add(MainGameBuildingId.WindTurbine)) changed = true;
+            return changed;
         }
 
         /// <summary>Best Power Routing "Shift power": switch the fix's loads off and raise the unpowered building to High.</summary>

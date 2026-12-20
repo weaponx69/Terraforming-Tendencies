@@ -86,6 +86,9 @@ namespace GameDevTV.RTS.UI
         {
             var col = MainGameController.Instance.Colony;
             forecast = col.BuildPowerForecast();
+            // Brian 2026-12-20: when power gets low (the same condition that shows this box), unlock the power cards.
+            if (forecast.Show && col.UnlockPowerCardsWhenLow())
+                MainGameController.Instance.RefreshHandUnlocks();
             if (!forecast.Show && !routingOpen)
             {
                 minimized = false;
@@ -115,7 +118,9 @@ namespace GameDevTV.RTS.UI
             EnsureBuilt();
             if (!cardRt.gameObject.activeSelf) cardRt.gameObject.SetActive(true);
             bool routing = routingOpen && !minimized;
-            if (routing && (advice == null || Time.unscaledTime >= nextRouting))
+            // Brian 2026-12-20 (8:07): the forecast box itself lists the multiple-choice fixes.
+            bool showFixes = !minimized && (routing || forecast.Show);
+            if (showFixes && (advice == null || Time.unscaledTime >= nextRouting))
             {
                 advice = col.BestPowerRouting(routingFocus);
                 nextRouting = Time.unscaledTime + 2f; // cable routes are planned here, so not every half second
@@ -126,8 +131,9 @@ namespace GameDevTV.RTS.UI
             detail.gameObject.SetActive(fc);
             detail.text = MainGameUiText.SanitizeForTmp(forecast.Detail);
             minLabel.text = minimized ? "+" : "_";
-            SetBtn(kiloBtn, fc && forecast.CanDeployKilopower);
-            SetBtn(dropBtn, fc && forecast.DropGenerator != MainGameBuildingId.None);
+            // Brian 2026-12-20: no separate deploy buttons; power-card choices are listed with the fixes.
+            SetBtn(kiloBtn, false);
+            SetBtn(dropBtn, false);
             if (forecast.DropGenerator != MainGameBuildingId.None)
                 dropLabel.text = forecast.DropGenerator == MainGameBuildingId.Solar ? "Drop Solar Array" : "Drop Windmill";
             SetBtn(cableBtn, fc && forecast.CableTarget >= 0);
@@ -139,8 +145,8 @@ namespace GameDevTV.RTS.UI
             SetBtn(panelBtn, !minimized);
             SetBtn(routeBtn, !minimized);
             routeBtnLabel.text = !routing ? "Best Power Routing" : forecast.Show ? "< Back to forecast" : "Close routing";
-            routeText.gameObject.SetActive(routing);
-            if (routing)
+            routeText.gameObject.SetActive(showFixes);
+            if (showFixes)
             {
                 var sb = new System.Text.StringBuilder();
                 int shown = 0;
@@ -155,13 +161,13 @@ namespace GameDevTV.RTS.UI
             }
             for (int i = 0; i < fixBtns.Count; i++)
             {
-                bool on = routing && i < advice.Fixes.Count;
+                bool on = showFixes && advice != null && i < advice.Fixes.Count;
                 SetBtn(fixBtns[i], on);
                 if (on) fixLabels[i].text = MainGameUiText.SanitizeForTmp($"<b><color=#7CFF9A>[Apply]</color></b> {i + 1}. {advice.Fixes[i].Label}");
             }
             note.gameObject.SetActive(!minimized && noteText.Length > 0);
             note.text = MainGameUiText.SanitizeForTmp(noteText);
-            cardRt.sizeDelta = new Vector2(minimized ? 110f : routing ? 430f : 300f, cardRt.sizeDelta.y);
+            cardRt.sizeDelta = new Vector2(minimized ? 110f : showFixes ? 430f : 300f, cardRt.sizeDelta.y);
         }
 
         static void SetBtn(Button b, bool on)
@@ -345,7 +351,7 @@ namespace GameDevTV.RTS.UI
             routeText = MakeText(card.transform, 12f, FontStyles.Normal, new Color(0.88f, 0.92f, 1f, 1f));
             routeText.richText = true;
             routeText.gameObject.SetActive(false);
-            for (int i = 0; i < 5; i++)
+            for (int i = 0; i < 7; i++)
             {
                 int idx = i;
                 var fb = MakeButton(card.transform, "Fix " + i, out var fl, 52f);
