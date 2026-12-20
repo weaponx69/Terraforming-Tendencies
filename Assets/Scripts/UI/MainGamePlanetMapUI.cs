@@ -306,7 +306,7 @@ namespace GameDevTV.RTS.UI
                 int incoming = c.IncomingCrewCount(selected);
                 requestCrewButton.interactable = true;
                 requestCrewLabel.text = MainGameUiText.SanitizeForTmp(pickingCrewRoles ? "Hide crew roles"
-                    : incoming > 0 ? $"Request Crew ({incoming} on the way)" : "Request Crew from Home Base");
+                    : incoming > 0 ? $"Request Crew\n({incoming} on the way)" : "Request Crew\nfrom Home Base");
             }
             crewPanel.SetActive(pickingCrewRoles);
             if (!pickingCrewRoles) return;
@@ -496,7 +496,9 @@ namespace GameDevTV.RTS.UI
             {
                 string why = c.WhyCannotRecall(selected);
                 recallButton.interactable = why.Length == 0;
-                recallLabel.text = MainGameUiText.SanitizeForTmp(why.Length == 0 ? "Recall 1 colonist home" : why);
+                string recallText = why.Length == 0 ? "Recall 1 colonist home" : why;
+                if (recallText == "Nobody is left at this outpost.") recallText = "Nobody is left\nat this outpost.";
+                recallLabel.text = MainGameUiText.SanitizeForTmp(recallText);
             }
             bool showRecon = here && sel.Founded;
             reconButton.gameObject.SetActive(showRecon);
@@ -1012,10 +1014,17 @@ namespace GameDevTV.RTS.UI
                 new Vector2(360f, 50f), new Color(0.15f, 0.45f, 0.28f, 1f), GoToCamp, 18f, out goLabel);
             supplyButton = MakeButton(box.transform, "Send Supplies Button", "Send rations", new Vector2(0.5f, 0.5f), new Vector2(0f, -320f),
                 new Vector2(360f, 50f), new Color(0.2f, 0.36f, 0.5f, 1f), SendSupplies, 18f, out supplyLabel);
-            recallButton = MakeButton(box.transform, "Recall Colonist Button", "Recall 1 colonist home", new Vector2(0.5f, 0.5f), new Vector2(278f, -320f),
-                new Vector2(176f, 50f), new Color(0.45f, 0.32f, 0.18f, 1f), Recall, 18f, out recallLabel);
-            requestCrewButton = MakeButton(box.transform, "Request Crew Button", "Request Crew", new Vector2(0.5f, 0.5f), new Vector2(462f, -320f),
-                new Vector2(176f, 50f), new Color(0.42f, 0.3f, 0.12f, 1f), ToggleCrewPanel, 18f, out requestCrewLabel);
+            // 2026-12-20 UI fix: these two buttons were 176 wide, so "Nobody is left at this outpost." and
+            // "Request Crew from Home Base" shrank to about 13 px and 12 px. The left buttons have spare width, so
+            // these two are wider and their labels wrap onto two lines at the same 18 px as the other bottom buttons.
+            goButton.GetComponent<RectTransform>().sizeDelta = new Vector2(300f, 50f);
+            goButton.GetComponent<RectTransform>().anchoredPosition = new Vector2(-400f, -320f);
+            supplyButton.GetComponent<RectTransform>().sizeDelta = new Vector2(300f, 50f);
+            supplyButton.GetComponent<RectTransform>().anchoredPosition = new Vector2(-92f, -320f);
+            recallButton = MakeButton(box.transform, "Recall Colonist Button", "Recall 1 colonist home", new Vector2(0.5f, 0.5f), new Vector2(182f, -320f),
+                new Vector2(232f, 50f), new Color(0.45f, 0.32f, 0.18f, 1f), Recall, 18f, out recallLabel);
+            requestCrewButton = MakeButton(box.transform, "Request Crew Button", "Request Crew", new Vector2(0.5f, 0.5f), new Vector2(422f, -320f),
+                new Vector2(232f, 50f), new Color(0.42f, 0.3f, 0.12f, 1f), ToggleCrewPanel, 18f, out requestCrewLabel);
             requestCrewButton.gameObject.SetActive(false);
             BuildCrewPanel(box.transform);
             // Between action row (bottom ~-345) and the note band (top -387); avoids detail text and recall/supply row.
@@ -1032,6 +1041,13 @@ namespace GameDevTV.RTS.UI
                 bl.enableAutoSizing = true;
                 bl.fontSizeMin = 11f;
                 bl.fontSizeMax = 18f;
+            }
+            foreach (var bl in new[] { recallLabel, requestCrewLabel })
+            {
+                bl.textWrappingMode = TextWrappingModes.Normal;
+                bl.overflowMode = TextOverflowModes.Overflow;
+                bl.enableAutoSizing = false;
+                bl.fontSize = 18f;
             }
 
             vehicleButton = MakeButton(box.transform, "Build Vehicle Button", "Build rover", new Vector2(0.5f, 0.5f), new Vector2(-272f, 395f),
