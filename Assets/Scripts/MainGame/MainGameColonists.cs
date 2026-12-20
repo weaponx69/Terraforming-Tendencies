@@ -618,6 +618,27 @@ namespace GameDevTV.RTS.MainGame
             return a.Id < b.Id;
         }
 
+        /// <summary>
+        /// Fallback for construction crews when all matching specialists (such as Engineers) are sitting on finished
+        /// non-Greenhouse operating shifts whose output does not depend on an operator. They step out to build and
+        /// return to Operating once the site finishes.
+        /// </summary>
+        MainGameColonist PickFromNonCriticalShift(ColonistTrait slot, List<MainGameColonist> exclude, bool emergency = false)
+        {
+            MainGameColonist best = null;
+            foreach (var c in Roster)
+            {
+                if (c.State != ColonistState.Operating || IsHydroRackOperator(c)) continue;
+                if (!(emergency || c.Morale >= MainGameData.WorkThreshold)) continue;
+                if ((c.Traits & slot) == 0) continue;
+                if (exclude != null && exclude.Contains(c)) continue;
+                if (c.JobTile < 0 || c.JobTile >= Board.Tiles.Count) continue;
+                if (Board.At(c.JobTile).Building == MainGameBuildingId.Greenhouse) continue;
+                if (best == null || BetterFit(c, best, slot)) best = c;
+            }
+            return best;
+        }
+
         MainGameColonist PickFor(ColonistTrait slot, List<MainGameColonist> exclude, bool emergency = false)
         {
             MainGameColonist best = null;
@@ -709,7 +730,7 @@ namespace GameDevTV.RTS.MainGame
             var picked = new List<MainGameColonist>(open.Count);
             foreach (var slot in open)
             {
-                var c = PickFor(slot, picked, emergency);
+                var c = PickFor(slot, picked, emergency) ?? PickFromNonCriticalShift(slot, picked, emergency);
                 if (c == null)
                 {
                     siteWaitReason[site.Tile] = DescribeOpenSlots(open) + RefusersFor(slot, picked, emergency);
@@ -720,6 +741,7 @@ namespace GameDevTV.RTS.MainGame
             bool walking = false;
             foreach (var c in picked)
             {
+                if (c.State == ColonistState.Operating) c.TrySetState(ColonistState.Idle, Week);
                 c.TrySetState(ColonistState.Building, Week, site.Tile);
                 StampBuilderArrival(c, site.Tile);
                 if (c.WalkSecondsLeft > 0f) walking = true;

@@ -135,10 +135,10 @@ namespace GameDevTV.RTS.MainGame
             if (assigned < need)
             {
                 string wait = colony.SiteWaitingFor(site.Tile);
-                if (!string.IsNullOrEmpty(wait)) return $"{hours} · needs {wait}";
-                return $"{hours} · needs {need} builder{(need == 1 ? "" : "s")} on the pad, {assigned} here";
+                if (!string.IsNullOrEmpty(wait)) return $"{hours}\nneeds {wait}";
+                return $"{hours}\nneeds {need} builder{(need == 1 ? "" : "s")} on the pad ({assigned} here)";
             }
-            return $"{hours} · {here} of {need} builder{(need == 1 ? "" : "s")} on site";
+            return $"{hours}\n{here} of {need} builder{(need == 1 ? "" : "s")} on site";
         }
 
         static void SetLabel(MainGameController ctrl, int tile, Entry e, string text, BuilderSiteStatus status)
@@ -154,9 +154,9 @@ namespace GameDevTV.RTS.MainGame
                 e.Go = new GameObject("Build Site Label");
                 var billboard = MainGameBillboardLabel.Ensure(e.Go);
                 billboard.AnchorToGround = false;
-                billboard.SetReadability(50f, 1.2f, 1.5f);
+                billboard.SetReadability(45f, 0.85f, 1.1f);
                 e.Tmp = e.Go.AddComponent<TextMeshPro>();
-                e.Tmp.fontSize = 7f;
+                e.Tmp.fontSize = 4.2f;
                 e.Tmp.fontStyle = FontStyles.Bold;
                 e.Tmp.alignment = TextAlignmentOptions.Center;
                 e.Tmp.textWrappingMode = TextWrappingModes.NoWrap;
