@@ -51,7 +51,7 @@ namespace GameDevTV.RTS.MainGame
     /// and what they are doing (<see cref="State"/>).
     /// Spec: docs/specs/2026-11-30-autonomous-colonists-design.md
     /// </summary>
-    public sealed class MainGameColonist
+    public sealed partial class MainGameColonist
     {
         /// <summary>Arrival order (0 = first off the lander). Used to break ties.</summary>
         public int Id;
@@ -733,10 +733,12 @@ namespace GameDevTV.RTS.MainGame
             var picked = new List<MainGameColonist>(open.Count);
             foreach (var slot in open)
             {
-                var c = PickFor(slot, picked, emergency) ?? PickFromNonCriticalShift(slot, picked, emergency);
+                var c = PickFor(slot, picked, emergency) ?? PickFromNonCriticalShift(slot, picked, emergency)
+                    ?? PickSubstitute(picked, emergency); // Brian 2026-12-20: any idle colonist can build, slowly
                 if (c == null)
                 {
-                    siteWaitReason[site.Tile] = DescribeOpenSlots(open) + RefusersFor(slot, picked, emergency);
+                    siteWaitReason[site.Tile] = $"{open.Count} more crew (any idle colonist can help, at 25% speed)"
+                        + RefusersFor(~ColonistTrait.None, picked, emergency);
                     return false;
                 }
                 picked.Add(c);
@@ -768,6 +770,8 @@ namespace GameDevTV.RTS.MainGame
                 var c = PickFor(slot, null);
                 if (c == null && id == MainGameBuildingId.Greenhouse)
                     c = PickFor(~ColonistTrait.None, null);
+                // Brian 2026-12-20: any idle colonist can run a shift nobody qualified is free for, slowly.
+                if (c == null) c = PickSubstitute(null);
                 if (c == null) continue;
                 c.TrySetState(ColonistState.Operating, Week, t.Index);
             }
@@ -822,6 +826,7 @@ namespace GameDevTV.RTS.MainGame
         public void AssignJobs(List<string> log)
         {
             ReleaseStaleJobs();
+            PromoteQualifiedOverSubstitutes(); // Brian 2026-12-20: qualified colonists stay preferred
             StaffOperators(MainGameBuildingId.Oxygen);
             StaffOperators(MainGameBuildingId.Greenhouse);
             StaffHydroRack();
@@ -863,7 +868,8 @@ namespace GameDevTV.RTS.MainGame
             if (Research != null && Research.Active != MainGameResearchId.None
                 && CountState(ColonistState.Researching) == 0)
             {
-                var sci = PickFor(ColonistTrait.Scientist, null);
+                var sci = PickFor(ColonistTrait.Scientist, null)
+                    ?? PickSubstitute(null); // Brian 2026-12-20: any idle colonist can research, slowly
                 sci?.TrySetState(ColonistState.Researching, Week);
             }
         }
@@ -874,41 +880,11 @@ namespace GameDevTV.RTS.MainGame
             reason = "";
             string name = MainGameData.Get(id).DisplayName;
             var slots = new List<ColonistTrait>(BuildCrewFor(id, IsShipCargoDropNow(id))); // HGW-233: Ship Cargo drops need 1 builder
-            if (slots.Count > 0)
+            if (slots.Count > 0 && Roster.Count < slots.Count)
             {
-                slots.Sort((x, y) => TraitCount(x).CompareTo(TraitCount(y)));
-                var used = new List<MainGameColonist>(slots.Count);
-                foreach (var slot in slots)
-                {
-                    MainGameColonist found = null;
-                    foreach (var c in Roster)
-                    {
-                        if ((c.Traits & slot) == 0 || used.Contains(c)) continue;
-                        found = c;
-                        break;
-                    }
-                    if (found != null)
-                    {
-                        used.Add(found);
-                        continue;
-                    }
-                    if (slot == ColonistTrait.Engineer)
-                    {
-                        reason = $"No one in the colony can build the {name} — it needs an Engineer.";
-                    }
-                    else
-                    {
-                        int capable = 0;
-                        foreach (var c in Roster)
-                            if ((c.Traits & BuilderSlot) != 0) capable++;
-                        int builders = 0;
-                        foreach (var s in slots)
-                            if (s != ColonistTrait.Engineer) builders++;
-                        string verb = name.EndsWith("s") ? "need" : "needs";
-                        reason = $"{name} {verb} {builders} builders — the colony has only {capable}.";
-                    }
-                    return false;
-                }
+                string verb0 = name.EndsWith("s") ? "need" : "needs";
+                reason = $"{name} {verb0} {slots.Count} crew — only {Roster.Count} here.";
+                return false;
             }
 
             if (id == MainGameBuildingId.Greenhouse && Roster.Count == 0)
@@ -1169,7 +1145,7 @@ namespace GameDevTV.RTS.MainGame
                     continue;
                 }
                 if (!crewWorking) continue;
-                made += Slice("gh:" + t.Index, GreenhouseYieldFor(op, t.UpgradeTier));
+                made += SliceF("gh:" + t.Index, GreenhouseYieldFor(op, t.UpgradeTier) * GreenhouseCoverSpeed(op, t.Index));
             }
             if (made > 0)
             {

@@ -86,6 +86,8 @@ namespace GameDevTV.RTS.MainGame
         public int age;
         /// <summary>HGW-39/41: real seconds this builder still has to walk to their pad. Absent (0) in older saves = already on site.</summary>
         public float walkSecondsLeft;
+        /// <summary>Brian 2026-12-20: work hours a colonist has spent covering a role outside their specialty (56 = learns it).</summary>
+        public float roleXpBuilder, roleXpEngineer, roleXpSurveyor, roleXpScientist, roleXpGrower, roleXpHauler;
     }
 
     /// <summary>PR B (Item 74): an undirected Mars Rail / Maglev link between two founded camps.</summary>

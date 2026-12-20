@@ -86,7 +86,7 @@ namespace GameDevTV.RTS.MainGame
                     if (HazardPauseShifts > 0) stall = "the cable crew is sheltering from the storm, laying resumes after it";
                     else if (!ColonistsWorking) stall = $"the cable crew is stopped until Satisfaction reaches {MainGameData.WorkThreshold}";
                     else if (CableCrewCount() < EffectiveCableCrewSize)
-                        stall = $"waiting for free builders ({CableCrewCount()}/{EffectiveCableCrewSize} on the cable crew)";
+                        stall = $"waiting for free crew, any idle colonist can help at 25% speed ({CableCrewCount()}/{EffectiveCableCrewSize} on the cable crew)";
                     if (stall.Length == 0) return "";
                     return $"CABLE: The cable to the {CableJobTargetName()} is not being laid: {stall}.";
                 }

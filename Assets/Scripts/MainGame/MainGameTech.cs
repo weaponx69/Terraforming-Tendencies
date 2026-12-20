@@ -91,7 +91,7 @@ namespace GameDevTV.RTS.MainGame
             SyncLabResearch();
             if (Research.Active == MainGameResearchId.None) return;
             int before = Research.WeeksRemaining;
-            Research.AddLabHours(StaffedScientists(), log);
+            Research.AddLabHours(StaffedResearchRate(), log); // substitutes research at 25%
             ResearchPointsLastShift += Math.Max(0, before - Research.WeeksRemaining);
             ApplyResearchUnlocks(log);
         }
@@ -178,18 +178,20 @@ namespace GameDevTV.RTS.MainGame
         void SettleSabatierPlants(List<string> log)
         {
             int ran = 0, dark = 0, idle = 0, starved = 0;
+            float sabSpeed = 1f;
             foreach (var t in Board.Tiles)
             {
                 if (t.Building != MainGameBuildingId.SabatierPlant || t.Broken) continue;
                 if (!IsPowered(t.Index)) { dark++; continue; }
                 if (FirstCrew(t.Index, ColonistState.Operating) == null) { idle++; continue; }
+                sabSpeed = OperatorSpeedAt(t.Index, SabatierOperator);
                 // PK item 44: on the real-time clock the plant runs half-week batches (every 3.5 days), same weekly totals.
                 int parts = SettleScale >= 0.9999f ? 1 : 2;
                 string key = "sab:" + t.Index;
                 if (parts > 1)
                 {
                     sliceAcc.TryGetValue(key, out double prog);
-                    prog = Math.Min(1.0 / parts, prog + SettleScale);
+                    prog = Math.Min(1.0 / parts, prog + SettleScale * sabSpeed);
                     sliceAcc[key] = prog;
                     if (prog < 1.0 / parts - 1e-9) { ran++; continue; }
                 }

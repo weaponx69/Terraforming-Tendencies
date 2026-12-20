@@ -149,7 +149,7 @@ namespace GameDevTV.RTS.MainGame
             if (!HydroFitCrewed())
             {
                 if (advance)
-                    log?.Add($"{name} waited — needs a Builder or Generalist inside the ship.");
+                    log?.Add($"{name} waited — needs a colonist inside the ship.");
                 return;
             }
             if (advance) slot.Done += crewHours >= 0 ? crewHours : (slot.Total + MainGameData.CrewQuartersBuildWeeks - 1) / MainGameData.CrewQuartersBuildWeeks;

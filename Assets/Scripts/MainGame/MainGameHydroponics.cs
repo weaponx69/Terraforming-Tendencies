@@ -132,11 +132,11 @@ namespace GameDevTV.RTS.MainGame
         bool TickShipFitsHour(List<string> log)
         {
             if (HazardPauseShifts > 0 || !HydroFitCrewed()) return false; // TickHour writes the waiting line (NoteShipFitWaiting)
-            int rate = ShipFitCrewRate();
-            if (rate <= 0) return false;
+            float fitRate = ShipFitCrewWorkRate();
+            if (fitRate <= 0f) return false;
             bool hydro = HydroJobActive, quarters = CrewQuartersJob() >= 0;
-            if (hydro) TickHydroRackBy(log, true, rate);
-            else if (quarters) TickCrewQuartersBy(log, true, rate);
+            if (hydro) TickHydroRackBy(log, true, WholeHours(shipFitFrac, 0, fitRate));
+            else if (quarters) TickCrewQuartersBy(log, true, WholeHours(shipFitFrac, 1, fitRate));
             return (hydro && !HydroJobActive) || (!hydro && quarters && CrewQuartersJob() < 0);
         }
         /// <summary>Why the ship fit-out is not progressing right now ("" when a builder is fitting it, or no ship job).</summary>
@@ -145,7 +145,7 @@ namespace GameDevTV.RTS.MainGame
             if (!ShipJobActive) return "";
             if (HazardPauseShifts > 0) return "waiting, crews are sheltering from the solar radiation storm";
             if (!ColonistsWorking && !HydroJobActive) return $"waiting, the crew is stopped until Satisfaction reaches {MainGameData.WorkThreshold}"; // HGW-233
-            if (!HydroFitCrewed()) return "waiting, needs a Builder or Generalist inside the ship";
+            if (!HydroFitCrewed()) return "waiting, needs a colonist inside the ship (a Builder or Generalist, or anyone else at 25% speed)";
             return "";
         }
 
@@ -415,7 +415,7 @@ namespace GameDevTV.RTS.MainGame
             if (!HydroFitCrewed())
             {
                 if (advance)
-                    log?.Add($"{name} waited — needs a Builder or Generalist inside the ship.");
+                    log?.Add($"{name} waited — needs a colonist inside the ship.");
                 return;
             }
 
@@ -462,10 +462,11 @@ namespace GameDevTV.RTS.MainGame
             int home = HomeTileIndex();
             if (home < 0) return;
             // HGW-233: a Hydroponics Rack is a food build, so an unhappy idle builder still fits it.
-            var c = PickFor(ColonistTrait.Builder | ColonistTrait.Generalist, null, HydroJobActive);
+            var c = PickFor(ColonistTrait.Builder | ColonistTrait.Generalist, null, HydroJobActive)
+                ?? PickSubstitute(null, HydroJobActive); // Brian 2026-12-20: any idle colonist can fit it, slowly
             if (c == null)
             {
-                log?.Add($"{(HydroJobActive ? $"Hydroponics Rack {HydroJobRack() + 1}" : QuartersName(CrewQuartersJob()))} waited — needs a Builder or Generalist inside the ship.");
+                log?.Add($"{(HydroJobActive ? $"Hydroponics Rack {HydroJobRack() + 1}" : QuartersName(CrewQuartersJob()))} waited — needs a colonist inside the ship.");
                 return;
             }
             c.TrySetState(ColonistState.Building, Week, home);
@@ -686,7 +687,7 @@ namespace GameDevTV.RTS.MainGame
                     log?.Add($"Hydroponics Rack {r + 1} grew nothing — no water (it needs a little water every day from the tanks or spare ice).");
                     continue;
                 }
-                made += Slice("rack:" + r, HydroYieldFor(op, level));
+                made += SliceF("rack:" + r, HydroYieldFor(op, level) * HydroCoverSpeed(op));
             }
             if (idle > 0)
                 log?.Add(idle == 1 ? "Hydroponics Rack idle — no Grower on shift." : $"{idle} Hydroponics Racks idle — no Grower on shift.");

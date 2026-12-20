@@ -153,7 +153,7 @@ namespace GameDevTV.RTS.MainGame
                     if (!crewWorking && !SiteWorksDuringStrike(s)) continue;
                     if (!SiteCrewed(s)) continue;
                     // Part C: one crew-hour per builder on the pad. Dust storm: outdoor builds run at 0.5x (Brian t907u).
-                    s.WorkHours += SiteCrewRate(s) * OutdoorStormBuildMult;
+                    s.WorkHours += SiteCrewWorkRate(s) * OutdoorStormBuildMult; // substitutes work at 25% (Brian 2026-12-20)
                     if (s.WorkHours + 1e-3f < SiteWorkHoursTotal(s)) continue;
                     s.WeeksDone = s.WeeksTotal;
                     CompleteSite(s, rtLog);
@@ -166,6 +166,7 @@ namespace GameDevTV.RTS.MainGame
                     else NoteShipFitWaiting(rtLog);
                     TickRepairsHour(rtLog);
                     TickResearchHour(rtLog);
+                    CreditRoleExperienceHour(rtLog); // Brian 2026-12-20: substitutes learn the role they cover
                 }
                 else if (HydroJobActive && TickShipFitsHour(rtLog)) finished = true; // HGW-233: hydro fit is a food build
                 if (finished) AssignJobs(null);

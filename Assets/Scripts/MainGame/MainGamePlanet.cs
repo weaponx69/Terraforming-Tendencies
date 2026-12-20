@@ -244,7 +244,9 @@ namespace GameDevTV.RTS.MainGame
                     id = c.Id, name = c.Name ?? "", traits = (int)c.Traits, morale = c.Morale, fatigue = c.Fatigue,
                     skill = c.Skill, experience = c.Experience, upgradePoints = c.UpgradePoints,
                     endurance = c.Endurance, temperament = c.Temperament, sociability = c.Sociability,
-                    resilience = c.Resilience, curiosity = c.Curiosity, age = c.Age
+                    resilience = c.Resilience, curiosity = c.Curiosity, age = c.Age,
+                    roleXpBuilder = c.RoleXpBuilder, roleXpEngineer = c.RoleXpEngineer, roleXpSurveyor = c.RoleXpSurveyor,
+                    roleXpScientist = c.RoleXpScientist, roleXpGrower = c.RoleXpGrower, roleXpHauler = c.RoleXpHauler
                 });
                 names.Add(c.Name);
                 Roster.Remove(c);

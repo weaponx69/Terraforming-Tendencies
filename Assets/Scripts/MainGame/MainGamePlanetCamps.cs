@@ -306,7 +306,9 @@ namespace GameDevTV.RTS.MainGame
             id = c.Id, name = c.Name ?? "", traits = (int)c.Traits, morale = c.Morale, fatigue = c.Fatigue,
             skill = c.Skill, experience = c.Experience, upgradePoints = c.UpgradePoints, idleSinceWeek = c.IdleSinceWeek,
             endurance = c.Endurance, temperament = c.Temperament, sociability = c.Sociability,
-            resilience = c.Resilience, curiosity = c.Curiosity, age = c.Age
+            resilience = c.Resilience, curiosity = c.Curiosity, age = c.Age,
+            roleXpBuilder = c.RoleXpBuilder, roleXpEngineer = c.RoleXpEngineer, roleXpSurveyor = c.RoleXpSurveyor,
+            roleXpScientist = c.RoleXpScientist, roleXpGrower = c.RoleXpGrower, roleXpHauler = c.RoleXpHauler
         };
 
         static MainGameColonist ColonistOf(MainGameColonistSave cs, int week)
@@ -316,7 +318,9 @@ namespace GameDevTV.RTS.MainGame
                 Id = cs.id, Name = cs.name ?? "", Traits = (ColonistTrait)cs.traits, Morale = cs.morale, Fatigue = cs.fatigue,
                 Skill = cs.skill, Experience = cs.experience, UpgradePoints = Math.Max(0, cs.upgradePoints), LastWorkedTile = -1, IdleSinceWeek = week,
                 Endurance = cs.endurance, Temperament = cs.temperament, Sociability = cs.sociability,
-                Resilience = cs.resilience, Curiosity = cs.curiosity, Age = cs.age
+                Resilience = cs.resilience, Curiosity = cs.curiosity, Age = cs.age,
+                RoleXpBuilder = cs.roleXpBuilder, RoleXpEngineer = cs.roleXpEngineer, RoleXpSurveyor = cs.roleXpSurveyor,
+                RoleXpScientist = cs.roleXpScientist, RoleXpGrower = cs.roleXpGrower, RoleXpHauler = cs.roleXpHauler
             };
             c.RestoreStateFromSave(ColonistState.Idle, -1);
             return c;

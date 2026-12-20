@@ -340,7 +340,26 @@ namespace GameDevTV.RTS.MainGame
                 if (c.Has(ColonistTrait.Engineer)) return c;
                 if (gen == null && c.Has(ColonistTrait.Generalist)) gen = c;
             }
-            return gen;
+            if (gen != null) return gen;
+            // Brian 2026-12-20: any willing colonist can restart a scrammed reactor when no Engineer or Generalist is here, slowly.
+            foreach (var c in Roster)
+            {
+                if (c.Morale < MainGameData.WorkThreshold) continue;
+                if (c.State == ColonistState.Surveying || c.State == ColonistState.SuitingUp) continue;
+                return c;
+            }
+            return null;
+        }
+
+        /// <summary>Restart progress for one day: 1 day for an Engineer or Generalist, a quarter day for a substitute.</summary>
+        bool RestartDayProgress(MainGameColonist crew, int tile)
+        {
+            if (crew.Has(ColonistTrait.Engineer | ColonistTrait.Generalist)) return true;
+            scramFrac.TryGetValue(tile, out float f);
+            f += SubstituteWorkSpeed;
+            if (f + 1e-4f >= 1f) { scramFrac[tile] = f - 1f; return true; }
+            scramFrac[tile] = f;
+            return false;
         }
 
         double NextScramRoll() => ScramRoll != null ? ScramRoll() : scramRng.NextDouble();
@@ -361,7 +380,12 @@ namespace GameDevTV.RTS.MainGame
                 var crew = crewWorking ? RestartCrew() : null;
                 if (crew == null)
                 {
-                    log?.Add($"The {name} is still scrammed — it needs an Engineer (or Generalist) to restart it.");
+                    log?.Add($"The {name} is still scrammed — it needs a colonist to restart it (an Engineer or Generalist, or anyone else at 25% speed).");
+                    continue;
+                }
+                if (!RestartDayProgress(crew, t.Index))
+                {
+                    log?.Add($"{crew.Name} is restarting the {name} slowly (not an Engineer or Generalist, 25% speed).");
                     continue;
                 }
                 t.ScramLeft--;

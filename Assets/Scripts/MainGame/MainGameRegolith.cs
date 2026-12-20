@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Text;
 
@@ -32,18 +33,20 @@ namespace GameDevTV.RTS.MainGame
 
         void SettleRegolithProcessors(List<string> log)
         {
+            double matsF = 0, ironF = 0;
             int mats = 0, iron = 0, dark = 0, idle = 0;
             foreach (var t in Board.Tiles)
             {
                 if (t.Building != MainGameBuildingId.RegolithProcessor || t.Broken) continue;
                 if (!IsPowered(t.Index)) { dark++; continue; }
                 if (FirstCrew(t.Index, ColonistState.Operating) == null) { idle++; continue; }
-                mats += MainGameData.RegolithProcessorMaterialsPerWeek;
-                iron += MainGameData.RegolithProcessorIronPerWeek
-                        + (Research != null && Research.IsUnlocked(MainGameResearchId.IronFromRegolith) ? MainGameTechData.IronFromRegolithBonusPerWeek : 0);
+                float speed = OperatorSpeedAt(t.Index, RegolithOperator);
+                matsF += MainGameData.RegolithProcessorMaterialsPerWeek * speed;
+                ironF += speed * (MainGameData.RegolithProcessorIronPerWeek
+                        + (Research != null && Research.IsUnlocked(MainGameResearchId.IronFromRegolith) ? MainGameTechData.IronFromRegolithBonusPerWeek : 0));
             }
-            mats = Slice("rego:m", mats); // PK item 44: weekly amounts, sliced per hour on the real-time clock
-            iron = Slice("rego:i", iron);
+            mats = SliceF("rego:m", matsF); // PK item 44: weekly amounts, sliced per hour on the real-time clock
+            iron = SliceF("rego:i", ironF);
             if (mats > 0)
             {
                 AddStock(MainGameResourceId.Minerals, mats);

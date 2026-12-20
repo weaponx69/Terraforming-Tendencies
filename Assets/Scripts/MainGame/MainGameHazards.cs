@@ -739,7 +739,8 @@ namespace GameDevTV.RTS.MainGame
                 int want = RepairCrewWanted(t.RepairLeft);
                 while (CountCrew(t.Index, ColonistState.Building) < want)
                 {
-                    var who = PickFor(ColonistTrait.Engineer, null) ?? PickFor(ColonistTrait.Builder, null);
+                    var who = PickFor(ColonistTrait.Engineer, null) ?? PickFor(ColonistTrait.Builder, null)
+                        ?? PickSubstitute(null); // Brian 2026-12-20: any idle colonist can repair, slowly
                     if (who == null || !who.TrySetState(ColonistState.Building, Week, t.Index)) break;
                 }
             }
@@ -766,7 +767,8 @@ namespace GameDevTV.RTS.MainGame
             {
                 if (!t.Broken || t.RepairLeft <= 0 || !t.RepairApproved) continue;
                 var crew = CrewAt(t.Index, ColonistState.Building);
-                int rate = RepairRate(crew);
+                if (crew.Count == 0) continue;
+                int rate = WholeHours(repairFrac, t.Index, RepairWorkRate(crew, t.RepairLeft));
                 if (rate <= 0) continue;
                 t.RepairLeft = Math.Max(0, t.RepairLeft - rate);
                 if (t.RepairLeft > 0) continue;
@@ -798,7 +800,7 @@ namespace GameDevTV.RTS.MainGame
                 int rate = RepairRate(crew);
                 if (rate <= 0)
                 {
-                    log?.Add($"{bname} is still broken — waiting for a free Engineer or Builder.");
+                    log?.Add($"{bname} is still broken — waiting for a free colonist.");
                     continue;
                 }
                 // Weekly lump model (unit-test colonies only): legacy pacing, one workday (8 crew-hours) per crew a week.
@@ -876,7 +878,7 @@ namespace GameDevTV.RTS.MainGame
                 if (!t.RepairApproved) { sb.AppendLine($"{bname} offline ({why}): waiting for your approval — right-click it and choose Approve Repair."); continue; }
                 sb.AppendLine(crew.Count > 0
                     ? $"{bname} offline ({why}): {NameList(crew)} repairing, {t.RepairLeft} crew-hours left."
-                    : $"{bname} offline ({why}): waiting for a free Engineer or Builder.");
+                    : $"{bname} offline ({why}): waiting for a free colonist.");
             }
             if (RoverRepairShifts > 0) sb.AppendLine($"Rover under repair: {(RoverRepairShifts) * 7} day{((RoverRepairShifts) * 7 == 1 ? "" : "s")}.");
             if (HopperRepairShifts > 0) sb.AppendLine($"Hopper under repair: {(HopperRepairShifts) * 7} day{((HopperRepairShifts) * 7 == 1 ? "" : "s")}.");

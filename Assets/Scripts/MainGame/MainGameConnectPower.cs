@@ -154,7 +154,7 @@ namespace GameDevTV.RTS.MainGame
             if (!ColonistsWorking) return $"Cable crew stopped until Satisfaction reaches {MainGameData.WorkThreshold}";
             int crewNow = CableCrewCount();
             if (crewNow < EffectiveCableCrewSize)
-                return $"Cable job waiting for a free builder ({crewNow}/{EffectiveCableCrewSize} crew)";
+                return $"Cable job waiting for free crew ({crewNow}/{EffectiveCableCrewSize} crew)";
             if (MainGameWorkday.OffDuty)
                 return phase == CableLayPhase.Walking
                     ? "Cable crew off duty, they head out at the next work block"
@@ -465,7 +465,8 @@ namespace GameDevTV.RTS.MainGame
             var picked = new List<MainGameColonist>(need);
             for (int i = 0; i < need; i++)
             {
-                var c = PickFor(BuilderSlot, picked);
+                // Brian 2026-12-20: any idle colonist can lay cable when no builder is free, slowly.
+                var c = PickFor(BuilderSlot, picked) ?? PickSubstitute(picked);
                 if (c == null) return null;
                 picked.Add(c);
             }
@@ -495,7 +496,7 @@ namespace GameDevTV.RTS.MainGame
                 int free = 0;
                 foreach (var c in Roster)
                     if (CanTakeNewJob(c) && (c.Traits & BuilderSlot) != 0) free++;
-                message = $"No cable crew free: Connect Power needs {EffectiveCableCrewSize} free {(EffectiveCableCrewSize == 1 ? "builder" : "builders")}, {free} free"
+                message = $"No cable crew free: Connect Power needs {EffectiveCableCrewSize} free crew (any idle colonist can lay cable, at 25% speed), {free} free {(EffectiveCableCrewSize == 1 ? "builder" : "builders")}"
                     + RefusersFor(BuilderSlot, null) + ".";
                 NoteCableStartFailure(target, link, message); // t732u
                 return false;
@@ -531,7 +532,7 @@ namespace GameDevTV.RTS.MainGame
             int tile = cableJob.Route[0]; // the crew stays on the line; the dots follow the cable end from here
             while (need > 0)
             {
-                var c = PickFor(BuilderSlot, null);
+                var c = PickFor(BuilderSlot, null) ?? PickSubstitute(null);
                 if (c == null) return;
                 if (c.TrySetState(ColonistState.Building, Week, tile)) StampBuilderArrival(c, tile);
                 need--;
@@ -599,7 +600,7 @@ namespace GameDevTV.RTS.MainGame
             if (HazardPauseShifts > 0)
                 log?.Add("Cable laying paused — the crew is sheltering from the solar radiation storm.");
             else if (CableCrewCount() < EffectiveCableCrewSize)
-                log?.Add($"Cable crew waited — needs {EffectiveCableCrewSize} free builders ({CableStatusText()}).");
+                log?.Add($"Cable crew waited — needs {EffectiveCableCrewSize} free crew ({CableStatusText()}).");
         }
 
         /// <summary>
@@ -622,7 +623,7 @@ namespace GameDevTV.RTS.MainGame
             float total = spool + 2f * CableHookupSeconds;
             TryGetCableLay(out var phaseBefore, out _);
             int laidBefore = cableJob.Laid;
-            cableJob.Elapsed = Math.Min(total, cableJob.Elapsed + seconds);
+            cableJob.Elapsed = Math.Min(total, cableJob.Elapsed + seconds * CableCrewSpeed());
 
             bool done = cableJob.Elapsed >= total - 1e-4f;
             int want = 0;

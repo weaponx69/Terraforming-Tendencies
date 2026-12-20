@@ -171,7 +171,9 @@ namespace GameDevTV.RTS.MainGame
                     resilience = c.Resilience,
                     curiosity = c.Curiosity,
                     age = c.Age,
-                    walkSecondsLeft = c.WalkSecondsLeft
+                    walkSecondsLeft = c.WalkSecondsLeft,
+                    roleXpBuilder = c.RoleXpBuilder, roleXpEngineer = c.RoleXpEngineer, roleXpSurveyor = c.RoleXpSurveyor,
+                    roleXpScientist = c.RoleXpScientist, roleXpGrower = c.RoleXpGrower, roleXpHauler = c.RoleXpHauler
                 });
             }
 
@@ -377,7 +379,9 @@ namespace GameDevTV.RTS.MainGame
                     Resilience = cs.resilience,
                     Curiosity = cs.curiosity,
                     Age = cs.age,
-                    WalkSecondsLeft = Math.Max(0f, cs.walkSecondsLeft)
+                    WalkSecondsLeft = Math.Max(0f, cs.walkSecondsLeft),
+                    RoleXpBuilder = cs.roleXpBuilder, RoleXpEngineer = cs.roleXpEngineer, RoleXpSurveyor = cs.roleXpSurveyor,
+                    RoleXpScientist = cs.roleXpScientist, RoleXpGrower = cs.roleXpGrower, RoleXpHauler = cs.roleXpHauler
                 };
                 c.RestoreStateFromSave((ColonistState)cs.state, Map(cs.jobTile));
                 Roster.Add(c);
