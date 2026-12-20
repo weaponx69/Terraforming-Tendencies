@@ -2112,4 +2112,6 @@ Each stage lists what the player does, what makes it possible, what shows progre
     - **Invaders:** the same dark, urgent style.
     - **Colonists on the way from the corporation:** a lighter-style heads-up that builds pressure to prepare beds, without being a crisis.
   - These examples use the dark style for the urgent windows and the lighter style for the heads-up.
-  - Status: plan only. No game code has been changed for it. Show Brian how it looks before treating it as finished.
+  - **Mockup review, 2026-12-20, 9:28–9:30 AM ET:** Brian said "There's no whiteout though," and agreed to replace that card with a dust storm. The replacement mockup is titled "The Dust Storm Draws Near," with the same dark, urgent, brooding style and the prologue colonists. He then said: "I wanted to say that the, the invaders card is not a thing either. That's, we don't have a invaders scenario." The current mockup set is hunger, sickness, dust storm draws near, and colonists on the way from the corporation. The whiteout and invaders mockups are dropped.
+  - **Standard for future crisis cards (Brian 2026-12-20, 9:32 AM ET):** The same aesthetic will be the standard for every crisis card added in the future, not just this first set.
+  - Status: visual mockups only, awaiting Brian's review. The interactive decision windows are not built, and no game code has been changed for them. Show Brian how it looks before treating it as finished.
