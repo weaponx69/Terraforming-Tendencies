@@ -1664,6 +1664,8 @@ namespace GameDevTV.RTS.MainGame
             foreach (var c in colony.Roster)
             {
                 alive.Add(c.Id);
+                if (dots.TryGetValue(c.Id, out var campDot) && campDot.T != null)
+                    ColonistCampLocation.Mark(campDot.T.gameObject, c.Id, colony); // keep the recorded camp current
                 int home = colony.DotHomeTile(c);
                 // PK "Idle crew go aboard" (t284u): no job, or off shift at an outdoor post: walk to the Starship and go in.
                 bool aboard = colony.DotGoesAboard(c, offDuty);
@@ -2255,7 +2257,11 @@ namespace GameDevTV.RTS.MainGame
                 if (c == null || !dots.TryGetValue(c.Id, out var d) || d.T == null) continue;
                 bool tagged;
                 try { tagged = d.T.CompareTag(ColonistTag); } catch (UnityException) { tagged = false; }
-                if (tagged) into.Add(c.Id);
+                if (!tagged) continue;
+                // 2026-12-20 (Brian t1386u): also require the colonist's recorded camp location to be the current camp.
+                var loc = d.T.GetComponent<ColonistCampLocation>();
+                if (loc != null && loc.CampIndex >= 0 && loc.CampIndex != colony.ActiveCampIndex) continue;
+                into.Add(c.Id);
             }
         }
 
@@ -2264,6 +2270,8 @@ namespace GameDevTV.RTS.MainGame
             var go = new GameObject("ColonistDot_" + id);
             // 2026-12-20 (Brian t1383u): colonist dots carry the "Colonist" tag so lookups can pick only colonists.
             try { go.tag = ColonistTag; } catch (UnityException) { }
+            // 2026-12-20 (Brian t1386u): also record the camp this colonist belongs to.
+            ColonistCampLocation.Mark(go, id, MainGameController.Instance != null ? MainGameController.Instance.Colony : null);
             go.layer = 2; // Ignore Raycast (there is no collider anyway)
             go.transform.SetParent(dotsRoot, false);
             if (colonistModel != null && modelMatSets != null)
@@ -3341,6 +3349,47 @@ namespace GameDevTV.RTS.MainGame
             p.x = Mathf.Max(4f, p.x);
             p.y = Mathf.Max(4f, p.y);
             panel.anchoredPosition = p;
+        }
+    }
+}
+
+namespace GameDevTV.RTS.MainGame
+{
+    /// <summary>
+    /// Brian 2026-12-20 (t1386u): each colonist dot keeps the "Colonist" Unity tag and also records the camp it belongs to,
+    /// so a lookup can search on colonists and camp location together. A GameObject can hold only one Unity tag, so the camp
+    /// is stored on this component instead of a second tag.
+    /// </summary>
+    public sealed class ColonistCampLocation : MonoBehaviour
+    {
+        /// <summary>Planet sector index of the camp (0 = Landing Basin home camp), or -1 if not set.</summary>
+        public int CampIndex { get; private set; } = -1;
+        /// <summary>Camp name, e.g. "Tharsis Highlands".</summary>
+        public string CampName { get; private set; } = "";
+        /// <summary>Colonist id this dot draws.</summary>
+        public int ColonistId { get; private set; } = -1;
+
+        public void Set(int colonistId, int campIndex, string campName)
+        {
+            ColonistId = colonistId;
+            CampIndex = campIndex;
+            CampName = campName ?? "";
+        }
+
+        /// <summary>Record the loaded camp on this colonist dot.</summary>
+        public static void Mark(GameObject go, int colonistId, MainGameColony colony)
+        {
+            if (go == null) return;
+            var m = go.GetComponent<ColonistCampLocation>();
+            if (m == null) m = go.AddComponent<ColonistCampLocation>();
+            int camp = colony != null ? colony.ActiveCampIndex : -1;
+            string name = "";
+            try
+            {
+                if (colony != null && colony.ActiveCamp != null && colony.ActiveCamp.Def != null) name = colony.ActiveCamp.Def.Name;
+            }
+            catch (System.Exception) { name = ""; }
+            m.Set(colonistId, camp, name);
         }
     }
 }
