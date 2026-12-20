@@ -23,6 +23,7 @@ namespace GameDevTV.RTS.MainGame
             public string Text = "";
             public GameObject Go;
             public TextMeshPro Tmp;
+            public Transform Backdrop;
             public Vector3 Anchor;
             public bool HasAnchor;
         }
@@ -146,7 +147,7 @@ namespace GameDevTV.RTS.MainGame
             if (string.IsNullOrEmpty(text))
             {
                 if (e.Go != null) Destroy(e.Go);
-                e.Go = null; e.Tmp = null; e.Text = "";
+                e.Go = null; e.Tmp = null; e.Backdrop = null; e.Text = "";
                 return;
             }
             if (e.Go == null)
@@ -164,6 +165,7 @@ namespace GameDevTV.RTS.MainGame
                 e.Tmp.outlineColor = new Color(0.1f, 0.07f, 0f, 1f);
                 e.Tmp.raycastTarget = false;
                 DrawLabelAboveWorldMarkers(e.Tmp);
+                e.Backdrop = CreateLabelBackdrop(e.Go.transform);
                 if (ctrl.TryGetCell(tile, out var cell))
                     e.Go.transform.position = ColonyTileGrid.CellToWorldOnGround(cell) + Vector3.up * LabelLift;
                 e.Anchor = e.Go.transform.position;
@@ -179,6 +181,64 @@ namespace GameDevTV.RTS.MainGame
                 : status == BuilderSiteStatus.Working ? new Color(0.55f, 1f, 0.6f, 1f)
                 : new Color(1f, 0.62f, 0.3f, 1f);
             if (e.Text != text) { e.Tmp.text = text; e.Text = text; }
+            FitLabelBackdrop(e);
+        }
+
+        // HGW-276: the orange "Waiting for crew" text blended into the orange Martian soil. A dark navy plate sits just
+        // behind the label (local +Z points away from the camera for a camera-aligned billboard), drawn in the same
+        // overlay queue as the text but one step earlier, so the text always reads on top of it.
+        static readonly Color BackdropColor = new(0.03f, 0.06f, 0.11f, 0.82f);
+        const float BackdropPadX = 0.45f;
+        const float BackdropPadY = 0.25f;
+        const float BackdropDepth = 0.05f;
+        static Material backdropMaterial;
+
+        static Transform CreateLabelBackdrop(Transform parent)
+        {
+            if (backdropMaterial == null)
+            {
+                var shader = Shader.Find("Universal Render Pipeline/Unlit") ?? Shader.Find("Unlit/Color") ?? Shader.Find("Sprites/Default");
+                if (shader == null) return null;
+                backdropMaterial = new Material(shader) { name = "Build Site Label Backdrop" };
+                if (backdropMaterial.HasProperty("_Surface")) backdropMaterial.SetFloat("_Surface", 1f); // transparent
+                if (backdropMaterial.HasProperty("_Blend")) backdropMaterial.SetFloat("_Blend", 0f); // alpha
+                if (backdropMaterial.HasProperty("_SrcBlend")) backdropMaterial.SetInt("_SrcBlend", (int)UnityEngine.Rendering.BlendMode.SrcAlpha);
+                if (backdropMaterial.HasProperty("_DstBlend")) backdropMaterial.SetInt("_DstBlend", (int)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
+                if (backdropMaterial.HasProperty("_SrcBlendAlpha")) backdropMaterial.SetInt("_SrcBlendAlpha", (int)UnityEngine.Rendering.BlendMode.One);
+                if (backdropMaterial.HasProperty("_DstBlendAlpha")) backdropMaterial.SetInt("_DstBlendAlpha", (int)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
+                if (backdropMaterial.HasProperty("_ZWrite")) backdropMaterial.SetInt("_ZWrite", 0);
+                if (backdropMaterial.HasProperty("_Cull")) backdropMaterial.SetInt("_Cull", (int)UnityEngine.Rendering.CullMode.Off);
+                backdropMaterial.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+                backdropMaterial.SetOverrideTag("RenderType", "Transparent");
+                if (backdropMaterial.HasProperty("_BaseColor")) backdropMaterial.SetColor("_BaseColor", BackdropColor);
+                if (backdropMaterial.HasProperty("_Color")) backdropMaterial.SetColor("_Color", BackdropColor);
+                backdropMaterial.SetInt("unity_GUIZTestMode", (int)UnityEngine.Rendering.CompareFunction.Always);
+                backdropMaterial.renderQueue = LabelRenderQueue - 1;
+            }
+            var quad = GameObject.CreatePrimitive(PrimitiveType.Quad);
+            quad.name = "Backdrop";
+            var col = quad.GetComponent<Collider>();
+            if (col != null) Destroy(col);
+            quad.transform.SetParent(parent, false);
+            var mr = quad.GetComponent<MeshRenderer>();
+            mr.sharedMaterial = backdropMaterial;
+            mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            mr.receiveShadows = false;
+            quad.SetActive(false);
+            return quad.transform;
+        }
+
+        static void FitLabelBackdrop(Entry e)
+        {
+            if (e.Backdrop == null || e.Tmp == null) return;
+            e.Tmp.ForceMeshUpdate();
+            Bounds b = e.Tmp.textBounds;
+            bool show = !string.IsNullOrEmpty(e.Tmp.text) && b.size.x > 0.001f && b.size.y > 0.001f;
+            if (e.Backdrop.gameObject.activeSelf != show) e.Backdrop.gameObject.SetActive(show);
+            if (!show) return;
+            e.Backdrop.localPosition = new Vector3(b.center.x, b.center.y, BackdropDepth);
+            e.Backdrop.localRotation = Quaternion.identity;
+            e.Backdrop.localScale = new Vector3(b.size.x + BackdropPadX * 2f, b.size.y + BackdropPadY * 2f, 1f);
         }
 
         // The purple "?" markers over unsurveyed deposits are world-space canvases. Depending on depth and camera angle
