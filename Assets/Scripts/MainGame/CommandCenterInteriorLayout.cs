@@ -151,13 +151,27 @@ namespace GameDevTV.RTS.MainGame
             b.Beam(M.Copper, new Vector3(-3.20f, FY + 2.34f, -1.1f), new Vector3(-3.20f, FY + 2.34f, 1.1f), 0.10f);
 
             // Right (+x) wall: 2-tier emergency crew bunks & supply lockers.
-            b.Box(M.DarkSteel, new Vector3(3.15f, FY + 1.02f, -0.20f), new Vector3(0.95f, 2.04f, 2.02f));
-            b.Box(M.Bedding,   new Vector3(3.05f, FY + 0.44f, -0.20f), new Vector3(0.84f, 0.14f, 1.88f));
-            b.Box(M.White,     new Vector3(3.05f, FY + 0.54f,  0.54f), new Vector3(0.68f, 0.10f, 0.34f));
-            b.Box(M.Bedding,   new Vector3(3.05f, FY + 1.50f, -0.20f), new Vector3(0.84f, 0.14f, 1.88f));
-            b.Box(M.White,     new Vector3(3.05f, FY + 1.60f,  0.54f), new Vector3(0.68f, 0.10f, 0.34f));
-            b.Box(M.Strip,     new Vector3(3.52f, FY + 0.92f, -0.20f), new Vector3(0.03f, 0.05f, 1.20f));
-            b.Box(M.Strip,     new Vector3(3.52f, FY + 1.94f, -0.20f), new Vector3(0.03f, 0.05f, 1.20f));
+            // 2026-12-20 (Brian t1397u/t1398u): the solid block around the bedding buried the colonist lying there, and the
+            // 0.84 m mattress was too thin for a bunk. Open 2-tier bunk frame, mattresses 1.40 m wide, centred on the
+            // lying spots (x 2.85), open on the room side so the sleeper shows.
+            const float bx = 2.85f, bw = 1.40f, bl = 2.00f, bz = -0.20f;
+            float xIn = bx - bw * 0.5f, xOut = bx + bw * 0.5f;
+            foreach (float px in new[] { xIn + 0.04f, xOut - 0.04f })
+                foreach (float pz in new[] { bz - bl * 0.5f + 0.04f, bz + bl * 0.5f - 0.04f })
+                    b.Box(M.DarkSteel, new Vector3(px, FY + 1.02f, pz), new Vector3(0.08f, 2.04f, 0.08f));
+            // Back panel against the wall side only.
+            b.Box(M.DarkSteel, new Vector3(xOut - 0.02f, FY + 1.02f, bz), new Vector3(0.04f, 2.04f, bl));
+            // Bed platforms under each mattress.
+            b.Box(M.Steel, new Vector3(bx, FY + 0.33f, bz), new Vector3(bw, 0.08f, bl));
+            b.Box(M.Steel, new Vector3(bx, FY + 1.39f, bz), new Vector3(bw, 0.08f, bl));
+            // Low side rail on the room side of the lower bunk, below the sleeper.
+            b.Box(M.Steel, new Vector3(xIn + 0.02f, FY + 0.30f, bz), new Vector3(0.04f, 0.14f, bl));
+            b.Box(M.Bedding,   new Vector3(bx, FY + 0.44f, bz), new Vector3(bw - 0.06f, 0.14f, 1.92f));
+            b.Box(M.White,     new Vector3(bx, FY + 0.54f,  0.54f), new Vector3(bw - 0.30f, 0.10f, 0.34f));
+            b.Box(M.Bedding,   new Vector3(bx, FY + 1.50f, bz), new Vector3(bw - 0.06f, 0.14f, 1.92f));
+            b.Box(M.White,     new Vector3(bx, FY + 1.60f,  0.54f), new Vector3(bw - 0.30f, 0.10f, 0.34f));
+            b.Box(M.Strip,     new Vector3(xOut - 0.05f, FY + 0.92f, bz), new Vector3(0.03f, 0.05f, 1.20f));
+            b.Box(M.Strip,     new Vector3(xOut - 0.05f, FY + 1.94f, bz), new Vector3(0.03f, 0.05f, 1.20f));
 
             // Compact hydroponic / emergency ration rack beside the bunks.
             b.Box(M.Steel, new Vector3(2.85f, FY + 1.05f, 1.45f), new Vector3(0.56f, 2.10f, 0.85f));
