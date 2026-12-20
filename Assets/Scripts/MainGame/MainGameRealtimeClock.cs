@@ -143,6 +143,10 @@ namespace GameDevTV.RTS.MainGame
             // (food, water, power) and a Hydroponics Rack fit still advance, so a colony can build its way out.
             if (MainGameWorkday.IsWorkHour(hourEnded + 0.5f) && !OutdoorWorkPaused)
             {
+                // Idle crew claim waiting pads during the workday too. Before, job assignment only ran at midnight,
+                // placement, or when a build finished, so pads left waiting overnight (or loaded from a save) sat
+                // "Waiting for crew" through the whole workday while builders stood idle.
+                if (Board.Sites.Count > 0) AssignJobs(null);
                 for (int i = Board.Sites.Count - 1; i >= 0; i--)
                 {
                     var s = Board.Sites[i];
