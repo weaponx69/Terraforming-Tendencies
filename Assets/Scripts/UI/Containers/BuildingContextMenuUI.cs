@@ -161,6 +161,10 @@ namespace GameDevTV.RTS.UI.Containers
             PositionNear(screenPosition);
         }
 
+        /// <summary>Brian 2026-12-20 (t1402u): the open menu's panel, so the HUD hint bar can stay clear of it.</summary>
+        public RectTransform OpenPanelRect => panelRt != null && panelRt.gameObject.activeInHierarchy ? panelRt : null;
+        public Canvas MenuCanvas => rootCanvas;
+
         public void Hide()
         {
             RevertPendingMove(); // HGW-180: a Move preview closed without Confirm plugs the building back in

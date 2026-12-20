@@ -130,6 +130,64 @@ namespace GameDevTV.RTS.UI
 
         GameObject hintBarGo;
 
+        /// <summary>
+        /// Brian 2026-12-20 (t1402u): the building menu draws above the hint bar, and the bar ran under it, so the
+        /// right end of each DO THIS line was hidden. While the menu overlaps the bar, narrow the bar to stop
+        /// before the menu (or start after it when the menu is on the left) so the text wraps in the open part.
+        /// </summary>
+        void KeepHintClearOfBuildingMenu()
+        {
+            if (hintBarGo == null) return;
+            var rt = hintBarGo.transform as RectTransform;
+            var parent = rt != null ? rt.parent as RectTransform : null;
+            if (parent == null) return;
+            float left = LeftHudInset - 10f;
+            float right = -(StatsPanelWidth + 16f);
+
+            var menu = GameDevTV.RTS.UI.Containers.BuildingContextMenuUI.Instance;
+            var panel = menu != null ? menu.OpenPanelRect : null;
+            if (panel != null && hintBarGo.activeInHierarchy)
+            {
+                var menuCanvas = menu.MenuCanvas;
+                Camera menuCam = menuCanvas != null && menuCanvas.renderMode != RenderMode.ScreenSpaceOverlay ? menuCanvas.worldCamera : null;
+                var hudCanvas = rt.GetComponentInParent<Canvas>();
+                if (hudCanvas != null) hudCanvas = hudCanvas.rootCanvas;
+                Camera hudCam = hudCanvas != null && hudCanvas.renderMode != RenderMode.ScreenSpaceOverlay ? hudCanvas.worldCamera : null;
+
+                var mc = new Vector3[4];
+                panel.GetWorldCorners(mc);
+                Vector2 mMin = RectTransformUtility.WorldToScreenPoint(menuCam, mc[0]);
+                Vector2 mMax = RectTransformUtility.WorldToScreenPoint(menuCam, mc[2]);
+                // Measure against the bar's full (un-narrowed) span so the bar does not flip back and forth.
+                var savedMin = rt.offsetMin; var savedMax = rt.offsetMax;
+                rt.offsetMin = new Vector2(left, savedMin.y);
+                rt.offsetMax = new Vector2(right, savedMax.y);
+                var hc = new Vector3[4];
+                rt.GetWorldCorners(hc);
+                rt.offsetMin = savedMin; rt.offsetMax = savedMax;
+                Vector2 hMin = RectTransformUtility.WorldToScreenPoint(hudCam, hc[0]);
+                Vector2 hMax = RectTransformUtility.WorldToScreenPoint(hudCam, hc[2]);
+
+                bool overlapY = mMin.y < hMax.y && mMax.y > hMin.y;
+                bool overlapX = mMin.x < hMax.x && mMax.x > hMin.x;
+                if (overlapY && overlapX)
+                {
+                    if ((mMin.x + mMax.x) * 0.5f >= (hMin.x + hMax.x) * 0.5f)
+                    {
+                        if (RectTransformUtility.ScreenPointToLocalPointInRectangle(parent, new Vector2(mMin.x, mMin.y), hudCam, out Vector2 lp))
+                            right = Mathf.Min(right, lp.x - 8f - parent.rect.xMax);
+                    }
+                    else
+                    {
+                        if (RectTransformUtility.ScreenPointToLocalPointInRectangle(parent, new Vector2(mMax.x, mMin.y), hudCam, out Vector2 lp))
+                            left = Mathf.Max(left, lp.x + 8f - parent.rect.xMin);
+                    }
+                }
+            }
+            if (!Mathf.Approximately(rt.offsetMin.x, left)) rt.offsetMin = new Vector2(left, rt.offsetMin.y);
+            if (!Mathf.Approximately(rt.offsetMax.x, right)) rt.offsetMax = new Vector2(right, rt.offsetMax.y);
+        }
+
         /// <summary>HGW-195: the STEP hint bar hides while a briefing card or the pause menu is open, so it never bleeds through them.</summary>
         void SyncHintBarVisibility()
         {
@@ -146,6 +204,7 @@ namespace GameDevTV.RTS.UI
                 return;
             }
             SyncHintBarVisibility();
+            KeepHintClearOfBuildingMenu();
 
             if (rootPanel != null) rootPanel.SetActive(true);
             var kb = UnityEngine.InputSystem.Keyboard.current;

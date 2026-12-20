@@ -2203,3 +2203,9 @@ Each stage lists what the player does, what makes it possible, what shows progre
 - Fix (BuildingContextMenuUI.CommandCenter.cs only): after each role row's text is set in RefreshRequestCrewRows, the existing FitLabelHeight sizes the row to its wrapped text (minimum 34 px). Other menu buttons unchanged.
 - Build: MainGame.csproj 0 errors. Not checked in game.
 - Still open, to do one at a time: DO THIS second line at Tharsis appears to start at "Survey Team..." (the text itself contains "Mine here: play"); Hellas Command Post EXIT click did not leave the interior.
+
+## DO THIS hint text hidden behind the building menu (2026-12-20, Brian: "The words are all jumbled up.", screenshot 14-46-58)
+- Cause: the words were not missing from the text. The hint bar spans almost the full width and ends 320 px from the right edge, and the building menu (sorting order 1200) draws on top of it. At Tharsis the Command Post menu covered the right end of each hint line, so "…; EARTH 78% (needs <50%). Mine here: play" was hidden between "Materials supplied 0/100" and "Survey Team…".
+- Fix: MainGameHUD.KeepHintClearOfBuildingMenu runs each frame. While the open building menu overlaps the bar, the bar narrows to stop 8 px before the menu (or starts after it when the menu is on the left), so the text wraps in the visible part. BuildingContextMenuUI exposes OpenPanelRect and MenuCanvas. Camp step text unchanged.
+- Build: MainGame.csproj 0 errors. Not checked in game.
+- Still open: Hellas Command Post EXIT click did not leave the interior.
