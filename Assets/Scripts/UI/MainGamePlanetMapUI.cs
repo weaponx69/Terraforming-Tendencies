@@ -547,6 +547,30 @@ namespace GameDevTV.RTS.UI
             RefreshNextStep(c);
             RefreshProjects(c, sel, outpost);
             RefreshWin(c);
+            LayoutNoteBand();
+        }
+
+        /// <summary>
+        /// 2026-12-19 UI fix: the Rover recon / Mars Rail buttons sit in the strip just under the action row, and the
+        /// note band started at the same height, so a note (for example "No pressurized rover ...") was drawn over the
+        /// button label. When either of those buttons is showing, the note moves below it; otherwise it keeps its band.
+        /// </summary>
+        void LayoutNoteBand()
+        {
+            if (noteText == null) return;
+            bool lowerRow = (reconButton != null && reconButton.gameObject.activeSelf)
+                || (railButton != null && railButton.gameObject.activeSelf);
+            var rt = noteText.rectTransform;
+            if (lowerRow)
+            {
+                rt.sizeDelta = new Vector2(1130f, 42f);
+                rt.anchoredPosition = new Vector2(0f, -408f);
+            }
+            else
+            {
+                rt.sizeDelta = new Vector2(1130f, 80f);
+                rt.anchoredPosition = new Vector2(0f, -387f);
+            }
         }
 
         void ToggleWin()
