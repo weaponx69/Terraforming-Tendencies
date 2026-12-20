@@ -726,6 +726,8 @@ namespace GameDevTV.RTS.MainGame
             cell.ScrammedThisStorm = false;
             cell.Piled = false;
             cell.RepairApproved = false;
+            cell.Bypassed = false;
+            cell.BreakdownDecided = false;
             OnReactorRemoved(id);
             MainGameCampLights.RemovePadLight(tile);
             StoryCheck(new List<string>());
@@ -1821,6 +1823,7 @@ namespace GameDevTV.RTS.MainGame
                     if (!IsPowered(t.Index)) { log.Add("Ice Aquifer unpowered"); continue; }
                     int gained = 0;
                     int cap = MainGameData.Get(MainGameBuildingId.Aquifer).IceHarvestPerWeek;
+                    if (t.Bypassed) cap /= 2; // breakdown decision events: jury-rigged, half output
                     foreach (var ice in Board.Tiles)
                     {
                         if (!ice.Revealed || ice.DepositLeft <= 0) continue;

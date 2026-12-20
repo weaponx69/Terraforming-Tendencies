@@ -11,7 +11,8 @@ namespace GameDevTV.RTS.MainGame
         Sickness = 2,
         DustStorm = 3,
         ColonistsOnTheWay = 4,
-        ScientificDiscovery = 5
+        ScientificDiscovery = 5,
+        Breakdown = 6 // breakdown decision events (Brian 2026-12-20)
     }
 
     public enum MainGameEventWindowStyle
@@ -32,6 +33,12 @@ namespace GameDevTV.RTS.MainGame
         public float deadlineHoursLeft = -1f;
         public int priority; // 0 = urgent crisis, 1 = celebratory discovery, 2 = corporate dispatch
         public int createdWeek;
+        /// <summary>Breakdown windows: the broken building's tile at its site (-1 otherwise). Old saves read 0 but are never Breakdown.</summary>
+        public int tileIndex = -1;
+        /// <summary>Breakdown windows: the building's hex cell, so the tile can be found again if board order changes on load.</summary>
+        public bool hasTileCell;
+        public int tileCellX;
+        public int tileCellY;
 
         public MainGameEventCardKind Kind => (MainGameEventCardKind)kind;
         public MainGameResearchId ResearchId => (MainGameResearchId)researchId;
@@ -46,7 +53,8 @@ namespace GameDevTV.RTS.MainGame
         public bool IsCrisis =>
             Kind == MainGameEventCardKind.Hunger
             || Kind == MainGameEventCardKind.Sickness
-            || Kind == MainGameEventCardKind.DustStorm;
+            || Kind == MainGameEventCardKind.DustStorm
+            || Kind == MainGameEventCardKind.Breakdown;
 
         public MainGameDecisionWindowEntry Clone() => new()
         {
@@ -57,7 +65,11 @@ namespace GameDevTV.RTS.MainGame
             hasDeadline = hasDeadline,
             deadlineHoursLeft = deadlineHoursLeft,
             priority = priority,
-            createdWeek = createdWeek
+            createdWeek = createdWeek,
+            tileIndex = tileIndex,
+            hasTileCell = hasTileCell,
+            tileCellX = tileCellX,
+            tileCellY = tileCellY
         };
     }
 
@@ -257,6 +269,7 @@ namespace GameDevTV.RTS.MainGame
             if (ContractCancelled) return;
             EvaluateActiveSiteTriggers();
             EvaluateRemoteSiteTriggers();
+            EvaluateBreakdownTriggers();
             PruneResolvedWindows();
         }
 
@@ -433,6 +446,7 @@ namespace GameDevTV.RTS.MainGame
         {
             if (e == null || !IsSiteInhabited(e.siteIndex)) return false;
             if (e.Kind == MainGameEventCardKind.ScientificDiscovery) return true;
+            if (e.Kind == MainGameEventCardKind.Breakdown) return BreakdownStillPending(e);
 
             if (e.siteIndex == ActiveCampIndex)
             {
@@ -493,7 +507,8 @@ namespace GameDevTV.RTS.MainGame
             if (openDecisionWindow == null) return;
             var e = openDecisionWindow;
             openDecisionWindow = null;
-            if (e.Kind != MainGameEventCardKind.ScientificDiscovery)
+            // Breakdowns are tracked per building (BreakdownDecided), so no per-kind cooldown that would hide the next breakdown.
+            if (e.Kind != MainGameEventCardKind.ScientificDiscovery && e.Kind != MainGameEventCardKind.Breakdown)
                 SetCooldown(e.siteIndex, e.Kind, deferred ? DeferCooldownHours : ActionCooldownHours);
         }
 
@@ -602,6 +617,7 @@ namespace GameDevTV.RTS.MainGame
             MainGameEventCardKind.Sickness => "sickness spreading",
             MainGameEventCardKind.DustStorm => "dust storm approaching",
             MainGameEventCardKind.ColonistsOnTheWay => "colonists on the way",
+            MainGameEventCardKind.Breakdown => "building broken down",
             _ => "colony alert"
         };
 
@@ -831,6 +847,223 @@ namespace GameDevTV.RTS.MainGame
                             hoursLeft = from.decisionCooldowns[i].hoursLeft
                         });
         }
+        // ── Breakdown decision events (Brian 2026-12-20, 4:52 PM ET: "Maybe repairs should be events too") ──
+        // A building that breaks down raises a decision window at its site with three choices: full repair, jury-rig a
+        // bypass (online right away at half output), or leave it offline. Unanswered windows stay queued (no deadline).
+
+        /// <summary>A broken building at the camp in view still waiting for the player's breakdown decision.</summary>
+        public bool BreakdownAwaitsDecision(int tile)
+        {
+            if (!IsRepairableBroken(tile)) return false;
+            var t = Board.At(tile);
+            return !t.RepairApproved && !t.BreakdownDecided;
+        }
+
+        static bool SnapshotTileAwaitsDecision(MainGameTileSave ts, bool signoffSaved) =>
+            ts != null && ts.building != (int)MainGameBuildingId.None && ts.broken && ts.repairLeft > 0
+            && ts.brokenBy != (int)MainGameHazard.Flood && !ts.breakdownDecided
+            && (!signoffSaved || !ts.repairApproved);
+
+        bool SameBreakdownBuilding(MainGameDecisionWindowEntry e, int siteIndex, int tile, bool hasCell, int cx, int cy)
+        {
+            if (e.Kind != MainGameEventCardKind.Breakdown || e.siteIndex != siteIndex) return false;
+            if (hasCell && e.hasTileCell) return e.tileCellX == cx && e.tileCellY == cy;
+            return e.tileIndex == tile;
+        }
+
+        bool HasBreakdownWindow(int siteIndex, int tile, bool hasCell = false, int cx = 0, int cy = 0)
+        {
+            if (!hasCell && siteIndex == ActiveCampIndex && breakdownCellOf != null)
+            {
+                var c = breakdownCellOf(tile);
+                if (c.HasValue) { hasCell = true; cx = c.Value.x; cy = c.Value.y; }
+            }
+            if (openDecisionWindow != null && SameBreakdownBuilding(openDecisionWindow, siteIndex, tile, hasCell, cx, cy)) return true;
+            if (!siteEventQueues.TryGetValue(siteIndex, out var q)) return false;
+            for (int i = 0; i < q.Count; i++)
+                if (SameBreakdownBuilding(q[i], siteIndex, tile, hasCell, cx, cy)) return true;
+            return false;
+        }
+
+        System.Func<int, UnityEngine.Vector2Int?> breakdownCellOf;
+        System.Func<UnityEngine.Vector2Int, int> breakdownTileOf;
+
+        /// <summary>Set by the controller: board index to hex cell and back (board order can change when a camp loads).</summary>
+        public void SetBreakdownCellFns(System.Func<int, UnityEngine.Vector2Int?> cellOf, System.Func<UnityEngine.Vector2Int, int> tileOf)
+        {
+            breakdownCellOf = cellOf;
+            breakdownTileOf = tileOf;
+        }
+
+        /// <summary>The building's tile on the board in view for a breakdown window (by hex cell when known).</summary>
+        public int BreakdownTileNow(MainGameDecisionWindowEntry e)
+        {
+            if (e == null) return -1;
+            if (e.hasTileCell && breakdownTileOf != null)
+            {
+                int i = breakdownTileOf(new UnityEngine.Vector2Int(e.tileCellX, e.tileCellY));
+                if (i >= 0) return i;
+            }
+            return e.tileIndex;
+        }
+
+        void EnqueueBreakdownWindow(int site, int tile, string siteName, bool hasCell = false, int cellX = 0, int cellY = 0)
+        {
+            if (!hasCell && site == ActiveCampIndex && breakdownCellOf != null)
+            {
+                var c = breakdownCellOf(tile);
+                if (c.HasValue) { hasCell = true; cellX = c.Value.x; cellY = c.Value.y; }
+            }
+            EnqueueEventWindow(new MainGameDecisionWindowEntry
+            {
+                hasTileCell = hasCell,
+                tileCellX = cellX,
+                tileCellY = cellY,
+                kind = (int)MainGameEventCardKind.Breakdown,
+                siteIndex = site,
+                siteName = siteName ?? SiteDisplayName(site),
+                tileIndex = tile,
+                hasDeadline = false,
+                deadlineHoursLeft = -1f,
+                priority = 0,
+                createdWeek = Week
+            });
+        }
+
+        /// <summary>Raises breakdown windows for newly broken buildings at the camp in view and at stored camps.</summary>
+        void EvaluateBreakdownTriggers()
+        {
+            int active = ActiveCampIndex;
+            if (IsSiteInhabited(active))
+            {
+                for (int i = 0; i < Board.Tiles.Count; i++)
+                    if (BreakdownAwaitsDecision(i) && !HasBreakdownWindow(active, i))
+                        EnqueueBreakdownWindow(active, i, SiteDisplayName(active));
+            }
+            for (int s = 0; s < PlanetSectors.Count; s++)
+            {
+                if (s == active || !IsSiteInhabited(s)) continue;
+                var snap = StoredCampSnapshot(PlanetSectors[s]);
+                if (snap?.colony?.tiles == null) continue;
+                foreach (var ts in snap.colony.tiles)
+                    if (SnapshotTileAwaitsDecision(ts, snap.colony.repairSignoffSaved) && !HasBreakdownWindow(s, ts.index, ts.hasCell, ts.cellX, ts.cellY))
+                        EnqueueBreakdownWindow(s, ts.index, PlanetSectors[s].Def.Name, ts.hasCell, ts.cellX, ts.cellY);
+            }
+        }
+
+        static MainGameGameSnapshot StoredCampSnapshot(MainGamePlanetSector sector)
+        {
+            if (sector == null || string.IsNullOrEmpty(sector.SnapshotJson)) return null;
+            try { return UnityEngine.JsonUtility.FromJson<MainGameGameSnapshot>(sector.SnapshotJson); }
+            catch (System.Exception) { return null; }
+        }
+
+        /// <summary>Building name for a breakdown window (active board, or the stored snapshot of another camp).</summary>
+        public string BreakdownBuildingName(MainGameDecisionWindowEntry e)
+        {
+            if (e == null) return "building";
+            if (e.siteIndex == ActiveCampIndex)
+            {
+                int nt = BreakdownTileNow(e);
+                return nt >= 0 && nt < Board.Tiles.Count ? BuildingDisplayName(Board.At(nt)) : "building";
+            }
+            if (e.siteIndex < 0 || e.siteIndex >= PlanetSectors.Count) return "building";
+            var snap = StoredCampSnapshot(PlanetSectors[e.siteIndex]);
+            if (snap?.colony?.tiles != null)
+                foreach (var ts in snap.colony.tiles)
+                    if (ts.index == e.tileIndex && ts.building != 0)
+                        return ts.building == (int)MainGameBuildingId.CommandPost ? MainGameOutpostHub.HubName : MainGameData.Get((MainGameBuildingId)ts.building).DisplayName;
+            return "building";
+        }
+
+        /// <summary>Crew-hours the full repair needs.</summary>
+        public int BreakdownRepairHours(MainGameDecisionWindowEntry e)
+        {
+            if (e == null) return 0;
+            if (e.siteIndex == ActiveCampIndex)
+            {
+                int rt = BreakdownTileNow(e);
+                return rt >= 0 && rt < Board.Tiles.Count ? Board.At(rt).RepairLeft : 0;
+            }
+            if (e.siteIndex < 0 || e.siteIndex >= PlanetSectors.Count) return 0;
+            var snap = StoredCampSnapshot(PlanetSectors[e.siteIndex]);
+            if (snap?.colony?.tiles != null)
+                foreach (var ts in snap.colony.tiles)
+                    if (ts.index == e.tileIndex) return ts.repairLeft;
+            return 0;
+        }
+
+        bool BreakdownStillPending(MainGameDecisionWindowEntry e)
+        {
+            if (e.siteIndex == ActiveCampIndex) return BreakdownAwaitsDecision(BreakdownTileNow(e));
+            if (e.siteIndex < 0 || e.siteIndex >= PlanetSectors.Count) return false;
+            var snap = StoredCampSnapshot(PlanetSectors[e.siteIndex]);
+            if (snap?.colony?.tiles == null) return false;
+            foreach (var ts in snap.colony.tiles)
+                if (ts.index == e.tileIndex) return SnapshotTileAwaitsDecision(ts, snap.colony.repairSignoffSaved);
+            return false;
+        }
+
+        /// <summary>Removes any queued (not open) breakdown window for a building at the camp in view.</summary>
+        public void DropBreakdownWindow(int tile)
+        {
+            int site = ActiveCampIndex;
+            if (!siteEventQueues.TryGetValue(site, out var q)) return;
+            q.RemoveAll(e => e.Kind == MainGameEventCardKind.Breakdown && BreakdownTileNow(e) == tile);
+        }
+
+        void Note(string text) => GameDevTV.RTS.UI.MainGameHUD.Instance?.PrependNote(text);
+
+        /// <summary>Choice 1: approve the normal crew repair.</summary>
+        public bool ChooseBreakdownFullRepair(out string message)
+        {
+            message = "";
+            var e = openDecisionWindow;
+            if (e == null || e.Kind != MainGameEventCardKind.Breakdown) { message = "No breakdown decision is open."; return false; }
+            int tile = BreakdownTileNow(e);
+            bool ok = ApproveRepair(tile, out message);
+            if (tile >= 0 && tile < Board.Tiles.Count) Board.At(tile).BreakdownDecided = true;
+            CompleteOpenDecisionWindow(deferred: false);
+            return ok;
+        }
+
+        /// <summary>Choice 2: jury-rig a bypass. Online right away at half output, no crew now; full repair later.</summary>
+        public bool ChooseBreakdownBypass(out string message)
+        {
+            message = "";
+            var e = openDecisionWindow;
+            if (e == null || e.Kind != MainGameEventCardKind.Breakdown) { message = "No breakdown decision is open."; return false; }
+            int tile = BreakdownTileNow(e);
+            if (!IsRepairableBroken(tile)) { message = "That building is no longer broken."; CompleteOpenDecisionWindow(deferred: false); return false; }
+            var t = Board.At(tile);
+            string name = BuildingDisplayName(t);
+            t.Broken = false;
+            t.Bypassed = true;
+            t.RepairApproved = false;
+            t.BreakdownDecided = true;
+            if (t.RepairLeft <= 0) t.RepairLeft = MainGameHazardData.DefaultRepair;
+            message = $"JURY-RIGGED: the {name} is back online at 50% output. Right-click it and Approve Full Repair when a crew is free ({t.RepairLeft} crew-hours).";
+            CompleteOpenDecisionWindow(deferred: false);
+            AssignJobs(null);
+            return true;
+        }
+
+        /// <summary>Choice 3: leave it offline. No crew assigned; repair later from the building or its alert row.</summary>
+        public bool ChooseBreakdownLeaveOffline(out string message)
+        {
+            message = "";
+            var e = openDecisionWindow;
+            if (e == null || e.Kind != MainGameEventCardKind.Breakdown) { message = "No breakdown decision is open."; return false; }
+            int tile = BreakdownTileNow(e);
+            if (tile >= 0 && tile < Board.Tiles.Count)
+            {
+                var t = Board.At(tile);
+                t.BreakdownDecided = true;
+                message = $"The {BuildingDisplayName(t)} stays offline. Right-click it and Approve Repair when you want a crew on it.";
+            }
+            CompleteOpenDecisionWindow(deferred: true);
+            return true;
+        }
+
     }
 }
-

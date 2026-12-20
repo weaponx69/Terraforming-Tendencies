@@ -299,7 +299,7 @@ namespace GameDevTV.RTS.MainGame
                 foreach (var t in Board.Tiles)
                 {
                     if (t.Building != MainGameBuildingId.Commons || t.Broken || !IsPowered(t.Index)) continue;
-                    seats += CommonsSeatsFor(t);
+                    seats += t.Bypassed ? CommonsSeatsFor(t) / 2 : CommonsSeatsFor(t); // jury-rigged: half
                 }
                 return seats;
             }
@@ -314,7 +314,7 @@ namespace GameDevTV.RTS.MainGame
                 foreach (var t in Board.Tiles)
                 {
                     if (t.Building != MainGameBuildingId.Commons || t.Broken || !IsPowered(t.Index)) continue;
-                    seats += CommonsSeatsFor(t);
+                    seats += t.Bypassed ? CommonsSeatsFor(t) / 2 : CommonsSeatsFor(t); // jury-rigged: half
                 }
                 return seats;
             }
@@ -1145,7 +1145,7 @@ namespace GameDevTV.RTS.MainGame
                     continue;
                 }
                 if (!crewWorking) continue;
-                made += SliceF("gh:" + t.Index, GreenhouseYieldFor(op, t.UpgradeTier) * GreenhouseCoverSpeed(op, t.Index));
+                made += SliceF("gh:" + t.Index, GreenhouseYieldFor(op, t.UpgradeTier) * GreenhouseCoverSpeed(op, t.Index) * BypassOutputFactor(t)); // jury-rigged: half
             }
             if (made > 0)
             {

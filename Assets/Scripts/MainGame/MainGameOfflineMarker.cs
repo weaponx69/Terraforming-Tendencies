@@ -133,6 +133,9 @@ namespace GameDevTV.RTS.MainGame
             if (colony.IsScrammed(tile) && !t.Broken)
                 return t.RepairApproved ? "restart approved" : "right-click: Restart Reactor";
             if (t.Broken && t.BrokenBy == (int)MainGameHazard.Flood) return "flooded - drains on its own";
+            if (colony.IsBypassed(tile))
+                return !t.RepairApproved ? "50% output - right-click: Approve Full Repair"
+                    : colony.CrewAt(tile, ColonistState.Building).Count > 0 ? "50% output - repairing" : "50% output - full repair approved";
             if (!t.RepairApproved) return "right-click: Approve Repair";
             return colony.CrewAt(tile, ColonistState.Building).Count > 0 ? "repairing" : "repair approved";
         }
@@ -148,6 +151,8 @@ namespace GameDevTV.RTS.MainGame
                 text = $"REACTOR SCRAMMED: the {name} is offline. Click here to go to it, then approve the restart.";
             else if (t.Broken && t.BrokenBy == (int)MainGameHazard.Flood)
                 text = $"OFFLINE: the {name} is under flood water. Click here to go to it.";
+            else if (colony.IsBypassed(tile))
+                text = $"JURY-RIGGED: the {name} runs at 50% output. Click here to go to it, then approve the full repair.";
             else
                 text = $"OFFLINE / BROKEN: the {name} is down. Click here to go to it, then approve the repair.";
             hud.StatusBox.PushForTile(text, tile);
@@ -219,12 +224,13 @@ namespace GameDevTV.RTS.MainGame
                 }
                 var t = colony.Board.At(tile);
                 bool scram = colony.IsScrammed(tile) && !t.Broken;
+                bool jury = colony.IsBypassed(tile);
                 var label = row.Find("Label").GetComponent<TextMeshProUGUI>();
-                label.text = $"<b>{(scram ? "SCRAMMED" : "OFFLINE / BROKEN")}</b>  {MainGameColony.BuildingDisplayName(t)}\n<size=80%>{colony.OfflineStatusLine(tile)}  (click to go there)</size>";
+                label.text = $"<b>{(scram ? "SCRAMMED" : jury ? "JURY-RIGGED" : "OFFLINE / BROKEN")}</b>  {MainGameColony.BuildingDisplayName(t)}\n<size=80%>{colony.OfflineStatusLine(tile)}  (click to go there)</size>";
                 var btn = row.Find("Action").GetComponent<Button>();
                 bool needs = colony.NeedsRepairSignoff(tile);
                 btn.gameObject.SetActive(needs);
-                if (needs) btn.GetComponentInChildren<TextMeshProUGUI>().text = scram ? "Restart\nReactor" : "Approve\nRepair";
+                if (needs) btn.GetComponentInChildren<TextMeshProUGUI>().text = scram ? "Restart\nReactor" : jury ? "Approve\nFull Repair" : "Approve\nRepair";
             }
         }
 

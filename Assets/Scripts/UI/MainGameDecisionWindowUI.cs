@@ -497,6 +497,7 @@ namespace GameDevTV.RTS.UI
                 MainGameEventCardKind.Hunger => $"CRISIS AT {site.ToUpperInvariant()} — PEOPLE ARE HUNGRY",
                 MainGameEventCardKind.Sickness => $"MEDICAL ALERT AT {site.ToUpperInvariant()} — SICKNESS SPREADING",
                 MainGameEventCardKind.DustStorm => $"STORM ALERT AT {site.ToUpperInvariant()} — DUST STORM APPROACHING",
+                MainGameEventCardKind.Breakdown => $"BREAKDOWN AT {site.ToUpperInvariant()} — {col.BreakdownBuildingName(crisis).ToUpperInvariant()} OFFLINE",
                 _ => $"ALERT AT {site.ToUpperInvariant()}"
             };
             string timeTxt = crisis.hasDeadline
@@ -623,6 +624,9 @@ namespace GameDevTV.RTS.UI
                     break;
                 case MainGameEventCardKind.ScientificDiscovery:
                     BuildDiscoveryContent(col, entry, siteName, choices);
+                    break;
+                case MainGameEventCardKind.Breakdown:
+                    BuildBreakdownContent(col, entry, siteName, choices);
                     break;
             }
 
@@ -886,6 +890,68 @@ namespace GameDevTV.RTS.UI
                 OnClick = () =>
                 {
                     col?.CompleteOpenDecisionWindow(deferred: true);
+                    CloseModal(releaseClock: true);
+                }
+            });
+        }
+
+        void BuildBreakdownContent(MainGameColony col, MainGameDecisionWindowEntry entry, string siteName, List<ChoiceSpec> choices)
+        {
+            artImage.texture = LoadArt("event_art_dust_storm");
+            kickerText.text = "BREAKDOWN";
+            string bname = isPreviewMode || col == null ? "Kilopower Unit" : col.BreakdownBuildingName(entry);
+            int hours = isPreviewMode || col == null ? 16 : col.BreakdownRepairHours(entry);
+            titleText.text = MainGameUiText.SanitizeForTmp($"{bname.ToUpperInvariant()} BROKE DOWN");
+            siteText.text = MainGameUiText.SanitizeForTmp(siteName);
+            bodyText.text = MainGameUiText.SanitizeForTmp(
+                $"Commander, the {bname} has broken down and is offline. The crew can repair it properly, but that takes people away from other work.\n\n"
+                + "We can also jury-rig a bypass to get it running again right away, at reduced output, until it is properly repaired.");
+            statusText.text = MainGameUiText.SanitizeForTmp($"Offline  ·  Full repair: {hours} crew-hours  ·  Jury-rig: back online now at 50% output");
+
+            choices.Add(new ChoiceSpec
+            {
+                Label = "SEND CREW FOR A FULL REPAIR",
+                Caption = $"Approves the repair. A crew fixes it ({hours} crew-hours) and it comes back at full output.",
+                Interactable = true,
+                IsPrimary = true,
+                OnClick = () =>
+                {
+                    if (col != null)
+                    {
+                        col.ChooseBreakdownFullRepair(out string msg);
+                        if (!string.IsNullOrEmpty(msg)) MainGameHUD.Instance?.PrependNote(msg);
+                    }
+                    CloseModal(releaseClock: true);
+                }
+            });
+            choices.Add(new ChoiceSpec
+            {
+                Label = "JURY-RIG A BYPASS",
+                Caption = "Back online right away at 50% output, no crew needed now. Approve the full repair later from the building.",
+                Interactable = true,
+                OnClick = () =>
+                {
+                    if (col != null)
+                    {
+                        col.ChooseBreakdownBypass(out string msg);
+                        if (!string.IsNullOrEmpty(msg)) MainGameHUD.Instance?.PrependNote(msg);
+                    }
+                    CloseModal(releaseClock: true);
+                }
+            });
+            choices.Add(new ChoiceSpec
+            {
+                Label = "LEAVE IT OFFLINE FOR NOW",
+                Caption = "Keeps your crew free for other work. It stays offline until you approve the repair.",
+                Interactable = true,
+                IsDeferWarning = true,
+                OnClick = () =>
+                {
+                    if (col != null)
+                    {
+                        col.ChooseBreakdownLeaveOffline(out string msg);
+                        if (!string.IsNullOrEmpty(msg)) MainGameHUD.Instance?.PrependNote(msg);
+                    }
                     CloseModal(releaseClock: true);
                 }
             });

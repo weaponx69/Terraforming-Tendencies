@@ -32,6 +32,9 @@ namespace GameDevTV.RTS.MainGame
         public bool piled;
         // Repair sign-off: player approved the repair / restart. Old slots have no repairSignoffSaved and load as approved.
         public bool repairApproved;
+        // Breakdown decision events (Brian 2026-12-20): jury-rigged bypass, and the breakdown window already answered. Old slots read false.
+        public bool bypassed;
+        public bool breakdownDecided;
     }
 
     [Serializable]

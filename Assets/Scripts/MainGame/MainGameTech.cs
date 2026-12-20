@@ -184,7 +184,7 @@ namespace GameDevTV.RTS.MainGame
                 if (t.Building != MainGameBuildingId.SabatierPlant || t.Broken) continue;
                 if (!IsPowered(t.Index)) { dark++; continue; }
                 if (FirstCrew(t.Index, ColonistState.Operating) == null) { idle++; continue; }
-                sabSpeed = OperatorSpeedAt(t.Index, SabatierOperator);
+                sabSpeed = OperatorSpeedAt(t.Index, SabatierOperator) * BypassOutputFactor(t); // jury-rigged: half
                 // PK item 44: on the real-time clock the plant runs half-week batches (every 3.5 days), same weekly totals.
                 int parts = SettleScale >= 0.9999f ? 1 : 2;
                 string key = "sab:" + t.Index;

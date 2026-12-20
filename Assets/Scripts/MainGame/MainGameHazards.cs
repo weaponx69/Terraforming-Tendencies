@@ -613,13 +613,13 @@ namespace GameDevTV.RTS.MainGame
             void Collect(MainGameBuildingId id)
             {
                 foreach (var t in Board.Tiles)
-                    if (t.Building == id && !t.Broken) pool.Add(t);
+                    if (t.Building == id && !t.Broken && !t.Bypassed) pool.Add(t);
             }
             var targets = MainGameHazardData.TargetsFor(h);
             if (targets.Length == 0)
             {
                 foreach (var t in Board.Tiles)
-                    if (t.Building != MainGameBuildingId.None && t.Building != MainGameBuildingId.CommandPost && !t.Broken)
+                    if (t.Building != MainGameBuildingId.None && t.Building != MainGameBuildingId.CommandPost && !t.Broken && !t.Bypassed)
                         pool.Add(t);
             }
             else
@@ -642,6 +642,8 @@ namespace GameDevTV.RTS.MainGame
             t.BrokenBy = (int)h;
             t.RepairLeft = Math.Max(t.RepairLeft, MainGameHazardData.RepairShiftsFor(h));
             t.RepairApproved = false; // repair sign-off: waits for the player
+            t.Bypassed = false;
+            t.BreakdownDecided = false; // breakdown decision events: a new breakdown gets its own decision window
         }
 
         int LoseStock(MainGameResourceId id, int amount)
@@ -721,8 +723,12 @@ namespace GameDevTV.RTS.MainGame
 
         // ── Repairs and impending hazards, each shift ─────────────────────────────
 
+        /// <summary>Breakdown decision events: broken, or jury-rigged and waiting for its full repair.</summary>
+        static bool RepairableDamage(MainGameTile t) =>
+            (t.Broken && t.BrokenBy != (int)MainGameHazard.Flood) || (t.Bypassed && !t.Broken);
+
         bool RepairOnTile(int tile) =>
-            tile >= 0 && tile < Board.Tiles.Count && Board.Tiles[tile].Broken && Board.Tiles[tile].RepairLeft > 0
+            tile >= 0 && tile < Board.Tiles.Count && RepairableDamage(Board.Tiles[tile]) && Board.Tiles[tile].RepairLeft > 0
             && Board.Tiles[tile].RepairApproved; // repair sign-off: crew only after the player approves
 
         const ColonistTrait RepairCrew = ColonistTrait.Engineer | ColonistTrait.Builder;
@@ -735,7 +741,7 @@ namespace GameDevTV.RTS.MainGame
         {
             foreach (var t in Board.Tiles)
             {
-                if (!t.Broken || t.RepairLeft <= 0 || !t.RepairApproved) continue;
+                if (!RepairableDamage(t) || t.RepairLeft <= 0 || !t.RepairApproved) continue;
                 int want = RepairCrewWanted(t.RepairLeft);
                 while (CountCrew(t.Index, ColonistState.Building) < want)
                 {
@@ -765,17 +771,22 @@ namespace GameDevTV.RTS.MainGame
             if (OutdoorWorkPaused) return;
             foreach (var t in Board.Tiles)
             {
-                if (!t.Broken || t.RepairLeft <= 0 || !t.RepairApproved) continue;
+                if (!RepairableDamage(t) || t.RepairLeft <= 0 || !t.RepairApproved) continue;
                 var crew = CrewAt(t.Index, ColonistState.Building);
                 if (crew.Count == 0) continue;
                 int rate = WholeHours(repairFrac, t.Index, RepairWorkRate(crew, t.RepairLeft));
                 if (rate <= 0) continue;
                 t.RepairLeft = Math.Max(0, t.RepairLeft - rate);
                 if (t.RepairLeft > 0) continue;
+                bool wasBypassed = t.Bypassed;
                 t.Broken = false;
                 t.BrokenBy = 0;
                 t.RepairApproved = false;
-                log?.Add($"{NameList(crew)} repaired the {MainGameData.Get(t.Building).DisplayName}. It is back online.");
+                t.Bypassed = false;
+                t.BreakdownDecided = false;
+                log?.Add(wasBypassed
+                    ? $"{NameList(crew)} fully repaired the jury-rigged {MainGameData.Get(t.Building).DisplayName}. It is back to full output."
+                    : $"{NameList(crew)} repaired the {MainGameData.Get(t.Building).DisplayName}. It is back online.");
             }
         }
 
@@ -783,7 +794,7 @@ namespace GameDevTV.RTS.MainGame
         {
             foreach (var t in Board.Tiles)
             {
-                if (!t.Broken || t.RepairLeft <= 0) continue;
+                if (!RepairableDamage(t) || t.RepairLeft <= 0) continue;
                 string bname = MainGameData.Get(t.Building).DisplayName;
                 if (!crewWorking) continue;
                 if (!t.RepairApproved)
@@ -810,6 +821,8 @@ namespace GameDevTV.RTS.MainGame
                     t.Broken = false;
                     t.BrokenBy = 0;
                     t.RepairApproved = false;
+                    t.Bypassed = false;
+                    t.BreakdownDecided = false;
                     log?.Add($"{NameList(crew)} repaired the {bname}. It is back online.");
                 }
                 else

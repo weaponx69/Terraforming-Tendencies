@@ -410,6 +410,9 @@ namespace GameDevTV.RTS.MainGame
             landingLayout.RegisterBasinOnBoard(cell => RegisterBoardCell(cell, MainGameBuildingId.None));
             MainGameSectorDepositBootstrap.EnsureSectorNodesOnBoard(this);
 
+            Colony.SetBreakdownCellFns(
+                i => TryGetCell(i, out var bc) ? bc : (Vector2Int?)null,
+                c => cellToIndex.TryGetValue(c, out int bi) ? bi : -1);
             Colony.SetDistanceFn((a, b) =>
             {
                 if (a < 0 || b < 0 || a >= indexToCell.Count || b >= indexToCell.Count) return 99;

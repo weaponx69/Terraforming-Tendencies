@@ -73,7 +73,7 @@ namespace GameDevTV.RTS.MainGame
                 if (t.Building != MainGameBuildingId.Co2Collector || t.Broken) continue;
                 if (!IsPowered(t.Index)) { dark++; continue; }
                 if (FirstCrew(t.Index, ColonistState.Operating) == null) { idle++; continue; }
-                gotF += each * OperatorSpeedAt(t.Index, Co2Operator);
+                gotF += each * OperatorSpeedAt(t.Index, Co2Operator) * BypassOutputFactor(t); // jury-rigged: half
             }
             got = SliceF("co2", gotF); // PK item 44: sliced per hour on the real-time clock
             if (got > 0)

@@ -120,7 +120,9 @@ namespace GameDevTV.RTS.MainGame
                     scramLeft = t.ScramLeft,
                     scrammedThisStorm = t.ScrammedThisStorm,
                     piled = t.Piled,
-                    repairApproved = t.RepairApproved
+                    repairApproved = t.RepairApproved,
+                    bypassed = t.Bypassed,
+                    breakdownDecided = t.BreakdownDecided
                 });
             }
             foreach (var site in Board.Sites)
@@ -224,6 +226,8 @@ namespace GameDevTV.RTS.MainGame
                 t.Piled = ts.piled && t.Building != MainGameBuildingId.None;
                 // Repair sign-off: old slots (saved before sign-off existed) keep their old auto-repair behaviour.
                 t.RepairApproved = !s.repairSignoffSaved || ts.repairApproved;
+                t.Bypassed = ts.bypassed && t.Building != MainGameBuildingId.None && !t.Broken;
+                t.BreakdownDecided = ts.breakdownDecided;
                 if (ts.trail) surveyTrailTiles.Add(index);
                 map[ts.index] = index;
             }

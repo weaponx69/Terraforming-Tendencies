@@ -40,7 +40,7 @@ namespace GameDevTV.RTS.MainGame
                 if (t.Building != MainGameBuildingId.RegolithProcessor || t.Broken) continue;
                 if (!IsPowered(t.Index)) { dark++; continue; }
                 if (FirstCrew(t.Index, ColonistState.Operating) == null) { idle++; continue; }
-                float speed = OperatorSpeedAt(t.Index, RegolithOperator);
+                float speed = OperatorSpeedAt(t.Index, RegolithOperator) * BypassOutputFactor(t); // jury-rigged: half
                 matsF += MainGameData.RegolithProcessorMaterialsPerWeek * speed;
                 ironF += speed * (MainGameData.RegolithProcessorIronPerWeek
                         + (Research != null && Research.IsUnlocked(MainGameResearchId.IronFromRegolith) ? MainGameTechData.IronFromRegolithBonusPerWeek : 0));

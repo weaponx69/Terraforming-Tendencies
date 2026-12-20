@@ -284,8 +284,9 @@ namespace GameDevTV.RTS.MainGame
                 if (t.Building != MainGameBuildingId.ScienceLab || t.Broken) continue;
                 if (!IsPowered(t.Index)) continue;
                 var crew = CrewAt(t.Index, ColonistState.Operating);
-                n += CrewSpeedOnSlots(crew, new[] { LabOperator });
-                if (crew.Count == 0) n += CountCrew(t.Index, ColonistState.Operating);
+                float labFactor = BypassOutputFactor(t); // breakdown decision events: jury-rigged lab, half
+                n += CrewSpeedOnSlots(crew, new[] { LabOperator }) * labFactor;
+                if (crew.Count == 0) n += CountCrew(t.Index, ColonistState.Operating) * labFactor;
             }
             return n;
         }

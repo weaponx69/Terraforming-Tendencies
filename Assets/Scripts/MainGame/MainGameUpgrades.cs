@@ -494,15 +494,21 @@ namespace GameDevTV.RTS.MainGame
         {
             int air = MainGameData.Get(MainGameBuildingId.Oxygen).OxygenProducedPerWeek;
             if (t == null || t.Building != MainGameBuildingId.Oxygen) return air;
-            return air + MainGameData.OxygenUpgradeAir * ClampedTier(t.UpgradeTier);
+            air += MainGameData.OxygenUpgradeAir * ClampedTier(t.UpgradeTier);
+            // Breakdown decision events: jury-rigged processors make half air.
+            if (t.Bypassed) air = (int)System.Math.Floor(air * BreakdownBypassOutput);
+            return air;
         }
 
         public int BedsFor(MainGameTile t)
         {
             if (t.Building == MainGameBuildingId.CommandPost) return ShipBunks(); // PK 30 (c): ship bunks count as beds
             int beds = MainGameData.Get(t.Building).Beds;
-            if (t.Building != MainGameBuildingId.Habitat) return beds;
-            return beds + MainGameData.HabitatUpgradeBeds * ClampedTier(t.UpgradeTier);
+            if (t.Building == MainGameBuildingId.Habitat)
+                beds += MainGameData.HabitatUpgradeBeds * ClampedTier(t.UpgradeTier);
+            // Breakdown decision events: a jury-rigged habitat keeps half its beds.
+            if (t.Bypassed) beds = (int)System.Math.Floor(beds * BreakdownBypassOutput);
+            return beds;
         }
 
         public int PowerFor(MainGameTile t)
@@ -510,9 +516,11 @@ namespace GameDevTV.RTS.MainGame
             // PK 32 (b): a scrammed reactor makes nothing until an Engineer restarts it.
             if (t.ScramLeft > 0 && MainGameColony.IsReactor(t.Building)) return 0;
             int power = MainGameData.Get(t.Building).PowerOutput;
-            if (t.Building != MainGameBuildingId.Solar && t.Building != MainGameBuildingId.WindTurbine)
-                return power;
-            return power + MainGameData.PowerUpgradeOutput * ClampedTier(t.UpgradeTier);
+            if (t.Building == MainGameBuildingId.Solar || t.Building == MainGameBuildingId.WindTurbine)
+                power += MainGameData.PowerUpgradeOutput * ClampedTier(t.UpgradeTier);
+            // Breakdown decision events: a jury-rigged generator makes half power until fully repaired.
+            if (t.Bypassed) power = (int)System.Math.Floor(power * BreakdownBypassOutput);
+            return power;
         }
 
         public int CommonsSeatsFor(MainGameTile t) =>

@@ -51,9 +51,10 @@ namespace GameDevTV.RTS.UI.Containers
             if (!offline) return;
             var t = col.Board.At(repairSignoffTile);
             bool scram = col.IsScrammed(repairSignoffTile) && !t.Broken;
-            repairSignoffInfo.text = (scram ? "SCRAMMED" : "OFFLINE / BROKEN") + "\n<size=85%>" + col.OfflineStatusLine(repairSignoffTile) + "</size>";
+            bool jury = col.IsBypassed(repairSignoffTile);
+            repairSignoffInfo.text = (scram ? "SCRAMMED" : jury ? "JURY-RIGGED (BYPASS)" : "OFFLINE / BROKEN") + "\n<size=85%>" + col.OfflineStatusLine(repairSignoffTile) + "</size>";
             FitLabelHeight(repairSignoffInfo, repairSignoffInfo.GetComponent<LayoutElement>(), 0f, 26f, 6f);
-            if (needs) repairSignoffLabel.text = scram ? "Restart Reactor" : "Approve Repair";
+            if (needs) repairSignoffLabel.text = scram ? "Restart Reactor" : jury ? "Approve Full Repair" : "Approve Repair";
         }
 
         void OnRepairSignoffClicked()

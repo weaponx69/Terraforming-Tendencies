@@ -20,13 +20,26 @@ namespace GameDevTV.RTS.MainGame
                 && t.BrokenBy != (int)MainGameHazard.Flood;
         }
 
-        /// <summary>Broken (damaged or flooded) or scrammed: offline and worth a marker / alert.</summary>
+        /// <summary>Breakdown decision events: jury-rigged and running at half output until a full repair.</summary>
+        public bool IsBypassed(int tile)
+        {
+            if (tile < 0 || tile >= Board.Tiles.Count) return false;
+            var t = Board.At(tile);
+            return t.Building != MainGameBuildingId.None && t.Bypassed && !t.Broken;
+        }
+
+        /// <summary>Output share of a building: half while jury-rigged, otherwise full.</summary>
+        public float BypassOutputFactor(MainGameTile t) => t != null && t.Bypassed ? BreakdownBypassOutput : 1f;
+
+        public const float BreakdownBypassOutput = 0.5f;
+
+        /// <summary>Broken (damaged or flooded), scrammed, or jury-rigged: worth a marker / alert.</summary>
         public bool IsOfflineBuilding(int tile)
         {
             if (tile < 0 || tile >= Board.Tiles.Count) return false;
             var t = Board.At(tile);
             if (t.Building == MainGameBuildingId.None) return false;
-            return t.Broken || (t.ScramLeft > 0 && IsReactor(t.Building));
+            return t.Broken || IsBypassed(tile) || (t.ScramLeft > 0 && IsReactor(t.Building));
         }
 
         /// <summary>Broken or scrammed and still waiting for the player's sign-off.</summary>
@@ -35,7 +48,7 @@ namespace GameDevTV.RTS.MainGame
             if (tile < 0 || tile >= Board.Tiles.Count) return false;
             var t = Board.At(tile);
             if (t.RepairApproved) return false;
-            return IsRepairableBroken(tile) || IsScrammed(tile);
+            return IsRepairableBroken(tile) || IsBypassed(tile) || IsScrammed(tile);
         }
 
         /// <summary>Repair / restart work may go ahead (not waiting for sign-off).</summary>
@@ -62,7 +75,7 @@ namespace GameDevTV.RTS.MainGame
             if (tile < 0 || tile >= Board.Tiles.Count) { message = "No building there."; return false; }
             var t = Board.At(tile);
             string name = BuildingDisplayName(t);
-            if (!IsRepairableBroken(tile) && !IsScrammed(tile))
+            if (!IsRepairableBroken(tile) && !IsBypassed(tile) && !IsScrammed(tile))
             {
                 message = t.Broken && t.BrokenBy == (int)MainGameHazard.Flood
                     ? $"The {name} is under flood water. It comes back on its own when the water drains."
@@ -75,7 +88,11 @@ namespace GameDevTV.RTS.MainGame
                 return false;
             }
             t.RepairApproved = true;
-            message = IsScrammed(tile)
+            t.BreakdownDecided = true; // breakdown decision events: approving here answers the breakdown too
+            DropBreakdownWindow(tile);
+            message = IsBypassed(tile)
+                ? $"Full repair approved: an Engineer or Builder will properly repair the jury-rigged {name} ({t.RepairLeft} crew-hours). It keeps running at half output meanwhile."
+                : IsScrammed(tile)
                 ? $"Restart approved: an Engineer (or Generalist) will restart the {name}."
                 : $"Repair approved: an Engineer or Builder will repair the {name} ({t.RepairLeft} crew-hours).";
             AssignJobs(null);
@@ -89,6 +106,13 @@ namespace GameDevTV.RTS.MainGame
             var t = Board.At(tile);
             if (IsScrammed(tile) && !t.Broken)
                 return t.RepairApproved ? "SCRAMMED - restart approved" : "SCRAMMED - right-click: Restart Reactor";
+            if (IsBypassed(tile))
+            {
+                if (!t.RepairApproved) return "JURY-RIGGED - 50% output - right-click: Approve Full Repair";
+                return CrewAt(tile, ColonistState.Building).Count > 0
+                    ? $"JURY-RIGGED - 50% output - REPAIRING ({t.RepairLeft} crew-hours left)"
+                    : "JURY-RIGGED - 50% output - full repair approved, waiting for crew";
+            }
             if (t.BrokenBy == (int)MainGameHazard.Flood) return "OFFLINE - flooded";
             if (t.RepairLeft <= 0) return "OFFLINE / BROKEN";
             if (!t.RepairApproved) return "OFFLINE / BROKEN - right-click: Approve Repair";
@@ -101,6 +125,7 @@ namespace GameDevTV.RTS.MainGame
         {
             var t = Board.At(tile);
             if (IsScrammed(tile) && !t.Broken) return "SCRAMMED";
+            if (IsBypassed(tile)) return "JURY-RIGGED 50%";
             return "OFFLINE / BROKEN";
         }
     }

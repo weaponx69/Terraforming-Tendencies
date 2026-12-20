@@ -80,6 +80,7 @@ namespace GameDevTV.RTS.MainGame
                     if (t.Building != MainGameBuildingId.Aquifer || t.Broken) continue;
                     if (!IsPowered(t.Index)) continue; // 5 kW: a dark aquifer pumps nothing
                     int cap = MainGameData.Get(MainGameBuildingId.Aquifer).IceHarvestPerWeek;
+                    if (t.Bypassed) cap /= 2; // breakdown decision events: jury-rigged, half output
                     int h = Get(rtAqHours, t.Index) + 1;
                     rtAqHours[t.Index] = h;
                     int due = cap * h / HoursPerWeek - Get(rtAqGot, t.Index);

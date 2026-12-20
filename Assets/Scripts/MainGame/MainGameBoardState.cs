@@ -25,6 +25,10 @@ namespace GameDevTV.RTS.MainGame
         public bool Piled;
         /// <summary>Repair sign-off: the player approved repairing this broken building / restarting this scrammed reactor.</summary>
         public bool RepairApproved;
+        /// <summary>Breakdown decision events (Brian 2026-12-20): jury-rigged bypass. Online at half output, still needs a full repair.</summary>
+        public bool Bypassed;
+        /// <summary>Breakdown decision events: the player already answered this breakdown's decision window (no re-pop).</summary>
+        public bool BreakdownDecided;
     }
 
     public sealed class MainGameSite
