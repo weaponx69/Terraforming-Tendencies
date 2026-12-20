@@ -382,7 +382,57 @@ namespace GameDevTV.RTS.MainGame
                         createdWeek = Week
                     });
                 }
+
+                // Remote sickness (HGW-275): any sick crew at that camp, or its stored waste backlog alongside
+                // offline/unrepaired buildings — the same check the camp in view uses.
+                if (RemoteSicknessCondition(i)
+                    && !HasWindowFor(i, MainGameEventCardKind.Sickness) && !IsOnCooldown(i, MainGameEventCardKind.Sickness))
+                {
+                    EnqueueEventWindow(new MainGameDecisionWindowEntry
+                    {
+                        kind = (int)MainGameEventCardKind.Sickness,
+                        siteIndex = i,
+                        siteName = s.Def.Name,
+                        hasDeadline = true,
+                        deadlineHoursLeft = 96f, // 4 colony days
+                        priority = 0,
+                        createdWeek = Week
+                    });
+                }
             }
+        }
+
+        /// <summary>Sick colonists stored for a camp the player is not viewing.</summary>
+        static int RemoteSickCount(MainGamePlanetSector s)
+        {
+            int n = 0;
+            if (s?.Crew == null) return n;
+            for (int i = 0; i < s.Crew.Count; i++)
+                if (s.Crew[i] != null && s.Crew[i].sickWeeksLeft > 0) n++;
+            return n;
+        }
+
+        /// <summary>Mirrors the active-camp sickness check for a stored camp: sick crew, or waste backlog with repairs waiting.</summary>
+        bool RemoteSicknessCondition(int siteIndex)
+        {
+            if (siteIndex < 0 || siteIndex >= PlanetSectors.Count) return false;
+            var s = PlanetSectors[siteIndex];
+            if (RemoteSickCount(s) > 0) return true;
+            var snap = StoredCampSnapshot(s);
+            if (snap?.colony == null) return false;
+            if (snap.colony.wasteBacklog < Math.Max(4, s.Crew.Count)) return false;
+            if (snap.colony.tiles == null) return false;
+            bool signoffSaved = snap.colony.repairSignoffSaved;
+            foreach (var ts in snap.colony.tiles)
+            {
+                if (ts == null || ts.building == (int)MainGameBuildingId.None) continue;
+                if (signoffSaved && ts.repairApproved) continue;
+                bool repairable = ts.broken && ts.repairLeft > 0 && ts.brokenBy != (int)MainGameHazard.Flood;
+                bool bypassed = ts.bypassed && !ts.broken;
+                bool scrammed = ts.scramLeft > 0 && IsReactor((MainGameBuildingId)ts.building);
+                if (repairable || bypassed || scrammed) return true;
+            }
+            return false;
         }
 
         /// <summary>Called from MainGameTech.ApplyResearchUnlocks whenever a research project finishes.</summary>
@@ -467,6 +517,8 @@ namespace GameDevTV.RTS.MainGame
                     int dailyEat = Math.Max(1, s.Crew.Count * MainGameData.RationsPerColonistPerDay);
                     return s.Stalled || (s.Rations / (float)dailyEat) < 5.0f;
                 }
+                if (e.Kind == MainGameEventCardKind.Sickness)
+                    return RemoteSicknessCondition(e.siteIndex);
                 return true;
             }
         }
