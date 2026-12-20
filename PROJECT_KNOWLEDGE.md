@@ -2187,3 +2187,13 @@ Each stage lists what the player does, what makes it possible, what shows progre
 - Yes, they are the two emergency bunks. Cause: the bunk unit was a solid DarkSteel block (0.95 x 2.04 x 2.02 m) around the mattresses, so a colonist lying on a bunk was hidden inside it. The mattress was 0.84 m wide.
 - Fix (CommandCenterInteriorLayout.cs only): replaced the solid block with an open frame (four corner posts, a back panel on the wall side, a platform under each mattress, a low rail on the room side of the lower bunk). Mattresses are now 1.34 m wide and 1.92 m long, centred at x 2.85 on the lying spots. Both tiers kept. Camera fix bc1d6bca unchanged.
 - Build: dotnet build 0 errors. Not visually verified.
+
+## Each camp shows its own DO THIS steps (2026-12-20, Brian: "I don't see the steps to do that in tharsis. I just see the steps for the landing camp." / "All the other camps should show the steps to accomplish their goals also.")
+- Cause: the terraforming DO THIS text (TerraformObjectiveText -> GoalProgress) was the planet-wide goal, so every outpost showed the Landing Basin warming step (Greenhouse-Gas Factory).
+- Fix (MainGameTerraform.cs only): when an outpost is in view (ActiveCampIndex > 0), TerraformObjectiveText returns that camp's steps for its job from "How multiple camps fit". Landing Basin (camp 0) keeps its existing text. The outpost setup guide (steps 1-4) still comes first while an outpost is being set up.
+- Tharsis Highlands: mining job; build a Deep-Core Mining Laser or Regolith Processor, keep them running and ship Materials home; later Bake CO2 from soil & carbonates.
+- Hellas Lowland: mining job plus lowland water; Lowland levee or Move to higher ground, later Permafrost & water routing and Soil perchlorate treatment.
+- North and South Polar Cap: Polar CO2 release, later Permafrost & water routing, harvest and ship cap ice.
+- Equatorial Belt: Solar Greenhouse crops and rations, later Equatorial superconducting cables.
+- Research locks unchanged: a step that needs a locked project shows the existing ProjectResearchLockReason text instead. No goal, balance, unlock or time change. Display only.
+- Build: MainGame.csproj and Assembly-CSharp.csproj 0 errors. Not checked in game.

@@ -174,7 +174,87 @@ namespace GameDevTV.RTS.MainGame
                 return "MainGame complete";
             if (TerraformMilestone >= MainGameWorksData.Goals.Length)
                 return $"Mars is a living planet (Year {Year}). Keep playing as long as you like.";
+            // Brian 2026-12-20 (t1400u/t1401u): each outpost shows the steps for its own job from PK "How multiple camps fit".
+            // Landing Basin (camp 0) keeps the planet goal text unchanged.
+            if (ActiveCampIndex > 0)
+            {
+                string campSteps = CampJobStepsText();
+                if (!string.IsNullOrEmpty(campSteps)) return campSteps;
+            }
             return GoalProgress(TerraformMilestone);
+        }
+
+        /// <summary>Steps for the job of the outpost in view (PK "How multiple camps fit"). Display only: no research lock, goal or balance change.</summary>
+        string CampJobStepsText()
+        {
+            if (ActiveCampIndex <= 0 || ActiveCampIndex >= planetSectors.Count) return "";
+            var camp = planetSectors[ActiveCampIndex];
+            string P = $"{PlanetAtmosphere:0.000} atm", T = $"{PlanetTemperature:0.0}°C", W = $"{PlanetWater:0.0}%";
+            int earth = MainGameEarthDependence.DependencePercent(this);
+            string mats = $"{PlanetMaterialsMined:0}/{MainGameWorksData.MiningGoalMaterials:0}";
+            string goalNow = TerraformMilestone < MainGameWorksData.Goals.Length ? $" Planet goal now: {MainGameWorksData.Goals[TerraformMilestone].Title}." : "";
+
+            string LockOr(MainGamePlanetProject p, string action)
+                => IsProjectResearchUnlocked(p) ? action : ProjectResearchLockReason(p);
+
+            string MiningSteps(string lead)
+            {
+                string next;
+                if (!HasFinishedMaterialsMine() && CountFinished(MainGameBuildingId.RegolithProcessor) == 0)
+                    next = "Mine here: play Survey Team to find a Minerals pad and build a Deep-Core Mining Laser on it, or build a Regolith Processor.";
+                else if (TerraformMilestone >= MainGameWorksData.GoalIndex("polar") + 1 && Built(MainGamePlanetProject.BakeSoilCo2) + Queued(MainGamePlanetProject.BakeSoilCo2) < FoundedMiningCamps(false) * MainGameWorksData.CarbonateBakePerMiningCamp)
+                    next = LockOr(MainGamePlanetProject.BakeSoilCo2, "Open the Planet Map and start Bake CO2 from soil & carbonates to thicken the air.");
+                else
+                    next = "Keep the mines and Regolith Processors powered and crewed, and set this camp's trade route to Landing Basin on the Planet Map.";
+                return $"{lead} Materials supplied {mats}; EARTH {earth}% (needs <{MainGameDependenceContractData.BigStructureMaxPercent}%). {next}";
+            }
+
+            switch (camp.Def.Specialty)
+            {
+                case MainGameSectorSpecialty.MineralHighlands:
+                    return MiningSteps("Tharsis mining job: supply Materials and iron for factories, vehicles, rails and big projects.");
+                case MainGameSectorSpecialty.LowlandBasin:
+                {
+                    string water;
+                    if (Built(MainGamePlanetProject.LowlandLevee) + Built(MainGamePlanetProject.HigherGround) == 0
+                        && Queued(MainGamePlanetProject.LowlandLevee) + Queued(MainGamePlanetProject.HigherGround) == 0)
+                        water = $"Seas collect here first (water {W}, floods at 30%): open the Planet Map and build the Lowland levee or Move to higher ground.";
+                    else if (WhyCannotStartProjectCore(MainGamePlanetProject.PermafrostDistribution).Length == 0)
+                        water = "Open the Planet Map and start Permafrost & water routing.";
+                    else if (WhyCannotStartProjectCore(MainGamePlanetProject.SoilTreatment).Length == 0)
+                        water = LockOr(MainGamePlanetProject.SoilTreatment, "Open the Planet Map and start Soil perchlorate treatment.");
+                    else
+                        water = Built(MainGamePlanetProject.LowlandLevee) > 0 ? "The levee protects this camp as the seas rise." : "The camp is safe on higher ground as the seas rise.";
+                    return MiningSteps("Hellas mining and lowland job: supply Materials and prepare for the seas.") + " " + water;
+                }
+                case MainGameSectorSpecialty.PolarIce:
+                {
+                    int stations = Built(MainGamePlanetProject.PolarRelease);
+                    string next;
+                    if (WhyCannotStartProjectCore(MainGamePlanetProject.PolarRelease).Length == 0)
+                        next = LockOr(MainGamePlanetProject.PolarRelease, $"Open the Planet Map and start Polar CO2 release (up to {MainGameWorksData.PolarStationsPerCamp} stations here).");
+                    else if (WhyCannotStartProjectCore(MainGamePlanetProject.PermafrostDistribution).Length == 0)
+                        next = "Open the Planet Map and start Permafrost & water routing to melt buried ice.";
+                    else
+                        next = stations > 0 && PlanetTemperature < MainGameWorksData.PolarReleaseMinTemperature
+                            ? $"Release stations ({stations}) need a warmer planet first (now {T})."
+                            : "Keep the release stations running, and harvest and ship cap ice to the other camps.";
+                    return $"{camp.Def.Name} polar job: release polar CO2 and melt cap ice. Air {P}, {stations} release station{(stations == 1 ? "" : "s")} built. {next}";
+                }
+                case MainGameSectorSpecialty.WarmEquator:
+                {
+                    string next;
+                    if (CountFinished(MainGameBuildingId.Greenhouse) == 0)
+                        next = "Play the Solar Greenhouse card and connect it to power so crops grow.";
+                    else if (WhyCannotStartProjectCore(MainGamePlanetProject.EquatorialCables).Length == 0)
+                        next = LockOr(MainGamePlanetProject.EquatorialCables, "Open the Planet Map and start Equatorial superconducting cables to shield the atmosphere.");
+                    else
+                        next = "Keep the greenhouses powered and crewed, and set this camp's trade route on the Planet Map to ship rations to camps that need food.";
+                    return $"Equatorial Belt food job: grow crops on the warmest ground and supply rations. Now {T}.{goalNow} {next}";
+                }
+                default:
+                    return "";
+            }
         }
 
         public string TerraformMetersLine()
