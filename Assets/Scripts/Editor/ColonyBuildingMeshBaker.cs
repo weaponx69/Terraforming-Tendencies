@@ -511,6 +511,101 @@ namespace GameDevTV.RTS
             return mat;
         }
 
+
+        public static string BakeWaterIceAquifer()
+        {
+            const string folder = "Assets/Units/Buildings/Themed/Water Ice Aquifer";
+            const string prefabPath = folder + "/Water Ice Aquifer.prefab";
+            const string meshPath = folder + "/WaterIceAquiferMesh.asset";
+            const string matFolder = folder + "/Materials";
+            Directory.CreateDirectory(matFolder);
+
+            var mesh = WaterIceAquiferMeshBuilder.Create();
+            mesh.name = "WaterIceAquifer";
+            mesh = SaveMesh(mesh, meshPath);
+
+            Material MakeAqMat(string name, Color color, float metallic, float smoothness, Color emission)
+            {
+                string path = matFolder + "/" + name + ".mat";
+                var shader = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
+                var mat = AssetDatabase.LoadAssetAtPath<Material>(path);
+                if (mat == null)
+                {
+                    mat = new Material(shader) { name = name };
+                    AssetDatabase.CreateAsset(mat, path);
+                }
+                else if (mat.shader != shader)
+                {
+                    mat.shader = shader;
+                }
+                if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", color);
+                if (mat.HasProperty("_Color")) mat.SetColor("_Color", color);
+                mat.color = color;
+                if (mat.HasProperty("_Metallic")) mat.SetFloat("_Metallic", metallic);
+                if (mat.HasProperty("_Smoothness")) mat.SetFloat("_Smoothness", smoothness);
+                if (mat.HasProperty("_EmissionColor"))
+                {
+                    if (emission.maxColorComponent > 0.005f)
+                    {
+                        mat.EnableKeyword("_EMISSION");
+                        mat.SetColor("_EmissionColor", emission);
+                        mat.globalIlluminationFlags = MaterialGlobalIlluminationFlags.RealtimeEmissive;
+                    }
+                    else
+                    {
+                        mat.DisableKeyword("_EMISSION");
+                        mat.SetColor("_EmissionColor", Color.black);
+                    }
+                }
+                EditorUtility.SetDirty(mat);
+                return mat;
+            }
+
+            var mats = new[]
+            {
+                MakeAqMat("AquiferWeatheredSteel", new Color(0.72f, 0.75f, 0.78f), 0.78f, 0.50f, Color.black),
+                MakeAqMat("AquiferDarkGunmetal", new Color(0.18f, 0.20f, 0.23f), 0.84f, 0.42f, Color.black),
+                MakeAqMat("AquiferThermalWhite", new Color(0.87f, 0.85f, 0.82f), 0.08f, 0.44f, Color.black),
+                MakeAqMat("AquiferCopperFoil", new Color(0.80f, 0.54f, 0.19f), 0.88f, 0.64f, Color.black),
+                MakeAqMat("AquiferNavy", new Color(0.078f, 0.145f, 0.290f), 0.30f, 0.48f, Color.black),
+                MakeAqMat("AquiferHazardOrange", new Color(0.902f, 0.408f, 0.157f), 0.22f, 0.42f, Color.black),
+                MakeAqMat("AquiferChrome", new Color(0.84f, 0.87f, 0.90f), 0.92f, 0.78f, Color.black),
+                MakeAqMat("AquiferDarkMatte", new Color(0.10f, 0.11f, 0.13f), 0.18f, 0.22f, Color.black),
+                MakeAqMat("AquiferWaterGlass", new Color(0.08f, 0.20f, 0.30f), 0.15f, 0.92f, new Color(0.14f, 0.66f, 0.88f) * 0.85f),
+                MakeAqMat("AquiferAmberBeacon", new Color(0.902f, 0.408f, 0.157f), 0.10f, 0.70f, new Color(1.0f, 0.48f, 0.10f) * 1.4f),
+            };
+
+            var root = PrefabUtility.LoadPrefabContents(prefabPath);
+            try
+            {
+                foreach (var filter in root.GetComponentsInChildren<MeshFilter>(true))
+                {
+                    if (filter == null) continue;
+                    if (filter.gameObject.name.IndexOf("Aquifer Mesh", System.StringComparison.OrdinalIgnoreCase) < 0
+                        && filter.gameObject.name.IndexOf("Placeholder", System.StringComparison.OrdinalIgnoreCase) < 0)
+                        continue;
+                    filter.sharedMesh = mesh;
+                    filter.transform.localPosition = Vector3.zero;
+                    filter.transform.localRotation = Quaternion.identity;
+                    filter.transform.localScale = Vector3.one;
+                    filter.gameObject.name = "Aquifer Mesh";
+                    var mr = filter.GetComponent<MeshRenderer>();
+                    if (mr != null)
+                        mr.sharedMaterials = mats;
+                }
+
+                PrefabUtility.SaveAsPrefabAsset(root, prefabPath);
+                AssetDatabase.SaveAssets();
+                string msg = $"water ice aquifer baked verts={mesh.vertexCount} tris={mesh.triangles.Length / 3} submeshes={mesh.subMeshCount} bounds={mesh.bounds}";
+                Debug.Log("[ColonyBuildingMeshBaker] " + msg);
+                return msg;
+            }
+            finally
+            {
+                PrefabUtility.UnloadPrefabContents(root);
+            }
+        }
+
         static string Sanitize(string name)
         {
             foreach (char c in Path.GetInvalidFileNameChars())
