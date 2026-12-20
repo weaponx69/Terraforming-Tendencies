@@ -95,6 +95,7 @@ namespace GameDevTV.RTS.UI
         /// </summary>
         public static bool TryOpen(BaseBuilding b, bool bySpectate, bool enclosed)
         {
+            if (GameOverUI.AnyVisible || MainMenuUI.IsOpen) return false;
             var layout = LayoutFor(b);
             if (layout == null) return false;
             // NO cutaways: every building interior opens fully enclosed (solid walls, floor, ceiling, camera inside).
@@ -290,7 +291,7 @@ namespace GameDevTV.RTS.UI
         void Update()
         {
             if (target == null) return;
-            if (!MainGameController.IsActive || MainMenuUI.IsOpen || interior == null
+            if (!MainGameController.IsActive || MainMenuUI.IsOpen || GameOverUI.AnyVisible || interior == null
                 || target.Progress.State != BuildingProgress.BuildingState.Completed)
             {
                 Close(restoreCamera: MainGameController.IsActive);
