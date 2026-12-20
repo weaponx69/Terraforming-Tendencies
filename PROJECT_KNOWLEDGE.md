@@ -2163,3 +2163,8 @@ Each stage lists what the player does, what makes it possible, what shows progre
 - The camp is written when the dot is created and refreshed on each target refresh from the loaded camp (colony.ActiveCampIndex), which is the camp whose crew are in the roster.
 - Tab's lookup now requires both: the dot is tagged "Colonist" and its recorded camp is the current camp (a dot with no recorded camp yet is still allowed if it is on the current roster).
 - Build: dotnet build of MainGame, Assembly-CSharp and the editor projects: 0 errors. Not visually verified.
+
+## Colonist camp kept as a CurrentLocation attribute (2026-12-20, Brian: "It can also just be an attribute called current location or something.")
+- No child objects or camp-location tags were added. The colonist dot keeps the "Colonist" tag, and the ColonistCampLocation component on it now stores the camp as CurrentLocation (planet sector index, 0 = Landing Basin) and CurrentLocationName (camp name), renamed from CampIndex and CampName.
+- Tab includes a colonist only when its dot is tagged "Colonist", it is on the current camp's roster, and its CurrentLocation is the current camp (a dot whose CurrentLocation is not set yet is still allowed if it is on the roster).
+- Build: dotnet build of MainGame, Assembly-CSharp and the editor projects: 0 errors. Not visually verified.

@@ -2260,7 +2260,7 @@ namespace GameDevTV.RTS.MainGame
                 if (!tagged) continue;
                 // 2026-12-20 (Brian t1386u): also require the colonist's recorded camp location to be the current camp.
                 var loc = d.T.GetComponent<ColonistCampLocation>();
-                if (loc != null && loc.CampIndex >= 0 && loc.CampIndex != colony.ActiveCampIndex) continue;
+                if (loc != null && loc.CurrentLocation >= 0 && loc.CurrentLocation != colony.ActiveCampIndex) continue;
                 into.Add(c.Id);
             }
         }
@@ -3359,21 +3359,22 @@ namespace GameDevTV.RTS.MainGame
     /// Brian 2026-12-20 (t1386u): each colonist dot keeps the "Colonist" Unity tag and also records the camp it belongs to,
     /// so a lookup can search on colonists and camp location together. A GameObject can hold only one Unity tag, so the camp
     /// is stored on this component instead of a second tag.
+    /// Brian t1388u: the camp is kept as the colonist's CurrentLocation attribute.
     /// </summary>
     public sealed class ColonistCampLocation : MonoBehaviour
     {
         /// <summary>Planet sector index of the camp (0 = Landing Basin home camp), or -1 if not set.</summary>
-        public int CampIndex { get; private set; } = -1;
+        public int CurrentLocation { get; private set; } = -1;
         /// <summary>Camp name, e.g. "Tharsis Highlands".</summary>
-        public string CampName { get; private set; } = "";
+        public string CurrentLocationName { get; private set; } = "";
         /// <summary>Colonist id this dot draws.</summary>
         public int ColonistId { get; private set; } = -1;
 
         public void Set(int colonistId, int campIndex, string campName)
         {
             ColonistId = colonistId;
-            CampIndex = campIndex;
-            CampName = campName ?? "";
+            CurrentLocation = campIndex;
+            CurrentLocationName = campName ?? "";
         }
 
         /// <summary>Record the loaded camp on this colonist dot.</summary>
