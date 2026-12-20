@@ -1721,6 +1721,7 @@ namespace GameDevTV.RTS.MainGame
         public bool SwitchToCamp(int index, out string why)
         {
             why = "";
+            Colony?.OnBeforeCampSwitch();
             if (Colony == null || !TryCaptureSnapshot(out var current)) { why = "The camp isn't ready yet."; return false; }
             var next = Colony.PrepareCampSwitch(index, current, out int seed, out why);
             if (next == null) return false;

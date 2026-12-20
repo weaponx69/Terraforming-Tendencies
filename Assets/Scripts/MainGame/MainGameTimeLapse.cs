@@ -86,6 +86,7 @@ namespace GameDevTV.RTS.MainGame
                 seconds -= step;
                 // kW grid: the ship battery drains / recharges continuously with the colony clock.
                 MainGameController.Instance?.Colony?.AdvancePowerHours(step / SecondsPerHour);
+                MainGameController.Instance?.Colony?.AdvanceDecisionWindowHours(step / SecondsPerHour);
                 if (weekAccum + 1e-6 < nextHour) break;
                 weekAccum = nextHour;
                 int hourEnded = ((int)System.Math.Round(nextHour / SecondsPerHour) - 1) % 24;

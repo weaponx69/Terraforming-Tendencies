@@ -142,9 +142,12 @@ namespace GameDevTV.RTS.UI
                 string nt = nx >= 0 ? "Next camp: " + c.PlanetSectors[nx].Def.Name + " >" : "Next camp >";
                 if (nextLabel.text != nt) nextLabel.text = nt;
             }
-            bool noteOn = note.Length > 0 && Time.unscaledTime < noteUntil;
+            string crisisSummary = "";
+            bool hasRemoteCrisis = multi && c.AnyRemoteSiteHasCrisis(out _, out crisisSummary);
+            bool noteOn = (note.Length > 0 && Time.unscaledTime < noteUntil) || hasRemoteCrisis;
+            string shownNote = (note.Length > 0 && Time.unscaledTime < noteUntil) ? note : (hasRemoteCrisis ? "ALERT · " + crisisSummary : "");
             if (noteLabel.gameObject.activeSelf != noteOn) noteLabel.gameObject.SetActive(noteOn);
-            if (noteOn && noteLabel.text != note) noteLabel.text = note;
+            if (noteOn && noteLabel.text != shownNote) noteLabel.text = MainGameUiText.SanitizeForTmp(shownNote);
         }
 
         static int NextFounded(MainGameColony c, int from)

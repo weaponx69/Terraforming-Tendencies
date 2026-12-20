@@ -189,6 +189,7 @@ namespace GameDevTV.RTS.MainGame
             c.lastTerraformNote = LastTerraformNote ?? "";
             c.faith = Faith;
             ShareAcrossCamps(current.colony, c);
+            ShareDecisionWindowsAcrossCamps(current.colony, c);
             // Trade goods that arrived while away (item 18 phase 7).
             if (tgt.InboxMaterials > 0)
             {

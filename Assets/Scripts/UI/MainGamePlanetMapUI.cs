@@ -379,10 +379,12 @@ namespace GameDevTV.RTS.UI
                 var s = c.PlanetSectors[i];
                 var def = s.Def;
                 string where = i == c.ActiveCampIndex ? " · YOU ARE HERE" : "";
-                string status = s.IsHome ? $"HOME CAMP · {c.CampCrewCount(i)} crew{where}"
+                string siteCrisis = c.GetSiteCrisisMarker(i);
+                string crisisTag = string.IsNullOrEmpty(siteCrisis) ? "" : $" · ALERT: {siteCrisis}";
+                string status = s.IsHome ? $"HOME CAMP · {c.CampCrewCount(i)} crew{where}{crisisTag}"
                     : s.Founded ? (s.FloodShifts > 0 ? $"OUTPOST · FLOODED{where}"
                         : def.Specialty == MainGameSectorSpecialty.LowlandBasin && c.Built(MainGamePlanetProject.HigherGround) > 0 ? $"OUTPOST · ON HIGHER GROUND{where}"
-                        : s.Stalled && i != c.ActiveCampIndex ? $"OUTPOST · {s.Crew.Count} crew · OUT OF FOOD" : $"OUTPOST · {c.CampCrewCount(i)} crew{where}")
+                        : s.Stalled && i != c.ActiveCampIndex ? $"OUTPOST · {s.Crew.Count} crew · OUT OF FOOD" : $"OUTPOST · {c.CampCrewCount(i)} crew{where}{crisisTag}")
                     : s.TravelShiftsLeft > 0 ? $"ON THE WAY · {(s.TravelShiftsLeft) * 7} day{((s.TravelShiftsLeft) * 7 == 1 ? "" : "s")}"
                     : c.WhyCannotFoundCamp(i).StartsWith("Too far") ? "Unexplored · too far"
                     : !c.HasVehicle(MainGameColony.VehicleFor(i)) ? $"Unclaimed · needs {MainGameColony.VehicleName(MainGameColony.VehicleFor(i))}"

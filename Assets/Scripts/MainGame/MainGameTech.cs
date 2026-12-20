@@ -124,6 +124,7 @@ namespace GameDevTV.RTS.MainGame
                     if (!Unlocked.Add(b)) continue;
                     log?.Add($"New card from research: {MainGameData.Get(b).DisplayName}.");
                 }
+                EnqueueScientificDiscovery(id);
             }
         }
 

@@ -125,6 +125,7 @@ namespace GameDevTV.RTS.UI
             researchPickerGo.transform.SetParent(rootPanel.transform, false);
             researchPicker = researchPickerGo.AddComponent<MainGameResearchPickerUI>();
             researchPicker.Build(rootPanel.transform);
+            MainGameDecisionWindowUI.EnsureAttached();
         }
 
         GameObject hintBarGo;
@@ -439,6 +440,7 @@ namespace GameDevTV.RTS.UI
             // Full-screen panels (Upgrade, Planet Map) and the report card cover the world: no OnGUI names over them (GB-46).
             if (hud.upgradePanel != null && hud.upgradePanel.IsOpen) return true;
             if (MainGamePlanetMapUI.IsShowing) return true;
+            if (MainGameDecisionWindowUI.IsOpen) return true;
             if (GameOverUI.AnyVisible) return true;
             if (hud.briefing != null && hud.briefing.OverlapsLabelBox(center, halfWidth, halfHeight)) return true;
             if (hud.complaintBubbleRt != null && hud.complaintBubble.activeInHierarchy
@@ -852,12 +854,14 @@ namespace GameDevTV.RTS.UI
         public bool BriefingBlocksClicks =>
             (briefing != null && briefing.IsBlocking)
             || (upgradePanel != null && upgradePanel.IsOpen)
-            || MainGamePlanetMapUI.IsShowing;
+            || MainGamePlanetMapUI.IsShowing
+            || MainGameDecisionWindowUI.IsOpen;
 
         public bool BriefingPointerBlocksWorldAtPointer() =>
             (upgradePanel != null && upgradePanel.PointerBlocksWorldClicks())
             || (briefing != null && briefing.PointerBlocksWorldClicks())
-            || MainGamePlanetMapUI.IsShowing;
+            || MainGamePlanetMapUI.IsShowing
+            || MainGameDecisionWindowUI.IsOpen;
 
         public void RefreshTimeControls()
         {

@@ -403,6 +403,9 @@ namespace GameDevTV.RTS.MainGame
         public int shipCordsLeft = -1;
         // Ship cord tiles paid for the cable job in progress (for refunds). Old slots read 0.
         public int cableJobShipCords = 0;
+        // Frostpunk-style decision windows & scientific discovery queue (per-site, real-time deadlines). Old slots read empty.
+        public List<MainGameDecisionWindowEntry> decisionWindows = new();
+        public List<MainGameDecisionCooldownSave> decisionCooldowns = new();
     }
 
     /// <summary>One world building, so the map shows what the colony owns after a load.</summary>

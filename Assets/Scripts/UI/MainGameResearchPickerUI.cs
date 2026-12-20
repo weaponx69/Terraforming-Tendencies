@@ -13,6 +13,7 @@ namespace GameDevTV.RTS.UI
     public class MainGameResearchPickerUI : MonoBehaviour
     {
         public static MainGameResearchPickerUI Instance { get; private set; }
+        public static bool IsOpen => Instance != null && Instance.panel != null && Instance.panel.activeSelf;
 
         GameObject panel;
         TextMeshProUGUI headerLabel;
