@@ -282,7 +282,17 @@ namespace GameDevTV.RTS.MainGame
         {
             foreach (var mr in root.GetComponentsInChildren<MeshRenderer>(true))
             {
-                if (mr == null || !mr.enabled) continue;
+                if (mr == null) continue;
+                // 2026-12-20: the outpost Command Center's enclosed interior room (BuildingInterior3D) hangs off the Command Post
+                // too; it is not Starship geometry. Disabling it here left the room with no walls, floor or dome when Tab opened it.
+                // If an earlier pass already disabled them, put them back;
+                // the room shows and hides itself by activating or deactivating its objects.
+                if (mr.GetComponentInParent<BuildingInterior3D>(true) != null)
+                {
+                    if (!mr.enabled) mr.enabled = true;
+                    continue;
+                }
+                if (!mr.enabled) continue;
                 if (IsHubChild(mr.transform)) continue;
                 if (mr.gameObject.name.IndexOf("Selection", System.StringComparison.OrdinalIgnoreCase) >= 0) continue;
                 mr.enabled = false;
