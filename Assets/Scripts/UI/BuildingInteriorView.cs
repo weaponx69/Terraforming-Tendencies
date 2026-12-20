@@ -160,11 +160,21 @@ namespace GameDevTV.RTS.UI
             savedCamera = default;
         }
 
+        /// <summary>
+        /// Brian 2026-12-20 (t1403u/t1405u): EXIT (Esc) leaves the interior for good. Ride-along could still be following a
+        /// colonist inside this room (Tab, then left-click the same room), and it reopened the room on the next frame.
+        /// </summary>
+        static void CloseByPlayer()
+        {
+            Close();
+            if (MainGameSpectate.IsActive) MainGameSpectate.Exit(restoreCamera: false);
+        }
+
         public static bool ConsumeEscape()
         {
             if (!IsOpen || PauseMenuUI.IsOpen) return false;
             if (OpenedBySpectate && MainGameSpectate.IsActive) return false; // HGW-183: one Esc leaves ride-along, which closes this room too
-            Close();
+            CloseByPlayer();
             return true;
         }
 
@@ -400,7 +410,7 @@ namespace GameDevTV.RTS.UI
             var exit = Panel("Btn_EXIT (Esc)", row, ExitRed, new Vector2(0.8f, 0.08f), new Vector2(1f, 0.95f), Vector2.zero, Vector2.zero);
             var b = exit.gameObject.AddComponent<Button>();
             b.targetGraphic = exit.GetComponent<Image>();
-            b.onClick.AddListener(Close);
+            b.onClick.AddListener(CloseByPlayer);
             Text("Label", exit, "EXIT (Esc)", 17, White, Vector2.zero, Vector2.one, TextAlignmentOptions.Center).fontStyle = FontStyles.Bold;
             if (FindFirstObjectByType<EventSystem>() == null && Application.isPlaying)
                 new GameObject("EventSystem", typeof(EventSystem), typeof(UnityEngine.InputSystem.UI.InputSystemUIInputModule));

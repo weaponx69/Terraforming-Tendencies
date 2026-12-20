@@ -2209,3 +2209,10 @@ Each stage lists what the player does, what makes it possible, what shows progre
 - Fix: MainGameHUD.KeepHintClearOfBuildingMenu runs each frame. While the open building menu overlaps the bar, the bar narrows to stop 8 px before the menu (or starts after it when the menu is on the left), so the text wraps in the visible part. BuildingContextMenuUI exposes OpenPanelRect and MenuCanvas. Camp step text unchanged.
 - Build: MainGame.csproj 0 errors. Not checked in game.
 - Still open: Hellas Command Post EXIT click did not leave the interior.
+
+## Outpost Command Post: EXIT did not leave, and the EXIT box stayed after Tab (2026-12-20, Brian: "I also could not exit the Hellas command post when clicking exit..." / "The exit building box stays also even when I press tab.")
+- EXIT cause: Tab to a colonist inside opens the room as ride-along (no EXIT box). Left-clicking the same Command Post then switches that open room to the direct view and shows the EXIT box, but ride-along stays active. EXIT closed the room, and on the next frame ride-along opened it again for the colonist still inside. Tab made it go away earlier because it moved to a colonist outside.
+- EXIT box after Tab cause: a room opened by left-click is not owned by ride-along. Tab starts or moves ride-along, and when the followed colonist is not in that room, nothing closed the left-click room, so its EXIT box stayed.
+- Fix: EXIT button and Esc on a direct interior now call CloseByPlayer (BuildingInteriorView.cs), which closes the room and leaves ride-along (restoreCamera false), so it is not reopened. MainGameSpectate.OnEntered (Tab) closes a left-click room that ride-along did not take over for the followed colonist.
+- Earlier fixes unchanged: eye-level camera, scroll kept inside, bunks, Tab limited to current-camp colonists, camp steps, crew rows, hint bar.
+- Build: MainGame.csproj 0 errors. Not checked in game.

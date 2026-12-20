@@ -932,6 +932,11 @@ namespace GameDevTV.RTS.MainGame
             if (!shipCutaway && dot != null && DotHidden()) SetInside(true);
             roomCheckAt = 0f;
             TickIndoorFollow(!shipCutaway && dot != null && DotHidden()); // HGW-182
+            // Brian 2026-12-20 (t1405u): a room the player opened by left-click keeps its EXIT box. If Tab moves to a colonist
+            // who is not in that room, leave it so the box goes away with the interior.
+            if (BuildingInteriorView.IsOpen && !BuildingInteriorView.OpenedBySpectate
+                && !(roomBuilding != null && roomBuilding == BuildingInteriorView.OpenBuilding))
+                BuildingInteriorView.Close(restoreCamera: false);
             ShowPlate(true);
             RefreshPlate(true);
         }
