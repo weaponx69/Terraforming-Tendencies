@@ -882,7 +882,7 @@ namespace GameDevTV.RTS.MainGame
                     return "Build the Deep-Core on the Minerals pad. It does not need power yet.";
                 }
                 case 3:
-                    return "Fit Crew Quarters in the ship to reach 20 beds. A Habitat Dome needs 30 kW, which the Kilopower can't supply.";
+                    return $"Fit Crew Quarters in the ship to reach 20 beds, or build a Modular Habitat Dome (needs {MainGameData.PowerLoadKw(MainGameBuildingId.Habitat)} kW — deploy another Kilopower if the grid is full).";
                 case 4:
                     return "Keep the processor on the Kilopower, or on a Windmill once those unlock.";
                 default:
