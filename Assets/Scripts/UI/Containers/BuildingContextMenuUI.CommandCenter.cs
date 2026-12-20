@@ -288,6 +288,8 @@ namespace GameDevTV.RTS.UI.Containers
                 lab.text = why.Length == 0
                     ? $"{name} ({n} idle at Home Base): {col.CrewTransportPreview(outpost)}"
                     : $"{name} ({n} idle at Home Base): {why}";
+                // Brian 2026-12-20 (t1402u): rows were a fixed 34 px, so wrapped reasons ran over the next rows.
+                FitLabelHeight(lab, btn.GetComponent<LayoutElement>(), 20f, 34f, 10f);
             }
         }
 

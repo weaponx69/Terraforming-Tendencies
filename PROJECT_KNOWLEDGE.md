@@ -2197,3 +2197,9 @@ Each stage lists what the player does, what makes it possible, what shows progre
 - Equatorial Belt: Solar Greenhouse crops and rations, later Equatorial superconducting cables.
 - Research locks unchanged: a step that needs a locked project shows the existing ProjectResearchLockReason text instead. No goal, balance, unlock or time change. Display only.
 - Build: MainGame.csproj and Assembly-CSharp.csproj 0 errors. Not checked in game.
+
+## Outpost crew roles list: overlapping text (2026-12-20, Brian: "Check out the new screenshot I took. The words are all jumbled up.")
+- Cause: each crew role row in the outpost Command Post menu (Hide Crew Roles list) is a menu button with a fixed LayoutElement preferredHeight of 34 px. The long "No crew transport ready..." reasons wrap onto several lines and drew over the next rows and Enter Command Center.
+- Fix (BuildingContextMenuUI.CommandCenter.cs only): after each role row's text is set in RefreshRequestCrewRows, the existing FitLabelHeight sizes the row to its wrapped text (minimum 34 px). Other menu buttons unchanged.
+- Build: MainGame.csproj 0 errors. Not checked in game.
+- Still open, to do one at a time: DO THIS second line at Tharsis appears to start at "Survey Team..." (the text itself contains "Mine here: play"); Hellas Command Post EXIT click did not leave the interior.
