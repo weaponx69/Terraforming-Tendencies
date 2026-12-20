@@ -110,3 +110,20 @@ crashlytics-build.properties
 Assets/.summer/
 Assets/Playtest/
 /Playtests/
+
+# Unity Behavior graphs: Unity rewrites timestamps and internal reference IDs on resave.
+# Brian 2026-12-20: these changes never need to be committed, so stop tracking them.
+/Assets/Units/Attacking Graph.asset
+/Assets/Units/Attacking Graph.asset.meta
+/Assets/Units/Military Unit Graph.asset
+/Assets/Units/Military Unit Graph.asset.meta
+/Assets/Units/Mining Drone/Air Transport Graph.asset
+/Assets/Units/Mining Drone/Air Transport Graph.asset.meta
+/Assets/Units/Move Graph.asset
+/Assets/Units/Move Graph.asset.meta
+/Assets/Units/Worker/Building Sub Graph.asset
+/Assets/Units/Worker/Building Sub Graph.asset.meta
+/Assets/Units/Worker/Gather Sub Graph.asset
+/Assets/Units/Worker/Gather Sub Graph.asset.meta
+/Assets/Units/Worker/Worker BT.asset
+/Assets/Units/Worker/Worker BT.asset.meta
