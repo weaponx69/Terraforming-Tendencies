@@ -61,6 +61,7 @@ namespace GameDevTV.RTS.UI
         public static void Open()
         {
             if (Instance == null || Instance.popup == null) return;
+            if (GameOverUI.AnyVisible || MainMenuUI.IsOpen) return;
             Instance.popup.SetActive(true);
             Instance.nextRefresh = 0f;
         }
@@ -92,7 +93,7 @@ namespace GameDevTV.RTS.UI
         void Update()
         {
             var col = LiveColony();
-            bool covered = MainMenuUI.IsOpen || MainGamePlanetMapUI.IsShowing || MainGameStarshipInterior.IsOpen;
+            bool covered = MainMenuUI.IsOpen || GameOverUI.AnyVisible || MainGamePlanetMapUI.IsShowing || MainGameStarshipInterior.IsOpen;
             if (col == null || covered)
             {
                 if (chip.activeSelf) chip.SetActive(false);
