@@ -366,10 +366,14 @@ namespace GameDevTV.RTS.UI.Containers
 
                 Vector3 screen = cam.WorldToScreenPoint(world);
                 bool inActsColumn = IsInActsColumn(screen);
+                // 2026-12-19 UI fix: sector chips that project into the top banner / camera teach bar showed through
+                // that translucent strip, over the TIME line and beside "Coming up", and over each other. Hide them there.
+                bool inTopHud = IsInTopHudStrip(screen, label.Rect);
                 bool visible = screen.z > 0f
                     && screen.x > -40f && screen.x < Screen.width + 40f
                     && screen.y > -40f && screen.y < Screen.height + 40f
-                    && !inActsColumn;
+                    && !inActsColumn
+                    && !inTopHud;
                 label.Rect.gameObject.SetActive(visible);
                 if (!visible) continue;
 
@@ -429,6 +433,16 @@ namespace GameDevTV.RTS.UI.Containers
                 tmp.enabled = true;
                 return true;
             });
+        }
+
+        /// <summary>True when a sector chip overlaps the top HUD strip: banner (8 + BannerHeight) plus the camera teach bar (16 + 52) and a small gap.</summary>
+        private bool IsInTopHudStrip(Vector3 screen, RectTransform rect)
+        {
+            const float refW = 1920f, refH = 1080f;
+            float scale = Mathf.Pow(Screen.width / refW, 0.5f) * Mathf.Pow(Screen.height / refH, 0.5f);
+            float strip = (MainGameUiLayout.BannerHeight + 8f + 16f + 52f + 6f) * scale;
+            float halfH = (rect != null ? rect.rect.height * 0.5f : 18f) * scale;
+            return screen.y + halfH > Screen.height - strip;
         }
 
         private static bool IsInActsColumn(Vector3 screen)
