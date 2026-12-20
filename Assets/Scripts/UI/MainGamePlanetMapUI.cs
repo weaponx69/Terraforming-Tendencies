@@ -60,6 +60,12 @@ namespace GameDevTV.RTS.UI
         // Item 18 phases 2–7: planetary projects, trade routes and the planet's look.
         readonly List<(Button button, TextMeshProUGUI label)> projectButtons = new();
         TextMeshProUGUI projectsHeader;
+        // 2026-12-19 UI fix: the project list scrolls; rows grow to fit their readable text.
+        RectTransform projectsContent;
+        const float ProjectsViewportTop = 282f;
+        const float ProjectsViewportH = 634f;
+        const float ProjectTitleSize = 17f;
+        const float ProjectBodySize = 14f;
         Button tradeButton;
         TextMeshProUGUI tradeLabel;
         Image mapImage;
@@ -627,7 +633,7 @@ namespace GameDevTV.RTS.UI
                         }
                     }
                     projectButtons[i].button.interactable = canPlace;
-                    projectButtons[i].label.text = MainGameUiText.SanitizeForTmp($"<b>{d.Name}</b> <color=#8fe3a0><b>[{d.Tag}]</b></color>{countGhg}{buildingGhg}\n<size=80%>{d.Effect}. {stateGhg}</size>");
+                    projectButtons[i].label.text = MainGameUiText.SanitizeForTmp($"<b>{d.Name}</b> <color=#8fe3a0><b>[{d.Tag}]</b></color>{countGhg}{buildingGhg}\n<size={ProjectBodySize:0}>{d.Effect}. {stateGhg}</size>");
                     continue;
                 }
                 string why = c.WhyCannotStartProject(p);
@@ -640,11 +646,31 @@ namespace GameDevTV.RTS.UI
                 if (c.TerraformChapterActive)
                     state += $" <color=#FF9A5A>Risk {pr.Chance * 100f:0}% {MainGameHazardData.HazardName(pr.Hazard)} ({MainGameHazardData.ImpendingLeadShifts * 7} days' warning{(pr.Strain > 0 ? ", ↑ " + MainGameHazardData.StrainName(pr.Category) : "")})</color>";
                 projectButtons[i].button.interactable = why.Length == 0;
-                projectButtons[i].label.text = MainGameUiText.SanitizeForTmp($"<b>{d.Name}</b> <color=#8fe3a0><b>[{d.Tag}]</b></color>{count}{building}\n<size=80%>{d.Effect}. {state}</size>");
+                projectButtons[i].label.text = MainGameUiText.SanitizeForTmp($"<b>{d.Name}</b> <color=#8fe3a0><b>[{d.Tag}]</b></color>{count}{building}\n<size={ProjectBodySize:0}>{d.Effect}. {state}</size>");
             }
+            LayoutProjectRows();
             tradeButton.gameObject.SetActive(outpost);
             if (outpost)
                 tradeLabel.text = MainGameUiText.SanitizeForTmp(c.TradeRouteText(selected) + "  (click to change)");
+        }
+
+        /// <summary>Sizes each project row to its text (never below a readable minimum) and stacks the rows in the scroll content.</summary>
+        void LayoutProjectRows()
+        {
+            if (projectsContent == null) return;
+            float y = 0f;
+            for (int i = 0; i < projectButtons.Count; i++)
+            {
+                var label = projectButtons[i].label;
+                var rt = (RectTransform)projectButtons[i].button.transform;
+                float textW = rt.sizeDelta.x - 12f;
+                float pref = label.GetPreferredValues(label.text, textW, 0f).y;
+                float h = Mathf.Max(58f, Mathf.Ceil(pref) + 10f);
+                rt.sizeDelta = new Vector2(rt.sizeDelta.x, h);
+                rt.anchoredPosition = new Vector2(0f, -y);
+                y += h + 4f;
+            }
+            projectsContent.sizeDelta = new Vector2(0f, Mathf.Max(0f, y - 4f));
         }
 
         void StartProject(int index)
@@ -847,20 +873,37 @@ namespace GameDevTV.RTS.UI
             projectsHeader.enableAutoSizing = true;
             projectsHeader.fontSizeMin = 9f;
             projectsHeader.fontSizeMax = 16f;
+            // 2026-12-19 UI fix: 15 projects squeezed into ~40 px rows shrank the text to ~8 px and ran lines together.
+            // Rows are now tall enough for readable text, and the list scrolls (mouse wheel or drag) inside a masked viewport.
+            var viewport = new GameObject("Projects Viewport", typeof(RectTransform), typeof(Image), typeof(RectMask2D), typeof(ScrollRect));
+            viewport.transform.SetParent(pbox.transform, false);
+            var vrt = viewport.GetComponent<RectTransform>();
+            vrt.anchorMin = vrt.anchorMax = vrt.pivot = new Vector2(0.5f, 0.5f);
+            vrt.sizeDelta = new Vector2(600f, ProjectsViewportH);
+            vrt.anchoredPosition = new Vector2(0f, ProjectsViewportTop - ProjectsViewportH * 0.5f);
+            viewport.GetComponent<Image>().color = new Color(0f, 0f, 0f, 0.01f);
+            var content = new GameObject("Projects Content", typeof(RectTransform));
+            content.transform.SetParent(viewport.transform, false);
+            projectsContent = content.GetComponent<RectTransform>();
+            projectsContent.anchorMin = new Vector2(0f, 1f); projectsContent.anchorMax = new Vector2(1f, 1f); projectsContent.pivot = new Vector2(0.5f, 1f);
+            projectsContent.offsetMin = new Vector2(0f, -ProjectsViewportH); projectsContent.offsetMax = Vector2.zero;
+            var scroll = viewport.GetComponent<ScrollRect>();
+            scroll.viewport = vrt;
+            scroll.content = projectsContent;
+            scroll.horizontal = false;
+            scroll.vertical = true;
+            scroll.movementType = ScrollRect.MovementType.Clamped;
+            scroll.scrollSensitivity = 30f;
             int projCount = MainGameWorksData.Projects.Length;
-            float projAvail = 636f;
-            float projStep = projAvail / Math.Max(1, projCount);
-            float projBtnH = Mathf.Max(34f, projStep - 2f);
-            float projTopY = 282f - projBtnH * 0.5f;
             for (int i = 0; i < projCount; i++)
             {
                 int idx = i;
-                var pb = MakeButton(pbox.transform, "Project " + MainGameWorksData.Projects[i].Name + " Button", MainGameWorksData.Projects[i].Name,
-                    new Vector2(0.5f, 0.5f), new Vector2(0f, projTopY - i * projStep), new Vector2(590f, projBtnH), new Color(0.16f, 0.24f, 0.32f, 1f), () => StartProject(idx), 13f, out var pl);
-                pl.alignment = TextAlignmentOptions.Left;
-                pl.enableAutoSizing = true;
-                pl.fontSizeMin = 8f;
-                pl.fontSizeMax = 13f;
+                var pb = MakeButton(content.transform, "Project " + MainGameWorksData.Projects[i].Name + " Button", MainGameWorksData.Projects[i].Name,
+                    new Vector2(0.5f, 1f), new Vector2(0f, -i * 70f), new Vector2(574f, 66f), new Color(0.16f, 0.24f, 0.32f, 1f), () => StartProject(idx), ProjectTitleSize, out var pl);
+                pl.alignment = TextAlignmentOptions.TopLeft;
+                pl.enableAutoSizing = false;
+                pl.fontSize = ProjectTitleSize;
+                pl.overflowMode = TextOverflowModes.Overflow;
                 projectButtons.Add((pb, pl));
             }
             tradeButton = MakeButton(pbox.transform, "Trade Route Button", "Trade route", new Vector2(0.5f, 0.5f), new Vector2(0f, -385f),
