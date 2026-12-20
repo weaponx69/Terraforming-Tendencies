@@ -2216,3 +2216,10 @@ Each stage lists what the player does, what makes it possible, what shows progre
 - Fix: EXIT button and Esc on a direct interior now call CloseByPlayer (BuildingInteriorView.cs), which closes the room and leaves ride-along (restoreCamera false), so it is not reopened. MainGameSpectate.OnEntered (Tab) closes a left-click room that ride-along did not take over for the followed colonist.
 - Earlier fixes unchanged: eye-level camera, scroll kept inside, bunks, Tab limited to current-camp colonists, camp steps, crew rows, hint bar.
 - Build: MainGame.csproj 0 errors. Not checked in game.
+
+## Camp switching box can be dragged (2026-12-20, Brian: "Can we make the base box moveable? ..." then "Just do the camp switching box.")
+- Scope: only the top-right camp switching box ("CAMP: <name>", Home, Next camp, Planet Map), MainGameCampSwitcherUI.cs. The building menu, STATUS box, EXIT box and other popups are not draggable.
+- Change: new MainGameCampSwitcherDrag (same file) on the camp box. Drag with the left mouse button from the "CAMP:" title or any empty part of the box. A drag starts only after the pointer moves past the EventSystem drag threshold, and starting a drag cancels the pending click, so dragging from a button does not press Home, Next camp or Planet Map.
+- The box is clamped fully on screen after each drag and whenever the window or box size changes. The camp switcher does not reposition the box itself, so the dragged spot stays until Play stops.
+- World input: a left press that starts on the box is already treated as UI (wasMouseDownOnUI), so dragging it does not select or box-select in the world.
+- Build: MainGame.csproj 0 errors. Not checked in game.

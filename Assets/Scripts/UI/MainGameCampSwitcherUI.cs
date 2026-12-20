@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using GameDevTV.RTS.MainGame;
 using TMPro;
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.UI;
 
 namespace GameDevTV.RTS.UI
@@ -76,6 +77,7 @@ namespace GameDevTV.RTS.UI
             nextButton = MakeButton(panel.transform, "NextCampButton", "Next camp >", NextCamp, out nextLabel);
             mapButton = MakeButton(panel.transform, "CampPlanetMapButton", "Planet Map", () => MainGamePlanetMapUI.Open(), out _);
             noteLabel = MakeText(panel.transform, "CampNote", "", 14f, new Color(1f, 0.6f, 0.5f, 1f), 22f);
+            panel.AddComponent<MainGameCampSwitcherDrag>();
             panel.SetActive(false);
         }
 
@@ -195,5 +197,89 @@ namespace GameDevTV.RTS.UI
             nextTick = 0f;
         }
     }
-}
 
+    /// <summary>
+    /// Lets the player drag the camp switching box (Brian 2026-12-20: "Just do the camp switching box.").
+    /// Grab the "CAMP:" title or any empty part of the box and drag. Buttons keep their normal clicks: a drag only
+    /// starts after the pointer moves past the EventSystem drag threshold, and a drag cancels the pending click.
+    /// The box stays fully on screen. The camp switcher never repositions the box itself, so a drag is kept.
+    /// </summary>
+    public sealed class MainGameCampSwitcherDrag : MonoBehaviour, IBeginDragHandler, IDragHandler, IEndDragHandler
+    {
+        /// <summary>True while the player is dragging the camp switching box.</summary>
+        public static bool IsDragging { get; private set; }
+
+        RectTransform rt;
+        RectTransform parent;
+        Vector2 grabOffset;
+        bool dragging;
+
+        void Awake()
+        {
+            rt = (RectTransform)transform;
+            parent = rt.parent as RectTransform;
+        }
+
+        bool PointerInParent(PointerEventData e, out Vector2 local)
+        {
+            local = Vector2.zero;
+            return parent != null && RectTransformUtility.ScreenPointToLocalPointInRectangle(
+                parent, e.position, e.pressEventCamera, out local);
+        }
+
+        Vector2 PivotInParent() => parent.InverseTransformPoint(rt.position);
+
+        public void OnBeginDrag(PointerEventData e)
+        {
+            if (e.button != PointerEventData.InputButton.Left) return;
+            if (!PointerInParent(e, out var local)) return;
+            grabOffset = PivotInParent() - local;
+            dragging = true;
+            IsDragging = true;
+        }
+
+        public void OnDrag(PointerEventData e)
+        {
+            if (!dragging) return;
+            if (!PointerInParent(e, out var local)) return;
+            rt.anchoredPosition += (local + grabOffset) - PivotInParent();
+            ClampToParent();
+        }
+
+        public void OnEndDrag(PointerEventData e)
+        {
+            if (!dragging) return;
+            dragging = false;
+            IsDragging = false;
+            ClampToParent();
+        }
+
+        void OnDisable()
+        {
+            if (!dragging) return;
+            dragging = false;
+            IsDragging = false;
+        }
+
+        void LateUpdate()
+        {
+            // Keep the box on screen if the window or the box size changes (buttons appear or disappear).
+            ClampToParent();
+        }
+
+        void ClampToParent()
+        {
+            if (parent == null || rt == null) return;
+            var b = RectTransformUtility.CalculateRelativeRectTransformBounds(parent, rt);
+            Rect pr = parent.rect;
+            Vector2 shift = Vector2.zero;
+            if (b.size.x >= pr.width) shift.x = pr.center.x - b.center.x;
+            else if (b.min.x < pr.xMin) shift.x = pr.xMin - (float)b.min.x;
+            else if (b.max.x > pr.xMax) shift.x = pr.xMax - (float)b.max.x;
+            if (b.size.y >= pr.height) shift.y = pr.center.y - b.center.y;
+            else if (b.min.y < pr.yMin) shift.y = pr.yMin - (float)b.min.y;
+            else if (b.max.y > pr.yMax) shift.y = pr.yMax - (float)b.max.y;
+            if (shift.sqrMagnitude > 0.0001f) rt.anchoredPosition += shift;
+        }
+    }
+}
