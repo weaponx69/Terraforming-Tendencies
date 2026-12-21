@@ -57,8 +57,8 @@ namespace GameDevTV.RTS.UI
         // edge (track + playhead tick + small event ticks). Moving the cursor to the bottom edge (about 30 px zone)
         // expands the full strip with hint and HOLD SPEED row; leaving it collapses again after a short grace delay.
         // Holding / scrubbing the bar keeps it expanded. Layout of cards etc. still uses the full TimelineStripHeight.
-        public const float MinimalHeight = 8f;
-        const float MinimalHoverZone = 30f;
+        public static float MinimalHeight => MainGameUiLayout.ObjectiveUnderCardsHeight; // t1485u: same height as the DO THIS bar (44)
+        const float MinimalHoverZone = 48f; // covers the whole 44-unit minimal bar
         const float MinimalLeaveGrace = 0.25f;
         public static bool MinimalActive { get; private set; }
         const float MinimalAnimSpeed = 700f; // px/s: ~0.15 s between the thin line and the full strip
@@ -75,6 +75,7 @@ namespace GameDevTV.RTS.UI
         bool minimalInit;
         float lastOverTime = -10f;
         static Sprite tickSprite;
+        RectTransform minimalTrack;
 
         /// <summary>Speed a timeline hold runs the clock at (picked on the strip's HOLD SPEED row).</summary>
         /// <summary>
@@ -913,6 +914,22 @@ namespace GameDevTV.RTS.UI
             foreach (Transform ch in root)
                 if (ch.name.StartsWith("Battery", System.StringComparison.Ordinal)) ch.gameObject.SetActive(!on);
             foreach (var t in minimalTicks) if (t != null) t.SetActive(on);
+            if (on && minimalTrack == null)
+            {
+                var tg = new GameObject("MinimalTrack", typeof(RectTransform), typeof(Image));
+                tg.transform.SetParent(root, false);
+                var ti = tg.GetComponent<Image>();
+                ti.color = new Color(0.30f, 0.42f, 0.56f, 0.55f);
+                ti.raycastTarget = false;
+                minimalTrack = (RectTransform)tg.transform;
+                minimalTrack.anchorMin = new Vector2(0f, 0.5f);
+                minimalTrack.anchorMax = new Vector2(1f, 0.5f);
+                minimalTrack.pivot = new Vector2(0.5f, 0.5f);
+                minimalTrack.offsetMin = new Vector2(8f, -1.5f);
+                minimalTrack.offsetMax = new Vector2(-8f, 1.5f);
+                tg.transform.SetSiblingIndex(playheadRt != null ? playheadRt.GetSiblingIndex() : root.childCount - 1);
+            }
+            if (minimalTrack != null) minimalTrack.gameObject.SetActive(on);
             if (hoverZone != null) hoverZone.gameObject.SetActive(on);
         }
 
@@ -944,8 +961,8 @@ namespace GameDevTV.RTS.UI
                     img.raycastTarget = false;
                     var rt = (RectTransform)go.transform;
                     rt.anchorMin = rt.anchorMax = new Vector2(0f, 0f);
-                    rt.pivot = new Vector2(0.5f, 0f);
-                    rt.sizeDelta = new Vector2(3f, MinimalHeight - 2f);
+                    rt.pivot = new Vector2(0.5f, 0.5f);
+                    rt.sizeDelta = new Vector2(3f, 18f);
                     minimalTicks.Add(go);
                 }
                 var tick = minimalTicks[n++];
@@ -956,7 +973,7 @@ namespace GameDevTV.RTS.UI
                 timg.color = c;
                 var trt = (RectTransform)tick.transform;
                 // jobRow is inset 8 px from the strip edges.
-                trt.anchoredPosition = new Vector2(x + 8f, 1f);
+                trt.anchoredPosition = new Vector2(x + 8f, MinimalHeight * 0.5f);
                 if (!tick.activeSelf) tick.SetActive(true);
             }
             for (int i = n; i < minimalTicks.Count; i++)
