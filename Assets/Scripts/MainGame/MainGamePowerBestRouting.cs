@@ -412,8 +412,17 @@ namespace GameDevTV.RTS.MainGame
             }
             if (sum.SplitGridShortKw > 0 && sum.OffShipSpareKw > 0)
                 return $"Apply Best Route: Link +{sum.OffShipSpareKw} kW Grid";
-            if (sum.UnconnectedConsumers.Count > 0 && sum.ColonyNetKw >= 0)
-                return $"Apply Best Route: Cable {BuildingNameOn(sum.UnconnectedConsumers[0])}";
+            if (sum.UnconnectedConsumers.Count > 0)
+            {
+                int u = sum.UnconnectedConsumers[0];
+                int needKw = Math.Max(1, LoadKwFor(Board.At(u).Building));
+                // Only promise "Cable <building>" when a grid actually has spare kW to feed it;
+                // otherwise clicking will add a generator, so label the button honestly.
+                if (sum.ColonyNetKw >= needKw && sum.ColonyShortKw == 0)
+                    return $"Apply Best Route: Cable {BuildingNameOn(u)}";
+                int shortKw = Math.Max(sum.ColonyShortKw, Math.Max(1, needKw - Math.Max(0, sum.ColonyNetKw)));
+                return $"Apply Best Route: Add {GeneratorName(PickGeneratorForShortfall(shortKw, out _))} (for {BuildingNameOn(u)})";
+            }
             if (sum.ColonyShortKw > 0)
                 // HGW-200: never preview shutting buildings off; the shortfall is solved by adding a generator.
                 return "Apply Best Route: Add " + GeneratorName(PickGeneratorForShortfall(sum.ColonyShortKw, out _));

@@ -1543,9 +1543,13 @@ namespace GameDevTV.RTS.MainGame
                     if (card is UnlockBuildingCardSO unlock) Add(unlock.buildingToUnlock);
             foreach (var d in Resources.LoadAll<BuildingSO>("Buildings")) Add(d);
             foreach (var d in Resources.FindObjectsOfTypeAll<BuildingSO>()) Add(d);
-            // PK item 67: the Waste Recycler card is loaded from Resources, so a loaded save always finds its definition.
+            // Load Resources/Cards unlock cards too so every building definition (Aquifer, Waste Recycler, etc.) is always resolvable on camp switch / save load.
+            foreach (var card in Resources.LoadAll<GameDevTV.RTS.Player.UnlockBuildingCardSO>("Cards"))
+                if (card != null) Add(card.buildingToUnlock);
             var wasteCard = Resources.Load<GameDevTV.RTS.Player.UnlockBuildingCardSO>("Cards/WasteRecyclerCard");
             if (wasteCard != null) Add(wasteCard.buildingToUnlock);
+            var aquiferCard = Resources.Load<GameDevTV.RTS.Player.UnlockBuildingCardSO>("Cards/WaterIceAquiferCard");
+            if (aquiferCard != null) Add(aquiferCard.buildingToUnlock);
             return defs;
         }
 
@@ -1580,9 +1584,51 @@ namespace GameDevTV.RTS.MainGame
                 job.RestoreFromSave(w.finished, w.localWeeks);
                 BlueprintDraftManager.LockBuilding(def.Name);
             }
+            ReconcileMissingTileBuildingVisuals(defs);
             MainGameConstruction.ReconcileActiveJobs();
             MainGameBuildingRegistry.Invalidate();
             MainGamePowerCableVisuals.Refresh(this);
+        }
+
+        /// <summary>
+        /// Ensure every finished non-cable/non-CommandPost building on Colony.Board.Tiles has a live world visual.
+        /// Heals camps (e.g. Hellas Lowlands Ice Aquifers) whose tile state recorded a finished building that was
+        /// missing from snapshot.buildings on camp switch or save load.
+        /// </summary>
+        void ReconcileMissingTileBuildingVisuals(Dictionary<string, BuildingSO> defs)
+        {
+            if (Colony == null || Colony.Board == null || defs == null) return;
+            var byId = new Dictionary<MainGameBuildingId, BuildingSO>();
+            foreach (var kv in defs)
+            {
+                if (kv.Value == null) continue;
+                if (MainGameCardMap.TryGetMainGameId(kv.Value, out var bid) && !byId.ContainsKey(bid))
+                    byId[bid] = kv.Value;
+            }
+            foreach (var t in Colony.Board.Tiles)
+            {
+                if (t == null || t.Building == MainGameBuildingId.None
+                    || t.Building == MainGameBuildingId.CommandPost
+                    || t.Building == MainGameBuildingId.PowerCable)
+                    continue;
+                if (!TryGetCell(t.Index, out var cell)) continue;
+                Vector3 pos = ColonyTileGrid.SnapToCellCenterXZ(ColonyTileGrid.CellToWorldOnGround(cell));
+                if (!byId.TryGetValue(t.Building, out var def) || def == null || def.Prefab == null) continue;
+                string key = DefinitionKey(def);
+                if (HasPlayerBuildingNear(key, pos)) continue;
+                var go = Object.Instantiate(def.Prefab, pos, Quaternion.identity);
+                if (!go.TryGetComponent(out BaseBuilding building))
+                {
+                    Destroy(go);
+                    continue;
+                }
+                building.BindBuildingDefinition(def);
+                int weeks = Mathf.Max(1, MainGameData.Get(t.Building).BuildWeeks);
+                var job = go.AddComponent<MainGameConstruction>();
+                job.Begin(Owner.Player1, weeks);
+                job.RestoreFromSave(true, weeks);
+                BlueprintDraftManager.LockBuilding(def.Name);
+            }
         }
 
         static bool HasPlayerBuildingNear(string key, Vector3 pos)
