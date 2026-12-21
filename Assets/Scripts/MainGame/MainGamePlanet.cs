@@ -87,6 +87,8 @@ namespace GameDevTV.RTS.MainGame
         public int BgIce;
         /// <summary>Materials this camp's Regolith Processors made in its last shift in view (PK 25 (a)); they keep working while you are away.</summary>
         public int BgMaterials;
+        /// <summary>Weekly rations this camp's Solar Greenhouses and Hydroponic Racks grow while you are away.</summary>
+        public int BgRations;
         /// <summary>Realistic terraforming (2026-12-19): Greenhouse-Gas Factories at this camp while inactive.</summary>
         public int BgGhgCount;
         public int BgGhgPowered;
@@ -120,6 +122,7 @@ namespace GameDevTV.RTS.MainGame
         public float bgAir;
         public int bgIce;
         public int bgMaterials;
+        public int bgRations;
         public int bgGhgCount;
         public int bgGhgPowered;
         public int bgGhgSites;
@@ -334,6 +337,8 @@ namespace GameDevTV.RTS.MainGame
                     continue;
                 }
                 if (s.Crew.Count == 0) continue;
+                int grown = RemoteWeeklyFoodYield(s);
+                if (grown > 0) s.Rations += grown;
                 int eat = s.Crew.Count * MainGameData.RationsPerColonistPerDay * (int)MainGameColonyTime.DaysPerWeek;
                 if (s.Rations < eat)
                 {
@@ -360,6 +365,52 @@ namespace GameDevTV.RTS.MainGame
             }
         }
 
+        /// <summary>
+        /// Weekly rations grown by an inactive camp's Solar Greenhouses and Hydroponic Racks.
+        /// Falls back to reading the stored camp snapshot so older saves (before BgRations was saved) still grow food.
+        /// </summary>
+        int RemoteWeeklyFoodYield(MainGamePlanetSector s)
+        {
+            if (s == null || s.Crew.Count == 0) return 0;
+            if (s.BgRations > 0) return s.BgRations;
+            var snap = StoredCampSnapshot(s);
+            var col = snap?.colony;
+            if (col == null) return 0;
+            int total = 0;
+            static int RackYield(int state, int level, bool noWater)
+            {
+                if (state != 2 || noWater) return 0;
+                return level >= 3 ? MainGameData.HydroRackRationsMk3
+                    : level == 2 ? MainGameData.HydroRackRationsMk2
+                    : MainGameData.HydroRackRationsPerWeek;
+            }
+            total += RackYield(col.hydroRackState, col.hydroRackLevel, col.hydroRackNoWater);
+            total += RackYield(col.hydroRack2State, col.hydroRack2Level, col.hydroRack2NoWater);
+            int ghCount = 0;
+            if (col.tiles != null)
+            {
+                for (int i = 0; i < col.tiles.Count; i++)
+                {
+                    var t = col.tiles[i];
+                    if (t != null && t.building == (int)MainGameBuildingId.Greenhouse && !t.broken)
+                        ghCount++;
+                }
+            }
+            int staffed = Math.Min(ghCount, s.Crew.Count);
+            if (staffed > 0)
+            {
+                bool hasGrower = false;
+                for (int i = 0; i < s.Crew.Count; i++)
+                {
+                    if (s.Crew[i] != null && (((ColonistTrait)s.Crew[i].traits) & ColonistTrait.Grower) != 0)
+                    { hasGrower = true; break; }
+                }
+                int perGh = hasGrower ? MainGameData.GreenhouseRationsPerWeek : Math.Max(1, MainGameData.GreenhouseRationsPerWeek / 2);
+                total += staffed * perGh;
+            }
+            return total;
+        }
+
         public void AppendPlanetSummary(StringBuilder sb)
         {
             if (sb == null) return;
@@ -378,7 +429,7 @@ namespace GameDevTV.RTS.MainGame
                 var save = new MainGamePlanetSectorSave
                 {
                     index = s.Index, founded = s.Founded, foundedWeek = s.FoundedWeek, rations = s.Rations, stalled = s.Stalled,
-                    seed = s.Seed, snapshotJson = s.SnapshotJson ?? "", bgHeat = s.BgHeat, bgAir = s.BgAir, bgIce = s.BgIce, bgMaterials = s.BgMaterials,
+                    seed = s.Seed, snapshotJson = s.SnapshotJson ?? "", bgHeat = s.BgHeat, bgAir = s.BgAir, bgIce = s.BgIce, bgMaterials = s.BgMaterials, bgRations = s.BgRations,
                     bgGhgCount = s.BgGhgCount, bgGhgPowered = s.BgGhgPowered, bgGhgSites = s.BgGhgSites,
                     route = s.RouteTarget + 1, inboxMaterials = s.InboxMaterials, inboxIce = s.InboxIce, floodShifts = s.FloodShifts,
                     travelShiftsLeft = s.TravelShiftsLeft
@@ -412,6 +463,7 @@ namespace GameDevTV.RTS.MainGame
                 s.BgAir = save.bgAir;
                 s.BgIce = save.bgIce;
                 s.BgMaterials = save.bgMaterials;
+                s.BgRations = save.bgRations;
                 s.BgGhgCount = save.bgGhgCount;
                 s.BgGhgPowered = save.bgGhgPowered;
                 s.BgGhgSites = save.bgGhgSites;

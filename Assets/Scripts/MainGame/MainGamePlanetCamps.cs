@@ -149,6 +149,7 @@ namespace GameDevTV.RTS.MainGame
             src.BgAir = AirProducedThisWeek * MainGameData.TerraformAtmospherePerAir;
             src.BgIce = IceHarvestedThisWeek;
             src.BgMaterials = RegolithMaterialsThisWeek;
+            src.BgRations = ForecastFoodYield();
             src.BgGhgCount = GhgFactoryCountHere;
             src.BgGhgPowered = GhgFactoryPoweredCountHere;
             src.BgGhgSites = GhgFactorySitesCountHere;

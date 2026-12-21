@@ -1184,7 +1184,7 @@ namespace GameDevTV.RTS.MainGame
                 log.Add($"Food short — {hungryPeople} colonist{(hungryPeople == 1 ? "" : "s")} went hungry up to {worstDays} day{(worstDays == 1 ? "" : "s")}.");
                 MainGameRadioChatter.OnLowFood(this);
             }
-            else if (AvailableRations < weekNeed * 2)
+            else if (AvailableRations < weekNeed * 2 && ForecastFoodYield() < weekNeed)
             {
                 float weeks = AvailableRations / (float)weekNeed;
                 log.Add($"Rations low — {AvailableRations} left, about {weeks * 7f:0.#} days.");
