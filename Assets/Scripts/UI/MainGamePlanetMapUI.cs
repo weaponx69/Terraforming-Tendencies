@@ -138,6 +138,14 @@ namespace GameDevTV.RTS.UI
                 RefreshNextStep(c);
             }
             if (IsShowing && c != null) TickConvoyDots(c);
+            // t1484u: lower-right cluster bottom row stays aligned with the card bottoms as the timeline auto-hides/expands.
+            if (openButton != null)
+            {
+                var obrt = (RectTransform)openButton.transform;
+                float wantY = MainGameUiLayout.LiveCardBottomMargin;
+                if (!Mathf.Approximately(obrt.anchoredPosition.y, wantY))
+                    obrt.anchoredPosition = new Vector2(obrt.anchoredPosition.x, wantY);
+            }
             if (canOpen && openLabel != null)
             {
                 string want = c.ActiveCampIndex == 0 ? "Planet Map" : "Planet Map · " + c.ActiveCamp.Def.Name;
@@ -884,7 +892,7 @@ namespace GameDevTV.RTS.UI
 
             // Lower-right chrome cluster (Brian 2026-12-21): bottom right, above the timeline, left of the Details chip.
             openButton = MakeButton(transform, "Planet Map Button", "Planet Map", new Vector2(1f, 0f),
-                new Vector2(-(12f + 104f + 6f + 132f + 6f), MainGameUiLayout.TimelineStripHeight + 8f),
+                new Vector2(-(12f + 104f + 6f + 132f + 6f), MainGameUiLayout.LiveCardBottomMargin),
                 new Vector2(280f, 34f), new Color(0.15f, 0.32f, 0.5f, 0.95f), Open, 18f, out openLabel).gameObject;
             openButton.SetActive(false);
             if (openLabel != null)

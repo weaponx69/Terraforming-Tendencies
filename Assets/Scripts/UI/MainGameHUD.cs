@@ -129,6 +129,45 @@ namespace GameDevTV.RTS.UI
         }
 
         GameObject hintBarGo;
+        /// <summary>DO THIS bar is on screen (it then reserves room under the cards).</summary>
+        public bool ObjectiveStripShown => hintBarGo != null && hintBarGo.activeInHierarchy;
+
+        /// <summary>Objective line under the cards + bottom dock follows the auto-hide timeline (Brian 2026-12-21, t1484u).
+        /// Runs every frame so the DO THIS bar, lower-right cluster and Status pill slide with the timeline.</summary>
+        void SyncBottomDockFollow()
+        {
+            float cardBottom = MainGameUiLayout.LiveCardBottomMargin;
+            if (hintBarGo != null)
+            {
+                var hrt = (RectTransform)hintBarGo.transform;
+                float y0 = MainGameUiLayout.ObjectiveStripBottomY;
+                float y1 = y0 + MainGameUiLayout.ObjectiveUnderCardsHeight;
+                if (!Mathf.Approximately(hrt.offsetMin.y, y0) || !Mathf.Approximately(hrt.offsetMax.y, y1))
+                {
+                    hrt.offsetMin = new Vector2(hrt.offsetMin.x, y0);
+                    hrt.offsetMax = new Vector2(hrt.offsetMax.x, y1);
+                }
+            }
+            float rowY = cardBottom;
+            if (statsChromeGo != null && !statsDetailExpanded)
+            {
+                var srt = (RectTransform)statsChromeGo.transform;
+                if (srt.anchorMin.y == 0f && !Mathf.Approximately(srt.anchoredPosition.y, rowY))
+                    srt.anchoredPosition = new Vector2(srt.anchoredPosition.x, rowY);
+            }
+            if (chromeChipGo != null)
+            {
+                var crt = (RectTransform)chromeChipGo.transform;
+                if (!Mathf.Approximately(crt.anchoredPosition.y, rowY))
+                    crt.anchoredPosition = new Vector2(crt.anchoredPosition.x, rowY);
+            }
+            if (fpsChromeGo != null)
+            {
+                var frt = (RectTransform)fpsChromeGo.transform;
+                if (!Mathf.Approximately(frt.anchoredPosition.y, rowY))
+                    frt.anchoredPosition = new Vector2(frt.anchoredPosition.x, rowY);
+            }
+        }
 
         /// <summary>
         /// Brian 2026-12-20 (t1402u): the building menu draws above the hint bar, and the bar ran under it, so the
@@ -142,7 +181,8 @@ namespace GameDevTV.RTS.UI
             var parent = rt != null ? rt.parent as RectTransform : null;
             if (parent == null) return;
             float left = LeftHudInset - 10f;
-            float right = -(StatsPanelWidth + 16f);
+            // DO THIS bar now sits under the cards (t1484u); the lower-right cluster is above it, so it can span the width.
+            float right = -16f;
 
             var menu = GameDevTV.RTS.UI.Containers.BuildingContextMenuUI.Instance;
             var panel = menu != null ? menu.OpenPanelRect : null;
@@ -204,6 +244,7 @@ namespace GameDevTV.RTS.UI
                 return;
             }
             SyncHintBarVisibility();
+            SyncBottomDockFollow();
             KeepHintClearOfBuildingMenu();
 
             if (rootPanel != null) rootPanel.SetActive(true);
@@ -1410,7 +1451,8 @@ namespace GameDevTV.RTS.UI
         void SyncStatusBoxBounds()
         {
             if (statusBox == null || rootPanel == null) return;
-            float bottom = AboveCardDockY + MainGameUiLayout.HintBarHeight + 8f + MainGameRadioChatterUI.ReservedHeight;
+            // t1484u: the DO THIS bar moved under the cards, so the Status pill sits just above the card tops and follows them.
+            float bottom = MainGameUiLayout.LiveCardDockTopY + 8f + MainGameRadioChatterUI.ReservedHeight;
             float rootH = ((RectTransform)rootPanel.transform).rect.height;
             if (rootH < 1f) rootH = 1080f;
             // Banner (8 + BannerHeight) + gap + camera teach bar (52) + gap.
@@ -1728,8 +1770,9 @@ namespace GameDevTV.RTS.UI
             hintBarRt.anchorMin = new Vector2(0f, 0f);
             hintBarRt.anchorMax = new Vector2(1f, 0f);
             hintBarRt.pivot = new Vector2(0.5f, 0f);
-            hintBarRt.offsetMin = new Vector2(LeftHudInset - 10f, AboveCardDockY);
-            hintBarRt.offsetMax = new Vector2(-(StatsPanelWidth + 16f), AboveCardDockY + MainGameUiLayout.HintBarHeight);
+            // t1484u: DO THIS line moved under the hand cards, just above the timeline.
+            hintBarRt.offsetMin = new Vector2(LeftHudInset - 10f, MainGameUiLayout.ObjectiveStripBottomY);
+            hintBarRt.offsetMax = new Vector2(-16f, MainGameUiLayout.ObjectiveStripBottomY + MainGameUiLayout.ObjectiveUnderCardsHeight);
 
             hintText = MakeLabel(hintBarGo.transform, "Hint", 17, TextAlignmentOptions.MidlineLeft,
                 new Vector2(0f, 0f), new Vector2(1f, 1f), Vector2.zero, Vector2.zero);
@@ -1746,7 +1789,10 @@ namespace GameDevTV.RTS.UI
             hintRt.anchorMax = new Vector2(1f, 1f);
             hintRt.offsetMin = new Vector2(12f, 4f);
             hintRt.offsetMax = new Vector2(-12f, -4f);
-            hintText.maxVisibleLines = 4;
+            hintText.maxVisibleLines = 2;
+            hintText.enableAutoSizing = true;
+            hintText.fontSizeMax = 17f;
+            hintText.fontSizeMin = 12f;
 
             // First-run camera teaching bar (middle-mouse pan, right-mouse look); Brian t406u, 2026-12-10.
             var camTeachGo = new GameObject("CameraTeach", typeof(RectTransform));
@@ -1755,7 +1801,7 @@ namespace GameDevTV.RTS.UI
 
             // Status feed: dismissible scrollbox on the left, fully ABOVE the yellow hint bar (bar spans AboveCardDockY..+100).
             statusBox = MainGameStatusScrollbox.Build(rootPanel.transform, 16f,
-                AboveCardDockY + MainGameUiLayout.HintBarHeight + 8f + MainGameRadioChatterUI.ReservedHeight);
+                MainGameUiLayout.LiveCardDockTopY + 8f + MainGameRadioChatterUI.ReservedHeight);
 
             BuildComplaintBubble(rootPanel.transform);
 

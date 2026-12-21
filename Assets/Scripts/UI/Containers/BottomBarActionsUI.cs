@@ -355,10 +355,22 @@ namespace GameDevTV.RTS.UI.Containers
             ApplyScrollOffset();
         }
 
+        /// <summary>Slide the hand dock down/up with the auto-hide timeline every frame (t1484u).</summary>
+        void FollowBottomDock()
+        {
+            if (!MainGameController.IsActive) return;
+            if (containerRt == null) containerRt = transform.parent as RectTransform;
+            if (containerRt == null) return;
+            float y = EffectiveBottomMargin();
+            if (!Mathf.Approximately(containerRt.anchoredPosition.y, y))
+                containerRt.anchoredPosition = new Vector2(containerRt.anchoredPosition.x, y);
+        }
+
         float EffectiveBottomMargin()
         {
+            // t1484u: cards follow the live auto-hide timeline height and sit above the DO THIS bar under them.
             if (MainGameController.IsActive)
-                return MainGameUiLayout.CardBottomMargin;
+                return MainGameUiLayout.LiveCardBottomMargin;
             return bottomMargin;
         }
 
@@ -415,6 +427,7 @@ namespace GameDevTV.RTS.UI.Containers
             if (!Application.isPlaying) return;
             // Keep scroll sticky if any layout pass moved the strip this frame.
             ApplyScrollOffset();
+            FollowBottomDock();
             TryRevealRequestedCard();
             UpdateMoreCardIndicators();
         }

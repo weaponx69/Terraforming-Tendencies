@@ -57,7 +57,7 @@ namespace GameDevTV.RTS.UI
             // right edge -12, sitting on top of the Planet Map / Details / Hide UI row (row top = timeline 112 + 8 + 34).
             rt.anchorMin = rt.anchorMax = new Vector2(1f, 0f);
             rt.pivot = new Vector2(1f, 0f);
-            rt.anchoredPosition = new Vector2(-12f, MainGameUiLayout.TimelineStripHeight + 8f + 34f + 6f);
+            rt.anchoredPosition = new Vector2(-12f, MainGameUiLayout.LiveCardBottomMargin + 34f + 6f);
             rt.sizeDelta = new Vector2(0f, 36f);
             panel.GetComponent<Image>().color = Navy;
             var h = panel.GetComponent<HorizontalLayoutGroup>();
@@ -284,6 +284,13 @@ namespace GameDevTV.RTS.UI
 
         void LateUpdate()
         {
+            // t1484u: ride on top of the Planet Map / Details / Hide UI row, which follows the cards and the auto-hide timeline.
+            if (rt != null)
+            {
+                float wantY = MainGameUiLayout.LiveCardBottomMargin + 34f + 6f;
+                if (!Mathf.Approximately(rt.anchoredPosition.y, wantY))
+                    rt.anchoredPosition = new Vector2(rt.anchoredPosition.x, wantY);
+            }
             // Keep the box on screen if the window or the box size changes (buttons appear or disappear).
             ClampToParent();
         }

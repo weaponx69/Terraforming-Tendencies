@@ -61,6 +61,11 @@ namespace GameDevTV.RTS.UI
         const float MinimalHoverZone = 30f;
         const float MinimalLeaveGrace = 0.25f;
         public static bool MinimalActive { get; private set; }
+        const float MinimalAnimSpeed = 700f; // px/s: ~0.15 s between the thin line and the full strip
+        float visualHeight = MainGameUiLayout.TimelineStripHeight;
+        /// <summary>Live on-screen timeline height (canvas units): smoothly slides between MinimalHeight and TimelineStripHeight.
+        /// Bottom-docked HUD (cards, DO THIS line, lower-right cluster, Status pill) follows this (Brian 2026-12-21, t1484u).</summary>
+        public static float CurrentVisualHeight { get; private set; } = MainGameUiLayout.TimelineStripHeight;
         Image chromeImg;
         RectTransform speedRowRt;
         RectTransform hoverZone;
@@ -863,14 +868,31 @@ namespace GameDevTV.RTS.UI
                 ApplyMinimal(wantMinimal);
             }
             if (minimal) UpdateMinimalTicks();
+            AnimateVisualHeight();
+        }
+
+        void AnimateVisualHeight()
+        {
+            float target = minimal ? MinimalHeight : MainGameUiLayout.TimelineStripHeight;
+            visualHeight = Mathf.MoveTowards(visualHeight, target, MinimalAnimSpeed * Time.unscaledDeltaTime);
+            if (!Mathf.Approximately(root.sizeDelta.y, visualHeight))
+                root.sizeDelta = new Vector2(root.sizeDelta.x, visualHeight);
+            CurrentVisualHeight = visualHeight;
+            // Clip the full strip content while the strip is shorter than full height.
+            bool clip = minimal || visualHeight < MainGameUiLayout.TimelineStripHeight - 0.5f;
+            if (minimalMask != null && minimalMask.enabled != clip) minimalMask.enabled = clip;
+        }
+
+        void OnDisable()
+        {
+            CurrentVisualHeight = MainGameUiLayout.TimelineStripHeight;
         }
 
         void ApplyMinimal(bool on)
         {
             minimal = on;
             MinimalActive = on;
-            root.sizeDelta = new Vector2(root.sizeDelta.x, on ? MinimalHeight : MainGameUiLayout.TimelineStripHeight);
-            if (minimalMask != null) minimalMask.enabled = on;
+            // Height is animated toward the target in AnimateVisualHeight (called right after).
             if (chromeImg != null) chromeImg.raycastTarget = !on;
             if (weekRow != null) weekRow.gameObject.SetActive(!on);
             // Keep the event-chip row active (TMP needs an active object to build chip labels); just fade it out.

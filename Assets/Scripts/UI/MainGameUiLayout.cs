@@ -15,6 +15,35 @@ namespace GameDevTV.RTS.UI
         public const float CardDockPadding = 8f;
         public const float HintGapAboveCards = 6f;
 
+        // Objective line under the cards + bottom dock follows the auto-hide timeline (Brian 2026-12-21, t1484u:
+        // "move the what to do next line under the cards and make the cards move down when the timeline auto hides").
+        /// <summary>Compact DO THIS bar height, now docked directly under the hand cards.</summary>
+        public const float ObjectiveUnderCardsHeight = 44f;
+        public const float BottomDockGap = 6f;
+
+        /// <summary>Live timeline height: thin line when auto-hidden, full strip when hovered.</summary>
+        public static float LiveTimelineHeight => MainGameTimelineUI.CurrentVisualHeight;
+
+        /// <summary>True while the DO THIS bar is on screen (it reserves room under the cards).</summary>
+        public static bool ObjectiveStripShown
+        {
+            get
+            {
+                var hud = MainGameHUD.Instance;
+                return hud == null || hud.ObjectiveStripShown;
+            }
+        }
+
+        public static float ObjectiveStripBottomY => LiveTimelineHeight + BottomDockGap;
+
+        /// <summary>Bottom of the card dock: above the live timeline, plus the DO THIS bar when it is shown.</summary>
+        public static float LiveCardBottomMargin => ObjectiveStripShown
+            ? ObjectiveStripBottomY + ObjectiveUnderCardsHeight + BottomDockGap
+            : LiveTimelineHeight + CardAboveTimelineGap;
+
+        /// <summary>Top of the card dock (live).</summary>
+        public static float LiveCardDockTopY => LiveCardBottomMargin + CardHeight + CardDockPadding;
+
         public static float CardDockTopY => CardBottomMargin + CardHeight + CardDockPadding;
         public static float AboveCardDockY => CardDockTopY + HintGapAboveCards;
 
