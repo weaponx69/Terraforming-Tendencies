@@ -756,7 +756,9 @@ namespace GameDevTV.RTS.UI
                     : "Storm in " + MainGameColony.SpanText(colony.HoursUntilWeekMark(colony.StormLandWeek)));
             }
             // PK Phase 2 supply drops (Brian t638u): next Earth drop, or that it landed this week.
-            string dropChip = (!won || chapter) ? colony.SupplyDropComingChip() : "";
+            // Declutter pass (Brian 2026-12-21): the supply-drop countdown is not repeated here any more; the dedicated
+            // SUPPLY DROP pill (top right) already shows it. Only the cargo-pod part stays on this line.
+            string dropChip = (!won || chapter) && !colony.ContractCancelled ? colony.SupplyPodChip() : "";
             if (!string.IsNullOrEmpty(dropChip))
             {
                 if (coming.Length > 0) coming.Append(" · ");

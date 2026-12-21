@@ -18,6 +18,7 @@ namespace GameDevTV.RTS.UI
         public const int MaxEntries = 48;
         const float BoxWidth = 520f;
         const float HeaderHeight = 36f;
+        const float CollapsedWidth = 200f; // declutter pass: compact "Status (N)" pill while collapsed
         const float Pad = 6f;
         const float MaxListHeight = 236f;
         const float MinListHeight = 44f;
@@ -55,7 +56,10 @@ namespace GameDevTV.RTS.UI
         TextMeshProUGUI badgeText;
         GameObject badge;
         TextMeshProUGUI collapseLabel;
-        bool collapsed;
+        GameObject clearButton;
+        Button headerButton;
+        // Declutter pass (Brian 2026-12-21: "the screen is getting busy again"): start collapsed to a compact pill.
+        bool collapsed = true;
         int unread;
         float bottomY;
         float leftX;
@@ -129,7 +133,13 @@ namespace GameDevTV.RTS.UI
 
             var collapseBtn = MakeButton(header, "Hide", new Vector2(-6f, 0f), new Vector2(84f, 28f), ButtonBlue, ToggleCollapsed);
             collapseLabel = collapseBtn.GetComponentInChildren<TextMeshProUGUI>();
-            MakeButton(header, "Clear", new Vector2(-96f, 0f), new Vector2(76f, 28f), ButtonBlue, Clear);
+            clearButton = MakeButton(header, "Clear", new Vector2(-96f, 0f), new Vector2(76f, 28f), ButtonBlue, Clear).gameObject;
+
+            // Collapsed pill: clicking anywhere on the header expands the log.
+            headerButton = headerGo.AddComponent<Button>();
+            headerButton.targetGraphic = headerGo.GetComponent<Image>();
+            headerButton.onClick.AddListener(() => { if (collapsed) ToggleCollapsed(); });
+            RefreshHeader();
 
             // Scroll area.
             var sgo = new GameObject("Scroll", typeof(RectTransform), typeof(ScrollRect));
@@ -315,7 +325,14 @@ namespace GameDevTV.RTS.UI
         void RefreshHeader()
         {
             if (collapseLabel != null) collapseLabel.text = collapsed ? "Show" : "Hide";
-            if (title != null) title.text = entries.Count > 0 ? $"STATUS ({entries.Count})" : "STATUS";
+            if (title != null) title.text = entries.Count > 0
+                ? (collapsed ? $"Status ({entries.Count})" : $"STATUS ({entries.Count})")
+                : "STATUS";
+            if (clearButton != null && clearButton.activeSelf == collapsed) clearButton.SetActive(!collapsed);
+            if (collapseLabel != null && collapseLabel.transform.parent.gameObject.activeSelf == collapsed)
+                collapseLabel.transform.parent.gameObject.SetActive(!collapsed);
+            if (headerButton != null) headerButton.enabled = collapsed;
+            if (title != null) title.rectTransform.sizeDelta = new Vector2(collapsed ? 120f : 110f, 0f);
             bool showBadge = collapsed && unread > 0;
             if (badge != null && badge.activeSelf != showBadge) badge.SetActive(showBadge);
             if (showBadge && badgeText != null) badgeText.text = unread > 99 ? "99+" : unread.ToString();
@@ -346,7 +363,7 @@ namespace GameDevTV.RTS.UI
             scrollGo.gameObject.SetActive(!collapsed);
             if (collapsed)
             {
-                root.sizeDelta = new Vector2(BoxWidth, HeaderHeight);
+                root.sizeDelta = new Vector2(CollapsedWidth, HeaderHeight);
                 return;
             }
             float y = 0f;

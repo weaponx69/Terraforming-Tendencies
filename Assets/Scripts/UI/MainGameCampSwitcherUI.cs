@@ -11,14 +11,14 @@ namespace GameDevTV.RTS.UI
     /// HUD camp switcher (Brian 2026-12-18: "I can't find the initial landing zone"). Q/E outside the Planet Map only
     /// cycles local sectors of the current camp, so this top-right panel, just under the Planet Map button, always shows
     /// "CAMP: <name>" and, once 2+ camps are founded, offers one-click "Home: Landing Basin" (at an outpost),
-    /// "Next camp" and "Planet Map".
+    /// and "Next camp". (HGW-287: the duplicate "Planet Map" button in this box was removed.)
     /// </summary>
     public sealed class MainGameCampSwitcherUI : MonoBehaviour
     {
         static MainGameCampSwitcherUI instance;
         GameObject panel;
         TextMeshProUGUI campLabel, homeLabel, nextLabel, noteLabel;
-        GameObject homeButton, nextButton, mapButton;
+        GameObject homeButton, nextButton;
         float nextTick;
         string note = "";
         float noteUntil;
@@ -47,36 +47,35 @@ namespace GameDevTV.RTS.UI
             scaler.matchWidthOrHeight = 0.5f;
             gameObject.AddComponent<GraphicRaycaster>();
 
-            panel = new GameObject("CampSwitcher", typeof(RectTransform), typeof(Image), typeof(VerticalLayoutGroup), typeof(ContentSizeFitter));
+            // HUD declutter pass (Brian 2026-12-21: "the screen is getting busy again"): slim single-row bar docked
+            // top right, right edge -16, directly under the Details chip (bottom about -144), instead of the old
+            // stacked box floating mid-right at (-424, -190). Its own "Planet Map" button is removed: the top-right
+            // Planet Map button under Menu (Esc) is the one Planet Map button.
+            panel = new GameObject("CampSwitcher", typeof(RectTransform), typeof(Image), typeof(HorizontalLayoutGroup), typeof(ContentSizeFitter));
             panel.transform.SetParent(transform, false);
             var rt = (RectTransform)panel.transform;
             rt.anchorMin = rt.anchorMax = new Vector2(1f, 1f);
             rt.pivot = new Vector2(1f, 1f);
-            // Fix #7 (Brian 2026-12-19: camp selector sitting on top of other HUD elements). At (-16, -116) this panel sat
-            // directly on the collapsed Details chip (top right, y -(BannerHeight + 12) = -104, 156 x 40, ends at -144), and
-            // with 2+ camps it also reached the BUILDINGS OFFLINE list (y -250). New slot: left of the right-hand column,
-            // right edge at -424 (left of the expanded Details panel at -316 and the 400-wide BUILDINGS OFFLINE list at -416),
-            // top at -190 (below the SUPPLY DROP chip, which ends at -146, and the battery readout, which reaches about
-            // -178 for its three lines and gets wider and taller on a battery alert).
-            rt.anchoredPosition = new Vector2(-424f, -190f);
-            rt.sizeDelta = new Vector2(300f, 0f);
+            rt.anchoredPosition = new Vector2(-16f, -152f);
+            rt.sizeDelta = new Vector2(0f, 36f);
             panel.GetComponent<Image>().color = Navy;
-            var v = panel.GetComponent<VerticalLayoutGroup>();
-            v.padding = new RectOffset(8, 8, 6, 8);
-            v.spacing = 5f;
-            v.childControlWidth = true;
-            v.childControlHeight = true;
-            v.childForceExpandWidth = true;
-            v.childForceExpandHeight = false;
+            var h = panel.GetComponent<HorizontalLayoutGroup>();
+            h.padding = new RectOffset(10, 8, 4, 4);
+            h.spacing = 6f;
+            h.childAlignment = TextAnchor.MiddleCenter;
+            h.childControlWidth = true;
+            h.childControlHeight = true;
+            h.childForceExpandWidth = false;
+            h.childForceExpandHeight = false;
             var fit = panel.GetComponent<ContentSizeFitter>();
-            fit.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+            fit.horizontalFit = ContentSizeFitter.FitMode.PreferredSize;
+            fit.verticalFit = ContentSizeFitter.FitMode.Unconstrained;
 
-            campLabel = MakeText(panel.transform, "CampLabel", "CAMP: Landing Basin", 18f, Amber, 28f);
+            campLabel = MakeText(panel.transform, "CampLabel", "CAMP: Landing Basin", 16f, Amber, 28f);
             campLabel.fontStyle = FontStyles.Bold;
             homeButton = MakeButton(panel.transform, "HomeCampButton", "Home: Landing Basin", GoHome, out homeLabel);
             nextButton = MakeButton(panel.transform, "NextCampButton", "Next camp >", NextCamp, out nextLabel);
-            mapButton = MakeButton(panel.transform, "CampPlanetMapButton", "Planet Map", () => MainGamePlanetMapUI.Open(), out _);
-            noteLabel = MakeText(panel.transform, "CampNote", "", 14f, new Color(1f, 0.6f, 0.5f, 1f), 22f);
+            noteLabel = MakeText(panel.transform, "CampNote", "", 14f, new Color(1f, 0.6f, 0.5f, 1f), 28f);
             panel.AddComponent<MainGameCampSwitcherDrag>();
             panel.SetActive(false);
         }
@@ -93,7 +92,9 @@ namespace GameDevTV.RTS.UI
             t.raycastTarget = false;
             t.textWrappingMode = TextWrappingModes.NoWrap;
             t.overflowMode = TextOverflowModes.Ellipsis;
-            go.GetComponent<LayoutElement>().preferredHeight = height;
+            var le = go.GetComponent<LayoutElement>();
+            le.preferredHeight = height;
+            le.preferredWidth = t.GetPreferredValues(text).x + 4f;
             return t;
         }
 
@@ -103,7 +104,9 @@ namespace GameDevTV.RTS.UI
             go.transform.SetParent(parent, false);
             go.GetComponent<Image>().color = ButtonNavy;
             go.GetComponent<Button>().onClick.AddListener(onClick);
-            go.GetComponent<LayoutElement>().preferredHeight = 32f;
+            var ble = go.GetComponent<LayoutElement>();
+            ble.preferredHeight = 28f;
+            ble.minWidth = 110f;
             label = MakeText(go.transform, "Label", text, 16f, Color.white, 32f);
             label.fontStyle = FontStyles.Bold;
             var lrt = label.rectTransform;
@@ -129,27 +132,44 @@ namespace GameDevTV.RTS.UI
             int active = c.ActiveCampIndex;
             string name = c.ActiveCamp.Def.Name;
             string want = "CAMP: " + name + (active == 0 ? " (Home)" : "");
-            if (campLabel.text != want) campLabel.text = want;
+            if (campLabel.text != want) { campLabel.text = want; FitWidth(campLabel, 0f); }
 
             int founded = 0;
             foreach (var s in c.PlanetSectors) if (s.Founded) founded++;
             bool multi = founded >= 2;
             bool wantHome = multi && active != 0;
             if (homeButton.activeSelf != wantHome) homeButton.SetActive(wantHome);
+            if (wantHome) FitButton(homeButton, homeLabel);
             if (nextButton.activeSelf != multi) nextButton.SetActive(multi);
-            if (mapButton.activeSelf != multi) mapButton.SetActive(multi);
             if (multi)
             {
                 int nx = NextFounded(c, active);
                 string nt = nx >= 0 ? "Next camp: " + c.PlanetSectors[nx].Def.Name + " >" : "Next camp >";
-                if (nextLabel.text != nt) nextLabel.text = nt;
+                if (nextLabel.text != nt) { nextLabel.text = nt; FitButton(nextButton, nextLabel); }
             }
             string crisisSummary = "";
             bool hasRemoteCrisis = multi && c.AnyRemoteSiteHasCrisis(out _, out crisisSummary);
             bool noteOn = (note.Length > 0 && Time.unscaledTime < noteUntil) || hasRemoteCrisis;
             string shownNote = (note.Length > 0 && Time.unscaledTime < noteUntil) ? note : (hasRemoteCrisis ? "ALERT · " + crisisSummary : "");
             if (noteLabel.gameObject.activeSelf != noteOn) noteLabel.gameObject.SetActive(noteOn);
-            if (noteOn && noteLabel.text != shownNote) noteLabel.text = MainGameUiText.SanitizeForTmp(shownNote);
+            if (noteOn && noteLabel.text != shownNote) { noteLabel.text = MainGameUiText.SanitizeForTmp(shownNote); FitWidth(noteLabel, 0f); }
+        }
+
+        /// <summary>Row layout: size a label (or a button, via its child label) to its text.</summary>
+        static void FitWidth(TextMeshProUGUI t, float minWidth)
+        {
+            if (t == null) return;
+            var le = t.GetComponent<LayoutElement>();
+            if (le == null) return;
+            le.preferredWidth = Mathf.Max(minWidth, t.GetPreferredValues(t.text).x + 20f);
+        }
+
+        static void FitButton(GameObject button, TextMeshProUGUI label)
+        {
+            if (button == null || label == null) return;
+            var le = button.GetComponent<LayoutElement>();
+            if (le == null) return;
+            le.preferredWidth = Mathf.Max(110f, label.GetPreferredValues(label.text).x + 22f);
         }
 
         static int NextFounded(MainGameColony c, int from)

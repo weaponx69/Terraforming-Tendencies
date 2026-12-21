@@ -183,7 +183,9 @@ namespace GameDevTV.RTS.UI
             borderRt.anchorMin = new Vector2(0.5f, 0.5f);
             borderRt.anchorMax = new Vector2(0.5f, 0.5f);
             borderRt.pivot = new Vector2(0.5f, 0.5f);
-            borderRt.sizeDelta = new Vector2(476f, 688f);
+            // Declutter/polish pass (Brian 2026-12-21): slightly shorter card (688 -> 664) so it sits inside the
+            // viewport with a clean margin above the bottom card bar.
+            borderRt.sizeDelta = new Vector2(476f, 664f);
             borderRt.anchoredPosition = Vector2.zero;
             cardBorderImg = borderGo.GetComponent<Image>();
             cardBorderImg.color = DarkCardBorder;
@@ -219,7 +221,7 @@ namespace GameDevTV.RTS.UI
             artRt.anchorMin = new Vector2(0f, 1f);
             artRt.anchorMax = new Vector2(1f, 1f);
             artRt.pivot = new Vector2(0.5f, 1f);
-            artRt.sizeDelta = new Vector2(0f, 222f);
+            artRt.sizeDelta = new Vector2(0f, 206f);
             artRt.anchoredPosition = new Vector2(0f, -2.5f);
             artImage = artGo.GetComponent<RawImage>();
             artImage.raycastTarget = false;
@@ -230,10 +232,10 @@ namespace GameDevTV.RTS.UI
             var contentRt = contentGo.GetComponent<RectTransform>();
             contentRt.anchorMin = new Vector2(0f, 0f);
             contentRt.anchorMax = new Vector2(1f, 1f);
-            contentRt.offsetMin = new Vector2(28f, 16f);
-            contentRt.offsetMax = new Vector2(-28f, -226f);
+            contentRt.offsetMin = new Vector2(28f, 10f);
+            contentRt.offsetMax = new Vector2(-28f, -210f);
             var vlg = contentGo.GetComponent<VerticalLayoutGroup>();
-            vlg.spacing = 6f;
+            vlg.spacing = 5f;
             vlg.childAlignment = TextAnchor.UpperCenter;
             vlg.childControlWidth = true;
             vlg.childControlHeight = true;
@@ -261,7 +263,7 @@ namespace GameDevTV.RTS.UI
             divGo.GetComponent<LayoutElement>().preferredHeight = 1f;
 
             // Body text (colonist voice)
-            bodyText = MakeTmp(contentGo.transform, "Body", "", 12.8f, FontStyles.Normal, TextAlignmentOptions.TopLeft, 98f);
+            bodyText = MakeTmp(contentGo.transform, "Body", "", 12.8f, FontStyles.Normal, TextAlignmentOptions.TopLeft, 92f);
             bodyText.overflowMode = TextOverflowModes.Overflow;
             bodyText.textWrappingMode = TextWrappingModes.Normal;
             bodyText.lineSpacing = 4f;
@@ -350,11 +352,13 @@ namespace GameDevTV.RTS.UI
             goSiteRoot = new GameObject("GoToSiteBtn", typeof(RectTransform), typeof(Image), typeof(Button));
             goSiteRoot.transform.SetParent(cardGo.transform, false);
             var gRt = goSiteRoot.GetComponent<RectTransform>();
-            gRt.anchorMin = new Vector2(1f, 1f);
-            gRt.anchorMax = new Vector2(1f, 1f);
-            gRt.pivot = new Vector2(1f, 1f);
+            // Polish pass: top-LEFT corner of the artwork (open sky in the event art), so the button no longer covers
+            // the ship / structure on the right side of the header art.
+            gRt.anchorMin = new Vector2(0f, 1f);
+            gRt.anchorMax = new Vector2(0f, 1f);
+            gRt.pivot = new Vector2(0f, 1f);
             gRt.sizeDelta = new Vector2(190f, 28f);
-            gRt.anchoredPosition = new Vector2(-10f, -12f);
+            gRt.anchoredPosition = new Vector2(10f, -10f);
             goSiteRoot.GetComponent<Image>().color = new Color(0.114f, 0.267f, 0.463f, 0.96f);
             goSiteRoot.GetComponent<Button>().onClick.AddListener(OnGoToEventSiteClicked);
             goSiteLabel = MakeTmp(goSiteRoot.transform, "Label", "", 10.8f, FontStyles.Bold, TextAlignmentOptions.Center, 26f);
