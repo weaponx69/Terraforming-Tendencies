@@ -219,7 +219,8 @@ namespace GameDevTV.RTS.MainGame
                 t.Building = (MainGameBuildingId)ts.building;
                 t.Broken = ts.broken;
                 t.UpgradeTier = ts.upgradeTier;
-                t.RepairLeft = ts.broken ? ts.repairLeft : 0;
+                // Breakdown decision events: a jury-rigged (bypassed) building is not broken but still keeps its repair crew-hours.
+                t.RepairLeft = ts.broken || ts.bypassed ? ts.repairLeft : 0;
                 t.BrokenBy = ts.broken ? ts.brokenBy : 0;
                 t.ScramLeft = MainGameColony.IsReactor(t.Building) ? System.Math.Max(0, ts.scramLeft) : 0;
                 t.ScrammedThisStorm = ts.scrammedThisStorm;

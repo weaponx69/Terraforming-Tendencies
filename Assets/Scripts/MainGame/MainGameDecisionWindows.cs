@@ -1168,9 +1168,8 @@ namespace GameDevTV.RTS.MainGame
             if (e.siteIndex < 0 || e.siteIndex >= PlanetSectors.Count) return false;
             var snap = StoredCampSnapshot(PlanetSectors[e.siteIndex]);
             if (snap?.colony?.tiles == null) return false;
-            foreach (var ts in snap.colony.tiles)
-                if (ts.index == e.tileIndex) return SnapshotTileAwaitsDecision(ts, snap.colony.repairSignoffSaved);
-            return false;
+            var ts = FindStoredBreakdownTile(snap.colony, e); // by hex cell when known (board order can change on load)
+            return SnapshotTileAwaitsDecision(ts, snap.colony.repairSignoffSaved);
         }
 
         /// <summary>Removes any queued (not open) breakdown window for a building at the camp in view.</summary>

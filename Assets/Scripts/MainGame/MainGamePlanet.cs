@@ -393,7 +393,7 @@ namespace GameDevTV.RTS.MainGame
                 {
                     var t = col.tiles[i];
                     if (t != null && t.building == (int)MainGameBuildingId.Greenhouse && !t.broken)
-                        ghCount++;
+                        ghCount += t.bypassed ? 0 : 1; // jury-rigged greenhouse counted at half below
                 }
             }
             int staffed = Math.Min(ghCount, s.Crew.Count);
@@ -406,7 +406,13 @@ namespace GameDevTV.RTS.MainGame
                     { hasGrower = true; break; }
                 }
                 int perGh = hasGrower ? MainGameData.GreenhouseRationsPerWeek : Math.Max(1, MainGameData.GreenhouseRationsPerWeek / 2);
-                total += staffed * perGh;
+                int ghHalf = 0;
+                for (int i = 0; i < col.tiles.Count; i++)
+                {
+                    var t = col.tiles[i];
+                    if (t != null && t.building == (int)MainGameBuildingId.Greenhouse && !t.broken && t.bypassed) ghHalf++;
+                }
+                total += staffed * perGh + Math.Min(ghHalf, Math.Max(0, s.Crew.Count - staffed)) * (perGh / 2); // jury-rigged: half
             }
             return total;
         }

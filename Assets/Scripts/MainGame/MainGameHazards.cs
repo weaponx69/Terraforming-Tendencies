@@ -961,7 +961,7 @@ namespace GameDevTV.RTS.MainGame
             // Older saves: a broken tile with no repair count still gets fixed.
             foreach (var t in Board.Tiles)
             {
-                if (t.Broken && t.RepairLeft <= 0) t.RepairLeft = MainGameHazardData.DefaultRepair;
+                if ((t.Broken || t.Bypassed) && t.RepairLeft <= 0) t.RepairLeft = MainGameHazardData.DefaultRepair; // also jury-rigged tiles saved with 0 crew-hours
                 else if (t.Broken && !snap.repairsInCrewHours) t.RepairLeft *= MainGameData.QuickRepairCrewHours; // Part C: old saves stored weeks
             }
             if (!snap.hazardsSaved) return;

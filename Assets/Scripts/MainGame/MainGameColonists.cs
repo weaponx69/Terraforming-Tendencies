@@ -1680,10 +1680,12 @@ namespace GameDevTV.RTS.MainGame
             {
                 if (t.Building != MainGameBuildingId.Greenhouse || t.Broken || !IsPowered(t.Index)) continue;
                 var op = FirstCrew(t.Index, ColonistState.Operating);
+                int before = yield;
                 if (op != null) yield += GreenhouseYieldFor(op, t.UpgradeTier);
                 else if (growerFree) { yield += GreenhouseYieldForTrait(ColonistTrait.Grower, MainGameData.ColonistSkillTrained, t.UpgradeTier); growerFree = false; }
                 else if (generalistFree) { yield += GreenhouseYieldForTrait(ColonistTrait.Generalist, MainGameData.ColonistSkillTrained, t.UpgradeTier); generalistFree = false; }
                 else if (otherFree) { yield += GreenhouseYieldForTrait(ColonistTrait.Generalist, MainGameData.ColonistSkillTrained, t.UpgradeTier); otherFree = false; }
+                yield = before + (int)System.Math.Floor((yield - before) * BypassOutputFactor(t)); // jury-rigged greenhouse: half (forecast / remote camp food)
             }
             return yield;
         }
