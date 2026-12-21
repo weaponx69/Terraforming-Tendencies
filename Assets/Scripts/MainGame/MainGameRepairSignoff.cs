@@ -120,12 +120,15 @@ namespace GameDevTV.RTS.MainGame
             return crew.Count > 0 ? $"REPAIRING - {t.RepairLeft} crew-hours left" : "REPAIR APPROVED - waiting for crew";
         }
 
-        /// <summary>Marker headline.</summary>
+        /// <summary>Marker headline (switches from BROKEN to REPAIRING once crew are working on it).</summary>
         public string OfflineMarkerHeadline(int tile)
         {
             var t = Board.At(tile);
             if (IsScrammed(tile) && !t.Broken) return "SCRAMMED";
-            if (IsBypassed(tile)) return "JURY-RIGGED 50%";
+            if (IsBypassed(tile))
+                return t.RepairApproved && CrewAt(tile, ColonistState.Building).Count > 0 ? "REPAIRING (50%)" : "JURY-RIGGED 50%";
+            if (t.Broken && t.RepairApproved)
+                return CrewAt(tile, ColonistState.Building).Count > 0 ? "REPAIRING" : "REPAIR APPROVED";
             return "OFFLINE / BROKEN";
         }
     }

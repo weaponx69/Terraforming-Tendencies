@@ -81,6 +81,7 @@ namespace GameDevTV.RTS.UI.Containers
 
         private void Update()
         {
+            PulseRepairSignoffButton();
             if (!built || panelRt == null || !panelRt.gameObject.activeSelf) return;
 
             if (Keyboard.current != null && Keyboard.current.escapeKey.wasPressedThisFrame)

@@ -226,7 +226,7 @@ namespace GameDevTV.RTS.MainGame
                 bool scram = colony.IsScrammed(tile) && !t.Broken;
                 bool jury = colony.IsBypassed(tile);
                 var label = row.Find("Label").GetComponent<TextMeshProUGUI>();
-                label.text = $"<b>{(scram ? "SCRAMMED" : jury ? "JURY-RIGGED" : "OFFLINE / BROKEN")}</b>  {MainGameColony.BuildingDisplayName(t)}\n<size=80%>{colony.OfflineStatusLine(tile)}  (click to go there)</size>";
+                label.text = $"<b>{colony.OfflineMarkerHeadline(tile)}</b>  {MainGameColony.BuildingDisplayName(t)}\n<size=80%>{colony.OfflineStatusLine(tile)}  (click to go there)</size>";
                 var btn = row.Find("Action").GetComponent<Button>();
                 bool needs = colony.NeedsRepairSignoff(tile);
                 btn.gameObject.SetActive(needs);
@@ -291,11 +291,11 @@ namespace GameDevTV.RTS.MainGame
 
             var bgo = new GameObject("Action", typeof(RectTransform), typeof(Image), typeof(Button), typeof(LayoutElement));
             bgo.transform.SetParent(rgo.transform, false);
-            bgo.GetComponent<Image>().color = new Color(0.12f, 0.42f, 0.62f, 0.98f);
+            bgo.GetComponent<Image>().color = new Color(0.95f, 0.62f, 0.10f, 1f);
             var le = bgo.GetComponent<LayoutElement>();
-            le.preferredWidth = 104f;
-            le.minWidth = 104f;
-            var bt = MakeText(bgo.transform, "Text", "Approve Repair", 15f, Color.white);
+            le.preferredWidth = 122f;
+            le.minWidth = 122f;
+            var bt = MakeText(bgo.transform, "Text", "Approve Repair", 16f, new Color(0.06f, 0.06f, 0.08f, 1f));
             bt.alignment = TextAlignmentOptions.Center;
             bt.fontStyle = FontStyles.Bold;
             var brt = bt.rectTransform;
@@ -505,9 +505,22 @@ namespace GameDevTV.RTS.MainGame
                 var c = m.Approved ? ApprovedText : m.Scram ? ScramText : BrokenText;
                 c.a = Mathf.Lerp(0.55f, 1f, w);
                 m.Text.color = c;
-                var pc = m.Scram ? ScramPlate : BrokenPlate;
+                var pc = m.Approved ? new Color(0.08f, 0.16f, 0.06f, 1f) : m.Scram ? ScramPlate : BrokenPlate;
                 pc.a = Mathf.Lerp(0.7f, 0.95f, w);
                 m.Plate.color = pc;
+            }
+            // Pulsate every visible Approve Repair / Restart Reactor button so it stands out unmistakably.
+            float pulse = 0.5f + 0.5f * Mathf.Sin(Time.unscaledTime * 5.2f);
+            Color btnCol = Color.Lerp(new Color(0.86f, 0.42f, 0.05f, 1f), new Color(1f, 0.82f, 0.18f, 1f), pulse);
+            float btnScale = Mathf.Lerp(0.98f, 1.07f, pulse);
+            foreach (var kv in alertRows)
+            {
+                if (kv.Value == null) continue;
+                var act = kv.Value.Find("Action");
+                if (act == null || !act.gameObject.activeSelf) continue;
+                var img = act.GetComponent<Image>();
+                if (img != null) img.color = btnCol;
+                act.localScale = Vector3.one * btnScale;
             }
         }
     }

@@ -25,7 +25,9 @@ namespace GameDevTV.RTS.UI.Containers
             repairSignoffButton = CreateMenuButton(parent, "Approve Repair Button", out repairSignoffLabel, font);
             repairSignoffButton.onClick.AddListener(OnRepairSignoffClicked);
             repairSignoffLabel.fontStyle = FontStyles.Bold;
-            repairSignoffLabel.color = new Color(1f, 0.82f, 0.35f, 1f);
+            repairSignoffLabel.color = new Color(0.06f, 0.06f, 0.08f, 1f);
+            var sigImg = repairSignoffButton.GetComponent<Image>();
+            if (sigImg != null) sigImg.color = new Color(0.95f, 0.65f, 0.12f, 1f);
             repairSignoffButton.gameObject.SetActive(false);
             // Put the sign-off rows right under the title, above Repair / Demolish.
             repairSignoffInfo.transform.SetSiblingIndex(1);
@@ -52,7 +54,7 @@ namespace GameDevTV.RTS.UI.Containers
             var t = col.Board.At(repairSignoffTile);
             bool scram = col.IsScrammed(repairSignoffTile) && !t.Broken;
             bool jury = col.IsBypassed(repairSignoffTile);
-            repairSignoffInfo.text = (scram ? "SCRAMMED" : jury ? "JURY-RIGGED (BYPASS)" : "OFFLINE / BROKEN") + "\n<size=85%>" + col.OfflineStatusLine(repairSignoffTile) + "</size>";
+            repairSignoffInfo.text = col.OfflineMarkerHeadline(repairSignoffTile) + "\n<size=85%>" + col.OfflineStatusLine(repairSignoffTile) + "</size>";
             FitLabelHeight(repairSignoffInfo, repairSignoffInfo.GetComponent<LayoutElement>(), 0f, 26f, 6f);
             if (needs) repairSignoffLabel.text = scram ? "Restart Reactor" : jury ? "Approve Full Repair" : "Approve Repair";
         }
@@ -65,6 +67,15 @@ namespace GameDevTV.RTS.UI.Containers
             GameDevTV.RTS.UI.MainGameHUD.Instance?.PrependNote(message);
             RefreshRepairSignoff();
             if (panelRt != null) LayoutRebuilder.ForceRebuildLayoutImmediate(panelRt);
+        }
+
+        void PulseRepairSignoffButton()
+        {
+            if (repairSignoffButton == null || !repairSignoffButton.gameObject.activeInHierarchy) return;
+            float pulse = 0.5f + 0.5f * Mathf.Sin(Time.unscaledTime * 5.2f);
+            var img = repairSignoffButton.GetComponent<Image>();
+            if (img != null) img.color = Color.Lerp(new Color(0.86f, 0.42f, 0.05f, 1f), new Color(1f, 0.82f, 0.18f, 1f), pulse);
+            repairSignoffButton.transform.localScale = Vector3.one * Mathf.Lerp(0.99f, 1.05f, pulse);
         }
     }
 }
