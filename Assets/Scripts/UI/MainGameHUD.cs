@@ -1794,6 +1794,9 @@ namespace GameDevTV.RTS.UI
 
             RefreshTimeControls();
             GameDevTV.RTS.MainGame.MainGameRadioChatterUI.Ensure(rootPanel.transform);
+            // Decision windows (Medical Alert, Breakdown, ...) must exist in live play: EnsureResearchPicker() returns
+            // early once BuildUi created the picker, so attach the decision-window UI here whenever the HUD builds.
+            MainGameDecisionWindowUI.EnsureAttached();
         }
 
         static TextMeshProUGUI MakeBannerRow(
