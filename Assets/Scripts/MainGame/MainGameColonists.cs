@@ -1270,7 +1270,10 @@ namespace GameDevTV.RTS.MainGame
                 c.Fatigue = Math.Clamp(c.Fatigue, 0, 100);
             }
 
-            if (wasteWeeksOver >= CycleCount(MainGameData.WasteSickWeeks))
+            int sickThreshold = CycleCount(MainGameData.WasteSickWeeks);
+            bool sickDue = wasteWeeksOver >= sickThreshold
+                && (!RealtimeClock || (wasteWeeksOver - sickThreshold) % DaysPerOldWeek == 0);
+            if (sickDue)
             {
                 MainGameColonist pick = null;
                 foreach (var c in Roster)
