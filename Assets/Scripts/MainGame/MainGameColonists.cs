@@ -973,7 +973,9 @@ namespace GameDevTV.RTS.MainGame
             why = "";
             rations = 0;
             eligible = new List<MainGameColonist>();
-            int days = Math.Max(1, missionDays);
+            // Survey Team 6-ration fix (2026-12-21): surveys are 8-hour real-time EVA sorties (SurveyEvaSuitHours = 8),
+            // so the team packs one shift of food, not the old 3-day chunk. missionDays is kept for callers only.
+            _ = missionDays;
             int team = MainGameData.SurveyTeamSize;
 
             var hungry = new List<MainGameColonist>();
@@ -1049,10 +1051,10 @@ namespace GameDevTV.RTS.MainGame
                 return false;
             }
 
-            rations = team * days * MainGameData.RationsPerColonistPerDay;
+            rations = team * MainGameData.RationsPerColonistPerDay;
             if (AvailableRations < rations)
             {
-                why = $"Survey Team needs {rations} rations for {team} people × {days} days — you have {AvailableRations}.";
+                why = $"Survey Team needs {rations} rations for {team} people on an 8-hour survey shift — you have {AvailableRations}.";
                 return false;
             }
 

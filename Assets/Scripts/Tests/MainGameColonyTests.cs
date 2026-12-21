@@ -1665,7 +1665,7 @@ namespace GameDevTV.RTS.Tests
             Assert.AreEqual(MainGameData.SurveyTeamSize, team.Count);
             Assert.IsTrue(team.Exists(p => p.Name == "Ava Reyes"));
             Assert.IsTrue(team.Exists(p => p.Name == "Malik Haddad"));
-            Assert.AreEqual(6, c.ReservedRations);
+            Assert.AreEqual(2, c.ReservedRations);
             foreach (var p in team) Assert.AreEqual(ColonistState.SuitingUp, p.State);
 
             c.ReleaseSurveyTeam();
@@ -1682,7 +1682,7 @@ namespace GameDevTV.RTS.Tests
             int before = c.Rations;
             Assert.IsTrue(c.TryReserveSurveyTeam(3, out _));
             c.BeginReservedSurvey(3);
-            Assert.AreEqual(before - 6, c.Rations);
+            Assert.AreEqual(before - 2, c.Rations);
             Assert.AreEqual(2, c.CountState(ColonistState.Surveying));
             c.ReleaseSurveyTeam();
             Assert.AreEqual(0, c.CountState(ColonistState.Surveying));
@@ -1692,9 +1692,9 @@ namespace GameDevTV.RTS.Tests
         public void SurveyTeam_ShortOnRations_RefusesWithReason()
         {
             var c = MainGameColony.CreateLanding();
-            c.DebugSetRations(4);
+            c.DebugSetRations(1);
             Assert.IsFalse(c.TryReserveSurveyTeam(3, out string why));
-            StringAssert.Contains("needs 6 rations", why);
+            StringAssert.Contains("needs 2 rations", why);
             Assert.AreEqual(0, c.SurveyTeam().Count);
         }
 
@@ -1739,7 +1739,7 @@ namespace GameDevTV.RTS.Tests
             var c = MainGameColony.CreateLanding();
             c.DebugSetRations(0);
             string hint = MainGameGuidance.ActionHint(c, out _, out _);
-            StringAssert.Contains("DO THIS: Survey Team needs 6 rations", hint);
+            StringAssert.Contains("DO THIS: Survey Team needs 2 rations", hint);
             StringAssert.Contains("you have 0", hint);
             StringAssert.Contains("Then:", hint);
         }
