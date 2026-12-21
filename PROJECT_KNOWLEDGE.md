@@ -2305,4 +2305,37 @@ Each stage lists what the player does, what makes it possible, what shows progre
   - **Corporate drop taper:** full volume until Independence (EARTH under 50%); 50% after Independence; 25% once the Hellas Regolith Production Machine is online. Noted in the Earth cargo Details block and the drop log line.
   - **Warming Plan panel:** compact Plan (G) button in the lower-right cluster left of Planet Map, or the G key. Closed by default. Live 3-act checklist with [DONE] / [NEXT] / [ ] and a NEXT action line. High-Gear Regolith = at least 2 finished mines + powered Regolith Processors across camps, plus the Hellas to Landing Basin trade route.
   - **Not in Slice 1 (later slices):** strict camp specialization rules and Landing Basin remote warming rigs.
+
+- **Camp-by-camp plans in Plan (G) (2026-12-21, Brian t1505u–t1507u) — APPROVED, implemented:** Landing Basin's 3-act checklist stays exactly as built. Plan (G) now has a single-row tab strip under the header: Landing Basin · Hellas · South Pole · Tharsis · North Pole · Equatorial. It opens on the active camp's tab (Landing Basin if unset); any tab can be clicked. Each tab shows a camp line with its mission, Founded / Not founded yet — open Planet Map to found, and its deadline, plus live [DONE] / [NEXT] / [ ] badges, live progress, and the NEXT line. Stage deadlines are planning targets shown in the panel; only the Landing Basin 0°C deadline (Yr 2284) ends the game. Read-only view of existing state (`MainGameCampPlans.cs`); no balance change.
+  - **Landing Basin — Command, Independence & Warming** *(Deadline: Yr 2284, 0°C)* — unchanged 3-act checklist from Slice 1.
+  - **Hellas Lowland — Regolith Machine & First Sea** *(Deadline: Yr 2229 High-Gear Regolith; Yr 2484 Levee)*
+    1. Found Hellas Lowland and stabilize local power, air, and beds
+    2. Survey mineral pads around the basin
+    3. Build and power Deep-Core Mining Lasers / Extractors + Regolith Processors
+    4. Upgrade nuclear power + Deep-Vein continuous output
+    5. Link automated Materials trade route to Landing Basin
+    6. Build the Sea Levee before Mars water reaches 30%
+  - **South Polar Cap — Polar CO₂ Release & Orbital Mirrors** *(Deadline: Yr 2284)*
+    1. Found South Polar Cap and stabilize power, air, and beds
+    2. Tap local ice aquifers for self-sufficient air/water
+    3. Wait for Mars > -55°C, then build Polar CO₂ Release Stations
+    4. Launch and target Orbital Mirrors on the south cap
+    5. Run cap sublimation until the reachable polar CO₂ reservoir is released
+  - **Tharsis Highlands — L1 Magnetic Shield & Thick Air** *(Deadline: Yr 2260 L1 Shield; Yr 2484 0.50+ atm)*
+    1. Found Tharsis Highlands and set up an ice import route (dry plains — no surface ice)
+    2. Stabilize nuclear power, air, and beds
+    3. Build and launch the Mars L1 Magnetic Shield (cuts solar-wind loss 10×)
+    4. Build and power Carbonate Baking plants
+    5. Run comet / ammonia volatile imports until Mars passes 0.062 atm → 0.50+ atm
+  - **North Polar Cap — Ice Logistics & Ocean Melt** *(Deadline: Yr 2484 ≥ 10% liquid water)*
+    1. Found North Polar Cap and drill Water Ice Aquifers
+    2. Link ice supply routes to dry camps (Tharsis & Equatorial Belt)
+    3. Build Permafrost Water Routing / Pumps once Mars crosses 0°C and 0.062 atm
+    4. Sustain polar melt until standing liquid water reaches 10%+
+  - **Equatorial Belt — Food Hub, Soil Cleanup & Breathable O₂** *(Deadline: Yr 2784 biosphere; Yr 3184 breathable O₂)*
+    1. Found Equatorial Belt and set up an ice import route (dry band)
+    2. Build Greenhouses / Hydroponics to feed the planet as corporate drops taper to 0% (3× yield past 5°C)
+    3. Build Soil Treatment Works to strip toxic perchlorates
+    4. Cascade Microbes → Lichen → Plants across the belt
+    5. Scale plant cover and O₂ processing to breathable O₂ (the panel checks the game's breathable threshold, `BreathableOxygen` = 16%)
 - **Input System only (2026-12-21, Brian t1502u) — DONE:** Active Input Handling switched from Both to Input System Package (New) (activeInputHandler 1). The 8 scripts with legacy Input.* fallbacks (PlayerInput, SectorColonizationSummaryUI, MainGameColonistNameplates, UiPlaythroughUtil, BuildingNameHoverLabel, MainGameColonistDots, MainGameBriefingPanel, ClickOrderDiagnostic) now read only Mouse.current / Keyboard.current with null checks; WebGL wheel and right-mouse still come from TTWebWheel. No scene or prefab uses StandaloneInputModule; UiPlaythroughUtil/UiInputWatchdog keep removing one if it ever appears, and runtime EventSystems already use InputSystemUIInputModule. Unity picks this up on its next refresh/restart.

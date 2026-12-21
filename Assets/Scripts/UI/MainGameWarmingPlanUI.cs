@@ -40,6 +40,17 @@ namespace GameDevTV.RTS.UI
         readonly List<(TextMeshProUGUI tag, TextMeshProUGUI title, TextMeshProUGUI progress, Image bg)> rows = new();
         float nextRefresh;
 
+        // Brian t1507u: camp tabs beside Landing Basin (PlanTabSectors order).
+        int selectedSector;
+        TextMeshProUGUI campLine;
+        readonly List<(int sector, Image bg, TextMeshProUGUI label)> tabs = new();
+        readonly List<RectTransform> rowRts = new();
+        readonly List<GameObject> rowGos = new();
+        readonly List<RectTransform> actRts = new();
+        readonly List<int> rowAct = new();
+        static readonly string[] TabLabels = { "Landing Basin", "Hellas", "South Pole", "Tharsis", "North Pole", "Equatorial" };
+        static readonly Color TabIdle = new(0.102f, 0.153f, 0.251f, 1f);
+
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         static void Boot()
         {
@@ -148,13 +159,41 @@ namespace GameDevTV.RTS.UI
             var cl = Label(close.transform, "Label", "Close", 16f, FontStyles.Bold, Color.white, TextAlignmentOptions.Center);
             Stretch(cl.rectTransform, 0f, 0f, 0f, 0f);
 
-            float y = 86f;
+            // Camp tab strip under the header.
+            {
+                var order = MainGameColony.PlanTabSectors;
+                float left = 24f, gap = 6f, top = 80f, h = 30f;
+                float w = (PanelW - 4f - left * 2f - gap * (order.Length - 1)) / order.Length;
+                for (int i = 0; i < order.Length; i++)
+                {
+                    int sector = order[i];
+                    var tab = new GameObject("Tab " + TabLabels[i], typeof(RectTransform), typeof(Image), typeof(Button));
+                    tab.transform.SetParent(card.transform, false);
+                    var trt2 = (RectTransform)tab.transform;
+                    trt2.anchorMin = trt2.anchorMax = trt2.pivot = new Vector2(0f, 1f);
+                    trt2.anchoredPosition = new Vector2(left + i * (w + gap), -top);
+                    trt2.sizeDelta = new Vector2(w, h);
+                    var timg = tab.GetComponent<Image>();
+                    timg.color = TabIdle;
+                    tab.GetComponent<Button>().onClick.AddListener(() => { selectedSector = sector; Refresh(); });
+                    var tl = Label(tab.transform, "Label", TabLabels[i], 16f, FontStyles.Bold, Body, TextAlignmentOptions.Center);
+                    Stretch(tl.rectTransform, 2f, 0f, 2f, 0f);
+                    tl.enableAutoSizing = true; tl.fontSizeMin = 11f; tl.fontSizeMax = 16f;
+                    tabs.Add((sector, timg, tl));
+                }
+            }
+            campLine = Label(card.transform, "Camp Line", "", 15f, FontStyles.Bold, Body, TextAlignmentOptions.Center);
+            Place(campLine.rectTransform, 20f, 114f, 20f, 22f);
+            campLine.enableAutoSizing = true; campLine.fontSizeMin = 11f; campLine.fontSizeMax = 15f;
+
+            float y = 140f;
             for (int a = 0; a < 3; a++)
             {
                 var act = Label(card.transform, "Act " + a, MainGameWarmingPlan.ActTitles[a], 18f, FontStyles.Bold, Amber, TextAlignmentOptions.Left);
                 Place(act.rectTransform, 28f, y, 28f, 28f);
                 actLabels.Add(act);
-                y += 26f;
+                actRts.Add(act.rectTransform);
+                y += 28f;
                 int count = a == 0 ? 2 : a == 1 ? 5 : 4;
                 for (int i = 0; i < count; i++)
                 {
@@ -163,7 +202,7 @@ namespace GameDevTV.RTS.UI
                     var rrt = (RectTransform)row.transform;
                     rrt.anchorMin = new Vector2(0f, 1f); rrt.anchorMax = new Vector2(1f, 1f); rrt.pivot = new Vector2(0.5f, 1f);
                     rrt.offsetMin = new Vector2(24f, 0f); rrt.offsetMax = new Vector2(-24f, 0f);
-                    rrt.sizeDelta = new Vector2(-48f, 38f);
+                    rrt.sizeDelta = new Vector2(-48f, 34f);
                     rrt.anchoredPosition = new Vector2(0f, -y);
                     var img = row.GetComponent<Image>();
                     img.color = RowBg;
@@ -181,9 +220,10 @@ namespace GameDevTV.RTS.UI
                     prt.anchorMin = new Vector2(0f, 0f); prt.anchorMax = new Vector2(1f, 0.5f);
                     prt.offsetMin = new Vector2(96f, 2f); prt.offsetMax = new Vector2(-10f, 0f);
                     rows.Add((tag, tt, pr, img));
-                    y += 40f;
+                    rowRts.Add(rrt); rowGos.Add(row); rowAct.Add(a);
+                    y += 36f;
                 }
-                y += 4f;
+                y += 2f;
             }
 
             var nextBg = new GameObject("Next", typeof(RectTransform), typeof(Image));
@@ -220,6 +260,10 @@ namespace GameDevTV.RTS.UI
         public void Open()
         {
             if (panel == null) return;
+            var col = MainGameController.Instance != null ? MainGameController.Instance.Colony : null;
+            selectedSector = 0;
+            if (col != null && System.Array.IndexOf(MainGameColony.PlanTabSectors, col.ActiveCampIndex) >= 0)
+                selectedSector = col.ActiveCampIndex;
             panel.SetActive(true);
             Refresh();
         }
@@ -257,6 +301,48 @@ namespace GameDevTV.RTS.UI
             }
         }
 
+        static void SetRowTop(RectTransform rt, float top, float h)
+        {
+            rt.sizeDelta = new Vector2(-48f, h);
+            rt.anchoredPosition = new Vector2(0f, -top);
+        }
+
+        void LayoutLanding()
+        {
+            float y = 140f;
+            int idx = 0;
+            for (int a = 0; a < actRts.Count; a++)
+            {
+                actRts[a].gameObject.SetActive(true);
+                actRts[a].anchoredPosition = new Vector2(0f, -y);
+                y += 28f;
+                for (; idx < rows.Count && rowAct[idx] == a; idx++)
+                {
+                    rowGos[idx].SetActive(true);
+                    SetRowTop(rowRts[idx], y, 34f);
+                    y += 36f;
+                }
+                y += 2f;
+            }
+        }
+
+        void FillRow(int i, WarmingPlanStep s)
+        {
+            var r = rows[i];
+            switch (s.Status)
+            {
+                case WarmingPlanStatus.Done:
+                    r.tag.text = "[DONE]"; r.tag.color = DoneGreen; r.title.color = Body; break;
+                case WarmingPlanStatus.Next:
+                    r.tag.text = "[NEXT]"; r.tag.color = Amber; r.title.color = Color.white; break;
+                default:
+                    r.tag.text = "[  ]"; r.tag.color = Dim; r.title.color = Dim; break;
+            }
+            r.title.text = s.Title;
+            r.progress.text = s.Progress;
+            r.bg.color = s.Status == WarmingPlanStatus.Next ? new Color(0.16f, 0.22f, 0.34f, 0.98f) : RowBg;
+        }
+
         void Refresh()
         {
             var c = MainGameController.Instance != null ? MainGameController.Instance.Colony : null;
@@ -266,25 +352,43 @@ namespace GameDevTV.RTS.UI
                 : "Warming deadline: Yr " + MainGameColony.WarmingDeadlineYear + " (" + c.WarmingYearsLeft + " yrs left)";
             headerLine.text = "Year " + c.Year + "  ·  Mars " + c.PlanetTemperature.ToString("0.0") + "°C  ·  " + deadline
                 + "  ·  " + MainGameEarthDependence.MeterChip(c);
-            var steps = MainGameWarmingPlan.Build(c);
-            for (int i = 0; i < rows.Count && i < steps.Count; i++)
+            foreach (var t in tabs)
             {
-                var s = steps[i];
-                var r = rows[i];
-                switch (s.Status)
-                {
-                    case WarmingPlanStatus.Done:
-                        r.tag.text = "[DONE]"; r.tag.color = DoneGreen; r.title.color = Body; break;
-                    case WarmingPlanStatus.Next:
-                        r.tag.text = "[NEXT]"; r.tag.color = Amber; r.title.color = Color.white; break;
-                    default:
-                        r.tag.text = "[  ]"; r.tag.color = Dim; r.title.color = Dim; break;
-                }
-                r.title.text = s.Title;
-                r.progress.text = s.Progress;
-                r.bg.color = s.Status == WarmingPlanStatus.Next ? new Color(0.16f, 0.22f, 0.34f, 0.98f) : RowBg;
+                bool on = t.sector == selectedSector;
+                t.bg.color = on ? Amber : TabIdle;
+                t.label.color = on ? Navy : Body;
             }
-            nextLine.text = MainGameWarmingPlan.NextActionLine(steps);
+
+            List<WarmingPlanStep> steps;
+            if (selectedSector == 0)
+            {
+                campLine.text = "LANDING BASIN — COMMAND, INDEPENDENCE & WARMING  ·  Founded  ·  Deadline: Yr " + MainGameColony.WarmingDeadlineYear + " (0°C)";
+                LayoutLanding();
+                steps = MainGameWarmingPlan.Build(c);
+                for (int i = 0; i < rows.Count; i++)
+                    if (i < steps.Count) FillRow(i, steps[i]); else rowGos[i].SetActive(false);
+                nextLine.text = MainGameWarmingPlan.NextActionLine(steps);
+            }
+            else
+            {
+                var v = c.BuildCampPlan(selectedSector);
+                campLine.text = v.Mission + "  ·  " + (v.Founded ? "Founded" : "Not founded yet — open Planet Map to found") + "  ·  " + v.Deadline;
+                foreach (var a in actRts) a.gameObject.SetActive(false);
+                steps = v.Steps;
+                float y = 142f;
+                for (int i = 0; i < rows.Count; i++)
+                {
+                    if (i >= steps.Count) { rowGos[i].SetActive(false); continue; }
+                    rowGos[i].SetActive(true);
+                    rowRts[i].sizeDelta = new Vector2(-48f, 44f);
+                    rowRts[i].anchoredPosition = new Vector2(0f, -y);
+                    y += 52f;
+                    FillRow(i, steps[i]);
+                }
+                bool allDone = true;
+                foreach (var st in steps) if (!st.Done) allDone = false;
+                nextLine.text = allDone ? "All " + v.TabLabel + " plan steps done." : MainGameWarmingPlan.NextActionLine(steps);
+            }
         }
     }
 }
