@@ -1,0 +1,251 @@
+using System;
+using System.IO;
+using System.Reflection;
+using UnityEditor;
+using UnityEngine;
+
+namespace GameDevTV.RTS.EditorTools
+{
+    /// <summary>
+    /// Small file-based Editor command bridge that does not depend on the com.unity.pipeline HTTP gate.
+    /// Drop a command file in Temp/TTEditorBridge/cmd/ (e.g. "status", "play", "stop", "pause", "step",
+    /// "screenshot /path/shot.png", "autotick on"). Each command runs on EditorApplication.update and writes
+    /// Temp/TTEditorBridge/done/&lt;name&gt;.txt. Temp/TTEditorBridge/heartbeat.txt is refreshed every tick.
+    /// By default (unless Temp/TTEditorBridge/no-keep-ticking.flag exists), a background timer calls EditorApplication.SignalTick
+    /// so an unfocused/occluded Linux Editor keeps running update ticks (which the pipeline settle latch and
+    /// dispatcher need). Commands are only read when a file exists, so normal editing is unaffected.
+    /// </summary>
+    [InitializeOnLoad]
+    public static class TTEditorCommandBridge
+    {
+        public static readonly string Root = Path.Combine(Directory.GetCurrentDirectory(), "Temp/TTEditorBridge");
+        static readonly string CmdDir = Path.Combine(Root, "cmd");
+        static readonly string DoneDir = Path.Combine(Root, "done");
+        static readonly string Heartbeat = Path.Combine(Root, "heartbeat.txt");
+        static readonly string NoKeepTickingFlag = Path.Combine(Root, "no-keep-ticking.flag");
+
+        static Action signalTick;
+        static System.Threading.Timer wakeTimer;
+        static double lastHeartbeat;
+        static long ticks;
+        static volatile bool keepTicking;
+
+        static TTEditorCommandBridge()
+        {
+            try
+            {
+                Directory.CreateDirectory(CmdDir);
+                Directory.CreateDirectory(DoneDir);
+            }
+            catch { }
+            BindSignalTick();
+            RefreshKeepTicking();
+            EditorApplication.update += Tick;
+            EditorApplication.delayCall += DelayPump;
+            AssemblyReloadEvents.beforeAssemblyReload += () => { try { wakeTimer?.Dispose(); } catch { } };
+            wakeTimer = new System.Threading.Timer(_ => Wake(), null, 250, 250);
+        }
+
+        static void BindSignalTick()
+        {
+            try
+            {
+                var m = typeof(EditorApplication).GetMethod("SignalTick", BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public);
+                if (m != null) signalTick = (Action)Delegate.CreateDelegate(typeof(Action), m);
+            }
+            catch { signalTick = null; }
+        }
+
+        static int timerTicks;
+        static void RefreshKeepTicking()
+        {
+            // Runs on the timer thread too, so keep-ticking works even before the first update tick.
+            try { keepTicking = !File.Exists(NoKeepTickingFlag); } catch { }
+        }
+
+        // Timer thread: only signals a tick; never touches other Unity APIs.
+        static void Wake()
+        {
+            timerTicks++;
+            if (timerTicks % 4 == 0) RefreshKeepTicking();
+            try { File.WriteAllText(Path.Combine(Root, "timer.txt"), $"time={DateTime.Now:HH:mm:ss.fff}\ntimerTicks={timerTicks}\nkeepTicking={keepTicking}\nsignalTick={(signalTick != null)}\n"); } catch { }
+            if (!keepTicking) return;
+            try { signalTick?.Invoke(); } catch { }
+        }
+
+        static long delayTicks;
+
+        // Fallback pump: delayCall runs even in sessions where EditorApplication.update is not being raised.
+        static void DelayPump()
+        {
+            delayTicks++;
+            try { File.WriteAllText(Path.Combine(Root, "delay.txt"), $"time={DateTime.Now:HH:mm:ss.fff}\ndelayTicks={delayTicks}\nupdateTicks={ticks}\npipelinePumps={pipelinePumps}\nsettleReleases={settleReleases}\n"); } catch { }
+            ProcessCommands();
+            PumpPipelineDispatcher();
+            EditorApplication.delayCall += DelayPump;
+        }
+
+        static MethodInfo pipelinePump;
+        static PropertyInfo pipelineServerProp;
+        static PropertyInfo pipelineDispatcherProp;
+        static bool pipelineLookupDone;
+        static long pipelinePumps;
+
+        /// <summary>
+        /// com.unity.pipeline 1.2.0 pumps its main-thread dispatcher only from EditorApplication.update.
+        /// In this Linux Editor session EditorApplication.update is not raised (delayCall still runs), so CLI
+        /// commands such as "editor status" time out. Pump the same dispatcher from delayCall instead.
+        /// </summary>
+        static void PumpPipelineDispatcher()
+        {
+            try
+            {
+                if (!pipelineLookupDone)
+                {
+                    pipelineLookupDone = true;
+                    foreach (var asm in AppDomain.CurrentDomain.GetAssemblies())
+                    {
+                        var startup = asm.GetType("Unity.Pipeline.Editor.PipelineServerStartup");
+                        if (startup == null) continue;
+                        pipelineServerProp = startup.GetProperty("Server", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic);
+                        break;
+                    }
+                }
+                var server = pipelineServerProp?.GetValue(null);
+                if (server == null) return;
+                if (pipelineDispatcherProp == null)
+                    pipelineDispatcherProp = server.GetType().GetProperty("Dispatcher", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+                var dispatcher = pipelineDispatcherProp?.GetValue(server);
+                if (dispatcher == null) return;
+                if (pipelinePump == null)
+                    pipelinePump = dispatcher.GetType().GetMethod("ProcessWorkQueue", BindingFlags.Instance | BindingFlags.Public, null, Type.EmptyTypes, null);
+                pipelinePump?.Invoke(dispatcher, null);
+                pipelinePumps++;
+                ReleaseStuckSettleLatch(server);
+            }
+            catch { }
+        }
+
+        static PropertyInfo pipelineExecutorProp;
+        static MethodInfo settleArm;
+        static PropertyInfo settledProp;
+        static long settleReleases;
+
+        /// <summary>
+        /// The pipeline settle latch only clears from an EditorApplication.update tick, which is not raised in this
+        /// session, so main-thread commands (e.g. editor.playmode start) kept getting 503 "settling". Once the Editor
+        /// is idle, mark the session settled and re-arm the latch, which then settles immediately.
+        /// </summary>
+        static void ReleaseStuckSettleLatch(object server)
+        {
+            if (EditorApplication.isCompiling || EditorApplication.isUpdating) return;
+            if (pipelineExecutorProp == null)
+                pipelineExecutorProp = server.GetType().GetProperty("EditorExecutor", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+            var executor = pipelineExecutorProp?.GetValue(server);
+            if (executor == null) return;
+            var et = executor.GetType();
+            if (settledProp == null) settledProp = et.GetProperty("IsSettled", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+            if (settledProp != null && (bool)settledProp.GetValue(executor)) return;
+            if (settleArm == null) settleArm = et.GetMethod("ArmSettleLatch", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+            if (settleArm == null) return;
+            SessionState.SetBool("Unity.Pipeline.EditorSessionSettled", true);
+            settleArm.Invoke(executor, null);
+            settleReleases++;
+        }
+
+        static void Tick()
+        {
+            ticks++;
+            double now = EditorApplication.timeSinceStartup;
+            if (now - lastHeartbeat >= 0.5)
+            {
+                lastHeartbeat = now;
+                try
+                {
+                    keepTicking = !File.Exists(NoKeepTickingFlag);
+                    File.WriteAllText(Heartbeat,
+                        $"time={DateTime.Now:HH:mm:ss.fff}\nticks={ticks}\nplaying={EditorApplication.isPlaying}\npaused={EditorApplication.isPaused}\n" +
+                        $"compiling={EditorApplication.isCompiling}\nupdating={EditorApplication.isUpdating}\nsignalTick={(signalTick != null)}\nkeepTicking={keepTicking}\n");
+                }
+                catch { }
+            }
+            ProcessCommands();
+        }
+
+        static void ProcessCommands()
+        {
+            string[] files;
+            try { files = Directory.GetFiles(CmdDir); } catch { return; }
+            if (files.Length == 0) return;
+            Array.Sort(files, StringComparer.Ordinal);
+            foreach (var f in files)
+            {
+                string name = Path.GetFileName(f);
+                if (name.EndsWith(".tmp", StringComparison.Ordinal)) continue;
+                string text;
+                try { text = File.ReadAllText(f).Trim(); File.Delete(f); }
+                catch { continue; }
+                string result;
+                try { result = Execute(text); }
+                catch (Exception e) { result = "error: " + e.GetType().Name + ": " + e.Message; }
+                try { File.WriteAllText(Path.Combine(DoneDir, name + ".txt"), $"[{DateTime.Now:HH:mm:ss}] {text}\n{result}\n"); } catch { }
+            }
+        }
+
+        static string Execute(string text)
+        {
+            if (string.IsNullOrEmpty(text)) return "error: empty command";
+            int sp = text.IndexOf(' ');
+            string cmd = (sp < 0 ? text : text.Substring(0, sp)).ToLowerInvariant();
+            string arg = sp < 0 ? "" : text.Substring(sp + 1).Trim();
+            switch (cmd)
+            {
+                case "status":
+                    return $"ok playing={EditorApplication.isPlaying} paused={EditorApplication.isPaused} compiling={EditorApplication.isCompiling} updating={EditorApplication.isUpdating} scene={UnityEngine.SceneManagement.SceneManager.GetActiveScene().path} ticks={ticks}";
+                case "play":
+                    if (EditorApplication.isCompiling) return "busy: compiling";
+                    EditorApplication.isPlaying = true;
+                    return "ok play requested";
+                case "stop":
+                    EditorApplication.isPlaying = false;
+                    return "ok stop requested";
+                case "pause":
+                    EditorApplication.isPaused = arg != "off";
+                    return $"ok paused={EditorApplication.isPaused}";
+                case "step":
+                    EditorApplication.Step();
+                    return "ok stepped";
+                case "screenshot":
+                {
+                    if (string.IsNullOrEmpty(arg)) arg = Path.Combine(Root, $"shot-{DateTime.Now:HHmmss}.png");
+                    Directory.CreateDirectory(Path.GetDirectoryName(arg));
+                    if (File.Exists(arg)) File.Delete(arg);
+                    ScreenCapture.CaptureScreenshot(arg);
+                    return "ok screenshot requested (written after the next rendered frame): " + arg;
+                }
+                case "autotick":
+                    return SetPipelineAutoTick(arg != "off");
+                case "reload":
+                    EditorUtility.RequestScriptReload();
+                    return "ok reload requested";
+                default:
+                    return "error: unknown command " + cmd;
+            }
+        }
+
+        static string SetPipelineAutoTick(bool on)
+        {
+            foreach (var asm in AppDomain.CurrentDomain.GetAssemblies())
+            {
+                var t = asm.GetType("Unity.Pipeline.Editor.Commands.AutoTickCommand");
+                if (t == null) continue;
+                var m = t.GetMethod("Set", BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public);
+                if (m == null) return "error: AutoTickCommand.Set not found";
+                object[] args = { on, 16, true, null };
+                bool ok = (bool)m.Invoke(null, args);
+                return (ok ? "ok " : "error ") + args[3];
+            }
+            return "error: pipeline package not loaded";
+        }
+    }
+}
