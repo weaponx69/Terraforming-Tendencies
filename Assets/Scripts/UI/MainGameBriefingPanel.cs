@@ -234,7 +234,7 @@ namespace GameDevTV.RTS.UI
             var cam = null as Camera;
             Vector2 pos = UnityEngine.InputSystem.Mouse.current != null
                 ? UnityEngine.InputSystem.Mouse.current.position.ReadValue()
-                : (Vector2)Input.mousePosition;
+                : Vector2.zero;
 
             if (cutscene != null && cutscene.activeSelf && crisisBriefingRootRt != null)
                 return RectTransformUtility.RectangleContainsScreenPoint(crisisBriefingRootRt, pos, cam);

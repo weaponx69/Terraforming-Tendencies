@@ -3093,12 +3093,12 @@ namespace GameDevTV.RTS.Player
             var mouse = Mouse.current;
             var web = GameDevTV.RTS.Utilities.TTWebWheel.Read();
             // WebGL: the Input System often never sets the right button or mouse.delta.
-            // The page records the right button and pointer movement; the old input is the editor path.
+            // The page records the right button and pointer movement.
             bool rightDown = (mouse != null && mouse.rightButton.wasPressedThisFrame)
-                || Input.GetMouseButtonDown(1) || web.RightDown;
+                || web.RightDown;
             bool rightHeld = (mouse != null && mouse.rightButton.isPressed)
-                || Input.GetMouseButton(1) || web.Right;
-            Vector2 pos = mouse != null ? mouse.position.ReadValue() : (Vector2)Input.mousePosition;
+                || web.Right;
+            Vector2 pos = mouse != null ? mouse.position.ReadValue() : Vector2.zero;
 
             // The card hand does not use the right button. Blocking look there made orbit die
             // whenever the cursor rested on a card.
@@ -3912,10 +3912,8 @@ namespace GameDevTV.RTS.Player
             // Mouse scroll zoom (vertical only — horizontal / Shift+vertical pan in HandleMainGameScrollPan).
             // Editor: Input System scroll, positive = up = zoom in.
             // WebGL: that value stays 0. The page stores wheel deltaY (positive = down) and the old
-            // input's mouseScrollDelta still receives the browser wheel.
+            // wheel is read from the page instead (TTWebWheel).
             float scroll = Mouse.current != null ? Mouse.current.scroll.y.ReadValue() : 0f;
-            float legacy = Input.mouseScrollDelta.y;
-            if (Mathf.Abs(legacy) > Mathf.Abs(scroll)) scroll = legacy;
             int browserWheel = GameDevTV.RTS.Utilities.TTWebWheel.TakeNotches();
             if (browserWheel != 0) scroll = -Mathf.Sign(browserWheel);
             bool shiftScrollPan = Keyboard.current != null && Keyboard.current.shiftKey.isPressed

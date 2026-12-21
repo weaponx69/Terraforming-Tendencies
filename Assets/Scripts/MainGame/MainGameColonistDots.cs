@@ -3320,7 +3320,7 @@ namespace GameDevTV.RTS.MainGame
             if (es == null) return false;
             Vector2 pos = UnityEngine.InputSystem.Mouse.current != null
                 ? UnityEngine.InputSystem.Mouse.current.position.ReadValue()
-                : (Vector2)Input.mousePosition;
+                : Vector2.zero;
             if (ped == null || ped.Equals(null)) ped = new UnityEngine.EventSystems.PointerEventData(es);
             else if (ped.position == pos && hits.Count > 0) { /* reuse below */ }
             ped.position = pos;
@@ -3348,7 +3348,7 @@ namespace GameDevTV.RTS.MainGame
             if (dots == null || !MainGameController.IsActive) { Hide(); return; }
             Vector2 mouse = UnityEngine.InputSystem.Mouse.current != null
                 ? UnityEngine.InputSystem.Mouse.current.position.ReadValue()
-                : (Vector2)Input.mousePosition;
+                : Vector2.zero;
 
             if (Blocked()) { Hide(); lastMouse = mouse; return; }
 

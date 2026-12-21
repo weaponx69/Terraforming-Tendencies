@@ -4,9 +4,7 @@ using GameDevTV.RTS.MainGame;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.AI;
-#if ENABLE_INPUT_SYSTEM
 using UnityEngine.InputSystem;
-#endif
 
 namespace GameDevTV.RTS.Diagnostics
 {
@@ -477,20 +475,12 @@ namespace GameDevTV.RTS.Diagnostics
 
         static Vector2 ScreenPoint()
         {
-#if ENABLE_INPUT_SYSTEM
-            if (Mouse.current != null)
-                return Mouse.current.position.ReadValue();
-#endif
-            return Input.mousePosition;
+            return Mouse.current != null ? Mouse.current.position.ReadValue() : Vector2.zero;
         }
 
         static bool WasPrimaryClickThisFrame()
         {
-#if ENABLE_INPUT_SYSTEM
             return Mouse.current != null && Mouse.current.leftButton.wasPressedThisFrame;
-#else
-            return Input.GetMouseButtonDown(0);
-#endif
         }
     }
 

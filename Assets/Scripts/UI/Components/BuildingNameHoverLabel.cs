@@ -4,6 +4,7 @@ using GameDevTV.RTS.Units;
 using TMPro;
 using UnityEngine;
 using UnityEngine.EventSystems;
+using UnityEngine.InputSystem;
 
 namespace GameDevTV.RTS.UI.Components
 {
@@ -201,7 +202,9 @@ namespace GameDevTV.RTS.UI.Components
             if (UiPlaythroughUtil.PointerBlocksWorldInteraction())
                 return false;
 
-            Ray ray = Camera.main.ScreenPointToRay(Input.mousePosition);
+            var mouse = Mouse.current;
+            if (mouse == null) return false;
+            Ray ray = Camera.main.ScreenPointToRay(mouse.position.ReadValue());
             if (!Physics.Raycast(ray, out RaycastHit hit, MaxHoverDistance))
                 return false;
 

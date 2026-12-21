@@ -194,7 +194,7 @@ namespace GameDevTV.RTS.MainGame
             // The hovered colonist already gets the hover tooltip: don't double up on it.
             int hoveredId = -1;
             var mouse = UnityEngine.InputSystem.Mouse.current;
-            Vector2 mp = mouse != null ? mouse.position.ReadValue() : (Vector2)Input.mousePosition;
+            Vector2 mp = mouse != null ? mouse.position.ReadValue() : Vector2.zero;
             dots.TryGetHoveredColonist(mp, out hoveredId, out _, out _);
 
             float sf = canvas.scaleFactor > 0f ? canvas.scaleFactor : 1f;

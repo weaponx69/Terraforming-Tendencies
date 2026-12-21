@@ -73,7 +73,7 @@ namespace GameDevTV.RTS.UI
 
             Vector2 pos = Mouse.current != null
                 ? Mouse.current.position.ReadValue()
-                : (Vector2)Input.mousePosition;
+                : Vector2.zero;
 
             PointerHits.Clear();
             var ped = new PointerEventData(EventSystem.current) { position = pos };
