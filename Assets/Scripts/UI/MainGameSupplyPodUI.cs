@@ -103,6 +103,16 @@ namespace GameDevTV.RTS.UI
                 return;
             }
             if (!chip.activeSelf) chip.SetActive(!col.ContractCancelled);
+            // While the Details drawer is open (top right, 304 wide) keep the chip left of it.
+            {
+                var hud = MainGameHUD.Instance;
+                bool det = hud != null && hud.StatsDetailExpanded;
+                var chipRt = (RectTransform)chip.transform;
+                float wantX = det ? -(12f + MainGameUiLayout.StatsPanelWidth + 10f) : -16f;
+                float wantY = det ? -(MainGameUiLayout.BannerHeight + 12f) : -68f;
+                if (!Mathf.Approximately(chipRt.anchoredPosition.x, wantX) || !Mathf.Approximately(chipRt.anchoredPosition.y, wantY))
+                    chipRt.anchoredPosition = new Vector2(wantX, wantY);
+            }
 
             var vis = MainGameSupplyDropVisual.Instance;
             bool landed = vis != null && col.SupplyPodActive && vis.TryGetLandedPod(out _);
@@ -272,7 +282,9 @@ namespace GameDevTV.RTS.UI
             var crt = chip.GetComponent<RectTransform>();
             crt.anchorMin = crt.anchorMax = new Vector2(1f, 1f);
             crt.pivot = new Vector2(1f, 1f);
-            crt.anchoredPosition = new Vector2(-(12f + MainGameUiLayout.StatsPanelWidth + 10f), -(MainGameUiLayout.BannerHeight + 12f));
+            // Lower-right chrome cluster (Brian 2026-12-21): the Details chip moved to the bottom right, so the SUPPLY DROP
+            // chip takes the slot under Menu (Esc), right edge -16 (see Update for the expanded-Details case).
+            crt.anchoredPosition = new Vector2(-16f, -68f);
             crt.sizeDelta = new Vector2(232f, 42f);
             chip.GetComponent<Image>().color = PanelNavy;
             AddOutline(chip, new Color(Cyan.r, Cyan.g, Cyan.b, 0.7f), 1.5f);

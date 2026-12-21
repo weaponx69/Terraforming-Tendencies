@@ -1134,6 +1134,9 @@ namespace GameDevTV.RTS.UI
 
         public void ToggleStatsDetail() => SetStatsDetailExpanded(!statsDetailExpanded);
 
+        /// <summary>True while the Details drawer is open (top right).</summary>
+        public bool StatsDetailExpanded => statsDetailExpanded;
+
         public void SetStatsDetailExpanded(bool expanded)
         {
             if (statsDetailExpanded == expanded && statsChromeGo != null) return;
@@ -1159,10 +1162,12 @@ namespace GameDevTV.RTS.UI
                 }
                 else
                 {
-                    statsRt.anchorMin = statsRt.anchorMax = new Vector2(1f, 1f);
-                    statsRt.pivot = new Vector2(1f, 1f);
-                    statsRt.anchoredPosition = new Vector2(-12f, -(BannerHeight + 12f));
-                    statsRt.sizeDelta = new Vector2(MainGameUiLayout.StatsChipWidth, MainGameUiLayout.StatsPanelCollapsedHeight);
+                    // Lower-right chrome cluster (Brian 2026-12-21): collapsed Details chip sits bottom right, above the
+                    // timeline, between the Planet Map button and the Hide UI chip.
+                    statsRt.anchorMin = statsRt.anchorMax = new Vector2(1f, 0f);
+                    statsRt.pivot = new Vector2(1f, 0f);
+                    statsRt.anchoredPosition = new Vector2(-(12f + 104f + 6f), MainGameUiLayout.TimelineStripHeight + 8f);
+                    statsRt.sizeDelta = new Vector2(132f, 34f);
                 }
             }
             if (statsPanelToggleButton != null)
@@ -1173,7 +1178,7 @@ namespace GameDevTV.RTS.UI
                 tRt.anchoredPosition = statsDetailExpanded ? new Vector2(10f, -8f) : new Vector2(4f, -4f);
                 tRt.sizeDelta = statsDetailExpanded
                     ? new Vector2(150f, 34f)
-                    : new Vector2(MainGameUiLayout.StatsChipWidth - 8f, MainGameUiLayout.StatsPanelCollapsedHeight - 8f);
+                    : new Vector2(132f - 8f, 34f - 6f);
             }
             if (statsScrollGo != null)
                 statsScrollGo.SetActive(statsDetailExpanded);

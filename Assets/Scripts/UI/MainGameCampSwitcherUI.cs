@@ -47,16 +47,17 @@ namespace GameDevTV.RTS.UI
             scaler.matchWidthOrHeight = 0.5f;
             gameObject.AddComponent<GraphicRaycaster>();
 
-            // HUD declutter pass (Brian 2026-12-21: "the screen is getting busy again"): slim single-row bar docked
-            // top right, right edge -16, directly under the Details chip (bottom about -144), instead of the old
+            // HUD declutter pass (Brian 2026-12-21: "the screen is getting busy again"): slim single-row bar, instead of the old
             // stacked box floating mid-right at (-424, -190). Its own "Planet Map" button is removed: the top-right
             // Planet Map button under Menu (Esc) is the one Planet Map button.
             panel = new GameObject("CampSwitcher", typeof(RectTransform), typeof(Image), typeof(HorizontalLayoutGroup), typeof(ContentSizeFitter));
             panel.transform.SetParent(transform, false);
             var rt = (RectTransform)panel.transform;
-            rt.anchorMin = rt.anchorMax = new Vector2(1f, 1f);
-            rt.pivot = new Vector2(1f, 1f);
-            rt.anchoredPosition = new Vector2(-16f, -152f);
+            // Lower-right chrome cluster (Brian 2026-12-21: "Can we move some chrome there?"): docked bottom right,
+            // right edge -12, sitting on top of the Planet Map / Details / Hide UI row (row top = timeline 112 + 8 + 34).
+            rt.anchorMin = rt.anchorMax = new Vector2(1f, 0f);
+            rt.pivot = new Vector2(1f, 0f);
+            rt.anchoredPosition = new Vector2(-12f, MainGameUiLayout.TimelineStripHeight + 8f + 34f + 6f);
             rt.sizeDelta = new Vector2(0f, 36f);
             panel.GetComponent<Image>().color = Navy;
             var h = panel.GetComponent<HorizontalLayoutGroup>();

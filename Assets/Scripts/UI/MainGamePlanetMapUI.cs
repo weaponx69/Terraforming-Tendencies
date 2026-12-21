@@ -882,10 +882,19 @@ namespace GameDevTV.RTS.UI
             scaler.matchWidthOrHeight = 0.5f;
             gameObject.AddComponent<GraphicRaycaster>();
 
-            // Small button under Menu (Esc), top right.
-            openButton = MakeButton(transform, "Planet Map Button", "Planet Map", new Vector2(1f, 1f), new Vector2(-16f, -68f),
-                new Vector2(300f, 40f), new Color(0.15f, 0.32f, 0.5f, 0.95f), Open, 18f, out openLabel).gameObject;
+            // Lower-right chrome cluster (Brian 2026-12-21): bottom right, above the timeline, left of the Details chip.
+            openButton = MakeButton(transform, "Planet Map Button", "Planet Map", new Vector2(1f, 0f),
+                new Vector2(-(12f + 104f + 6f + 132f + 6f), MainGameUiLayout.TimelineStripHeight + 8f),
+                new Vector2(280f, 34f), new Color(0.15f, 0.32f, 0.5f, 0.95f), Open, 18f, out openLabel).gameObject;
             openButton.SetActive(false);
+            if (openLabel != null)
+            {
+                // Lower-right cluster: keep "Planet Map · <camp>" on one line.
+                openLabel.textWrappingMode = TextWrappingModes.NoWrap;
+                openLabel.enableAutoSizing = true;
+                openLabel.fontSizeMax = 18f;
+                openLabel.fontSizeMin = 12f;
+            }
 
             panel = new GameObject("Planet Map", typeof(RectTransform), typeof(Image));
             panel.transform.SetParent(transform, false);

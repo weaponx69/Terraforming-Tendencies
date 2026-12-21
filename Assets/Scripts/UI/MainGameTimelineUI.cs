@@ -52,6 +52,25 @@ namespace GameDevTV.RTS.UI
         readonly Dictionary<MainGameTimeLapse.Speed, Button> speedButtons = new();
         readonly Dictionary<string, double> markTimes = new();
 
+        // Minimal auto-hide timeline (Brian 2026-12-21: "make the timeline auto-hide when the cursor is not over it and
+        // put it into minimal mode so that its just a thin line"). Idle: the strip shrinks to a thin line at the bottom
+        // edge (track + playhead tick + small event ticks). Moving the cursor to the bottom edge (about 30 px zone)
+        // expands the full strip with hint and HOLD SPEED row; leaving it collapses again after a short grace delay.
+        // Holding / scrubbing the bar keeps it expanded. Layout of cards etc. still uses the full TimelineStripHeight.
+        public const float MinimalHeight = 8f;
+        const float MinimalHoverZone = 30f;
+        const float MinimalLeaveGrace = 0.25f;
+        public static bool MinimalActive { get; private set; }
+        Image chromeImg;
+        RectTransform speedRowRt;
+        RectTransform hoverZone;
+        RectMask2D minimalMask;
+        readonly List<GameObject> minimalTicks = new(16);
+        bool minimal;
+        bool minimalInit;
+        float lastOverTime = -10f;
+        static Sprite tickSprite;
+
         /// <summary>Speed a timeline hold runs the clock at (picked on the strip's HOLD SPEED row).</summary>
         /// <summary>
         /// Default hold speed (Brian t495u, 2026-12-12): 10x, so holding the bar lets you watch the Survey Team walk out
@@ -89,6 +108,7 @@ namespace GameDevTV.RTS.UI
             root.offsetMax = new Vector2(-8f, root.offsetMax.y);
 
             var chrome = gameObject.AddComponent<Image>();
+            chromeImg = chrome;
             chrome.color = new Color(0.04f, 0.06f, 0.09f, 0.94f);
             // The whole strip is a UI hit area (2026-12-12): gaps between the rows and the hint/speed row used to let
             // clicks fall through to the world, so clicking the timebar over the Starship opened Enter Ship.
@@ -105,6 +125,22 @@ namespace GameDevTV.RTS.UI
             BuildPlayhead();
             BuildTargetMarker();
             BuildSpeedRow();
+            speedRowRt = root.Find("HoldSpeedRow") as RectTransform;
+            minimalMask = gameObject.AddComponent<RectMask2D>();
+            minimalMask.enabled = false;
+            // Invisible hover strip along the bottom edge: wakes the minimal timeline even where the thin line is not hit.
+            var hz = new GameObject("TimelineHoverZone", typeof(RectTransform), typeof(Image));
+            hz.transform.SetParent(root.parent, false);
+            hoverZone = (RectTransform)hz.transform;
+            hoverZone.anchorMin = new Vector2(0f, 0f);
+            hoverZone.anchorMax = new Vector2(1f, 0f);
+            hoverZone.pivot = new Vector2(0.5f, 0f);
+            hoverZone.anchoredPosition = Vector2.zero;
+            hoverZone.sizeDelta = new Vector2(0f, MinimalHoverZone);
+            var hzImg = hz.GetComponent<Image>();
+            hzImg.color = new Color(0f, 0f, 0f, 0f);
+            hzImg.raycastTarget = true;
+            hz.transform.SetSiblingIndex(root.GetSiblingIndex());
 
             var labelGo = new GameObject("JobHint");
             labelGo.transform.SetParent(root, false);
@@ -496,6 +532,7 @@ namespace GameDevTV.RTS.UI
 
         void LateUpdate()
         {
+            UpdateMinimalMode();
             if (cachedClock == null || playheadRt == null) return;
             if (spanEnd > spanStart + 1)
             {
@@ -513,6 +550,7 @@ namespace GameDevTV.RTS.UI
             if (jobRow != null && !Mathf.Approximately(jobRow.rect.width, lastChipRowW)) LayoutChips();
             UpdateTargetMarker();
             UpdateBatteryMarks(); // t737u
+            if (minimal) HideForMinimal();
         }
 
         public void Refresh(MainGameColony colony, MainGameTimeLapse clock)
@@ -798,5 +836,109 @@ namespace GameDevTV.RTS.UI
             }
             // Card job marks no longer jump: holding on them runs time there (WireScrubSurface).
         }
-    }
+    
+        bool PointerOverTimeline(float zoneHeight)
+        {
+            var mouse = Mouse.current;
+            if (mouse == null || root == null) return false;
+            var parent = root.parent as RectTransform;
+            if (parent == null) return false;
+            if (!RectTransformUtility.ScreenPointToLocalPointInRectangle(parent, mouse.position.ReadValue(), null, out var local))
+                return false;
+            Rect pr = parent.rect;
+            float fromBottom = local.y - pr.yMin;
+            return fromBottom >= -2f && fromBottom <= zoneHeight && local.x >= pr.xMin && local.x <= pr.xMax;
+        }
+
+        void UpdateMinimalMode()
+        {
+            if (root == null) return;
+            bool over = PointerOverTimeline(minimal || !minimalInit ? MinimalHoverZone : MainGameUiLayout.TimelineStripHeight + 4f);
+            if (over) lastOverTime = Time.unscaledTime;
+            bool keep = holding || over || Time.unscaledTime - lastOverTime < MinimalLeaveGrace;
+            bool wantMinimal = !keep;
+            if (!minimalInit || wantMinimal != minimal)
+            {
+                minimalInit = true;
+                ApplyMinimal(wantMinimal);
+            }
+            if (minimal) UpdateMinimalTicks();
+        }
+
+        void ApplyMinimal(bool on)
+        {
+            minimal = on;
+            MinimalActive = on;
+            root.sizeDelta = new Vector2(root.sizeDelta.x, on ? MinimalHeight : MainGameUiLayout.TimelineStripHeight);
+            if (minimalMask != null) minimalMask.enabled = on;
+            if (chromeImg != null) chromeImg.raycastTarget = !on;
+            if (weekRow != null) weekRow.gameObject.SetActive(!on);
+            // Keep the event-chip row active (TMP needs an active object to build chip labels); just fade it out.
+            if (jobRow != null)
+            {
+                var cg = jobRow.GetComponent<CanvasGroup>();
+                if (cg == null) cg = jobRow.gameObject.AddComponent<CanvasGroup>();
+                cg.alpha = on ? 0f : 1f;
+                cg.blocksRaycasts = !on;
+                cg.interactable = !on;
+            }
+            if (jobLabel != null) jobLabel.gameObject.SetActive(!on);
+            if (speedRowRt != null) speedRowRt.gameObject.SetActive(!on);
+            if (playheadLabel != null) playheadLabel.gameObject.SetActive(!on);
+            if (playheadHead != null) playheadHead.gameObject.SetActive(!on);
+            if (targetRt != null && on) targetRt.gameObject.SetActive(false);
+            if (travelRt != null && on) travelRt.gameObject.SetActive(false);
+            foreach (Transform ch in root)
+                if (ch.name.StartsWith("Battery", System.StringComparison.Ordinal)) ch.gameObject.SetActive(!on);
+            foreach (var t in minimalTicks) if (t != null) t.SetActive(on);
+            if (hoverZone != null) hoverZone.gameObject.SetActive(on);
+        }
+
+        /// <summary>Other timeline code re-shows marks every frame; keep them hidden while minimal (mask clips the rest).</summary>
+        void HideForMinimal()
+        {
+            if (targetRt != null && targetRt.gameObject.activeSelf) targetRt.gameObject.SetActive(false);
+            if (travelRt != null && travelRt.gameObject.activeSelf) travelRt.gameObject.SetActive(false);
+            foreach (Transform ch in root)
+                if (ch.name.StartsWith("Battery", System.StringComparison.Ordinal) && ch.gameObject.activeSelf) ch.gameObject.SetActive(false);
+        }
+
+        void UpdateMinimalTicks()
+        {
+            if (jobRow == null) return;
+            float rowW = jobRow.rect.width;
+            int n = 0;
+            foreach (var kv in jobButtons)
+            {
+                var btn = kv.Value;
+                if (btn == null) continue;
+                var brt = (RectTransform)btn.transform;
+                float x = brt.anchorMin.x * rowW + brt.anchoredPosition.x;
+                if (n >= minimalTicks.Count)
+                {
+                    var go = new GameObject("MinimalTick", typeof(RectTransform), typeof(Image));
+                    go.transform.SetParent(root, false);
+                    var img = go.GetComponent<Image>();
+                    img.raycastTarget = false;
+                    var rt = (RectTransform)go.transform;
+                    rt.anchorMin = rt.anchorMax = new Vector2(0f, 0f);
+                    rt.pivot = new Vector2(0.5f, 0f);
+                    rt.sizeDelta = new Vector2(3f, MinimalHeight - 2f);
+                    minimalTicks.Add(go);
+                }
+                var tick = minimalTicks[n++];
+                var timg = tick.GetComponent<Image>();
+                var src = btn.GetComponent<Image>();
+                Color c = src != null ? src.color : new Color(0.6f, 0.75f, 0.9f, 1f);
+                c.a = 0.85f;
+                timg.color = c;
+                var trt = (RectTransform)tick.transform;
+                // jobRow is inset 8 px from the strip edges.
+                trt.anchoredPosition = new Vector2(x + 8f, 1f);
+                if (!tick.activeSelf) tick.SetActive(true);
+            }
+            for (int i = n; i < minimalTicks.Count; i++)
+                if (minimalTicks[i] != null && minimalTicks[i].activeSelf) minimalTicks[i].SetActive(false);
+        }
+}
 }
