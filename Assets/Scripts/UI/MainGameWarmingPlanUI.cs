@@ -183,10 +183,10 @@ namespace GameDevTV.RTS.UI
                 }
             }
             campLine = Label(card.transform, "Camp Line", "", 15f, FontStyles.Bold, Body, TextAlignmentOptions.Center);
-            Place(campLine.rectTransform, 20f, 114f, 20f, 22f);
+            Place(campLine.rectTransform, 20f, 112f, 20f, 36f);
             campLine.enableAutoSizing = true; campLine.fontSizeMin = 11f; campLine.fontSizeMax = 15f;
 
-            float y = 140f;
+            float y = 152f;
             for (int a = 0; a < 3; a++)
             {
                 var act = Label(card.transform, "Act " + a, MainGameWarmingPlan.ActTitles[a], 18f, FontStyles.Bold, Amber, TextAlignmentOptions.Left);
@@ -202,7 +202,7 @@ namespace GameDevTV.RTS.UI
                     var rrt = (RectTransform)row.transform;
                     rrt.anchorMin = new Vector2(0f, 1f); rrt.anchorMax = new Vector2(1f, 1f); rrt.pivot = new Vector2(0.5f, 1f);
                     rrt.offsetMin = new Vector2(24f, 0f); rrt.offsetMax = new Vector2(-24f, 0f);
-                    rrt.sizeDelta = new Vector2(-48f, 34f);
+                    rrt.sizeDelta = new Vector2(-48f, 32f);
                     rrt.anchoredPosition = new Vector2(0f, -y);
                     var img = row.GetComponent<Image>();
                     img.color = RowBg;
@@ -221,7 +221,7 @@ namespace GameDevTV.RTS.UI
                     prt.offsetMin = new Vector2(96f, 2f); prt.offsetMax = new Vector2(-10f, 0f);
                     rows.Add((tag, tt, pr, img));
                     rowRts.Add(rrt); rowGos.Add(row); rowAct.Add(a);
-                    y += 36f;
+                    y += 34f;
                 }
                 y += 2f;
             }
@@ -309,7 +309,7 @@ namespace GameDevTV.RTS.UI
 
         void LayoutLanding()
         {
-            float y = 140f;
+            float y = 152f;
             int idx = 0;
             for (int a = 0; a < actRts.Count; a++)
             {
@@ -319,8 +319,8 @@ namespace GameDevTV.RTS.UI
                 for (; idx < rows.Count && rowAct[idx] == a; idx++)
                 {
                     rowGos[idx].SetActive(true);
-                    SetRowTop(rowRts[idx], y, 34f);
-                    y += 36f;
+                    SetRowTop(rowRts[idx], y, 32f);
+                    y += 34f;
                 }
                 y += 2f;
             }
@@ -375,7 +375,7 @@ namespace GameDevTV.RTS.UI
                 campLine.text = v.Mission + "  ·  " + (v.Founded ? "Founded" : "Not founded yet — open Planet Map to found") + "  ·  " + v.Deadline;
                 foreach (var a in actRts) a.gameObject.SetActive(false);
                 steps = v.Steps;
-                float y = 142f;
+                float y = 152f;
                 for (int i = 0; i < rows.Count; i++)
                 {
                     if (i >= steps.Count) { rowGos[i].SetActive(false); continue; }
