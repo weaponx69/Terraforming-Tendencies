@@ -65,14 +65,26 @@ namespace GameDevTV.RTS.MainGame
             registered = false;
         }
 
+        // M84: fractional carry for the Secondary Deep Vein once the primary deposit is worked out.
+        double deepVeinCarry;
+
+        /// <summary>This mine's pad is worked out and now draws on its Secondary Deep Vein (M84).</summary>
+        public bool OnDeepVein => MainGameDeepVein.IsDeepVein(Deposit);
+
         int TakeFromDeposit(int want)
         {
             if (Deposit == null || want <= 0) return 0;
+            // M84: a depleted pad keeps producing from its endless Secondary Deep Vein at a reduced share.
+            if (Deposit.Amount <= 0)
+                return MainGameDeepVein.Take(Deposit, want, ref deepVeinCarry);
             int g = Mathf.Min(want, Mathf.Max(0, Deposit.Amount));
             if (g <= 0) return 0;
             Deposit.Amount -= g;
-            if (Deposit.Amount <= 0 && drones != null)
-                drones.Clear();
+            if (Deposit.Amount <= 0)
+            {
+                MainGameDeepVein.Announce(Deposit, ResourceType);
+                deepVeinCarry += (want - g) * (double)MainGameDeepVein.Share(MainGameController.Instance != null ? MainGameController.Instance.Colony : null);
+            }
             return g;
         }
 

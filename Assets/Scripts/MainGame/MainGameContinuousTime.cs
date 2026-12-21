@@ -227,6 +227,7 @@ namespace GameDevTV.RTS.MainGame
                 TickHazards(log);
                 TickCampGround(log);
                 RunDependenceContract(log);
+                CheckWarmingDeadline(log); // Slice 1: 100-year warming deadline to 0 C
             }
             if (DustStormActive && Oxygen <= 0 && MainGameStep < MainGameData.MainGameSteps && !ContractCancelled)
                 CancelContract("The corporation cancelled the contract. The mission ran out of air.");

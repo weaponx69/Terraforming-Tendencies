@@ -1957,6 +1957,7 @@ namespace GameDevTV.RTS.MainGame
                 TickCampGround(log);
                 // PK t603u: Earth Dependence deadline, warning, then cancel (MainGameDependenceContract.cs).
                 RunDependenceContract(log);
+                CheckWarmingDeadline(log); // Slice 1: 100-year warming deadline to 0 C
             }
 
             if (DustStormActive && Oxygen <= 0 && MainGameStep < MainGameData.MainGameSteps)

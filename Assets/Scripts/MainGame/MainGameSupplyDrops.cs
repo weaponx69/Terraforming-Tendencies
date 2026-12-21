@@ -99,6 +99,9 @@ namespace GameDevTV.RTS.MainGame
             {
                 var need = MainGameEarthDependence.AllNeeds[i];
                 int n = MainGameEarthDependence.StillNeedsEarth(this, need) ? MainGameSupplyDropData.PerDrop(need) : 0;
+                // Slice 1: corporate drops taper after Independence (50%), further once the Hellas Regolith Machine is online (25%).
+                int taper = CorporateDropPercent;
+                if (n > 0 && taper < 100) n = Math.Max(1, (int)Math.Round(n * taper / 100.0, MidpointRounding.AwayFromZero));
                 lastDropCargo[i] = n;
                 if (n > 0)
                 {
@@ -122,6 +125,7 @@ namespace GameDevTV.RTS.MainGame
                 : "SUPPLY DROP from Earth landed beside the Starship, empty: every need is made on Mars now.";
             if (local.Length > 0 && sent.Length > 0) line += $" Not shipped, made here now: {local}.";
             if (focus != SupplyManifestFocus.Balanced) line += $" Manifest focus: {MainGameSupplyPodData.FocusName(focus)}.";
+            if (CorporateDropPercent < 100) line += " " + CorporateDropTaperNote();
             line += SupplyPodCratesTotal > 0
                 ? $" {SupplyPodCratesTotal} crates wait in the cargo pod: idle crew will suit up and haul them to the Starship (click the pod to see them)."
                 : " The pod is empty: click it to salvage the shell.";
@@ -170,6 +174,8 @@ namespace GameDevTV.RTS.MainGame
                 sb.AppendLine();
             }
             sb.Append("Next drop manifest: ").Append(MainGameSupplyPodData.FocusName(NextManifestFocus));
+            sb.AppendLine();
+            sb.Append(CorporateDropTaperNote()); // Slice 1
             sb.AppendLine();
             sb.Append("In stock:");
             for (int i = 0; i < earthCargo.Length; i++)

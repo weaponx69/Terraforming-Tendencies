@@ -1,0 +1,290 @@
+using System.Collections.Generic;
+using GameDevTV.RTS.MainGame;
+using TMPro;
+using UnityEngine;
+using UnityEngine.InputSystem;
+using UnityEngine.UI;
+
+namespace GameDevTV.RTS.UI
+{
+    /// <summary>
+    /// Slice 1 of the approved warming & regolith plan (2026-12-21, Brian t1494u): the guided step-by-step
+    /// "Zero to Regolith Production Machine to Warming" plan. Collapsed by default; a compact Plan button in the
+    /// lower-right chrome cluster (left of Planet Map) or the G key opens it. Live checklist from colony state.
+    /// </summary>
+    public sealed class MainGameWarmingPlanUI : MonoBehaviour
+    {
+        public static MainGameWarmingPlanUI Instance { get; private set; }
+        public static bool IsOpen => Instance != null && Instance.panel != null && Instance.panel.activeSelf;
+
+        static readonly Color Navy = new(0.059f, 0.102f, 0.180f, 0.98f);
+        static readonly Color Border = new(0.141f, 0.227f, 0.369f, 1f);
+        static readonly Color RowBg = new(0.102f, 0.153f, 0.251f, 0.95f);
+        static readonly Color ButtonNavy = new(0.15f, 0.32f, 0.5f, 0.95f);
+        static readonly Color Amber = new(1f, 0.72f, 0.25f, 1f);
+        static readonly Color Body = new(0.86f, 0.90f, 0.96f, 1f);
+        static readonly Color Dim = new(0.55f, 0.65f, 0.78f, 1f);
+        static readonly Color DoneGreen = new(0.45f, 0.85f, 0.55f, 1f);
+
+        const float ButtonW = 84f;
+        const float PanelW = 900f;
+        const float PanelH = 700f;
+
+        Canvas canvas;
+        GameObject openButton;
+        RectTransform openRt;
+        GameObject panel;
+        TextMeshProUGUI headerLine;
+        TextMeshProUGUI nextLine;
+        readonly List<TextMeshProUGUI> actLabels = new();
+        readonly List<(TextMeshProUGUI tag, TextMeshProUGUI title, TextMeshProUGUI progress, Image bg)> rows = new();
+        float nextRefresh;
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
+        static void Boot()
+        {
+            if (Instance != null) return;
+            var go = new GameObject("MainGameWarmingPlanUI");
+            DontDestroyOnLoad(go);
+            go.AddComponent<MainGameWarmingPlanUI>();
+        }
+
+        void Awake()
+        {
+            if (Instance != null && Instance != this) { Destroy(gameObject); return; }
+            Instance = this;
+            Build();
+        }
+
+        static TextMeshProUGUI Label(Transform parent, string name, string text, float size, FontStyles style, Color color, TextAlignmentOptions align)
+        {
+            var go = new GameObject(name, typeof(RectTransform));
+            go.transform.SetParent(parent, false);
+            var t = go.AddComponent<TextMeshProUGUI>();
+            t.text = text;
+            t.fontSize = size;
+            t.fontStyle = style;
+            t.color = color;
+            t.alignment = align;
+            t.raycastTarget = false;
+            t.richText = true;
+            return t;
+        }
+
+        static void Stretch(RectTransform rt, float l, float b, float r, float t)
+        {
+            rt.anchorMin = Vector2.zero; rt.anchorMax = Vector2.one;
+            rt.offsetMin = new Vector2(l, b); rt.offsetMax = new Vector2(-r, -t);
+        }
+
+        void Build()
+        {
+            canvas = gameObject.AddComponent<Canvas>();
+            canvas.renderMode = RenderMode.ScreenSpaceOverlay;
+            canvas.sortingOrder = 1365; // above the HUD (500), camp switcher (1340) and Planet Map (1350); below the pause menu (1400)
+            var scaler = gameObject.AddComponent<CanvasScaler>();
+            scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+            scaler.referenceResolution = new Vector2(1920f, 1080f);
+            scaler.matchWidthOrHeight = 0.5f;
+            gameObject.AddComponent<GraphicRaycaster>();
+
+            // Lower-right cluster: left of the Planet Map button (which starts 540 units from the right edge).
+            openButton = new GameObject("Plan Button", typeof(RectTransform), typeof(Image), typeof(Button));
+            openButton.transform.SetParent(transform, false);
+            openRt = (RectTransform)openButton.transform;
+            openRt.anchorMin = openRt.anchorMax = openRt.pivot = new Vector2(1f, 0f);
+            openRt.anchoredPosition = new Vector2(-(12f + 104f + 6f + 132f + 6f + 280f + 6f), MainGameUiLayout.LiveCardBottomMargin);
+            openRt.sizeDelta = new Vector2(ButtonW, 34f);
+            openButton.GetComponent<Image>().color = ButtonNavy;
+            openButton.GetComponent<Button>().onClick.AddListener(Toggle);
+            var bl = Label(openButton.transform, "Label", "Plan (G)", 17f, FontStyles.Bold, Color.white, TextAlignmentOptions.Center);
+            Stretch(bl.rectTransform, 2f, 0f, 2f, 0f);
+            openButton.SetActive(false);
+
+            panel = new GameObject("Warming Plan", typeof(RectTransform), typeof(Image));
+            panel.transform.SetParent(transform, false);
+            Stretch((RectTransform)panel.transform, 0f, 0f, 0f, 0f);
+            panel.GetComponent<Image>().color = new Color(0.02f, 0.04f, 0.08f, 0.72f);
+            var backdropBtn = panel.AddComponent<Button>();
+            backdropBtn.transition = Selectable.Transition.None;
+            backdropBtn.onClick.AddListener(Close);
+
+            var border = new GameObject("Border", typeof(RectTransform), typeof(Image));
+            border.transform.SetParent(panel.transform, false);
+            var brt = (RectTransform)border.transform;
+            brt.anchorMin = brt.anchorMax = brt.pivot = new Vector2(0.5f, 0.5f);
+            brt.sizeDelta = new Vector2(PanelW, PanelH);
+            brt.anchoredPosition = new Vector2(0f, 62f);
+            border.GetComponent<Image>().color = Border;
+
+            var card = new GameObject("Card", typeof(RectTransform), typeof(Image));
+            card.transform.SetParent(border.transform, false);
+            Stretch((RectTransform)card.transform, 2f, 2f, 2f, 2f);
+            card.GetComponent<Image>().color = Navy;
+
+            var accent = new GameObject("Accent", typeof(RectTransform), typeof(Image));
+            accent.transform.SetParent(card.transform, false);
+            var art = (RectTransform)accent.transform;
+            art.anchorMin = new Vector2(0f, 1f); art.anchorMax = new Vector2(1f, 1f); art.pivot = new Vector2(0.5f, 1f);
+            art.sizeDelta = new Vector2(0f, 4f);
+            accent.GetComponent<Image>().color = Amber;
+            accent.GetComponent<Image>().raycastTarget = false;
+
+            var title = Label(card.transform, "Title", "WARMING PLAN", 30f, FontStyles.Bold, Color.white, TextAlignmentOptions.Center);
+            Place(title.rectTransform, 20f, 10f, 20f, 38f);
+            title.characterSpacing = 3f;
+
+            headerLine = Label(card.transform, "Header", "", 17f, FontStyles.Bold, Amber, TextAlignmentOptions.Center);
+            Place(headerLine.rectTransform, 20f, 50f, 20f, 26f);
+
+            var close = new GameObject("Close", typeof(RectTransform), typeof(Image), typeof(Button));
+            close.transform.SetParent(card.transform, false);
+            var crt = (RectTransform)close.transform;
+            crt.anchorMin = crt.anchorMax = crt.pivot = new Vector2(1f, 1f);
+            crt.anchoredPosition = new Vector2(-14f, -12f);
+            crt.sizeDelta = new Vector2(96f, 32f);
+            close.GetComponent<Image>().color = ButtonNavy;
+            close.GetComponent<Button>().onClick.AddListener(Close);
+            var cl = Label(close.transform, "Label", "Close", 16f, FontStyles.Bold, Color.white, TextAlignmentOptions.Center);
+            Stretch(cl.rectTransform, 0f, 0f, 0f, 0f);
+
+            float y = 86f;
+            for (int a = 0; a < 3; a++)
+            {
+                var act = Label(card.transform, "Act " + a, MainGameWarmingPlan.ActTitles[a], 18f, FontStyles.Bold, Amber, TextAlignmentOptions.Left);
+                Place(act.rectTransform, 28f, y, 28f, 28f);
+                actLabels.Add(act);
+                y += 26f;
+                int count = a == 0 ? 2 : a == 1 ? 5 : 4;
+                for (int i = 0; i < count; i++)
+                {
+                    var row = new GameObject("Step", typeof(RectTransform), typeof(Image));
+                    row.transform.SetParent(card.transform, false);
+                    var rrt = (RectTransform)row.transform;
+                    rrt.anchorMin = new Vector2(0f, 1f); rrt.anchorMax = new Vector2(1f, 1f); rrt.pivot = new Vector2(0.5f, 1f);
+                    rrt.offsetMin = new Vector2(24f, 0f); rrt.offsetMax = new Vector2(-24f, 0f);
+                    rrt.sizeDelta = new Vector2(-48f, 38f);
+                    rrt.anchoredPosition = new Vector2(0f, -y);
+                    var img = row.GetComponent<Image>();
+                    img.color = RowBg;
+                    img.raycastTarget = false;
+                    var tag = Label(row.transform, "Tag", "", 16f, FontStyles.Bold, Body, TextAlignmentOptions.Center);
+                    var trt = tag.rectTransform;
+                    trt.anchorMin = new Vector2(0f, 0f); trt.anchorMax = new Vector2(0f, 1f); trt.pivot = new Vector2(0f, 0.5f);
+                    trt.anchoredPosition = new Vector2(6f, 0f); trt.sizeDelta = new Vector2(84f, 0f);
+                    var tt = Label(row.transform, "Title", "", 17f, FontStyles.Bold, Body, TextAlignmentOptions.Left);
+                    var ttrt = tt.rectTransform;
+                    ttrt.anchorMin = new Vector2(0f, 0.5f); ttrt.anchorMax = new Vector2(1f, 1f);
+                    ttrt.offsetMin = new Vector2(96f, 0f); ttrt.offsetMax = new Vector2(-10f, -2f);
+                    var pr = Label(row.transform, "Progress", "", 14f, FontStyles.Normal, Dim, TextAlignmentOptions.Left);
+                    var prt = pr.rectTransform;
+                    prt.anchorMin = new Vector2(0f, 0f); prt.anchorMax = new Vector2(1f, 0.5f);
+                    prt.offsetMin = new Vector2(96f, 2f); prt.offsetMax = new Vector2(-10f, 0f);
+                    rows.Add((tag, tt, pr, img));
+                    y += 40f;
+                }
+                y += 4f;
+            }
+
+            var nextBg = new GameObject("Next", typeof(RectTransform), typeof(Image));
+            nextBg.transform.SetParent(card.transform, false);
+            var nrt = (RectTransform)nextBg.transform;
+            nrt.anchorMin = new Vector2(0f, 0f); nrt.anchorMax = new Vector2(1f, 0f); nrt.pivot = new Vector2(0.5f, 0f);
+            nrt.offsetMin = new Vector2(24f, 12f); nrt.offsetMax = new Vector2(-24f, 12f);
+            nrt.sizeDelta = new Vector2(-48f, 44f);
+            nextBg.GetComponent<Image>().color = new Color(0.114f, 0.267f, 0.463f, 1f);
+            nextBg.GetComponent<Image>().raycastTarget = false;
+            nextLine = Label(nextBg.transform, "Next Line", "", 17f, FontStyles.Bold, Color.white, TextAlignmentOptions.MidlineLeft);
+            Stretch(nextLine.rectTransform, 14f, 4f, 14f, 4f);
+            nextLine.enableAutoSizing = true;
+            nextLine.fontSizeMin = 12f;
+            nextLine.fontSizeMax = 17f;
+
+            panel.SetActive(false);
+        }
+
+        static void Place(RectTransform rt, float left, float top, float right, float h)
+        {
+            rt.anchorMin = new Vector2(0f, 1f); rt.anchorMax = new Vector2(1f, 1f); rt.pivot = new Vector2(0.5f, 1f);
+            rt.offsetMin = new Vector2(left, 0f); rt.offsetMax = new Vector2(-right, 0f);
+            rt.sizeDelta = new Vector2(-(left + right), h);
+            rt.anchoredPosition = new Vector2((left - right) * 0.5f, -top);
+        }
+
+        public void Toggle()
+        {
+            if (panel == null) return;
+            if (panel.activeSelf) Close(); else Open();
+        }
+
+        public void Open()
+        {
+            if (panel == null) return;
+            panel.SetActive(true);
+            Refresh();
+        }
+
+        public void Close()
+        {
+            if (panel != null) panel.SetActive(false);
+        }
+
+        void Update()
+        {
+            bool inGame = MainGameController.IsActive && MainGameController.Instance != null && MainGameController.Instance.Colony != null;
+            if (openButton != null && openButton.activeSelf != inGame) openButton.SetActive(inGame);
+            if (!inGame)
+            {
+                if (panel != null && panel.activeSelf) panel.SetActive(false);
+                return;
+            }
+            if (openRt != null)
+            {
+                float wantY = MainGameUiLayout.LiveCardBottomMargin;
+                if (!Mathf.Approximately(openRt.anchoredPosition.y, wantY))
+                    openRt.anchoredPosition = new Vector2(openRt.anchoredPosition.x, wantY);
+            }
+            var kb = Keyboard.current;
+            if (kb != null)
+            {
+                if (kb.gKey.wasPressedThisFrame && !kb.ctrlKey.isPressed && !kb.altKey.isPressed) Toggle();
+                if (kb.escapeKey.wasPressedThisFrame && panel.activeSelf) Close();
+            }
+            if (panel.activeSelf && Time.unscaledTime >= nextRefresh)
+            {
+                nextRefresh = Time.unscaledTime + 0.5f;
+                Refresh();
+            }
+        }
+
+        void Refresh()
+        {
+            var c = MainGameController.Instance != null ? MainGameController.Instance.Colony : null;
+            if (c == null) return;
+            string deadline = c.WarmingGoalReached
+                ? "0°C reached!"
+                : "Warming deadline: Yr " + MainGameColony.WarmingDeadlineYear + " (" + c.WarmingYearsLeft + " yrs left)";
+            headerLine.text = "Year " + c.Year + "  ·  Mars " + c.PlanetTemperature.ToString("0.0") + "°C  ·  " + deadline
+                + "  ·  " + MainGameEarthDependence.MeterChip(c);
+            var steps = MainGameWarmingPlan.Build(c);
+            for (int i = 0; i < rows.Count && i < steps.Count; i++)
+            {
+                var s = steps[i];
+                var r = rows[i];
+                switch (s.Status)
+                {
+                    case WarmingPlanStatus.Done:
+                        r.tag.text = "[DONE]"; r.tag.color = DoneGreen; r.title.color = Body; break;
+                    case WarmingPlanStatus.Next:
+                        r.tag.text = "[NEXT]"; r.tag.color = Amber; r.title.color = Color.white; break;
+                    default:
+                        r.tag.text = "[  ]"; r.tag.color = Dim; r.title.color = Dim; break;
+                }
+                r.title.text = s.Title;
+                r.progress.text = s.Progress;
+                r.bg.color = s.Status == WarmingPlanStatus.Next ? new Color(0.16f, 0.22f, 0.34f, 0.98f) : RowBg;
+            }
+            nextLine.text = MainGameWarmingPlan.NextActionLine(steps);
+        }
+    }
+}

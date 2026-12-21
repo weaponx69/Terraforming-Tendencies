@@ -260,7 +260,8 @@ namespace GameDevTV.RTS.MainGame
         public string TerraformMetersLine()
         {
             return $"Year {Year} · Air {PlanetAtmosphere:0.000} atm · O2 {PlanetOxygen:0.00}% · Temp {PlanetTemperature:0.0}°C"
-                + $" · Water {PlanetWater:0.0}% · Soil {SoilCleaned:0.0}% · Plants {PlantCover:0.0}% · People {PopulationTotal}";
+                + $" · Water {PlanetWater:0.0}% · Soil {SoilCleaned:0.0}% · Plants {PlantCover:0.0}% · People {PopulationTotal}"
+                + (TerraformChapterActive ? " · " + WarmingDeadlineChip() : "");
         }
 
         public void AppendTerraformGoals(StringBuilder sb)

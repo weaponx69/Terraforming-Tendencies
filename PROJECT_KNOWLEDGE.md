@@ -92,7 +92,7 @@ If this file and `plans/project_knowledge.md` disagree, follow **this file**.
 |----|-----------|---------------------|
 | **M82** | PK **25b** — hematite & sulfate **pads** | New pad tags spawn per sector flavor; matching mine/extractor cards; stocks increase; Gas stays off Mars; saves migrate |
 | **M83** | **Processing selector** (PK 25c) | Command Post or Foundry UI: pick output (Mat / Iron / water-from-sulfate) for one camp; 1-shift retarget; colonist names tradeoff |
-| **M84** | **Renewable Deep-Core** or motherlode | After primary deposit depletes, secondary vein OR trade upgrade so Materials not comet-gated for 100+ shifts (addresses PK 24 P1) |
+| **M84** | **Renewable Deep-Core** or motherlode | After primary deposit depletes, secondary vein OR trade upgrade so Materials not comet-gated for 100+ shifts (addresses PK 24 P1) — **built 2026-12-21 (Slice 1):** depleted mine pads tap an endless Secondary Deep Vein at 55% / 80% / 100% (Deep-Core tier 0 / I / II) |
 | **M85** | Moderate **Heater** building (C1 / D1) | Placeable card; +°C toward planet target when powered; unlock tied to terraform goal offer; tier-2 via Upgrade screen |
 | **M86** | **Water Pump** (D1) | Unlocks at water goal >5%; moves melt into `PlanetWater` faster when staffed; shortage voice when melt stalled |
 | **M87** | Corporate **catalog** (26e) | Buy rover/reactor/node for Materials+Faith; strings warn “company watching”; no prologue purchases |
@@ -2285,7 +2285,7 @@ Each stage lists what the player does, what makes it possible, what shows progre
 - Fix: new Assets/Scripts/Editor/TTEditorCommandBridge.cs (InitializeOnLoad). On EditorApplication.delayCall it pumps the pipeline dispatcher and, once the Editor is idle, releases a stuck settle latch via reflection. It also serves a file command bridge: write status, play, stop, pause, step, screenshot <path>, autotick on|off or reload into Temp/TTEditorBridge/cmd/; results go to Temp/TTEditorBridge/done/. A background timer calls EditorApplication.SignalTick unless Temp/TTEditorBridge/no-keep-ticking.flag exists.
 - Verified live (6 GB / no-swap launch): editor status answered in ~0.3 s, editor.playmode start entered Play (main menu screenshot), capture game_view worked, editor.playmode stop returned to Edit Mode.
 
-## Proposed: Camp Specialization, Remote Warming Rigs & Realistic Warming Deadline (2026-12-21 — PROPOSED, no code until approved)
+## Camp Specialization, Remote Warming Rigs & Realistic Warming Deadline (APPROVED 2026-12-21 (Brian t1494u) — Slice 1 implemented)
 - **Direction (Brian t1490u–t1491u):**
   1. **Strict camp specialization:** Every camp has one clear mission (e.g., Landing Basin = Planetary Warming & Command, Hellas = Mining/Materials, Polar Cap = CO₂/Water, Equatorial Belt = Food/Biology). Other camps should not have to build their own GHG Factories for Landing Basin.
   2. **Landing Basin deploys remote warming rigs:** Landing Basin builds/deploys GHG arrays or nanorod fountains in or near other camps so those specialist camps support them (power, Materials, crew/supply routes).
@@ -2295,7 +2295,13 @@ Each stage lists what the player does, what makes it possible, what shows progre
   - **Orbital Mirrors (~10–30 years for +5–10°C & polar CO₂ melt):** Reflect sunlight onto the South Polar Cap to speed sublimation (~12–20 mbar ceiling).
   - **PFC Super-GHG Factories (~50–100 years solo):** Good early kickstarter (`-60°C → -50°C`) and supplemental greenhouse baseline, too slow alone to beat a 25–30 year clock.
   - **Suggested realistic fast-track deadline to 0°C (liquid water):** **25–30 years** (e.g., Year 5: −50°C, Year 15: −20°C, Year 25: 0°C), with a clear 4-step player guide: (1) Found Hellas + trade route, (2) Kickstart GHG rigs & research Nanorods, (3) Deploy remote Nanorod/GHG rigs fed by Hellas + Polar CO₂ release/Mirrors, (4) Thicken air (carbonate bake / volatile imports) to cross 0°C.
-- **Refined arc & turning point (Brian t1493u — still PROPOSED):**
+- **Refined arc & turning point (Brian t1493u — APPROVED 2026-12-21, Brian t1494u):**
   - **Realistic clock:** ~100-year planetary warming deadline to 0°C / liquid water (using 12-year milestone skips; corporate pulls the plug if missed).
   - **Milestone 1 — Corporate Heavy → Independence:** Colony starts backed by Earth supply drops and starter rigs; first major milestone is Mars **Independence** (EARTH reliance < 50%), after which corporate drops taper off and Martian industry must carry the load.
   - **Turning Point — Zero to Regolith Production Machine (guided step-by-step):** Show the player the exact chain from start to finish: (1) Survey mineral pads at Hellas, (2) Build & power Deep-Core Mining / Iron Extractors + Regolith Processors, (3) Upgrade power (reactors) & deep-vein throughput so mines run non-stop, (4) Link automated trade convoys from Hellas to Landing Basin, (5) Hit "Regolith Machine" throughput to unlock full-scale **Nanorod Loft** & remote warming rigs across camps.
+- **Slice 1 implemented (2026-12-21):**
+  - **M84 Secondary Deep Vein:** when a mine works its pad to 0, the pad taps an endless Secondary Deep Vein at 55% of normal output (80% at Deep-Core upgrade tier I, 100% at tier II). One-line toast the first time a pad taps it. No save field: a pad at 0 is on its deep vein, so older saves load straight onto it.
+  - **100-year warming deadline:** Year 2284 (landing 2184 + 100). Top terraforming readout adds Deadline Yr 2284 (N yrs left), or 0°C reached!. If the calendar Year reaches 2284 with Mars below 0°C, the existing contract-cancelled Game Over runs: "Mars failed to reach 0°C before the 100-year terraforming deadline (Year 2284) — corporate pulled the plug." The calendar Year moves only with the existing 12-year goal skips.
+  - **Corporate drop taper:** full volume until Independence (EARTH under 50%); 50% after Independence; 25% once the Hellas Regolith Production Machine is online. Noted in the Earth cargo Details block and the drop log line.
+  - **Warming Plan panel:** compact Plan (G) button in the lower-right cluster left of Planet Map, or the G key. Closed by default. Live 3-act checklist with [DONE] / [NEXT] / [ ] and a NEXT action line. High-Gear Regolith = at least 2 finished mines + powered Regolith Processors across camps, plus the Hellas to Landing Basin trade route.
+  - **Not in Slice 1 (later slices):** strict camp specialization rules and Landing Basin remote warming rigs.
