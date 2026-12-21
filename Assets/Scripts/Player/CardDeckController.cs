@@ -821,6 +821,18 @@ namespace GameDevTV.RTS.Player
                 }
             }
 
+            // Outbreak Protocol: seated while any founded camp (in view or remote) has sick crew.
+            if (!cancelled && colony != null && colony.WantsOutbreakProtocolCard())
+            {
+                Sprite medIcon = null;
+                foreach (var c in masterDeck)
+                    if (c is UnlockBuildingCardSO ub && ub.buildingToUnlock != null
+                        && MainGameCardMap.TryGetMainGameId(ub, out var ubId) && ubId == MainGameBuildingId.WasteRecycler && c.icon != null)
+                    { medIcon = c.icon; break; }
+                var outbreak = OutbreakProtocolCardSO.Get(medIcon);
+                if (!next.Contains(outbreak)) next.Add(outbreak);
+            }
+
             foreach (MainGameBuildingId id in unlocked)
             {
                 if (id == MainGameBuildingId.None || id == MainGameBuildingId.CommandPost) continue;
@@ -1574,6 +1586,21 @@ namespace GameDevTV.RTS.Player
                     discardPile.Add(played);
                     RebuildMainGameHand(MainGameController.Instance?.Colony);
                 }
+                Bus<UpgradeResearchedEvent>.Raise(Owner.Player1, new UpgradeResearchedEvent(Owner.Player1, null));
+                OnHandChanged?.Invoke();
+                return;
+            }
+
+            if (MainGameController.IsActive && played is OutbreakProtocolCardSO outbreakCard)
+            {
+                if (!played.CanApply())
+                {
+                    ExplorationManager.NotifyPlacementFailed(outbreakCard.WhyNot(),
+                        Camera.main != null ? Camera.main.transform.position : Vector3.zero);
+                    return;
+                }
+                played.Apply();
+                RebuildMainGameHand(MainGameController.Instance?.Colony);
                 Bus<UpgradeResearchedEvent>.Raise(Owner.Player1, new UpgradeResearchedEvent(Owner.Player1, null));
                 OnHandChanged?.Invoke();
                 return;

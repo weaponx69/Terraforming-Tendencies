@@ -412,6 +412,10 @@ namespace GameDevTV.RTS.MainGame
                 foreach (var c in Roster) { c.RestWeeksLeft = Conv(c.RestWeeksLeft); c.SickWeeksLeft = Conv(c.SickWeeksLeft); }
                 foreach (var t in Board.Tiles) t.ScramLeft = Conv(t.ScramLeft);
             }
+            RestoreOutbreakProtocol(s);
+            // Camp switches reload the scene: re-check every camp once the roster is restored, so a pending sickness
+            // window is queued (and pops) right away instead of waiting for the next half-hour evaluation.
+            EvaluateAllSiteEventTriggers();
         }
     }
 }

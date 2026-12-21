@@ -145,7 +145,7 @@ namespace GameDevTV.RTS.MainGame
             Colony.ObjectiveText(out _, out bool wantSurvey);
             bool hasSurvey = false;
             // Survey + Orbital Scan + Research are seated outside unlock/mine lists.
-            int maxAllowed = Colony.Unlocked.Count + Colony.KnownResources.Count + 3 + MainGameColony.ProjectCardsInHand;
+            int maxAllowed = Colony.Unlocked.Count + Colony.KnownResources.Count + 3 + MainGameColony.ProjectCardsInHand + 1; // +1 Outbreak Protocol
             if (deck.Hand.Count > maxAllowed) return true;
             if (deck.Hand.Count == 0 && wantSurvey) return true;
 
@@ -164,7 +164,7 @@ namespace GameDevTV.RTS.MainGame
                 if (card is ScoutingCardSO orbital
                     && orbital.scoutingType == ScoutingCardSO.ScoutingType.OrbitalScan)
                     continue;
-                if (card is ResearchCardSO || card is PlanetProjectCardSO)
+                if (card is ResearchCardSO || card is PlanetProjectCardSO || card is OutbreakProtocolCardSO)
                     continue;
                 if (MainGameCardMap.TryGetMainGameId(card, out var id)
                     && (Colony.Unlocked.Contains(id) || id == MainGameBuildingId.CommandPost))

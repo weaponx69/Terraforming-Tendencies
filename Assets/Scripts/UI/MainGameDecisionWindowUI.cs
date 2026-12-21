@@ -87,13 +87,13 @@ namespace GameDevTV.RTS.UI
         Image statusAccentImg;
         TextMeshProUGUI statusText;
 
-        readonly Button[] choiceButtons = new Button[3];
-        readonly Image[] choiceBgImgs = new Image[3];
-        readonly Image[] choiceBorderImgs = new Image[3];
-        readonly TextMeshProUGUI[] choiceLabels = new TextMeshProUGUI[3];
-        readonly TextMeshProUGUI[] choiceCaptions = new TextMeshProUGUI[3];
-        readonly GameObject[] choiceBlocks = new GameObject[3];
-        readonly Action[] choiceActions = new Action[3];
+        readonly Button[] choiceButtons = new Button[4];
+        readonly Image[] choiceBgImgs = new Image[4];
+        readonly Image[] choiceBorderImgs = new Image[4];
+        readonly TextMeshProUGUI[] choiceLabels = new TextMeshProUGUI[4];
+        readonly TextMeshProUGUI[] choiceCaptions = new TextMeshProUGUI[4];
+        readonly GameObject[] choiceBlocks = new GameObject[4];
+        readonly Action[] choiceActions = new Action[4];
 
         // "Go to site" button on a window that belongs to a camp other than the one in view.
         GameObject goSiteRoot;
@@ -298,7 +298,7 @@ namespace GameDevTV.RTS.UI
             spacer.GetComponent<LayoutElement>().preferredHeight = 6f;
 
             // 3 Choice button blocks (button + helper caption directly below)
-            for (int i = 0; i < 3; i++)
+            for (int i = 0; i < choiceBlocks.Length; i++)
             {
                 int idx = i;
                 var block = new GameObject($"ChoiceBlock_{i}", typeof(RectTransform), typeof(VerticalLayoutGroup), typeof(LayoutElement));
@@ -562,6 +562,9 @@ namespace GameDevTV.RTS.UI
                 || (MainGameHUD.Instance != null && MainGameHUD.Instance.BriefingBlocksClicks && !IsOpen);
 
             if (blockedByOtherModal) return;
+
+            if (IsOpen && currentEntry == null) CloseModal(releaseClock: true);
+            if (!IsOpen && currentEntry != null) currentEntry = null;
 
             if (IsOpen && currentEntry != null)
             {
@@ -842,12 +845,35 @@ namespace GameDevTV.RTS.UI
             if (!isPreviewMode && col != null && !canRecycler)
                 col.CanStartBuildingCardFromEvent(MainGameBuildingId.WasteRecycler, "Waste Recycler", out recReason);
 
+            // Outbreak Protocol (Brian 2026-12-20, approved): actively treat this camp's sick crew.
+            int outbreakSite = entry != null ? entry.siteIndex : -1;
+            string outbreakWhy = isPreviewMode || col == null ? "" : col.WhyCannotStartOutbreakProtocol(outbreakSite);
+            bool canOutbreak = isPreviewMode || (col != null && outbreakWhy.Length == 0);
+            choices.Add(new ChoiceSpec
+            {
+                Label = "OUTBREAK PROTOCOL",
+                Caption = canOutbreak
+                    ? "Treats the sick crew now: they recover over 24 colony hours of continuous real time instead of a week."
+                    : outbreakWhy,
+                Interactable = canOutbreak,
+                IsPrimary = true,
+                OnClick = () =>
+                {
+                    if (col != null && currentEntry != null)
+                    {
+                        col.TryStartOutbreakProtocol(currentEntry.siteIndex, out string msg);
+                        if (!string.IsNullOrEmpty(msg)) MainGameHUD.Instance?.PrependNote(msg);
+                    }
+                    CloseModal(releaseClock: true);
+                }
+            });
+
             choices.Add(new ChoiceSpec
             {
                 Label = "BUILD WASTE RECYCLER",
                 Caption = canRecycler ? "Selects the Waste Recycler card from your hand to clear waste buildup." : recReason,
                 Interactable = canRecycler,
-                IsPrimary = true,
+                IsPrimary = false,
                 OnClick = () => ExecuteCardChoice(col, "Waste Recycler", "Waste Recycler")
             });
 
@@ -1205,8 +1231,11 @@ namespace GameDevTV.RTS.UI
         {
             bool light = style == MainGameEventWindowStyle.LightDispatch;
 
-            for (int i = 0; i < 3; i++)
+            float blockH = choices.Count > 3 ? 46f : 54f;
+            for (int i = 0; i < choiceBlocks.Length; i++)
             {
+                var ble = choiceBlocks[i].GetComponent<LayoutElement>();
+                if (ble != null && ble.preferredHeight != blockH) ble.preferredHeight = blockH;
                 bool active = i < choices.Count;
                 choiceBlocks[i].SetActive(active);
                 if (!active)

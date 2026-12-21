@@ -57,4 +57,51 @@ namespace GameDevTV.RTS.Player
             if (ok) MainGameTimeLapse.RecordPlay();
         }
     }
+
+    /// <summary>
+    /// Outbreak Protocol (Brian 2026-12-20, approved): a clickable hand card seated while any founded, inhabited camp has
+    /// sick crew (or a sickness alert). Playing it starts continuous real-time treatment at every sick camp, active or remote.
+    /// Runtime card (no asset), one shared instance.
+    /// </summary>
+    public class OutbreakProtocolCardSO : BlueprintCardSO
+    {
+        static OutbreakProtocolCardSO card;
+
+        public static OutbreakProtocolCardSO Get(Sprite icon)
+        {
+            if (card == null)
+            {
+                card = CreateInstance<OutbreakProtocolCardSO>();
+                card.name = "OutbreakProtocolCard";
+                card.hideFlags = HideFlags.DontSave;
+                card.cardName = "Outbreak Protocol";
+            }
+            if (card.icon == null) card.icon = icon;
+            var c = MainGameController.Instance?.Colony;
+            card.cardDescription = c != null ? c.OutbreakProtocolTooltip()
+                : "Treat sick colonists: they recover over 24 colony hours of continuous real time instead of a week.";
+            return card;
+        }
+
+        public override string GetCardGoal() => "MEDICAL";
+        public override int GetMaterialsPlayCost() => 0;
+
+        public string WhyNot()
+        {
+            var c = MainGameController.Instance?.Colony;
+            return c == null ? "The colony isn't ready." : c.WhyCannotStartOutbreakProtocol();
+        }
+
+        public override bool CanApply() => MainGameController.IsActive && WhyNot().Length == 0;
+
+        public override void Apply()
+        {
+            var c = MainGameController.Instance?.Colony;
+            if (c == null) return;
+            bool ok = c.TryStartOutbreakProtocol(-1, out string msg);
+            MainGameHUD.Instance?.PrependNote(msg);
+            if (ok) MainGameTimeLapse.RecordPlay();
+        }
+    }
 }
+

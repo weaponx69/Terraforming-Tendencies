@@ -81,6 +81,15 @@ namespace GameDevTV.RTS.MainGame
         public float hoursLeft;
     }
 
+    [Serializable]
+    public class MainGameOutbreakSave
+    {
+        public int siteIndex;
+        public float treatmentHoursLeft;
+        public float cooldownHoursLeft;
+        public float recoveryAccum;
+    }
+
     public sealed partial class MainGameColony
     {
         // Per-site queues: siteIndex -> pending decision windows (ordered by priority, then least time left).
@@ -164,6 +173,7 @@ namespace GameDevTV.RTS.MainGame
 
             // 2. Tick deadlines continuously for ALL sites (active AND non-visited remote sites).
             TickAllSiteDeadlines(dh);
+            AdvanceOutbreakProtocolHours(dh);
 
             // 3. Periodically evaluate crisis & heads-up triggers (active site + inhabited remote sites).
             eventEvalAccumHours += dh;
@@ -933,6 +943,7 @@ namespace GameDevTV.RTS.MainGame
 
         void CaptureDecisionWindows(MainGameColonySnapshot s)
         {
+            CaptureOutbreakProtocol(s);
             s.decisionWindows.Clear();
             s.decisionCooldowns.Clear();
             if (openDecisionWindow != null)
@@ -988,6 +999,11 @@ namespace GameDevTV.RTS.MainGame
             if (from.decisionWindows != null)
                 for (int i = 0; i < from.decisionWindows.Count; i++)
                     if (from.decisionWindows[i] != null) to.decisionWindows.Add(from.decisionWindows[i].Clone());
+
+            to.outbreakProtocol = new List<MainGameOutbreakSave>();
+            if (from.outbreakProtocol != null)
+                foreach (var o in from.outbreakProtocol)
+                    if (o != null) to.outbreakProtocol.Add(new MainGameOutbreakSave { siteIndex = o.siteIndex, treatmentHoursLeft = o.treatmentHoursLeft, cooldownHoursLeft = o.cooldownHoursLeft, recoveryAccum = o.recoveryAccum });
 
             to.decisionCooldowns = new List<MainGameDecisionCooldownSave>();
             if (from.decisionCooldowns != null)
@@ -1415,6 +1431,223 @@ namespace GameDevTV.RTS.MainGame
             StoreCampSnapshot(s, snap);
             CompleteOpenDecisionWindow(deferred: deferred);
             return ok;
+        }
+
+        // ── Outbreak Protocol (Brian 2026-12-20, approved) ──────────────────────────────────
+        // Clickable hand card + Medical Alert choice. Starts continuous real-time treatment at a sick camp: sick crew
+        // recover a full week of sickness over 24 colony hours instead of waiting out passive daily recovery.
+        // Works for the camp in view and for stored (remote) camps. No research lock is involved.
+
+        public const float OutbreakTreatmentHours = 24f;
+        public const float OutbreakCooldownHours = 24f;
+        const float OutbreakRecoverySickDays = 7f; // one full sickness (CycleCount(1) = 7 days on the real-time clock)
+
+        readonly Dictionary<int, float> outbreakTreatmentHours = new();
+        readonly Dictionary<int, float> outbreakCooldownHours = new();
+        readonly Dictionary<int, float> outbreakRecoveryAccum = new();
+
+        /// <summary>Future Medical Bay bonus hook: treatment rate multiplier at a camp (1 = no bonus yet).</summary>
+        public float OutbreakMedicalBayMultiplier(int siteIndex)
+        {
+            return 1f;
+        }
+
+        public bool OutbreakTreatmentActiveAt(int siteIndex) =>
+            outbreakTreatmentHours.TryGetValue(siteIndex, out float h) && h > 0.01f;
+
+        public float OutbreakTreatmentHoursLeft(int siteIndex) =>
+            outbreakTreatmentHours.TryGetValue(siteIndex, out float h) ? Mathf.Max(0f, h) : 0f;
+
+        int SickCountAtSite(int siteIndex)
+        {
+            if (siteIndex < 0 || siteIndex >= PlanetSectors.Count) return 0;
+            return siteIndex == ActiveCampIndex ? ActiveSickCount() : RemoteSickCount(PlanetSectors[siteIndex]);
+        }
+
+        /// <summary>Founded, inhabited camps with sick crew (active and remote).</summary>
+        public List<int> SickSites()
+        {
+            var list = new List<int>();
+            for (int i = 0; i < PlanetSectors.Count; i++)
+                if (IsSiteInhabited(i) && SickCountAtSite(i) > 0) list.Add(i);
+            return list;
+        }
+
+        /// <summary>Hand card is seated while any camp has sick crew.</summary>
+        public bool WantsOutbreakProtocolCard() => !ContractCancelled && SickSites().Count > 0;
+
+        bool OutbreakSiteCanStart(int siteIndex)
+        {
+            if (!IsSiteInhabited(siteIndex) || SickCountAtSite(siteIndex) <= 0) return false;
+            if (OutbreakTreatmentActiveAt(siteIndex)) return false;
+            return !(outbreakCooldownHours.TryGetValue(siteIndex, out float cd) && cd > 0.01f);
+        }
+
+        /// <summary>Empty when the protocol can start; siteIndex -1 = any sick camp (hand card).</summary>
+        public string WhyCannotStartOutbreakProtocol(int siteIndex = -1)
+        {
+            if (ContractCancelled) return "The colony is no longer operating.";
+            var sick = SickSites();
+            if (siteIndex >= 0)
+            {
+                if (SickCountAtSite(siteIndex) <= 0) return "No sick colonists at " + SiteDisplayName(siteIndex) + ".";
+                if (OutbreakTreatmentActiveAt(siteIndex))
+                    return "Outbreak Protocol already running at " + SiteDisplayName(siteIndex) + " (" + FormatEventCountdown(OutbreakTreatmentHoursLeft(siteIndex)) + " left).";
+                if (!OutbreakSiteCanStart(siteIndex))
+                    return "Outbreak Protocol at " + SiteDisplayName(siteIndex) + " is cooling down (" + FormatEventCountdown(outbreakCooldownHours[siteIndex]) + ").";
+                return "";
+            }
+            if (sick.Count == 0) return "No sick colonists at any camp.";
+            foreach (int i in sick) if (OutbreakSiteCanStart(i)) return "";
+            foreach (int i in sick) if (OutbreakTreatmentActiveAt(i)) return "Outbreak Protocol is already treating the sick crew.";
+            return "Outbreak Protocol is cooling down.";
+        }
+
+        public string OutbreakProtocolTooltip()
+        {
+            var sick = SickSites();
+            string sites = sick.Count == 0 ? "no sick camps" : string.Join(", ", sick.ConvertAll(i => SiteDisplayName(i) + " (" + SickCountAtSite(i) + " sick)"));
+            string why = WhyCannotStartOutbreakProtocol();
+            return "Treat sick colonists at every sick camp (" + sites + "). Sick crew recover over 24 colony hours of continuous real time instead of a week. "
+                 + "Cooldown 24 h per camp." + (why.Length > 0 ? " " + why : "");
+        }
+
+        /// <summary>Starts treatment at one camp (siteIndex >= 0) or at every sick camp that can take it (-1).</summary>
+        public bool TryStartOutbreakProtocol(int siteIndex, out string message)
+        {
+            string why = WhyCannotStartOutbreakProtocol(siteIndex);
+            if (why.Length > 0) { message = why; return false; }
+            var targets = new List<int>();
+            if (siteIndex >= 0) targets.Add(siteIndex);
+            else foreach (int i in SickSites()) if (OutbreakSiteCanStart(i)) targets.Add(i);
+            var names = new List<string>();
+            foreach (int i in targets)
+            {
+                outbreakTreatmentHours[i] = OutbreakTreatmentHours;
+                outbreakRecoveryAccum[i] = 0f;
+                names.Add(SiteDisplayName(i));
+                CloseSicknessWindowForSite(i);
+            }
+            message = "OUTBREAK PROTOCOL started at " + string.Join(", ", names) + " - sick crew recover over 24 colony hours.";
+            return targets.Count > 0;
+        }
+
+        void CloseSicknessWindowForSite(int siteIndex)
+        {
+            if (openDecisionWindow != null && openDecisionWindow.siteIndex == siteIndex && openDecisionWindow.Kind == MainGameEventCardKind.Sickness)
+                openDecisionWindow = null;
+            if (siteEventQueues.TryGetValue(siteIndex, out var q))
+                for (int i = q.Count - 1; i >= 0; i--)
+                    if (q[i].Kind == MainGameEventCardKind.Sickness) q.RemoveAt(i);
+            SetCooldown(siteIndex, MainGameEventCardKind.Sickness, ActionCooldownHours);
+        }
+
+        void AdvanceOutbreakProtocolHours(float dh)
+        {
+            if (outbreakCooldownHours.Count > 0)
+            {
+                foreach (int key in new List<int>(outbreakCooldownHours.Keys))
+                {
+                    float left = outbreakCooldownHours[key] - dh;
+                    if (left <= 0.01f) outbreakCooldownHours.Remove(key);
+                    else outbreakCooldownHours[key] = left;
+                }
+            }
+            if (outbreakTreatmentHours.Count == 0) return;
+            foreach (int site in new List<int>(outbreakTreatmentHours.Keys))
+            {
+                float left = outbreakTreatmentHours[site];
+                float step = Mathf.Min(dh, left);
+                float accum = (outbreakRecoveryAccum.TryGetValue(site, out float a) ? a : 0f)
+                              + step * (OutbreakRecoverySickDays / OutbreakTreatmentHours) * OutbreakMedicalBayMultiplier(site);
+                int whole = Mathf.FloorToInt(accum + 1e-4f);
+                left -= dh;
+                bool ending = left <= 0.01f;
+                if (whole > 0 || ending) ApplyOutbreakRecovery(site, whole, ending);
+                accum -= whole;
+                if (ending || SickCountAtSite(site) <= 0)
+                {
+                    outbreakTreatmentHours.Remove(site);
+                    outbreakRecoveryAccum.Remove(site);
+                    outbreakCooldownHours[site] = OutbreakCooldownHours;
+                    if (SickCountAtSite(site) <= 0)
+                        GameDevTV.RTS.UI.MainGameHUD.Instance?.PrependNote(SiteDisplayName(site) + ": Outbreak Protocol complete - sick crew recovered.");
+                }
+                else
+                {
+                    outbreakTreatmentHours[site] = left;
+                    outbreakRecoveryAccum[site] = Mathf.Max(0f, accum);
+                }
+            }
+        }
+
+        /// <summary>Removes sick-days from sick crew at a camp; on the last tick anyone with a day or less left recovers.</summary>
+        void ApplyOutbreakRecovery(int site, int sickDays, bool finishing)
+        {
+            int sickState = (int)ColonistState.Sick;
+            if (site == ActiveCampIndex)
+            {
+                foreach (var c in Roster)
+                {
+                    if (c == null || c.SickWeeksLeft <= 0) continue;
+                    c.SickWeeksLeft = finishing && c.SickWeeksLeft - sickDays <= 1 ? 0 : Mathf.Max(0, c.SickWeeksLeft - sickDays);
+                    if (c.SickWeeksLeft <= 0 && c.State == ColonistState.Sick) c.TrySetState(ColonistState.Idle, Week);
+                }
+                return;
+            }
+            if (site < 0 || site >= PlanetSectors.Count) return;
+            var s = PlanetSectors[site];
+            if (s.Crew != null)
+                foreach (var c in s.Crew)
+                {
+                    if (c == null || c.sickWeeksLeft <= 0) continue;
+                    c.sickWeeksLeft = finishing && c.sickWeeksLeft - sickDays <= 1 ? 0 : Mathf.Max(0, c.sickWeeksLeft - sickDays);
+                    if (c.sickWeeksLeft <= 0 && c.state == sickState) c.state = (int)ColonistState.Idle;
+                }
+            var snap = StoredCampSnapshot(s);
+            if (snap?.colony?.roster != null)
+            {
+                foreach (var c in snap.colony.roster)
+                {
+                    if (c == null || c.sickWeeksLeft <= 0) continue;
+                    c.sickWeeksLeft = finishing && c.sickWeeksLeft - sickDays <= 1 ? 0 : Mathf.Max(0, c.sickWeeksLeft - sickDays);
+                    if (c.sickWeeksLeft <= 0 && c.state == sickState) c.state = (int)ColonistState.Idle;
+                }
+                StoreCampSnapshot(s, snap);
+            }
+        }
+
+        void CaptureOutbreakProtocol(MainGameColonySnapshot s)
+        {
+            s.outbreakProtocol = new List<MainGameOutbreakSave>();
+            var sites = new HashSet<int>(outbreakTreatmentHours.Keys);
+            sites.UnionWith(outbreakCooldownHours.Keys);
+            foreach (int i in sites)
+                s.outbreakProtocol.Add(new MainGameOutbreakSave
+                {
+                    siteIndex = i,
+                    treatmentHoursLeft = OutbreakTreatmentHoursLeft(i),
+                    cooldownHoursLeft = outbreakCooldownHours.TryGetValue(i, out float cd) ? cd : 0f,
+                    recoveryAccum = outbreakRecoveryAccum.TryGetValue(i, out float a) ? a : 0f
+                });
+        }
+
+        void RestoreOutbreakProtocol(MainGameColonySnapshot s)
+        {
+            outbreakTreatmentHours.Clear();
+            outbreakCooldownHours.Clear();
+            outbreakRecoveryAccum.Clear();
+            if (s.outbreakProtocol == null) return;
+            foreach (var o in s.outbreakProtocol)
+            {
+                if (o == null) continue;
+                if (o.treatmentHoursLeft > 0.01f)
+                {
+                    outbreakTreatmentHours[o.siteIndex] = o.treatmentHoursLeft;
+                    outbreakRecoveryAccum[o.siteIndex] = Mathf.Max(0f, o.recoveryAccum);
+                }
+                else if (o.cooldownHoursLeft > 0.01f) outbreakCooldownHours[o.siteIndex] = o.cooldownHoursLeft;
+            }
         }
 }
 }

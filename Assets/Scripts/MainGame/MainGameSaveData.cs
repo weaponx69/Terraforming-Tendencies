@@ -415,6 +415,8 @@ namespace GameDevTV.RTS.MainGame
         // Frostpunk-style decision windows & scientific discovery queue (per-site, real-time deadlines). Old slots read empty.
         public List<MainGameDecisionWindowEntry> decisionWindows = new();
         public List<MainGameDecisionCooldownSave> decisionCooldowns = new();
+        // Outbreak Protocol treatment / cooldown per camp. Old slots read empty.
+        public List<MainGameOutbreakSave> outbreakProtocol = new();
     }
 
     /// <summary>One world building, so the map shows what the colony owns after a load.</summary>
