@@ -155,7 +155,7 @@ namespace GameDevTV.RTS.MainGame
                 e.Go = new GameObject("Build Site Label");
                 var billboard = MainGameBillboardLabel.Ensure(e.Go);
                 billboard.AnchorToGround = false;
-                billboard.SetReadability(45f, 0.85f, 1.1f);
+                billboard.SetReadability(45f, 0.20f, 0.95f, 1.35f);
                 e.Tmp = e.Go.AddComponent<TextMeshPro>();
                 e.Tmp.fontSize = 4.2f;
                 e.Tmp.fontStyle = FontStyles.Bold;

@@ -33,6 +33,7 @@ namespace GameDevTV.RTS.MainGame
         sealed class Marker
         {
             public GameObject Root;
+            public Canvas Canvas;
             public TextMeshProUGUI Text;
             public Image Plate;
             public bool Scram;
@@ -95,7 +96,7 @@ namespace GameDevTV.RTS.MainGame
                 want.Add(tile);
                 if (!markers.TryGetValue(tile, out var m) || m.Root == null)
                 {
-                    m = Create();
+                    m = Create(tile);
                     markers[tile] = m;
                 }
                 var t = colony.Board.At(tile);
@@ -136,7 +137,7 @@ namespace GameDevTV.RTS.MainGame
             if (colony.IsBypassed(tile))
                 return !t.RepairApproved ? "50% output - right-click: Approve Full Repair"
                     : colony.CrewAt(tile, ColonistState.Building).Count > 0 ? "50% output - repairing" : "50% output - full repair approved";
-            if (!t.RepairApproved) return "right-click: Approve Repair";
+            if (!t.RepairApproved) return "click: Approve Repair";
             return colony.CrewAt(tile, ColonistState.Building).Count > 0 ? "repairing" : "repair approved";
         }
 
@@ -439,13 +440,15 @@ namespace GameDevTV.RTS.MainGame
             g.material = overlayMaterial;
         }
 
-        Marker Create()
+        Marker Create(int tile)
         {
             var root = new GameObject("OfflineBrokenMarker");
             root.transform.SetParent(transform, false);
             var canvas = root.AddComponent<Canvas>();
             canvas.renderMode = RenderMode.WorldSpace;
             canvas.sortingOrder = 51;
+            canvas.worldCamera = Cam();
+            root.AddComponent<GraphicRaycaster>();
             var rt = root.GetComponent<RectTransform>();
             rt.sizeDelta = new Vector2(MarkerRectWidth, 96f);
             root.transform.localScale = Vector3.one * CanvasScale;
@@ -454,8 +457,12 @@ namespace GameDevTV.RTS.MainGame
             plateGo.transform.SetParent(root.transform, false);
             var plate = plateGo.AddComponent<Image>();
             plate.color = BrokenPlate;
-            plate.raycastTarget = false;
+            plate.raycastTarget = true;
             MakeOverlay(plate);
+            var btn = plateGo.AddComponent<Button>();
+            btn.transition = Selectable.Transition.None;
+            int capturedTile = tile;
+            btn.onClick.AddListener(() => FocusTile(capturedTile, openMenu: true));
             var prt = plate.rectTransform;
             prt.anchorMin = Vector2.zero; prt.anchorMax = Vector2.one; prt.offsetMin = Vector2.zero; prt.offsetMax = Vector2.zero;
 
@@ -479,7 +486,7 @@ namespace GameDevTV.RTS.MainGame
             if (font != null) tmp.font = font;
             var trt = tmp.rectTransform;
             trt.anchorMin = Vector2.zero; trt.anchorMax = Vector2.one; trt.offsetMin = Vector2.zero; trt.offsetMax = Vector2.zero;
-            return new Marker { Root = root, Text = tmp, Plate = plate };
+            return new Marker { Root = root, Canvas = canvas, Text = tmp, Plate = plate };
         }
 
         void Animate()
@@ -493,6 +500,7 @@ namespace GameDevTV.RTS.MainGame
                 float distScale = 1f;
                 if (cam != null)
                 {
+                    if (m.Canvas != null && m.Canvas.worldCamera != cam) m.Canvas.worldCamera = cam;
                     m.Root.transform.rotation = cam.transform.rotation;
                     float dist = Vector3.Distance(cam.transform.position, m.Root.transform.position);
                     float worldPerPixel = cam.orthographic

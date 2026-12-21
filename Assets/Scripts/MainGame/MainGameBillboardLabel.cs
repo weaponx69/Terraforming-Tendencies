@@ -19,11 +19,12 @@ namespace GameDevTV.RTS.MainGame
 
         public void SetVerticalJitter(float meters) => verticalJitter = meters;
 
-        public void SetReadability(float refDistance, float minScale, float scale = 1.65f)
+        public void SetReadability(float refDistance, float minScale, float scale = 1.65f, float maxScale = -1f)
         {
             referenceDistance = refDistance;
             minWorldScale = minScale;
             worldScale = scale;
+            if (maxScale > 0f) maxWorldScale = maxScale;
         }
 
         public static MainGameBillboardLabel Ensure(GameObject host)
