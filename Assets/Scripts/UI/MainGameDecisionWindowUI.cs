@@ -153,7 +153,7 @@ namespace GameDevTV.RTS.UI
         {
             canvas = gameObject.AddComponent<Canvas>();
             canvas.renderMode = RenderMode.ScreenSpaceOverlay;
-            canvas.sortingOrder = 95;
+            canvas.sortingOrder = 1360; // over the HUD (500), card hand (480) and camp switcher (1340); under the pause menu (1400)
             var scaler = gameObject.AddComponent<CanvasScaler>();
             scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
             scaler.referenceResolution = new Vector2(1280f, 720f);
