@@ -20,6 +20,7 @@ namespace GameDevTV.RTS.UI
         TextMeshProUGUI titleText;
         TextMeshProUGUI hintText;
         TextMeshProUGUI pointsText;
+        TextMeshProUGUI storyText; // Slice 3 story node: recap, story beat, Next
         Transform colonistList;
         Transform buildingList;
         GameObject buildingsBlock;
@@ -89,6 +90,12 @@ namespace GameDevTV.RTS.UI
             titleText = MakeLabel(panel.transform, "Title", "Upgrade", 24f, FontStyles.Bold);
             pointsText = MakeLabel(panel.transform, "Points", "", 20f, FontStyles.Bold);
             pointsText.color = new Color(1f, 0.86f, 0.42f, 1f);
+            // Slice 3 (guided story nodes): recap + story beat + Next step, right under the title.
+            storyText = MakeLabel(panel.transform, "StoryNode", "", 15f, FontStyles.Normal);
+            storyText.color = new Color(0.88f, 0.92f, 0.98f, 1f);
+            var storyLe = storyText.GetComponent<LayoutElement>();
+            storyLe.minHeight = 64f;
+            storyLe.preferredHeight = 84f;
             // The line wraps to two lines on a wide roster; give it room so it does not run into the hint (GB-46).
             var pointsLe = pointsText.GetComponent<LayoutElement>();
             pointsLe.minHeight = 56f;
@@ -100,7 +107,7 @@ namespace GameDevTV.RTS.UI
             hintLe.minHeight = 66f;
             hintLe.preferredHeight = 70f;
 
-            colonistList = MakeScroll("Colonists", panel.transform, 330f);
+            colonistList = MakeScroll("Colonists", panel.transform, 280f);
             buildingsBlock = new GameObject("BuildingsBlock", typeof(RectTransform), typeof(VerticalLayoutGroup), typeof(LayoutElement));
             buildingsBlock.transform.SetParent(panel.transform, false);
             var bbV = buildingsBlock.GetComponent<VerticalLayoutGroup>();
@@ -129,6 +136,7 @@ namespace GameDevTV.RTS.UI
             if (colony == null || !colony.HasPendingUpgradeJuncture) return;
             titleText.text = MainGameUiText.SanitizeForTmp(colony.JunctureHeading(colony.PeekPendingUpgradeJuncture()));
             report = colony.CloseRoundFor(colony.PeekPendingUpgradeJuncture());
+            if (storyText != null) storyText.text = MainGameUiText.SanitizeForTmp(colony.StoryNodeBlock(colony.PeekPendingUpgradeJuncture()));
             Rebuild(colony);
             root.SetActive(true);
             open = true;

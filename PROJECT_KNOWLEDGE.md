@@ -2380,3 +2380,11 @@ New read-only helper `Assets/Scripts/MainGame/MainGameHudDisclosure.cs` (partial
 - **Plan (G) Remote Rig strip**: hidden during the prologue and for camps not reached.
 - **Camp AUTO toggle**: hidden until at least 2 camps are founded.
 Not done from the plan text: the one-line "panel unlocked" note when a story node opens a panel (deferred; needs a seen-state to avoid repeating on load).
+
+### Slice 3 — Experience-window story beats: IMPLEMENTED 2026-12-22 (Brian t1555u "Can you do slice 3 immediately?") — hgw compile PASS, 0 errors; awaiting Brian's Play check
+New read-only helper Assets/Scripts/MainGame/MainGameStoryNodes.cs (partial MainGameColony, StoryNodeBlock(id)); MainGameUpgradePanel.cs shows it under the title of each Upgrade experience window (colonist list trimmed 330 -> 280 to fit). Each window now shows:
+- **Section recap:** what the colony just finished at this node (prologue:2-6 and every terraform:<goal>, including the living-planet win).
+- **Story beat:** one italic line advancing the single storyline toward a terraformed Mars.
+- **Next:** the next step, from the same objective text the DO THIS bar uses (next goal's GoalProgress after a terraform goal), plus a "New: ..." note when that node opens a Slice 1 panel (Details at prologue:2, Power Panel at prologue:4, Planet Map Projects + Plan (G) rig strip at prologue:6).
+Display only: awards, goal order, unlocks and research locks unchanged. Slice 2 (single-focus HUD) is still plan only.
+
