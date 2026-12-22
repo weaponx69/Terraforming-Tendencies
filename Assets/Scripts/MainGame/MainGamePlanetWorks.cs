@@ -718,7 +718,7 @@ namespace GameDevTV.RTS.MainGame
 
         /// <summary>Warming approach speed multiplier from spreading GHG factories across multiple camps.</summary>
         public float GhgWarmingSpeedFactor =>
-            1f + MainGameWorksData.GhgMultiCampWarmSpeedBonus * Math.Max(0, GhgActiveCampCount - 1);
+            1f + MainGameWorksData.GhgMultiCampWarmSpeedBonus * Math.Max(0, GhgActiveCampCount + SupportedRemoteRigCampCount - 1);
 
         /// <summary>All finished + under-construction + legacy GHG Factories across all camps.</summary>
         public int GhgFactoryTotalCount =>
@@ -733,7 +733,7 @@ namespace GameDevTV.RTS.MainGame
 
         public static string GhgFactoryCardText() =>
             $"<b>Greenhouse-Gas Factory</b>\nCosts <b>{MainGameData.GhgFactoryMineralCost} Materials</b>, {MainGameData.BuildTimeText(MainGameBuildingId.GhgFactory)}.\n"
-            + $"Draws <b>{MainGameData.GhgFactoryPowerKw} kW</b> power. Max {MainGameWorksData.GreenhouseFactoryMax} per camp (build at outposts too for faster global warming).\n"
+            + $"Draws <b>{MainGameData.GhgFactoryPowerKw} kW</b> power. Max {MainGameWorksData.GreenhouseFactoryMax} per camp (Landing Basin only; deploy Remote Warming Rigs to outposts from Plan (G)).\n"
             + $"Each powered factory adds <b>+{MainGameWorksData.GreenhouseFactoryHeat:0}°C</b> to Mars's warming target.";
 
         public int Built(MainGamePlanetProject p)
@@ -770,6 +770,7 @@ namespace GameDevTV.RTS.MainGame
             {
                 float t = MainGameWorksData.BaseTemperature;
                 t += MainGameWorksData.GreenhouseFactoryHeat * ActiveGhgFactoryCount;
+                t += RemoteRigHeat; // Slice 2: supported remote warming rigs at outposts
                 if (Built(MainGamePlanetProject.NanorodLoft) > 0) t += MainGameWorksData.NanorodHeat;
                 t += MainGameWorksData.MirrorHeat * Math.Min(Built(MainGamePlanetProject.OrbitalMirror), MainGameWorksData.MirrorMax);
                 t += MainGameWorksData.AirGreenhousePerAtm * Math.Min(PlanetAtmosphere, MainGameWorksData.AirGreenhouseCapAtm);

@@ -51,6 +51,13 @@ namespace GameDevTV.RTS.UI
         static readonly string[] TabLabels = { "Landing Basin", "Hellas", "South Pole", "Tharsis", "North Pole", "Equatorial" };
         static readonly Color TabIdle = new(0.102f, 0.153f, 0.251f, 1f);
 
+        // Slice 2: Landing Basin remote warming rigs (one compact strip above the NEXT line).
+        GameObject rigStrip;
+        TextMeshProUGUI rigText;
+        GameObject rigButton;
+        Button rigButtonComp;
+        TextMeshProUGUI rigButtonLabel;
+
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         static void Boot()
         {
@@ -240,7 +247,59 @@ namespace GameDevTV.RTS.UI
             nextLine.fontSizeMin = 12f;
             nextLine.fontSizeMax = 17f;
 
+            // Slice 2: remote warming rig strip, just above the NEXT box.
+            rigStrip = new GameObject("Remote Rig Strip", typeof(RectTransform), typeof(Image));
+            rigStrip.transform.SetParent(card.transform, false);
+            var grt = (RectTransform)rigStrip.transform;
+            grt.anchorMin = new Vector2(0f, 0f); grt.anchorMax = new Vector2(1f, 0f); grt.pivot = new Vector2(0.5f, 0f);
+            grt.offsetMin = new Vector2(24f, 57f); grt.offsetMax = new Vector2(-24f, 57f);
+            grt.sizeDelta = new Vector2(-48f, 26f);
+            rigStrip.GetComponent<Image>().color = RowBg;
+            rigStrip.GetComponent<Image>().raycastTarget = false;
+            rigText = Label(rigStrip.transform, "Rig Text", "", 15f, FontStyles.Bold, Body, TextAlignmentOptions.MidlineLeft);
+            var grtxt = rigText.rectTransform;
+            grtxt.anchorMin = new Vector2(0f, 0f); grtxt.anchorMax = new Vector2(1f, 1f);
+            grtxt.offsetMin = new Vector2(12f, 2f); grtxt.offsetMax = new Vector2(-196f, -2f);
+            rigText.enableAutoSizing = true; rigText.fontSizeMin = 11f; rigText.fontSizeMax = 15f;
+            rigButton = new GameObject("Deploy Rig", typeof(RectTransform), typeof(Image), typeof(Button));
+            rigButton.transform.SetParent(rigStrip.transform, false);
+            var brt3 = (RectTransform)rigButton.transform;
+            brt3.anchorMin = new Vector2(1f, 0.5f); brt3.anchorMax = new Vector2(1f, 0.5f); brt3.pivot = new Vector2(1f, 0.5f);
+            brt3.sizeDelta = new Vector2(180f, 22f);
+            brt3.anchoredPosition = new Vector2(-4f, 0f);
+            rigButton.GetComponent<Image>().color = ButtonNavy;
+            rigButtonComp = rigButton.GetComponent<Button>();
+            rigButtonComp.onClick.AddListener(DeployRig);
+            rigButtonLabel = Label(rigButton.transform, "Label", "Deploy Rig", 15f, FontStyles.Bold, Color.white, TextAlignmentOptions.Center);
+            Stretch(rigButtonLabel.rectTransform, 4f, 0f, 4f, 0f);
+
             panel.SetActive(false);
+        }
+
+        void DeployRig()
+        {
+            var c = MainGameController.Instance != null ? MainGameController.Instance.Colony : null;
+            if (c == null || selectedSector == 0) return;
+            c.TryDeployRemoteRig(selectedSector, out _);
+            Refresh();
+        }
+
+        void RefreshRig(MainGameColony c)
+        {
+            if (rigStrip == null) return;
+            rigStrip.SetActive(true);
+            rigText.text = c.RemoteRigStatusText(selectedSector);
+            bool showButton = selectedSector != 0 && c.RemoteRigState(selectedSector) == 0;
+            rigButton.SetActive(showButton);
+            if (showButton)
+            {
+                bool can = c.WhyCannotDeployRemoteRig(selectedSector).Length == 0;
+                rigButtonComp.interactable = can;
+                rigButtonLabel.text = "Deploy Rig (" + MainGameColony.RemoteRigCost + " Mat)";
+                rigButtonLabel.color = can ? Color.white : Dim;
+            }
+            var trt = rigText.rectTransform;
+            trt.offsetMax = new Vector2(showButton ? -196f : -12f, -2f);
         }
 
         static void Place(RectTransform rt, float left, float top, float right, float h)
@@ -352,6 +411,7 @@ namespace GameDevTV.RTS.UI
                 : "Warming deadline: Yr " + MainGameColony.WarmingDeadlineYear + " (" + c.WarmingYearsLeft + " yrs left)";
             headerLine.text = "Year " + c.Year + "  ·  Mars " + c.PlanetTemperature.ToString("0.0") + "°C  ·  " + deadline
                 + "  ·  " + MainGameEarthDependence.MeterChip(c);
+            RefreshRig(c);
             foreach (var t in tabs)
             {
                 bool on = t.sector == selectedSector;

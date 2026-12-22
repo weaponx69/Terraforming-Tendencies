@@ -838,6 +838,7 @@ namespace GameDevTV.RTS.Player
                 if (id == MainGameBuildingId.None || id == MainGameBuildingId.CommandPost) continue;
                 if (id == MainGameBuildingId.Aquifer && !MainGameExplore.CampAllowsIceAquifer(colony)) continue; // M74 dry camps
                 if (id == MainGameBuildingId.PowerCable) continue; // PK 33: retired card; Connect Power lays cable
+                if (colony != null && !colony.CampShowsBuildingCard(id)) continue; // Slice 2: strict camp specialization
                 BlueprintCardSO match = FindMainGameCard(id);
                 if (match != null && !next.Contains(match))
                     next.Add(match);

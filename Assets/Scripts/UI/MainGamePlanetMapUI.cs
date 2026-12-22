@@ -666,6 +666,10 @@ namespace GameDevTV.RTS.UI
                     {
                         stateGhg = $"<color=#fc9>{lockReason}</color>";
                     }
+                    else if (!c.CampShowsBuildingCard(MainGameBuildingId.GhgFactory))
+                    {
+                        stateGhg = $"<color=#fc9>{MainGameColony.GhgOutpostReason}</color>";
+                    }
                     else if (built + queued >= d.Max)
                     {
                         stateGhg = built >= d.Max ? "<color=#fc9>Built (max 5).</color>" : "<color=#fc9>Being built on colony map.</color>";
@@ -731,6 +735,12 @@ namespace GameDevTV.RTS.UI
             var proj = (MainGamePlanetProject)index;
             if (proj == MainGamePlanetProject.GreenhouseFactory)
             {
+                if (!c.CampShowsBuildingCard(MainGameBuildingId.GhgFactory))
+                {
+                    noteText.text = MainGameUiText.SanitizeForTmp(MainGameColony.GhgOutpostReason);
+                    Refresh();
+                    return;
+                }
                 if (!c.IsProjectResearchUnlocked(proj))
                 {
                     noteText.text = MainGameUiText.SanitizeForTmp(c.ProjectResearchLockReason(proj));

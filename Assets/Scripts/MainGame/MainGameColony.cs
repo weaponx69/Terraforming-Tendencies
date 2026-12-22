@@ -538,9 +538,14 @@ namespace GameDevTV.RTS.MainGame
                 reason = ReactorSitingReason(tile, id);
                 return false;
             }
+            if (id == MainGameBuildingId.GhgFactory && !CampShowsBuildingCard(id))
+            {
+                reason = GhgOutpostReason;
+                return false;
+            }
             if (id == MainGameBuildingId.GhgFactory && GhgFactoryTotalHere >= MainGameWorksData.GreenhouseFactoryMax)
             {
-                reason = $"Maximum {MainGameWorksData.GreenhouseFactoryMax} Greenhouse-Gas Factories at this camp (build more at outposts).";
+                reason = $"Maximum {MainGameWorksData.GreenhouseFactoryMax} Greenhouse-Gas Factories at Landing Basin. Deploy Remote Warming Rigs to outposts from Plan (G).";
                 return false;
             }
             if (!ignoreUnlock && !Unlocked.Contains(id))
