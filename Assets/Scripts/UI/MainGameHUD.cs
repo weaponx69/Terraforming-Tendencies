@@ -299,6 +299,9 @@ namespace GameDevTV.RTS.UI
                 var colony = MainGameController.Instance?.Colony;
                 if (colony != null)
                     RefreshInternal(colony);
+                // HUD Slice 1: reveal the Details chip once the first Upgrade juncture is reached.
+                if (statsChromeGo != null && colony != null && statsChromeGo.activeSelf != colony.HudStatsDetailShown)
+                    ApplyStatsDetailLayout();
             }
 
             SyncChipEndWeekState();
@@ -1244,6 +1247,9 @@ namespace GameDevTV.RTS.UI
 
         public void SetStatsDetailExpanded(bool expanded)
         {
+            // HUD Slice 1: Details drawer hidden until after the first Upgrade juncture.
+            var discloseCol = MainGameController.Instance?.Colony;
+            if (expanded && discloseCol != null && !discloseCol.HudStatsDetailShown) return;
             if (statsDetailExpanded == expanded && statsChromeGo != null) return;
             statsDetailExpanded = expanded;
             ApplyStatsDetailLayout();
@@ -1285,8 +1291,12 @@ namespace GameDevTV.RTS.UI
                     ? new Vector2(150f, 34f)
                     : new Vector2(132f - 8f, 34f - 6f);
             }
+            // HUD Slice 1: hide the whole ColonyStats chip (Details button) until disclosed.
+            var discloseCol = MainGameController.Instance?.Colony;
+            bool statsDisclosed = discloseCol == null || discloseCol.HudStatsDetailShown;
+            if (statsChromeGo.activeSelf != statsDisclosed) statsChromeGo.SetActive(statsDisclosed);
             if (statsScrollGo != null)
-                statsScrollGo.SetActive(statsDetailExpanded);
+                statsScrollGo.SetActive(statsDetailExpanded && statsDisclosed);
             if (statsPanelToggleLabel != null)
                 statsPanelToggleLabel.text = statsDetailExpanded ? "Hide details" : "Details";
             if (endWeekButton != null)

@@ -167,6 +167,9 @@ namespace GameDevTV.RTS.UI
         public void Open()
         {
             if (panel == null) return;
+            // HUD Slice 1: research tree hidden until a Science Lab is finished (or research is under way / done).
+            var discloseCol = MainGameController.Instance?.Colony;
+            if (discloseCol != null && !discloseCol.HudResearchShown) return;
             panel.transform.SetAsLastSibling();
             feedback = "";
             noteAfterClose = null;

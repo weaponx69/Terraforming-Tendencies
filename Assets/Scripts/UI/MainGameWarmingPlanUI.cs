@@ -368,6 +368,12 @@ namespace GameDevTV.RTS.UI
         void RefreshRig(MainGameColony c)
         {
             if (rigStrip == null) return;
+            // HUD Slice 1: Remote Rig strip only for reached camps, and only once rigs can be deployed (after the prologue).
+            if (!c.TerraformChapterActive || !c.HudPlanCampReached(selectedSector))
+            {
+                rigStrip.SetActive(false);
+                return;
+            }
             rigStrip.SetActive(true);
             rigText.text = c.RemoteRigStatusText(selectedSector);
             bool showButton = selectedSector != 0 && c.RemoteRigState(selectedSector) == 0;
@@ -404,6 +410,7 @@ namespace GameDevTV.RTS.UI
             selectedSector = 0;
             if (col != null && System.Array.IndexOf(MainGameColony.PlanTabSectors, col.ActiveCampIndex) >= 0)
                 selectedSector = col.ActiveCampIndex;
+            if (col != null && !col.HudPlanCampReached(selectedSector)) selectedSector = 0;
             panel.SetActive(true);
             Refresh();
         }
@@ -492,10 +499,23 @@ namespace GameDevTV.RTS.UI
                 : "Warming deadline: Yr " + MainGameColony.WarmingDeadlineYear + " (" + c.WarmingYearsLeft + " yrs left)";
             headerLine.text = "Year " + c.Year + "  ·  Mars " + c.PlanetTemperature.ToString("0.0") + "°C  ·  " + deadline
                 + "  ·  " + MainGameEarthDependence.MeterChip(c);
+            // HUD Slice 1: hide tabs for camps not reached yet; if the selected camp is hidden, fall back to Landing Basin.
+            if (!c.HudPlanCampReached(selectedSector)) selectedSector = 0;
             RefreshRig(c);
+            int shownTabs = 0;
             for (int ti = 0; ti < tabs.Count; ti++)
             {
                 var t = tabs[ti];
+                bool reached = c.HudPlanCampReached(t.sector);
+                if (t.bg.gameObject.activeSelf != reached) t.bg.gameObject.SetActive(reached);
+                if (!reached) continue;
+                // Keep the shown tabs packed from the left (same size as the full 6-tab strip).
+                {
+                    var trt3 = (RectTransform)t.bg.transform;
+                    float gap = 6f, w = (PanelW - 4f - 24f * 2f - gap * (MainGameColony.PlanTabSectors.Length - 1)) / MainGameColony.PlanTabSectors.Length;
+                    trt3.anchoredPosition = new Vector2(24f + shownTabs * (w + gap), trt3.anchoredPosition.y);
+                    shownTabs++;
+                }
                 bool on = t.sector == selectedSector;
                 bool isAuto = c.IsCampAutoMode(t.sector);
                 t.bg.color = on ? Amber : (isAuto ? new Color(0.11f, 0.24f, 0.22f, 1f) : TabIdle);
@@ -505,7 +525,8 @@ namespace GameDevTV.RTS.UI
             if (autoButton != null)
             {
                 bool founded = selectedSector >= 0 && selectedSector < c.PlanetSectors.Count && c.PlanetSectors[selectedSector].Founded;
-                autoButton.SetActive(founded && c.TerraformChapterActive);
+                // HUD Slice 1: AUTO toggle hidden until at least 2 camps are founded.
+                autoButton.SetActive(founded && c.TerraformChapterActive && c.HudCampAutoShown);
                 if (autoButton.activeSelf)
                 {
                     bool isAuto = c.IsCampAutoMode(selectedSector);

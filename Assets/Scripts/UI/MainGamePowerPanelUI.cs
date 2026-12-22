@@ -95,9 +95,17 @@ namespace GameDevTV.RTS.UI
             if (IsOpen) Instance.Rebuild();
         }
 
+        // HUD Slice 1: the Power Panel stays hidden until the power stage is reached.
+        static bool PowerPanelDisclosed()
+        {
+            var col = MainGameController.Instance != null ? MainGameController.Instance.Colony : null;
+            return col == null || col.HudPowerPanelShown;
+        }
+
         void SetOpen(bool open)
         {
             if (open && !MainGameController.IsActive) return;
+            if (open && !PowerPanelDisclosed()) return;
             EnsureBuilt();
             panelRt.gameObject.SetActive(open);
             if (open) { applyNoteText = ""; PlaceBelowGuideBar(); Rebuild(); }
@@ -111,6 +119,7 @@ namespace GameDevTV.RTS.UI
                 return;
             }
             var kb = Keyboard.current;
+            if (IsOpen && !PowerPanelDisclosed()) panelRt.gameObject.SetActive(false);
             if (kb != null && kb.pKey.wasPressedThisFrame && !TypingInField()) SetOpen(!IsOpen);
             if (IsOpen)
             {

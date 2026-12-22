@@ -66,6 +66,7 @@ namespace GameDevTV.RTS.UI
         TextMeshProUGUI projectsHeader;
         // 2026-12-19 UI fix: the project list scrolls; rows grow to fit their readable text.
         RectTransform projectsContent;
+        GameObject projectsBox;
         const float ProjectsViewportTop = 282f;
         const float ProjectsViewportH = 634f;
         const float ProjectTitleSize = 17f;
@@ -635,7 +636,10 @@ namespace GameDevTV.RTS.UI
             }
             RefreshTransportOverlays(c);
             RefreshNextStep(c);
-            RefreshProjects(c, sel, outpost);
+            // HUD Slice 1: PLANETARY PROJECTS list hidden until the prologue contract is done.
+            bool projectsShown = c.HudPlanetProjectsShown;
+            if (projectsBox != null && projectsBox.activeSelf != projectsShown) projectsBox.SetActive(projectsShown);
+            if (projectsShown) RefreshProjects(c, sel, outpost);
             RefreshWin(c);
             LayoutNoteBand();
         }
@@ -1004,6 +1008,7 @@ namespace GameDevTV.RTS.UI
 
             // Planetary projects (item 18 phases 2–5) and the trade route of the selected outpost (phase 7).
             var pbox = new GameObject("Projects", typeof(RectTransform), typeof(Image));
+            projectsBox = pbox;
             pbox.transform.SetParent(panel.transform, false);
             var pbrt = pbox.GetComponent<RectTransform>();
             pbrt.anchorMin = pbrt.anchorMax = pbrt.pivot = new Vector2(0.5f, 0.5f);

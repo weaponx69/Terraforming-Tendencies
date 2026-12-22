@@ -2349,7 +2349,7 @@ Each stage lists what the player does, what makes it possible, what shows progre
   - **Camp Auto-Mode:** Once a camp is stable, players can toggle it to `AUTO` so it handles routine upkeep, repairs, and trade convoys autonomously, surfacing only Frostpunk-style decision cards when a real crisis or choice hits (no matter which camp the player is currently viewing).
   - **Global `DO THIS` attention routing:** The `DO THIS` bar always highlights the single highest-priority next step across all 6 camps, and clicking it jumps straight to that camp.
 - **Input System only (2026-12-21, Brian t1502u) — DONE:** Active Input Handling switched from Both to Input System Package (New) (activeInputHandler 1). The 8 scripts with legacy Input.* fallbacks (PlayerInput, SectorColonizationSummaryUI, MainGameColonistNameplates, UiPlaythroughUtil, BuildingNameHoverLabel, MainGameColonistDots, MainGameBriefingPanel, ClickOrderDiagnostic) now read only Mouse.current / Keyboard.current with null checks; WebGL wheel and right-mouse still come from TTWebWheel. No scene or prefab uses StandaloneInputModule; UiPlaythroughUtil/UiInputWatchdog keep removing one if it ever appears, and runtime EventSystems already use InputSystemUIInputModule. Unity picks this up on its next refresh/restart.
-## Guided Story-Node Terraforming Loop & HUD Noise Cleanup (APPROVED DIRECTION 2026-12-22, Brian t1548u + t1549u) — PLAN ONLY, no code yet
+## Guided Story-Node Terraforming Loop & HUD Noise Cleanup (APPROVED DIRECTION 2026-12-22, Brian t1548u + t1549u) — Slice 1 IMPLEMENTED, Slices 2–3 plan only
 
 **Brian (2026-12-22):** still not happy with how technical the control is, "There still seems to be a lot of noise." He proposed guiding the player step by step through the whole terraforming process, with the roguelike stages as nodes in one story that ends with Mars terraformed, while it stays an open world with side quests. Clarified (t1549u): **"What I mean by the roguelike stages are the experience windows after each major section."**
 
@@ -2369,3 +2369,14 @@ Each stage lists what the player does, what makes it possible, what shows progre
 - **Slice 3 — Experience-window story beats + step-by-step guidance:** turn each existing Upgrade juncture (experience window) into a story node: recap of the finished section, story line toward a terraformed Mars, and a clear "Next: …" line that becomes the active `DO THIS` step and unlocks that step's Slice 1 panels. Between windows, guidance follows the current Plan (G) camp checklist step for that story beat. Uses the existing juncture queue; no new map screen. Any change to what the windows award or to goal order is gameplay and needs Brian's explicit OK first.
 
 **Order:** Slice 1 → Slice 2 → Slice 3, one at a time. No code until Brian gives the go on the slices.
+
+### Slice 1 — Progressive panel disclosure: IMPLEMENTED 2026-12-22 (Brian go t1551u) — `hgw compile` PASS, 0 errors; awaiting Brian's Play check / screenshots
+New read-only helper `Assets/Scripts/MainGame/MainGameHudDisclosure.cs` (partial `MainGameColony`) derives visibility from existing saved state (`MainGameStep`, `TerraformChapterActive`, Science Lab, founded camps) — no save-format change, no unlock or research-lock change.
+- **Power Panel (P)** (`MainGamePowerPanelUI`): shown from prologue step 4 (Solar / Windmill cards open), or once a power building generates, or whenever the Power Advisor forecast shows a power problem.
+- **Research tree** (`MainGameResearchPickerUI.Open`): shown once a Science Lab is finished (when the Research card seats), or a research project is running, or any research is done, or after the prologue.
+- **ColonyStats Details drawer** (`MainGameHUD`): the Details chip is hidden until prologue step 2 (after the first Upgrade juncture, first Ice Aquifer online); top banner numbers unchanged.
+- **Planet Map PLANETARY PROJECTS list** (`MainGamePlanetMapUI`): hidden until the prologue contract is done (`TerraformChapterActive`).
+- **Plan (G) camp tabs** (`MainGameWarmingPlanUI`): Landing Basin always; an outpost tab only once that camp is founded, holds a remote rig, or is the camp in view. Shown tabs pack left.
+- **Plan (G) Remote Rig strip**: hidden during the prologue and for camps not reached.
+- **Camp AUTO toggle**: hidden until at least 2 camps are founded.
+Not done from the plan text: the one-line "panel unlocked" note when a story node opens a panel (deferred; needs a seen-state to avoid repeating on load).
