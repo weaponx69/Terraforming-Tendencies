@@ -17,8 +17,10 @@ namespace GameDevTV.RTS.UI
     {
         static MainGameCampSwitcherUI instance;
         GameObject panel;
-        TextMeshProUGUI campLabel, homeLabel, nextLabel, noteLabel;
-        GameObject homeButton, nextButton;
+        TextMeshProUGUI campLabel, autoLabel, homeLabel, nextLabel, noteLabel;
+        GameObject autoButton, homeButton, nextButton;
+        Image autoBg;
+        static readonly Color AutoOnGreen = new Color(0.14f, 0.48f, 0.30f, 0.96f);
         float nextTick;
         string note = "";
         float noteUntil;
@@ -74,6 +76,10 @@ namespace GameDevTV.RTS.UI
 
             campLabel = MakeText(panel.transform, "CampLabel", "CAMP: Landing Basin", 16f, Amber, 28f);
             campLabel.fontStyle = FontStyles.Bold;
+            autoButton = MakeButton(panel.transform, "AutoCampButton", "AUTO: OFF", ToggleAuto, out autoLabel);
+            autoBg = autoButton.GetComponent<Image>();
+            var ale = autoButton.GetComponent<LayoutElement>();
+            if (ale != null) { ale.minWidth = 86f; ale.preferredWidth = 92f; }
             homeButton = MakeButton(panel.transform, "HomeCampButton", "Home: Landing Basin", GoHome, out homeLabel);
             nextButton = MakeButton(panel.transform, "NextCampButton", "Next camp >", NextCamp, out nextLabel);
             noteLabel = MakeText(panel.transform, "CampNote", "", 14f, new Color(1f, 0.6f, 0.5f, 1f), 28f);
@@ -132,8 +138,15 @@ namespace GameDevTV.RTS.UI
 
             int active = c.ActiveCampIndex;
             string name = c.ActiveCamp.Def.Name;
+            bool isAuto = c.IsCampAutoMode(active);
             string want = "CAMP: " + name + (active == 0 ? " (Home)" : "");
             if (campLabel.text != want) { campLabel.text = want; FitWidth(campLabel, 0f); }
+            if (autoButton != null)
+            {
+                string at = isAuto ? "AUTO: ON" : "AUTO: OFF";
+                if (autoLabel.text != at) { autoLabel.text = at; }
+                if (autoBg != null) autoBg.color = isAuto ? AutoOnGreen : ButtonNavy;
+            }
 
             int founded = 0;
             foreach (var s in c.PlanetSectors) if (s.Founded) founded++;
@@ -182,6 +195,15 @@ namespace GameDevTV.RTS.UI
                 if (i != from && c.PlanetSectors[i].Founded) return i;
             }
             return -1;
+        }
+
+        void ToggleAuto()
+        {
+            var c = MainGameController.Instance != null ? MainGameController.Instance.Colony : null;
+            if (c == null) return;
+            c.ToggleCampAutoMode(c.ActiveCampIndex, out string msg);
+            if (!string.IsNullOrEmpty(msg)) ShowNote(msg);
+            nextTick = 0f;
         }
 
         void GoHome() => Switch(0);

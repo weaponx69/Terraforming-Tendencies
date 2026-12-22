@@ -28,7 +28,7 @@ namespace GameDevTV.RTS.UI
 
         const float ButtonW = 84f;
         const float PanelW = 900f;
-        const float PanelH = 700f;
+        const float PanelH = 728f;
 
         Canvas canvas;
         GameObject openButton;
@@ -57,6 +57,17 @@ namespace GameDevTV.RTS.UI
         GameObject rigButton;
         Button rigButtonComp;
         TextMeshProUGUI rigButtonLabel;
+
+        // Slice 3: Per-camp AUTO toggle + global DO THIS jump button.
+        static readonly Color AutoOnGreen = new(0.14f, 0.48f, 0.30f, 1f);
+        static readonly Color AutoOffNavy = new(0.15f, 0.24f, 0.38f, 1f);
+        static readonly Color CrisisRed = new(0.68f, 0.20f, 0.16f, 1f);
+        GameObject autoButton;
+        Image autoButtonImg;
+        TextMeshProUGUI autoButtonLabel;
+        GameObject doThisButton;
+        Image doThisButtonImg;
+        TextMeshProUGUI doThisButtonLabel;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         static void Boot()
@@ -189,9 +200,22 @@ namespace GameDevTV.RTS.UI
                     tabs.Add((sector, timg, tl));
                 }
             }
-            campLine = Label(card.transform, "Camp Line", "", 15f, FontStyles.Bold, Body, TextAlignmentOptions.Center);
-            Place(campLine.rectTransform, 20f, 112f, 20f, 36f);
+            campLine = Label(card.transform, "Camp Line", "", 15f, FontStyles.Bold, Body, TextAlignmentOptions.MidlineLeft);
+            Place(campLine.rectTransform, 24f, 112f, 166f, 36f);
             campLine.enableAutoSizing = true; campLine.fontSizeMin = 11f; campLine.fontSizeMax = 15f;
+
+            // Slice 3: per-camp AUTO toggle pill on the right of the camp subtitle row.
+            autoButton = new GameObject("Camp Auto Toggle", typeof(RectTransform), typeof(Image), typeof(Button));
+            autoButton.transform.SetParent(card.transform, false);
+            var autoRt = (RectTransform)autoButton.transform;
+            autoRt.anchorMin = autoRt.anchorMax = autoRt.pivot = new Vector2(1f, 1f);
+            autoRt.sizeDelta = new Vector2(132f, 28f);
+            autoRt.anchoredPosition = new Vector2(-24f, -116f);
+            autoButtonImg = autoButton.GetComponent<Image>();
+            autoButtonImg.color = AutoOffNavy;
+            autoButton.GetComponent<Button>().onClick.AddListener(ToggleSelectedAuto);
+            autoButtonLabel = Label(autoButton.transform, "Label", "AUTO: OFF", 14f, FontStyles.Bold, Color.white, TextAlignmentOptions.Center);
+            Stretch(autoButtonLabel.rectTransform, 4f, 0f, 4f, 0f);
 
             float y = 152f;
             for (int a = 0; a < 3; a++)
@@ -242,7 +266,21 @@ namespace GameDevTV.RTS.UI
             nextBg.GetComponent<Image>().color = new Color(0.114f, 0.267f, 0.463f, 1f);
             nextBg.GetComponent<Image>().raycastTarget = false;
             nextLine = Label(nextBg.transform, "Next Line", "", 17f, FontStyles.Bold, Color.white, TextAlignmentOptions.MidlineLeft);
-            Stretch(nextLine.rectTransform, 14f, 4f, 14f, 4f);
+            Stretch(nextLine.rectTransform, 14f, 4f, 214f, 4f);
+
+            // Slice 3: Global DO THIS jump button inside the NEXT strip.
+            doThisButton = new GameObject("Global Do This Button", typeof(RectTransform), typeof(Image), typeof(Button));
+            doThisButton.transform.SetParent(nextBg.transform, false);
+            var drt = (RectTransform)doThisButton.transform;
+            drt.anchorMin = new Vector2(1f, 0.5f); drt.anchorMax = new Vector2(1f, 0.5f); drt.pivot = new Vector2(1f, 0.5f);
+            drt.sizeDelta = new Vector2(196f, 34f);
+            drt.anchoredPosition = new Vector2(-6f, 0f);
+            doThisButtonImg = doThisButton.GetComponent<Image>();
+            doThisButtonImg.color = Amber;
+            doThisButton.GetComponent<Button>().onClick.AddListener(JumpToGlobalDoThis);
+            doThisButtonLabel = Label(doThisButton.transform, "Label", "DO THIS >", 14f, FontStyles.Bold, Navy, TextAlignmentOptions.Center);
+            Stretch(doThisButtonLabel.rectTransform, 6f, 0f, 6f, 0f);
+            doThisButtonLabel.enableAutoSizing = true; doThisButtonLabel.fontSizeMin = 10f; doThisButtonLabel.fontSizeMax = 14f;
             nextLine.enableAutoSizing = true;
             nextLine.fontSizeMin = 12f;
             nextLine.fontSizeMax = 17f;
@@ -281,6 +319,49 @@ namespace GameDevTV.RTS.UI
             var c = MainGameController.Instance != null ? MainGameController.Instance.Colony : null;
             if (c == null || selectedSector == 0) return;
             c.TryDeployRemoteRig(selectedSector, out _);
+            Refresh();
+        }
+
+        void ToggleSelectedAuto()
+        {
+            var c = MainGameController.Instance != null ? MainGameController.Instance.Colony : null;
+            if (c == null) return;
+            c.ToggleCampAutoMode(selectedSector, out _);
+            Refresh();
+        }
+
+        void JumpToGlobalDoThis()
+        {
+            var ctrl = MainGameController.Instance;
+            var c = ctrl != null ? ctrl.Colony : null;
+            if (c == null) return;
+            var ga = c.GetGlobalNextAction();
+            if (!ga.HasAction) return;
+            if (ga.OpenPlanetMap)
+            {
+                Close();
+                MainGamePlanetMapUI.OpenAt(ga.TargetSector);
+                return;
+            }
+            if (ga.TargetSector != c.ActiveCampIndex)
+            {
+                if (ctrl.SwitchToCamp(ga.TargetSector, out _))
+                {
+                    if (ga.IsCrisis) { Close(); return; }
+                    selectedSector = ga.TargetSector;
+                    Refresh();
+                }
+                return;
+            }
+            selectedSector = ga.TargetSector;
+            Refresh();
+        }
+
+        public void OpenOnSector(int sector)
+        {
+            if (panel == null) return;
+            selectedSector = System.Array.IndexOf(MainGameColony.PlanTabSectors, sector) >= 0 ? sector : 0;
+            panel.SetActive(true);
             Refresh();
         }
 
@@ -412,11 +493,41 @@ namespace GameDevTV.RTS.UI
             headerLine.text = "Year " + c.Year + "  ·  Mars " + c.PlanetTemperature.ToString("0.0") + "°C  ·  " + deadline
                 + "  ·  " + MainGameEarthDependence.MeterChip(c);
             RefreshRig(c);
-            foreach (var t in tabs)
+            for (int ti = 0; ti < tabs.Count; ti++)
             {
+                var t = tabs[ti];
                 bool on = t.sector == selectedSector;
-                t.bg.color = on ? Amber : TabIdle;
+                bool isAuto = c.IsCampAutoMode(t.sector);
+                t.bg.color = on ? Amber : (isAuto ? new Color(0.11f, 0.24f, 0.22f, 1f) : TabIdle);
                 t.label.color = on ? Navy : Body;
+                t.label.text = isAuto ? TabLabels[ti] + " · AUTO" : TabLabels[ti];
+            }
+            if (autoButton != null)
+            {
+                bool founded = selectedSector >= 0 && selectedSector < c.PlanetSectors.Count && c.PlanetSectors[selectedSector].Founded;
+                autoButton.SetActive(founded && c.TerraformChapterActive);
+                if (autoButton.activeSelf)
+                {
+                    bool isAuto = c.IsCampAutoMode(selectedSector);
+                    autoButtonImg.color = isAuto ? AutoOnGreen : AutoOffNavy;
+                    autoButtonLabel.text = isAuto ? "AUTO: ON" : "AUTO: OFF";
+                }
+            }
+            if (doThisButton != null)
+            {
+                var ga = c.GetGlobalNextAction();
+                bool showJump = c.TerraformChapterActive && ga.HasAction;
+                doThisButton.SetActive(showJump);
+                if (showJump)
+                {
+                    doThisButtonImg.color = ga.IsCrisis ? CrisisRed : Amber;
+                    doThisButtonLabel.color = ga.IsCrisis ? Color.white : Navy;
+                    doThisButtonLabel.text = ga.OpenPlanetMap
+                        ? "DO THIS: Map >"
+                        : ga.TargetSector != c.ActiveCampIndex
+                            ? "DO THIS: " + ga.CampName + " >"
+                            : "DO THIS: " + ga.CampName;
+                }
             }
 
             List<WarmingPlanStep> steps;

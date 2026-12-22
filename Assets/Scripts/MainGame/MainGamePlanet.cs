@@ -97,6 +97,8 @@ namespace GameDevTV.RTS.MainGame
         public int RemoteRig;
         /// <summary>Slice 2: game hours of construction left on a remote warming rig that is building.</summary>
         public float RemoteRigHoursLeft;
+        /// <summary>Slice 3 (2026-12-22): Per-camp AUTO mode — handles routine repairs, trade routes &amp; convoys; crises still surface.</summary>
+        public bool AutoMode;
         /// <summary>Trade route (item 18 phase 7): the camp this outpost ships its goods to, or −1 to keep them.</summary>
         public int RouteTarget = -1;
         /// <summary>Goods delivered while the player is elsewhere; added to this camp's stock on the next visit.</summary>
@@ -139,6 +141,8 @@ namespace GameDevTV.RTS.MainGame
         /// <summary>Slice 2: Landing Basin remote warming rig (0 none, 1 building, 2 online). Older saves default to 0.</summary>
         public int remoteRig;
         public float remoteRigHoursLeft;
+        /// <summary>Slice 3: per-camp AUTO mode. Older saves default cleanly to false.</summary>
+        public bool autoMode;
     }
 
     /// <summary>
@@ -446,7 +450,8 @@ namespace GameDevTV.RTS.MainGame
                     bgGhgCount = s.BgGhgCount, bgGhgPowered = s.BgGhgPowered, bgGhgSites = s.BgGhgSites,
                     route = s.RouteTarget + 1, inboxMaterials = s.InboxMaterials, inboxIce = s.InboxIce, floodShifts = s.FloodShifts,
                     travelShiftsLeft = s.TravelShiftsLeft,
-                    remoteRig = s.RemoteRig, remoteRigHoursLeft = s.RemoteRigHoursLeft
+                    remoteRig = s.RemoteRig, remoteRigHoursLeft = s.RemoteRigHoursLeft,
+                    autoMode = s.AutoMode
                 };
                 save.crew.AddRange(s.Crew);
                 snap.planetSectors.Add(save);
@@ -488,6 +493,7 @@ namespace GameDevTV.RTS.MainGame
                 s.TravelShiftsLeft = save.travelShiftsLeft;
                 s.RemoteRig = Math.Clamp(save.remoteRig, 0, 2);
                 s.RemoteRigHoursLeft = Math.Max(0f, save.remoteRigHoursLeft);
+                s.AutoMode = save.autoMode;
                 s.Crew.Clear();
                 if (save.crew != null) s.Crew.AddRange(save.crew);
             }

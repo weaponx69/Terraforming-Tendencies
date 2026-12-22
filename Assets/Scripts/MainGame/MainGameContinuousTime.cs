@@ -86,6 +86,7 @@ namespace GameDevTV.RTS.MainGame
                 if (Energy < gen) Energy = Math.Min(gen, Energy + Math.Max(0, Slice("energy", gen)));
                 else if (Energy > gen) Energy = gen;
                 TickRemoteWarmingRigs(); // Slice 2: remote warming rig construction runs in continuous hours
+                TickCampAutoModeHour(); // Slice 3: per-camp AUTO mode routine upkeep, repairs & convoys in continuous hours
             }
             finally { SettleScale = 1f; }
         }

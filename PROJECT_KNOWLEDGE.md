@@ -2344,7 +2344,7 @@ Each stage lists what the player does, what makes it possible, what shows progre
     3. Build Soil Treatment Works to strip toxic perchlorates
     4. Cascade Microbes → Lichen → Plants across the belt
     5. Scale plant cover and O₂ processing to breathable O₂ (the panel checks the game's breathable threshold, `BreathableOxygen` = 16%)
-- **4X Macro Management — Camp Auto-Mode & Global Attention Routing (APPROVED 2026-12-22, Brian t1510u; ready to build after Slice 2 — camp specialization & remote warming rigs):**
+- **4X Macro Management — Camp Auto-Mode & Global Attention Routing (Slice 3 — APPROVED 2026-12-22, Brian t1510u; IMPLEMENTED 2026-12-22):** `MainGameMacroManagement.cs`, `MainGamePlanet.cs`, `MainGameContinuousTime.cs`, `MainGameWarmingPlanUI.cs`, `MainGameHUD.cs`, `MainGameCampSwitcherUI.cs`, `MainGamePlanetMapUI.cs`.
   - **Staggered rollout:** Players actively build 1–2 camps at a time (Landing Basin → Hellas → South Pole → Tharsis → North Pole → Equatorial), while finished/stable camps shift to background production.
   - **Camp Auto-Mode:** Once a camp is stable, players can toggle it to `AUTO` so it handles routine upkeep, repairs, and trade convoys autonomously, surfacing only Frostpunk-style decision cards when a real crisis or choice hits (no matter which camp the player is currently viewing).
   - **Global `DO THIS` attention routing:** The `DO THIS` bar always highlights the single highest-priority next step across all 6 camps, and clicking it jumps straight to that camp.

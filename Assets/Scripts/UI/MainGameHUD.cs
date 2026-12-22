@@ -129,6 +129,9 @@ namespace GameDevTV.RTS.UI
         }
 
         GameObject hintBarGo;
+        GameObject doThisJumpGo;
+        Image doThisJumpBg;
+        TextMeshProUGUI doThisJumpLabel;
         /// <summary>DO THIS bar is on screen (it then reserves room under the cards).</summary>
         public bool ObjectiveStripShown => hintBarGo != null && hintBarGo.activeInHierarchy;
 
@@ -229,6 +232,35 @@ namespace GameDevTV.RTS.UI
         }
 
         /// <summary>HGW-195: the STEP hint bar hides while a briefing card or the pause menu is open, so it never bleeds through them.</summary>
+        void OnGlobalDoThisJumpClicked()
+        {
+            var ctrl = MainGameController.Instance;
+            var c = ctrl != null ? ctrl.Colony : null;
+            if (c == null || !c.TerraformChapterActive) return;
+            var ga = c.GetGlobalNextAction();
+            if (!ga.HasAction) return;
+            if (ga.OpenPlanetMap)
+            {
+                MainGamePlanetMapUI.OpenAt(ga.TargetSector);
+                return;
+            }
+            if (ga.TargetSector != c.ActiveCampIndex)
+            {
+                if (ctrl.SwitchToCamp(ga.TargetSector, out string why))
+                {
+                    if (ga.OpenPlanPanel && !ga.IsCrisis)
+                        MainGameWarmingPlanUI.Instance?.OpenOnSector(ga.TargetSector);
+                }
+                else if (!string.IsNullOrEmpty(why))
+                {
+                    PrependNote(why);
+                }
+                return;
+            }
+            if (ga.OpenPlanPanel)
+                MainGameWarmingPlanUI.Instance?.OpenOnSector(ga.TargetSector);
+        }
+
         void SyncHintBarVisibility()
         {
             if (hintBarGo == null) return;
@@ -926,7 +958,39 @@ namespace GameDevTV.RTS.UI
                 }
                 else
                 {
-                    hintText.text = HintWithTag(outpostGuide ? outpostBody : hintOverride ?? MainGameGuidance.ActionHint(colony, out _, out _));
+                    string baseHint = outpostGuide ? outpostBody : hintOverride ?? MainGameGuidance.ActionHint(colony, out _, out _);
+                    bool showJump = false;
+                    if (colony != null && colony.TerraformChapterActive && !colony.ContractCancelled && !outpostGuide && hintOverride == null)
+                    {
+                        var ga = colony.GetGlobalNextAction();
+                        if (ga.HasAction)
+                        {
+                            showJump = true;
+                            if (ga.IsCrisis || ga.TargetSector != colony.ActiveCampIndex || colony.IsCampAutoMode(colony.ActiveCampIndex))
+                                baseHint = "DO THIS: " + ga.ShortLabel;
+                            if (doThisJumpBg != null && doThisJumpLabel != null)
+                            {
+                                doThisJumpBg.color = ga.IsCrisis
+                                    ? new Color(0.75f, 0.22f, 0.18f, 1f)
+                                    : new Color(1f, 0.72f, 0.25f, 1f);
+                                doThisJumpLabel.color = ga.IsCrisis ? Color.white : new Color(0.059f, 0.102f, 0.180f, 1f);
+                                doThisJumpLabel.text = ga.OpenPlanetMap
+                                    ? "Planet Map >"
+                                    : ga.TargetSector != colony.ActiveCampIndex
+                                        ? "Go to " + ga.CampName + " >"
+                                        : "Plan (G) >";
+                            }
+                            hintText.color = ga.IsCrisis ? new Color(1f, 0.62f, 0.48f, 1f) : new Color(1f, 0.96f, 0.45f, 1f);
+                        }
+                    }
+                    else
+                    {
+                        hintText.color = new Color(1f, 0.96f, 0.45f, 1f);
+                    }
+                    if (doThisJumpGo != null && doThisJumpGo.activeSelf != showJump) doThisJumpGo.SetActive(showJump);
+                    if (hintText != null)
+                        hintText.rectTransform.offsetMax = new Vector2(showJump ? -226f : -12f, -4f);
+                    hintText.text = HintWithTag(baseHint);
                 }
             }
 
@@ -1789,6 +1853,24 @@ namespace GameDevTV.RTS.UI
             hintRt.anchorMax = new Vector2(1f, 1f);
             hintRt.offsetMin = new Vector2(12f, 4f);
             hintRt.offsetMax = new Vector2(-12f, -4f);
+
+            // Slice 3: compact global DO THIS jump button on the right end of the DO THIS bar (shown in 4X / Terraform phase).
+            doThisJumpGo = new GameObject("DoThisJumpButton", typeof(RectTransform), typeof(Image), typeof(Button));
+            doThisJumpGo.transform.SetParent(hintBarGo.transform, false);
+            var jrt = (RectTransform)doThisJumpGo.transform;
+            jrt.anchorMin = new Vector2(1f, 0.5f); jrt.anchorMax = new Vector2(1f, 0.5f); jrt.pivot = new Vector2(1f, 0.5f);
+            jrt.sizeDelta = new Vector2(210f, 32f);
+            jrt.anchoredPosition = new Vector2(-8f, 0f);
+            doThisJumpBg = doThisJumpGo.GetComponent<Image>();
+            doThisJumpBg.color = new Color(1f, 0.72f, 0.25f, 1f);
+            doThisJumpGo.GetComponent<Button>().onClick.AddListener(OnGlobalDoThisJumpClicked);
+            doThisJumpLabel = MakeLabel(doThisJumpGo.transform, "Label", 14, TextAlignmentOptions.Center,
+                Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
+            doThisJumpLabel.text = "DO THIS >";
+            doThisJumpLabel.color = new Color(0.059f, 0.102f, 0.180f, 1f);
+            doThisJumpLabel.fontStyle = FontStyles.Bold;
+            doThisJumpLabel.enableAutoSizing = true; doThisJumpLabel.fontSizeMin = 10f; doThisJumpLabel.fontSizeMax = 14f;
+            doThisJumpGo.SetActive(false);
             hintText.maxVisibleLines = 2;
             hintText.enableAutoSizing = true;
             hintText.fontSizeMax = 17f;

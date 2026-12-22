@@ -27,6 +27,10 @@ namespace GameDevTV.RTS.UI
         Button foundButton;
         TextMeshProUGUI foundLabel;
         Button supplyButton;
+        Button autoButton;
+        TextMeshProUGUI autoLabel;
+        Button doThisButton;
+        TextMeshProUGUI doThisLabel;
         TextMeshProUGUI supplyLabel;
         Button goButton;
         TextMeshProUGUI goLabel;
@@ -364,6 +368,48 @@ namespace GameDevTV.RTS.UI
             Refresh();
         }
 
+        void ToggleSelectedAuto()
+        {
+            var c = Colony;
+            if (c == null) return;
+            c.ToggleCampAutoMode(selected, out string msg);
+            noteText.text = MainGameUiText.SanitizeForTmp(msg);
+            MainGameHUD.Instance?.Refresh(c);
+            Refresh();
+        }
+
+        void JumpToGlobalDoThis()
+        {
+            var ctrl = MainGameController.Instance;
+            var c = Colony;
+            if (c == null || ctrl == null) return;
+            var ga = c.GetGlobalNextAction();
+            if (!ga.HasAction) return;
+            if (ga.OpenPlanetMap)
+            {
+                Select(ga.TargetSector);
+                noteText.text = MainGameUiText.SanitizeForTmp(ga.ShortLabel);
+                return;
+            }
+            if (ga.TargetSector != c.ActiveCampIndex)
+            {
+                if (ctrl.SwitchToCamp(ga.TargetSector, out string why))
+                {
+                    Close();
+                    if (ga.OpenPlanPanel && !ga.IsCrisis)
+                        MainGameWarmingPlanUI.Instance?.OpenOnSector(ga.TargetSector);
+                }
+                else
+                {
+                    noteText.text = MainGameUiText.SanitizeForTmp(why);
+                }
+                return;
+            }
+            Close();
+            if (ga.OpenPlanPanel && !ga.IsCrisis)
+                MainGameWarmingPlanUI.Instance?.OpenOnSector(ga.TargetSector);
+        }
+
         void BuildRailLink()
         {
             var c = Colony;
@@ -389,10 +435,11 @@ namespace GameDevTV.RTS.UI
                 string where = i == c.ActiveCampIndex ? " · YOU ARE HERE" : "";
                 string siteCrisis = c.GetSiteCrisisMarker(i);
                 string crisisTag = string.IsNullOrEmpty(siteCrisis) ? "" : $" · ALERT: {siteCrisis}";
-                string status = s.IsHome ? $"HOME CAMP · {c.CampCrewCount(i)} crew{where}{crisisTag}"
-                    : s.Founded ? (s.FloodShifts > 0 ? $"OUTPOST · FLOODED{where}"
-                        : def.Specialty == MainGameSectorSpecialty.LowlandBasin && c.Built(MainGamePlanetProject.HigherGround) > 0 ? $"OUTPOST · ON HIGHER GROUND{where}"
-                        : s.Stalled && i != c.ActiveCampIndex ? $"OUTPOST · {s.Crew.Count} crew · OUT OF FOOD" : $"OUTPOST · {c.CampCrewCount(i)} crew{where}{crisisTag}")
+                string autoTag = s.Founded && s.AutoMode ? " · <color=#7EF5A0>AUTO</color>" : "";
+                string status = s.IsHome ? $"HOME CAMP · {c.CampCrewCount(i)} crew{autoTag}{where}{crisisTag}"
+                    : s.Founded ? (s.FloodShifts > 0 ? $"OUTPOST · FLOODED{autoTag}{where}"
+                        : def.Specialty == MainGameSectorSpecialty.LowlandBasin && c.Built(MainGamePlanetProject.HigherGround) > 0 ? $"OUTPOST · ON HIGHER GROUND{autoTag}{where}"
+                        : s.Stalled && i != c.ActiveCampIndex ? $"OUTPOST · {s.Crew.Count} crew · OUT OF FOOD{autoTag}" : $"OUTPOST · {c.CampCrewCount(i)} crew{autoTag}{where}{crisisTag}")
                     : s.TravelShiftsLeft > 0 ? $"ON THE WAY · {(s.TravelShiftsLeft) * 7} day{((s.TravelShiftsLeft) * 7 == 1 ? "" : "s")}"
                     : c.WhyCannotFoundCamp(i).StartsWith("Too far") ? "Unexplored · too far"
                     : !c.HasVehicle(MainGameColony.VehicleFor(i)) ? $"Unclaimed · needs {MainGameColony.VehicleName(MainGameColony.VehicleFor(i))}"
@@ -470,6 +517,32 @@ namespace GameDevTV.RTS.UI
             detailText.text = MainGameUiText.SanitizeForTmp(info);
 
             foundButton.gameObject.SetActive(!sel.Founded);
+            if (autoButton != null)
+            {
+                autoButton.gameObject.SetActive(sel.Founded);
+                if (sel.Founded)
+                {
+                    bool isAuto = c.IsCampAutoMode(selected);
+                    autoButton.GetComponent<Image>().color = isAuto
+                        ? new Color(0.14f, 0.48f, 0.30f, 1f)
+                        : new Color(0.16f, 0.28f, 0.44f, 1f);
+                    autoLabel.text = isAuto ? "AUTO Mode: ON" : "AUTO Mode: OFF";
+                }
+            }
+            if (doThisButton != null)
+            {
+                var ga = c.GetGlobalNextAction();
+                doThisButton.gameObject.SetActive(ga.HasAction);
+                if (ga.HasAction)
+                {
+                    doThisButton.GetComponent<Image>().color = ga.IsCrisis
+                        ? new Color(0.72f, 0.20f, 0.16f, 1f)
+                        : new Color(0.85f, 0.58f, 0.16f, 1f);
+                    doThisLabel.text = ga.IsCrisis
+                        ? $"DO THIS: {ga.CampName}!"
+                        : $"DO THIS: {ga.CampName} >";
+                }
+            }
             if (!sel.Founded)
             {
                 string why = c.WhyCannotFoundCamp(selected);
@@ -1062,6 +1135,12 @@ namespace GameDevTV.RTS.UI
             railButton = MakeButton(box.transform, "Mars Rail Button", "Build Mars Rail", new Vector2(0.5f, 0.5f), new Vector2(0f, -366f),
                 new Vector2(460f, 36f), new Color(0.14f, 0.36f, 0.52f, 1f), BuildRailLink, 16f, out railLabel);
             railButton.gameObject.SetActive(false);
+            autoButton = MakeButton(box.transform, "Camp Auto Mode Button", "AUTO Mode: OFF", new Vector2(0.5f, 0.5f), new Vector2(-415f, -366f),
+                new Vector2(240f, 36f), new Color(0.16f, 0.28f, 0.44f, 1f), ToggleSelectedAuto, 15f, out autoLabel);
+            autoLabel.enableAutoSizing = true; autoLabel.fontSizeMin = 10f; autoLabel.fontSizeMax = 15f;
+            doThisButton = MakeButton(box.transform, "Global Do This Button", "DO THIS >", new Vector2(0.5f, 0.5f), new Vector2(415f, -366f),
+                new Vector2(260f, 36f), new Color(0.85f, 0.58f, 0.16f, 1f), JumpToGlobalDoThis, 15f, out doThisLabel);
+            doThisLabel.enableAutoSizing = true; doThisLabel.fontSizeMin = 10f; doThisLabel.fontSizeMax = 15f;
             // 2026-12-18: action-button labels stay on one line inside the button (never spill over the text above/below).
             foreach (var bl in new[] { foundLabel, goLabel, supplyLabel, recallLabel, requestCrewLabel, reconLabel, railLabel })
             {
