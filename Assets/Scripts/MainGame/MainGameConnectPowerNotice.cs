@@ -28,11 +28,14 @@ namespace GameDevTV.RTS.MainGame
                     : $"Cable: {plan.Route.Count} tiles · {src}";
             }
 
+            // HGW-306: count everyone who can actually lay cable. Since 2026-12-20 any idle colonist can lay cable
+            // (PickCableCrew falls back to PickSubstitute), but this check only counted builders, so Confirm stayed
+            // greyed ("needs 2 free builders, 1 free") while idle non-builders were standing by.
             int FreeCableBuilders()
             {
                 int free = 0;
                 foreach (var c in Roster)
-                    if (CanTakeNewJob(c) && (c.Traits & BuilderSlot) != 0) free++;
+                    if (CanTakeNewJob(c)) free++;
                 return free;
             }
 
@@ -53,7 +56,7 @@ namespace GameDevTV.RTS.MainGame
                 int free = FreeCableBuilders();
                 int needCrew = EffectiveCableCrewSize;
                 if (free < needCrew)
-                    return $"No cable crew free: {what} needs {needCrew} free {(needCrew == 1 ? "builder" : "builders")}, {free} free"
+                    return $"No cable crew free: {what} needs {needCrew} free {(needCrew == 1 ? "colonist" : "colonists")} (builders first, any idle colonist can help), {free} free"
                         + RefusersFor(BuilderSlot, null) + ". Wait for a builder to finish, then confirm.";
                 return "";
             }

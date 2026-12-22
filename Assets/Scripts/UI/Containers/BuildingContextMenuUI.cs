@@ -52,6 +52,8 @@ namespace GameDevTV.RTS.UI.Containers
         private string connectNote = ""; // t476u: why Confirm was refused (stays until the menu closes)
         private float nextConnectInfoRefresh;
         private Canvas rootCanvas;
+        /// <summary>HGW-306: above every HUD panel/popup (highest is the warming plan at 1365), below the pause menu (1400).</summary>
+        public const int ContextMenuSortingOrder = 1390;
         private bool built;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
@@ -601,6 +603,17 @@ namespace GameDevTV.RTS.UI.Containers
             }
         }
 
+        /// <summary>HGW-306: keep the menu above the bottom HUD strip (card hand + camp switcher bar).</summary>
+        static float BottomHudMargin(float canvasHeight) => Mathf.Max(8f, canvasHeight * 0.17f);
+
+        /// <summary>Lowest allowed menu bottom; a menu taller than the free area falls back to the plain screen edge.</summary>
+        static float BottomClampMin(float canvasHeight, float h)
+        {
+            float min = -canvasHeight * 0.5f + h + BottomHudMargin(canvasHeight);
+            float max = canvasHeight * 0.5f - 8f;
+            return min > max ? -canvasHeight * 0.5f + h + 8f : min;
+        }
+
         void ClampPanelOnScreen()
         {
             if (panelRt == null || rootCanvas == null) return;
@@ -610,7 +623,7 @@ namespace GameDevTV.RTS.UI.Containers
             float h = panelRt.rect.height > 1f ? panelRt.rect.height : panelRt.sizeDelta.y;
             Vector2 pos = panelRt.anchoredPosition;
             pos.x = Mathf.Clamp(pos.x, -canvasSize.x * 0.5f + 8f, canvasSize.x * 0.5f - w - 8f);
-            pos.y = Mathf.Clamp(pos.y, -canvasSize.y * 0.5f + h + 8f, canvasSize.y * 0.5f - 8f);
+            pos.y = Mathf.Clamp(pos.y, BottomClampMin(canvasSize.y, h), canvasSize.y * 0.5f - 8f);
             panelRt.anchoredPosition = pos;
         }
 
@@ -671,7 +684,7 @@ namespace GameDevTV.RTS.UI.Containers
             var canvasRt = rootCanvas.transform as RectTransform;
             Vector2 canvasSize = canvasRt != null ? canvasRt.rect.size : new Vector2(Screen.width, Screen.height);
             pos.x = Mathf.Clamp(pos.x, -canvasSize.x * 0.5f + 8f, canvasSize.x * 0.5f - w - 8f);
-            pos.y = Mathf.Clamp(pos.y, -canvasSize.y * 0.5f + h + 8f, canvasSize.y * 0.5f - 8f);
+            pos.y = Mathf.Clamp(pos.y, BottomClampMin(canvasSize.y, h), canvasSize.y * 0.5f - 8f);
             panelRt.anchoredPosition = pos;
         }
 
@@ -696,9 +709,14 @@ namespace GameDevTV.RTS.UI.Containers
                 var canvasGo = new GameObject("Building Context Menu Canvas", typeof(RectTransform), typeof(Canvas), typeof(CanvasScaler), typeof(GraphicRaycaster));
                 rootCanvas = canvasGo.GetComponent<Canvas>();
                 rootCanvas.renderMode = RenderMode.ScreenSpaceOverlay;
-                rootCanvas.sortingOrder = 1200;
+                rootCanvas.sortingOrder = ContextMenuSortingOrder;
                 DontDestroyOnLoad(canvasGo);
             }
+            // HGW-306: a reused canvas kept whatever order it had; the camp switcher bar (1340), upgrade panel (1300),
+            // Planet Map (1350) and decision windows (1360) drew over the right-click menu. Keep it above all HUD
+            // panels and popups, and under the pause menu (1400).
+            rootCanvas.overrideSorting = true;
+            rootCanvas.sortingOrder = ContextMenuSortingOrder;
 
             TMP_FontAsset font = null;
             foreach (var tmp in Object.FindObjectsByType<TextMeshProUGUI>(FindObjectsInactive.Include))

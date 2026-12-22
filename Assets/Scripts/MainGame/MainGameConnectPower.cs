@@ -495,7 +495,7 @@ namespace GameDevTV.RTS.MainGame
             {
                 int free = 0;
                 foreach (var c in Roster)
-                    if (CanTakeNewJob(c) && (c.Traits & BuilderSlot) != 0) free++;
+                    if (CanTakeNewJob(c)) free++;
                 message = $"No cable crew free: Connect Power needs {EffectiveCableCrewSize} free crew (any idle colonist can lay cable, at 25% speed), {free} free {(EffectiveCableCrewSize == 1 ? "builder" : "builders")}"
                     + RefusersFor(BuilderSlot, null) + ".";
                 NoteCableStartFailure(target, link, message); // t732u
@@ -734,17 +734,45 @@ namespace GameDevTV.RTS.MainGame
         {
             if (!ColonistsWorking) return false;
             int free = 0;
+            // HGW-306: any idle colonist can lay cable (PickCableCrew uses substitutes), so count them all.
             foreach (var c in Roster)
-                if (CanTakeNewJob(c) && (c.Traits & BuilderSlot) != 0) free++;
+                if (CanTakeNewJob(c)) free++;
             return free >= EffectiveCableCrewSize;
         }
 
         /// <summary>Fix #4: retry auto-cables that waited for a free cable builder (called from the real-time builder tick).</summary>
         public void RetryQueuedAutoCables()
         {
-            if (autoCableQueue.Count == 0 || cableJob != null || !RealtimeClock) return;
+            if (cableJob != null || !RealtimeClock) return;
+            RecoverMissedAutoCables(); // HGW-306: the queue is not saved, so re-find finished buildings left uncabled
+            if (autoCableQueue.Count == 0) return;
             if (!CableCrewAvailableForAuto()) return;
             DrainAutoCableQueue();
+        }
+
+        // HGW-306: autoCableQueue lives only in memory. A save/load or camp switch dropped buildings that were
+        // "queued until a cable builder is free", and nothing ever cabled them afterwards. Every few seconds, look for
+        // finished generators off the ship grid and finished buildings with no power line, and queue them again.
+        readonly HashSet<int> autoCableRecoverSeen = new();
+        int autoCableRecoverPolls;
+
+        void RecoverMissedAutoCables()
+        {
+            if (++autoCableRecoverPolls < 6) return; // the builder-site poll runs about twice a second
+            autoCableRecoverPolls = 0;
+            for (int i = 0; i < Board.Tiles.Count; i++)
+            {
+                var t = Board.At(i);
+                if (t.Building == MainGameBuildingId.None || t.Building == MainGameBuildingId.CommandPost
+                    || t.Building == MainGameBuildingId.PowerCable || t.Broken || SiteOnTile(i) || IsUnplugged(i))
+                { autoCableRecoverSeen.Remove(i); continue; }
+                EnsurePowerSolved();
+                bool isGen = IsGeneratorTile(t) && GeneratorOffShipGrid(i);
+                bool isConsumer = !isGen && MainGameData.Get(t.Building).NeedsPower && NeedsPowerConnection(i);
+                if (!isGen && !isConsumer) { autoCableRecoverSeen.Remove(i); continue; }
+                if (autoCableQueue.Contains(i) || !autoCableRecoverSeen.Add(i)) continue;
+                TryAutoCableOnFinished(i, null);
+            }
         }
 
         void DrainAutoCableQueue()
