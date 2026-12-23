@@ -22,7 +22,7 @@ namespace GameDevTV.RTS.EditorTools
         static bool loggedFirstTick;
         static double finishDetectedAt = -1;
         static double playStartedAt = -1;
-        static double maxWallSeconds = 600;
+        static double maxWallSeconds = 0; // 0 = no wall-clock cap (Brian 2026-12-23: play the whole game without a timer)
 
         static BlindPlaytestAutoRunner()
         {
@@ -134,7 +134,7 @@ namespace GameDevTV.RTS.EditorTools
                         EditorApplication.isPlaying = false;
                     }
                 }
-                else if (elapsed > maxWallSeconds)
+                else if (maxWallSeconds > 0 && elapsed > maxWallSeconds)
                 {
                     Log($"Hard wall-clock timeout ({elapsed:0}s) reached; stopping BlindUiBot and Play Mode.");
                     try { BlindUiBot.Stop(); } catch { }

@@ -545,7 +545,7 @@ namespace GameDevTV.RTS.Diagnostics
             if (gained > 1) { playheadOk++; playheadGameMinutes += gained; holdFails = 0; }
             else if (++holdFails == 3) Finding("timeline", $"Three timeline holds in a row did not move the clock. Hint: {Short(hint, 100)}");
         }
-        string lastHoldSpeed = ""; bool jogStuckLogged, prologueDoneLogged; int shipBayClicks; float mapNextOpen, mapStayUntil; string stickyHint = ""; public static bool PreferContinue; float handPagesResetAt;
+        string lastHoldSpeed = ""; bool jogStuckLogged, prologueDoneLogged; int shipBayClicks; bool shipFittingHydroponics; float hydroTriedUntil, powerFixCooldownUntil; bool needSurveyBeforeBuild; readonly List<Vector2> refusedSpots = new(); float mapNextOpen, mapStayUntil; string stickyHint = ""; public static bool PreferContinue; float handPagesResetAt; bool needFuelPlant; int powerPageTries; int surveyPageTries; float surveyHoldUntil; int fuelPageTries;
         IEnumerator ClickAt(Vector2 p, string why)
         {
             actions++;
@@ -984,43 +984,170 @@ namespace GameDevTV.RTS.Diagnostics
                 if (!prologueDoneLogged) { prologueDoneLogged = true; Finding("milestone", "PROLOGUE COMPLETE shown at " + Short(hudTime, 60) + " - pressing Keep Playing."); Shot("prologue_complete"); }
                 return ClickButton(keep, "prologue complete -> keep playing");
             }
-            // Planet Map: the terraforming chapter's projects live there ("Build a Greenhouse-gas factory ... (Planet Map)").
+            // Planet Map: found polar camps and start terraforming projects instead of opening & closing immediately.
+            bool wantsPolarCamp = Regex.IsMatch((hint ?? "") + " " + (objective ?? ""), @"found a polar camp|polar camp|found camp|release polar co2|polar co2 release", RegexOptions.IgnoreCase);
+            bool researchOpen = Regex.IsMatch(allText, @"Research tree|Tap a project to begin", RegexOptions.IgnoreCase);
+            if (researchOpen && wantsPolarCamp)
+            {
+                bool running = Regex.IsMatch(allText, @"In progress:", RegexOptions.IgnoreCase);
+                if (!running)
+                {
+                    foreach (var want in new[] { "Pressurized Rover", "Hopper", "Sabatier Fuel" })
+                    {
+                        var node = buttons.FirstOrDefault(b => Regex.IsMatch(b.Label, @"\b" + want + @"\b", RegexOptions.IgnoreCase)
+                            && b.Label.IndexOf("pts", StringComparison.OrdinalIgnoreCase) >= 0
+                            && !Regex.IsMatch(b.Label.TrimStart(), @"^(DONE|LOCKED|PLANNED|RUNNING|NO RESEARCH)", RegexOptions.IgnoreCase));
+                        if (node.Sel != null)
+                        {
+                            Log($"  research tree: starting {want}");
+                            return ClickButton(node, "research tree: start " + want);
+                        }
+                    }
+                }
+                var okResearch = buttons.FirstOrDefault(b => LabelIs(b.Label, "OK"));
+                if (okResearch.Sel != null) return ClickButton(okResearch, "close research tree");
+            }
             bool mapOpen = buttons.Any(b => LabelIs(b.Label, "Close map"));
             if (mapOpen)
             {
-                string want = Regex.Replace(string.IsNullOrEmpty(hint) ? stickyHint : hint, @"\(Then:.*$", "");
-                foreach (var pb in buttons)
+                if (wantsPolarCamp)
                 {
-                    string head = Regex.Split(Regex.Replace(pb.Label, "<[^>]+>", ""), @"\s[—\-–(|:]\s?|\n|\|")[0].Trim();
-                    if (head.Length < 5 || LabelIs(head, "Close map") || LabelIs(head, "How to win")) continue;
-                    if (want.IndexOf(head, StringComparison.OrdinalIgnoreCase) < 0) continue;
-                    string key = "map:" + head;
-                    if (cardCooldownReal.TryGetValue(key, out float until) && Time.realtimeSinceStartup < until) continue;
-                    cardCooldownReal[key] = Time.realtimeSinceStartup + 90f;
-                    Log($"  planet map: hint names '{head}' - pressing [{Short(pb.Label, 90)}]");
-                    return ClickButton(pb, "planet map project");
+                    var detail = ui.FirstOrDefault(t => !t.World && Regex.IsMatch(t.Text.TrimStart(), @"^(Landing Basin|North Polar Cap|South Polar Cap|Tharsis Highlands|Equatorial Belt|Hellas Lowland)\s+[—–-]"));
+                    string selectedSector = detail.Text ?? "";
+                    bool polarSelected = Regex.IsMatch(selectedSector.TrimStart(), @"^(North|South) Polar Cap", RegexOptions.IgnoreCase);
+                    bool atSelected = selectedSector.IndexOf("you are here", StringComparison.OrdinalIgnoreCase) >= 0;
+                    var polarTiles = buttons.Where(b => Regex.IsMatch(b.Label.TrimStart(), @"^(North|South) Polar Cap", RegexOptions.IgnoreCase)).ToList();
+                    var claimedPolar = polarTiles.FirstOrDefault(b => Regex.IsMatch(b.Label, @"OUTPOST|ON THE WAY", RegexOptions.IgnoreCase));
+                    if (claimedPolar.Sel != null)
+                    {
+                        bool claimedSelected = polarSelected && Regex.IsMatch(claimedPolar.Label, selectedSector.TrimStart().StartsWith("South", StringComparison.OrdinalIgnoreCase) ? "South Polar Cap" : "North Polar Cap", RegexOptions.IgnoreCase);
+                        if (!claimedSelected)
+                        {
+                            mapStayUntil = Time.realtimeSinceStartup + 6f;
+                            return ClickButton(claimedPolar, "planet map: select the polar camp");
+                        }
+                        if (claimedPolar.Label.IndexOf("ON THE WAY", StringComparison.OrdinalIgnoreCase) >= 0)
+                        {
+                            var closeWait = buttons.FirstOrDefault(b => LabelIs(b.Label, "Close map"));
+                            if (closeWait.Sel != null) { mapNextOpen = Time.realtimeSinceStartup + 40f; return ClickButton(closeWait, "polar crew is on the way"); }
+                        }
+                        if (!atSelected)
+                        {
+                            var go = buttons.FirstOrDefault(b => Regex.IsMatch(b.Label, @"^Go (home )?to this camp", RegexOptions.IgnoreCase));
+                            if (go.Sel != null) { mapStayUntil = Time.realtimeSinceStartup + 6f; return ClickButton(go, "planet map: go to the polar camp"); }
+                        }
+                        else
+                        {
+                            var release = buttons.FirstOrDefault(b => b.Label.TrimStart().StartsWith("Polar CO2 release", StringComparison.OrdinalIgnoreCase));
+                            if (release.Sel != null)
+                            {
+                                string key = "map:polar_release";
+                                if (!cardCooldownReal.TryGetValue(key, out float uRel) || Time.realtimeSinceStartup >= uRel)
+                                {
+                                    cardCooldownReal[key] = Time.realtimeSinceStartup + 20f;
+                                    mapStayUntil = Time.realtimeSinceStartup + 6f;
+                                    return ClickButton(release, "planet map: start Polar CO2 release");
+                                }
+                            }
+                        }
+                        var closeDone = buttons.FirstOrDefault(b => LabelIs(b.Label, "Close map"));
+                        if (closeDone.Sel != null && !(mapStayUntil > Time.realtimeSinceStartup)) { mapNextOpen = Time.realtimeSinceStartup + 40f; return ClickButton(closeDone, "done with the planet map"); }
+                        return null;
+                    }
+
+                    // Pick the polar cap before founding anything, so Found camp here founds the polar camp.
+                    if (!polarSelected)
+                    {
+                        var polarPick = polarTiles.FirstOrDefault(b => b.Label.IndexOf("North Polar Cap", StringComparison.OrdinalIgnoreCase) >= 0 && b.Label.IndexOf("too far", StringComparison.OrdinalIgnoreCase) < 0);
+                        if (polarPick.Sel == null) polarPick = polarTiles.FirstOrDefault(b => b.Label.IndexOf("too far", StringComparison.OrdinalIgnoreCase) < 0);
+                        if (polarPick.Sel == null) polarPick = polarTiles.FirstOrDefault();
+                        if (polarPick.Sel != null)
+                        {
+                            mapStayUntil = Time.realtimeSinceStartup + 8f;
+                            Log($"  planet map: selecting polar sector -> [{Short(polarPick.Label, 70)}]");
+                            return ClickButton(polarPick, "planet map: select polar sector");
+                        }
+                    }
+                    else
+                    {
+                        var foundBtn = buttons.FirstOrDefault(b => b.Label.IndexOf("Found camp here", StringComparison.OrdinalIgnoreCase) >= 0);
+                        if (foundBtn.Sel != null)
+                        {
+                            mapStayUntil = Time.realtimeSinceStartup + 6f;
+                            Log("  planet map: founding polar camp -> [Found camp here]");
+                            return ClickButton(foundBtn, "planet map: found polar camp");
+                        }
+                    }
+                    var stepBtn = buttons.FirstOrDefault(b => Regex.IsMatch(b.Label, @"Open Research|BUILD [A-Z ]*(ROVER|HOPPER)|Build [A-Za-z ]*(Rover|Hopper)", RegexOptions.IgnoreCase)
+                        && b.Label.IndexOf("in progress", StringComparison.OrdinalIgnoreCase) < 0
+                        && b.Label.IndexOf("Flatbed", StringComparison.OrdinalIgnoreCase) < 0);
+                    if (stepBtn.Sel != null)
+                    {
+                        string key = "map:step:" + Short(stepBtn.Label, 30);
+                        if (!cardCooldownReal.TryGetValue(key, out float uStep) || Time.realtimeSinceStartup >= uStep)
+                        {
+                            cardCooldownReal[key] = Time.realtimeSinceStartup + 20f;
+                            mapStayUntil = Time.realtimeSinceStartup + 8f;
+                            Log($"  planet map: polar camp prerequisite -> [{Short(stepBtn.Label, 70)}]");
+                            return ClickButton(stepBtn, "planet map: polar prerequisite");
+                        }
+                    }
+                    if (Regex.IsMatch(allText, @"Needs \d+ methane", RegexOptions.IgnoreCase))
+                    {
+                        var closeFuel = buttons.FirstOrDefault(b => LabelIs(b.Label, "Close map"));
+                        if (closeFuel.Sel != null) { mapNextOpen = Time.realtimeSinceStartup + 30f; needFuelPlant = true; return ClickButton(closeFuel, "polar trip needs fuel"); }
+                    }
+                    var closePolar = buttons.FirstOrDefault(b => LabelIs(b.Label, "Close map"));
+                    if (closePolar.Sel != null && !(mapStayUntil > Time.realtimeSinceStartup)) { mapNextOpen = Time.realtimeSinceStartup + 30f; return ClickButton(closePolar, "done with the planet map"); }
+                    return null;
+                }
+                else
+                {
+                    string want = Regex.Replace(string.IsNullOrEmpty(hint) ? stickyHint : hint, @"\(Then:.*$", "");
+                    foreach (var pb in buttons)
+                    {
+                        string head = Regex.Split(Regex.Replace(pb.Label, "<[^>]+>", ""), @"\s[—\-–(|:]\s?|\n|\|")[0].Trim();
+                        if (head.Length < 5 || LabelIs(head, "Close map") || LabelIs(head, "How to win")) continue;
+                        if (want.IndexOf(head, StringComparison.OrdinalIgnoreCase) < 0) continue;
+                        string key = "map:" + head;
+                        if (cardCooldownReal.TryGetValue(key, out float until) && Time.realtimeSinceStartup < until) continue;
+                        cardCooldownReal[key] = Time.realtimeSinceStartup + 90f;
+                        Log($"  planet map: hint names '{head}' - pressing [{Short(pb.Label, 90)}]");
+                        return ClickButton(pb, "planet map project");
+                    }
                 }
                 var close = buttons.FirstOrDefault(b => LabelIs(b.Label, "Close map"));
                 if (close.Sel != null && !(mapStayUntil > Time.realtimeSinceStartup)) return ClickButton(close, "done with the planet map");
             }
-            else if ((hint ?? "").IndexOf("Planet Map", StringComparison.OrdinalIgnoreCase) >= 0 && Time.realtimeSinceStartup > mapNextOpen)
+            else if (((hint ?? "").IndexOf("Planet Map", StringComparison.OrdinalIgnoreCase) >= 0 || wantsPolarCamp) && Time.realtimeSinceStartup > mapNextOpen)
             {
                 var open = buttons.FirstOrDefault(b => LabelIs(b.Label, "Planet Map"));
-                if (open.Sel != null) { mapNextOpen = Time.realtimeSinceStartup + 60f; mapStayUntil = Time.realtimeSinceStartup + 4f; return ClickButton(open, "hint points at the Planet Map"); }
+                if (open.Sel != null) { mapNextOpen = Time.realtimeSinceStartup + 35f; mapStayUntil = Time.realtimeSinceStartup + 8f; return ClickButton(open, wantsPolarCamp ? "open Planet Map to found polar camp" : "hint points at the Planet Map"); }
             }
-            // Inside the starship: do what its prompt says (click the glowing bay), else leave with EXIT (Esc).
+            // Inside the starship: complete hydroponics rack or glowing bay before leaving with EXIT (Esc).
             if (ui.Any(t => !t.World && t.Text.Trim() == "INSIDE THE STARSHIP"))
             {
-                var prompt = ui.FirstOrDefault(t => !t.World && t.Text.Contains("click the glowing bay")).Text ?? "";
-                var bay = ui.Where(t => t.World && t.Text.TrimStart().StartsWith("+")).OrderBy(t => t.Pos.x).ToList();
-                if (prompt.Length > 0 && bay.Count > 0 && shipBayClicks < 2)
+                if (shipFittingHydroponics)
+                {
+                    var hydroBtn = buttons.FirstOrDefault(b => !b.Label.Trim().StartsWith("EXIT")
+                        && Regex.IsMatch(b.Label, @"Hydroponic|Fit|Install|Confirm|Build", RegexOptions.IgnoreCase));
+                    if (hydroBtn.Sel != null && shipBayClicks < 4)
+                    {
+                        shipBayClicks++;
+                        Log($"  ship view: fitting hydroponics -> [{Short(hydroBtn.Label, 60)}]");
+                        return ClickButton(hydroBtn, "fit hydroponics rack in ship");
+                    }
+                }
+                var prompt = ui.FirstOrDefault(t => !t.World && Regex.IsMatch(t.Text, @"click the glowing bay|hydroponic|bay", RegexOptions.IgnoreCase)).Text ?? "";
+                var bay = SeeTexts(true).Where(t => t.World && (t.Text.TrimStart().StartsWith("+") || t.Text.IndexOf("Hydroponic", StringComparison.OrdinalIgnoreCase) >= 0)).OrderBy(t => t.Pos.x).ToList();
+                if ((prompt.Length > 0 || shipFittingHydroponics) && bay.Count > 0 && shipBayClicks < 4)
                 {
                     shipBayClicks++;
                     Log($"  ship view: prompt '{Short(prompt, 70)}' - clicking bay label '{Short(bay[0].Text, 30)}'");
-                    return ClickAt(bay[0].Pos, "glowing bay");
+                    return ClickAt(bay[0].Pos, "glowing bay / hydroponics");
                 }
                 var exit = buttons.FirstOrDefault(b => b.Label.Trim().StartsWith("EXIT"));
-                if (exit.Sel != null) { shipBayClicks = 0; return ClickButton(exit, "leave the starship view"); }
+                if (exit.Sel != null) { shipBayClicks = 0; shipFittingHydroponics = false; return ClickButton(exit, "leave the starship view"); }
             }
             // HGW-310 stuck fix: a placement click on a finished building opens its interior ("INSIDE THE ATMOSPHERE
             // PROCESSOR" ...). Leave with the on-screen EXIT (Esc) button, or the bot stays inside and never sees the objective.
@@ -1105,6 +1232,31 @@ namespace GameDevTV.RTS.Diagnostics
                 var ride = buttons.FirstOrDefault(b => b.Label.IndexOf("RIDE IT OUT", StringComparison.OrdinalIgnoreCase) >= 0);
                 return ClickButton(ride, "dust storm crisis: ride it out on current grid");
             }
+            // Food shortage: fit a hydroponics rack in the ship or build a Solar Greenhouse (never dismiss).
+            if (buttons.Any(b => b.Label.IndexOf("FIT HYDROPONICS", StringComparison.OrdinalIgnoreCase) >= 0 || b.Label.IndexOf("BUILD SOLAR GREENHOUSE", StringComparison.OrdinalIgnoreCase) >= 0))
+            {
+                var hydro = buttons.FirstOrDefault(b => b.Label.IndexOf("FIT HYDROPONICS", StringComparison.OrdinalIgnoreCase) >= 0);
+                if (hydro.Sel != null && Time.realtimeSinceStartup > hydroTriedUntil)
+                {
+                    shipFittingHydroponics = true;
+                    shipBayClicks = 0;
+                    hydroTriedUntil = Time.realtimeSinceStartup + 120f;
+                    return ClickButton(hydro, "food shortage: fit hydroponics rack in ship");
+                }
+                var gh = buttons.FirstOrDefault(b => b.Label.IndexOf("BUILD SOLAR GREENHOUSE", StringComparison.OrdinalIgnoreCase) >= 0);
+                if (gh.Sel != null) return ClickAndPlace(gh, "food shortage: build solar greenhouse");
+            }
+            // Sickness spreading & building breakdown dialogs: take the proper recovery action instead of sitting paused.
+            if (buttons.Any(b => b.Label.IndexOf("OUTBREAK PROTOCOL", StringComparison.OrdinalIgnoreCase) >= 0))
+            {
+                var outb = buttons.FirstOrDefault(b => b.Label.IndexOf("OUTBREAK PROTOCOL", StringComparison.OrdinalIgnoreCase) >= 0);
+                return ClickButton(outb, "sickness spreading: outbreak protocol");
+            }
+            if (buttons.Any(b => b.Label.IndexOf("FULL REPAIR", StringComparison.OrdinalIgnoreCase) >= 0))
+            {
+                var rep = buttons.FirstOrDefault(b => b.Label.IndexOf("FULL REPAIR", StringComparison.OrdinalIgnoreCase) >= 0);
+                return ClickButton(rep, "building breakdown: send crew for full repair");
+            }
             // HGW-310 run10: the floating CARGO POD plate over the landed pod ("CARGO POD EMPTY / Next manifest: ...")
             // matched the accept word "next", so the bot clicked it, which opens the pod popup. Never treat it as a dialog.
             if (MainGameSupplyPodOpen())
@@ -1163,8 +1315,90 @@ namespace GameDevTV.RTS.Diagnostics
             if (thenAt >= 0) hintLead = hintLead.Substring(0, thenAt);
             bool surveyBlocked = Regex.IsMatch(hintLead, @"No volunteers|hungry|needs \d+ rations|thirsty|too tired|morale is under", RegexOptions.IgnoreCase);
 
-            var cards = buttons.Where(b => !IsControl(b) && b.Pos.y < Screen.height * 0.35f && b.Label.Length > 2
-                && !AvoidWords.Any(a => HasWord(b.Label, a))).ToList();
+            // Empty ship battery or colony power deficit: add storm-proof power (Windmill / Kilopower, never Solar Array).
+            bool battOrPowerShort = Regex.IsMatch(allText + " " + hudRes, @"BATT EMPTY|ship battery is empty|SHIP BATTERY empty|POWER FORECAST:\s*(short|battery running down|.*SCRAMMED)", RegexOptions.IgnoreCase)
+                || SeeTexts(true).Any(t => t.World && Regex.IsMatch(t.Text, @"NO POWER|OVERLOADED|SHIP BATTERY EMPTY", RegexOptions.IgnoreCase));
+            bool stormPower = Regex.IsMatch(allText + " " + (hint ?? ""), @"dust storm|Solar Arrays? go dark|go dark in a storm|storm-proof", RegexOptions.IgnoreCase);
+            if (battOrPowerShort && Time.realtimeSinceStartup > powerFixCooldownUntil)
+            {
+                var applyWind = buttons.FirstOrDefault(b => b.Label.IndexOf("Place Windmill", StringComparison.OrdinalIgnoreCase) >= 0);
+                if (applyWind.Sel != null)
+                {
+                    powerFixCooldownUntil = Time.realtimeSinceStartup + 25f;
+                    return ClickAndPlace(applyWind, "power deficit / empty ship battery: place Windmill");
+                }
+                var powerCard = buttons.FirstOrDefault(b => !IsControl(b) && b.Pos.y < Screen.height * 0.35f && b.Label.Contains("|")
+                    && (b.Label.IndexOf("Kilopower", StringComparison.OrdinalIgnoreCase) >= 0 || b.Label.IndexOf("Windmill", StringComparison.OrdinalIgnoreCase) >= 0
+                        || b.Label.IndexOf("Nuclear Reactor", StringComparison.OrdinalIgnoreCase) >= 0)
+                    && !CoolingDown(b));
+                if (powerCard.Sel != null)
+                {
+                    powerFixCooldownUntil = Time.realtimeSinceStartup + 25f;
+                    powerPageTries = 0;
+                    return PlayCard(powerCard, "power deficit / empty ship battery: add storm-proof power");
+                }
+                var cableRoute = buttons.FirstOrDefault(b => b.Label.IndexOf("Apply Best Power Route", StringComparison.OrdinalIgnoreCase) >= 0);
+                if (cableRoute.Sel != null)
+                {
+                    powerFixCooldownUntil = Time.realtimeSinceStartup + 25f;
+                    return ClickButton(cableRoute, "power deficit / empty ship battery: cable the idle generator");
+                }
+                if (powerPageTries < 6)
+                {
+                    var moreP = buttons.FirstOrDefault(b => Regex.IsMatch(b.Label, @"more\s*>>", RegexOptions.IgnoreCase));
+                    var backP = buttons.FirstOrDefault(b => Regex.IsMatch(b.Label, @"back", RegexOptions.IgnoreCase) && b.Pos.y < Screen.height * 0.35f);
+                    var pgP = powerPageTries < 4 ? (moreP.Sel != null ? moreP : backP) : (backP.Sel != null ? backP : moreP);
+                    if (pgP.Sel != null) { powerPageTries++; return ClickButton(pgP, "page the hand looking for a generator"); }
+                }
+                powerPageTries = 0;
+                powerFixCooldownUntil = Time.realtimeSinceStartup + 20f;
+            }
+            if (needFuelPlant)
+            {
+                var fuelCard = buttons.FirstOrDefault(b => !IsControl(b) && b.Pos.y < Screen.height * 0.35f && b.Label.Contains("|")
+                    && Regex.IsMatch(b.Label, @"Sabatier", RegexOptions.IgnoreCase) && !CoolingDown(b));
+                if (fuelCard.Sel != null)
+                {
+                    needFuelPlant = false;
+                    return PlayCard(fuelCard, "need methane for the polar trip: build Sabatier");
+                }
+                else
+                {
+                    var moreF = buttons.FirstOrDefault(b => Regex.IsMatch(b.Label, @"more\s*>>", RegexOptions.IgnoreCase));
+                    if (moreF.Sel != null && fuelPageTries < 4) { fuelPageTries++; return ClickButton(moreF, "page the hand looking for Sabatier"); }
+                    fuelPageTries = 0;
+                    needFuelPlant = false;
+                }
+            }
+            // Survey before building: a visible ? means the ground ahead is unsurveyed.
+            if (!surveyBlocked && Time.realtimeSinceStartup > surveyHoldUntil && SeeTexts(true).Any(t => t.World && t.Text.Trim() == "?" && TopHit(t.Pos) == null)
+                && !Regex.IsMatch((objective ?? "") + " " + (hint ?? ""), @"walking to tile|heading out|scanning", RegexOptions.IgnoreCase))
+                needSurveyBeforeBuild = true;
+            // Survey before building when placement hit unsurveyed ground.
+            if (needSurveyBeforeBuild && !surveyBlocked)
+            {
+                var survCard = buttons.FirstOrDefault(b => !IsControl(b) && b.Pos.y < Screen.height * 0.35f && b.Label.Contains("|")
+                    && b.Label.IndexOf("Survey", StringComparison.OrdinalIgnoreCase) >= 0 && !CoolingDown(b));
+                if (survCard.Sel != null)
+                {
+                    needSurveyBeforeBuild = false;
+                    return PlayCard(survCard, "survey before building on unsurveyed tiles");
+                }
+                if (surveyPageTries < 4)
+                {
+                    var moreS = buttons.FirstOrDefault(b => Regex.IsMatch(b.Label, @"more\s*>>", RegexOptions.IgnoreCase));
+                    var backBtn = buttons.FirstOrDefault(b => Regex.IsMatch(b.Label, @"back", RegexOptions.IgnoreCase) && b.Pos.y < Screen.height * 0.35f);
+                    var pgS = surveyPageTries < 2 ? (moreS.Sel != null ? moreS : backBtn) : (backBtn.Sel != null ? backBtn : moreS);
+                    if (pgS.Sel != null) { surveyPageTries++; return ClickButton(pgS, "page the hand to find Survey Team"); }
+                }
+                surveyPageTries = 0;
+                needSurveyBeforeBuild = false;
+                surveyHoldUntil = Time.realtimeSinceStartup + 45f;
+            }
+
+            var cards = buttons.Where(b => !IsControl(b) && b.Pos.y < Screen.height * 0.35f && b.Label.Length > 2 && b.Label.Contains("|")
+                && !AvoidWords.Any(a => HasWord(b.Label, a))
+                && !(stormPower && b.Label.IndexOf("Solar Array", StringComparison.OrdinalIgnoreCase) >= 0)).ToList();
             // HGW-310 run3: while the step is FIND ICE FIRST, only the Survey Team moves it on. The same hint strip also
             // mentions the Kilopower Unit ("deploy the Kilopower Unit..."), and the bot kept trying to place it.
             hintFirstWaiting = false;
@@ -1273,8 +1507,11 @@ namespace GameDevTV.RTS.Diagnostics
         static readonly HashSet<string> NotNames = new(StringComparer.OrdinalIgnoreCase)
         { "now", "storm", "proof", "power", "workdays", "workday" };
 
+        static string NormalizeCardAlias(string text) => string.IsNullOrEmpty(text) ? "" : Regex.Replace(text, @"Greenhouse[\-\s]+Gas Factory", "GHG Factory", RegexOptions.IgnoreCase);
+
         int CardNameAt(Btn c, string text)
         {
+            text = NormalizeCardAlias(text);
             int best = -1;
             foreach (var part in c.Label.Split('|'))
             {
@@ -1298,6 +1535,7 @@ namespace GameDevTV.RTS.Diagnostics
 
         bool CardNamedIn(Btn c, string text)
         {
+            text = NormalizeCardAlias(text);
             foreach (var part in c.Label.Split('|'))
             {
                 string p = part.Trim();
@@ -1439,16 +1677,31 @@ namespace GameDevTV.RTS.Diagnostics
             Cool(card, 24);
         }
 
+        IEnumerator ClickAndPlace(Btn actionBtn, string why)
+        {
+            int beforeMats = Materials();
+            string beforeCards = string.Join(";", SeeButtons().Select(b => b.Label));
+            yield return ClickButton(actionBtn, why);
+            yield return new WaitForSecondsRealtime(0.5f);
+            yield return PlaceSomewhere(actionBtn, beforeMats, beforeCards);
+        }
+
         IEnumerator PlaceSomewhere(Btn card, int beforeMats, string beforeCards)
         {
             var center = new Vector2(Screen.width * 0.5f, Screen.height * 0.48f);
-            int tries = 0;
+            int tries = 0, unsurveyedHits = 0;
             var refusals = new HashSet<string>();
             var placedBefore = new HashSet<string>(SeeTexts(false).Where(t => Regex.IsMatch(t.Text, @"\bplaced\b", RegexOptions.IgnoreCase)).Select(t => t.Text));
+            var worldNow = SeeTexts(true).Where(t => t.World).ToList();
+            var occupiedSpots = worldNow.Where(t => { string s = t.Text.Trim(); return s.Length > 0 && s != "?" && s != "OK"; }).Select(t => t.Pos).ToList();
+            var unsurveyedSpots = worldNow.Where(t => t.Text.Trim() == "?").Select(t => t.Pos).ToList();
             string key = CardKey(card);
             foreach (var p in Spiral(center, 70f, 60))
             {
                 if (TopHit(p) != null) continue; // over UI
+                if (occupiedSpots.Any(o => (o - p).sqrMagnitude < 70f * 70f)) continue; // already occupied tile
+                if (unsurveyedSpots.Any(u => (u - p).sqrMagnitude < 55f * 55f)) continue; // unsurveyed ? tile
+                if (refusedSpots.Any(r => (r - p).sqrMagnitude < 30f * 30f)) continue; // previously refused tile
                 if (tries++ >= 30) break;
                 yield return MouseTo(p);
                 yield return new WaitForSecondsRealtime(0.15f);
@@ -1492,11 +1745,30 @@ namespace GameDevTV.RTS.Diagnostics
                     jogUntilHours = (float)gameHours + 30f;
                     yield break;
                 }
+                bool hitTaken = false, hitUnsurveyed = false;
                 foreach (var t in ui)
-                    if (Regex.IsMatch(t.Text, @"can't|cannot|not enough|needs|too far|blocked|invalid|must", RegexOptions.IgnoreCase) && t.Text.Length < 200)
+                {
+                    if (t.Text.Length >= 200) continue;
+                    if (Regex.IsMatch(t.Text, @"can't|cannot|not enough|needs|too far|blocked|invalid|must|already taken|occupied|unsurveyed|survey", RegexOptions.IgnoreCase))
                         refusals.Add(Short(t.Text, 120));
+                    if (Regex.IsMatch(t.Text, @"already taken|occupied|already has|overlap", RegexOptions.IgnoreCase)) hitTaken = true;
+                    if (Regex.IsMatch(t.Text, @"unsurveyed|survey (this spot )?first|scout|unexplored", RegexOptions.IgnoreCase)) hitUnsurveyed = true;
+                }
+                if (hitTaken || hitUnsurveyed)
+                {
+                    refusedSpots.Add(p);
+                    if (refusedSpots.Count > 40) refusedSpots.RemoveAt(0);
+                }
+                if (hitUnsurveyed && ++unsurveyedHits >= 2)
+                {
+                    needSurveyBeforeBuild = true;
+                    Log($"  placement hit unsurveyed tiles ({unsurveyedHits}x); deferring build to survey first");
+                    break;
+                }
             }
             yield return MouseClick(center, MouseButton.Right);
+            if (refusals.Any(x => Regex.IsMatch(x, @"unsurveyed|survey (this spot )?first|scout|unexplored", RegexOptions.IgnoreCase)))
+                needSurveyBeforeBuild = true;
             Log($"  could not place {Short(card.Label, 40)} after {tries} spots; refusals: {string.Join(" / ", refusals.Take(4))}");
             if (CardNamedIn(card, hint))
                 Finding("placement_fail", $"Hint asks for '{Short(card.Label, 40)}' but {tries} map spots near the camp were refused. Messages: {string.Join(" / ", refusals.Take(3))}");
