@@ -77,6 +77,9 @@ namespace GameDevTV.RTS.UI
             panelRt.sizeDelta = new Vector2(1120f, 820f);
             panelRt.anchoredPosition = Vector2.zero;
             panel.GetComponent<Image>().color = new Color(0.05f, 0.07f, 0.11f, 0.97f);
+            // Frostpunk 2 style (Brian t1561u): soft painted plate with feathered, slightly uneven edges instead of a hard rectangle.
+            ApplySoft(panel.GetComponent<Image>(), 0);
+            AddEmblem(panel.transform);
             panel.GetComponent<Image>().raycastTarget = true;
             var vlg = panel.AddComponent<VerticalLayoutGroup>();
             vlg.padding = new RectOffset(22, 22, 18, 16);
@@ -299,7 +302,8 @@ namespace GameDevTV.RTS.UI
 
             var scrollGo = new GameObject(title + "Scroll", typeof(RectTransform), typeof(Image), typeof(ScrollRect), typeof(LayoutElement));
             scrollGo.transform.SetParent(hold.transform, false);
-            scrollGo.GetComponent<Image>().color = new Color(0.03f, 0.04f, 0.07f, 0.9f);
+            scrollGo.GetComponent<Image>().color = new Color(0.03f, 0.04f, 0.07f, 0.55f);
+            ApplySoft(scrollGo.GetComponent<Image>(), 1);
             var sle = scrollGo.GetComponent<LayoutElement>();
             sle.flexibleHeight = 1f;
             sle.minHeight = height - 36f;
@@ -361,10 +365,11 @@ namespace GameDevTV.RTS.UI
             var row = new GameObject("Row", typeof(RectTransform), typeof(Image), typeof(HorizontalLayoutGroup), typeof(LayoutElement));
             row.transform.SetParent(parent, false);
             row.GetComponent<Image>().color = highlight
-                ? new Color(0.12f, 0.24f, 0.2f, 1f)
-                : new Color(0.08f, 0.11f, 0.16f, 1f);
+                ? new Color(0.12f, 0.24f, 0.2f, 0.92f)
+                : new Color(0.08f, 0.11f, 0.16f, 0.85f);
+            ApplySoft(row.GetComponent<Image>(), highlight ? 2 : 0);
             var h = row.GetComponent<HorizontalLayoutGroup>();
-            h.padding = new RectOffset(8, 8, 4, 4);
+            h.padding = new RectOffset(22, 22, 4, 4); // inset text from the feathered row ends
             h.spacing = 8f;
             h.childAlignment = TextAnchor.MiddleLeft;
             h.childForceExpandWidth = false;
@@ -392,6 +397,85 @@ namespace GameDevTV.RTS.UI
             }
         }
 
+        // ---- Frostpunk 2 style shapes (Brian t1561u): generated soft sprites, no asset files ----
+        static readonly Sprite[] softSprites = new Sprite[4];
+
+        /// <summary>Painted plate: rounded, slightly uneven outline with a feathered alpha edge. variant changes the wobble.</summary>
+        static Sprite SoftSprite(int variant)
+        {
+            variant = Mathf.Clamp(variant, 0, 3);
+            if (softSprites[variant] != null) return softSprites[variant];
+            const int S = 128;
+            const float border = 40f;
+            var tex = new Texture2D(S, S, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear };
+            float radius = variant == 3 ? 30f : 24f;
+            float feather = variant == 3 ? 7f : 11f;
+            float phase = variant * 1.7f;
+            var px = new Color32[S * S];
+            for (int y = 0; y < S; y++)
+            for (int x = 0; x < S; x++)
+            {
+                float fx = x + 0.5f, fy = y + 0.5f;
+                float qx = Mathf.Abs(fx - S * 0.5f) - (S * 0.5f - 2f - radius);
+                float qy = Mathf.Abs(fy - S * 0.5f) - (S * 0.5f - 2f - radius);
+                float outside = Mathf.Sqrt(Mathf.Max(qx, 0f) * Mathf.Max(qx, 0f) + Mathf.Max(qy, 0f) * Mathf.Max(qy, 0f));
+                float d = outside + Mathf.Min(Mathf.Max(qx, qy), 0f) - radius;
+                float wob = 2.6f * Mathf.Sin(fx * 0.085f + phase) * Mathf.Cos(fy * 0.071f + phase * 0.6f)
+                          + 1.4f * Mathf.Sin((fx + fy) * 0.19f + phase);
+                float a = Mathf.Clamp01(0.5f - (d - wob) / feather);
+                a = a * a * (3f - 2f * a);
+                float grain = 0.94f + 0.06f * Mathf.PerlinNoise(fx * 0.12f + phase, fy * 0.12f);
+                px[y * S + x] = new Color32(255, 255, 255, (byte)Mathf.RoundToInt(255f * a * grain));
+            }
+            tex.SetPixels32(px);
+            tex.Apply(false, false);
+            softSprites[variant] = Sprite.Create(tex, new Rect(0, 0, S, S), new Vector2(0.5f, 0.5f), 100f, 0,
+                SpriteMeshType.FullRect, new Vector4(border, border, border, border));
+            return softSprites[variant];
+        }
+
+        static void ApplySoft(Image img, int variant)
+        {
+            if (img == null) return;
+            img.sprite = SoftSprite(variant);
+            img.type = Image.Type.Sliced;
+            img.pixelsPerUnitMultiplier = variant == 3 ? 2.2f : 1.4f;
+        }
+
+        /// <summary>Small diamond emblem centred on the top edge, like Frostpunk 2 panel crests.</summary>
+        void AddEmblem(Transform panel)
+        {
+            const int S = 64;
+            var tex = new Texture2D(S, S, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear };
+            var px = new Color32[S * S];
+            for (int y = 0; y < S; y++)
+            for (int x = 0; x < S; x++)
+            {
+                float dx = Mathf.Abs(x + 0.5f - S * 0.5f) / (S * 0.5f);
+                float dy = Mathf.Abs(y + 0.5f - S * 0.5f) / (S * 0.5f);
+                float d = dx + dy;
+                float outer = Mathf.Clamp01((0.96f - d) / 0.08f);
+                float inner = Mathf.Clamp01((d - 0.62f) / 0.08f);
+                float core = Mathf.Clamp01((0.34f - d) / 0.08f);
+                float a = Mathf.Max(outer * inner, core);
+                px[y * S + x] = new Color32(255, 255, 255, (byte)Mathf.RoundToInt(255f * a));
+            }
+            tex.SetPixels32(px);
+            tex.Apply(false, false);
+            var go = new GameObject("Emblem", typeof(RectTransform), typeof(Image), typeof(LayoutElement));
+            go.transform.SetParent(panel, false);
+            go.GetComponent<LayoutElement>().ignoreLayout = true;
+            var rt = (RectTransform)go.transform;
+            rt.anchorMin = rt.anchorMax = new Vector2(0.5f, 1f);
+            rt.pivot = new Vector2(0.5f, 0.5f);
+            rt.anchoredPosition = new Vector2(0f, 2f);
+            rt.sizeDelta = new Vector2(46f, 46f);
+            var img = go.GetComponent<Image>();
+            img.sprite = Sprite.Create(tex, new Rect(0, 0, S, S), new Vector2(0.5f, 0.5f));
+            img.color = new Color(1f, 0.72f, 0.25f, 0.95f);
+            img.raycastTarget = false;
+        }
+
         static Button MakeButton(Transform parent, string label, Color color, float height, UnityEngine.Events.UnityAction onClick, float width = 0f)
         {
             var go = new GameObject(label, typeof(RectTransform), typeof(Image), typeof(Button), typeof(LayoutElement));
@@ -406,6 +490,7 @@ namespace GameDevTV.RTS.UI
             }
             var img = go.GetComponent<Image>();
             img.color = color;
+            ApplySoft(img, 3);
             var btn = go.GetComponent<Button>();
             btn.targetGraphic = img;
             btn.onClick.AddListener(onClick);
