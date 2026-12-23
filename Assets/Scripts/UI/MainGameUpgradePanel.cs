@@ -48,7 +48,7 @@ namespace GameDevTV.RTS.UI
             Object.DontDestroyOnLoad(canvasGo);
             canvas = canvasGo.AddComponent<Canvas>();
             canvas.renderMode = RenderMode.ScreenSpaceOverlay;
-            canvas.sortingOrder = 1300;
+            canvas.sortingOrder = 1390; // HGW-308: above the camp switcher bar (1340), planet map, decisions and warming plan; below Pause (1400)
             canvasGo.AddComponent<CanvasScaler>().uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
             var scaler = canvasGo.GetComponent<CanvasScaler>();
             scaler.referenceResolution = new Vector2(1920f, 1080f);
@@ -62,7 +62,10 @@ namespace GameDevTV.RTS.UI
             rootRt.offsetMin = Vector2.zero;
             rootRt.offsetMax = Vector2.zero;
             var dim = root.GetComponent<Image>();
-            dim.color = new Color(0.02f, 0.03f, 0.05f, 0.72f);
+            dim.color = new Color(0.02f, 0.03f, 0.06f, 1f);
+            // HGW-308 (Brian t1561u): Frostpunk 2 style, a soft dark wash that fades toward the screen edges so the scene shows through.
+            dim.sprite = BackdropSprite();
+            dim.type = Image.Type.Simple;
             dim.raycastTarget = true;
             var dimBtn = root.GetComponent<Button>();
             dimBtn.targetGraphic = dim;
@@ -74,11 +77,13 @@ namespace GameDevTV.RTS.UI
             panelRt = panel.GetComponent<RectTransform>();
             panelRt.anchorMin = panelRt.anchorMax = new Vector2(0.5f, 0.5f);
             panelRt.pivot = new Vector2(0.5f, 0.5f);
-            panelRt.sizeDelta = new Vector2(1120f, 820f);
-            panelRt.anchoredPosition = Vector2.zero;
-            panel.GetComponent<Image>().color = new Color(0.05f, 0.07f, 0.11f, 0.97f);
-            // Frostpunk 2 style (Brian t1561u): soft painted plate with feathered, slightly uneven edges instead of a hard rectangle.
-            ApplySoft(panel.GetComponent<Image>(), 0);
+            panelRt.sizeDelta = new Vector2(1500f, 640f); // HGW-308: clear of the top HUD banner and the bottom card dock
+            panelRt.anchoredPosition = new Vector2(0f, 60f);
+            // HGW-308 (Brian t1561u): no outer rectangle at all. Text sits on a wide navy wash that fades out on every side.
+            var panelImg = panel.GetComponent<Image>();
+            panelImg.sprite = null;
+            panelImg.color = new Color(0f, 0f, 0f, 0f);
+            AddWash(panel.transform);
             AddEmblem(panel.transform);
             panel.GetComponent<Image>().raycastTarget = true;
             var vlg = panel.AddComponent<VerticalLayoutGroup>();
@@ -90,29 +95,56 @@ namespace GameDevTV.RTS.UI
             vlg.childForceExpandWidth = true;
             vlg.childForceExpandHeight = false;
 
-            titleText = MakeLabel(panel.transform, "Title", "Upgrade", 24f, FontStyles.Bold);
+            titleText = MakeLabel(panel.transform, "Title", "Upgrade", 28f, FontStyles.Bold);
+            titleText.alignment = TextAlignmentOptions.Center;
+            titleText.characterSpacing = 6f;
+            AddRule(panel.transform, 520f);
             pointsText = MakeLabel(panel.transform, "Points", "", 20f, FontStyles.Bold);
             pointsText.color = new Color(1f, 0.86f, 0.42f, 1f);
+            pointsText.alignment = TextAlignmentOptions.Center;
             // Slice 3 (guided story nodes): recap + story beat + Next step, right under the title.
             storyText = MakeLabel(panel.transform, "StoryNode", "", 15f, FontStyles.Normal);
-            storyText.color = new Color(0.88f, 0.92f, 0.98f, 1f);
+            storyText.color = new Color(0.93f, 0.95f, 1f, 1f);
+            storyText.fontSize = 16f;
             var storyLe = storyText.GetComponent<LayoutElement>();
+            // HGW-308: follow the text (the Next line can wrap), so it never spills onto the hint.
             storyLe.minHeight = 64f;
-            storyLe.preferredHeight = 84f;
+            storyLe.preferredHeight = -1f;
+            var storyFit = storyText.gameObject.AddComponent<ContentSizeFitter>();
+            storyFit.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
             // The line wraps to two lines on a wide roster; give it room so it does not run into the hint (GB-46).
             var pointsLe = pointsText.GetComponent<LayoutElement>();
-            pointsLe.minHeight = 56f;
-            pointsLe.preferredHeight = 58f;
+            pointsLe.minHeight = 54f;
+            pointsLe.preferredHeight = -1f; // HGW-308: follow the text so a wrapped line never spills onto the recap
+            var pointsFit = pointsText.gameObject.AddComponent<ContentSizeFitter>();
+            pointsFit.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
             hintText = MakeLabel(panel.transform, "Hint", "", 16f, FontStyles.Italic);
             hintText.color = new Color(0.78f, 0.84f, 0.92f, 1f);
             // Room for a two-line hint so it never runs into the Colonists header.
             var hintLe = hintText.GetComponent<LayoutElement>();
-            hintLe.minHeight = 66f;
-            hintLe.preferredHeight = 70f;
+            hintLe.minHeight = 40f; // HGW-308: follow the hint text (about two lines on the wider panel)
+            hintLe.preferredHeight = -1f;
+            var hintFit = hintText.gameObject.AddComponent<ContentSizeFitter>();
+            hintFit.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
 
-            colonistList = MakeScroll("Colonists", panel.transform, 280f);
+            // HGW-308: colonists and buildings side by side, so the crew upgrades are visible without scrolling past the vote.
+            var listsRow = new GameObject("ListsRow", typeof(RectTransform), typeof(HorizontalLayoutGroup), typeof(LayoutElement));
+            listsRow.transform.SetParent(panel.transform, false);
+            var lrH = listsRow.GetComponent<HorizontalLayoutGroup>();
+            lrH.spacing = 36f;
+            lrH.childControlWidth = true;
+            lrH.childControlHeight = true;
+            lrH.childForceExpandWidth = true;
+            lrH.childForceExpandHeight = true;
+            var lrLe = listsRow.GetComponent<LayoutElement>();
+            lrLe.flexibleHeight = 1f;
+            lrLe.minHeight = 120f;
+            colonistList = MakeScroll("Colonists", listsRow.transform, 250f);
+            var colHoldLe = colonistList.parent.parent.parent.GetComponent<LayoutElement>();
+            colHoldLe.flexibleWidth = 1.1f;
+            colHoldLe.minWidth = 560f; // HGW-308: colonist column a bit wider so its lines wrap less // HGW-308: show the crew upgrades without scrolling
             buildingsBlock = new GameObject("BuildingsBlock", typeof(RectTransform), typeof(VerticalLayoutGroup), typeof(LayoutElement));
-            buildingsBlock.transform.SetParent(panel.transform, false);
+            buildingsBlock.transform.SetParent(listsRow.transform, false);
             var bbV = buildingsBlock.GetComponent<VerticalLayoutGroup>();
             bbV.spacing = 6f;
             bbV.childForceExpandHeight = false;
@@ -120,9 +152,14 @@ namespace GameDevTV.RTS.UI
             bbV.childControlHeight = true;
             bbV.childControlWidth = true;
             var bbLe = buildingsBlock.GetComponent<LayoutElement>();
-            bbLe.minHeight = 180f;
-            bbLe.preferredHeight = 220f;
-            var bHead = MakeLabel(buildingsBlock.transform, "BHead", "Buildings (Upgrade Points + Materials)", 16f, FontStyles.Bold);
+            bbLe.minHeight = 90f;
+            bbLe.preferredHeight = 150f;
+            bbLe.flexibleHeight = 1f;
+            bbLe.flexibleWidth = 0.9f;
+            var bHead = MakeLabel(buildingsBlock.transform, "BHead", "-  BUILDINGS (UPGRADE POINTS + MATERIALS)  -", 16f, FontStyles.Bold);
+            bHead.alignment = TextAlignmentOptions.Center;
+            bHead.characterSpacing = 4f;
+            bHead.color = new Color(0.82f, 0.88f, 0.97f, 1f);
             buildingList = MakeScroll("Buildings", buildingsBlock.transform, 180f);
             // The block already has its own header (BHead); hide the scroll's duplicate title.
             var dupHead = buildingsBlock.transform.Find("BuildingsHold/BuildingsH");
@@ -249,18 +286,18 @@ namespace GameDevTV.RTS.UI
                 : $"{name} · tier {Roman(tier)} · {effect}";
             if (mats <= 0 || pts <= 0)
             {
-                MakeRow(buildingList, label, false, new RowButton("Max", false, 230f, null));
+                MakeRow(buildingList, label, false, new RowButton("Max", false, 250f, null));
                 return;
             }
             int havePts = colony.UpgradePoints;
             int haveMats = colony.GetStock(MainGameResourceId.Minerals);
             RowButton btn;
             if (havePts < pts)
-                btn = new RowButton($"Needs {pts} pool pts (have {havePts})", false, 230f, null);
+                btn = new RowButton($"Needs {pts} pool pts (have {havePts})", false, 250f, null);
             else if (haveMats < mats)
-                btn = new RowButton($"Needs {mats} Materials (have {haveMats})", false, 230f, null);
+                btn = new RowButton($"Needs {mats} Materials (have {haveMats})", false, 250f, null);
             else
-                btn = new RowButton($"Upgrade · {pts} pts + {mats} Materials", true, 230f, () =>
+                btn = new RowButton($"Upgrade · {pts} pts + {mats} Materials", true, 250f, () =>
                 {
                     apply();
                     Rebuild(MainGameController.Instance?.Colony ?? colony);
@@ -297,16 +334,18 @@ namespace GameDevTV.RTS.UI
             hv.childControlHeight = true;
             hv.childControlWidth = true;
             hold.GetComponent<LayoutElement>().preferredHeight = height;
-            hold.GetComponent<LayoutElement>().minHeight = height - 20f;
-            MakeLabel(hold.transform, title + "H", title, 16f, FontStyles.Bold);
+            hold.GetComponent<LayoutElement>().minHeight = 70f; // HGW-308: lists scroll and give way before the story text gets squeezed
+            var secHead = MakeLabel(hold.transform, title + "H", "-  " + title.ToUpperInvariant() + "  -", 16f, FontStyles.Bold);
+            secHead.alignment = TextAlignmentOptions.Center;
+            secHead.characterSpacing = 4f;
+            secHead.color = new Color(0.82f, 0.88f, 0.97f, 1f);
 
             var scrollGo = new GameObject(title + "Scroll", typeof(RectTransform), typeof(Image), typeof(ScrollRect), typeof(LayoutElement));
             scrollGo.transform.SetParent(hold.transform, false);
-            scrollGo.GetComponent<Image>().color = new Color(0.03f, 0.04f, 0.07f, 0.55f);
-            ApplySoft(scrollGo.GetComponent<Image>(), 1);
+            scrollGo.GetComponent<Image>().color = new Color(0f, 0f, 0f, 0f); // HGW-308: open list, no scroll box plate
             var sle = scrollGo.GetComponent<LayoutElement>();
             sle.flexibleHeight = 1f;
-            sle.minHeight = height - 36f;
+            sle.minHeight = 40f; // HGW-308: the scroll shrinks with its list instead of spilling over the next section
             var viewport = new GameObject("Viewport", typeof(RectTransform), typeof(Image), typeof(Mask));
             viewport.transform.SetParent(scrollGo.transform, false);
             var vpRt = viewport.GetComponent<RectTransform>();
@@ -364,22 +403,23 @@ namespace GameDevTV.RTS.UI
         {
             var row = new GameObject("Row", typeof(RectTransform), typeof(Image), typeof(HorizontalLayoutGroup), typeof(LayoutElement));
             row.transform.SetParent(parent, false);
-            row.GetComponent<Image>().color = highlight
-                ? new Color(0.12f, 0.24f, 0.2f, 0.92f)
-                : new Color(0.08f, 0.11f, 0.16f, 0.85f);
-            ApplySoft(row.GetComponent<Image>(), highlight ? 2 : 0);
+            // HGW-308: open line, no bar. The row image stays as an invisible hit/scroll area.
+            row.GetComponent<Image>().color = new Color(0f, 0f, 0f, 0f);
+            AddRowEmblem(row.transform, highlight);
+            AddRowRule(row.transform);
             var h = row.GetComponent<HorizontalLayoutGroup>();
-            h.padding = new RectOffset(22, 22, 4, 4); // inset text from the feathered row ends
+            h.padding = new RectOffset(40, 22, 4, 6); // room for the small emblem on the left
             h.spacing = 8f;
             h.childAlignment = TextAnchor.MiddleLeft;
             h.childForceExpandWidth = false;
             h.childControlWidth = true;
             h.childControlHeight = true;
-            row.GetComponent<LayoutElement>().minHeight = 52f;
-            row.GetComponent<LayoutElement>().preferredHeight = 56f;
+            row.GetComponent<LayoutElement>().minHeight = 40f; // HGW-308: grows when the text wraps
             var text = MakeLabel(row.transform, "L", label, 14f, FontStyles.Normal);
             text.richText = true;
             text.alignment = TextAlignmentOptions.MidlineLeft;
+            text.fontSize = 16f;
+            if (highlight) text.color = new Color(1f, 0.9f, 0.62f, 1f);
             text.GetComponent<LayoutElement>().flexibleWidth = 1f;
             foreach (var b in buttons)
             {
@@ -391,8 +431,8 @@ namespace GameDevTV.RTS.UI
                 var lbl = btn.GetComponentInChildren<TextMeshProUGUI>();
                 if (lbl != null)
                 {
-                    lbl.fontSize = 14f;
-                    lbl.color = b.Enabled ? Color.white : new Color(0.62f, 0.67f, 0.74f, 1f);
+                    lbl.fontSize = 15f;
+                    lbl.color = b.Enabled ? new Color(1f, 0.84f, 0.46f, 1f) : new Color(0.6f, 0.65f, 0.74f, 1f);
                 }
             }
         }
@@ -476,6 +516,162 @@ namespace GameDevTV.RTS.UI
             img.raycastTarget = false;
         }
 
+
+        // ---- HGW-308 Frostpunk 2 style (Brian t1561u): open, faded shapes instead of strict boxes ----
+        static readonly Dictionary<GameObject, bool> ornamentEnabled = new Dictionary<GameObject, bool>();
+        static readonly Dictionary<GameObject, bool> ornamentDone = new Dictionary<GameObject, bool>();
+        static Sprite backdropSprite, washSprite, ruleSprite, emblemSmall;
+
+        /// <summary>Full-screen navy wash: darker behind the centre, lighter toward the edges so the colony shows through.</summary>
+        /// <summary>GLSL-style smoothstep: 0 below e0, 1 above e1.</summary>
+        static float Edge(float e0, float e1, float x)
+        {
+            float t = Mathf.Clamp01((x - e0) / (e1 - e0));
+            return t * t * (3f - 2f * t);
+        }
+
+        static Sprite BackdropSprite()
+        {
+            if (backdropSprite != null) return backdropSprite;
+            const int S = 128;
+            var tex = new Texture2D(S, S, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear };
+            var px = new Color32[S * S];
+            for (int y = 0; y < S; y++)
+            for (int x = 0; x < S; x++)
+            {
+                float nx = (x + 0.5f) / S * 2f - 1f, ny = (y + 0.5f) / S * 2f - 1f;
+                float d = Mathf.Clamp01(Mathf.Sqrt(nx * nx * 0.8f + ny * ny) / 1.35f);
+                float a = Mathf.Lerp(0.97f, 0.84f, d * d * (3f - 2f * d));
+                px[y * S + x] = new Color32(255, 255, 255, (byte)Mathf.RoundToInt(255f * a));
+            }
+            tex.SetPixels32(px); tex.Apply(false, false);
+            backdropSprite = Sprite.Create(tex, new Rect(0, 0, S, S), new Vector2(0.5f, 0.5f));
+            return backdropSprite;
+        }
+
+        /// <summary>Soft elliptical wash with no edge: solid-ish in the middle, fading to nothing well before its bounds.</summary>
+        static Sprite WashSprite()
+        {
+            if (washSprite != null) return washSprite;
+            const int S = 256;
+            var tex = new Texture2D(S, S, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear };
+            var px = new Color32[S * S];
+            for (int y = 0; y < S; y++)
+            for (int x = 0; x < S; x++)
+            {
+                float nx = (x + 0.5f) / S * 2f - 1f, ny = (y + 0.5f) / S * 2f - 1f;
+                float d = Mathf.Sqrt(nx * nx + ny * ny * 0.9f);
+                float wob = 0.03f * Mathf.Sin(nx * 6f + 1.3f) * Mathf.Cos(ny * 5f);
+                float a = 1f - Edge(0.6f, 1.0f, d + wob);
+                a = Mathf.Pow(a, 1.1f);
+                px[y * S + x] = new Color32(255, 255, 255, (byte)Mathf.RoundToInt(255f * a));
+            }
+            tex.SetPixels32(px); tex.Apply(false, false);
+            washSprite = Sprite.Create(tex, new Rect(0, 0, S, S), new Vector2(0.5f, 0.5f));
+            return washSprite;
+        }
+
+        /// <summary>Thin horizontal line that fades out at both ends.</summary>
+        static Sprite RuleSprite()
+        {
+            if (ruleSprite != null) return ruleSprite;
+            const int W = 256, H = 4;
+            var tex = new Texture2D(W, H, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear };
+            var px = new Color32[W * H];
+            for (int y = 0; y < H; y++)
+            for (int x = 0; x < W; x++)
+            {
+                float t = Mathf.Abs((x + 0.5f) / W * 2f - 1f);
+                float a = 1f - Edge(0.05f, 1f, t);
+                float vy = (y == 1 || y == 2) ? 1f : 0.45f;
+                px[y * W + x] = new Color32(255, 255, 255, (byte)Mathf.RoundToInt(255f * a * vy));
+            }
+            tex.SetPixels32(px); tex.Apply(false, false);
+            ruleSprite = Sprite.Create(tex, new Rect(0, 0, W, H), new Vector2(0.5f, 0.5f));
+            return ruleSprite;
+        }
+
+        static Sprite SmallEmblemSprite()
+        {
+            if (emblemSmall != null) return emblemSmall;
+            const int S = 48;
+            var tex = new Texture2D(S, S, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear };
+            var px = new Color32[S * S];
+            for (int y = 0; y < S; y++)
+            for (int x = 0; x < S; x++)
+            {
+                float dx = Mathf.Abs(x + 0.5f - S * 0.5f) / (S * 0.5f);
+                float dy = Mathf.Abs(y + 0.5f - S * 0.5f) / (S * 0.5f);
+                float d = dx + dy;
+                float ring = Mathf.Clamp01((0.92f - d) / 0.12f) * Mathf.Clamp01((d - 0.6f) / 0.12f);
+                float core = Mathf.Clamp01((0.36f - d) / 0.12f);
+                px[y * S + x] = new Color32(255, 255, 255, (byte)Mathf.RoundToInt(255f * Mathf.Max(ring, core)));
+            }
+            tex.SetPixels32(px); tex.Apply(false, false);
+            emblemSmall = Sprite.Create(tex, new Rect(0, 0, S, S), new Vector2(0.5f, 0.5f));
+            return emblemSmall;
+        }
+
+        static Image FreeImage(Transform parent, string name, Sprite sprite, Color color)
+        {
+            var go = new GameObject(name, typeof(RectTransform), typeof(Image), typeof(LayoutElement));
+            go.transform.SetParent(parent, false);
+            go.GetComponent<LayoutElement>().ignoreLayout = true;
+            var img = go.GetComponent<Image>();
+            img.sprite = sprite;
+            img.color = color;
+            img.raycastTarget = false;
+            return img;
+        }
+
+        void AddWash(Transform panel)
+        {
+            var img = FreeImage(panel, "Wash", WashSprite(), new Color(0.015f, 0.025f, 0.06f, 0.985f));
+            img.transform.SetAsFirstSibling();
+            var rt = img.rectTransform;
+            rt.anchorMin = Vector2.zero;
+            rt.anchorMax = Vector2.one;
+            rt.offsetMin = new Vector2(-300f, -170f);
+            rt.offsetMax = new Vector2(300f, 170f);
+        }
+
+        static void AddRule(Transform parent, float width)
+        {
+            var go = new GameObject("Rule", typeof(RectTransform), typeof(Image), typeof(LayoutElement));
+            go.transform.SetParent(parent, false);
+            var le = go.GetComponent<LayoutElement>();
+            le.minHeight = 6f; le.preferredHeight = 6f;
+            var img = go.GetComponent<Image>();
+            img.sprite = RuleSprite();
+            img.color = new Color(1f, 0.78f, 0.38f, 0.8f);
+            img.raycastTarget = false;
+            // Keep the rule narrow and centred even though the layout stretches children.
+            img.type = Image.Type.Simple;
+            le.preferredWidth = width;
+        }
+
+        static void AddRowEmblem(Transform row, bool highlight)
+        {
+            var img = FreeImage(row, "Emblem", SmallEmblemSprite(),
+                highlight ? new Color(1f, 0.74f, 0.3f, 0.95f) : new Color(0.62f, 0.74f, 0.9f, 0.75f));
+            var rt = img.rectTransform;
+            rt.anchorMin = rt.anchorMax = new Vector2(0f, 0.5f);
+            rt.pivot = new Vector2(0.5f, 0.5f);
+            rt.anchoredPosition = new Vector2(22f, 1f);
+            rt.sizeDelta = new Vector2(highlight ? 18f : 14f, highlight ? 18f : 14f);
+        }
+
+        static void AddRowRule(Transform row)
+        {
+            var img = FreeImage(row, "Rule", RuleSprite(), new Color(0.7f, 0.8f, 0.95f, 0.22f));
+            var rt = img.rectTransform;
+            rt.anchorMin = new Vector2(0f, 0f);
+            rt.anchorMax = new Vector2(1f, 0f);
+            rt.pivot = new Vector2(0.5f, 0f);
+            rt.offsetMin = new Vector2(36f, 0f);
+            rt.offsetMax = new Vector2(-24f, 2f);
+        }
+
         static Button MakeButton(Transform parent, string label, Color color, float height, UnityEngine.Events.UnityAction onClick, float width = 0f)
         {
             var go = new GameObject(label, typeof(RectTransform), typeof(Image), typeof(Button), typeof(LayoutElement));
@@ -489,12 +685,26 @@ namespace GameDevTV.RTS.UI
                 le.preferredWidth = width;
             }
             var img = go.GetComponent<Image>();
-            img.color = color;
-            ApplySoft(img, 3);
+            // HGW-308: open choice, "-  LABEL  -", no boxed button. Enabled = warm amber text, disabled = dim grey.
+            img.sprite = null;
+            bool isDone = label == "Done";
+            bool enabledLook = isDone || color.g > color.r + 0.1f;
+            img.color = new Color(1f, 1f, 1f, 0.001f);
             var btn = go.GetComponent<Button>();
             btn.targetGraphic = img;
+            var cb = btn.colors;
+            cb.normalColor = Color.white;
+            cb.highlightedColor = new Color(1f, 0.86f, 0.5f, 1f);
+            cb.pressedColor = new Color(1f, 0.72f, 0.25f, 1f);
+            cb.selectedColor = Color.white;
+            cb.disabledColor = Color.white;
+            btn.colors = cb;
+            ornamentEnabled[go] = enabledLook;
+            ornamentDone[go] = isDone;
             btn.onClick.AddListener(onClick);
-            var t = MakeLabel(go.transform, "Label", label, 16f, FontStyles.Bold);
+            var t = MakeLabel(go.transform, "Label", "-   " + label.ToUpperInvariant() + "   -", label == "Done" ? 20f : 15f, FontStyles.Bold);
+            t.characterSpacing = 3f;
+            t.color = ornamentEnabled.TryGetValue(go, out var en) && en ? new Color(1f, 0.84f, 0.46f, 1f) : new Color(0.6f, 0.65f, 0.74f, 1f);
             t.alignment = TextAlignmentOptions.Center;
             var trt = t.rectTransform;
             trt.anchorMin = Vector2.zero;
