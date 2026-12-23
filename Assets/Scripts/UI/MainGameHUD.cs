@@ -1297,6 +1297,9 @@ namespace GameDevTV.RTS.UI
             if (statsChromeGo.activeSelf != statsDisclosed) statsChromeGo.SetActive(statsDisclosed);
             if (statsScrollGo != null)
                 statsScrollGo.SetActive(statsDetailExpanded && statsDisclosed);
+            // STATUS lives in the Details drawer: hide it with the drawer so it never spills out of the collapsed chip.
+            if (statusBox != null && statusBox.BoxRect != null && statusBox.BoxRect.parent == statsChromeGo.transform)
+                statusBox.BoxRect.gameObject.SetActive(statsDetailExpanded && statsDisclosed);
             if (statsPanelToggleLabel != null)
                 statsPanelToggleLabel.text = statsDetailExpanded ? "Hide details" : "Details";
             if (endWeekButton != null)
@@ -1897,9 +1900,10 @@ namespace GameDevTV.RTS.UI
             // Brian t1560u: STATUS box buried in the Details drawer (bottom part), off the main HUD.
             if (statsScrollGo != null)
             {
-                statusBox.DockInto(statsScrollGo.transform, 6f, 230f);
+                statusBox.DockInto(statsChromeGo.transform, 6f, 230f); // bottom of the Details drawer, below the shortened stats scroll
                 var statsScrollRt = statsScrollGo.GetComponent<RectTransform>();
                 statsScrollRt.offsetMin = new Vector2(statsScrollRt.offsetMin.x, 6f + 230f + 8f);
+                ApplyStatsDetailLayout(); // sync STATUS visibility with the drawer from the start
             }
 
             BuildComplaintBubble(rootPanel.transform);

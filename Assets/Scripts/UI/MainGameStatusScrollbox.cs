@@ -185,6 +185,7 @@ namespace GameDevTV.RTS.UI
         // Brian t1560u: the STATUS box is tucked into the Details drawer instead of sitting on the left HUD.
         bool docked;
         float dockWidth = 280f;
+        float dockBottomInset = 6f, dockHeight = 230f;
 
         /// <summary>Move the status box into the Details drawer (bottom part) and keep it expanded there.</summary>
         public void DockInto(Transform parent, float bottomInset, float height)
@@ -199,6 +200,8 @@ namespace GameDevTV.RTS.UI
             root.pivot = new Vector2(0.5f, 0f);
             root.offsetMin = new Vector2(8f, bottomInset);
             root.offsetMax = new Vector2(-8f, bottomInset + height);
+            dockBottomInset = bottomInset;
+            dockHeight = height;
             if (collapseLabel != null) collapseLabel.transform.parent.gameObject.SetActive(false);
             if (headerButton != null) headerButton.enabled = false;
             gameObject.SetActive(true);
@@ -209,6 +212,7 @@ namespace GameDevTV.RTS.UI
         /// <summary>2026-12-19 UI fix: move the box sideways (right of the Mission Control comms panel while it is open).</summary>
         public void SetLeft(float x)
         {
+            if (docked) return; // stays docked in the Details drawer
             if (root == null || Mathf.Approximately(x, leftX)) return;
             leftX = x;
             root.anchoredPosition = new Vector2(leftX, bottomY);
@@ -217,6 +221,7 @@ namespace GameDevTV.RTS.UI
         /// <summary>Keep the box inside the play area: never above <paramref name="topLimitY"/> (canvas units from the bottom).</summary>
         public void SetBounds(float bottom, float topLimitY)
         {
+            if (docked) return; // stays docked in the Details drawer
             bottomY = bottom;
             float avail = topLimitY - bottom;
             float cap = Mathf.Clamp(avail, HeaderHeight + MinListHeight, HeaderHeight + MaxListHeight + Pad * 2f);
@@ -239,7 +244,7 @@ namespace GameDevTV.RTS.UI
             {
                 entries[0].AddedAt = Time.unscaledTime;
                 if (collapsed) { unread = Mathf.Max(unread, 1); RefreshHeader(); }
-                if (!root.gameObject.activeSelf) root.gameObject.SetActive(true);
+                if (!docked && !root.gameObject.activeSelf) root.gameObject.SetActive(true); // docked: the Details drawer controls visibility
                 return;
             }
 
@@ -254,7 +259,7 @@ namespace GameDevTV.RTS.UI
                 if (old.Row != null) Destroy(old.Row.gameObject);
             }
             if (collapsed) unread++;
-            if (!root.gameObject.activeSelf) root.gameObject.SetActive(true);
+            if (!docked && !root.gameObject.activeSelf) root.gameObject.SetActive(true); // docked: the Details drawer controls visibility
             layoutDirty = true;
             RefreshHeader();
             if (scroll != null) scroll.verticalNormalizedPosition = 1f;
@@ -408,6 +413,12 @@ namespace GameDevTV.RTS.UI
             float maxList = Mathf.Max(MinListHeight, maxBoxHeight - HeaderHeight - Pad - 2f);
             float list = Mathf.Clamp(y, MinListHeight, maxList);
             root.sizeDelta = new Vector2(BoxWidth, HeaderHeight + 2f + list + Pad);
+            // Docked: keep the fixed size DockInto gave it inside the Details drawer (sizeDelta would widen the stretched box).
+            if (docked)
+            {
+                root.offsetMin = new Vector2(8f, dockBottomInset);
+                root.offsetMax = new Vector2(-8f, dockBottomInset + dockHeight);
+            }
         }
 
         static void Stretch(RectTransform rt)
