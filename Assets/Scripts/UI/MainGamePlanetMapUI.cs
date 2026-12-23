@@ -398,7 +398,7 @@ namespace GameDevTV.RTS.UI
                 {
                     Close();
                     if (ga.OpenPlanPanel && !ga.IsCrisis)
-                        MainGameWarmingPlanUI.Instance?.OpenOnSector(ga.TargetSector);
+                        MainGameWarmingPlanUI.Instance?.Close(); // Plan (G) stays tucked away; only G or the Plan button opens it
                 }
                 else
                 {
@@ -408,7 +408,7 @@ namespace GameDevTV.RTS.UI
             }
             Close();
             if (ga.OpenPlanPanel && !ga.IsCrisis)
-                MainGameWarmingPlanUI.Instance?.OpenOnSector(ga.TargetSector);
+                MainGameWarmingPlanUI.Instance?.Close(); // Plan (G) stays tucked away; only G or the Plan button opens it
         }
 
         void BuildRailLink()

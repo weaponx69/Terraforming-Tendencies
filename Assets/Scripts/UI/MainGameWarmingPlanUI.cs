@@ -23,7 +23,7 @@ namespace GameDevTV.RTS.UI
         static readonly Color ButtonNavy = new(0.15f, 0.32f, 0.5f, 0.95f);
         static readonly Color Amber = new(1f, 0.72f, 0.25f, 1f);
         static readonly Color Body = new(0.86f, 0.90f, 0.96f, 1f);
-        static readonly Color Dim = new(0.55f, 0.65f, 0.78f, 1f);
+        static readonly Color Dim = new(0.74f, 0.81f, 0.90f, 1f); // brighter: checklist text easier to read
         static readonly Color DoneGreen = new(0.45f, 0.85f, 0.55f, 1f);
 
         const float ButtonW = 84f;
@@ -50,6 +50,14 @@ namespace GameDevTV.RTS.UI
         readonly List<int> rowAct = new();
         static readonly string[] TabLabels = { "Landing Basin", "Hellas", "South Pole", "Tharsis", "North Pole", "Equatorial" };
         static readonly Color TabIdle = new(0.102f, 0.153f, 0.251f, 1f);
+
+        // Scroll box for the act/step list (Brian t1560u): bigger, clearer checklist text.
+        RectTransform listContent;
+        ScrollRect listScroll;
+        const float ActH = 36f;
+        const float ActStep = 40f;
+        const float RowH = 62f;
+        const float RowStep = 68f;
 
         // Slice 2: Landing Basin remote warming rigs (one compact strip above the NEXT line).
         GameObject rigStrip;
@@ -163,7 +171,7 @@ namespace GameDevTV.RTS.UI
             Place(title.rectTransform, 20f, 10f, 20f, 38f);
             title.characterSpacing = 3f;
 
-            headerLine = Label(card.transform, "Header", "", 17f, FontStyles.Bold, Amber, TextAlignmentOptions.Center);
+            headerLine = Label(card.transform, "Header", "", 19f, FontStyles.Bold, Amber, TextAlignmentOptions.Center);
             Place(headerLine.rectTransform, 20f, 50f, 20f, 26f);
 
             var close = new GameObject("Close", typeof(RectTransform), typeof(Image), typeof(Button));
@@ -193,16 +201,16 @@ namespace GameDevTV.RTS.UI
                     trt2.sizeDelta = new Vector2(w, h);
                     var timg = tab.GetComponent<Image>();
                     timg.color = TabIdle;
-                    tab.GetComponent<Button>().onClick.AddListener(() => { selectedSector = sector; Refresh(); });
+                    tab.GetComponent<Button>().onClick.AddListener(() => { selectedSector = sector; Refresh(); ResetListScroll(); });
                     var tl = Label(tab.transform, "Label", TabLabels[i], 16f, FontStyles.Bold, Body, TextAlignmentOptions.Center);
                     Stretch(tl.rectTransform, 2f, 0f, 2f, 0f);
                     tl.enableAutoSizing = true; tl.fontSizeMin = 11f; tl.fontSizeMax = 16f;
                     tabs.Add((sector, timg, tl));
                 }
             }
-            campLine = Label(card.transform, "Camp Line", "", 15f, FontStyles.Bold, Body, TextAlignmentOptions.MidlineLeft);
+            campLine = Label(card.transform, "Camp Line", "", 17f, FontStyles.Bold, Body, TextAlignmentOptions.MidlineLeft);
             Place(campLine.rectTransform, 24f, 112f, 166f, 36f);
-            campLine.enableAutoSizing = true; campLine.fontSizeMin = 11f; campLine.fontSizeMax = 15f;
+            campLine.enableAutoSizing = true; campLine.fontSizeMin = 12f; campLine.fontSizeMax = 17f;
 
             // Slice 3: per-camp AUTO toggle pill on the right of the camp subtitle row.
             autoButton = new GameObject("Camp Auto Toggle", typeof(RectTransform), typeof(Image), typeof(Button));
@@ -217,42 +225,71 @@ namespace GameDevTV.RTS.UI
             autoButtonLabel = Label(autoButton.transform, "Label", "AUTO: OFF", 14f, FontStyles.Bold, Color.white, TextAlignmentOptions.Center);
             Stretch(autoButtonLabel.rectTransform, 4f, 0f, 4f, 0f);
 
-            float y = 152f;
+            // Scroll box: the act/step list lives in a masked vertical ScrollRect between the camp line and the rig/NEXT strips.
+            var viewport = new GameObject("Plan List Viewport", typeof(RectTransform), typeof(Image), typeof(RectMask2D), typeof(ScrollRect));
+            viewport.transform.SetParent(card.transform, false);
+            var vprt = (RectTransform)viewport.transform;
+            vprt.anchorMin = new Vector2(0f, 0f);
+            vprt.anchorMax = new Vector2(1f, 1f);
+            vprt.offsetMin = new Vector2(8f, 92f);
+            vprt.offsetMax = new Vector2(-8f, -152f);
+            viewport.GetComponent<Image>().color = new Color(0f, 0f, 0f, 0.01f);
+            listScroll = viewport.GetComponent<ScrollRect>();
+            var contentGo = new GameObject("Plan List Content", typeof(RectTransform));
+            contentGo.transform.SetParent(viewport.transform, false);
+            listContent = (RectTransform)contentGo.transform;
+            listContent.anchorMin = new Vector2(0f, 1f);
+            listContent.anchorMax = new Vector2(1f, 1f);
+            listContent.pivot = new Vector2(0.5f, 1f);
+            listContent.anchoredPosition = Vector2.zero;
+            listContent.sizeDelta = new Vector2(0f, 600f);
+            listScroll.viewport = vprt;
+            listScroll.content = listContent;
+            listScroll.horizontal = false;
+            listScroll.vertical = true;
+            listScroll.movementType = ScrollRect.MovementType.Clamped;
+            listScroll.scrollSensitivity = 40f;
+            var listBar = MainGameUiScrollbar.Add(viewport.transform, listScroll, 2f, 2f, 2f);
+            listScroll.verticalScrollbarVisibility = ScrollRect.ScrollbarVisibility.AutoHide;
+
+            float y = 4f;
             for (int a = 0; a < 3; a++)
             {
-                var act = Label(card.transform, "Act " + a, MainGameWarmingPlan.ActTitles[a], 18f, FontStyles.Bold, Amber, TextAlignmentOptions.Left);
+                var act = Label(listContent, "Act " + a, MainGameWarmingPlan.ActTitles[a], 23f, FontStyles.Bold, Amber, TextAlignmentOptions.Left);
                 Place(act.rectTransform, 28f, y, 28f, 28f);
                 actLabels.Add(act);
                 actRts.Add(act.rectTransform);
-                y += 28f;
+                y += ActStep;
                 int count = a == 0 ? 2 : a == 1 ? 5 : 4;
                 for (int i = 0; i < count; i++)
                 {
                     var row = new GameObject("Step", typeof(RectTransform), typeof(Image));
-                    row.transform.SetParent(card.transform, false);
+                    row.transform.SetParent(listContent, false);
                     var rrt = (RectTransform)row.transform;
                     rrt.anchorMin = new Vector2(0f, 1f); rrt.anchorMax = new Vector2(1f, 1f); rrt.pivot = new Vector2(0.5f, 1f);
                     rrt.offsetMin = new Vector2(24f, 0f); rrt.offsetMax = new Vector2(-24f, 0f);
-                    rrt.sizeDelta = new Vector2(-48f, 32f);
+                    rrt.sizeDelta = new Vector2(-48f, RowH);
                     rrt.anchoredPosition = new Vector2(0f, -y);
                     var img = row.GetComponent<Image>();
                     img.color = RowBg;
                     img.raycastTarget = false;
-                    var tag = Label(row.transform, "Tag", "", 16f, FontStyles.Bold, Body, TextAlignmentOptions.Center);
+                    var tag = Label(row.transform, "Tag", "", 20f, FontStyles.Bold, Body, TextAlignmentOptions.Center);
                     var trt = tag.rectTransform;
                     trt.anchorMin = new Vector2(0f, 0f); trt.anchorMax = new Vector2(0f, 1f); trt.pivot = new Vector2(0f, 0.5f);
-                    trt.anchoredPosition = new Vector2(6f, 0f); trt.sizeDelta = new Vector2(84f, 0f);
-                    var tt = Label(row.transform, "Title", "", 17f, FontStyles.Bold, Body, TextAlignmentOptions.Left);
+                    trt.anchoredPosition = new Vector2(6f, 0f); trt.sizeDelta = new Vector2(100f, 0f);
+                    var tt = Label(row.transform, "Title", "", 22f, FontStyles.Bold, Body, TextAlignmentOptions.Left);
                     var ttrt = tt.rectTransform;
                     ttrt.anchorMin = new Vector2(0f, 0.5f); ttrt.anchorMax = new Vector2(1f, 1f);
-                    ttrt.offsetMin = new Vector2(96f, 0f); ttrt.offsetMax = new Vector2(-10f, -2f);
-                    var pr = Label(row.transform, "Progress", "", 14f, FontStyles.Normal, Dim, TextAlignmentOptions.Left);
+                    ttrt.offsetMin = new Vector2(112f, 0f); ttrt.offsetMax = new Vector2(-22f, -3f);
+                    tt.textWrappingMode = TextWrappingModes.Normal;
+                    var pr = Label(row.transform, "Progress", "", 18f, FontStyles.Normal, Dim, TextAlignmentOptions.Left);
                     var prt = pr.rectTransform;
                     prt.anchorMin = new Vector2(0f, 0f); prt.anchorMax = new Vector2(1f, 0.5f);
-                    prt.offsetMin = new Vector2(96f, 2f); prt.offsetMax = new Vector2(-10f, 0f);
+                    prt.offsetMin = new Vector2(112f, 3f); prt.offsetMax = new Vector2(-22f, 0f);
+                    pr.textWrappingMode = TextWrappingModes.Normal;
                     rows.Add((tag, tt, pr, img));
                     rowRts.Add(rrt); rowGos.Add(row); rowAct.Add(a);
-                    y += 34f;
+                    y += RowStep;
                 }
                 y += 2f;
             }
@@ -265,7 +302,7 @@ namespace GameDevTV.RTS.UI
             nrt.sizeDelta = new Vector2(-48f, 44f);
             nextBg.GetComponent<Image>().color = new Color(0.114f, 0.267f, 0.463f, 1f);
             nextBg.GetComponent<Image>().raycastTarget = false;
-            nextLine = Label(nextBg.transform, "Next Line", "", 17f, FontStyles.Bold, Color.white, TextAlignmentOptions.MidlineLeft);
+            nextLine = Label(nextBg.transform, "Next Line", "", 19f, FontStyles.Bold, Color.white, TextAlignmentOptions.MidlineLeft);
             Stretch(nextLine.rectTransform, 14f, 4f, 214f, 4f);
 
             // Slice 3: Global DO THIS jump button inside the NEXT strip.
@@ -283,7 +320,7 @@ namespace GameDevTV.RTS.UI
             doThisButtonLabel.enableAutoSizing = true; doThisButtonLabel.fontSizeMin = 10f; doThisButtonLabel.fontSizeMax = 14f;
             nextLine.enableAutoSizing = true;
             nextLine.fontSizeMin = 12f;
-            nextLine.fontSizeMax = 17f;
+            nextLine.fontSizeMax = 19f;
 
             // Slice 2: remote warming rig strip, just above the NEXT box.
             rigStrip = new GameObject("Remote Rig Strip", typeof(RectTransform), typeof(Image));
@@ -397,6 +434,38 @@ namespace GameDevTV.RTS.UI
             rt.anchoredPosition = new Vector2((left - right) * 0.5f, -top);
         }
 
+        void ResetListScroll()
+        {
+            if (listScroll != null) listScroll.verticalNormalizedPosition = 1f;
+            if (listContent != null) listContent.anchoredPosition = new Vector2(0f, 0f);
+        }
+
+        /// <summary>Lower-right chrome cluster placement. Inside the ship the Plan button moves to the far right corner,
+        /// clear of the centered ship bar (EXIT). Outside it sits left of Planet Map, or left of Details / Hide UI when
+        /// the Planet Map button is not shown.</summary>
+        void PlaceOpenButton()
+        {
+            if (openRt == null) return;
+            float x;
+            if (MainGameShipView3D.IsOpen || MainGameStarshipInteriorUI.IsOpen)
+            {
+                x = -12f;
+            }
+            else
+            {
+                var c = MainGameController.Instance != null ? MainGameController.Instance.Colony : null;
+                bool mapShown = c != null && c.TerraformChapterActive && !c.ContractCancelled && !MainGamePlanetMapUI.IsShowing;
+                bool detailsShown = c == null || c.HudStatsDetailShown;
+                const float hideUi = 12f + 104f + 6f;
+                if (mapShown) x = -(hideUi + 132f + 6f + 280f + 6f);
+                else if (detailsShown) x = -(hideUi + 132f + 6f);
+                else x = -hideUi;
+            }
+            float y = MainGameUiLayout.LiveCardBottomMargin;
+            if (!Mathf.Approximately(openRt.anchoredPosition.x, x) || !Mathf.Approximately(openRt.anchoredPosition.y, y))
+                openRt.anchoredPosition = new Vector2(x, y);
+        }
+
         public void Toggle()
         {
             if (panel == null) return;
@@ -413,6 +482,7 @@ namespace GameDevTV.RTS.UI
             if (col != null && !col.HudPlanCampReached(selectedSector)) selectedSector = 0;
             panel.SetActive(true);
             Refresh();
+            ResetListScroll();
         }
 
         public void Close()
@@ -429,12 +499,7 @@ namespace GameDevTV.RTS.UI
                 if (panel != null && panel.activeSelf) panel.SetActive(false);
                 return;
             }
-            if (openRt != null)
-            {
-                float wantY = MainGameUiLayout.LiveCardBottomMargin;
-                if (!Mathf.Approximately(openRt.anchoredPosition.y, wantY))
-                    openRt.anchoredPosition = new Vector2(openRt.anchoredPosition.x, wantY);
-            }
+            PlaceOpenButton();
             var kb = Keyboard.current;
             if (kb != null)
             {
@@ -454,23 +519,29 @@ namespace GameDevTV.RTS.UI
             rt.anchoredPosition = new Vector2(0f, -top);
         }
 
+        void SetListHeight(float h)
+        {
+            if (listContent != null) listContent.sizeDelta = new Vector2(0f, h + 6f);
+        }
+
         void LayoutLanding()
         {
-            float y = 152f;
+            float y = 4f;
             int idx = 0;
             for (int a = 0; a < actRts.Count; a++)
             {
                 actRts[a].gameObject.SetActive(true);
                 actRts[a].anchoredPosition = new Vector2(0f, -y);
-                y += 28f;
+                y += ActStep;
                 for (; idx < rows.Count && rowAct[idx] == a; idx++)
                 {
                     rowGos[idx].SetActive(true);
-                    SetRowTop(rowRts[idx], y, 32f);
-                    y += 34f;
+                    SetRowTop(rowRts[idx], y, RowH);
+                    y += RowStep;
                 }
-                y += 2f;
+                y += 4f;
             }
+            SetListHeight(y);
         }
 
         void FillRow(int i, WarmingPlanStep s)
@@ -567,19 +638,20 @@ namespace GameDevTV.RTS.UI
                 campLine.text = v.Mission + "  ·  " + (v.Founded ? "Founded" : "Not founded yet — open Planet Map to found") + "  ·  " + v.Deadline;
                 foreach (var a in actRts) a.gameObject.SetActive(false);
                 steps = v.Steps;
-                float y = 152f;
+                float y = 4f;
                 for (int i = 0; i < rows.Count; i++)
                 {
                     if (i >= steps.Count) { rowGos[i].SetActive(false); continue; }
                     rowGos[i].SetActive(true);
-                    rowRts[i].sizeDelta = new Vector2(-48f, 44f);
+                    rowRts[i].sizeDelta = new Vector2(-48f, RowH + 8f);
                     rowRts[i].anchoredPosition = new Vector2(0f, -y);
-                    y += 52f;
+                    y += RowStep + 8f;
                     FillRow(i, steps[i]);
                 }
                 bool allDone = true;
                 foreach (var st in steps) if (!st.Done) allDone = false;
                 nextLine.text = allDone ? "All " + v.TabLabel + " plan steps done." : MainGameWarmingPlan.NextActionLine(steps);
+                SetListHeight(y);
             }
         }
     }

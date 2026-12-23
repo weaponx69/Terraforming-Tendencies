@@ -249,7 +249,7 @@ namespace GameDevTV.RTS.UI
                 if (ctrl.SwitchToCamp(ga.TargetSector, out string why))
                 {
                     if (ga.OpenPlanPanel && !ga.IsCrisis)
-                        MainGameWarmingPlanUI.Instance?.OpenOnSector(ga.TargetSector);
+                        MainGameWarmingPlanUI.Instance?.Close(); // Plan (G) stays tucked away; only G or the Plan button opens it
                 }
                 else if (!string.IsNullOrEmpty(why))
                 {
@@ -258,7 +258,7 @@ namespace GameDevTV.RTS.UI
                 return;
             }
             if (ga.OpenPlanPanel)
-                MainGameWarmingPlanUI.Instance?.OpenOnSector(ga.TargetSector);
+                MainGameWarmingPlanUI.Instance?.Close(); // Plan (G) stays tucked away; only G or the Plan button opens it
         }
 
         void SyncHintBarVisibility()
@@ -1894,6 +1894,13 @@ namespace GameDevTV.RTS.UI
             // Status feed: dismissible scrollbox on the left, fully ABOVE the yellow hint bar (bar spans AboveCardDockY..+100).
             statusBox = MainGameStatusScrollbox.Build(rootPanel.transform, 16f,
                 MainGameUiLayout.LiveCardDockTopY + 8f + MainGameRadioChatterUI.ReservedHeight);
+            // Brian t1560u: STATUS box buried in the Details drawer (bottom part), off the main HUD.
+            if (statsScrollGo != null)
+            {
+                statusBox.DockInto(statsScrollGo.transform, 6f, 230f);
+                var statsScrollRt = statsScrollGo.GetComponent<RectTransform>();
+                statsScrollRt.offsetMin = new Vector2(statsScrollRt.offsetMin.x, 6f + 230f + 8f);
+            }
 
             BuildComplaintBubble(rootPanel.transform);
 

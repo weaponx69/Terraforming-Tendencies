@@ -67,7 +67,7 @@ namespace GameDevTV.RTS.UI
         bool layoutDirty = true;
 
         /// <summary>Box is on screen (expanded or collapsed to its header).</summary>
-        public bool IsShown => root != null && root.gameObject.activeSelf;
+        public bool IsShown => root != null && root.gameObject.activeInHierarchy;
 
         /// <summary>Height the box takes on screen right now (0 when hidden), for stacking other left-side boxes above it.</summary>
         public float ShownHeight => IsShown ? root.sizeDelta.y : 0f;
@@ -180,6 +180,30 @@ namespace GameDevTV.RTS.UI
             MainGameUiScrollbar.Add(scrollGo, scroll, 0f, 0f, 0f);
 
             gameObject.SetActive(false);
+        }
+
+        // Brian t1560u: the STATUS box is tucked into the Details drawer instead of sitting on the left HUD.
+        bool docked;
+        float dockWidth = 280f;
+
+        /// <summary>Move the status box into the Details drawer (bottom part) and keep it expanded there.</summary>
+        public void DockInto(Transform parent, float bottomInset, float height)
+        {
+            if (root == null || parent == null) return;
+            docked = true;
+            collapsed = false;
+            unread = 0;
+            root.SetParent(parent, false);
+            root.anchorMin = new Vector2(0f, 0f);
+            root.anchorMax = new Vector2(1f, 0f);
+            root.pivot = new Vector2(0.5f, 0f);
+            root.offsetMin = new Vector2(8f, bottomInset);
+            root.offsetMax = new Vector2(-8f, bottomInset + height);
+            if (collapseLabel != null) collapseLabel.transform.parent.gameObject.SetActive(false);
+            if (headerButton != null) headerButton.enabled = false;
+            gameObject.SetActive(true);
+            RefreshHeader();
+            layoutDirty = true;
         }
 
         /// <summary>2026-12-19 UI fix: move the box sideways (right of the Mission Control comms panel while it is open).</summary>
@@ -316,6 +340,7 @@ namespace GameDevTV.RTS.UI
 
         public void ToggleCollapsed()
         {
+            if (docked) return;
             collapsed = !collapsed;
             if (!collapsed) unread = 0;
             layoutDirty = true;
@@ -356,7 +381,7 @@ namespace GameDevTV.RTS.UI
             }
         }
 
-        float TextWidth => BoxWidth - Pad * 2f - 10f - (DismissSize + 10f + ScrollbarReserve);
+        float TextWidth => (docked ? dockWidth : BoxWidth) - Pad * 2f - 10f - (DismissSize + 10f + ScrollbarReserve);
 
         void Relayout()
         {
@@ -366,6 +391,7 @@ namespace GameDevTV.RTS.UI
                 root.sizeDelta = new Vector2(CollapsedWidth, HeaderHeight);
                 return;
             }
+            if (docked && root.rect.width > 1f) dockWidth = root.rect.width;
             float y = 0f;
             float w = TextWidth;
             foreach (var e in entries)
