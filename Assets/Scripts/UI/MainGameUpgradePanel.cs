@@ -24,6 +24,8 @@ namespace GameDevTV.RTS.UI
         Transform colonistList;
         Transform buildingList;
         GameObject buildingsBlock;
+        RawImage milestoneArt; // HGW-309: painted picture of the milestone just passed
+        Texture buildingPicture;
         // Which attribute each colonist row's Raise button improves (key = colonist id).
         // HGW-178: this screen's crew self-upgrades and approval vote (built once per Upgrade screen by the colony).
         MainGameRoundReport report;
@@ -77,8 +79,8 @@ namespace GameDevTV.RTS.UI
             panelRt = panel.GetComponent<RectTransform>();
             panelRt.anchorMin = panelRt.anchorMax = new Vector2(0.5f, 0.5f);
             panelRt.pivot = new Vector2(0.5f, 0.5f);
-            panelRt.sizeDelta = new Vector2(1500f, 640f); // HGW-308: clear of the top HUD banner and the bottom card dock
-            panelRt.anchoredPosition = new Vector2(0f, 60f);
+            panelRt.sizeDelta = new Vector2(1560f, 660f); // HGW-309: room for the milestone picture; still clear of the top HUD banner and the bottom card dock
+            panelRt.anchoredPosition = new Vector2(0f, 74f);
             // HGW-308 (Brian t1561u): no outer rectangle at all. Text sits on a wide navy wash that fades out on every side.
             var panelImg = panel.GetComponent<Image>();
             panelImg.sprite = null;
@@ -99,11 +101,34 @@ namespace GameDevTV.RTS.UI
             titleText.alignment = TextAlignmentOptions.Center;
             titleText.characterSpacing = 6f;
             AddRule(panel.transform, 520f);
-            pointsText = MakeLabel(panel.transform, "Points", "", 20f, FontStyles.Bold);
+            // HGW-309 (Brian t1570u/t1572u): pictures like the situation cards. A painted banner of the milestone just
+            // passed sits beside the recap and story text, with soft faded edges so it stays open like the rest.
+            var headRow = new GameObject("MilestoneRow", typeof(RectTransform), typeof(HorizontalLayoutGroup), typeof(LayoutElement));
+            headRow.transform.SetParent(panel.transform, false);
+            var hrH = headRow.GetComponent<HorizontalLayoutGroup>();
+            hrH.spacing = 28f;
+            hrH.childControlWidth = true;
+            hrH.childControlHeight = true;
+            hrH.childForceExpandWidth = false;
+            hrH.childForceExpandHeight = false;
+            hrH.childAlignment = TextAnchor.MiddleCenter;
+            milestoneArt = MakeMilestoneArt(headRow.transform);
+            var headText = new GameObject("MilestoneText", typeof(RectTransform), typeof(VerticalLayoutGroup), typeof(LayoutElement));
+            headText.transform.SetParent(headRow.transform, false);
+            var htV = headText.GetComponent<VerticalLayoutGroup>();
+            htV.spacing = 4f;
+            htV.childControlWidth = true;
+            htV.childControlHeight = true;
+            htV.childForceExpandWidth = true;
+            htV.childForceExpandHeight = false;
+            htV.childAlignment = TextAnchor.MiddleLeft;
+            headText.GetComponent<LayoutElement>().flexibleWidth = 1f;
+
+            pointsText = MakeLabel(headText.transform, "Points", "", 20f, FontStyles.Bold);
             pointsText.color = new Color(1f, 0.86f, 0.42f, 1f);
-            pointsText.alignment = TextAlignmentOptions.Center;
+            pointsText.alignment = TextAlignmentOptions.MidlineLeft; // HGW-309: beside the milestone picture
             // Slice 3 (guided story nodes): recap + story beat + Next step, right under the title.
-            storyText = MakeLabel(panel.transform, "StoryNode", "", 15f, FontStyles.Normal);
+            storyText = MakeLabel(headText.transform, "StoryNode", "", 15f, FontStyles.Normal);
             storyText.color = new Color(0.93f, 0.95f, 1f, 1f);
             storyText.fontSize = 16f;
             var storyLe = storyText.GetComponent<LayoutElement>();
@@ -118,7 +143,7 @@ namespace GameDevTV.RTS.UI
             pointsLe.preferredHeight = -1f; // HGW-308: follow the text so a wrapped line never spills onto the recap
             var pointsFit = pointsText.gameObject.AddComponent<ContentSizeFitter>();
             pointsFit.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
-            hintText = MakeLabel(panel.transform, "Hint", "", 16f, FontStyles.Italic);
+            hintText = MakeLabel(headText.transform, "Hint", "", 16f, FontStyles.Italic);
             hintText.color = new Color(0.78f, 0.84f, 0.92f, 1f);
             // Room for a two-line hint so it never runs into the Colonists header.
             var hintLe = hintText.GetComponent<LayoutElement>();
@@ -177,6 +202,7 @@ namespace GameDevTV.RTS.UI
             titleText.text = MainGameUiText.SanitizeForTmp(colony.JunctureHeading(colony.PeekPendingUpgradeJuncture()));
             report = colony.CloseRoundFor(colony.PeekPendingUpgradeJuncture());
             if (storyText != null) storyText.text = MainGameUiText.SanitizeForTmp(colony.StoryNodeBlock(colony.PeekPendingUpgradeJuncture()));
+            SetMilestoneArt(colony.PeekPendingUpgradeJuncture());
             Rebuild(colony);
             root.SetActive(true);
             open = true;
@@ -219,7 +245,7 @@ namespace GameDevTV.RTS.UI
                     ? spend + " Press Done when you are finished."
                     : spend + " Building upgrades unlock after " + MainGameData.BedsGoal + " beds are ready. Press Done when you are finished.");
 
-            AddRoundReport();
+            AddRoundReport(colony);
 
             if (!buildingsOn) return;
 
@@ -236,7 +262,7 @@ namespace GameDevTV.RTS.UI
                     {
                         if (colony.TryUpgradeBuilding(t.Index, out string note))
                             MainGameHUD.Instance?.PrependNote(note);
-                    });
+                    }, BuildingPicture(t.Building));
             }
 
             if (colony.HasFinishedMaterialsMine())
@@ -246,7 +272,7 @@ namespace GameDevTV.RTS.UI
                     {
                         if (colony.TryUpgradeDeepCore(out string note))
                             MainGameHUD.Instance?.PrependNote(note);
-                    });
+                    }, IconPicture("Cards/DeepCoreMiningLaserIcon"));
             }
 
             if (buildingRowCount > 0)
@@ -257,27 +283,28 @@ namespace GameDevTV.RTS.UI
             }
         }
 
-        void AddRoundReport()
+        void AddRoundReport(MainGameColony colony)
         {
             var r = report;
             if (r == null) return;
             string prev = r.HasPrevious ? $"   <size=12>(last round {r.PreviousApproval}%)</size>" : "";
             MakeRow(colonistList,
                 $"<b>Colony Approval Vote</b>   {r.Approve} Approve | {r.Mixed} Mixed | {r.Disapprove} Disapprove   <b>{r.ApprovalPercent}% Approval</b>{prev}",
-                true);
+                true, ColonistArt(0));
             string delta = r.HasPrevious
                 ? $"{(r.SatisfactionDelta >= 0 ? "+" : "")}{r.SatisfactionDelta}% vs last round"
                 : "first round on record";
-            MakeRow(colonistList, $"<b>Satisfaction Update</b>   {r.Satisfaction}% average morale ({delta})", false);
+            MakeRow(colonistList, $"<b>Satisfaction Update</b>   {r.Satisfaction}% average morale ({delta})", false, ColonistArt(1));
             foreach (string line in r.Feedback)
-                MakeRow(colonistList, "<i>" + MainGameUiText.SanitizeForTmp(line) + "</i>", false);
-            MakeRow(colonistList, "<b>Crew self-upgrades</b>   <size=12>each colonist spent their own points</size>", true);
+                MakeRow(colonistList, "<i>" + MainGameUiText.SanitizeForTmp(line) + "</i>", false, ColonistArtForLine(colony, line, 2));
+            MakeRow(colonistList, "<b>Crew self-upgrades</b>   <size=12>each colonist spent their own points</size>", true, CrewIconPicture());
             foreach (string line in r.CrewUpgrades)
-                MakeRow(colonistList, MainGameUiText.SanitizeForTmp(line), false);
+                MakeRow(colonistList, MainGameUiText.SanitizeForTmp(line), false, ColonistArtForLine(colony, line, 3));
         }
 
-        void AddBuildingRow(MainGameColony colony, string name, string effect, int tier, System.Action apply)
+        void AddBuildingRow(MainGameColony colony, string name, string effect, int tier, System.Action apply, Texture picture = null)
         {
+            buildingPicture = picture;
             buildingRowCount++;
             int mats = MainGameData.BuildingUpgradeMaterialsCost(tier);
             int pts = MainGameData.BuildingUpgradePointCost(tier);
@@ -286,7 +313,7 @@ namespace GameDevTV.RTS.UI
                 : $"{name} · tier {Roman(tier)} · {effect}";
             if (mats <= 0 || pts <= 0)
             {
-                MakeRow(buildingList, label, false, new RowButton("Max", false, 250f, null));
+                MakeRow(buildingList, label, false, buildingPicture, new RowButton("Max", false, 250f, null));
                 return;
             }
             int havePts = colony.UpgradePoints;
@@ -302,7 +329,7 @@ namespace GameDevTV.RTS.UI
                     apply();
                     Rebuild(MainGameController.Instance?.Colony ?? colony);
                 });
-            MakeRow(buildingList, label, false, btn);
+            MakeRow(buildingList, label, false, buildingPicture, btn);
         }
 
         void Skip()
@@ -364,7 +391,7 @@ namespace GameDevTV.RTS.UI
             cRt.anchoredPosition = Vector2.zero;
             cRt.sizeDelta = new Vector2(0f, 0f);
             var cv = content.GetComponent<VerticalLayoutGroup>();
-            cv.spacing = 4f;
+            cv.spacing = 2f; // HGW-309: tighter rows so the crew upgrade choices show
             cv.childForceExpandHeight = false;
             cv.childForceExpandWidth = true;
             cv.childControlHeight = true;
@@ -400,21 +427,26 @@ namespace GameDevTV.RTS.UI
         }
 
         void MakeRow(Transform parent, string label, bool highlight, params RowButton[] buttons)
+            => MakeRow(parent, label, highlight, (Texture)null, buttons);
+
+        void MakeRow(Transform parent, string label, bool highlight, Texture picture, params RowButton[] buttons)
         {
+            bool hasPic = picture != null;
             var row = new GameObject("Row", typeof(RectTransform), typeof(Image), typeof(HorizontalLayoutGroup), typeof(LayoutElement));
             row.transform.SetParent(parent, false);
             // HGW-308: open line, no bar. The row image stays as an invisible hit/scroll area.
             row.GetComponent<Image>().color = new Color(0f, 0f, 0f, 0f);
-            AddRowEmblem(row.transform, highlight);
+            if (!hasPic) AddRowEmblem(row.transform, highlight);
+            else AddRowPicture(row.transform, picture);
             AddRowRule(row.transform);
             var h = row.GetComponent<HorizontalLayoutGroup>();
-            h.padding = new RectOffset(40, 22, 4, 6); // room for the small emblem on the left
+            h.padding = new RectOffset(hasPic ? 64 : 40, 22, 2, 4); // room for the small emblem or picture on the left
             h.spacing = 8f;
             h.childAlignment = TextAnchor.MiddleLeft;
             h.childForceExpandWidth = false;
             h.childControlWidth = true;
             h.childControlHeight = true;
-            row.GetComponent<LayoutElement>().minHeight = 40f; // HGW-308: grows when the text wraps
+            row.GetComponent<LayoutElement>().minHeight = hasPic ? 40f : 40f; // HGW-308: grows when the text wraps; HGW-309: room for the picture
             var text = MakeLabel(row.transform, "L", label, 14f, FontStyles.Normal);
             text.richText = true;
             text.alignment = TextAlignmentOptions.MidlineLeft;
@@ -729,6 +761,231 @@ namespace GameDevTV.RTS.UI
             le.minHeight = size + 8f;
             le.preferredHeight = size + 10f;
             return tmp;
+        }
+
+
+        // ---- HGW-309 (Brian t1570u/t1572u): pictures like the situation cards that pop up. Display only. ----
+
+        static readonly Dictionary<string, Texture> pictureCache = new Dictionary<string, Texture>();
+
+        /// <summary>Milestone picture: the same painted situation-card art style, one per milestone.</summary>
+        static string MilestoneArtName(string id) => id switch
+        {
+            "prologue:6" => "dust_storm",   // the dust storm survived
+            "prologue:5" => "dust_storm",   // storm power in place
+            "prologue:3" => "sickness",     // air and life support online
+            "prologue:4" => "hunger",       // beds ready for the crew
+            _ => id != null && id.StartsWith("terraform:", System.StringComparison.Ordinal) ? "discovery" : "colonists",
+        };
+
+        RawImage MakeMilestoneArt(Transform parent)
+        {
+            var go = new GameObject("MilestoneArt", typeof(RectTransform), typeof(RawImage), typeof(LayoutElement));
+            go.transform.SetParent(parent, false);
+            var le = go.GetComponent<LayoutElement>();
+            le.minWidth = le.preferredWidth = 380f;
+            le.minHeight = le.preferredHeight = 180f;
+            le.flexibleWidth = 0f;
+            var img = go.GetComponent<RawImage>();
+            img.raycastTarget = false;
+            return img;
+        }
+
+        void SetMilestoneArt(string id)
+        {
+            if (milestoneArt == null) return;
+            var tex = BannerPicture(MilestoneArtName(id));
+            milestoneArt.texture = tex;
+            milestoneArt.gameObject.SetActive(tex != null);
+        }
+
+        /// <summary>Painted banner with soft faded edges on every side (no hard frame).</summary>
+        static Texture BannerPicture(string art)
+        {
+            string key = "banner:" + art;
+            if (pictureCache.TryGetValue(key, out var hit) && hit != null) return hit;
+            var src = Resources.Load<Texture2D>("UI/DecisionWindows/event_art_" + art);
+            if (src == null) return null;
+            var px = ReadTexture(src, 440, 208, out int w, out int h);
+            for (int y = 0; y < h; y++)
+            for (int x = 0; x < w; x++)
+            {
+                float u = (x + 0.5f) / w, v = (y + 0.5f) / h;
+                float ex = Mathf.Min(u, 1f - u), ey = Mathf.Min(v, 1f - v);
+                float a = Edge(0f, 0.16f, ex) * Edge(0f, 0.2f, ey);
+                int i = y * w + x;
+                px[i].r = Lift(px[i].r); px[i].g = Lift(px[i].g); px[i].b = Lift(px[i].b);
+                px[i].a = (byte)Mathf.RoundToInt(px[i].a * a);
+            }
+            var tex = new Texture2D(w, h, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear };
+            tex.SetPixels32(px);
+            tex.Apply(false, true);
+            pictureCache[key] = tex;
+            return tex;
+        }
+
+        /// <summary>Copy any texture (readable or not) into pixels through a temporary RenderTexture.</summary>
+        static Color32[] ReadTexture(Texture src, int w, int h, out int ow, out int oh)
+        {
+            ow = w; oh = h;
+            var rt = RenderTexture.GetTemporary(w, h, 0, RenderTextureFormat.ARGB32);
+            var prev = RenderTexture.active;
+            Graphics.Blit(src, rt);
+            RenderTexture.active = rt;
+            var tmp = new Texture2D(w, h, TextureFormat.RGBA32, false);
+            tmp.ReadPixels(new Rect(0, 0, w, h), 0, 0);
+            tmp.Apply(false, false);
+            RenderTexture.active = prev;
+            RenderTexture.ReleaseTemporary(rt);
+            var px = tmp.GetPixels32();
+            Object.Destroy(tmp);
+            return px;
+        }
+
+        /// <summary>Building card icon with its pale background removed and a soft round fade, so it reads as an open emblem.</summary>
+        static Texture IconPicture(string path)
+        {
+            string key = "icon:" + path;
+            if (pictureCache.TryGetValue(key, out var hit) && hit != null) return hit;
+            if (pictureCache.ContainsKey(key)) return null;
+            Texture src = Resources.Load<Sprite>(path)?.texture;
+            if (src == null) src = Resources.Load<Texture2D>(path);
+            if (src == null) { pictureCache[key] = null; return null; }
+            const int S = 128;
+            var px = ReadTexture(src, S, S, out int w, out int h);
+            float br = 0f, bg = 0f, bb = 0f; int n = 0;
+            for (int i = 0; i < S; i++)
+            {
+                foreach (int j in new[] { i, (S - 1) * S + i, i * S, i * S + S - 1 })
+                {
+                    br += px[j].r; bg += px[j].g; bb += px[j].b; n++;
+                }
+            }
+            br /= n; bg /= n; bb /= n;
+            for (int y = 0; y < S; y++)
+            for (int x = 0; x < S; x++)
+            {
+                int i = y * S + x;
+                float d = Mathf.Sqrt((px[i].r - br) * (px[i].r - br) + (px[i].g - bg) * (px[i].g - bg) + (px[i].b - bb) * (px[i].b - bb));
+                float a = Mathf.Clamp01((d - 28f) / 40f);
+                float nx = (x + 0.5f - S * 0.5f) / (S * 0.5f), ny = (y + 0.5f - S * 0.5f) / (S * 0.5f);
+                float rr = Mathf.Sqrt(nx * nx + ny * ny);
+                a *= Mathf.Clamp01((1f - rr) / 0.25f);
+                px[i].a = (byte)Mathf.RoundToInt(px[i].a * a);
+            }
+            var tex = new Texture2D(S, S, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear };
+            tex.SetPixels32(px);
+            tex.Apply(false, true);
+            pictureCache[key] = tex;
+            return tex;
+        }
+
+        static Texture BuildingPicture(MainGameBuildingId id) => id switch
+        {
+            MainGameBuildingId.Oxygen => IconPicture("BuildingHandIcons/oxygenprocessor"),
+            MainGameBuildingId.Solar => IconPicture("Cards/SolarArrayIcon"),
+            MainGameBuildingId.Habitat => IconPicture("Cards/HabitatDomeIcon"),
+            MainGameBuildingId.WindTurbine => IconPicture("Cards/WindTurbineIcon"),
+            MainGameBuildingId.Greenhouse => IconPicture("Cards/SolarGreenhouseIcon"),
+            MainGameBuildingId.Commons => IconPicture("Cards/UrbanGreenCommonsIcon"),
+            _ => null,
+        };
+
+        // Painted colonist portraits cropped from the situation-card art: (art, centre u, centre v, half height as fraction of image height).
+        static readonly (string art, float u, float v, float half)[] colonistCrops =
+        {
+            ("sickness", 0.40f, 0.60f, 0.36f),
+            ("hunger", 0.22f, 0.62f, 0.36f),
+            ("hunger", 0.76f, 0.62f, 0.36f),
+            ("hunger", 0.50f, 0.64f, 0.36f),
+            ("discovery", 0.27f, 0.58f, 0.34f),
+            ("discovery", 0.74f, 0.60f, 0.34f),
+        };
+
+        /// <summary>Painted crew pictures as soft ovals: colonists watching the landing, or three colonists at the table.</summary>
+        static Texture ColonistArt(int which)
+        {
+            if (which == 1) return PortraitPicture("hunger", 0.50f, 0.55f, 0.48f, 1.6f);
+            return PortraitPicture("hunger", 0.50f, 0.55f, 0.48f, 1.6f);
+        }
+
+        static Texture CrewIconPicture() => IconPicture("Cards/SurveyTeamIcon");
+
+        static Texture ColonistPortrait(int index)
+        {
+            var c = colonistCrops[((index % colonistCrops.Length) + colonistCrops.Length) % colonistCrops.Length];
+            return PortraitPicture(c.art, c.u, c.v, c.half, 1f);
+        }
+
+        /// <summary>Portrait for the colonist named at the start of a report line, else a fallback portrait.</summary>
+        Texture ColonistArtForLine(MainGameColony colony, string line, int fallback)
+        {
+            if (colony != null && !string.IsNullOrEmpty(line))
+            {
+                string plain = line.TrimStart();
+                foreach (var c in colony.Roster)
+                {
+                    if (c == null || string.IsNullOrEmpty(c.Name)) continue;
+                    if (plain.StartsWith(c.Name, System.StringComparison.Ordinal)) return ColonistPortrait(c.Id);
+                }
+            }
+            return ColonistPortrait(fallback);
+        }
+
+        /// <summary>Soft oval portrait crop from painted situation-card art. aspect = width / height.</summary>
+        static Texture PortraitPicture(string art, float cu, float cv, float half, float aspect)
+        {
+            string key = $"portrait:{art}:{cu}:{cv}:{half}:{aspect}";
+            if (pictureCache.TryGetValue(key, out var hit) && hit != null) return hit;
+            var src = Resources.Load<Texture2D>("UI/DecisionWindows/event_art_" + art);
+            if (src == null) return null;
+            int H = 128, W = Mathf.RoundToInt(128 * aspect);
+            float srcAspect = (float)src.width / src.height;
+            int fullH = Mathf.Max(H, Mathf.RoundToInt(H / (2f * half)));
+            int fullW = Mathf.Max(W, Mathf.RoundToInt(fullH * srcAspect));
+            var full = ReadTexture(src, fullW, fullH, out _, out _);
+            var px = new Color32[W * H];
+            int cx = Mathf.RoundToInt(cu * fullW), cy = Mathf.RoundToInt(cv * fullH);
+            int x0 = Mathf.Clamp(cx - W / 2, 0, Mathf.Max(0, fullW - W));
+            int y0 = Mathf.Clamp(cy - H / 2, 0, Mathf.Max(0, fullH - H));
+            for (int y = 0; y < H; y++)
+            for (int x = 0; x < W; x++)
+            {
+                var c = full[(y0 + y) * fullW + x0 + x];
+                // Painted situation art is dark; lift it so faces read on the navy wash.
+                c.r = Lift(c.r); c.g = Lift(c.g); c.b = Lift(c.b);
+                float nx = (x + 0.5f - W * 0.5f) / (W * 0.5f), ny = (y + 0.5f - H * 0.5f) / (H * 0.5f);
+                float rr = Mathf.Sqrt(nx * nx + ny * ny);
+                float a = 1f - Edge(0.62f, 1f, rr);
+                c.a = (byte)Mathf.RoundToInt(c.a * a);
+                px[y * W + x] = c;
+            }
+            var tex = new Texture2D(W, H, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear };
+            tex.SetPixels32(px);
+            tex.Apply(false, true);
+            pictureCache[key] = tex;
+            return tex;
+        }
+
+        static byte Lift(byte v) => (byte)Mathf.RoundToInt(255f * Mathf.Clamp01(Mathf.Pow(v / 255f, 0.62f) * 1.12f));
+
+        void AddRowPicture(Transform row, Texture picture)
+        {
+            var go = new GameObject("Picture", typeof(RectTransform), typeof(RawImage), typeof(LayoutElement));
+            go.transform.SetParent(row, false);
+            go.GetComponent<LayoutElement>().ignoreLayout = true;
+            var rt = (RectTransform)go.transform;
+            rt.anchorMin = rt.anchorMax = new Vector2(0f, 0.5f);
+            rt.pivot = new Vector2(0.5f, 0.5f);
+            float aspect = picture.height > 0 ? (float)picture.width / picture.height : 1f;
+            float hgt = 40f;
+            float wid = hgt * aspect;
+            if (wid > 70f) { wid = 70f; hgt = wid / aspect; }
+            rt.anchoredPosition = new Vector2(34f, 1f);
+            rt.sizeDelta = new Vector2(wid, hgt);
+            var img = go.GetComponent<RawImage>();
+            img.texture = picture;
+            img.raycastTarget = false;
         }
 
         static void ClearKids(Transform t)
