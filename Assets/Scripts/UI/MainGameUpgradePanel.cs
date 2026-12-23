@@ -768,15 +768,24 @@ namespace GameDevTV.RTS.UI
 
         static readonly Dictionary<string, Texture> pictureCache = new Dictionary<string, Texture>();
 
-        /// <summary>Milestone picture: the same painted situation-card art style, one per milestone.</summary>
-        static string MilestoneArtName(string id) => id switch
+        /// <summary>HGW-310 (Brian t1573u/t1574u): each milestone gets its own painted picture of the completed situation.</summary>
+        static string MilestoneArtName(string id)
         {
-            "prologue:6" => "dust_storm",   // the dust storm survived
-            "prologue:5" => "dust_storm",   // storm power in place
-            "prologue:3" => "sickness",     // air and life support online
-            "prologue:4" => "hunger",       // beds ready for the crew
-            _ => id != null && id.StartsWith("terraform:", System.StringComparison.Ordinal) ? "discovery" : "colonists",
-        };
+            if (string.IsNullOrEmpty(id)) return "prologue2";
+            switch (id)
+            {
+                case "prologue:2": return "prologue2";
+                case "prologue:3": return "prologue3";
+                case "prologue:4": return "prologue4";
+                case "prologue:5": return "prologue5";
+                case "prologue:6": return "prologue6";
+                case "terraform:air": return "air_legacy";
+                case "terraform:warmth": return "warmth_legacy";
+                case "terraform:water": return "water_legacy";
+            }
+            if (id.StartsWith("terraform:", System.StringComparison.Ordinal)) return id.Substring("terraform:".Length);
+            return "prologue2";
+        }
 
         RawImage MakeMilestoneArt(Transform parent)
         {
@@ -804,7 +813,9 @@ namespace GameDevTV.RTS.UI
         {
             string key = "banner:" + art;
             if (pictureCache.TryGetValue(key, out var hit) && hit != null) return hit;
-            var src = Resources.Load<Texture2D>("UI/DecisionWindows/event_art_" + art);
+            var src = Resources.Load<Texture2D>("UI/UpgradeMilestones/ms_" + art);
+            // Unknown milestone: fall back to the situation-card art rather than showing nothing.
+            if (src == null) src = Resources.Load<Texture2D>("UI/DecisionWindows/event_art_colonists");
             if (src == null) return null;
             var px = ReadTexture(src, 440, 208, out int w, out int h);
             for (int y = 0; y < h; y++)
