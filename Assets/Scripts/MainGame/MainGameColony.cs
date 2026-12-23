@@ -946,6 +946,10 @@ namespace GameDevTV.RTS.MainGame
                     if (CountFinished(MainGameBuildingId.Oxygen) > 0 && !AnyPoweredOxygen())
                     {
                         suggestBuild = MainGameBuildingId.None;
+                        // Already cabled to the Starship but the ship battery is empty: laying cable again does nothing.
+                        // Tell the player to bring the Kilopower online (Brian 2026-12-23).
+                        string kiloHint = AtmosphereProcessorCabledBatteryEmptyHint();
+                        if (kiloHint != null) return kiloHint;
                         return "Hook the Atmosphere Processor up to power: right-click it and choose Connect Power (a crew lays cable from the Starship).";
                     }
                     return $"Build Atmosphere Processor ({MainGameData.MineralCost(MainGameBuildingId.Oxygen)} materials, {MainGameData.BuildTimeText(MainGameBuildingId.Oxygen)})";
@@ -2348,6 +2352,30 @@ namespace GameDevTV.RTS.MainGame
                 if (AquiferReachesIce(t.Index)) return true;
             }
             return false;
+        }
+
+        /// <summary>Step 2 DO THIS when a finished Atmosphere Processor is already hooked to the Starship but the ship
+        /// battery is empty (and no generator feeds the ship grid). Null when that is not the case.</summary>
+        string AtmosphereProcessorCabledBatteryEmptyHint()
+        {
+            if (ShipBatteryOnline || ShipOnGeneratorPower()) return null;
+            bool cabled = false;
+            foreach (var t in Board.Tiles)
+            {
+                if (t.Building != MainGameBuildingId.Oxygen || t.Broken || SiteOnTile(t.Index)) continue;
+                var g = PowerGridAt(t.Index);
+                if (g != null && g.HasShip) { cabled = true; break; }
+            }
+            if (!cabled) return null;
+            if (KilopowerOnShipGrid()) return null;
+            if (CountFinished(MainGameBuildingId.Kilopower) > 0)
+                return "The Atmosphere Processor is cabled to the Starship, but the ship battery is empty. Cable the Kilopower to the Starship so it powers the ship grid again.";
+            foreach (var site in Board.Sites)
+                if (site.Id == MainGameBuildingId.Kilopower)
+                    return "The Atmosphere Processor is cabled to the Starship, but the ship battery is empty. The Kilopower is being set up; let time run until it powers the ship grid.";
+            if (KilopowerInCargo)
+                return "The Atmosphere Processor is cabled to the Starship, but the ship battery is empty. Deploy the Kilopower Unit from the cargo hold near the ship (at least 4 tiles from the ship and homes).";
+            return null;
         }
 
         public bool AnyPoweredOxygen()

@@ -71,7 +71,8 @@ namespace GameDevTV.RTS.Diagnostics
             if (string.IsNullOrEmpty(outDir)) outDir = "/tmp/tt-blind-playtest-2026-12-19/shots";
             Directory.CreateDirectory(outDir);
 
-            float maxMin = 8f;
+            // Brian 2026-12-23: play through the whole game without a timer. No / 0 TT_BLIND_PLAYTEST_MAX_MIN = no cap.
+            float maxMin = 0f;
             string maxStr = System.Environment.GetEnvironmentVariable(MaxMinutesEnv);
             if (!string.IsNullOrEmpty(maxStr) && float.TryParse(maxStr, out float parsed) && parsed > 0.5f)
                 maxMin = parsed;

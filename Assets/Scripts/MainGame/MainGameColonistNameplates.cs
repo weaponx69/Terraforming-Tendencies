@@ -103,7 +103,7 @@ namespace GameDevTV.RTS.MainGame
             canvasGo.transform.SetParent(transform, false);
             canvas = canvasGo.GetComponent<Canvas>();
             canvas.renderMode = RenderMode.ScreenSpaceOverlay;
-            canvas.sortingOrder = 1150; // under the colonist hover tooltip (1300) and the pause menu (1400)
+            canvas.sortingOrder = 470; // behind the card hand (480), HUD (500) and every window, so tags never draw over panels (Brian 2026-12-23)
             var scaler = canvasGo.GetComponent<CanvasScaler>();
             scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
             scaler.referenceResolution = new Vector2(1920f, 1080f);

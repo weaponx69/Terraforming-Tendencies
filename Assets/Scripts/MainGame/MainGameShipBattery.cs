@@ -871,12 +871,12 @@ namespace GameDevTV.RTS.MainGame
                 case 2:
                 {
                     if (AnyFinishedNeedingHookup(MainGameBuildingId.Aquifer))
-                        return "Hook the Ice Aquifer up to the ship. (Right-click it, Connect Power.)";
+                        return "The Ice Aquifer is not hooked up yet. If it is close to the ship or a laid cable, the cord crew cables it; otherwise right-click it and choose Connect Power.";
                     bool procBuilt = CountFinished(MainGameBuildingId.Oxygen) > 0;
                     if (!procBuilt)
                         return CountFinished(MainGameBuildingId.Aquifer) > 0
                             ? "Build the Atmosphere Processor, then hook it up to the ship."
-                            : "Hook the Ice Aquifer up to the ship once it is built. (Right-click it, Connect Power.)";
+                            : "Place the Ice Aquifer close to the ship; the cord crew lays its cable on its own once it is built.";
                     if (AnyFinishedNeedingHookup(MainGameBuildingId.Oxygen) || !KilopowerOnShipGrid() || !ProcessorOnKilopowerOrWind())
                         return "Hook the Atmosphere Processor up to the ship, then deploy the Kilopower and cable it to the ship and the processor before the battery runs low. (Right-click a building, Connect Power.)";
                     return "Build the Deep-Core on the Minerals pad. It does not need power yet.";
