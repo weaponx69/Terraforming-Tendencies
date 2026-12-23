@@ -1938,7 +1938,8 @@ namespace GameDevTV.RTS.MainGame
             ApplyFaith(airCritical, processorProducedThisWeek);
             // Freed and rested colonists claim jobs for the coming week.
             AssignJobs(log);
-            if (MainGameStep < MainGameData.MainGameSteps)
+            // Brian 2026-12-23: the loss conditions work in every stage, not only the prologue, until Mars is a living planet.
+            if (!LivingPlanetWon)
             {
                 if (Satisfaction <= 0)
                     CancelContract("The corporation cancelled the contract. Colonist satisfaction is too low.");
@@ -1969,7 +1970,7 @@ namespace GameDevTV.RTS.MainGame
                 CheckWarmingDeadline(log); // Slice 1: 100-year warming deadline to 0 C
             }
 
-            if (DustStormActive && Oxygen <= 0 && MainGameStep < MainGameData.MainGameSteps)
+            if (DustStormActive && Oxygen <= 0 && !LivingPlanetWon)
             {
                 CancelContract("The corporation cancelled the contract. The mission ran out of air.");
                 log.Add(ContractMessage);
@@ -1990,7 +1991,11 @@ namespace GameDevTV.RTS.MainGame
             if (ShuttleLanded && TotalBeds() < Colonists)
                 delta -= MainGameData.UnhousedSatisfactionLoss;
             bool bedsCovered = !ShuttleLanded || TotalBeds() >= Colonists;
-            if (!airCritical && bedsCovered)
+            // Brian 2026-12-23: hungry colonists are not "needs met", so the +8 no longer cancels the hunger loss
+            // and a starving colony's morale keeps falling to 0 (it sat at Satisfaction 1 for weeks with 0 rations).
+            bool anyoneHungry = false;
+            foreach (var c in Roster) if (c.Hungry) { anyoneHungry = true; break; }
+            if (!airCritical && bedsCovered && !anyoneHungry)
                 delta += MainGameData.NeedsMetSatisfactionGain;
             // Temperament and Sociability (item 13) adjust each colonist's own pending morale.
             ApplyAttributeMoods();

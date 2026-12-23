@@ -138,7 +138,8 @@ namespace GameDevTV.RTS.MainGame
                 rtAirCriticalDay = rtProcessorProducedDay = false;
                 stepMarked = MainGameStep;
                 AssignJobs(log);
-                if (MainGameStep < MainGameData.MainGameSteps)
+                // Brian 2026-12-23: loss conditions apply in every stage until Mars is a living planet.
+                if (!LivingPlanetWon)
                 {
                     if (Satisfaction <= 0)
                         CancelContract("The corporation cancelled the contract. Colonist satisfaction is too low.");
@@ -231,7 +232,7 @@ namespace GameDevTV.RTS.MainGame
                 RunDependenceContract(log);
                 CheckWarmingDeadline(log); // Slice 1: 100-year warming deadline to 0 C
             }
-            if (DustStormActive && Oxygen <= 0 && MainGameStep < MainGameData.MainGameSteps && !ContractCancelled)
+            if (DustStormActive && Oxygen <= 0 && !LivingPlanetWon && !ContractCancelled)
                 CancelContract("The corporation cancelled the contract. The mission ran out of air.");
             if (ContractCancelled)
             {

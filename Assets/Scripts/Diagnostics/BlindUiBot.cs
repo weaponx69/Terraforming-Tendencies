@@ -545,7 +545,7 @@ namespace GameDevTV.RTS.Diagnostics
             if (gained > 1) { playheadOk++; playheadGameMinutes += gained; holdFails = 0; }
             else if (++holdFails == 3) Finding("timeline", $"Three timeline holds in a row did not move the clock. Hint: {Short(hint, 100)}");
         }
-        string lastHoldSpeed = ""; bool jogStuckLogged, prologueDoneLogged; int shipBayClicks; bool shipFittingHydroponics; float hydroTriedUntil, powerFixCooldownUntil; bool needSurveyBeforeBuild; readonly List<Vector2> refusedSpots = new(); float mapNextOpen, mapStayUntil; string stickyHint = ""; public static bool PreferContinue; float handPagesResetAt; bool needFuelPlant; int powerPageTries; int surveyPageTries; float surveyHoldUntil; int fuelPageTries;
+        string lastHoldSpeed = ""; bool jogStuckLogged, prologueDoneLogged; int shipBayClicks; bool shipFittingHydroponics; float hydroTriedUntil, powerFixCooldownUntil, podSalvageTriedUntil, researchTriedUntil; bool needSurveyBeforeBuild; readonly List<Vector2> refusedSpots = new(); float mapNextOpen, mapStayUntil; string stickyHint = ""; public static bool PreferContinue; float handPagesResetAt; bool needFuelPlant; int powerPageTries; int surveyPageTries; float surveyHoldUntil; int fuelPageTries;
         IEnumerator ClickAt(Vector2 p, string why)
         {
             actions++;
@@ -952,7 +952,7 @@ namespace GameDevTV.RTS.Diagnostics
             if (mcp.prefer_cards != null && mcp.prefer_cards.Count > 0)
             {
                 var c = buttons.FirstOrDefault(x => !IsControl(x) && x.Pos.y < Screen.height * 0.35f && (x.Label ?? "").Contains("|")
-                    && McpNames(x, mcp.prefer_cards) && !McpNames(x, mcp.skip_cards) && !CoolingDown(x));
+                    && McpNames(x, mcp.prefer_cards) && !McpNames(x, mcp.skip_cards) && !CoolingDown(x) && !Unaffordable(x));
                 if (c.Sel != null) { McpWriteStatus("prefer " + Short(c.Label, 40), true); return PlayCard(c, "MCP prefer card"); }
             }
             McpWriteStatus("normal decision");
@@ -975,6 +975,8 @@ namespace GameDevTV.RTS.Diagnostics
                 buttons = buttons.Where(b => !(b.Pos.y < Screen.height * 0.35f && (b.Label ?? "").Contains("|") && McpNames(b, mcp.skip_cards))).ToList();
             var mcpAction = McpDecide(buttons);
             if (mcpAction != null) return mcpAction;
+            // Never pick a hand card the colony cannot pay for ("Need 18 have 7").
+            buttons = buttons.Where(b => !(b.Pos.y < Screen.height * 0.35f && (b.Label ?? "").Contains("|") && Unaffordable(b))).ToList();
             string allText = string.Join(" || ", ui.Select(t => t.Text));
 
             // Prologue complete is not the end (Brian t654u): a player presses Keep Playing and goes on to terraform.
@@ -987,6 +989,34 @@ namespace GameDevTV.RTS.Diagnostics
             // Planet Map: found polar camps and start terraforming projects instead of opening & closing immediately.
             bool wantsPolarCamp = Regex.IsMatch((hint ?? "") + " " + (objective ?? ""), @"found a polar camp|polar camp|found camp|release polar co2|polar co2 release", RegexOptions.IgnoreCase);
             bool researchOpen = Regex.IsMatch(allText, @"Research tree|Tap a project to begin", RegexOptions.IgnoreCase);
+            // Objective says "Research <project> ... in the Science Lab": open the Research card and start that project.
+            var wantResearch = Regex.Match((hint ?? "") + " " + (objective ?? ""), @"Research ([A-Z][A-Za-z\-]+(?: [A-Z][A-Za-z\-]+){0,3})");
+            if (researchOpen && wantResearch.Success && !wantsPolarCamp && !Regex.IsMatch(allText, @"In progress:", RegexOptions.IgnoreCase))
+            {
+                string proj = wantResearch.Groups[1].Value.Trim();
+                var node = buttons.FirstOrDefault(b => b.Label.IndexOf(proj, StringComparison.OrdinalIgnoreCase) >= 0
+                    && b.Label.IndexOf("pts", StringComparison.OrdinalIgnoreCase) >= 0
+                    && !Regex.IsMatch(b.Label.TrimStart(), @"^(DONE|LOCKED|PLANNED|RUNNING|NO RESEARCH)", RegexOptions.IgnoreCase));
+                if (node.Sel != null)
+                {
+                    Log($"  research tree: starting {proj}");
+                    researchTriedUntil = Time.realtimeSinceStartup + 120f;
+                    return ClickButton(node, "research tree: start " + proj);
+                }
+                var okR = buttons.FirstOrDefault(b => LabelIs(b.Label, "OK"));
+                if (okR.Sel != null) { researchTriedUntil = Time.realtimeSinceStartup + 180f; return ClickButton(okR, "close research tree (project not startable)"); }
+            }
+            if (!researchOpen && wantResearch.Success && !wantsPolarCamp && Time.realtimeSinceStartup > researchTriedUntil
+                && !Regex.IsMatch(allText, @"research(ing)? in progress", RegexOptions.IgnoreCase))
+            {
+                var rc = buttons.FirstOrDefault(b => !IsControl(b) && b.Pos.y < Screen.height * 0.35f && b.Label.Contains("|")
+                    && Regex.IsMatch(b.Label, @"(^\||^)\s*Research\s*(\||$)", RegexOptions.IgnoreCase));
+                if (rc.Sel != null)
+                {
+                    researchTriedUntil = Time.realtimeSinceStartup + 30f;
+                    return ClickButton(rc, "objective asks for research: open the research tree");
+                }
+            }
             if (researchOpen && wantsPolarCamp)
             {
                 bool running = Regex.IsMatch(allText, @"In progress:", RegexOptions.IgnoreCase);
@@ -1129,6 +1159,18 @@ namespace GameDevTV.RTS.Diagnostics
             {
                 if (shipFittingHydroponics)
                 {
+                    // "Build Hydroponics for food — need 8 Materials": cannot pay, so stop clicking it and leave.
+                    bool hydroTooCostly = buttons.Any(b => Regex.IsMatch(b.Label, @"Hydroponic", RegexOptions.IgnoreCase)
+                        && Regex.IsMatch(b.Label, @"need \d+ Materials", RegexOptions.IgnoreCase))
+                        || ui.Any(t => Regex.IsMatch(t.Text, @"Hydroponic", RegexOptions.IgnoreCase)
+                        && Regex.IsMatch(t.Text, @"need \d+ Materials", RegexOptions.IgnoreCase));
+                    if (hydroTooCostly)
+                    {
+                        shipFittingHydroponics = false;
+                        hydroTriedUntil = Time.realtimeSinceStartup + 300f;
+                        var exitPoor = buttons.FirstOrDefault(b => b.Label.Trim().StartsWith("EXIT"));
+                        if (exitPoor.Sel != null) return ClickButton(exitPoor, "hydroponics rack not affordable: leave the starship view");
+                    }
                     var hydroBtn = buttons.FirstOrDefault(b => !b.Label.Trim().StartsWith("EXIT")
                         && Regex.IsMatch(b.Label, @"Hydroponic|Fit|Install|Confirm|Build", RegexOptions.IgnoreCase));
                     if (hydroBtn.Sel != null && shipBayClicks < 4)
@@ -1259,8 +1301,22 @@ namespace GameDevTV.RTS.Diagnostics
             }
             // HGW-310 run10: the floating CARGO POD plate over the landed pod ("CARGO POD EMPTY / Next manifest: ...")
             // matched the accept word "next", so the bot clicked it, which opens the pod popup. Never treat it as a dialog.
+            // Empty cargo pod ready to salvage: open its popup (the salvage click follows next decision).
+            if (!MainGameSupplyPodOpen() && Time.realtimeSinceStartup > podSalvageTriedUntil)
+            {
+                var plate = buttons.FirstOrDefault(b => b.Label.IndexOf("CARGO POD", StringComparison.OrdinalIgnoreCase) >= 0
+                    && b.Label.IndexOf("Ready to Salvage", StringComparison.OrdinalIgnoreCase) >= 0);
+                if (plate.Sel != null)
+                {
+                    podSalvageTriedUntil = Time.realtimeSinceStartup + 120f;
+                    return ClickButton(plate, "empty cargo pod ready to salvage: open it");
+                }
+            }
             if (MainGameSupplyPodOpen())
             {
+                var salvage = buttons.FirstOrDefault(b => b.Label.TrimStart().StartsWith("SALVAGE POD", StringComparison.OrdinalIgnoreCase)
+                    && b.Sel != null && b.Sel.interactable);
+                if (salvage.Sel != null) return ClickButton(salvage, "cargo pod empty: salvage it for iron and materials");
                 var x = buttons.FirstOrDefault(b => LabelIs(b.Label, "X"));
                 if (x.Sel != null) return ClickButton(x, "close the cargo pod popup");
             }
@@ -1321,10 +1377,16 @@ namespace GameDevTV.RTS.Diagnostics
             bool stormPower = Regex.IsMatch(allText + " " + (hint ?? ""), @"dust storm|Solar Arrays? go dark|go dark in a storm|storm-proof", RegexOptions.IgnoreCase);
             if (battOrPowerShort && Time.realtimeSinceStartup > powerFixCooldownUntil)
             {
-                var applyWind = buttons.FirstOrDefault(b => b.Label.IndexOf("Place Windmill", StringComparison.OrdinalIgnoreCase) >= 0);
-                if (applyWind.Sel != null)
+                var applyWind = buttons.FirstOrDefault(b => b.Label.IndexOf("Place Windmill", StringComparison.OrdinalIgnoreCase) >= 0
+                    && b.Label.IndexOf("[Apply]", StringComparison.OrdinalIgnoreCase) >= 0);
+                if (applyWind.Sel == null)
+                    applyWind = buttons.FirstOrDefault(b => b.Label.IndexOf("Place Windmill", StringComparison.OrdinalIgnoreCase) >= 0);
+                // Only use the Power Advisor [Apply] row when a Windmill can be paid for; otherwise it never
+                // enters placement and the bot looped on it (run 17).
+                if (applyWind.Sel != null && WindmillAffordable())
                 {
-                    powerFixCooldownUntil = Time.realtimeSinceStartup + 25f;
+                    powerFixCooldownUntil = Time.realtimeSinceStartup + 90f; // refreshed after the attempt ends
+                    powerApplyAttempt = true;
                     return ClickAndPlace(applyWind, "power deficit / empty ship battery: place Windmill");
                 }
                 var powerCard = buttons.FirstOrDefault(b => !IsControl(b) && b.Pos.y < Screen.height * 0.35f && b.Label.Contains("|")
@@ -1333,7 +1395,8 @@ namespace GameDevTV.RTS.Diagnostics
                     && !CoolingDown(b));
                 if (powerCard.Sel != null)
                 {
-                    powerFixCooldownUntil = Time.realtimeSinceStartup + 25f;
+                    powerFixCooldownUntil = Time.realtimeSinceStartup + 60f; // refreshed after the attempt ends
+                    powerApplyAttempt = true;
                     powerPageTries = 0;
                     return PlayCard(powerCard, "power deficit / empty ship battery: add storm-proof power");
                 }
@@ -1351,7 +1414,8 @@ namespace GameDevTV.RTS.Diagnostics
                     if (pgP.Sel != null) { powerPageTries++; return ClickButton(pgP, "page the hand looking for a generator"); }
                 }
                 powerPageTries = 0;
-                powerFixCooldownUntil = Time.realtimeSinceStartup + 20f;
+                // No affordable generator found on any hand page: wait longer so paging does not keep dropping the clock to 1x.
+                powerFixCooldownUntil = Time.realtimeSinceStartup + 120f;
             }
             if (needFuelPlant)
             {
@@ -1552,6 +1616,12 @@ namespace GameDevTV.RTS.Diagnostics
         readonly Dictionary<string, float> cardCooldownReal = new();
         static string CardKey(Btn c) => Regex.Replace(Regex.Replace(c.Label, @"\|\s*(Need \d+ have \d+|\d+ materials|\d+ workdays?)\s*", "|"), @"Ship cargo \(\d+ left\)", "Ship cargo").Trim();
 
+        /// <summary>A hand card showing "Need N have M": the colony cannot afford it.</summary>
+        static bool Unaffordable(Btn b) => Regex.IsMatch(b.Label ?? "", @"Need \d+ have \d+", RegexOptions.IgnoreCase);
+
+        /// <summary>Windmill costs 18 Materials; affordable if Materials are unknown or at least 18.</summary>
+        bool WindmillAffordable() { int m = Materials(); return m < 0 || m >= 18; }
+
         bool CoolingDown(Btn c) => cardCooldown.TryGetValue(CardKey(c), out float until) && gameHours < until
             && cardCooldownReal.TryGetValue(CardKey(c), out float r) && Time.realtimeSinceStartup < r;
 
@@ -1576,6 +1646,7 @@ namespace GameDevTV.RTS.Diagnostics
             {
                 Log($"  card resolved at once; hint now: {Short(hint, 120)}");
                 Cool(card, 6);
+                powerApplyAttempt = false;
                 yield break;
             }
 
@@ -1583,12 +1654,14 @@ namespace GameDevTV.RTS.Diagnostics
             string screenText = string.Join(" || ", ui.Where(t => !t.World).Select(t => t.Text));
             if (card.Label.IndexOf("Survey", StringComparison.OrdinalIgnoreCase) >= 0 && Regex.IsMatch(screenText, @"yellow \?|trail|paint", RegexOptions.IgnoreCase))
             {
+                powerApplyAttempt = false;
                 yield return DoSurvey(card);
                 yield break;
             }
 
             // Building-style: find a spot on the map by trying it like a player would.
             yield return PlaceSomewhere(card, beforeMats, beforeCards);
+            if (powerApplyAttempt) { powerApplyAttempt = false; powerFixCooldownUntil = Time.realtimeSinceStartup + 60f; }
         }
 
         static bool LooksLikePlacementHint(string h) =>
@@ -1677,6 +1750,8 @@ namespace GameDevTV.RTS.Diagnostics
             Cool(card, 24);
         }
 
+        bool powerApplyAttempt;
+
         IEnumerator ClickAndPlace(Btn actionBtn, string why)
         {
             int beforeMats = Materials();
@@ -1684,6 +1759,8 @@ namespace GameDevTV.RTS.Diagnostics
             yield return ClickButton(actionBtn, why);
             yield return new WaitForSecondsRealtime(0.5f);
             yield return PlaceSomewhere(actionBtn, beforeMats, beforeCards);
+            // Cooldown starts after the ~60 s placement attempt, not before it (run 17 Power Advisor loop).
+            if (powerApplyAttempt) { powerApplyAttempt = false; powerFixCooldownUntil = Time.realtimeSinceStartup + 90f; }
         }
 
         IEnumerator PlaceSomewhere(Btn card, int beforeMats, string beforeCards)

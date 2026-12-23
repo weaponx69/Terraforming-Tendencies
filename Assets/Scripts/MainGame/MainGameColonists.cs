@@ -459,11 +459,18 @@ namespace GameDevTV.RTS.MainGame
             long sum = 0;
             foreach (var c in Roster)
             {
+                int before = c.Morale;
                 c.Morale = Math.Clamp(c.Morale + colonyDelta + c.PendingMorale, 0, 100);
+                // Brian 2026-12-23: a hungry or thirsty colonist always loses at least 1 morale per daily settle,
+                // even when day-off / "needs met" gains and temperament would otherwise hold them steady.
+                if ((c.Hungry || c.Thirsty) && before > 0 && c.Morale >= before)
+                    c.Morale = before - 1;
                 c.PendingMorale = 0;
                 sum += c.Morale;
             }
-            Satisfaction = (int)Math.Round(sum / (double)Roster.Count, MidpointRounding.AwayFromZero);
+            // Brian 2026-12-23: round down, so a colony whose morale has collapsed reads 0 (and loses) instead of
+            // rounding a fraction like 0.5 up to Satisfaction 1.
+            Satisfaction = (int)Math.Floor(sum / (double)Roster.Count);
         }
 
         public int CountFinished(MainGameBuildingId id)
