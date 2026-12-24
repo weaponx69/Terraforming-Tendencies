@@ -126,13 +126,17 @@ namespace GameDevTV.RTS.UI
         string routingWindowNote = "";
 
         /// <summary>Open Best Power Routing in the situation window (Power panel, building right-click, forecast card).</summary>
-        public static void OpenBestPowerRouting(int focusTile)
+        bool routingWindowAuto;
+        public static bool IsRoutingWindowOpen => Instance != null && Instance.routingWindowOpen && IsOpen;
+
+        public static void OpenBestPowerRouting(int focusTile, bool autoPopup = false)
         {
             EnsureAttached();
             if (Instance == null) return;
             var col = MainGameController.Instance != null ? MainGameController.Instance.Colony : null;
             if (col == null || !MainGameController.IsActive) return;
             Instance.routingWindowOpen = true;
+            Instance.routingWindowAuto = autoPopup;
             Instance.routingWindowFocus = focusTile;
             Instance.routingWindowNote = "";
             Instance.isPreviewMode = false;
@@ -146,6 +150,8 @@ namespace GameDevTV.RTS.UI
 
         void CloseRoutingWindow()
         {
+            if (routingWindowAuto) MainGamePowerAdvisorUI.NotePowerSituationClosed();
+            routingWindowAuto = false;
             routingWindowOpen = false;
             routingWindowNote = "";
             CloseModal(releaseClock: true);
@@ -697,7 +703,12 @@ namespace GameDevTV.RTS.UI
                 // Player-opened Best Power Routing situation window: stays until the player closes it.
                 return;
             }
-            if (!IsOpen) routingWindowOpen = false;
+            if (!IsOpen && routingWindowOpen)
+            {
+                if (routingWindowAuto) MainGamePowerAdvisorUI.NotePowerSituationClosed();
+                routingWindowAuto = false;
+                routingWindowOpen = false;
+            }
 
             if (IsOpen && currentEntry != null)
             {
@@ -796,6 +807,8 @@ namespace GameDevTV.RTS.UI
         {
             if (modalRoot != null) modalRoot.SetActive(false);
             currentEntry = null;
+            if (routingWindowOpen && routingWindowAuto) MainGamePowerAdvisorUI.NotePowerSituationClosed();
+            routingWindowAuto = false;
             routingWindowOpen = false;
             if (releaseClock) ReleaseClockHold();
         }

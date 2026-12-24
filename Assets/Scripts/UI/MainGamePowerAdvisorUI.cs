@@ -121,6 +121,12 @@ namespace GameDevTV.RTS.UI
                 noteText = "";
                 noteShedTiles.Clear();
             }
+            // Brian 2026-12-24: the side power box no longer shows. When a power issue appears (the same forecast.Show
+            // condition that used to open it), pop up the Best Power Routing situation window (FP2 style, with picture).
+            MaybePopPowerSituation(col);
+            if (cardRt != null && cardRt.gameObject.activeSelf) cardRt.gameObject.SetActive(false);
+            return;
+#pragma warning disable 162
             if (minimized && forecast.ShortKw > minimizedShort + 2) minimized = false;
             EnsureBuilt();
             if (!cardRt.gameObject.activeSelf) cardRt.gameObject.SetActive(true);
@@ -175,6 +181,36 @@ namespace GameDevTV.RTS.UI
             note.gameObject.SetActive(!minimized && noteText.Length > 0);
             note.text = MainGameUiText.SanitizeForTmp(noteText);
             cardRt.sizeDelta = new Vector2(minimized ? 110f : showFixes ? 430f : 300f, cardRt.sizeDelta.y);
+        }
+
+        // Power situation popup: once per issue. After the player closes it, it comes back only if the issue clears and
+        // returns, or the shortfall gets worse by more than 2 kW (the old box un-minimized at the same point).
+        bool powerSituationShown;
+        bool powerSituationDismissed;
+        int powerSituationDismissedShort;
+
+        void MaybePopPowerSituation(MainGameColony col)
+        {
+            if (!forecast.Show)
+            {
+                powerSituationShown = false;
+                powerSituationDismissed = false;
+                return;
+            }
+            if (powerSituationDismissed && forecast.ShortKw > powerSituationDismissedShort + 2)
+                powerSituationDismissed = false;
+            if (powerSituationDismissed || powerSituationShown) return;
+            if (MainGameDecisionWindowUI.IsOpen) return; // wait for the open situation window to close
+            MainGameDecisionWindowUI.OpenBestPowerRouting(-1, autoPopup: true);
+            powerSituationShown = MainGameDecisionWindowUI.IsOpen;
+        }
+
+        /// <summary>Called by the situation window when the player closes an auto-popped power situation.</summary>
+        public static void NotePowerSituationClosed()
+        {
+            if (Instance == null) return;
+            Instance.powerSituationDismissed = true;
+            Instance.powerSituationDismissedShort = Instance.forecast != null ? Instance.forecast.ShortKw : 0;
         }
 
         static void SetBtn(Button b, bool on)
