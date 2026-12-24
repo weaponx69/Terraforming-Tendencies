@@ -24,6 +24,7 @@ namespace GameDevTV.RTS.MainGame
             ctrl.Colony.NeighborTilesFn = tile => NeighborTiles(ctrl, tile);
             ctrl.Colony.CableLaid = tile => { SpawnCable(ctrl, tile); MainGamePowerCableVisuals.Refresh(ctrl); };
             ctrl.Colony.CableJobChanged = () => { RefreshLabel(ctrl); MainGamePowerCableVisuals.Refresh(ctrl); };
+            ctrl.Colony.CableStatusTextChanged = () => RefreshLabel(ctrl);
             MainGamePowerCableVisuals.Refresh(ctrl);
         }
 

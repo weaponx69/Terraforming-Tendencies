@@ -981,7 +981,7 @@ namespace GameDevTV.RTS.Environment
                         mat.SetTextureScale("_NormalMap", repeat);
                         if (mat.HasProperty("_NormalMapSpace")) mat.SetFloat("_NormalMapSpace", 0f);
                         if (mat.HasProperty("_NormalScale"))
-                            mat.SetFloat("_NormalScale", mainGameSurface ? 1.55f : 0.85f);
+                            mat.SetFloat("_NormalScale", mainGameSurface ? 0.90f : 0.85f);
                         mat.EnableKeyword("_NORMALMAP");
                         mat.EnableKeyword("_NORMALMAP_TANGENT_SPACE");
                     }
@@ -1092,9 +1092,9 @@ namespace GameDevTV.RTS.Environment
                     if (mat.HasProperty("_UVDetailsMappingMask"))
                         mat.SetVector("_UVDetailsMappingMask", new Vector4(1f, 0f, 0f, 0f));
                     if (mat.HasProperty("_DetailAlbedoScale"))
-                        mat.SetFloat("_DetailAlbedoScale", mainGameSurface ? 1.15f : 1.0f);
+                        mat.SetFloat("_DetailAlbedoScale", mainGameSurface ? 0.75f : 1.0f);
                     if (mat.HasProperty("_DetailNormalScale"))
-                        mat.SetFloat("_DetailNormalScale", mainGameSurface ? 1.15f : 0.85f);
+                        mat.SetFloat("_DetailNormalScale", mainGameSurface ? 0.50f : 0.85f);
                     if (mat.HasProperty("_DetailSmoothnessScale"))
                         mat.SetFloat("_DetailSmoothnessScale", 0f);
                     mat.EnableKeyword("_DETAIL_MAP");

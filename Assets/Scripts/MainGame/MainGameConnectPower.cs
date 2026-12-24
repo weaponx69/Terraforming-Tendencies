@@ -67,6 +67,8 @@ namespace GameDevTV.RTS.MainGame
         public Action<int> CableLaid;
         /// <summary>Game layer: the job started, advanced, finished or was cancelled (refresh the progress label).</summary>
         public Action CableJobChanged;
+        /// <summary>Raised when only the cable status text changed; falls back to CableJobChanged when nothing listens.</summary>
+        public Action CableStatusTextChanged;
 
         int PowerReach() =>
             Research != null && Research.IsUnlocked(MainGameResearchId.LongerPowerReach) ? 3 : 2;
@@ -554,7 +556,10 @@ namespace GameDevTV.RTS.MainGame
             string now = CableStatusText();
             if (now == lastCableStatus) return;
             lastCableStatus = now;
-            CableJobChanged?.Invoke();
+            // Only the status text changed (e.g. the walk-out countdown ticks down every second). Rebuilding every
+            // ground cord here cost ~710 ms per tick; real job changes (start, lay, finish) still raise CableJobChanged.
+            if (CableStatusTextChanged != null) CableStatusTextChanged.Invoke();
+            else CableJobChanged?.Invoke();
         }
 
         void EndCableJob()

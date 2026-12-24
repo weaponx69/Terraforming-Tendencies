@@ -113,10 +113,23 @@ namespace GameDevTV.RTS.MainGame
         bool NuclearHere => CountTilesWhere(t => !t.Broken && (t.Building == MainGameBuildingId.Kilopower
             || t.Building == MainGameBuildingId.SmallReactor || t.Building == MainGameBuildingId.ColonyReactor)) > 0;
 
+        // Parsed stored-camp snapshots, keyed by sector and the exact JSON string they came from.
+        // The HUD asks for the global next action every refresh (0.33 s), and each camp plan used to
+        // re-parse every stored camp's full JSON, which cost ~13 ms per refresh (periodic frame hitch).
+        // SnapshotJson is always replaced with a new string when a camp changes, so a reference match is current.
+        static readonly System.Collections.Generic.Dictionary<MainGamePlanetSector, (string json, MainGameGameSnapshot snap)> parsedCampCache = new();
+
         static MainGameGameSnapshot ParseCamp(MainGamePlanetSector s)
         {
             if (s == null || string.IsNullOrEmpty(s.SnapshotJson)) return null;
-            try { return JsonUtility.FromJson<MainGameGameSnapshot>(s.SnapshotJson); }
+            if (parsedCampCache.TryGetValue(s, out var hit) && ReferenceEquals(hit.json, s.SnapshotJson))
+                return hit.snap;
+            try
+            {
+                var snap = JsonUtility.FromJson<MainGameGameSnapshot>(s.SnapshotJson);
+                parsedCampCache[s] = (s.SnapshotJson, snap);
+                return snap;
+            }
             catch { return null; }
         }
 
