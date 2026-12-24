@@ -2486,3 +2486,9 @@ Display only: awards, goal order, unlocks and research locks unchanged. Slice 2 
 - `CrisisSoundtrack.wav` and its `.meta` are fine (valid PCM, same import settings as the calm track); earlier logs show "Music crossfading to Crisis" firing, so the clip loads.
 - `AudioManager.IsCrisis` now also triggers on: Ship Grid or colony grid short of kW, a finished building not cabled to power, a scrammed reactor, the ship battery draining with under 48 h left, the power early warning, oxygen or drinking water under 3 weeks, a thirsty colonist, a broken building, Faith under 35, or an open crisis / early-warning situation window. Dust storm still takes priority; back to calm once all clear.
 - `ResumeMusic` now also resumes the current mood's track if the mood switched while music was paused.
+
+### Restart Reactor on the right-click menu — 2026-12-24 (Brian: "its saying that the player can right click and click restart reactor when that option is not there.")
+- Cause: the SCRAMMED marker and the BUILDINGS OFFLINE alert rows say "right-click: Restart Reactor", but right-clicks over UI are ignored, so right-clicking the marker or alert row did nothing. Also, when the right-click menu was taller than the space above the bottom HUD, the on-screen clamp pushed its top rows (title, Restart Reactor / Approve Repair) off the top of the screen.
+- `MainGameOfflineMarker.cs`: right-clicking the SCRAMMED / OFFLINE marker or an alert row now flies to the building and opens its right-click menu.
+- `BuildingContextMenuUI.cs`: a menu too tall for the free area now keeps its top on screen.
+- `BuildingContextMenuUI.RepairSignoff.cs`: if the building-tile lookup lands on a tile that isn't offline, it falls back to the offline building whose world object is the menu's target. The Restart Reactor button uses the same `ApproveRepair` sign-off as the alert-row button. Warning text and menu label both read "Restart Reactor".

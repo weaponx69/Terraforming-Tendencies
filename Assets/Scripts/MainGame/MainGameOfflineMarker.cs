@@ -3,6 +3,7 @@ using GameDevTV.RTS.Player;
 using GameDevTV.RTS.Units;
 using TMPro;
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.UI;
 
 namespace GameDevTV.RTS.MainGame
@@ -29,6 +30,21 @@ namespace GameDevTV.RTS.MainGame
         static readonly Color ScramText = new(1f, 0.62f, 0.25f, 1f);
         static readonly Color ScramPlate = new(0.18f, 0.08f, 0.01f, 1f);
         static readonly Color ApprovedText = new(1f, 0.86f, 0.35f, 1f);
+
+        /// <summary>
+        /// HGW-316: the SCRAMMED / OFFLINE marker and the BUILDINGS OFFLINE alert rows say "right-click: Restart Reactor",
+        /// but right-clicks over UI are ignored, so right-clicking them did nothing. Right-click now flies to the
+        /// building and opens its right-click menu, where Restart Reactor / Approve Repair is.
+        /// </summary>
+        sealed class OfflineRightClick : MonoBehaviour, IPointerClickHandler
+        {
+            public int Tile;
+            public void OnPointerClick(PointerEventData eventData)
+            {
+                if (eventData == null || eventData.button != PointerEventData.InputButton.Right) return;
+                FocusTile(Tile, openMenu: true);
+            }
+        }
 
         sealed class Marker
         {
@@ -285,6 +301,7 @@ namespace GameDevTV.RTS.MainGame
             h.childForceExpandHeight = true;
             int captured = tile;
             rgo.GetComponent<Button>().onClick.AddListener(() => FocusTile(captured));
+            rgo.AddComponent<OfflineRightClick>().Tile = captured; // HGW-316: right-click opens the building menu too
 
             var label = MakeText(rgo.transform, "Label", "", 17f, Color.white);
             label.alignment = TextAlignmentOptions.MidlineLeft;
@@ -463,6 +480,7 @@ namespace GameDevTV.RTS.MainGame
             btn.transition = Selectable.Transition.None;
             int capturedTile = tile;
             btn.onClick.AddListener(() => FocusTile(capturedTile, openMenu: true));
+            plateGo.AddComponent<OfflineRightClick>().Tile = capturedTile; // HGW-316
             var prt = plate.rectTransform;
             prt.anchorMin = Vector2.zero; prt.anchorMax = Vector2.one; prt.offsetMin = Vector2.zero; prt.offsetMax = Vector2.zero;
 

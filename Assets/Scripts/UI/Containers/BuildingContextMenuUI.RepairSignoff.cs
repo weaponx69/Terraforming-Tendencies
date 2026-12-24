@@ -1,5 +1,6 @@
 using GameDevTV.RTS.MainGame;
 using TMPro;
+using GameDevTV.RTS.Units;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -40,12 +41,14 @@ namespace GameDevTV.RTS.UI.Containers
             var col = ConnectColony;
             repairSignoffTile = -1;
             bool offline = false;
-            if (col != null && target != null && !pickingCrew && !previewingConnect
-                && MainGameController.Instance.TryResolveBuildingTile(target, out int tile)
-                && col.IsOfflineBuilding(tile))
+            if (col != null && target != null && !pickingCrew && !previewingConnect)
             {
-                repairSignoffTile = tile;
-                offline = true;
+                int tile = ResolveOfflineTile(col, target);
+                if (tile >= 0)
+                {
+                    repairSignoffTile = tile;
+                    offline = true;
+                }
             }
             repairSignoffInfo.gameObject.SetActive(offline);
             bool needs = offline && col.NeedsRepairSignoff(repairSignoffTile);
@@ -57,6 +60,24 @@ namespace GameDevTV.RTS.UI.Containers
             repairSignoffInfo.text = col.OfflineMarkerHeadline(repairSignoffTile) + "\n<size=85%>" + col.OfflineStatusLine(repairSignoffTile) + "</size>";
             FitLabelHeight(repairSignoffInfo, repairSignoffInfo.GetComponent<LayoutElement>(), 0f, 26f, 6f);
             if (needs) repairSignoffLabel.text = scram ? "Restart Reactor" : jury ? "Approve Full Repair" : "Approve Repair";
+        }
+
+        /// <summary>
+        /// HGW-316: the offline tile for this menu's building. Uses the usual building-tile lookup, and if that lands on
+        /// a tile that isn't offline (tall reactor meshes can resolve to a neighbour), falls back to the offline building
+        /// whose world object is this menu's target, so a scrammed reactor always gets its Restart Reactor button.
+        /// </summary>
+        static int ResolveOfflineTile(MainGameColony col, BaseBuilding target)
+        {
+            var ctrl = MainGameController.Instance;
+            if (ctrl.TryResolveBuildingTile(target, out int tile) && col.IsOfflineBuilding(tile)) return tile;
+            foreach (int offline in col.OfflineBuildingTiles())
+            {
+                if (ctrl.TryGetCell(offline, out Vector2Int cell)
+                    && MainGameOfflineMarker.BuildingOnCell(cell) == target)
+                    return offline;
+            }
+            return -1;
         }
 
         void OnRepairSignoffClicked()

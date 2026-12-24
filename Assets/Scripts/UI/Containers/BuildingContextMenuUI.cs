@@ -611,7 +611,9 @@ namespace GameDevTV.RTS.UI.Containers
         {
             float min = -canvasHeight * 0.5f + h + BottomHudMargin(canvasHeight);
             float max = canvasHeight * 0.5f - 8f;
-            return min > max ? -canvasHeight * 0.5f + h + 8f : min;
+            // HGW-316: pivot is the menu's top, so a min above max pushed the top rows (title, Restart Reactor /
+            // Approve Repair) off the top of the screen. Keep the top on screen and let the bottom run long instead.
+            return min > max ? max : min;
         }
 
         void ClampPanelOnScreen()
