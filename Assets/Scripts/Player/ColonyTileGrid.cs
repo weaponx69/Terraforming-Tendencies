@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using GameDevTV.RTS.Environment;
 using GameDevTV.RTS.Units;
 using UnityEngine;
 
@@ -38,26 +39,143 @@ namespace GameDevTV.RTS.Player
             new Vector2Int(0, +1),
         };
 
-        public static Vector2Int WorldToCell(Vector3 world)
+        // ---------------------------------------------------------------------------------------------------------
+        // Item 50 (Brian t749u, 2026-12-16): neat concept-art colony grid.
+        // Cells keep their axial (q, r) hex coordinates, so adjacency, distance, combos and every board rule are unchanged.
+        // Only the WORLD position changed: the old flat-topped hex layout pushed every odd column half a row (2.165 m)
+        // up in Z, so buildings zig-zagged. Now odd columns are un-staggered by OddColumnUnstagger and every cell centre
+        // sits on a crisp rectangular lattice: columns 3.75 m apart in X, rows 4.33 m apart in Z, in straight lines.
+        // ---------------------------------------------------------------------------------------------------------
+
+        /// <summary>X distance between neighbouring grid columns (1.5 × TileSize = 3.75 m).</summary>
+        public static float ColumnSpacing => TileSize * 1.5f;
+
+        /// <summary>Z distance between neighbouring grid rows (√3 × TileSize ≈ 4.33 m).</summary>
+        public static float RowSpacing => TileSize * Sqrt3;
+
+        /// <summary>Z shift applied to odd columns versus the old staggered hex layout (−2.165 m).</summary>
+        public const float OddColumnUnstagger = -TileSize * Sqrt3 * 0.5f;
+
+        /// <summary>Half the size of one aligned grid cell (x = half column, y = half row).</summary>
+        public static Vector2 CellHalfExtents => new Vector2(ColumnSpacing * 0.5f, RowSpacing * 0.5f);
+
+        /// <summary>floor(q / 2) for any sign of q.</summary>
+        static int FloorHalf(int q) => (q - (q & 1)) / 2;
+
+        /// <summary>Straight-line row index of a cell on the aligned lattice (cells in one row share the same Z).</summary>
+        public static int AlignedRow(Vector2Int cell) => cell.y + FloorHalf(cell.x);
+
+        /// <summary>Two cells share a grid column or a grid row, so a straight axis-aligned link joins them.</summary>
+        public static bool AreAxisAligned(Vector2Int a, Vector2Int b) => a.x == b.x || AlignedRow(a) == AlignedRow(b);
+
+        /// <summary>
+        /// Aligned rectangular centre of cell (q, r): the legacy staggered hex centre, with odd q columns moved by
+        /// <see cref="OddColumnUnstagger"/> so all columns line up.
+        /// </summary>
+        public static Vector3 AlignedCellCenter(Vector2Int cell, float y)
         {
-            float x = world.x;
-            float z = world.z;
-            float q = (2f / 3f * x) / TileSize;
-            float r = ((-1f / 3f) * x + (Sqrt3 / 3f) * z) / TileSize;
-            return AxialRound(q, r);
+            float x = ColumnSpacing * cell.x;
+            float z = TileSize * ((Sqrt3 / 2f) * cell.x + Sqrt3 * cell.y); // legacy staggered hex centre
+            if ((cell.x & 1) != 0) z += OddColumnUnstagger;                  // un-stagger odd columns
+            return new Vector3(x, y, z);
         }
 
-        public static Vector3 CellToWorld(Vector2Int cell, float y)
+        /// <summary>Same XZ snapped to the exact centre of the grid cell it is in; Y is kept.</summary>
+        public static Vector3 SnapToCellCenterXZ(Vector3 world) => AlignedCellCenter(WorldToCell(world), world.y);
+
+        /// <summary>Inverse of <see cref="AlignedCellCenter"/>: nearest aligned cell (rectangular cells, 3.75 × 4.33 m).</summary>
+        public static Vector2Int WorldToCell(Vector3 world)
         {
-            float x = TileSize * (1.5f * cell.x);
-            float z = TileSize * ((Sqrt3 / 2f) * cell.x + Sqrt3 * cell.y);
-            return new Vector3(x, y, z);
+            int q = Mathf.RoundToInt(world.x / ColumnSpacing);
+            int row = Mathf.RoundToInt(world.z / RowSpacing);
+            return new Vector2Int(q, row - FloorHalf(q));
+        }
+
+        /// <summary>World centre of a cell. Item 50: always the aligned (un-staggered) lattice centre.</summary>
+        public static Vector3 CellToWorld(Vector2Int cell, float y) => AlignedCellCenter(cell, y);
+
+        /// <summary>Cell center with Y from planet Terrain (or 0 if none).</summary>
+        public static Vector3 CellToWorldOnGround(Vector2Int cell)
+        {
+            Vector3 p = CellToWorld(cell, 0f);
+            p.y = SampleGroundY(p);
+            return p;
+        }
+
+        /// <summary>Hex center Y from highest ground sample in the cell (slopes / hill pads).</summary>
+        public static Vector3 CellToWorldOnHighestGround(Vector2Int cell)
+        {
+            Vector3 center = CellToWorld(cell, 0f);
+            center.y = HighestGroundYInCell(cell);
+            return center;
+        }
+
+        /// <summary>Max terrain Y sampled across the hex (center + inner + rim).</summary>
+        public static float HighestGroundYInCell(Vector2Int cell)
+        {
+            Vector3 center = CellToWorld(cell, 0f);
+            float y = SampleGroundY(center);
+            SampleHexRingY(center, TileSize * 0.42f, ref y);
+            SampleHexRingY(center, TileSize * 0.88f, ref y);
+            return y;
+        }
+
+        /// <summary>Peak − valley inside the hex — used to avoid hillside build suggests.</summary>
+        public static float HexLocalSlopeMeters(Vector2Int cell)
+        {
+            Vector3 center = CellToWorld(cell, 0f);
+            float minY = SampleGroundY(center);
+            float maxY = minY;
+            AccumulateHexRingSlope(center, TileSize * 0.42f, ref minY, ref maxY);
+            AccumulateHexRingSlope(center, TileSize * 0.88f, ref minY, ref maxY);
+            return maxY - minY;
+        }
+
+        static void SampleHexRingY(Vector3 center, float radius, ref float maxY)
+        {
+            for (int i = 0; i < 6; i++)
+            {
+                float a = i * Mathf.PI / 3f;
+                var sample = center + new Vector3(Mathf.Cos(a) * radius, 0f, Mathf.Sin(a) * radius);
+                maxY = Mathf.Max(maxY, SampleGroundY(sample));
+            }
+        }
+
+        static void AccumulateHexRingSlope(Vector3 center, float radius, ref float minY, ref float maxY)
+        {
+            for (int i = 0; i < 6; i++)
+            {
+                float a = i * Mathf.PI / 3f;
+                var sample = center + new Vector3(Mathf.Cos(a) * radius, 0f, Mathf.Sin(a) * radius);
+                float sy = SampleGroundY(sample);
+                minY = Mathf.Min(minY, sy);
+                maxY = Mathf.Max(maxY, sy);
+            }
+        }
+
+        /// <summary>Ground height: the terrain, or the Starship's level landing pad where it fills a low spot under the hull.</summary>
+        public static float SampleGroundY(Vector3 worldPos)
+        {
+            float y = SampleTerrainY(worldPos);
+            if (StarshipCommandPostMesh.LandingPadHeightAt(worldPos, out float py) && py > y) y = py;
+            return y;
+        }
+
+        /// <summary>Bare terrain height (visible mesh), ignoring the Starship landing pad.</summary>
+        public static float SampleTerrainY(Vector3 worldPos)
+        {
+            if (PlanetGenerator.Instance != null)
+                return PlanetGenerator.Instance.SampleGroundY(worldPos);
+            return worldPos.y;
         }
 
         public static Vector3 SnapToTile(Vector3 world)
         {
             Vector2Int cell = WorldToCell(world);
-            return CellToWorld(cell, world.y);
+            Vector3 p = CellToWorld(cell, world.y);
+            if (PlanetGenerator.Instance != null)
+                p.y = PlanetGenerator.Instance.SampleGroundY(p);
+            return p;
         }
 
         public static float HorizontalDistSq(Vector3 a, Vector3 b)
@@ -125,7 +243,14 @@ namespace GameDevTV.RTS.Player
 
             stickyCell = chosen;
             joinCount = CountOrthogonalNeighbors(chosen, occupied);
-            return CellToWorld(chosen, rawWorld.y);
+            return CellToWorldOnGround(chosen);
+        }
+
+        /// <summary>Keep XZ, set Y from planet height field (mesh / SampleGroundY).</summary>
+        public static Vector3 ApplyGroundY(Vector3 world)
+        {
+            world.y = SampleGroundY(world);
+            return world;
         }
 
         /// <summary>Stateless snap for final place / CanHandle (no hysteresis).</summary>
@@ -182,6 +307,9 @@ namespace GameDevTV.RTS.Player
             return rawCell;
         }
 
+        /// <summary>Cells exactly <paramref name="radius"/> hexes from <paramref name="center"/>.</summary>
+        public static IEnumerable<Vector2Int> HexRing(Vector2Int center, int radius) => CellsInRing(center, radius);
+
         private static IEnumerable<Vector2Int> CellsInRing(Vector2Int center, int radius)
         {
             if (radius <= 0)
@@ -220,8 +348,17 @@ namespace GameDevTV.RTS.Player
             return new Vector2Int(qi, ri);
         }
 
+        static int occupiedCellsFrame = -1;
+        static Owner occupiedCellsOwner;
+        static HashSet<Vector2Int> occupiedCellsCache;
+
         public static HashSet<Vector2Int> GetOccupiedCells(Owner owner)
         {
+            if (occupiedCellsCache != null
+                && occupiedCellsOwner == owner
+                && occupiedCellsFrame == Time.frameCount)
+                return occupiedCellsCache;
+
             var set = new HashSet<Vector2Int>();
             foreach (var b in BaseBuilding.ActiveBuildings)
             {
@@ -237,6 +374,9 @@ namespace GameDevTV.RTS.Player
                     continue;
                 set.Add(WorldToCell(b.transform.position));
             }
+            occupiedCellsFrame = Time.frameCount;
+            occupiedCellsOwner = owner;
+            occupiedCellsCache = set;
             return set;
         }
 

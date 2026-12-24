@@ -34,7 +34,15 @@ namespace GameDevTV.RTS.Player
         #pragma warning restore 0414
 
         // ── Public event ───────────────────────────────────────────────────────────
-        public enum GameOverReason { LifeSupport, Resources, MachineryFailure, HousingShortage, ColonyActFailed }
+        public enum GameOverReason
+        {
+            LifeSupport,
+            Resources,
+            MachineryFailure,
+            HousingShortage,
+            ColonyActFailed,
+            MainGameContractCancelled
+        }
 
         public static event System.Action<GameOverReason> OnGameOver;
         public static event System.Action OnVictory;
@@ -46,6 +54,9 @@ namespace GameDevTV.RTS.Player
 
         // ── State ──────────────────────────────────────────────────────────────────
         private bool gameOverTriggered;
+
+        /// <summary>New run in the same Play session (MainGame playtest bootstrap).</summary>
+        public void ResetForNewRun() => gameOverTriggered = false;
         private bool isPlanetGenerated;
         private static bool isQuitting;
 

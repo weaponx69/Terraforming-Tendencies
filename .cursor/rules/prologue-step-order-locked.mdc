@@ -1,0 +1,53 @@
+---
+description: Locked main-run / prologue design steps 0–6 — do not reorder them.
+alwaysApply: true
+---
+
+# Prologue / main-run step order (LOCKED)
+
+The owner asked on 2026-12-01 why the Ice Aquifer step and the Habitat step keep breaking, and asked that this order be recorded as permanent so it does not keep getting changed. It is **locked**. Do not reorder, remove, or merge these design steps (0–6). Do not change the step-advance announcements or the second-ice hold to make some other feature fit. New gates belong *inside* the existing step (the Deep-Core Mining Laser already gates the end of step 2) unless Brian explicitly approves a change.
+
+Canonical write-up (same text) in [`PROJECT_KNOWLEDGE.md`](../../PROJECT_KNOWLEDGE.md) and [`AGENTS.md`](../../AGENTS.md) — **Prologue / main-run step order (LOCKED)**.
+
+Canonical code (read; do not “simplify” advance, announcements, or the hold):
+
+- `Assets/Scripts/MainGame/MainGameColony.cs` — `StoryCheck`, `StepIsComplete`, `ShouldHoldSecondaryIce`, `ObjectiveText`
+- `Assets/Scripts/MainGame/MainGameGuidance.cs` — `ActionHint`, `StepAdvancedNarration`, `SurveyCompleteHint`, `SurveyTeamHoldWarning`
+- `Assets/Scripts/MainGame/MainGameController.cs` — `StoryCheckAndAnnounce` (used from `RefreshHandUnlocks` when step 2 can advance)
+- `Assets/Scripts/MainGame/MainGameConstruction.cs` — must call `StoryCheckAndAnnounce`, never `StoryCheck(new List<string>())` on a path that can leave step 2
+
+## Locked order (verified from current code)
+
+`MainGameData.MainGameSteps = 6`.
+
+0. Find first ice — `AnyRevealedIce()`. Unlocks Ice Aquifer (card **Water Ice Aquifer**). Announcement: “Ice found. The corporation unlocked Ice Aquifer cards.”
+1. First Ice Aquifer — `AnyCompleteAquiferReachingIce()` (finished Ice Aquifer within `HarvestRange` 3 tiles of revealed ice; 16 materials, 2 build weeks). Unlocks Atmosphere Processor. Announcement: “First drill online. Build and power the Atmosphere Processor, then a Deep-Core Mining Laser.”
+2. Atmosphere Processor, then the Deep-Core Mining Laser gate. `StepIsComplete(2)` is `AnyPoweredOxygen()`, but `StoryCheck` does **not** leave step 2 until `HasFinishedMaterialsMine()` is also true. That gate stays on step 2; do not invent a new step number for it. Deep-Core: `MineMineralCost` 12, `MineHarvestPerWeek` 8, on a surveyed Minerals pad. On advance: unlock Habitat Domes; start the shuttle countdown `ShuttleLandWeek = Week + MainGameShuttleWeeks` (3). Announcement: “Deep-Core is online. Place Habitat Domes until you have 20 beds for the shuttle crew. Second ice stays hidden until those beds are ready.” This note **must** be shown (`StoryCheckAndAnnounce`). Do not discard the `StoryCheck` log.
+3. Habitat Domes until `TotalBeds() >= 20` (10 beds each, 12 materials, 1 build week; card **Modular Habitat Dome**; Command Post bunks are not beds). Unlocks Solar Array, Windmill, Solar Greenhouse, Urban Green Commons; then `EnsureSecondIceSurveyTarget()`. Announcement: “Shuttle window handled. Survey and drill the second ice field.”
+4. Second Ice Aquifer — `SecondIceDrill()` (finished Ice Aquifer reaching non-first ice, within 3 tiles of the new ice). Leaving step 4 also needs `PowerBesideOxygen()` (Windmill or Solar Array within 2 hex of the Atmosphere Processor). Then `StormLandWeek = Week + MainGameStormWeeks` (2). Announcement: “Second drill done. Storm incoming: storm power, stock AIR, protect Faith.”
+5. Dust storm — `Week >= StormLandWeek + MainGameStormWeeks` (2) and `Oxygen > 0`. Then step 6, “Storm survived. Contract complete.”
+
+**Second-ice hold:** `ShouldHoldSecondaryIce` is true for non-first ice while `MainGameStep < 4`. Surveys must not reveal that pad. An early Survey Team must tell the player what to build first (`SurveyCompleteHint` / `SurveyTeamHoldWarning`). No silent “keep exploring,” no false “ice found.”
+
+## Never
+
+- Reorder, remove, or merge steps 0–6
+- Move the Deep-Core Mining Laser off the end of step 2, or skip Habitat Domes (20 beds) on the way to second ice
+- Release the second-ice hold (`ShouldHoldSecondaryIce`) before step 4
+- Call `StoryCheck(new List<string>())` on a path that can advance step 2 → 3 (that swallowed the Habitat announcement once already)
+- Drop or rewrite `StepAdvancedNarration` so the Habitat / second-ice warning disappears
+- Let a Survey Team finish during the hold with only “keep exploring” or a false “ice found”
+- Change `IceConsumedPerWeek`, aquifer harvest formulas, or Command Post seating as a side effect of step-order work
+
+## Regression checklist
+
+- When the Deep-Core Mining Laser finishes, the step-advance note shows (place Habitat Domes; second ice stays hidden until 20 beds)
+- The step 3 hint and objective tell the player to place Habitat Domes until beds reach 20, and that second ice stays hidden until then
+- Second ice stays held until `TotalBeds() >= 20` and the run is on step 4
+- A Survey Team sent early explains what to build first
+
+Tests in `Assets/Scripts/Tests/MainGameColonyTests.cs`: `Guidance_Step3_TellsPlayerToBuildHabitatsAndThatSecondIceIsHeld`, `ShouldHoldSecondaryIce_StillHoldsOnStep3UntilBedsReady`, `SurveyCompleteHint_WhileHabitatsNeeded_TellsPlayerToBuildDomes`, `SurveyCompleteHint_WhileDeepCoreNeeded_TellsPlayerTheGate`, `SurveyCompleteHint_AfterStep4_DoesNotClaimHold`, `SurveyCompleteHint_OpeningIceHunt_DoesNotClaimSecondIceHold`.
+
+## If you touch StoryCheck or guidance for any other reason
+
+Leave this order, the announcements, and the hold unchanged. Owner must explicitly unlock this before any of it changes.

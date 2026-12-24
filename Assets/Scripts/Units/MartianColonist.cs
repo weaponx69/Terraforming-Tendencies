@@ -213,31 +213,8 @@ namespace GameDevTV.RTS.Units
                 }
             }
 
-            // Tube path detection: check if walking along any connected PowerNodes (tubes)
-            bool insideTube = false;
-            var allPowerNodes = FindObjectsByType<PowerNode>(FindObjectsInactive.Exclude);
-            HashSet<string> checkedPairs = new HashSet<string>();
-            foreach (var node in allPowerNodes)
-            {
-                if (node == null) continue;
-                foreach (var neighbor in node.ConnectedNodes)
-                {
-                    if (neighbor == null) continue;
-                    string key = node.GetHashCode() < neighbor.GetHashCode() 
-                        ? $"{node.GetHashCode()}_{neighbor.GetHashCode()}" 
-                        : $"{neighbor.GetHashCode()}_{node.GetHashCode()}";
-                    if (checkedPairs.Contains(key)) continue;
-                    checkedPairs.Add(key);
-
-                    float distToTube = DistanceToSegment(transform.position, node.transform.position, neighbor.transform.position);
-                    if (distToTube <= 1.5f) // Within tube radius!
-                    {
-                        insideTube = true;
-                        break;
-                    }
-                }
-                if (insideTube) break;
-            }
+            // Brian t685u: the automatic power tube is gone, so walking the line between two connected
+            // power nodes is normal outdoor walking (normal oxygen use and speed).
 
             bool inLifeSupport = false;
             var nodes = FindObjectsByType<GameDevTV.RTS.Environment.LifeSupportNode>(FindObjectsInactive.Exclude);
@@ -253,23 +230,7 @@ namespace GameDevTV.RTS.Units
             // Apply tech level parameters
             bool solidTech = GameDevTV.RTS.Player.BlueprintDraftManager.TubesAreSolid;
 
-            if (insideTube)
-            {
-                // Inflatable tubes leak slightly (0.3/s), Solid tubes seal perfectly (0.0/s)
-                float depletionRate = solidTech ? 0f : 0.3f;
-                CurrentOxygen = Mathf.Max(CurrentOxygen - depletionRate * Time.deltaTime, 0f);
-                if (CurrentOxygen <= 0f && commandable != null)
-                {
-                    commandable.TakeDamage(Mathf.RoundToInt(20f * Time.deltaTime));
-                }
-
-                // Speed boost inside solid pressurized tubes
-                if (agent != null)
-                {
-                    agent.speed = solidTech ? 12f : 7f; 
-                }
-            }
-            else if (!inLifeSupport)
+            if (!inLifeSupport)
             {
                 // Spacesuits are unlocked by default: Flimsy (2.0/s) vs Armored/Solid (0.5/s)
                 float depletionRate = solidTech ? 0.5f : 2.0f;
@@ -448,48 +409,6 @@ namespace GameDevTV.RTS.Units
             }
             else
             {
-                // Check if currently inside a tube to show custom text
-                bool insideTube = false;
-                var allPowerNodes = FindObjectsByType<PowerNode>(FindObjectsInactive.Exclude);
-                HashSet<string> checkedPairs = new HashSet<string>();
-                foreach (var node in allPowerNodes)
-                {
-                    if (node == null) continue;
-                    foreach (var neighbor in node.ConnectedNodes)
-                    {
-                        if (neighbor == null) continue;
-                        string key = node.GetHashCode() < neighbor.GetHashCode() 
-                            ? $"{node.GetHashCode()}_{neighbor.GetHashCode()}" 
-                            : $"{neighbor.GetHashCode()}_{node.GetHashCode()}";
-                        if (checkedPairs.Contains(key)) continue;
-                        checkedPairs.Add(key);
-
-                        float distToA = Vector3.Distance(transform.position, node.transform.position);
-                        float distToB = Vector3.Distance(transform.position, neighbor.transform.position);
-                        if (distToA > 4.5f && distToB > 4.5f && DistanceToSegment(transform.position, node.transform.position, neighbor.transform.position) <= 1.5f)
-                        {
-                            insideTube = true;
-                            break;
-                        }
-                    }
-                    if (insideTube) break;
-                }
-
-                if (insideTube)
-                {
-                    string tType = solidTech ? "Solid" : "Inflatable";
-                    if (isStarving)
-                    {
-                        trackerText.text = $"{emoji} {title} [Starving in {tType} Tube] (O2: {o2Percent}% ⚠️)";
-                        trackerText.color = Color.red;
-                    }
-                    else
-                    {
-                        trackerText.text = $"{emoji} {title} [Inside {tType} Tube] (O2: {o2Percent}%)";
-                        trackerText.color = Color.blue;
-                    }
-                }
-                else
                 {
                     string sType = solidTech ? "Solid Suit" : "Flimsy Suit";
                     if (isStarving)

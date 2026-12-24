@@ -54,13 +54,15 @@ namespace GameDevTV.RTS.UI.Containers
             // timeScale is 0 during this overlay — still allow Enter/Space/click via unscaled input.
             if (!IsVisible) return;
 
-            if (Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter) || Input.GetKeyDown(KeyCode.Space))
+            var kb = UnityEngine.InputSystem.Keyboard.current;
+            if (kb != null && (kb.enterKey.wasPressedThisFrame || kb.numpadEnterKey.wasPressedThisFrame || kb.spaceKey.wasPressedThisFrame))
             {
                 OnPrimaryClicked();
                 return;
             }
 
-            if (Input.GetMouseButtonDown(0) && primaryButton != null && IsPointerOverPrimaryButton())
+            var mouse = UnityEngine.InputSystem.Mouse.current;
+            if (mouse != null && mouse.leftButton.wasPressedThisFrame && primaryButton != null && IsPointerOverPrimaryButton())
             {
                 OnPrimaryClicked();
             }
@@ -343,16 +345,10 @@ namespace GameDevTV.RTS.UI.Containers
             Camera eventCam = canvas != null && canvas.renderMode != RenderMode.ScreenSpaceOverlay
                 ? canvas.worldCamera
                 : null;
-            return RectTransformUtility.RectangleContainsScreenPoint(rt, Input.mousePosition, eventCam);
+            return RectTransformUtility.RectangleContainsScreenPoint(rt, UnityEngine.InputSystem.Mouse.current != null ? UnityEngine.InputSystem.Mouse.current.position.ReadValue() : new Vector2(-1f, -1f), eventCam);
         }
 
-        private static void EnsureEventSystem()
-        {
-            if (EventSystem.current != null) return;
-            var es = new GameObject("EventSystem");
-            es.AddComponent<EventSystem>();
-            es.AddComponent<StandaloneInputModule>();
-        }
+        private static void EnsureEventSystem() => GameDevTV.RTS.UI.UiPlaythroughUtil.EnsureEventSystem();
 
         private void EnsurePanelBuilt()
         {

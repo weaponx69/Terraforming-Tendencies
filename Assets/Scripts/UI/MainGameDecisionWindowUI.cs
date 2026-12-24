@@ -1,0 +1,1806 @@
+using System;
+using System.Collections.Generic;
+using GameDevTV.RTS.MainGame;
+using GameDevTV.RTS.UI.Containers;
+using TMPro;
+using UnityEngine;
+using UnityEngine.UI;
+
+namespace GameDevTV.RTS.UI
+{
+    /// <summary>
+    /// Frostpunk 2-style interactive decision windows (Hunger, Sickness, The Dust Storm Draws Near,
+    /// Colonists on the Way, Scientific Discovery) plus the Cross-Site Crisis Alert Banner.
+    /// Choices start normal game actions (playing a card from hand, opening Starship interior,
+    /// approving repair sign-offs, opening Research Picker) and NEVER bypass research locks.
+    /// </summary>
+    public sealed class MainGameDecisionWindowUI : MonoBehaviour
+    {
+        public static MainGameDecisionWindowUI Instance { get; private set; }
+        public static bool IsOpen => Instance != null && Instance.modalRoot != null && Instance.modalRoot.activeSelf;
+
+        // Palette: Bold navy aesthetic (no rainbow strip), dark urgent vs light corporate dispatch vs celebratory discovery
+        static readonly Color BackdropColor = new(0.02f, 0.04f, 0.08f, 0.74f);
+
+        static readonly Color DarkCardBg = new(0.059f, 0.102f, 0.180f, 0.98f);       // #0F1A2E
+        static readonly Color DarkCardBorder = new(0.141f, 0.227f, 0.369f, 1f);      // #243A5E
+        static readonly Color DarkDivider = new(0.133f, 0.212f, 0.329f, 0.9f);       // #223654
+        static readonly Color DarkStatusBg = new(0.102f, 0.153f, 0.251f, 0.95f);     // #1A2740
+        static readonly Color DarkBodyText = new(0.84f, 0.89f, 0.95f, 1f);
+        static readonly Color DarkSiteText = new(0.49f, 0.60f, 0.75f, 1f);
+        static readonly Color DarkBtnPrimary = new(0.114f, 0.267f, 0.463f, 1f);      // #1D4476
+        static readonly Color DarkBtnSecondary = new(0.082f, 0.157f, 0.271f, 1f);    // #152845
+        static readonly Color DarkBtnDefer = new(0.071f, 0.125f, 0.220f, 1f);        // #122038
+        static readonly Color DarkBtnBorder = new(0.22f, 0.36f, 0.55f, 0.95f);
+
+        static readonly Color LightCardBg = new(0.863f, 0.898f, 0.949f, 0.99f);      // #DCE5F2
+        static readonly Color LightCardBorder = new(0.58f, 0.68f, 0.80f, 1f);        // #94ADC9
+        static readonly Color LightDivider = new(0.71f, 0.78f, 0.86f, 1f);
+        static readonly Color LightStatusBg = new(0.784f, 0.839f, 0.910f, 1f);       // #C8D6E8
+        static readonly Color LightTitleText = new(0.055f, 0.106f, 0.188f, 1f);      // #0E1B30
+        static readonly Color LightBodyText = new(0.12f, 0.19f, 0.30f, 1f);
+        static readonly Color LightSiteText = new(0.28f, 0.39f, 0.53f, 1f);
+        static readonly Color LightBtnPrimary = new(0.102f, 0.239f, 0.431f, 1f);     // #1A3D6E
+        static readonly Color LightBtnSecondary = new(0.941f, 0.961f, 0.988f, 1f);   // #F0F5FC
+        static readonly Color LightBtnBorder = new(0.56f, 0.66f, 0.78f, 1f);
+
+        static readonly Color DiscCardBg = new(0.063f, 0.137f, 0.251f, 0.98f);       // #102340
+        static readonly Color DiscCardBorder = new(0.220f, 0.620f, 0.890f, 0.95f);   // #389EE3
+        static readonly Color DiscStatusBg = new(0.086f, 0.200f, 0.361f, 0.95f);
+
+        static readonly Color AccentHunger = new(0.910f, 0.608f, 0.235f, 1f);        // #E89B3C
+        static readonly Color AccentSickness = new(0.259f, 0.647f, 0.961f, 1f);      // #42A5F5
+        static readonly Color AccentDustStorm = new(0.902f, 0.408f, 0.188f, 1f);     // #E66830
+        static readonly Color AccentDispatch = new(0.173f, 0.322f, 0.510f, 1f);      // #2C5282
+        static readonly Color AccentDiscovery = new(0.220f, 0.741f, 0.973f, 1f);     // #38BDF8
+        static readonly Color DiscoveryKickerGold = new(0.965f, 0.784f, 0.373f, 1f); // #F6C85F
+
+        static readonly Color CaptionPrimaryDark = new(0.45f, 0.73f, 0.92f, 1f);
+        static readonly Color CaptionSecondaryDark = new(0.55f, 0.65f, 0.78f, 1f);
+        static readonly Color CaptionWarnDark = new(0.89f, 0.46f, 0.40f, 1f);
+        static readonly Color CaptionPrimaryLight = new(0.17f, 0.34f, 0.54f, 1f);
+        static readonly Color CaptionSecondaryLight = new(0.32f, 0.42f, 0.55f, 1f);
+        static readonly Color CaptionWarnLight = new(0.76f, 0.26f, 0.22f, 1f);
+
+        struct ChoiceSpec
+        {
+            public string Label;
+            public string Caption;
+            public bool Interactable;
+            public bool IsPrimary;
+            public bool IsDeferWarning;
+            public Action OnClick;
+        }
+
+        Canvas canvas;
+        GameObject modalRoot;
+        Image cardBorderImg;
+        Image cardBgImg;
+        Image topAccentImg;
+        RawImage artImage;
+        TextMeshProUGUI kickerText;
+        TextMeshProUGUI titleText;
+        TextMeshProUGUI siteText;
+        Image dividerImg;
+        TextMeshProUGUI bodyText;
+        Image statusBgImg;
+        Image statusAccentImg;
+        TextMeshProUGUI statusText;
+
+        readonly Button[] choiceButtons = new Button[5];
+        readonly Image[] choiceBgImgs = new Image[5];
+        readonly Image[] choiceBorderImgs = new Image[5];
+        readonly TextMeshProUGUI[] choiceLabels = new TextMeshProUGUI[5];
+        readonly TextMeshProUGUI[] choiceCaptions = new TextMeshProUGUI[5];
+        readonly GameObject[] choiceBlocks = new GameObject[5];
+        readonly Action[] choiceActions = new Action[5];
+
+        // "Go to site" button on a window that belongs to a camp other than the one in view.
+        GameObject goSiteRoot;
+        TextMeshProUGUI goSiteLabel;
+
+        // A choice that needs the event camp's own board / build menu switches there first; the follow-up runs after the load.
+        static int pendingSite = -1;
+        static string pendingCardSearch;
+        static string pendingCardDisplay;
+        static bool pendingStarship;
+        static float pendingSince;
+        static float pendingSiteArrived = -1f;
+
+        // Cross-site alert banner
+        GameObject remoteBannerRoot;
+        Image remoteAccentImg;
+        TextMeshProUGUI remoteTitleText;
+        TextMeshProUGUI remoteSubText;
+        Button remoteGoBtn;
+        TextMeshProUGUI remoteGoLabel;
+        Button remoteDismissBtn;
+        MainGameDecisionWindowEntry shownRemoteCrisis;
+
+        MainGameDecisionWindowEntry currentEntry;
+        bool isPreviewMode;
+        // Best Power Routing shown as a situation window (Brian 2026-12-24: "its supposed to be in a situation window
+        // instead of a window off to the side"). Player-opened, not queued, never saved.
+        bool routingWindowOpen;
+        int routingWindowFocus = -1;
+        string routingWindowNote = "";
+
+        /// <summary>Open Best Power Routing in the situation window (Power panel, building right-click, forecast card).</summary>
+        bool routingWindowAuto;
+        bool routingWindowQueued;
+        public static bool IsRoutingWindowOpen => Instance != null && Instance.routingWindowOpen && IsOpen;
+
+        public static void OpenBestPowerRouting(int focusTile, bool autoPopup = false)
+        {
+            EnsureAttached();
+            if (Instance == null) return;
+            var col = MainGameController.Instance != null ? MainGameController.Instance.Colony : null;
+            if (col == null || !MainGameController.IsActive) return;
+            Instance.routingWindowOpen = true;
+            Instance.routingWindowAuto = autoPopup;
+            Instance.routingWindowFocus = focusTile;
+            Instance.routingWindowNote = "";
+            Instance.isPreviewMode = false;
+            // A real situation card that is open stays queued-open in the colony and comes back after this closes.
+            Instance.PresentWindow(col, new MainGameDecisionWindowEntry
+            {
+                kind = (int)MainGameEventCardKind.PowerWarning,
+                siteIndex = col.ActiveCampIndex
+            });
+        }
+
+        void CloseRoutingWindow()
+        {
+            if (routingWindowQueued) col_CompleteQueued();
+            if (routingWindowAuto) MainGamePowerAdvisorUI.NotePowerSituationClosed();
+            routingWindowAuto = false;
+            routingWindowOpen = false;
+            routingWindowNote = "";
+            CloseModal(releaseClock: true);
+        }
+
+        /// <summary>Closes a queued battery-drain warning that was shown as the combined power situation window.</summary>
+        void col_CompleteQueued()
+        {
+            var col = MainGameController.Instance != null ? MainGameController.Instance.Colony : null;
+            routingWindowQueued = false;
+            col?.CompleteOpenDecisionWindow(deferred: true);
+        }
+
+        void BuildBestPowerRoutingContent(MainGameColony col, List<ChoiceSpec> choices)
+        {
+            artImage.texture = LoadArt("event_art_dust_storm");
+            kickerText.text = "POWER SITUATION";
+            string batteryWhy = "";
+            bool batteryWarning = col != null && col.EarlyPowerWarningActive(out batteryWhy);
+            bool labDark = col != null && col.UnpoweredScienceLabTile() >= 0;
+            titleText.text = batteryWarning ? (labDark ? "POWER IS RUNNING SHORT" : "SHIP BATTERY IS DRAINING") : "BEST POWER ROUTING";
+            siteText.text = MainGameUiText.SanitizeForTmp((col != null ? col.SiteDisplayName(col.ActiveCampIndex) : "Landing Basin").ToUpperInvariant());
+            var advice = col != null ? col.BestPowerRouting(routingWindowFocus) : null;
+            var sb = new System.Text.StringBuilder();
+            if (col != null)
+            {
+                int pct = col.ShipBatteryPercent;
+                double bh = col.ShipBatteryHoursLeft();
+                sb.Append($"Ship battery {pct}%");
+                if (bh >= 0) sb.Append($", about {MainGameColony.FormatEventCountdown((float)bh)} left at the current draw");
+                sb.Append('.');
+                if (batteryWarning && !string.IsNullOrEmpty(batteryWhy)) sb.Append(' ').Append(batteryWhy);
+                if (col.SolarDarkened) sb.Append(" Dust storm: Solar Arrays make 0 kW until it passes.");
+                var fc = col.BuildPowerForecast();
+                if (fc.Show && !string.IsNullOrEmpty(fc.Detail)) sb.Append(' ').Append(fc.Detail);
+                sb.Append("\n\n");
+            }
+            if (advice != null)
+            {
+                if (!string.IsNullOrEmpty(advice.Headline)) sb.Append(advice.Headline.Replace("BEST POWER ROUTING: ", "")).Append("\n\n");
+                int shown = 0;
+                foreach (var w in advice.Why)
+                {
+                    if (shown++ >= 4) break;
+                    sb.Append("- ").Append(w).Append('\n');
+                }
+            }
+            if (col != null && col.BestRouteQueueCount > 0)
+                sb.Append($"\n{col.BestRouteQueueCount} cable run(s) queued for the cord crew.");
+            bodyText.text = MainGameUiText.SanitizeForTmp(sb.ToString().TrimEnd());
+            statusText.text = MainGameUiText.SanitizeForTmp(routingWindowNote.Length > 0 ? routingWindowNote
+                : "The cord crew walks out and lays every new cable in continuous real time.");
+
+            bool has = col != null && col.HasBestPowerRouteFix(routingWindowFocus);
+            if (has)
+            {
+                string label = col.BestPowerRouteButtonLabel(routingWindowFocus);
+                choices.Add(new ChoiceSpec
+                {
+                    Label = (string.IsNullOrEmpty(label) ? "Apply Best Power Route" : label).ToUpperInvariant(),
+                    Caption = "Sends the cord crew to cable idle generators, unpowered buildings and split grids to the grid that needs them.",
+                    Interactable = true,
+                    IsPrimary = true,
+                    OnClick = () => RoutingApply(-1)
+                });
+            }
+            // Power generation choices from the old battery-drain card (card placement only; research locks unchanged).
+            if (col != null)
+            {
+                int room = choiceButtons.Length - 1; // leave CLOSE
+                void Gen(MainGameBuildingId id, string search, string display, string label, string caption)
+                {
+                    if (choices.Count >= room) return;
+                    var ch = EarlyBuildChoice(col, id, search, display, label, caption, false);
+                    if (!ch.Interactable) return; // locked by research, not in hand, or not in cargo: don't offer it
+                    ch.OnClick = () => { CloseRoutingWindow(); ExecuteCardChoice(col, search, display); };
+                    choices.Add(ch);
+                }
+                Gen(MainGameBuildingId.WindTurbine, "Windmill", "Windmill", "BUILD WINDMILL GENERATOR",
+                    "Selects the Windmill card from hand (storm-proof power). Cable it to the grid that needs it.");
+                Gen(MainGameBuildingId.Kilopower, "Kilopower", "Kilopower Unit", "DEPLOY KILOPOWER UNIT",
+                    "Selects your Kilopower Unit card from ship cargo (storm-proof power).");
+                if (!col.SolarDarkened)
+                    Gen(MainGameBuildingId.Solar, "Solar Array", "Solar Array", "BUILD SOLAR ARRAY",
+                        "Selects the Solar Array card from hand (no power during dust storms).");
+            }
+            choices.Add(new ChoiceSpec
+            {
+                Label = "CLOSE",
+                Caption = has ? "Leave the power grid as it is for now." : "Nothing needs rerouting right now.",
+                Interactable = true,
+                OnClick = CloseRoutingWindow
+            });
+        }
+
+        void RoutingApply(int fixIndex)
+        {
+            var ctrl = MainGameController.Instance;
+            var col = ctrl != null ? ctrl.Colony : null;
+            if (col == null) { CloseRoutingWindow(); return; }
+            bool applied;
+            MainGameBuildingId buildToPlace;
+            string msg;
+            if (fixIndex < 0)
+                applied = col.ApplyBestPowerRoute(routingWindowFocus, out buildToPlace, out msg);
+            else
+            {
+                var advice = col.BestPowerRouting(routingWindowFocus);
+                if (fixIndex >= advice.Fixes.Count) { CloseRoutingWindow(); return; }
+                applied = col.ApplyPowerFix(advice.Fixes[fixIndex], out buildToPlace, out msg);
+            }
+            MainGamePowerCableVisuals.Refresh(ctrl);
+            MainGamePowerPanelUI.RefreshNow();
+            if (!string.IsNullOrEmpty(msg)) MainGameHUD.Instance?.PrependNote(msg);
+            if (!applied && buildToPlace != MainGameBuildingId.None)
+            {
+                CloseRoutingWindow();
+                BottomBarActionsUI.AdvisorPlayBuildingCard(MainGameColony.GeneratorCardName(buildToPlace));
+                return;
+            }
+            // Stay in the situation window and show the result, so the player can apply the next fix.
+            routingWindowNote = msg ?? "";
+            RefreshOpenWindow(col, currentEntry);
+        }
+        bool heldClock;
+        float nextPollTime;
+
+        static readonly Dictionary<string, Texture2D> ArtCache = new();
+
+        public static void EnsureAttached()
+        {
+            if (Instance != null) return;
+            var go = new GameObject("MainGameDecisionWindow_Canvas");
+            if (Application.isPlaying) DontDestroyOnLoad(go);
+            Instance = go.AddComponent<MainGameDecisionWindowUI>();
+            Instance.BuildUI();
+        }
+
+        void OnDestroy()
+        {
+            ReleaseClockHold();
+            if (Instance == this) Instance = null;
+        }
+
+        public bool PointerBlocksWorldClicks() => IsOpen;
+
+        static Texture2D LoadArt(string resourceName)
+        {
+            if (ArtCache.TryGetValue(resourceName, out var cached) && cached != null) return cached;
+            var tex = Resources.Load<Texture2D>("UI/DecisionWindows/" + resourceName);
+            if (tex != null) ArtCache[resourceName] = tex;
+            return tex;
+        }
+
+        void BuildUI()
+        {
+            canvas = gameObject.AddComponent<Canvas>();
+            canvas.renderMode = RenderMode.ScreenSpaceOverlay;
+            canvas.sortingOrder = 1360; // over the HUD (500), card hand (480) and camp switcher (1340); under the pause menu (1400)
+            var scaler = gameObject.AddComponent<CanvasScaler>();
+            scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+            scaler.referenceResolution = new Vector2(1280f, 720f);
+            scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.MatchWidthOrHeight;
+            scaler.matchWidthOrHeight = 0.5f;
+            gameObject.AddComponent<GraphicRaycaster>();
+
+            BuildModalWindow();
+            BuildRemoteCrisisBanner();
+        }
+
+        void BuildModalWindow()
+        {
+            modalRoot = new GameObject("DecisionModalBackdrop", typeof(RectTransform), typeof(Image));
+            modalRoot.transform.SetParent(transform, false);
+            var backdropRt = modalRoot.GetComponent<RectTransform>();
+            backdropRt.anchorMin = Vector2.zero;
+            backdropRt.anchorMax = Vector2.one;
+            backdropRt.offsetMin = Vector2.zero;
+            backdropRt.offsetMax = Vector2.zero;
+            modalRoot.GetComponent<Image>().color = BackdropColor;
+
+            // Outer 1px border frame
+            var borderGo = new GameObject("CardBorder", typeof(RectTransform), typeof(Image));
+            borderGo.transform.SetParent(modalRoot.transform, false);
+            var borderRt = borderGo.GetComponent<RectTransform>();
+            borderRt.anchorMin = new Vector2(0.5f, 0.5f);
+            borderRt.anchorMax = new Vector2(0.5f, 0.5f);
+            borderRt.pivot = new Vector2(0.5f, 0.5f);
+            // Declutter/polish pass (Brian 2026-12-21): slightly shorter card (688 -> 664) so it sits inside the
+            // viewport with a clean margin above the bottom card bar.
+            borderRt.sizeDelta = new Vector2(476f, 664f);
+            borderRt.anchoredPosition = Vector2.zero;
+            cardBorderImg = borderGo.GetComponent<Image>();
+            cardBorderImg.color = DarkCardBorder;
+
+            // Inner card background
+            var cardGo = new GameObject("CardBg", typeof(RectTransform), typeof(Image));
+            cardGo.transform.SetParent(borderGo.transform, false);
+            var cardRt = cardGo.GetComponent<RectTransform>();
+            cardRt.anchorMin = Vector2.zero;
+            cardRt.anchorMax = Vector2.one;
+            cardRt.offsetMin = new Vector2(1f, 1f);
+            cardRt.offsetMax = new Vector2(-1f, -1f);
+            cardBgImg = cardGo.GetComponent<Image>();
+            cardBgImg.color = DarkCardBg;
+
+            // Top 2px accent strip (navy-matched theme accent, no rainbow)
+            var topAccentGo = new GameObject("TopAccent", typeof(RectTransform), typeof(Image));
+            topAccentGo.transform.SetParent(cardGo.transform, false);
+            var topRt = topAccentGo.GetComponent<RectTransform>();
+            topRt.anchorMin = new Vector2(0f, 1f);
+            topRt.anchorMax = new Vector2(1f, 1f);
+            topRt.pivot = new Vector2(0.5f, 1f);
+            topRt.sizeDelta = new Vector2(0f, 2.5f);
+            topRt.anchoredPosition = Vector2.zero;
+            topAccentImg = topAccentGo.GetComponent<Image>();
+            topAccentImg.color = AccentHunger;
+            topAccentImg.raycastTarget = false;
+
+            // Top full-bleed artwork banner
+            var artGo = new GameObject("BannerArt", typeof(RectTransform), typeof(RawImage));
+            artGo.transform.SetParent(cardGo.transform, false);
+            var artRt = artGo.GetComponent<RectTransform>();
+            artRt.anchorMin = new Vector2(0f, 1f);
+            artRt.anchorMax = new Vector2(1f, 1f);
+            artRt.pivot = new Vector2(0.5f, 1f);
+            artRt.sizeDelta = new Vector2(0f, 206f);
+            artRt.anchoredPosition = new Vector2(0f, -2.5f);
+            artImage = artGo.GetComponent<RawImage>();
+            artImage.raycastTarget = false;
+
+            // Content container below artwork
+            var contentGo = new GameObject("Content", typeof(RectTransform), typeof(VerticalLayoutGroup));
+            contentGo.transform.SetParent(cardGo.transform, false);
+            var contentRt = contentGo.GetComponent<RectTransform>();
+            contentRt.anchorMin = new Vector2(0f, 0f);
+            contentRt.anchorMax = new Vector2(1f, 1f);
+            contentRt.offsetMin = new Vector2(28f, 10f);
+            contentRt.offsetMax = new Vector2(-28f, -210f);
+            var vlg = contentGo.GetComponent<VerticalLayoutGroup>();
+            vlg.spacing = 5f;
+            vlg.childAlignment = TextAnchor.UpperCenter;
+            vlg.childControlWidth = true;
+            vlg.childControlHeight = true;
+            vlg.childForceExpandWidth = true;
+            vlg.childForceExpandHeight = false;
+
+            // Kicker
+            kickerText = MakeTmp(contentGo.transform, "Kicker", "", 11f, FontStyles.Bold, TextAlignmentOptions.Center, 16f);
+            kickerText.characterSpacing = 3.5f;
+
+            // Title
+            titleText = MakeTmp(contentGo.transform, "Title", "", 22f, FontStyles.Bold, TextAlignmentOptions.Center, 28f);
+            titleText.characterSpacing = 1.6f;
+
+            // Site subtitle
+            siteText = MakeTmp(contentGo.transform, "Site", "", 11f, FontStyles.Bold, TextAlignmentOptions.Center, 16f);
+            siteText.characterSpacing = 3.0f;
+
+            // Divider
+            var divGo = new GameObject("Divider", typeof(RectTransform), typeof(Image), typeof(LayoutElement));
+            divGo.transform.SetParent(contentGo.transform, false);
+            dividerImg = divGo.GetComponent<Image>();
+            dividerImg.color = DarkDivider;
+            dividerImg.raycastTarget = false;
+            divGo.GetComponent<LayoutElement>().preferredHeight = 1f;
+
+            // Body text (colonist voice)
+            bodyText = MakeTmp(contentGo.transform, "Body", "", 12.8f, FontStyles.Normal, TextAlignmentOptions.TopLeft, 92f);
+            bodyText.overflowMode = TextOverflowModes.Overflow;
+            bodyText.textWrappingMode = TextWrappingModes.Normal;
+            bodyText.lineSpacing = 4f;
+
+            // Status / countdown inset bar
+            var statusGo = new GameObject("StatusBar", typeof(RectTransform), typeof(Image), typeof(LayoutElement));
+            statusGo.transform.SetParent(contentGo.transform, false);
+            statusBgImg = statusGo.GetComponent<Image>();
+            statusBgImg.color = DarkStatusBg;
+            statusBgImg.raycastTarget = false;
+            statusGo.GetComponent<LayoutElement>().preferredHeight = 32f;
+
+            var statusAccentGo = new GameObject("StatusAccent", typeof(RectTransform), typeof(Image));
+            statusAccentGo.transform.SetParent(statusGo.transform, false);
+            var saRt = statusAccentGo.GetComponent<RectTransform>();
+            saRt.anchorMin = new Vector2(0f, 0f);
+            saRt.anchorMax = new Vector2(0f, 1f);
+            saRt.pivot = new Vector2(0f, 0.5f);
+            saRt.sizeDelta = new Vector2(3.5f, 0f);
+            saRt.anchoredPosition = Vector2.zero;
+            statusAccentImg = statusAccentGo.GetComponent<Image>();
+            statusAccentImg.raycastTarget = false;
+
+            statusText = MakeTmp(statusGo.transform, "StatusText", "", 12f, FontStyles.Bold, TextAlignmentOptions.Center, 32f);
+            var stRt = statusText.rectTransform;
+            stRt.anchorMin = Vector2.zero;
+            stRt.anchorMax = Vector2.one;
+            stRt.offsetMin = new Vector2(10f, 0f);
+            stRt.offsetMax = new Vector2(-8f, 0f);
+
+            // Small spacer before choices
+            var spacer = new GameObject("Spacer", typeof(RectTransform), typeof(LayoutElement));
+            spacer.transform.SetParent(contentGo.transform, false);
+            spacer.GetComponent<LayoutElement>().preferredHeight = 6f;
+
+            // 3 Choice button blocks (button + helper caption directly below)
+            for (int i = 0; i < choiceBlocks.Length; i++)
+            {
+                int idx = i;
+                var block = new GameObject($"ChoiceBlock_{i}", typeof(RectTransform), typeof(VerticalLayoutGroup), typeof(LayoutElement));
+                block.transform.SetParent(contentGo.transform, false);
+                var bVlg = block.GetComponent<VerticalLayoutGroup>();
+                bVlg.spacing = 3f;
+                bVlg.childControlWidth = true;
+                bVlg.childControlHeight = true;
+                bVlg.childForceExpandWidth = true;
+                bVlg.childForceExpandHeight = false;
+                block.GetComponent<LayoutElement>().preferredHeight = 54f;
+                choiceBlocks[i] = block;
+
+                var btnBorder = new GameObject("BtnBorder", typeof(RectTransform), typeof(Image), typeof(LayoutElement));
+                btnBorder.transform.SetParent(block.transform, false);
+                btnBorder.GetComponent<LayoutElement>().preferredHeight = 36f;
+                choiceBorderImgs[i] = btnBorder.GetComponent<Image>();
+                choiceBorderImgs[i].color = DarkBtnBorder;
+
+                var btnGo = new GameObject("Button", typeof(RectTransform), typeof(Image), typeof(Button));
+                btnGo.transform.SetParent(btnBorder.transform, false);
+                var btnRt = btnGo.GetComponent<RectTransform>();
+                btnRt.anchorMin = Vector2.zero;
+                btnRt.anchorMax = Vector2.one;
+                btnRt.offsetMin = new Vector2(1f, 1f);
+                btnRt.offsetMax = new Vector2(-1f, -1f);
+                choiceBgImgs[i] = btnGo.GetComponent<Image>();
+                var btn = btnGo.GetComponent<Button>();
+                btn.targetGraphic = choiceBgImgs[i];
+                btn.onClick.AddListener(() => OnChoiceClicked(idx));
+                choiceButtons[i] = btn;
+
+                var lbl = MakeTmp(btnGo.transform, "Label", "", 12.5f, FontStyles.Bold, TextAlignmentOptions.Center, 34f);
+                lbl.characterSpacing = 1.4f;
+                var lrt = lbl.rectTransform;
+                lrt.anchorMin = Vector2.zero;
+                lrt.anchorMax = Vector2.one;
+                lrt.offsetMin = new Vector2(8f, 0f);
+                lrt.offsetMax = new Vector2(-8f, 0f);
+                choiceLabels[i] = lbl;
+
+                var cap = MakeTmp(block.transform, "Caption", "", 10.2f, FontStyles.Normal, TextAlignmentOptions.Center, 15f);
+                cap.overflowMode = TextOverflowModes.Overflow;
+                cap.textWrappingMode = TextWrappingModes.Normal;
+                choiceCaptions[i] = cap;
+            }
+
+            // Go-to-site button (top-right of the artwork), shown only for another camp's event.
+            goSiteRoot = new GameObject("GoToSiteBtn", typeof(RectTransform), typeof(Image), typeof(Button));
+            goSiteRoot.transform.SetParent(cardGo.transform, false);
+            var gRt = goSiteRoot.GetComponent<RectTransform>();
+            // Polish pass: top-LEFT corner of the artwork (open sky in the event art), so the button no longer covers
+            // the ship / structure on the right side of the header art.
+            gRt.anchorMin = new Vector2(0f, 1f);
+            gRt.anchorMax = new Vector2(0f, 1f);
+            gRt.pivot = new Vector2(0f, 1f);
+            gRt.sizeDelta = new Vector2(190f, 28f);
+            gRt.anchoredPosition = new Vector2(10f, -10f);
+            goSiteRoot.GetComponent<Image>().color = new Color(0.114f, 0.267f, 0.463f, 0.96f);
+            goSiteRoot.GetComponent<Button>().onClick.AddListener(OnGoToEventSiteClicked);
+            goSiteLabel = MakeTmp(goSiteRoot.transform, "Label", "", 10.8f, FontStyles.Bold, TextAlignmentOptions.Center, 26f);
+            var glRt = goSiteLabel.rectTransform;
+            glRt.anchorMin = Vector2.zero;
+            glRt.anchorMax = Vector2.one;
+            glRt.offsetMin = Vector2.zero;
+            glRt.offsetMax = Vector2.zero;
+            goSiteRoot.SetActive(false);
+
+            modalRoot.SetActive(false);
+        }
+
+        void OnGoToEventSiteClicked()
+        {
+            if (isPreviewMode || currentEntry == null) return;
+            var ctrl = MainGameController.Instance;
+            int target = currentEntry.siteIndex;
+            string why = "";
+            CloseModal(releaseClock: true);
+            // The open window is saved back to its camp's queue by the switch and pops again after the load.
+            if (ctrl != null && !ctrl.SwitchToCamp(target, out why) && !string.IsNullOrEmpty(why))
+                MainGameHUD.Instance?.PrependNote(why);
+        }
+
+        /// <summary>Runs a choice that needs the event camp's board: at that camp now, or after switching to it.</summary>
+        bool EnsureEventSiteInView(MainGameColony col, out bool switching)
+        {
+            switching = false;
+            if (col == null || pendingSite < 0 || pendingSite == col.ActiveCampIndex) return true;
+            var ctrl = MainGameController.Instance;
+            int target = pendingSite;
+            string why = "";
+            if (ctrl != null && ctrl.SwitchToCamp(target, out why))
+            {
+                switching = true;
+                return true;
+            }
+            if (ctrl != null && !string.IsNullOrEmpty(why)) MainGameHUD.Instance?.PrependNote(why);
+            pendingSite = -1;
+            pendingCardSearch = null;
+            pendingStarship = false;
+            return false;
+        }
+
+        void RunPendingSiteAction(MainGameColony col)
+        {
+            if (pendingSite < 0) return;
+            if (col.ActiveCampIndex != pendingSite)
+            {
+                pendingSiteArrived = -1f;
+                if (Time.unscaledTime - pendingSince > 30f) { pendingSite = -1; pendingCardSearch = null; pendingStarship = false; }
+                return;
+            }
+            if (pendingSiteArrived < 0f) pendingSiteArrived = Time.unscaledTime;
+            string card = pendingCardSearch, display = pendingCardDisplay;
+            bool ship = pendingStarship;
+            pendingSite = -1;
+            pendingCardSearch = null;
+            pendingStarship = false;
+            if (ship) MainGameStarshipInteriorUI.Open();
+            else if (!string.IsNullOrEmpty(card) && !BottomBarActionsUI.AdvisorPlayBuildingCard(card))
+            {
+                // The camp just loaded: give the hand a few seconds to be ready before giving up.
+                if (Time.unscaledTime - pendingSiteArrived < 8f)
+                {
+                    pendingSite = col.ActiveCampIndex;
+                    pendingCardSearch = card;
+                    pendingCardDisplay = display;
+                    return;
+                }
+                MainGameHUD.Instance?.PrependNote($"{display} card is not in your hand right now.");
+            }
+        }
+
+        void BuildRemoteCrisisBanner()
+        {
+            remoteBannerRoot = new GameObject("RemoteCrisisAlertBanner", typeof(RectTransform), typeof(Image));
+            remoteBannerRoot.transform.SetParent(transform, false);
+            var rt = remoteBannerRoot.GetComponent<RectTransform>();
+            rt.anchorMin = new Vector2(0.5f, 1f);
+            rt.anchorMax = new Vector2(0.5f, 1f);
+            rt.pivot = new Vector2(0.5f, 1f);
+            rt.sizeDelta = new Vector2(740f, 54f);
+            rt.anchoredPosition = new Vector2(0f, -66f);
+            remoteBannerRoot.GetComponent<Image>().color = new Color(0.059f, 0.106f, 0.188f, 0.96f);
+
+            var borderOutline = remoteBannerRoot.AddComponent<Outline>();
+            borderOutline.effectColor = new Color(0.910f, 0.608f, 0.235f, 0.85f);
+            borderOutline.effectDistance = new Vector2(1.5f, -1.5f);
+
+            var accentGo = new GameObject("Accent", typeof(RectTransform), typeof(Image));
+            accentGo.transform.SetParent(remoteBannerRoot.transform, false);
+            var aRt = accentGo.GetComponent<RectTransform>();
+            aRt.anchorMin = new Vector2(0f, 0f);
+            aRt.anchorMax = new Vector2(0f, 1f);
+            aRt.pivot = new Vector2(0f, 0.5f);
+            aRt.sizeDelta = new Vector2(5f, 0f);
+            aRt.anchoredPosition = Vector2.zero;
+            remoteAccentImg = accentGo.GetComponent<Image>();
+            remoteAccentImg.color = AccentHunger;
+            remoteAccentImg.raycastTarget = false;
+
+            remoteTitleText = MakeTmp(remoteBannerRoot.transform, "Title", "", 12.5f, FontStyles.Bold, TextAlignmentOptions.Left, 20f);
+            var tRt = remoteTitleText.rectTransform;
+            tRt.anchorMin = new Vector2(0f, 0.5f);
+            tRt.anchorMax = new Vector2(1f, 1f);
+            tRt.offsetMin = new Vector2(16f, 0f);
+            tRt.offsetMax = new Vector2(-286f, -4f);
+
+            remoteSubText = MakeTmp(remoteBannerRoot.transform, "Sub", "", 11f, FontStyles.Normal, TextAlignmentOptions.Left, 18f);
+            var sRt = remoteSubText.rectTransform;
+            sRt.anchorMin = new Vector2(0f, 0f);
+            sRt.anchorMax = new Vector2(1f, 0.5f);
+            sRt.offsetMin = new Vector2(16f, 5f);
+            sRt.offsetMax = new Vector2(-286f, 0f);
+            remoteSubText.color = DarkBodyText;
+
+            // [Go to Site] button
+            var goBtnGo = new GameObject("GoBtn", typeof(RectTransform), typeof(Image), typeof(Button));
+            goBtnGo.transform.SetParent(remoteBannerRoot.transform, false);
+            var gRt = goBtnGo.GetComponent<RectTransform>();
+            gRt.anchorMin = new Vector2(1f, 0.5f);
+            gRt.anchorMax = new Vector2(1f, 0.5f);
+            gRt.pivot = new Vector2(1f, 0.5f);
+            gRt.sizeDelta = new Vector2(194f, 34f);
+            gRt.anchoredPosition = new Vector2(-82f, 0f);
+            goBtnGo.GetComponent<Image>().color = DarkBtnPrimary;
+            remoteGoBtn = goBtnGo.GetComponent<Button>();
+            remoteGoBtn.onClick.AddListener(OnRemoteGoClicked);
+            remoteGoLabel = MakeTmp(goBtnGo.transform, "Label", "GO TO SITE", 10.8f, FontStyles.Bold, TextAlignmentOptions.Center, 34f);
+            remoteGoLabel.rectTransform.anchorMin = Vector2.zero;
+            remoteGoLabel.rectTransform.anchorMax = Vector2.one;
+            remoteGoLabel.rectTransform.offsetMin = Vector2.zero;
+            remoteGoLabel.rectTransform.offsetMax = Vector2.zero;
+
+            // [Dismiss] button
+            var disBtnGo = new GameObject("DismissBtn", typeof(RectTransform), typeof(Image), typeof(Button));
+            disBtnGo.transform.SetParent(remoteBannerRoot.transform, false);
+            var dRt = disBtnGo.GetComponent<RectTransform>();
+            dRt.anchorMin = new Vector2(1f, 0.5f);
+            dRt.anchorMax = new Vector2(1f, 0.5f);
+            dRt.pivot = new Vector2(1f, 0.5f);
+            dRt.sizeDelta = new Vector2(68f, 34f);
+            dRt.anchoredPosition = new Vector2(-8f, 0f);
+            disBtnGo.GetComponent<Image>().color = DarkBtnDefer;
+            remoteDismissBtn = disBtnGo.GetComponent<Button>();
+            remoteDismissBtn.onClick.AddListener(OnRemoteDismissClicked);
+            var disLbl = MakeTmp(disBtnGo.transform, "Label", "LATER", 11f, FontStyles.Bold, TextAlignmentOptions.Center, 34f);
+            disLbl.color = DarkSiteText;
+            disLbl.rectTransform.anchorMin = Vector2.zero;
+            disLbl.rectTransform.anchorMax = Vector2.one;
+            disLbl.rectTransform.offsetMin = Vector2.zero;
+            disLbl.rectTransform.offsetMax = Vector2.zero;
+
+            remoteBannerRoot.SetActive(false);
+        }
+
+        static TextMeshProUGUI MakeTmp(Transform parent, string name, string text, float size, FontStyles style, TextAlignmentOptions align, float prefHeight)
+        {
+            var go = new GameObject(name, typeof(RectTransform), typeof(TextMeshProUGUI), typeof(LayoutElement));
+            go.transform.SetParent(parent, false);
+            var t = go.GetComponent<TextMeshProUGUI>();
+            t.text = text;
+            t.fontSize = size;
+            t.fontStyle = style;
+            t.color = Color.white;
+            t.alignment = align;
+            t.raycastTarget = false;
+            t.overflowMode = TextOverflowModes.Ellipsis;
+            go.GetComponent<LayoutElement>().preferredHeight = prefHeight;
+            return t;
+        }
+
+        void Update()
+        {
+            if (isPreviewMode) return;
+            if (Time.unscaledTime < nextPollTime) return;
+            nextPollTime = Time.unscaledTime + 0.35f;
+
+            var ctrl = MainGameController.Instance;
+            var col = ctrl != null ? ctrl.Colony : null;
+            bool inGame = MainGameController.IsActive && col != null && !col.ContractCancelled && !MainMenuUI.IsOpen && !GameOverUI.AnyVisible;
+
+            if (inGame) RunPendingSiteAction(col);
+
+            if (!inGame)
+            {
+                if (IsOpen) CloseModal(releaseClock: true);
+                if (remoteBannerRoot != null && remoteBannerRoot.activeSelf) remoteBannerRoot.SetActive(false);
+                return;
+            }
+
+            // Refresh cross-site crisis alert banner (visible wherever the player is, never auto-switches)
+            RefreshRemoteCrisisBanner(col);
+
+            // Wait politely for higher-priority full-screen modals (Upgrade screen, Planet Map, Starship Interior, Research Picker, Pause, Briefing)
+            bool blockedByOtherModal =
+                MainGameHUD.UpgradeScreenOpen
+                || MainGamePlanetMapUI.IsShowing
+                || MainGameStarshipInteriorUI.IsOpen
+                || MainGameShipView3D.IsOpen
+                || MainGameResearchPickerUI.IsOpen
+                || PauseMenuUI.IsOpen
+                || (MainGameHUD.Instance != null && MainGameHUD.Instance.BriefingBlocksClicks && !IsOpen);
+
+            if (blockedByOtherModal) return;
+
+            if (IsOpen && currentEntry == null) CloseModal(releaseClock: true);
+            if (!IsOpen && currentEntry != null) currentEntry = null;
+
+            // Combined power situation: an older queued "SHIP BATTERY IS DRAINING" card shows as the same window.
+            if (IsOpen && !routingWindowOpen && currentEntry != null && currentEntry.Kind == MainGameEventCardKind.PowerWarning && !isPreviewMode)
+            {
+                routingWindowOpen = true;
+                routingWindowAuto = true;
+                routingWindowQueued = true;
+                routingWindowFocus = -1;
+                routingWindowNote = "";
+                MainGamePowerAdvisorUI.NotePowerSituationShown();
+                RefreshOpenWindow(col, currentEntry);
+            }
+
+            if (IsOpen && routingWindowOpen && currentEntry != null)
+            {
+                // Player-opened Best Power Routing situation window: stays until the player closes it.
+                return;
+            }
+            if (!IsOpen && routingWindowOpen)
+            {
+                if (routingWindowAuto) MainGamePowerAdvisorUI.NotePowerSituationClosed();
+                if (routingWindowQueued) col_CompleteQueued();
+                routingWindowQueued = false;
+                routingWindowAuto = false;
+                routingWindowOpen = false;
+            }
+
+            if (IsOpen && currentEntry != null)
+            {
+                // Keep live status bar fresh if open. A window whose problem got fixed closes on its own.
+                var still = col.TryPopNextActiveDecisionWindow();
+                if (still == null)
+                {
+                    CloseModal(releaseClock: true);
+                    return;
+                }
+                if (still != currentEntry)
+                {
+                    PresentWindow(col, still);
+                    return;
+                }
+                RefreshOpenWindow(col, currentEntry);
+                return;
+            }
+
+            var next = col.TryPopNextActiveDecisionWindow();
+            if (next != null)
+                PresentWindow(col, next);
+        }
+
+        void RefreshRemoteCrisisBanner(MainGameColony col)
+        {
+            if (remoteBannerRoot == null) return;
+            bool hide = IsOpen || MainGamePlanetMapUI.IsShowing || PauseMenuUI.IsOpen || MainGameHUD.UpgradeScreenOpen;
+            if (hide || !col.TryGetMostUrgentRemoteCrisis(out var crisis))
+            {
+                if (remoteBannerRoot.activeSelf) remoteBannerRoot.SetActive(false);
+                shownRemoteCrisis = null;
+                return;
+            }
+            shownRemoteCrisis = crisis;
+            string site = string.IsNullOrEmpty(crisis.siteName) ? col.SiteDisplayName(crisis.siteIndex) : crisis.siteName;
+            string title = crisis.Kind switch
+            {
+                MainGameEventCardKind.Hunger => $"CRISIS AT {site.ToUpperInvariant()} — PEOPLE ARE HUNGRY",
+                MainGameEventCardKind.Sickness => $"MEDICAL ALERT AT {site.ToUpperInvariant()} — SICKNESS SPREADING",
+                MainGameEventCardKind.DustStorm => $"STORM ALERT AT {site.ToUpperInvariant()} — DUST STORM APPROACHING",
+                MainGameEventCardKind.Breakdown => $"BREAKDOWN AT {site.ToUpperInvariant()} — {col.BreakdownBuildingName(crisis).ToUpperInvariant()} OFFLINE",
+                _ => $"ALERT AT {site.ToUpperInvariant()}"
+            };
+            string timeTxt = crisis.hasDeadline
+                ? $"Deadline running in real time: {MainGameColony.FormatEventCountdown(crisis.deadlineHoursLeft)} remaining"
+                : "Requires your decision at that site";
+            remoteAccentImg.color = AccentForKind(crisis.Kind);
+            remoteTitleText.color = AccentForKind(crisis.Kind);
+            remoteTitleText.text = MainGameUiText.SanitizeForTmp(title);
+            remoteSubText.text = MainGameUiText.SanitizeForTmp(timeTxt);
+            remoteGoLabel.text = MainGameUiText.SanitizeForTmp("GO TO " + site.ToUpperInvariant());
+            if (!remoteBannerRoot.activeSelf) remoteBannerRoot.SetActive(true);
+        }
+
+        void OnRemoteGoClicked()
+        {
+            if (shownRemoteCrisis == null) return;
+            int target = shownRemoteCrisis.siteIndex;
+            if (isPreviewMode)
+            {
+                remoteBannerRoot.SetActive(false);
+                return;
+            }
+            var ctrl = MainGameController.Instance;
+            string why = "";
+            if (ctrl != null && ctrl.SwitchToCamp(target, out why))
+            {
+                remoteBannerRoot.SetActive(false);
+                shownRemoteCrisis = null;
+            }
+            else if (!string.IsNullOrEmpty(why))
+            {
+                MainGameHUD.Instance?.PrependNote(why);
+            }
+        }
+
+        void OnRemoteDismissClicked()
+        {
+            var col = MainGameController.Instance?.Colony;
+            if (col != null && shownRemoteCrisis != null && !isPreviewMode)
+                col.DismissRemoteCrisisAlert(shownRemoteCrisis);
+            shownRemoteCrisis = null;
+            if (remoteBannerRoot != null) remoteBannerRoot.SetActive(false);
+        }
+
+        void PresentWindow(MainGameColony col, MainGameDecisionWindowEntry entry)
+        {
+            currentEntry = entry;
+            RefreshOpenWindow(col, entry);
+            modalRoot.SetActive(true);
+            HoldClock();
+        }
+
+        void CloseModal(bool releaseClock)
+        {
+            if (modalRoot != null) modalRoot.SetActive(false);
+            currentEntry = null;
+            if (routingWindowOpen && routingWindowAuto) MainGamePowerAdvisorUI.NotePowerSituationClosed();
+            if (routingWindowOpen && routingWindowQueued) col_CompleteQueued();
+            routingWindowQueued = false;
+            routingWindowAuto = false;
+            routingWindowOpen = false;
+            if (releaseClock) ReleaseClockHold();
+        }
+
+        void HoldClock()
+        {
+            if (heldClock || isPreviewMode) return;
+            var clock = MainGameTimeLapse.Instance;
+            if (clock != null)
+            {
+                clock.HoldForBriefing(true);
+                heldClock = true;
+            }
+        }
+
+        void ReleaseClockHold()
+        {
+            if (!heldClock) return;
+            heldClock = false;
+            MainGameTimeLapse.Instance?.HoldForBriefing(false);
+        }
+
+        void OnChoiceClicked(int idx)
+        {
+            if (idx < 0 || idx >= choiceActions.Length) return;
+            var act = choiceActions[idx];
+            if (isPreviewMode)
+            {
+                CloseModal(releaseClock: false);
+                isPreviewMode = false;
+                return;
+            }
+            act?.Invoke();
+        }
+
+        static Color AccentForKind(MainGameEventCardKind kind) => kind switch
+        {
+            MainGameEventCardKind.Hunger => AccentHunger,
+            MainGameEventCardKind.Sickness => AccentSickness,
+            MainGameEventCardKind.DustStorm => AccentDustStorm,
+            MainGameEventCardKind.ColonistsOnTheWay => AccentDispatch,
+            MainGameEventCardKind.ScientificDiscovery => AccentDiscovery,
+            _ => AccentHunger
+        };
+
+        void RefreshOpenWindow(MainGameColony col, MainGameDecisionWindowEntry entry)
+        {
+            var style = entry.Style;
+            Color accent = AccentForKind(entry.Kind);
+            string siteName = (string.IsNullOrEmpty(entry.siteName) ? (col != null ? col.SiteDisplayName(entry.siteIndex) : "Landing Basin") : entry.siteName).ToUpperInvariant();
+            bool remoteSite = col != null && entry.siteIndex != col.ActiveCampIndex;
+            if (goSiteRoot != null)
+            {
+                goSiteRoot.SetActive(remoteSite);
+                if (remoteSite && goSiteLabel != null) goSiteLabel.text = MainGameUiText.SanitizeForTmp("GO TO " + siteName);
+            }
+            if (remoteSite) siteName += "  ·  ANOTHER CAMP";
+
+            ApplyTheme(style, accent);
+
+            var choices = new List<ChoiceSpec>(3);
+
+            if (routingWindowOpen && !isPreviewMode)
+            {
+                BuildBestPowerRoutingContent(col, choices);
+                ApplyChoices(style, accent, choices);
+                return;
+            }
+
+            switch (entry.Kind)
+            {
+                case MainGameEventCardKind.Hunger:
+                    BuildHungerContent(col, entry, siteName, choices);
+                    break;
+                case MainGameEventCardKind.Sickness:
+                    BuildSicknessContent(col, entry, siteName, choices);
+                    break;
+                case MainGameEventCardKind.DustStorm:
+                    BuildDustStormContent(col, entry, siteName, choices);
+                    break;
+                case MainGameEventCardKind.ColonistsOnTheWay:
+                    BuildColonistsContent(col, entry, siteName, choices);
+                    break;
+                case MainGameEventCardKind.ScientificDiscovery:
+                    BuildDiscoveryContent(col, entry, siteName, choices);
+                    break;
+                case MainGameEventCardKind.Breakdown:
+                    BuildBreakdownContent(col, entry, siteName, choices);
+                    break;
+                // HGW-313 early-warning situation cards
+                case MainGameEventCardKind.PowerWarning:
+                    BuildPowerWarningContent(col, entry, siteName, choices);
+                    break;
+                case MainGameEventCardKind.OxygenWarning:
+                    BuildOxygenWarningContent(col, entry, siteName, choices);
+                    break;
+                case MainGameEventCardKind.WaterWarning:
+                    BuildWaterWarningContent(col, entry, siteName, choices);
+                    break;
+                case MainGameEventCardKind.HydroponicsWarning:
+                    BuildHydroponicsWarningContent(col, entry, siteName, choices);
+                    break;
+                case MainGameEventCardKind.WaterReserveSurvey:
+                    BuildWaterReserveSurveyContent(col, entry, siteName, choices);
+                    break;
+            }
+
+            ApplyChoices(style, accent, choices);
+        }
+
+        void ApplyTheme(MainGameEventWindowStyle style, Color accent)
+        {
+            bool light = style == MainGameEventWindowStyle.LightDispatch;
+            bool disc = style == MainGameEventWindowStyle.CelebratoryDiscovery;
+
+            cardBorderImg.color = light ? LightCardBorder : (disc ? DiscCardBorder : DarkCardBorder);
+            cardBgImg.color = light ? LightCardBg : (disc ? DiscCardBg : DarkCardBg);
+            topAccentImg.color = accent;
+            dividerImg.color = light ? LightDivider : DarkDivider;
+            statusBgImg.color = light ? LightStatusBg : (disc ? DiscStatusBg : DarkStatusBg);
+            statusAccentImg.color = accent;
+
+            kickerText.color = disc ? DiscoveryKickerGold : accent;
+            titleText.color = light ? LightTitleText : Color.white;
+            siteText.color = light ? LightSiteText : (disc ? new Color(0.58f, 0.78f, 0.94f, 1f) : DarkSiteText);
+            bodyText.color = light ? LightBodyText : DarkBodyText;
+            statusText.color = light ? LightTitleText : Color.white;
+        }
+
+        void BuildHungerContent(MainGameColony col, MainGameDecisionWindowEntry entry, string siteName, List<ChoiceSpec> choices)
+        {
+            artImage.texture = LoadArt("event_art_hunger");
+            kickerText.text = "FOOD SHORTAGE";
+            titleText.text = "PEOPLE ARE HUNGRY";
+            siteText.text = MainGameUiText.SanitizeForTmp(siteName);
+            bodyText.text = MainGameUiText.SanitizeForTmp(
+                "Commander, the mess hall trays are running thin. Colonists have been working full shifts on half rations, and word is spreading that we won't make it to the next harvest.\n\n"
+                + "The crew is asking what you plan to do before hunger hits morale.");
+
+            string countdown = MainGameColony.FormatEventCountdown(entry.deadlineHoursLeft);
+            int rations = 14, target = 48;
+            if (col != null) col.DecisionSiteFood(entry, out rations, out target);
+            statusText.text = MainGameUiText.SanitizeForTmp($"Food runs dry in {countdown}  ·  Current stock: {rations} / {target} Meals");
+
+            bool canGreenhouse = isPreviewMode || (col != null && col.CanStartBuildingCardFromEvent(MainGameBuildingId.Greenhouse, "Greenhouse", out _));
+            string ghReason = "";
+            if (!isPreviewMode && col != null && !canGreenhouse)
+                col.CanStartBuildingCardFromEvent(MainGameBuildingId.Greenhouse, "Greenhouse", out ghReason);
+
+            choices.Add(new ChoiceSpec
+            {
+                Label = "BUILD SOLAR GREENHOUSE",
+                Caption = canGreenhouse ? "Selects the Solar Greenhouse card from your hand (requires Materials & power)." : ghReason,
+                Interactable = canGreenhouse,
+                IsPrimary = true,
+                OnClick = () => ExecuteCardChoice(col, "Greenhouse", "Solar Greenhouse")
+            });
+
+            bool hasStarship = isPreviewMode || entry.siteIndex == 0;
+            choices.Add(new ChoiceSpec
+            {
+                Label = "FIT HYDROPONICS RACK IN SHIP",
+                Caption = hasStarship
+                    ? "Opens Starship interior to install a Hydroponics Rack for steady meals."
+                    : "No Starship at this outpost — build a Solar Greenhouse or send supplies from Planet Map.",
+                Interactable = hasStarship,
+                OnClick = () => OpenStarshipForEvent(col)
+            });
+
+            choices.Add(new ChoiceSpec
+            {
+                Label = "I WON'T ADDRESS THIS RIGHT NOW",
+                Caption = "Rations stay low. Colony morale will drop and starvation risk rises.",
+                Interactable = true,
+                IsDeferWarning = true,
+                OnClick = () =>
+                {
+                    col?.CompleteOpenDecisionWindow(deferred: true);
+                    CloseModal(releaseClock: true);
+                }
+            });
+        }
+
+        void BuildSicknessContent(MainGameColony col, MainGameDecisionWindowEntry entry, string siteName, List<ChoiceSpec> choices)
+        {
+            artImage.texture = LoadArt("event_art_sickness");
+            kickerText.text = "MEDICAL ALERT";
+            titleText.text = "SICKNESS SPREADING";
+            siteText.text = MainGameUiText.SanitizeForTmp(siteName);
+
+            int sick = 0, total = 12;
+            if (col != null) col.DecisionSiteCrew(entry, out sick, out total);
+            if (isPreviewMode) { sick = 3; total = 18; }
+            string sickPhrase = sick == 1 ? "one colonist reported" : sick > 1 ? $"{sick} colonists reported" : "colonists are reporting";
+            bodyText.text = MainGameUiText.SanitizeForTmp(
+                $"Commander, {sickPhrase} to the medbay with dust-lung and waste contamination symptoms. Our scrubbers are falling behind.\n\n"
+                + "If we don't clear the waste backlog and repair offline facilities, more shifts will go down.");
+
+            string countdown = MainGameColony.FormatEventCountdown(entry.deadlineHoursLeft);
+            statusText.text = MainGameUiText.SanitizeForTmp($"Illness spreads in {countdown}  ·  Sick crew: {sick} of {total}");
+
+            bool canRecycler = isPreviewMode || (col != null && col.CanStartBuildingCardFromEvent(MainGameBuildingId.WasteRecycler, "Waste Recycler", out _));
+            string recReason = "";
+            if (!isPreviewMode && col != null && !canRecycler)
+                col.CanStartBuildingCardFromEvent(MainGameBuildingId.WasteRecycler, "Waste Recycler", out recReason);
+
+            // Outbreak Protocol (Brian 2026-12-20, approved): actively treat this camp's sick crew.
+            int outbreakSite = entry != null ? entry.siteIndex : -1;
+            string outbreakWhy = isPreviewMode || col == null ? "" : col.WhyCannotStartOutbreakProtocol(outbreakSite);
+            bool canOutbreak = isPreviewMode || (col != null && outbreakWhy.Length == 0);
+            choices.Add(new ChoiceSpec
+            {
+                Label = "OUTBREAK PROTOCOL",
+                Caption = canOutbreak
+                    ? "Treats the sick crew now: they recover over 24 colony hours of continuous real time instead of a week."
+                    : outbreakWhy,
+                Interactable = canOutbreak,
+                IsPrimary = true,
+                OnClick = () =>
+                {
+                    if (col != null && currentEntry != null)
+                    {
+                        col.TryStartOutbreakProtocol(currentEntry.siteIndex, out string msg);
+                        if (!string.IsNullOrEmpty(msg)) MainGameHUD.Instance?.PrependNote(msg);
+                    }
+                    CloseModal(releaseClock: true);
+                }
+            });
+
+            choices.Add(new ChoiceSpec
+            {
+                Label = "BUILD WASTE RECYCLER",
+                Caption = canRecycler ? "Selects the Waste Recycler card from your hand to clear waste buildup." : recReason,
+                Interactable = canRecycler,
+                IsPrimary = false,
+                OnClick = () => ExecuteCardChoice(col, "Waste Recycler", "Waste Recycler")
+            });
+
+            int repairCount = 0;
+            bool hasRepairs = isPreviewMode || (col != null && col.DecisionSitePendingRepairs(entry, out repairCount));
+            choices.Add(new ChoiceSpec
+            {
+                Label = "APPROVE FACILITY REPAIRS",
+                Caption = hasRepairs
+                    ? (isPreviewMode ? "Opens repair sign-off for broken life-support and habitat buildings." : $"Approves repair sign-off for {repairCount} offline building{(repairCount == 1 ? "" : "s")} so crew head out.")
+                    : "No offline facilities are waiting for repair sign-off right now.",
+                Interactable = hasRepairs,
+                OnClick = () =>
+                {
+                    if (col != null)
+                    {
+                        col.ApproveWaitingRepairsForDecision(currentEntry, out string msg);
+                        if (!string.IsNullOrEmpty(msg)) MainGameHUD.Instance?.PrependNote(msg);
+                        col.CompleteOpenDecisionWindow(deferred: false);
+                    }
+                    CloseModal(releaseClock: true);
+                }
+            });
+
+            choices.Add(new ChoiceSpec
+            {
+                Label = "LEAVE IT FOR NOW",
+                Caption = "Sickness will worsen and reduce available work crew across the colony.",
+                Interactable = true,
+                IsDeferWarning = true,
+                OnClick = () =>
+                {
+                    col?.CompleteOpenDecisionWindow(deferred: true);
+                    CloseModal(releaseClock: true);
+                }
+            });
+        }
+
+        // ── HGW-313 (Brian 2026-12-23): early-warning situation cards ─────────────────────────
+        // Pause the clock well before battery drain, oxygen or water run out, and offer logical fixes.
+        // Research locks are never touched: every build choice goes through CanStartBuildingCardFromEvent.
+        ChoiceSpec EarlyBuildChoice(MainGameColony col, MainGameBuildingId id, string search, string display, string label, string caption, bool primary)
+        {
+            bool can = isPreviewMode || (col != null && col.CanStartBuildingCardFromEvent(id, search, out _));
+            string why = "";
+            if (!isPreviewMode && col != null && !can)
+                col.CanStartBuildingCardFromEvent(id, search, out why);
+            return new ChoiceSpec
+            {
+                Label = label,
+                Caption = can ? caption : why,
+                Interactable = can,
+                IsPrimary = primary && can,
+                OnClick = () => ExecuteCardChoice(col, search, display)
+            };
+        }
+
+        ChoiceSpec EarlyDeferChoice(MainGameColony col, string label, string caption) => new ChoiceSpec
+        {
+            Label = label,
+            Caption = caption,
+            Interactable = true,
+            IsDeferWarning = true,
+            OnClick = () =>
+            {
+                col?.CompleteOpenDecisionWindow(deferred: true);
+                CloseModal(releaseClock: true);
+            }
+        };
+
+        void BuildPowerWarningContent(MainGameColony col, MainGameDecisionWindowEntry entry, string siteName, List<ChoiceSpec> choices)
+        {
+            artImage.texture = LoadArt("event_art_dust_storm");
+            kickerText.text = "EARLY WARNING";
+            titleText.text = "SHIP BATTERY IS DRAINING";
+            siteText.text = MainGameUiText.SanitizeForTmp(siteName);
+            string why = "The ship battery is carrying the colony load.";
+            if (!isPreviewMode && col != null) col.EarlyPowerWarningActive(out why);
+            if (string.IsNullOrEmpty(why)) why = "The ship battery is carrying the colony load.";
+            bool labDark = !isPreviewMode && col != null && col.UnpoweredScienceLabTile() >= 0;
+            if (labDark) titleText.text = "POWER IS RUNNING SHORT";
+            bodyText.text = MainGameUiText.SanitizeForTmp(
+                "Commander, " + why + "\n\n"
+                + "If nothing changes the battery will run dry and everything on the ship grid goes dark. "
+                + "Now is the time to add storm-proof generation or cable an idle generator to the grid that needs it. "
+                + "The cord crew lays any new cable in continuous real time.");
+            int pct = isPreviewMode || col == null ? 58 : col.ShipBatteryPercent;
+            double h = isPreviewMode || col == null ? 40 : col.ShipBatteryHoursLeft();
+            statusText.text = MainGameUiText.SanitizeForTmp($"Ship battery {pct}%"
+                + (h >= 0 ? $"  ·  About {MainGameColony.FormatEventCountdown((float)h)} left at the current draw" : "")
+                + (labDark ? "  ·  Science Lab unpowered" : ""));
+
+            AddBestPowerRouteChoice(col, choices);
+            choices.Add(EarlyBuildChoice(col, MainGameBuildingId.WindTurbine, "Windmill", "Windmill", "BUILD WINDMILL GENERATOR",
+                "Selects the Windmill card from hand (storm-proof power). Cable it to the grid that needs it.", true));
+            choices.Add(EarlyBuildChoice(col, MainGameBuildingId.Kilopower, "Kilopower", "Kilopower Unit", "DEPLOY KILOPOWER UNIT",
+                "Selects your Kilopower Unit card from ship cargo (storm-proof power).", false));
+            choices.Add(EarlyBuildChoice(col, MainGameBuildingId.Solar, "Solar Array", "Solar Array", "BUILD SOLAR ARRAY",
+                "Selects the Solar Array card from hand (no power during dust storms).", false));
+            choices.Add(EarlyDeferChoice(col, "KEEP WATCHING FOR NOW", "Closes this warning; it returns later if the battery keeps draining."));
+        }
+
+        /// <summary>
+        /// HGW-314 (Brian 2026-12-23: "The best power routing was supposed to be part of the situation cards."):
+        /// "APPLY BEST POWER ROUTE" choice on power / battery-drain situation cards when Best Power Routing has a fix.
+        /// It calls ApplyBestPowerRoute, which sends the cord crew to lay the missing cable (never links silently).
+        /// </summary>
+        void AddBestPowerRouteChoice(MainGameColony col, List<ChoiceSpec> choices)
+        {
+            bool has = isPreviewMode || (col != null && col.HasBestPowerRouteFix());
+            if (!has) return;
+            string label = !isPreviewMode && col != null ? col.BestPowerRouteButtonLabel() : "Apply Best Power Route";
+            if (string.IsNullOrEmpty(label)) label = "Apply Best Power Route";
+            choices.Add(new ChoiceSpec
+            {
+                Label = label.ToUpperInvariant(),
+                Caption = "Sends the cord crew to cable idle generators, unpowered buildings and split grids to the grid that needs them.",
+                Interactable = true,
+                IsPrimary = true,
+                OnClick = () =>
+                {
+                    col?.CompleteOpenDecisionWindow(deferred: false);
+                    CloseModal(releaseClock: true);
+                    if (col == null) return;
+                    bool applied = col.ApplyBestPowerRoute(-1, out var buildToPlace, out string msg);
+                    var ctrl = MainGameController.Instance;
+                    if (ctrl != null)
+                    {
+                        MainGamePowerCableVisuals.Refresh(ctrl);
+                        MainGamePowerPanelUI.RefreshNow();
+                    }
+                    if (!string.IsNullOrEmpty(msg)) MainGameHUD.Instance?.PrependNote(msg);
+                    if (!applied && buildToPlace != MainGameBuildingId.None)
+                        BottomBarActionsUI.AdvisorPlayBuildingCard(MainGameColony.GeneratorCardName(buildToPlace));
+                }
+            });
+        }
+
+        void BuildOxygenWarningContent(MainGameColony col, MainGameDecisionWindowEntry entry, string siteName, List<ChoiceSpec> choices)
+        {
+            artImage.texture = LoadArt("event_art_hunger");
+            kickerText.text = "EARLY WARNING";
+            titleText.text = "OXYGEN IS RUNNING LOW";
+            siteText.text = MainGameUiText.SanitizeForTmp(siteName);
+            double weeks = isPreviewMode || col == null ? 2.5 : col.O2Runway();
+            bodyText.text = MainGameUiText.SanitizeForTmp(
+                $"Commander, the colony has about {weeks * 7.0:0.#} days of breathable oxygen left. "
+                + "If the stores hit zero the crew is in danger.\n\n"
+                + "Check that the Atmosphere Processor is powered and cabled, or add another one while there is still time.");
+            statusText.text = MainGameUiText.SanitizeForTmp($"Oxygen: {(col != null ? col.Oxygen : 0)}  ·  About {weeks * 7.0:0.#} days left");
+            choices.Add(EarlyBuildChoice(col, MainGameBuildingId.Oxygen, "Atmosphere Processor", "Atmosphere Processor", "BUILD ATMOSPHERE PROCESSOR",
+                "Selects the Atmosphere Processor card from hand to make more oxygen.", true));
+            choices.Add(EarlyDeferChoice(col, "KEEP WATCHING FOR NOW", "Closes this warning; it returns later if oxygen keeps falling."));
+        }
+
+        void BuildWaterWarningContent(MainGameColony col, MainGameDecisionWindowEntry entry, string siteName, List<ChoiceSpec> choices)
+        {
+            artImage.texture = LoadArt("event_art_hunger");
+            kickerText.text = "EARLY WARNING";
+            titleText.text = "WATER IS RUNNING LOW";
+            siteText.text = MainGameUiText.SanitizeForTmp(siteName);
+            float weeks = isPreviewMode || col == null ? 2.5f : col.DrinkingWaterRunwayWeeks();
+            string lead = $"Commander, counting the spare ice the crew can melt, there are about {weeks * 7f:0.#} days of drinking water left.\n\n";
+            bodyText.text = MainGameUiText.SanitizeForTmp(lead + "Build a Water Ice Aquifer to secure more ice before anyone goes thirsty.");
+            statusText.text = MainGameUiText.SanitizeForTmp($"Water: {(col != null ? col.Water : 0)}  ·  Ice: {(col != null ? col.IceStock : 0)}  ·  About {weeks * 7f:0.#} days left");
+            // HGW-318 (Brian 2026-12-24): offer the aquifer only when an open surveyed ice deposit exists and progression
+            // allows another aquifer (after the first, not before step 4). Otherwise guide the current step, strictly in-world:
+            // never tell the player that later ice is held back.
+            bool openDeposit = isPreviewMode || (col != null && col.HasOpenSurveyedAquiferDeposit());
+            if (openDeposit)
+            {
+                choices.Add(EarlyBuildChoice(col, MainGameBuildingId.Aquifer, "Water Ice Aquifer", "Water Ice Aquifer", "BUILD WATER ICE AQUIFER",
+                    "Selects the Water Ice Aquifer card from hand to drill more ice.", true));
+            }
+            else if (!isPreviewMode && col != null)
+            {
+                if (col.AquiferUnderConstruction())
+                {
+                    bodyText.text = MainGameUiText.SanitizeForTmp(lead
+                        + "A Water Ice Aquifer is already being built. Keep the crew working and make sure it gets power so the new ice starts flowing.");
+                }
+                else if (!col.SecondIceSurveyOpen)
+                {
+                    int beds = col.TotalBeds();
+                    int goal = MainGameData.BedsGoal;
+                    if (col.MainGameStep <= 2)
+                    {
+                        bodyText.text = MainGameUiText.SanitizeForTmp(lead
+                            + "Water discipline will stretch the stores for now. Keep the colony moving on the objective at the top of the screen: "
+                            + "bring the Atmosphere Processor online and get the Deep-Core Mining Laser cutting, so materials keep coming in for everything we build next.");
+                    }
+                    else
+                    {
+                        bodyText.text = MainGameUiText.SanitizeForTmp(lead
+                            + "Water discipline will stretch the stores for now. The shuttle crew is on its way, so keep quarters on schedule: "
+                            + $"fit Crew Quarters in the Starship or raise Habitat Domes until {goal} beds are ready ({beds} ready).");
+                        if (beds < goal)
+                        {
+                            choices.Add(new ChoiceSpec
+                            {
+                                Label = "FIT CREW QUARTERS IN SHIP",
+                                Caption = $"Opens the Starship interior to fit Crew Quarters ({beds} / {goal} beds ready).",
+                                Interactable = true,
+                                IsPrimary = true,
+                                OnClick = () => OpenStarshipForEvent(col)
+                            });
+                            choices.Add(EarlyBuildChoice(col, MainGameBuildingId.Habitat, "Habitat", "Modular Habitat Dome", "BUILD MODULAR HABITAT DOME",
+                                $"Selects the Modular Habitat Dome card from hand ({beds} / {goal} beds ready).", false));
+                        }
+                    }
+                }
+                else
+                {
+                    bodyText.text = MainGameUiText.SanitizeForTmp(lead
+                        + "Send a Survey Team out toward a yellow ? to locate another subsurface ice deposit. Once the team marks it, a Water Ice Aquifer can be drilled beside it.");
+                }
+            }
+            choices.Add(EarlyDeferChoice(col, "KEEP WATCHING FOR NOW", "Closes this warning; it returns later if water keeps falling."));
+        }
+
+        // Brian 2026-12-24: after the Deep-Core Mining Laser, the water reserve is running low again; send a Survey Team.
+        void BuildWaterReserveSurveyContent(MainGameColony col, MainGameDecisionWindowEntry entry, string siteName, List<ChoiceSpec> choices)
+        {
+            artImage.texture = LoadArt("event_art_hunger");
+            kickerText.text = "EARLY WARNING";
+            titleText.text = "WATER RESERVE RUNNING LOW AGAIN";
+            siteText.text = MainGameUiText.SanitizeForTmp(siteName);
+            float weeks = isPreviewMode || col == null ? 3f : col.DrinkingWaterRunwayWeeks();
+            bodyText.text = MainGameUiText.SanitizeForTmp(
+                "Commander, the Deep-Core crew's ground readings picked up a new subsurface ice signature, and a survey marker (?) is now showing on the ridge.\n\n"
+                + "Our water reserve is running low again. Send a Survey Team toward that marker to confirm the ice, so we can drill another Water Ice Aquifer before anyone goes thirsty.");
+            statusText.text = MainGameUiText.SanitizeForTmp($"Water: {(col != null ? col.Water : 0)}  ·  Ice: {(col != null ? col.IceStock : 0)}  ·  About {weeks * 7f:0.#} days left");
+            choices.Add(new ChoiceSpec
+            {
+                Label = "SEND SURVEY TEAM",
+                Caption = "Arms the Survey Team: pick the new ? marker, paint a trail toward it, then press OK.",
+                Interactable = true,
+                IsPrimary = true,
+                OnClick = () =>
+                {
+                    col?.CompleteOpenDecisionWindow(deferred: false);
+                    CloseModal(releaseClock: true);
+                    MainGameIceMarkers.Instance?.EnsureMarkersForActiveObjectives();
+                    MainGameHUD.Instance?.BeginDroneScanFromUi();
+                }
+            });
+            choices.Add(EarlyDeferChoice(col, "KEEP WATCHING FOR NOW", "Closes this card; the survey marker stays on the ridge for a Survey Team."));
+        }
+
+        // HGW-318 (Brian 2026-12-24): hydroponics / food heads-up before the hunger crisis card.
+        void BuildHydroponicsWarningContent(MainGameColony col, MainGameDecisionWindowEntry entry, string siteName, List<ChoiceSpec> choices)
+        {
+            artImage.texture = LoadArt("event_art_hunger");
+            kickerText.text = "EARLY WARNING";
+            titleText.text = "FOOD STORES ARE THINNING";
+            siteText.text = MainGameUiText.SanitizeForTmp(siteName);
+            float days = isPreviewMode || col == null ? 8f : col.ActiveFoodRunwayDays();
+            int racks = col != null ? col.HydroCompleteCount() : 0;
+            int greenhouses = col != null ? col.CountFinished(MainGameBuildingId.Greenhouse) : 0;
+            bodyText.text = MainGameUiText.SanitizeForTmp(
+                $"Commander, the stores hold about {days:0.#} days of meals, and what the colony grows is not keeping up with what the crew eats.\n\n"
+                + "Fit Hydroponics Racks in the Starship or build a Solar Greenhouse now, before anyone goes hungry.");
+            statusText.text = MainGameUiText.SanitizeForTmp($"Meals: {(col != null ? col.Rations : 0)}  ·  About {days:0.#} days left  ·  Hydroponics Racks: {racks}  ·  Solar Greenhouses: {greenhouses}");
+
+            bool hasStarship = isPreviewMode || entry.siteIndex == 0;
+            bool rackToFit = isPreviewMode || (col != null && (col.HydroRackStateOf(0) == MainGameHydroRackState.ReadyToFit || col.HydroRackStateOf(1) == MainGameHydroRackState.ReadyToFit));
+            bool rackToUpgrade = col != null && (col.CanUpgradeHydroRack(0) || col.CanUpgradeHydroRack(1));
+            if (hasStarship && rackToFit)
+            {
+                choices.Add(new ChoiceSpec
+                {
+                    Label = "FIT HYDROPONICS RACK IN SHIP",
+                    Caption = $"Opens the Starship interior to fit a Hydroponics Rack ({MainGameData.HydroRackMineralCost} Materials).",
+                    Interactable = true,
+                    IsPrimary = true,
+                    OnClick = () => OpenStarshipForEvent(col)
+                });
+            }
+            choices.Add(EarlyBuildChoice(col, MainGameBuildingId.Greenhouse, "Greenhouse", "Solar Greenhouse", "BUILD SOLAR GREENHOUSE",
+                "Selects the Solar Greenhouse card from your hand (requires Materials & power).", !(hasStarship && rackToFit)));
+            if (hasStarship && !rackToFit && rackToUpgrade)
+            {
+                choices.Add(new ChoiceSpec
+                {
+                    Label = "UPGRADE HYDROPONICS RACK IN SHIP",
+                    Caption = "Opens the Starship interior to upgrade a fitted Hydroponics Rack for more meals.",
+                    Interactable = true,
+                    OnClick = () => OpenStarshipForEvent(col)
+                });
+            }
+            if (hasStarship && !rackToFit && !rackToUpgrade && col != null && col.HydroJobActive)
+            {
+                bodyText.text += MainGameUiText.SanitizeForTmp("\n\nA Hydroponics Rack is already being fitted or upgraded in the Starship.");
+            }
+            choices.Add(EarlyDeferChoice(col, "KEEP WATCHING FOR NOW", "Closes this warning; it returns later if food keeps falling."));
+        }
+
+        void BuildDustStormContent(MainGameColony col, MainGameDecisionWindowEntry entry, string siteName, List<ChoiceSpec> choices)
+        {
+            artImage.texture = LoadArt("event_art_dust_storm");
+            kickerText.text = "COLONY CRISIS";
+            titleText.text = "THE DUST STORM DRAWS NEAR";
+            siteText.text = MainGameUiText.SanitizeForTmp(siteName);
+            bodyText.text = MainGameUiText.SanitizeForTmp(
+                "Commander, the barometer just plunged. A planetary dust front is rolling across the basin — solar arrays will go dark, and anything unshielded outside will take a beating.\n\n"
+                + "The prologue crew is braced by the Starship hull, waiting on your order before visibility hits zero.");
+
+            string countdown = MainGameColony.FormatEventCountdown(entry.deadlineHoursLeft);
+            int stormKw = 10, demandKw = 25;
+            if (!isPreviewMode && col != null) col.GetStormProofPowerSummary(out stormKw, out demandKw);
+            statusText.text = MainGameUiText.SanitizeForTmp($"Dust storm hits in {countdown}  ·  Storm-proof power: {stormKw} / {demandKw} kW");
+
+            // STRICT RESEARCH LOCK & CARGO CHECK: Kilopower only if actually in cargo & hand. Never unlocks research-locked reactors!
+            bool canKilopower = isPreviewMode || (col != null && col.CanStartBuildingCardFromEvent(MainGameBuildingId.Kilopower, "Kilopower", out _));
+            string kiloReason = "";
+            if (!isPreviewMode && col != null && !canKilopower)
+                col.CanStartBuildingCardFromEvent(MainGameBuildingId.Kilopower, "Kilopower", out kiloReason);
+
+            AddBestPowerRouteChoice(col, choices);
+
+            choices.Add(new ChoiceSpec
+            {
+                Label = "DEPLOY KILOPOWER UNIT",
+                Caption = canKilopower ? "Selects your storm-proof Kilopower Unit card from hand (+10 kW)." : kiloReason,
+                Interactable = canKilopower,
+                IsPrimary = true,
+                OnClick = () => ExecuteCardChoice(col, "Kilopower", "Kilopower Unit")
+            });
+
+            bool canWindmill = isPreviewMode || (col != null && col.CanStartBuildingCardFromEvent(MainGameBuildingId.WindTurbine, "Windmill", out _));
+            string windReason = "";
+            if (!isPreviewMode && col != null && !canWindmill)
+                col.CanStartBuildingCardFromEvent(MainGameBuildingId.WindTurbine, "Windmill", out windReason);
+
+            choices.Add(new ChoiceSpec
+            {
+                Label = "BUILD WINDMILL GENERATOR",
+                Caption = canWindmill ? "Selects the Windmill card from hand (generates power during dust storms)." : windReason,
+                Interactable = canWindmill,
+                OnClick = () => ExecuteCardChoice(col, "Windmill", "Windmill")
+            });
+
+            choices.Add(new ChoiceSpec
+            {
+                Label = "RIDE IT OUT ON CURRENT GRID",
+                Caption = "Solar output will collapse; non-essential buildings may lose power.",
+                Interactable = true,
+                IsDeferWarning = true,
+                OnClick = () =>
+                {
+                    col?.CompleteOpenDecisionWindow(deferred: true);
+                    CloseModal(releaseClock: true);
+                }
+            });
+        }
+
+        void BuildColonistsContent(MainGameColony col, MainGameDecisionWindowEntry entry, string siteName, List<ChoiceSpec> choices)
+        {
+            artImage.texture = LoadArt("event_art_colonists");
+            kickerText.text = "CORPORATE DISPATCH";
+            titleText.text = "COLONISTS ON THE WAY";
+            siteText.text = MainGameUiText.SanitizeForTmp(siteName);
+
+            int incoming = MainGameData.MainGameShuttleSize;
+            bodyText.text = MainGameUiText.SanitizeForTmp(
+                $"Heads up, Commander. Corporate Operations has cleared the next crew shuttle for descent, bringing {incoming} new colonists to expand the settlement.\n\n"
+                + "They expect pressurized bunks ready on touchdown. Make sure the colony has room before the shuttle lands.");
+
+            string countdown = MainGameColony.FormatEventCountdown(entry.deadlineHoursLeft);
+            int bedsReady = isPreviewMode ? 12 : (col != null ? col.TotalBeds() : 12);
+            int bedsGoal = MainGameData.BedsGoal;
+            statusText.text = MainGameUiText.SanitizeForTmp($"Shuttle lands in {countdown}  ·  Pressurized beds ready: {bedsReady} / {bedsGoal}");
+
+            bool canHabitat = isPreviewMode || (col != null && col.CanStartBuildingCardFromEvent(MainGameBuildingId.Habitat, "Habitat", out _));
+            string habReason = "";
+            if (!isPreviewMode && col != null && !canHabitat)
+                col.CanStartBuildingCardFromEvent(MainGameBuildingId.Habitat, "Habitat", out habReason);
+
+            choices.Add(new ChoiceSpec
+            {
+                Label = "BUILD MODULAR HABITAT DOME",
+                Caption = canHabitat ? "Selects the Modular Habitat Dome card from hand (+8 beds, 6 kW)." : habReason,
+                Interactable = canHabitat,
+                IsPrimary = true,
+                OnClick = () => ExecuteCardChoice(col, "Habitat", "Modular Habitat Dome")
+            });
+
+            bool hasStarship = isPreviewMode || entry.siteIndex == 0;
+            choices.Add(new ChoiceSpec
+            {
+                Label = "FIT CREW QUARTERS IN STARSHIP",
+                Caption = hasStarship
+                    ? "Opens Starship interior to fit extra bunks (3 kW each from ship grid)."
+                    : "No Starship at this outpost — build a Modular Habitat Dome.",
+                Interactable = hasStarship,
+                OnClick = () => OpenStarshipForEvent(col)
+            });
+
+            choices.Add(new ChoiceSpec
+            {
+                Label = "PREPARE BEDS LATER",
+                Caption = "New arrivals will face overcrowding and reduced morale on touchdown.",
+                Interactable = true,
+                IsDeferWarning = true,
+                OnClick = () =>
+                {
+                    col?.CompleteOpenDecisionWindow(deferred: true);
+                    CloseModal(releaseClock: true);
+                }
+            });
+        }
+
+        void BuildBreakdownContent(MainGameColony col, MainGameDecisionWindowEntry entry, string siteName, List<ChoiceSpec> choices)
+        {
+            artImage.texture = LoadArt("event_art_dust_storm");
+            kickerText.text = "BREAKDOWN";
+            string bname = isPreviewMode || col == null ? "Kilopower Unit" : col.BreakdownBuildingName(entry);
+            int hours = isPreviewMode || col == null ? 16 : col.BreakdownRepairHours(entry);
+            titleText.text = MainGameUiText.SanitizeForTmp($"{bname.ToUpperInvariant()} BROKE DOWN");
+            siteText.text = MainGameUiText.SanitizeForTmp(siteName);
+            bodyText.text = MainGameUiText.SanitizeForTmp(
+                $"Commander, the {bname} has broken down and is offline. The crew can repair it properly, but that takes people away from other work.\n\n"
+                + "We can also jury-rig a bypass to get it running again right away, at reduced output, until it is properly repaired.");
+            statusText.text = MainGameUiText.SanitizeForTmp($"Offline  ·  Full repair: {hours} crew-hours  ·  Jury-rig: back online now at 50% output");
+
+            choices.Add(new ChoiceSpec
+            {
+                Label = "SEND CREW FOR A FULL REPAIR",
+                Caption = $"Approves the repair. A crew fixes it ({hours} crew-hours) and it comes back at full output.",
+                Interactable = true,
+                IsPrimary = true,
+                OnClick = () =>
+                {
+                    if (col != null)
+                    {
+                        col.ChooseBreakdownFullRepair(out string msg);
+                        if (!string.IsNullOrEmpty(msg)) MainGameHUD.Instance?.PrependNote(msg);
+                    }
+                    CloseModal(releaseClock: true);
+                }
+            });
+            choices.Add(new ChoiceSpec
+            {
+                Label = "JURY-RIG A BYPASS",
+                Caption = "Back online right away at 50% output, no crew needed now. Approve the full repair later from the building.",
+                Interactable = true,
+                OnClick = () =>
+                {
+                    if (col != null)
+                    {
+                        col.ChooseBreakdownBypass(out string msg);
+                        if (!string.IsNullOrEmpty(msg)) MainGameHUD.Instance?.PrependNote(msg);
+                    }
+                    CloseModal(releaseClock: true);
+                }
+            });
+            choices.Add(new ChoiceSpec
+            {
+                Label = "LEAVE IT OFFLINE FOR NOW",
+                Caption = "Keeps your crew free for other work. It stays offline until you approve the repair.",
+                Interactable = true,
+                IsDeferWarning = true,
+                OnClick = () =>
+                {
+                    if (col != null)
+                    {
+                        col.ChooseBreakdownLeaveOffline(out string msg);
+                        if (!string.IsNullOrEmpty(msg)) MainGameHUD.Instance?.PrependNote(msg);
+                    }
+                    CloseModal(releaseClock: true);
+                }
+            });
+        }
+
+        void BuildDiscoveryContent(MainGameColony col, MainGameDecisionWindowEntry entry, string siteName, List<ChoiceSpec> choices)
+        {
+            artImage.texture = LoadArt("event_art_discovery");
+            kickerText.text = "SCIENTIFIC DISCOVERY";
+
+            var rId = entry.ResearchId != MainGameResearchId.None ? entry.ResearchId : MainGameResearchId.SmallNuclearReactor;
+            var node = MainGameTechTree.Get(rId);
+            string techName = node != null ? node.Name : MainGameResearch.DisplayName(rId);
+            string techSummary = node != null && !string.IsNullOrEmpty(node.What)
+                ? node.What
+                : "New Martian engineering protocols are ready for deployment across all colony sites.";
+
+            titleText.text = MainGameUiText.SanitizeForTmp(techName.ToUpperInvariant());
+            siteText.text = MainGameUiText.SanitizeForTmp(siteName);
+
+            MainGameBuildingId firstUnlockedBuilding = MainGameBuildingId.None;
+            var unlockNames = new List<string>();
+            if (node != null && node.Unlocks != null)
+            {
+                for (int i = 0; i < node.Unlocks.Length; i++)
+                {
+                    var b = node.Unlocks[i];
+                    if (firstUnlockedBuilding == MainGameBuildingId.None) firstUnlockedBuilding = b;
+                    unlockNames.Add(MainGameData.Get(b).DisplayName);
+                }
+            }
+            string unlockSummary = unlockNames.Count > 0 ? string.Join(", ", unlockNames) : techName;
+
+            bodyText.text = MainGameUiText.SanitizeForTmp(
+                $"Breakthrough in the Science Lab, Commander! Our research team has completed {techName}: {techSummary}\n\n"
+                + (unlockNames.Count > 0
+                    ? $"The blueprint for {unlockSummary} is now unlocked and available in your colony deck."
+                    : "This discovery is now active across every founded colony site on Mars."));
+
+            statusText.text = MainGameUiText.SanitizeForTmp($"Research complete  ·  Unlocked: {unlockSummary}");
+
+            if (firstUnlockedBuilding != MainGameBuildingId.None)
+            {
+                string bName = MainGameData.Get(firstUnlockedBuilding).DisplayName;
+                string searchName = CardSearchNameFor(firstUnlockedBuilding, bName);
+                bool canPlay = isPreviewMode || (col != null && col.CanStartBuildingCardFromEvent(firstUnlockedBuilding, searchName, out _));
+                string whyNot = "";
+                if (!isPreviewMode && col != null && !canPlay)
+                    col.CanStartBuildingCardFromEvent(firstUnlockedBuilding, searchName, out whyNot);
+
+                choices.Add(new ChoiceSpec
+                {
+                    Label = $"BUILD {bName.ToUpperInvariant()}",
+                    Caption = canPlay ? $"Selects the newly unlocked {bName} card from your hand." : whyNot,
+                    Interactable = canPlay,
+                    IsPrimary = true,
+                    OnClick = () => ExecuteCardChoice(col, searchName, bName)
+                });
+            }
+
+            choices.Add(new ChoiceSpec
+            {
+                Label = "CHOOSE NEXT RESEARCH PROJECT",
+                Caption = "Opens the Research screen to pick your next Science Lab project.",
+                Interactable = true,
+                IsPrimary = firstUnlockedBuilding == MainGameBuildingId.None,
+                OnClick = () =>
+                {
+                    col?.CompleteOpenDecisionWindow(deferred: false);
+                    CloseModal(releaseClock: true);
+                    MainGameHUD.Instance?.EnsureResearchPicker();
+                    MainGameResearchPickerUI.Instance?.Open();
+                }
+            });
+
+            choices.Add(new ChoiceSpec
+            {
+                Label = "CONTINUE OPERATIONS",
+                Caption = "Return to colony command and deploy this breakthrough when ready.",
+                Interactable = true,
+                OnClick = () =>
+                {
+                    col?.CompleteOpenDecisionWindow(deferred: false);
+                    CloseModal(releaseClock: true);
+                }
+            });
+        }
+
+        static string CardSearchNameFor(MainGameBuildingId id, string fallback) => id switch
+        {
+            MainGameBuildingId.Kilopower => "Kilopower",
+            MainGameBuildingId.Solar => "Solar Array",
+            MainGameBuildingId.WindTurbine => "Windmill",
+            MainGameBuildingId.SmallReactor => "Small Nuclear Reactor",
+            MainGameBuildingId.ColonyReactor => "Colony Reactor",
+            MainGameBuildingId.Greenhouse => "Greenhouse",
+            MainGameBuildingId.WasteRecycler => "Waste Recycler",
+            MainGameBuildingId.Habitat => "Habitat",
+            _ => fallback
+        };
+
+        void OpenStarshipForEvent(MainGameColony col)
+        {
+            bool remote = col != null && currentEntry != null && currentEntry.siteIndex != col.ActiveCampIndex;
+            if (remote)
+            {
+                pendingSite = currentEntry.siteIndex;
+                pendingStarship = true;
+                pendingCardSearch = null;
+                pendingSince = Time.unscaledTime;
+            }
+            col?.CompleteOpenDecisionWindow(deferred: false);
+            CloseModal(releaseClock: true);
+            if (remote)
+            {
+                EnsureEventSiteInView(col, out _);
+                return;
+            }
+            MainGameStarshipInteriorUI.Open();
+        }
+
+        void ExecuteCardChoice(MainGameColony col, string cardSearchName, string displayName)
+        {
+            bool remote = col != null && currentEntry != null && currentEntry.siteIndex != col.ActiveCampIndex;
+            if (remote)
+            {
+                pendingSite = currentEntry.siteIndex;
+                pendingCardSearch = cardSearchName;
+                pendingCardDisplay = displayName;
+                pendingStarship = false;
+                pendingSince = Time.unscaledTime;
+            }
+            col?.CompleteOpenDecisionWindow(deferred: false);
+            CloseModal(releaseClock: true);
+            if (remote)
+            {
+                // Build the card at the event's camp, not the camp in view.
+                EnsureEventSiteInView(col, out _);
+                return;
+            }
+            bool ok = BottomBarActionsUI.AdvisorPlayBuildingCard(cardSearchName);
+            if (!ok)
+                MainGameHUD.Instance?.PrependNote($"{displayName} card is not in your hand right now.");
+        }
+
+        void ApplyChoices(MainGameEventWindowStyle style, Color accent, List<ChoiceSpec> choices)
+        {
+            bool light = style == MainGameEventWindowStyle.LightDispatch;
+
+            float blockH = choices.Count > 3 ? 46f : 54f;
+            for (int i = 0; i < choiceBlocks.Length; i++)
+            {
+                var ble = choiceBlocks[i].GetComponent<LayoutElement>();
+                if (ble != null && ble.preferredHeight != blockH) ble.preferredHeight = blockH;
+                bool active = i < choices.Count;
+                choiceBlocks[i].SetActive(active);
+                if (!active)
+                {
+                    choiceActions[i] = null;
+                    continue;
+                }
+
+                var c = choices[i];
+                choiceActions[i] = c.OnClick;
+                choiceButtons[i].interactable = c.Interactable;
+                choiceLabels[i].text = MainGameUiText.SanitizeForTmp($"—  {c.Label}  —");
+                choiceCaptions[i].text = MainGameUiText.SanitizeForTmp(c.Caption ?? "");
+
+                if (light)
+                {
+                    choiceBgImgs[i].color = c.IsPrimary ? LightBtnPrimary : LightBtnSecondary;
+                    choiceBorderImgs[i].color = c.IsPrimary ? LightBtnPrimary : LightBtnBorder;
+                    choiceLabels[i].color = c.IsPrimary ? Color.white : LightTitleText;
+                    choiceCaptions[i].color = c.IsDeferWarning ? CaptionWarnLight : (c.IsPrimary ? CaptionPrimaryLight : CaptionSecondaryLight);
+                }
+                else
+                {
+                    choiceBgImgs[i].color = c.IsPrimary ? DarkBtnPrimary : (c.IsDeferWarning ? DarkBtnDefer : DarkBtnSecondary);
+                    choiceBorderImgs[i].color = c.IsPrimary ? accent : DarkBtnBorder;
+                    choiceLabels[i].color = Color.white;
+                    choiceCaptions[i].color = c.IsDeferWarning ? CaptionWarnDark : (c.IsPrimary ? CaptionPrimaryDark : CaptionSecondaryDark);
+                }
+
+                if (!c.Interactable)
+                {
+                    var bg = choiceBgImgs[i].color;
+                    choiceBgImgs[i].color = new Color(bg.r, bg.g, bg.b, bg.a * 0.45f);
+                    var lc = choiceLabels[i].color;
+                    choiceLabels[i].color = new Color(lc.r, lc.g, lc.b, 0.50f);
+                    choiceCaptions[i].color = light ? CaptionSecondaryLight : CaptionSecondaryDark;
+                }
+            }
+        }
+
+        // ── Visual Verification Preview API (read-only UI preview for Play-mode screenshots) ──
+
+        public void PreviewWindowForScreenshot(MainGameEventCardKind kind, string siteName = "Landing Basin", float deadlineHours = 72f, MainGameResearchId researchId = MainGameResearchId.SmallNuclearReactor)
+        {
+            isPreviewMode = true;
+            if (remoteBannerRoot != null) remoteBannerRoot.SetActive(false);
+            var entry = new MainGameDecisionWindowEntry
+            {
+                kind = (int)kind,
+                siteIndex = 0,
+                siteName = siteName,
+                researchId = (int)researchId,
+                hasDeadline = kind != MainGameEventCardKind.ScientificDiscovery,
+                deadlineHoursLeft = deadlineHours,
+                priority = kind == MainGameEventCardKind.ColonistsOnTheWay ? 2 : (kind == MainGameEventCardKind.ScientificDiscovery ? 1 : 0)
+            };
+            currentEntry = entry;
+            RefreshOpenWindow(MainGameController.Instance?.Colony, entry);
+            modalRoot.SetActive(true);
+        }
+
+        public void PreviewRemoteAlertForScreenshot(string siteName = "Tharsis Highlands", MainGameEventCardKind kind = MainGameEventCardKind.Hunger, float deadlineHours = 62f)
+        {
+            isPreviewMode = true;
+            if (modalRoot != null) modalRoot.SetActive(false);
+            shownRemoteCrisis = new MainGameDecisionWindowEntry
+            {
+                kind = (int)kind,
+                siteIndex = 3,
+                siteName = siteName,
+                hasDeadline = true,
+                deadlineHoursLeft = deadlineHours
+            };
+            remoteAccentImg.color = AccentForKind(kind);
+            remoteTitleText.color = AccentForKind(kind);
+            remoteTitleText.text = MainGameUiText.SanitizeForTmp($"CRISIS AT {siteName.ToUpperInvariant()} — PEOPLE ARE HUNGRY");
+            remoteSubText.text = MainGameUiText.SanitizeForTmp($"Deadline running in real time: {MainGameColony.FormatEventCountdown(deadlineHours)} remaining");
+            remoteGoLabel.text = MainGameUiText.SanitizeForTmp("GO TO " + siteName.ToUpperInvariant());
+            remoteBannerRoot.SetActive(true);
+        }
+
+        public void EndScreenshotPreview()
+        {
+            isPreviewMode = false;
+            CloseModal(releaseClock: false);
+            if (remoteBannerRoot != null) remoteBannerRoot.SetActive(false);
+        }
+    }
+}
+

@@ -51,6 +51,7 @@ namespace GameDevTV.RTS.UI
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         private static void AutoSpawn()
         {
+            if (GameDevTV.RTS.Utilities.TTFastBoot.InBootScene) return; // web fast boot: the Boot title scene runs no game helpers (replayed when MainGame loads)
             if (FindAnyObjectByType<BetweenActShopUI>() != null) return;
             var go = new GameObject("BetweenActShopUI");
             go.AddComponent<BetweenActShopUI>();
@@ -103,7 +104,7 @@ namespace GameDevTV.RTS.UI
         private void MuteWorldMapLabels()
         {
             RestoreWorldMapLabels();
-            var labels = Object.FindObjectsByType<TMPro.TextMeshPro>(FindObjectsInactive.Exclude, FindObjectsSortMode.None);
+            var labels = Object.FindObjectsByType<TMPro.TextMeshPro>(FindObjectsInactive.Exclude);
             for (int i = 0; i < labels.Length; i++)
             {
                 var tmp = labels[i];

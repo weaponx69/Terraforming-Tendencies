@@ -1,0 +1,17 @@
+<linker>
+  <!-- WebGL High managed stripping (2026-12-13): keep code reached by reflection, SerializeReference and Resources/Addressables loads. -->
+  <assembly fullname="MainGame" preserve="all"/>
+  <assembly fullname="Assembly-CSharp" preserve="all"/>
+  <assembly fullname="Unity.Behavior" preserve="all"/>
+  <assembly fullname="Unity.InputSystem" preserve="all"/>
+  <assembly fullname="Unity.TextMeshPro" preserve="all"/>
+  <assembly fullname="Unity.Cinemachine" preserve="all"/>
+  <assembly fullname="Unity.RenderPipelines.Universal.Runtime" preserve="all"/>
+  <assembly fullname="Unity.RenderPipelines.Core.Runtime" preserve="all"/>
+  <assembly fullname="Unity.VisualScripting.Core" preserve="all"/>
+  <assembly fullname="Unity.VisualScripting.Flow" preserve="all"/>
+  <assembly fullname="Unity.VisualScripting.State" preserve="all"/>
+  <assembly fullname="Unity.ResourceManager" preserve="all"/>
+  <assembly fullname="Unity.Addressables" preserve="all"/>
+  <assembly fullname="UnityEngine.UI" preserve="all"/>
+</linker>

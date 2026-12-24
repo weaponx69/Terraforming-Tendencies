@@ -239,7 +239,7 @@ GameObject:
   - component: {fileID: 4020915745402762974}
   - component: {fileID: 2208029051007706919}
   m_Layer: 0
-  m_Name: Placeholder Visual (Cube)
+  m_Name: Building Mesh
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -254,8 +254,8 @@ Transform:
   m_GameObject: {fileID: 5753205756784142032}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 0, y: 0.75, z: 0}
-  m_LocalScale: {x: 2, y: 1.5, z: 2}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children: []
   m_Father: {fileID: 1127263186363900699}
@@ -267,7 +267,7 @@ MeshFilter:
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 5753205756784142032}
-  m_Mesh: {fileID: 10202, guid: 0000000000000000e000000000000000, type: 0}
+  m_Mesh: {fileID: 4300000, guid: c10e0f634d7e11f8284e9903fdc5d1c3, type: 2}
 --- !u!23 &2208029051007706919
 MeshRenderer:
   m_ObjectHideFlags: 0
@@ -293,7 +293,11 @@ MeshRenderer:
   m_RenderingLayerMask: 1
   m_RendererPriority: 0
   m_Materials:
-  - {fileID: 2100000, guid: 6fb9d2908c144980593d7777ef54de05, type: 2}
+  - {fileID: 2100000, guid: 1fd4d1c01c466ee67a305d089e8a6307, type: 2}
+  - {fileID: 2100000, guid: ef77a2aced4b30aca815cdbb0cbfdb7f, type: 2}
+  - {fileID: 2100000, guid: e990169dc5643b62da9b9dee0dcae0d2, type: 2}
+  - {fileID: 2100000, guid: 311e7eddb582b3201a08213ff18b5294, type: 2}
+  - {fileID: 2100000, guid: d756512c27ac3d47bb893cda5346165c, type: 2}
   m_StaticBatchInfo:
     firstSubMesh: 0
     subMeshCount: 0
@@ -377,8 +381,8 @@ BoxCollider:
   m_ProvidesContacts: 0
   m_Enabled: 1
   serializedVersion: 3
-  m_Size: {x: 4, y: 4, z: 4}
-  m_Center: {x: 0, y: 2, z: 0}
+  m_Size: {x: 4.090648, y: 1.4799999, z: 3.8049433}
+  m_Center: {x: 0, y: 0.73999995, z: 0}
 --- !u!114 &5714037447226057857
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -420,11 +424,11 @@ NavMeshObstacle:
   m_Enabled: 1
   serializedVersion: 3
   m_Shape: 1
-  m_Extents: {x: 3.25, y: 1, z: 3.25}
+  m_Extents: {x: 2.045324, y: 0.73999995, z: 1.9024717}
   m_MoveThreshold: 0.1
   m_Carve: 1
   m_CarveOnlyStationary: 1
-  m_Center: {x: 0, y: 1, z: 0}
+  m_Center: {x: 0, y: 0.73999995, z: 0}
   m_TimeToStationary: 0.5
 --- !u!114 &2520765283998622233
 MonoBehaviour:

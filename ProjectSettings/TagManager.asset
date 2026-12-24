@@ -5,6 +5,7 @@ TagManager:
   serializedVersion: 3
   tags:
   - Home
+  - Colonist
   layers:
   - Default
   - TransparentFX

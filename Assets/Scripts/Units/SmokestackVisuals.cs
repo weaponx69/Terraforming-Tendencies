@@ -45,6 +45,31 @@ namespace GameDevTV.RTS.Units
             GhostMaterial  = MakeMetal(ghostColor, metallic: 0.65f, smoothness: 0.15f, transparent: true);
             FinalMaterial  = MakeMetal(finalColor, metallic: 0.85f, smoothness: 0.20f, transparent: false);
 
+            Transform baked = null;
+            foreach (var t in GetComponentsInChildren<Transform>(true))
+            {
+                if (t != null && t.name == "Building Mesh")
+                {
+                    baked = t;
+                    break;
+                }
+            }
+            if (baked != null)
+            {
+                var bakedRenderer = baked.GetComponent<MeshRenderer>();
+                if (bakedRenderer != null)
+                {
+                    building.SetMainRenderer(bakedRenderer);
+                    // Keep the baked hull material for slot 0 on completion instead of the generic dark metal.
+                    var baked0 = bakedRenderer.sharedMaterials.Length > 0 ? bakedRenderer.sharedMaterials[0] : null;
+                    if (baked0 != null) FinalMaterial = baked0;
+                }
+                // Top of the mesh above the building origin (the footing extends below it).
+                float top = bakedRenderer != null ? bakedRenderer.bounds.max.y - transform.position.y : height;
+                BuildSmokeEffect(top);
+                return;
+            }
+
             // Destroy any existing renderer/filter that shipped with the prefab so it doesn't compete.
             foreach (var r in GetComponentsInChildren<MeshRenderer>())
             {
@@ -57,7 +82,7 @@ namespace GameDevTV.RTS.Units
             }
 
             BuildGeometry();
-            BuildSmokeEffect();
+            BuildSmokeEffect(height);
 
             // Tell BaseBuilding to treat the stack as the primary renderer
             // (used for ghost/placement material during construction).
@@ -149,72 +174,133 @@ namespace GameDevTV.RTS.Units
 
         // ── Smoke ─────────────────────────────────────────────────────────────
 
-        private void BuildSmokeEffect()
+        private void BuildSmokeEffect(float top)
         {
             GameObject smokeGO = new GameObject("SmokeEffect");
             smokeGO.transform.SetParent(transform, false);
-            // Place smoke exactly at the top of the monolith
-            smokeGO.transform.localPosition = new Vector3(0f, height + 0.1f, 0f);
+            // Plume starts just above the vent stack's status lamp (mesh XZ from the building library).
+            var vent = ColonyBuildingMeshLibrary.OxygenVentXZ;
+            smokeGO.transform.localPosition = new Vector3(vent.x, top + 0.05f, vent.y);
 
             smokePS = smokeGO.AddComponent<ParticleSystem>();
+            // Components start playing on add; keep it quiet until construction completes.
+            smokePS.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
 
             var main = smokePS.main;
             main.loop = true;
+            main.playOnAwake = false;
             main.simulationSpace = ParticleSystemSimulationSpace.World;
-            main.startLifetime  = new ParticleSystem.MinMaxCurve(3f, 5f);
-            main.startSpeed     = new ParticleSystem.MinMaxCurve(smokeSpeed * 0.6f, smokeSpeed);
-            main.startSize      = new ParticleSystem.MinMaxCurve(0.3f, 0.6f);
-            main.startColor     = new ParticleSystem.MinMaxGradient(
-                new Color(0.75f, 0.75f, 0.75f, 0.55f),
-                new Color(0.92f, 0.92f, 0.92f, 0.25f));
-            main.maxParticles   = 80;
+            main.startLifetime  = new ParticleSystem.MinMaxCurve(4f, 6f);
+            main.startSpeed     = new ParticleSystem.MinMaxCurve(0.22f, 0.4f);
+            main.startSize      = new ParticleSystem.MinMaxCurve(0.26f, 0.4f);
+            main.startRotation  = new ParticleSystem.MinMaxCurve(0f, Mathf.PI * 2f);
+            main.startColor     = new Color(0.9f, 0.91f, 0.93f, 1f);
+            main.maxParticles   = 40;
             main.gravityModifier = 0f;
 
             var emission = smokePS.emission;
-            emission.rateOverTime = smokeEmissionRate;
+            emission.rateOverTime = 5f;
 
-            // Narrow upward cone
+            // Thin upward cone from the stack mouth.
             var shape = smokePS.shape;
             shape.enabled   = true;
             shape.shapeType = ParticleSystemShapeType.Cone;
-            shape.angle     = 8f;
-            shape.radius    = Mathf.Min(width, depth) * 0.4f;
+            shape.angle     = 5f;
+            shape.radius    = 0.04f;
 
-            // Fade out & expand over lifetime
+            // Faint wisp that fades in, then thins out as it spreads.
             var col = smokePS.colorOverLifetime;
             col.enabled = true;
             var grad = new Gradient();
             grad.SetKeys(
                 new GradientColorKey[] { new(Color.white, 0f), new(Color.white, 1f) },
-                new GradientAlphaKey[] { new(0.55f, 0f), new(0f, 1f) });
+                new GradientAlphaKey[] { new(0f, 0f), new(0.4f, 0.15f), new(0.2f, 0.6f), new(0f, 1f) });
             col.color = new ParticleSystem.MinMaxGradient(grad);
 
             var size = smokePS.sizeOverLifetime;
             size.enabled = true;
-            size.size = new ParticleSystem.MinMaxCurve(1f, AnimationCurve.Linear(0f, 0.4f, 1f, 2.5f));
+            size.size = new ParticleSystem.MinMaxCurve(1f, AnimationCurve.EaseInOut(0f, 0.6f, 1f, 3f));
 
-            // Slight horizontal drift for realism
+            var rot = smokePS.rotationOverLifetime;
+            rot.enabled = true;
+            rot.z = new ParticleSystem.MinMaxCurve(-0.35f, 0.35f);
+
+            // Steady light breeze, plus a little turbulence so the plume curls instead of marching straight up.
             var vel = smokePS.velocityOverLifetime;
             vel.enabled = true;
-            vel.space   = ParticleSystemSimulationSpace.Local;
-            // Use simple constant velocity to avoid mixed-mode errors
-            vel.x = new ParticleSystem.MinMaxCurve(0.1f);
-            vel.z = new ParticleSystem.MinMaxCurve(0.1f);
+            vel.space   = ParticleSystemSimulationSpace.World;
+            vel.x = new ParticleSystem.MinMaxCurve(0.14f);
+            vel.y = new ParticleSystem.MinMaxCurve(0f);
+            vel.z = new ParticleSystem.MinMaxCurve(0.05f);
+            var noise = smokePS.noise;
+            noise.enabled   = true;
+            noise.strength  = 0.12f;
+            noise.frequency = 0.45f;
 
-            // Soft particle material
             var psr = smokeGO.GetComponent<ParticleSystemRenderer>();
-            Shader smokeShader = Shader.Find("Particles/Standard Unlit")
-                              ?? Shader.Find("Legacy Shaders/Particles/Alpha Blended")
-                              ?? Shader.Find("Standard");
-            if (smokeShader != null)
+            psr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            psr.receiveShadows = false;
+            var smokeMat = SoftSmokeMaterial();
+            if (smokeMat != null) psr.sharedMaterial = smokeMat;
+        }
+
+        private static Material softSmokeMat;
+        private static Texture2D softSmokeTex;
+
+        /// <summary>Shared soft round puff material (URP particles, Sprites/Default fallback) so plumes are smooth, not square quads.</summary>
+        private static Material SoftSmokeMaterial()
+        {
+            if (softSmokeMat != null) return softSmokeMat;
+            if (softSmokeTex == null)
             {
-                var smokeMat = new Material(smokeShader);
-                smokeMat.color = new Color(1f, 1f, 1f, 0.4f);
-                psr.material = smokeMat;
+                const int n = 64;
+                softSmokeTex = new Texture2D(n, n, TextureFormat.RGBA32, false)
+                {
+                    name = "VentPuff", wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear,
+                    hideFlags = HideFlags.HideAndDontSave
+                };
+                var px = new Color32[n * n];
+                float h = (n - 1) * 0.5f;
+                for (int y = 0; y < n; y++)
+                    for (int x = 0; x < n; x++)
+                    {
+                        float dx = (x - h) / h, dy = (y - h) / h;
+                        float r = Mathf.Sqrt(dx * dx + dy * dy);
+                        float a = Mathf.Pow(Mathf.Clamp01(1f - r), 1.6f);
+                        float lump = Mathf.PerlinNoise(x * 0.12f + 2.3f, y * 0.12f + 9.1f);
+                        a *= Mathf.Lerp(1f, Mathf.SmoothStep(0.2f, 0.8f, lump) * 1.3f, 0.45f);
+                        px[y * n + x] = new Color(1f, 1f, 1f, Mathf.Clamp01(a));
+                    }
+                softSmokeTex.SetPixels32(px);
+                softSmokeTex.Apply(false, true);
             }
 
-            // Stay stopped until construction finishes
-            smokePS.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+            Shader sh = Shader.Find("Universal Render Pipeline/Particles/Unlit");
+            Material m;
+            if (sh != null)
+            {
+                m = new Material(sh) { name = "VentPuffMat", hideFlags = HideFlags.HideAndDontSave };
+                if (m.HasProperty("_Surface")) m.SetFloat("_Surface", 1f);
+                if (m.HasProperty("_Blend")) m.SetFloat("_Blend", 0f);
+                if (m.HasProperty("_SrcBlend")) m.SetFloat("_SrcBlend", (float)UnityEngine.Rendering.BlendMode.SrcAlpha);
+                if (m.HasProperty("_DstBlend")) m.SetFloat("_DstBlend", (float)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
+                if (m.HasProperty("_SrcBlendAlpha")) m.SetFloat("_SrcBlendAlpha", (float)UnityEngine.Rendering.BlendMode.One);
+                if (m.HasProperty("_DstBlendAlpha")) m.SetFloat("_DstBlendAlpha", (float)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
+                if (m.HasProperty("_ZWrite")) m.SetFloat("_ZWrite", 0f);
+                m.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+                m.DisableKeyword("_ALPHAPREMULTIPLY_ON");
+                m.SetOverrideTag("RenderType", "Transparent");
+                m.renderQueue = (int)UnityEngine.Rendering.RenderQueue.Transparent;
+                if (m.HasProperty("_BaseMap")) m.SetTexture("_BaseMap", softSmokeTex);
+                if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", Color.white);
+            }
+            else
+            {
+                m = new Material(Shader.Find("Sprites/Default")) { name = "VentPuffMat", hideFlags = HideFlags.HideAndDontSave };
+            }
+            m.mainTexture = softSmokeTex;
+            softSmokeMat = m;
+            return m;
         }
 
         // Called by BaseBuilding.CompleteConstruction()

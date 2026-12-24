@@ -5,10 +5,12 @@
 # local: ./tools/sector-win-cli.sh
 #
 # This workflow runs lightweight EditMode tests that do not require Play Mode / planet gen.
-# Requires GameCI secrets on the repo (or disable the job until they exist):
-#   UNITY_LICENSE, UNITY_EMAIL, UNITY_PASSWORD  (or UNITY_LICENSE only for ULF)
 #
-# Docs: https://game.ci/docs/github/test-runner
+# To turn the tests on, add a repository variable and the GameCI secrets (do not put secrets in job-level if:
+# GitHub rejects `secrets` there and every run fails before any job starts):
+#   Variable: ENABLE_UNITY_CI = true
+#   Secrets:  UNITY_LICENSE (raw .ulf contents), UNITY_EMAIL, UNITY_PASSWORD
+# Docs: https://game.ci/docs/github/test-runner and https://game.ci/docs/github/activation
 
 name: Unity EditMode Checks
 
@@ -22,8 +24,9 @@ jobs:
   editmode:
     name: EditMode card / goal contracts
     runs-on: ubuntu-latest
-    # Skip automatically until Unity license secrets are configured.
-    if: ${{ secrets.UNITY_LICENSE != '' }}
+    # Opt-in via repo variable (Settings > Secrets and variables > Actions > Variables).
+    # Do not use `secrets` here: GitHub cannot parse a job-level `if` that mentions them.
+    if: ${{ vars.ENABLE_UNITY_CI == 'true' }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -45,8 +48,11 @@ jobs:
           UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
           UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
         with:
-          unityVersion: 6000.4.0f1
+          # Reads ProjectSettings/ProjectVersion.txt (currently 6000.4.0f1). GameCI has linux-il2cpp images for that version.
+          unityVersion: auto
           testMode: EditMode
+          githubToken: ${{ secrets.GITHUB_TOKEN }}
+          # Class names in the Editor-only Tests assembly (Assets/Scripts/Tests/Tests.asmdef).
           customParameters: -testFilter SectorColonizationTests;SectorWinAutomationTests;CardDeckProgressionTests
 
       - name: Upload test results
@@ -62,7 +68,8 @@ jobs:
   live-sector-bot:
     name: Live sector win bot (self-hosted)
     runs-on: [self-hosted, unity-pipeline-live]
-    if: ${{ github.event_name == 'workflow_dispatch' || github.event_name == 'push' }}
+    # No self-hosted runner with this label is registered; keep this job manual-only.
+    if: ${{ github.event_name == 'workflow_dispatch' }}
     continue-on-error: true
     steps:
       - name: Checkout

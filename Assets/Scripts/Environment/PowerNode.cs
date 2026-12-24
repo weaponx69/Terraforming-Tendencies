@@ -192,57 +192,11 @@ namespace GameDevTV.RTS.Environment
             
             PowerGridManager.RecalculateGrids();
 
-            if (visualCords.ContainsKey(other)) return; // Avoid double draw
-            
-            // Create Visual Cord (Thick Pressurized Tube)
-            GameObject cordGO = new GameObject($"PowerCord_{this.name}_{other.name}");
-            if (PowerGridManager.Instance != null)
-            {
-                cordGO.transform.SetParent(PowerGridManager.Instance.transform);
-            }
-            var lr = cordGO.AddComponent<LineRenderer>();
-            
-            // Set up LineRenderer as a thick tube
-            lr.positionCount = 10;
-            bool solid = GameDevTV.RTS.Player.BlueprintDraftManager.TubesAreSolid;
-            lr.startWidth = solid ? 1.0f : 0.7f;
-            lr.endWidth = lr.startWidth;
-            
-            Material mat = new Material(Shader.Find("Universal Render Pipeline/Unlit"));
-            if (mat == null) mat = new Material(Shader.Find("Unlit/Color"));
-
-            // Light-blue transparent glass color for Inflatable, solid gray color for Solid Tubes
-            mat.color = solid ? new Color(0.75f, 0.75f, 0.75f, 1f) : new Color(0.6f, 0.85f, 0.95f, 0.5f);
-            lr.material = mat;
-
-            visualCords[other] = cordGO;
-            other.visualCords[this] = cordGO;
-
-            var pt = cordGO.AddComponent<PressurizedTube>();
-            pt.Initialize(this, other, lr);
-            
-            // Generate tube lying on the ground
-            Vector3 startPoint = transform.position + Vector3.up * 0.15f; 
-            Vector3 endPoint = other.transform.position + Vector3.up * 0.15f;
-            
-            for(int i = 0; i < 10; i++)
-            {
-                float t = i / 9f;
-                Vector3 p = Vector3.Lerp(startPoint, endPoint, t);
-                
-                // Add minor horizontal jitter to inner points to make it look organic
-                if (i > 0 && i < 9)
-                {
-                    Vector3 direction = (endPoint - startPoint).normalized;
-                    if (direction == Vector3.zero) direction = Vector3.forward;
-                    Vector3 right = Vector3.Cross(direction, Vector3.up).normalized;
-                    if (right == Vector3.zero) right = Vector3.right;
-                    float jitter = Mathf.Sin(t * Mathf.PI * 3f) * 0.15f; // Straighter than wires
-                    p += right * jitter;
-                }
-                
-                lr.SetPosition(i, p);
-            }
+            // Brian t685u: power links create no tube at all ("Why cant you completely get rid of the tube?").
+            // No PowerCord_ object, LineRenderer, PressurizedTube or collider. The link (ConnectedNodes) and the grid
+            // recalculation above are unchanged; the thin yellow ground cable (MainGamePowerCableVisuals) is the only
+            // visible power line. visualCords stays empty, so colonists no longer tube-transit on power links and walk.
+            // The clear E.T.-style walkthrough tube as an optional build is future work needing Brian's approval.
         }
     }
 }

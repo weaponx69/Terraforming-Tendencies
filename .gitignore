@@ -13,6 +13,9 @@
 **/Assets/[Ee]ffectExamples/
 **/Assets/UnityTechnologies/ParticlePack
 **/Assets/UnityTechnologies/ParticlePack.meta
+# Unity Test Framework auto-created init scenes (not part of the game)
+[Aa]ssets/InitTestScene*.unity
+[Aa]ssets/InitTestScene*.unity.meta
 *.idea
 
 mono_crash.*.blob
@@ -101,3 +104,26 @@ crashlytics-build.properties
 # UnityCodeLama package
 /[Aa]ssets/UnityCodeLama/
 /[Aa]ssets/UnityCodeLama.meta
+
+# Agent harness output (local only) — not Summer/Godot; legacy path was Assets/.summer/
+.summer/
+Assets/.summer/
+Assets/Playtest/
+/Playtests/
+
+# Unity Behavior graphs: Unity rewrites timestamps and internal reference IDs on resave.
+# Brian 2026-12-20: these changes never need to be committed, so stop tracking them.
+/Assets/Units/Attacking Graph.asset
+/Assets/Units/Attacking Graph.asset.meta
+/Assets/Units/Military Unit Graph.asset
+/Assets/Units/Military Unit Graph.asset.meta
+/Assets/Units/Mining Drone/Air Transport Graph.asset
+/Assets/Units/Mining Drone/Air Transport Graph.asset.meta
+/Assets/Units/Move Graph.asset
+/Assets/Units/Move Graph.asset.meta
+/Assets/Units/Worker/Building Sub Graph.asset
+/Assets/Units/Worker/Building Sub Graph.asset.meta
+/Assets/Units/Worker/Gather Sub Graph.asset
+/Assets/Units/Worker/Gather Sub Graph.asset.meta
+/Assets/Units/Worker/Worker BT.asset
+/Assets/Units/Worker/Worker BT.asset.meta

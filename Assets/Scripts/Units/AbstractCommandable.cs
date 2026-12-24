@@ -77,14 +77,6 @@ namespace GameDevTV.RTS.Units
 
         protected virtual void Start()
         {
-            bool isGhostPreview = this is BaseBuilding building &&
-                                  building.Progress.State == BuildingProgress.BuildingState.Paused;
-
-            if (!isGhostPreview && GameDevTV.RTS.Environment.PlanetGenerator.Instance != null)
-            {
-                GameDevTV.RTS.Environment.PlanetGenerator.Instance.ApplyCurvedWorldShader(gameObject);
-            }
-
             EnsureSelectionIndicatorRing();
 
             if (UnitSO != null && UnitSO.SightConfig != null && VisionTransform != null)
