@@ -483,11 +483,9 @@ namespace GameDevTV.RTS.MainGame
                     createdWeek = Week
                 });
             }
-            if (EarlyPowerWarningActive(out _))
-            {
-                double h = ShipBatteryHoursLeft();
-                Offer(MainGameEventCardKind.PowerWarning, h >= 0 ? (float)h : -1f);
-            }
+            // Brian 2026-12-24 ("Maybe you should combine the two."): the battery-drain early warning is no longer its
+            // own card. The single power situation window (Best Power Routing, MainGamePowerAdvisorUI) pops up for it too.
+
             if (EarlyOxygenWarningActive())
                 Offer(MainGameEventCardKind.OxygenWarning, (float)(O2Runway() * 7.0 * 24.0));
             if (EarlyWaterWarningActive())

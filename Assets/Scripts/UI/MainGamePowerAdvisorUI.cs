@@ -191,7 +191,8 @@ namespace GameDevTV.RTS.UI
 
         void MaybePopPowerSituation(MainGameColony col)
         {
-            if (!forecast.Show)
+            bool batteryWarning = col.EarlyPowerWarningActive(out _);
+            if (!forecast.Show && !batteryWarning)
             {
                 powerSituationShown = false;
                 powerSituationDismissed = false;
@@ -203,6 +204,12 @@ namespace GameDevTV.RTS.UI
             if (MainGameDecisionWindowUI.IsOpen) return; // wait for the open situation window to close
             MainGameDecisionWindowUI.OpenBestPowerRouting(-1, autoPopup: true);
             powerSituationShown = MainGameDecisionWindowUI.IsOpen;
+        }
+
+        /// <summary>The queued battery-drain warning card is showing as the combined power situation window.</summary>
+        public static void NotePowerSituationShown()
+        {
+            if (Instance != null) Instance.powerSituationShown = true;
         }
 
         /// <summary>Called by the situation window when the player closes an auto-popped power situation.</summary>

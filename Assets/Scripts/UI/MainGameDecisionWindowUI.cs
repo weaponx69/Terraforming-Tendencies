@@ -127,6 +127,7 @@ namespace GameDevTV.RTS.UI
 
         /// <summary>Open Best Power Routing in the situation window (Power panel, building right-click, forecast card).</summary>
         bool routingWindowAuto;
+        bool routingWindowQueued;
         public static bool IsRoutingWindowOpen => Instance != null && Instance.routingWindowOpen && IsOpen;
 
         public static void OpenBestPowerRouting(int focusTile, bool autoPopup = false)
@@ -150,6 +151,7 @@ namespace GameDevTV.RTS.UI
 
         void CloseRoutingWindow()
         {
+            if (routingWindowQueued) col_CompleteQueued();
             if (routingWindowAuto) MainGamePowerAdvisorUI.NotePowerSituationClosed();
             routingWindowAuto = false;
             routingWindowOpen = false;
@@ -157,14 +159,38 @@ namespace GameDevTV.RTS.UI
             CloseModal(releaseClock: true);
         }
 
+        /// <summary>Closes a queued battery-drain warning that was shown as the combined power situation window.</summary>
+        void col_CompleteQueued()
+        {
+            var col = MainGameController.Instance != null ? MainGameController.Instance.Colony : null;
+            routingWindowQueued = false;
+            col?.CompleteOpenDecisionWindow(deferred: true);
+        }
+
         void BuildBestPowerRoutingContent(MainGameColony col, List<ChoiceSpec> choices)
         {
             artImage.texture = LoadArt("event_art_dust_storm");
             kickerText.text = "POWER SITUATION";
-            titleText.text = "BEST POWER ROUTING";
+            string batteryWhy = "";
+            bool batteryWarning = col != null && col.EarlyPowerWarningActive(out batteryWhy);
+            bool labDark = col != null && col.UnpoweredScienceLabTile() >= 0;
+            titleText.text = batteryWarning ? (labDark ? "POWER IS RUNNING SHORT" : "SHIP BATTERY IS DRAINING") : "BEST POWER ROUTING";
             siteText.text = MainGameUiText.SanitizeForTmp((col != null ? col.SiteDisplayName(col.ActiveCampIndex) : "Landing Basin").ToUpperInvariant());
             var advice = col != null ? col.BestPowerRouting(routingWindowFocus) : null;
             var sb = new System.Text.StringBuilder();
+            if (col != null)
+            {
+                int pct = col.ShipBatteryPercent;
+                double bh = col.ShipBatteryHoursLeft();
+                sb.Append($"Ship battery {pct}%");
+                if (bh >= 0) sb.Append($", about {MainGameColony.FormatEventCountdown((float)bh)} left at the current draw");
+                sb.Append('.');
+                if (batteryWarning && !string.IsNullOrEmpty(batteryWhy)) sb.Append(' ').Append(batteryWhy);
+                if (col.SolarDarkened) sb.Append(" Dust storm: Solar Arrays make 0 kW until it passes.");
+                var fc = col.BuildPowerForecast();
+                if (fc.Show && !string.IsNullOrEmpty(fc.Detail)) sb.Append(' ').Append(fc.Detail);
+                sb.Append("\n\n");
+            }
             if (advice != null)
             {
                 if (!string.IsNullOrEmpty(advice.Headline)) sb.Append(advice.Headline.Replace("BEST POWER ROUTING: ", "")).Append("\n\n");
@@ -194,20 +220,25 @@ namespace GameDevTV.RTS.UI
                     OnClick = () => RoutingApply(-1)
                 });
             }
-            if (advice != null)
+            // Power generation choices from the old battery-drain card (card placement only; research locks unchanged).
+            if (col != null)
             {
-                for (int i = 0; i < advice.Fixes.Count && choices.Count < choiceButtons.Length - 1; i++)
+                int room = choiceButtons.Length - 1; // leave CLOSE
+                void Gen(MainGameBuildingId id, string search, string display, string label, string caption)
                 {
-                    int idx = i;
-                    var f = advice.Fixes[i];
-                    choices.Add(new ChoiceSpec
-                    {
-                        Label = $"FIX {i + 1}",
-                        Caption = f.Label,
-                        Interactable = true,
-                        OnClick = () => RoutingApply(idx)
-                    });
+                    if (choices.Count >= room) return;
+                    var ch = EarlyBuildChoice(col, id, search, display, label, caption, false);
+                    if (!ch.Interactable) return; // locked by research, not in hand, or not in cargo: don't offer it
+                    ch.OnClick = () => { CloseRoutingWindow(); ExecuteCardChoice(col, search, display); };
+                    choices.Add(ch);
                 }
+                Gen(MainGameBuildingId.WindTurbine, "Windmill", "Windmill", "BUILD WINDMILL GENERATOR",
+                    "Selects the Windmill card from hand (storm-proof power). Cable it to the grid that needs it.");
+                Gen(MainGameBuildingId.Kilopower, "Kilopower", "Kilopower Unit", "DEPLOY KILOPOWER UNIT",
+                    "Selects your Kilopower Unit card from ship cargo (storm-proof power).");
+                if (!col.SolarDarkened)
+                    Gen(MainGameBuildingId.Solar, "Solar Array", "Solar Array", "BUILD SOLAR ARRAY",
+                        "Selects the Solar Array card from hand (no power during dust storms).");
             }
             choices.Add(new ChoiceSpec
             {
@@ -698,6 +729,18 @@ namespace GameDevTV.RTS.UI
             if (IsOpen && currentEntry == null) CloseModal(releaseClock: true);
             if (!IsOpen && currentEntry != null) currentEntry = null;
 
+            // Combined power situation: an older queued "SHIP BATTERY IS DRAINING" card shows as the same window.
+            if (IsOpen && !routingWindowOpen && currentEntry != null && currentEntry.Kind == MainGameEventCardKind.PowerWarning && !isPreviewMode)
+            {
+                routingWindowOpen = true;
+                routingWindowAuto = true;
+                routingWindowQueued = true;
+                routingWindowFocus = -1;
+                routingWindowNote = "";
+                MainGamePowerAdvisorUI.NotePowerSituationShown();
+                RefreshOpenWindow(col, currentEntry);
+            }
+
             if (IsOpen && routingWindowOpen && currentEntry != null)
             {
                 // Player-opened Best Power Routing situation window: stays until the player closes it.
@@ -706,6 +749,8 @@ namespace GameDevTV.RTS.UI
             if (!IsOpen && routingWindowOpen)
             {
                 if (routingWindowAuto) MainGamePowerAdvisorUI.NotePowerSituationClosed();
+                if (routingWindowQueued) col_CompleteQueued();
+                routingWindowQueued = false;
                 routingWindowAuto = false;
                 routingWindowOpen = false;
             }
@@ -808,6 +853,8 @@ namespace GameDevTV.RTS.UI
             if (modalRoot != null) modalRoot.SetActive(false);
             currentEntry = null;
             if (routingWindowOpen && routingWindowAuto) MainGamePowerAdvisorUI.NotePowerSituationClosed();
+            if (routingWindowOpen && routingWindowQueued) col_CompleteQueued();
+            routingWindowQueued = false;
             routingWindowAuto = false;
             routingWindowOpen = false;
             if (releaseClock) ReleaseClockHold();

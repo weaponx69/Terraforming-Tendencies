@@ -495,7 +495,7 @@ namespace GameDevTV.RTS.Diagnostics
         bool PaceNeedsAttention(List<Btn> buttons)
         {
             string txt = string.Join(" || ", SeeTexts(false).Select(t => t.Text)) + " " + (hudRes ?? "") + " " + (hint ?? "") + " " + (objective ?? "");
-            if (Regex.IsMatch(txt, @"BATT EMPTY|ship battery is empty|POWER FORECAST:\s*(short|battery running down)|EARLY WARNING|SHIP BATTERY IS DRAINING|POWER IS RUNNING SHORT|OXYGEN IS RUNNING LOW|WATER IS RUNNING LOW", RegexOptions.IgnoreCase)) return true;
+            if (Regex.IsMatch(txt, @"BATT EMPTY|ship battery is empty|POWER FORECAST:\s*(short|battery running down)|EARLY WARNING|SHIP BATTERY IS DRAINING|POWER IS RUNNING SHORT|POWER SITUATION|BEST POWER ROUTING|OXYGEN IS RUNNING LOW|WATER IS RUNNING LOW", RegexOptions.IgnoreCase)) return true;
             if (SeeTexts(true).Any(t => t.World && Regex.IsMatch(t.Text, @"NO POWER|OVERLOADED|SHIP BATTERY EMPTY", RegexOptions.IgnoreCase))) return true;
             if (buttons != null && buttons.Any(b => SituationChoice.IsMatch(b.Label ?? ""))) return true;
             var col = MainGameController.Instance?.Colony;
@@ -1348,7 +1348,7 @@ namespace GameDevTV.RTS.Diagnostics
                 if (sit.Count > 0 && !sit.Any(b => Regex.IsMatch(b.Label, @"RIDE IT OUT|FIT HYDROPONICS|BUILD SOLAR GREENHOUSE|OUTBREAK PROTOCOL|FULL REPAIR|PREPARE BEDS LATER|FIT CREW QUARTERS|BUILD MODULAR HABITAT|KEEP PLAYING", RegexOptions.IgnoreCase)))
                 {
                     string core(Btn b) => SituationChoice.Match(b.Label).Groups[1].Value;
-                    bool defer(Btn b) => Regex.IsMatch(core(b), @"LEAVE IT|LATER|FOR NOW|KEEP WATCHING|RIDE IT OUT|CONTINUE OPERATIONS|NOT NOW|IGNORE|DISMISS", RegexOptions.IgnoreCase);
+                    bool defer(Btn b) => Regex.IsMatch(core(b), @"LEAVE IT|LATER|FOR NOW|KEEP WATCHING|RIDE IT OUT|CONTINUE OPERATIONS|NOT NOW|IGNORE|DISMISS|^CLOSE$", RegexOptions.IgnoreCase);
                     int rank(Btn b)
                     {
                         string c = core(b);
