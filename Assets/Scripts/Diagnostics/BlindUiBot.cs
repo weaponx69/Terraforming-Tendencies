@@ -1032,6 +1032,40 @@ namespace GameDevTV.RTS.Diagnostics
                     researchTriedUntil = Time.realtimeSinceStartup + 120f;
                     return ClickButton(node, "research tree: start " + proj);
                 }
+                // HGW-314: the target is LOCKED behind a prerequisite ("Needs Sabatier Fuel first"): start the
+                // prerequisite instead of closing the tree as "not startable". Walks back if it is locked too.
+                {
+                    string want = proj;
+                    for (int depth = 0; depth < 6; depth++)
+                    {
+                        Btn lockedRow = default;
+                        foreach (var b in buttons)
+                            if (Regex.IsMatch(b.Label.TrimStart(), @"^LOCKED\b", RegexOptions.IgnoreCase)
+                                && Regex.IsMatch(b.Label, @"\b" + Regex.Escape(want) + @"\b", RegexOptions.IgnoreCase)) { lockedRow = b; break; }
+                        if (lockedRow.Sel == null) break;
+                        var pm = Regex.Match(lockedRow.Label, @"Needs (.+?) first", RegexOptions.IgnoreCase);
+                        if (!pm.Success) break;
+                        Btn pick = default;
+                        string pickedName = "";
+                        foreach (var alt in pm.Groups[1].Value.Split(new[] { " or " }, StringSplitOptions.RemoveEmptyEntries))
+                        {
+                            string a = alt.Trim();
+                            foreach (var b in buttons)
+                                if (b.Label.IndexOf("pts", StringComparison.OrdinalIgnoreCase) >= 0
+                                    && Regex.IsMatch(b.Label, @"\b" + Regex.Escape(a) + @"\b", RegexOptions.IgnoreCase)
+                                    && !Regex.IsMatch(b.Label.TrimStart(), @"^(DONE|LOCKED|PLANNED|RUNNING|NO RESEARCH)", RegexOptions.IgnoreCase))
+                                { pick = b; pickedName = a; break; }
+                            if (pick.Sel != null) break;
+                        }
+                        if (pick.Sel != null)
+                        {
+                            Log($"  research tree: {want} is locked ({pm.Value}); starting prerequisite {pickedName}");
+                            researchTriedUntil = Time.realtimeSinceStartup + 120f;
+                            return ClickButton(pick, "research tree: start prerequisite " + pickedName + " (needed for " + proj + ")");
+                        }
+                        want = pm.Groups[1].Value.Split(new[] { " or " }, StringSplitOptions.RemoveEmptyEntries)[0].Trim();
+                    }
+                }
                 var okR = buttons.FirstOrDefault(b => LabelIs(b.Label, "OK"));
                 if (okR.Sel != null) { researchTriedUntil = Time.realtimeSinceStartup + 180f; return ClickButton(okR, "close research tree (project not startable)"); }
             }
@@ -1318,6 +1352,9 @@ namespace GameDevTV.RTS.Diagnostics
                     {
                         string c = core(b);
                         if (defer(b)) return 50;
+                        // HGW-314: on power / battery-drain cards, cable idle generators / split grids first (cord crew),
+                        // before spending on another generator.
+                        if (Regex.IsMatch(c, @"BEST POWER ROUT|CABLE|CONNECT", RegexOptions.IgnoreCase)) return 5;
                         if (Regex.IsMatch(c, @"^(BUILD|DEPLOY|FIT|PLACE|INSTALL)", RegexOptions.IgnoreCase)) return 10;
                         if (Regex.IsMatch(c, @"REPAIR|FIX|CABLE|CONNECT|ROUTE|POWER", RegexOptions.IgnoreCase)) return 20;
                         if (Regex.IsMatch(c, @"APPROVE|OUTBREAK|TREAT|SEND|START|CHOOSE|RESEARCH|RATION|PRIORITIZE|THROTTLE", RegexOptions.IgnoreCase)) return 30;
@@ -1540,6 +1577,9 @@ namespace GameDevTV.RTS.Diagnostics
                     .Cast<Match>().Select(m => m.Groups[1].Value));
                 // Several cards named: play the one the hint names first ("Build X ... The Y card is for later").
                 var named = cards.Select(c => (c, at: CardNameAt(c, hintLead))).Where(x => x.at >= 0).OrderBy(x => x.at).Select(x => x.c).ToList();
+                // HGW-314: "Research | Now" is not a building card; only the dedicated research logic opens it
+                // (it used to be picked here as "hint names it" and fail with "could not place Research | Now").
+                named = named.Where(c => !Regex.IsMatch(c.Label, @"(^\||^)\s*Research\s*(\||$)", RegexOptions.IgnoreCase)).ToList();
                 // HGW-313: "Research X in the Science Lab" names the lab only as the place to research. If a lab already
                 // stands, never place another one (run 18 placed duplicate Science Labs on Day 132 and 133).
                 {

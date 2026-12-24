@@ -87,13 +87,13 @@ namespace GameDevTV.RTS.UI
         Image statusAccentImg;
         TextMeshProUGUI statusText;
 
-        readonly Button[] choiceButtons = new Button[4];
-        readonly Image[] choiceBgImgs = new Image[4];
-        readonly Image[] choiceBorderImgs = new Image[4];
-        readonly TextMeshProUGUI[] choiceLabels = new TextMeshProUGUI[4];
-        readonly TextMeshProUGUI[] choiceCaptions = new TextMeshProUGUI[4];
-        readonly GameObject[] choiceBlocks = new GameObject[4];
-        readonly Action[] choiceActions = new Action[4];
+        readonly Button[] choiceButtons = new Button[5];
+        readonly Image[] choiceBgImgs = new Image[5];
+        readonly Image[] choiceBorderImgs = new Image[5];
+        readonly TextMeshProUGUI[] choiceLabels = new TextMeshProUGUI[5];
+        readonly TextMeshProUGUI[] choiceCaptions = new TextMeshProUGUI[5];
+        readonly GameObject[] choiceBlocks = new GameObject[5];
+        readonly Action[] choiceActions = new Action[5];
 
         // "Go to site" button on a window that belongs to a camp other than the one in view.
         GameObject goSiteRoot;
@@ -980,6 +980,7 @@ namespace GameDevTV.RTS.UI
                 + (h >= 0 ? $"  ·  About {MainGameColony.FormatEventCountdown((float)h)} left at the current draw" : "")
                 + (labDark ? "  ·  Science Lab unpowered" : ""));
 
+            AddBestPowerRouteChoice(col, choices);
             choices.Add(EarlyBuildChoice(col, MainGameBuildingId.WindTurbine, "Windmill", "Windmill", "BUILD WINDMILL GENERATOR",
                 "Selects the Windmill card from hand (storm-proof power). Cable it to the grid that needs it.", true));
             choices.Add(EarlyBuildChoice(col, MainGameBuildingId.Kilopower, "Kilopower", "Kilopower Unit", "DEPLOY KILOPOWER UNIT",
@@ -987,6 +988,42 @@ namespace GameDevTV.RTS.UI
             choices.Add(EarlyBuildChoice(col, MainGameBuildingId.Solar, "Solar Array", "Solar Array", "BUILD SOLAR ARRAY",
                 "Selects the Solar Array card from hand (no power during dust storms).", false));
             choices.Add(EarlyDeferChoice(col, "KEEP WATCHING FOR NOW", "Closes this warning; it returns later if the battery keeps draining."));
+        }
+
+        /// <summary>
+        /// HGW-314 (Brian 2026-12-23: "The best power routing was supposed to be part of the situation cards."):
+        /// "APPLY BEST POWER ROUTE" choice on power / battery-drain situation cards when Best Power Routing has a fix.
+        /// It calls ApplyBestPowerRoute, which sends the cord crew to lay the missing cable (never links silently).
+        /// </summary>
+        void AddBestPowerRouteChoice(MainGameColony col, List<ChoiceSpec> choices)
+        {
+            bool has = isPreviewMode || (col != null && col.HasBestPowerRouteFix());
+            if (!has) return;
+            string label = !isPreviewMode && col != null ? col.BestPowerRouteButtonLabel() : "Apply Best Power Route";
+            if (string.IsNullOrEmpty(label)) label = "Apply Best Power Route";
+            choices.Add(new ChoiceSpec
+            {
+                Label = label.ToUpperInvariant(),
+                Caption = "Sends the cord crew to cable idle generators, unpowered buildings and split grids to the grid that needs them.",
+                Interactable = true,
+                IsPrimary = true,
+                OnClick = () =>
+                {
+                    col?.CompleteOpenDecisionWindow(deferred: false);
+                    CloseModal(releaseClock: true);
+                    if (col == null) return;
+                    bool applied = col.ApplyBestPowerRoute(-1, out var buildToPlace, out string msg);
+                    var ctrl = MainGameController.Instance;
+                    if (ctrl != null)
+                    {
+                        MainGamePowerCableVisuals.Refresh(ctrl);
+                        MainGamePowerPanelUI.RefreshNow();
+                    }
+                    if (!string.IsNullOrEmpty(msg)) MainGameHUD.Instance?.PrependNote(msg);
+                    if (!applied && buildToPlace != MainGameBuildingId.None)
+                        BottomBarActionsUI.AdvisorPlayBuildingCard(MainGameColony.GeneratorCardName(buildToPlace));
+                }
+            });
         }
 
         void BuildOxygenWarningContent(MainGameColony col, MainGameDecisionWindowEntry entry, string siteName, List<ChoiceSpec> choices)
@@ -1042,6 +1079,8 @@ namespace GameDevTV.RTS.UI
             string kiloReason = "";
             if (!isPreviewMode && col != null && !canKilopower)
                 col.CanStartBuildingCardFromEvent(MainGameBuildingId.Kilopower, "Kilopower", out kiloReason);
+
+            AddBestPowerRouteChoice(col, choices);
 
             choices.Add(new ChoiceSpec
             {

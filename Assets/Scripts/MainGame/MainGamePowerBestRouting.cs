@@ -633,6 +633,110 @@ namespace GameDevTV.RTS.MainGame
         /// of power after the harmless routing fixes, it hands back the best unlocked generator in
         /// <paramref name="buildToPlace"/> so the UI enters placement for it (or explains its cost if it can't be placed yet).
         /// </summary>
+        /// <summary>
+        /// HGW-314: weird power connections Apply Best Power Route repairs by dispatching the cord crew:
+        ///  - a finished generator that is not on the Ship Grid (idle, or feeding a separate split grid),
+        ///  - a finished building that needs power and is not hooked to any source (incl. one sitting on a loose cable end),
+        ///  - a split grid with generators whose hooked-up buildings are dark, or that is short while another grid has spare kW,
+        ///  - the focus building when it is off the Ship Grid.
+        /// Starts one cable job (the crew walks out and lays the cord); other candidates are queued for the cord crew.
+        /// Returns true when a cable job was started or targets were queued.
+        /// </summary>
+        bool FixWeirdPowerConnections(int focusTile, List<string> notes, ref string cableBlocker)
+        {
+            int ship = ShipTile();
+            if (ship < 0) return false;
+            EnsurePowerSolved();
+            var shipGrid = PowerGridAt(ship);
+            var targets = new List<(int tile, int pick, bool link, int rank)>();
+            void Add(int tile, int pick, bool link, int rank)
+            {
+                foreach (var x in targets) if (x.tile == tile) return;
+                targets.Add((tile, pick, link, rank));
+            }
+
+            foreach (var t in Board.Tiles)
+            {
+                int i = t.Index;
+                if (t.Building == MainGameBuildingId.None || t.Building == MainGameBuildingId.CommandPost
+                    || t.Building == MainGameBuildingId.PowerCable || t.Broken || SiteOnTile(i) || IsUnplugged(i)) continue;
+                if (IsGeneratorTile(t))
+                {
+                    if (GeneratorOffShipGrid(i)) Add(i, ship, true, GeneratorNotConnected(i) ? 0 : 1);
+                    continue;
+                }
+                if (!MainGameData.Get(t.Building).NeedsPower) continue;
+                if (NeedsPowerConnection(i)) { Add(i, -1, false, 2); continue; }
+                // Hooked up to a split grid (no Starship) but dark: link that grid to the Ship Grid.
+                var g = PowerGridAt(i);
+                if (g != null && shipGrid != null && g != shipGrid && !g.HasShip && !poweredTiles.Contains(i) && !PowerSwitchedOff(i))
+                    Add(i, ship, true, 3);
+            }
+
+            // Focus building off the Ship Grid (right-click > Apply Best Power Route on that building).
+            if (focusTile >= 0 && focusTile < Board.Tiles.Count)
+            {
+                var ft = Board.At(focusTile);
+                var fg = PowerGridAt(focusTile);
+                if (ft.Building != MainGameBuildingId.None && fg != null && shipGrid != null && fg != shipGrid && !SiteOnTile(focusTile))
+                {
+                    bool gen = IsGeneratorTile(ft);
+                    if (gen || ft.Building == MainGameBuildingId.PowerCable || MainGameData.Get(ft.Building).NeedsPower)
+                        Add(focusTile, ship, !NeedsPowerConnection(focusTile), -1);
+                }
+            }
+
+            if (targets.Count == 0) return false;
+            targets.Sort((a, b) => a.rank != b.rank ? a.rank.CompareTo(b.rank) : a.tile.CompareTo(b.tile));
+
+            bool started = cableJob != null;
+            bool didSomething = false;
+            int queued = 0;
+            foreach (var x in targets)
+            {
+                if (cableJob != null)
+                {
+                    if (cableJob.Target == x.tile) continue;
+                    QueueAutoCable(x.tile);
+                    queued++;
+                    didSomething = true;
+                    continue;
+                }
+                bool ok;
+                string msg;
+                if (x.link)
+                {
+                    int pick = x.pick;
+                    if (!PlanPowerLink(x.tile, pick, out _, out _)) pick = -1; // any other grid if the Ship Grid can't be reached
+                    ok = TryStartConnectPower(x.tile, pick, true, out msg);
+                }
+                else
+                {
+                    ok = TryStartConnectPower(x.tile, -1, false, out msg);
+                }
+                if (ok)
+                {
+                    notes.Add("Applied: " + msg);
+                    started = true;
+                    didSomething = true;
+                }
+                else
+                {
+                    if (string.IsNullOrEmpty(cableBlocker) && !string.IsNullOrEmpty(msg)) cableBlocker = msg;
+                    // Crew busy elsewhere or no free crew: let the cord crew take it as soon as it can.
+                    if (msg != null && msg.IndexOf("crew", StringComparison.OrdinalIgnoreCase) >= 0)
+                    {
+                        QueueAutoCable(x.tile);
+                        queued++;
+                        didSomething = true;
+                    }
+                }
+            }
+            if (queued > 0)
+                notes.Add(queued == 1 ? "1 more building queued for the cord crew." : $"{queued} more buildings queued for the cord crew.");
+            return didSomething;
+        }
+
         public bool ApplyBestPowerRoute(int focusTile, out MainGameBuildingId buildToPlace, out string message)
         {
             buildToPlace = MainGameBuildingId.None;
@@ -643,6 +747,12 @@ namespace GameDevTV.RTS.MainGame
             bool cableStarted = false;
 
             var sum = GetPowerSummary();
+
+            // 0. HGW-314 (Brian 2026-12-23: "Best power routing should fix weird power connections."): find split /
+            //    isolated grids, generators off the Ship Grid, unpowered hooked-up buildings and loose cable ends, and
+            //    send the cord crew to lay the missing link (queued if a crew is already laying). Never links silently.
+            if (FixWeirdPowerConnections(focusTile, appliedNotes, ref cableBlocker))
+                cableStarted = true;
 
             // 1. Priority (a)-(c): Try the best ranked cable fix (idle generator LinkGrids, surplus LinkGrids,
             //    uncabled consumer ConnectBuilding, or MoveBuilding) first. Only one cable job can run at a time.

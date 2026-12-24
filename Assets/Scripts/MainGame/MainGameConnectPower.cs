@@ -659,7 +659,9 @@ namespace GameDevTV.RTS.MainGame
         public const int AutoCableMaxTiles = 16;
         readonly List<int> autoCableQueue = new();
 
-        public void TryAutoCableOnFinished(int tile, List<string> log = null)
+        public void TryAutoCableOnFinished(int tile, List<string> log = null) => TryAutoCableOnFinished(tile, log, false);
+
+        void TryAutoCableOnFinished(int tile, List<string> log, bool quiet)
         {
             if (!RealtimeClock) return;
             if (tile < 0 || tile >= Board.Tiles.Count) return;
@@ -699,36 +701,68 @@ namespace GameDevTV.RTS.MainGame
             string bName = BuildingNameOn(tile);
             // Fix #4: outposts have a small crew, so the cable builder is often busy when a building finishes. That used to
             // drop the auto-cable for good. Queue it and start it as soon as a cable builder is free.
-            if (ok && plan != null && plan.Route.Count > 0 && plan.Route.Count <= AutoCableMaxTiles
+            if (ok && plan != null && plan.Route.Count > 0 && AutoCableCloseEnough(tile, plan)
                 && ShipCordsLeft >= plan.Route.Count && !CableCrewAvailableForAuto())
             {
                 if (!autoCableQueue.Contains(tile)) autoCableQueue.Add(tile);
-                PowerNote($"{bName} finished: auto-cabling queued until a cable builder is free.");
+                if (!quiet) PowerNote($"{bName} finished: auto-cabling queued until a cable builder is free.");
                 return;
             }
             if (ok && plan != null && plan.Route.Count > 0)
             {
-                if (plan.Route.Count <= AutoCableMaxTiles && ShipCordsLeft >= plan.Route.Count)
+                if (AutoCableCloseEnough(tile, plan) && ShipCordsLeft >= plan.Route.Count)
                 {
-                    if (TryStartConnectPower(tile, isGen ? ship : -1, isGen, out _))
+                    if (TryStartConnectPower(tile, isGen ? ship : -1, isGen, out string startMsg))
                     {
                         string note = $"Auto-cabling {bName} to {(isGen ? "Ship Grid" : "power")} ({plan.Route.Count} tiles, ship cords).";
                         log?.Add(note);
                         PowerNote(note);
                         MainGamePowerCableVisuals.Refresh(MainGameController.Instance);
                     }
+                    else if (cableJob == null && !autoCableQueue.Contains(tile))
+                    {
+                        // HGW-314: a failed start used to drop the auto-cable for good.
+                        autoCableQueue.Add(tile);
+                    }
                     return;
                 }
                 string why = ShipCordsLeft < plan.Route.Count
                     ? $"needs {plan.Route.Count} cable tiles ({ShipCordsLeft} ship cords left)"
-                    : $"{plan.Route.Count} tiles from grid";
-                PowerNote($"{bName} finished — not auto-cabled ({why}). Click Apply Best Power Route or right-click to cable.");
+                    : $"{plan.Route.Count} cable tiles to the grid (farther than {AutoCableMaxTiles} tiles and more than {AutoCableNearTiles} hexes away)";
+                if (!quiet) PowerNote($"{bName} finished — not auto-cabled ({why}). Click Apply Best Power Route or right-click to cable.");
             }
             else if (!string.IsNullOrEmpty(reason))
             {
-                PowerNote($"{bName} finished — needs cable ({reason}).");
+                if (!quiet) PowerNote($"{bName} finished — needs cable ({reason}).");
             }
         }
+
+        /// <summary>
+        /// HGW-314 (Brian 2026-12-23: "The game is supposed to set up cabling when its close enough to the power source."):
+        /// close enough = the cable run is at most AutoCableMaxTiles, OR the building stands within AutoCableNearTiles
+        /// hexes of the grid it links to. A short hop whose run detours (around the Starship hull, which cables cannot
+        /// cross, or around other buildings) used to be refused as "too far" and never cabled.
+        /// The cord crew still walks out and lays every tile of the run.
+        /// </summary>
+        public const int AutoCableNearTiles = 6;
+
+        bool AutoCableCloseEnough(int tile, MainGameCablePlan plan)
+        {
+            if (plan == null || plan.Route.Count == 0) return false;
+            if (plan.Route.Count <= AutoCableMaxTiles) return true;
+            int near = plan.Source >= 0 ? Dist(tile, plan.Source) : int.MaxValue;
+            return near <= AutoCableNearTiles;
+        }
+
+        /// <summary>HGW-314: queue a finished building/generator for the cord crew (used by Apply Best Power Route).</summary>
+        public void QueueAutoCable(int tile)
+        {
+            if (tile < 0 || tile >= Board.Tiles.Count) return;
+            if (cableJob != null && cableJob.Target == tile) return;
+            if (!autoCableQueue.Contains(tile)) autoCableQueue.Add(tile);
+        }
+
+        public int AutoCableQueueCount => autoCableQueue.Count;
 
         bool CableCrewAvailableForAuto()
         {
@@ -770,8 +804,11 @@ namespace GameDevTV.RTS.MainGame
                 bool isGen = IsGeneratorTile(t) && GeneratorOffShipGrid(i);
                 bool isConsumer = !isGen && MainGameData.Get(t.Building).NeedsPower && NeedsPowerConnection(i);
                 if (!isGen && !isConsumer) { autoCableRecoverSeen.Remove(i); continue; }
-                if (autoCableQueue.Contains(i) || !autoCableRecoverSeen.Add(i)) continue;
-                TryAutoCableOnFinished(i, null);
+                if (autoCableQueue.Contains(i)) continue;
+                // HGW-314: keep re-checking (about every 3 s) instead of only once, so a building whose first try
+                // failed (pad blocking the route, cords short, crew pulled away) is cabled once that clears.
+                bool again = !autoCableRecoverSeen.Add(i);
+                TryAutoCableOnFinished(i, null, again);
             }
         }
 
