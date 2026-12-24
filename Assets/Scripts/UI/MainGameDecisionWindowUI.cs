@@ -1250,12 +1250,12 @@ namespace GameDevTV.RTS.UI
             titleText.text = "WATER IS RUNNING LOW";
             siteText.text = MainGameUiText.SanitizeForTmp(siteName);
             float weeks = isPreviewMode || col == null ? 2.5f : col.DrinkingWaterRunwayWeeks();
-            bodyText.text = MainGameUiText.SanitizeForTmp(
-                $"Commander, counting the spare ice the crew can melt, there are about {weeks * 7f:0.#} days of drinking water left.\n\n"
-                + "Build a Water Ice Aquifer to secure more ice before anyone goes thirsty.");
+            string lead = $"Commander, counting the spare ice the crew can melt, there are about {weeks * 7f:0.#} days of drinking water left.\n\n";
+            bodyText.text = MainGameUiText.SanitizeForTmp(lead + "Build a Water Ice Aquifer to secure more ice before anyone goes thirsty.");
             statusText.text = MainGameUiText.SanitizeForTmp($"Water: {(col != null ? col.Water : 0)}  ·  Ice: {(col != null ? col.IceStock : 0)}  ·  About {weeks * 7f:0.#} days left");
-            // HGW-318 (Brian 2026-12-24): the aquifer is only offered when an open surveyed ice deposit exists.
-            // Otherwise the card points at what has to happen before the second aquifer can be built.
+            // HGW-318 (Brian 2026-12-24): offer the aquifer only when an open surveyed ice deposit exists and progression
+            // allows another aquifer (after the first, not before step 4). Otherwise guide the current step, strictly in-world:
+            // never tell the player that later ice is held back.
             bool openDeposit = isPreviewMode || (col != null && col.HasOpenSurveyedAquiferDeposit());
             if (openDeposit)
             {
@@ -1266,39 +1266,43 @@ namespace GameDevTV.RTS.UI
             {
                 if (col.AquiferUnderConstruction())
                 {
-                    bodyText.text = MainGameUiText.SanitizeForTmp(
-                        $"Commander, counting the spare ice the crew can melt, there are about {weeks * 7f:0.#} days of drinking water left.\n\n"
+                    bodyText.text = MainGameUiText.SanitizeForTmp(lead
                         + "A Water Ice Aquifer is already being built. Keep the crew working and make sure it gets power so the new ice starts flowing.");
                 }
                 else if (col.MainGameStep < 4)
                 {
                     int beds = col.TotalBeds();
                     int goal = MainGameData.BedsGoal;
-                    bool needMine = col.MainGameStep == 2 && !col.HasFinishedMaterialsMine();
-                    bodyText.text = MainGameUiText.SanitizeForTmp(
-                        $"Commander, counting the spare ice the crew can melt, there are about {weeks * 7f:0.#} days of drinking water left.\n\n"
-                        + "The second ice field stays hidden until the colony is ready for the shuttle crew"
-                        + (needMine ? ": finish a Deep-Core Mining Laser, then reach " : ": reach ")
-                        + $"{goal} beds (Crew Quarters in the Starship or Habitat Domes; {beds} ready). Then Survey Team can find the new ice for the second Water Ice Aquifer.");
-                    if (beds < goal)
+                    if (col.MainGameStep <= 2)
                     {
-                        choices.Add(new ChoiceSpec
+                        bodyText.text = MainGameUiText.SanitizeForTmp(lead
+                            + "Water discipline will stretch the stores for now. Keep the colony moving on the objective at the top of the screen: "
+                            + "bring the Atmosphere Processor online and get the Deep-Core Mining Laser cutting, so materials keep coming in for everything we build next.");
+                    }
+                    else
+                    {
+                        bodyText.text = MainGameUiText.SanitizeForTmp(lead
+                            + "Water discipline will stretch the stores for now. The shuttle crew is on its way, so keep quarters on schedule: "
+                            + $"fit Crew Quarters in the Starship or raise Habitat Domes until {goal} beds are ready ({beds} ready).");
+                        if (beds < goal)
                         {
-                            Label = "FIT CREW QUARTERS IN SHIP",
-                            Caption = $"Opens the Starship interior to fit Crew Quarters ({beds} / {goal} beds ready).",
-                            Interactable = true,
-                            IsPrimary = true,
-                            OnClick = () => OpenStarshipForEvent(col)
-                        });
-                        choices.Add(EarlyBuildChoice(col, MainGameBuildingId.Habitat, "Habitat", "Modular Habitat Dome", "BUILD MODULAR HABITAT DOME",
-                            $"Selects the Modular Habitat Dome card from hand ({beds} / {goal} beds ready).", false));
+                            choices.Add(new ChoiceSpec
+                            {
+                                Label = "FIT CREW QUARTERS IN SHIP",
+                                Caption = $"Opens the Starship interior to fit Crew Quarters ({beds} / {goal} beds ready).",
+                                Interactable = true,
+                                IsPrimary = true,
+                                OnClick = () => OpenStarshipForEvent(col)
+                            });
+                            choices.Add(EarlyBuildChoice(col, MainGameBuildingId.Habitat, "Habitat", "Modular Habitat Dome", "BUILD MODULAR HABITAT DOME",
+                                $"Selects the Modular Habitat Dome card from hand ({beds} / {goal} beds ready).", false));
+                        }
                     }
                 }
                 else
                 {
-                    bodyText.text = MainGameUiText.SanitizeForTmp(
-                        $"Commander, counting the spare ice the crew can melt, there are about {weeks * 7f:0.#} days of drinking water left.\n\n"
-                        + "There is no open surveyed ice deposit for another Water Ice Aquifer yet. Play a Survey Team card, paint toward a yellow ?, and press OK to find the second ice field, then build the second aquifer within 3 tiles of it.");
+                    bodyText.text = MainGameUiText.SanitizeForTmp(lead
+                        + "Send a Survey Team out toward a yellow ? to locate another subsurface ice deposit. Once the team marks it, a Water Ice Aquifer can be drilled beside it.");
                 }
             }
             choices.Add(EarlyDeferChoice(col, "KEEP WATCHING FOR NOW", "Closes this warning; it returns later if water keeps falling."));

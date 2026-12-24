@@ -837,6 +837,9 @@ namespace GameDevTV.RTS.Player
             {
                 if (id == MainGameBuildingId.None || id == MainGameBuildingId.CommandPost) continue;
                 if (id == MainGameBuildingId.Aquifer && !MainGameExplore.CampAllowsIceAquifer(colony)) continue; // M74 dry camps
+                // Brian 2026-12-24: once an aquifer is built, another Water Ice Aquifer stays out of the hand until step 4
+                // and until an open surveyed ice deposit exists for it (in progression order).
+                if (id == MainGameBuildingId.Aquifer && colony != null && colony.ExtraAquiferCardHidden()) continue;
                 if (id == MainGameBuildingId.PowerCable) continue; // PK 33: retired card; Connect Power lays cable
                 if (colony != null && !colony.CampShowsBuildingCard(id)) continue; // Slice 2: strict camp specialization
                 BlueprintCardSO match = FindMainGameCard(id);

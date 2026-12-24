@@ -568,6 +568,11 @@ namespace GameDevTV.RTS.MainGame
             }
             if (id == MainGameBuildingId.Aquifer)
             {
+                if (ExtraAquiferHeldByProgression())
+                {
+                    reason = ExtraAquiferHeldReason;
+                    return false;
+                }
                 if (cell.Feature == MainGameFeature.Ice || cell.Feature == MainGameFeature.Glacier)
                 {
                     reason = "Place the Ice Aquifer on the hex beside the deposit — not on the ice.";
@@ -1683,6 +1688,7 @@ namespace GameDevTV.RTS.MainGame
             if (IsUnsurveyedPadOrDeposit(tile) || IsCableRouteTile(tile)) return false;
             if (HullBlocked != null && HullBlocked(tile)) return false;
             if (StarshipClearanceBlocked != null && StarshipClearanceBlocked(tile)) return false;
+            if (ExtraAquiferHeldByProgression()) return false;
             if (!HasIceInHarvestRange(tile)) return false;
             if (AquiferDepositTakenReason(tile).Length > 0) return false;
             if (MainGameStep >= 4 && !SecondIceDrill())
@@ -1705,6 +1711,27 @@ namespace GameDevTV.RTS.MainGame
                 if (CanPlaceAquiferPad(i)) return true;
             return false;
         }
+
+        /// <summary>
+        /// Brian 2026-12-24 ("hide being able to build another aquifer ... first. Everything has to proceed in order."):
+        /// once a Water Ice Aquifer is built or building, another one waits until step 4, when surveying the next ice is
+        /// on the main track. The first aquifer (none built or building yet) is never gated.
+        /// </summary>
+        public bool ExtraAquiferHeldByProgression() =>
+            MainGameStep < 4 && (FinishedAquiferCount() > 0 || AquiferUnderConstruction() || AnyAquiferTile());
+
+        bool AnyAquiferTile()
+        {
+            foreach (var t in Board.Tiles)
+                if (t.Building == MainGameBuildingId.Aquifer) return true;
+            return false;
+        }
+
+        /// <summary>Hand filter: hide the Water Ice Aquifer card once one exists and no open surveyed deposit can take another.</summary>
+        public bool ExtraAquiferCardHidden() =>
+            (FinishedAquiferCount() > 0 || AquiferUnderConstruction() || AnyAquiferTile()) && !HasOpenSurveyedAquiferDeposit();
+
+        public const string ExtraAquiferHeldReason = "Not yet: finish the objective at the top first";
 
         /// <summary>HGW-318: a Water Ice Aquifer is under construction anywhere on the board.</summary>
         public bool AquiferUnderConstruction()
