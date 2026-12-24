@@ -52,6 +52,8 @@ namespace GameDevTV.RTS.Audio
         /// <summary>A new mood must hold this long (real seconds) before the music follows, so brief flickers do not switch tracks.</summary>
         public const float MoodHoldSeconds = 2f;
         private const float MoodCheckSeconds = 0.5f;
+        /// <summary>HGW-315: corporation Faith under this counts as low (same level the guidance panel calls "Faith low").</summary>
+        public const int LowFaithLevel = 35;
 
         /// <summary>The track the music is currently on or fading to.</summary>
         public MusicMood CurrentMusicMood => currentMood;
@@ -213,6 +215,11 @@ namespace GameDevTV.RTS.Audio
         /// (MainGameColonistVoice.FoodLow); air reserve is under two weeks (MainGameColonistVoice.AirLow);
         /// the Atmosphere Processor has no power; anyone is sick; the ship battery has 24 h or less left or is empty
         /// (ShipBatteryAlertLevel 2 or more); or a power grid is short of kW.
+        /// HGW-315 (Brian 2026-12-24: "the trouble music doesn't play when things get bad like it used to"): also when
+        /// the Ship Grid or colony grid is short of kW; a finished building that needs power is not cabled; a reactor is
+        /// scrammed; the ship battery is draining with under 48 h left (the power forecast / Best Power Routing window);
+        /// the power early warning is active; oxygen or drinking water is under 3 weeks (early warnings); anyone is thirsty;
+        /// a building is broken; corporation Faith is low (under 35); or a crisis or early-warning situation window is open.
         /// </summary>
         public static bool IsCrisis(GameDevTV.RTS.MainGame.MainGameColony c, out string reason)
         {
@@ -229,6 +236,25 @@ namespace GameDevTV.RTS.Audio
             if (c.ShipBatteryAlertLevel() >= 2) { reason = "ship battery low"; return true; }
             var sum = c.GetPowerSummary();
             if (sum != null && sum.SplitGridShortKw > 0) { reason = "power short"; return true; }
+            if (sum != null && sum.ShipShortKw > 0) { reason = "ship grid short"; return true; }
+            if (sum != null && sum.ColonyShortKw > 0) { reason = "colony grid short"; return true; }
+            if (sum != null && sum.UnconnectedConsumers.Count > 0) { reason = "building not cabled to power"; return true; }
+            if (sum != null && sum.ScrammedReactors.Count > 0) { reason = "reactor scrammed"; return true; }
+            double battHours = c.ShipBatteryHoursLeft();
+            if (c.ShipBatteryDrawKw() > 0 && c.ShipBatteryKwh > 0.0001 && battHours >= 0 && battHours < GameDevTV.RTS.MainGame.MainGameColony.PowerAdvisorHours)
+            { reason = "ship battery draining"; return true; }
+            if (c.EarlyPowerWarningActive(out _)) { reason = "power warning"; return true; }
+            if (c.EarlyOxygenWarningActive()) { reason = "oxygen running low"; return true; }
+            if (c.EarlyWaterWarningActive()) { reason = "water running low"; return true; }
+            foreach (var p in c.Roster)
+                if (p != null && p.Thirsty) { reason = "colonist thirsty"; return true; }
+            if (c.Board != null)
+                foreach (var t in c.Board.Tiles)
+                    if (t != null && t.Broken) { reason = "building broken"; return true; }
+            if (c.Faith < LowFaithLevel) { reason = "faith low"; return true; }
+            var win = c.OpenDecisionWindow;
+            if (win != null && (win.IsCrisis || GameDevTV.RTS.MainGame.MainGameEarlyWarnings.IsEarlyWarning(win.Kind)))
+            { reason = "crisis situation window open"; return true; }
             return false;
         }
 
@@ -377,9 +403,11 @@ namespace GameDevTV.RTS.Audio
         public void ResumeMusic()
         {
             musicPaused = false;
-            if (musicSource != null && !musicSource.isPlaying && moodWeights[0] > 0f) musicSource.UnPause();
-            if (crisisSource != null && !crisisSource.isPlaying && moodWeights[1] > 0f) crisisSource.UnPause();
-            if (dustStormSource != null && !dustStormSource.isPlaying && moodWeights[2] > 0f) dustStormSource.UnPause();
+            for (int i = 0; i < 3; i++)
+            {
+                var src = SourceFor((MusicMood)i);
+                if (src != null && !src.isPlaying && (moodWeights[i] > 0f || i == (int)currentMood)) src.UnPause();
+            }
         }
 
         public void PlayHexHoverSound()

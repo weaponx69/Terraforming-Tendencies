@@ -2478,3 +2478,11 @@ Display only: awards, goal order, unlocks and research locks unchanged. Slice 2 
 - **MainGamePowerAdvisorUI.cs:** the side Power Forecast box no longer shows. When `BuildPowerForecast().Show` turns true (same power-issue conditions as before), the Best Power Routing situation window pops up once. After the player closes it, it returns only if the issue clears and comes back, or the shortfall grows by more than 2 kW. It waits while another situation window is open. The low-power unlock of the power cards is unchanged.
 - **MainGameDecisionWindowUI.cs:** the Best Power Routing window uses the same FP2 situation-window frame and top picture banner as the other situation windows (`event_art_dust_storm`, the art the power warning and dust storm cards use). The Power panel, right-click and forecast-card buttons still open it on request.
 - Not checked in-game yet.
+
+### Battery-drain warning + Best Power Routing combined into one power situation window — 2026-12-24 (Brian: "Maybe you should combine the two.") — local commit b08d2a01
+- The "SHIP BATTERY IS DRAINING" early-warning card and the Best Power Routing situation window are now one FP2-style power situation window. Not checked in-game yet.
+
+### Crisis (trouble) music triggers broadened — 2026-12-24 (Brian: "I noticed the trouble music doesn't play when things get bad like it used to.") — hgw compile PASS, 0 errors
+- `CrisisSoundtrack.wav` and its `.meta` are fine (valid PCM, same import settings as the calm track); earlier logs show "Music crossfading to Crisis" firing, so the clip loads.
+- `AudioManager.IsCrisis` now also triggers on: Ship Grid or colony grid short of kW, a finished building not cabled to power, a scrammed reactor, the ship battery draining with under 48 h left, the power early warning, oxygen or drinking water under 3 weeks, a thirsty colonist, a broken building, Faith under 35, or an open crisis / early-warning situation window. Dust storm still takes priority; back to calm once all clear.
+- `ResumeMusic` now also resumes the current mood's track if the mood switched while music was paused.
