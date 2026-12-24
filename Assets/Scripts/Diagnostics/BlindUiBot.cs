@@ -1038,12 +1038,13 @@ namespace GameDevTV.RTS.Diagnostics
                     string want = proj;
                     for (int depth = 0; depth < 6; depth++)
                     {
-                        Btn lockedRow = default;
-                        foreach (var b in buttons)
-                            if (Regex.IsMatch(b.Label.TrimStart(), @"^LOCKED\b", RegexOptions.IgnoreCase)
-                                && Regex.IsMatch(b.Label, @"\b" + Regex.Escape(want) + @"\b", RegexOptions.IgnoreCase)) { lockedRow = b; break; }
-                        if (lockedRow.Sel == null) break;
-                        var pm = Regex.Match(lockedRow.Label, @"Needs (.+?) first", RegexOptions.IgnoreCase);
+                        // Locked rows are not interactable, so they are not in buttons; read them from the tree text.
+                        string lockedLabel = null;
+                        foreach (var tx in ui)
+                            if (!tx.World && Regex.IsMatch(tx.Text.TrimStart(), @"^LOCKED\b", RegexOptions.IgnoreCase)
+                                && Regex.IsMatch(tx.Text, @"\b" + Regex.Escape(want) + @"\b", RegexOptions.IgnoreCase)) { lockedLabel = tx.Text; break; }
+                        if (lockedLabel == null) break;
+                        var pm = Regex.Match(lockedLabel, @"Needs (.+?) first", RegexOptions.IgnoreCase);
                         if (!pm.Success) break;
                         Btn pick = default;
                         string pickedName = "";
