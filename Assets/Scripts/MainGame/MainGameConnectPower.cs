@@ -764,6 +764,66 @@ namespace GameDevTV.RTS.MainGame
 
         public int AutoCableQueueCount => autoCableQueue.Count;
 
+        // Best Power Routing (Brian 2026-12-24: "Can you just fix best power routing?"): cable jobs the player asked
+        // Best Power Routing for. Unlike auto-cabling they are not limited to nearby buildings, but they still go
+        // through TryStartConnectPower, so the cord crew walks out and lays every tile (never linked silently) and the
+        // normal ship cord / Materials cost is paid. Each entry: (tile, pick grid or -1, link two grids).
+        readonly List<(int tile, int pick, bool link)> bestRouteQueue = new();
+
+        public void QueueBestRouteCable(int tile, int pick, bool link)
+        {
+            if (tile < 0 || tile >= Board.Tiles.Count) return;
+            if (cableJob != null && cableJob.Target == tile) return;
+            foreach (var q in bestRouteQueue) if (q.tile == tile) return;
+            bestRouteQueue.Add((tile, pick, link));
+        }
+
+        public int BestRouteQueueCount => bestRouteQueue.Count;
+
+        /// <summary>True once the tile is on a grid with the Starship or, for a consumer, with any generator.</summary>
+        bool BestRouteTargetDone(int tile, bool link)
+        {
+            if (tile < 0 || tile >= Board.Tiles.Count) return true;
+            var t = Board.At(tile);
+            if (t.Building == MainGameBuildingId.None || t.Broken || IsUnplugged(tile)) return true;
+            EnsurePowerSolved();
+            if (IsGeneratorTile(t)) return !GeneratorOffShipGrid(tile);
+            if (!link) return !NeedsPowerConnection(tile);
+            int ship = ShipTile();
+            var g = PowerGridAt(tile);
+            var sg = ship >= 0 ? PowerGridAt(ship) : null;
+            return g != null && sg != null && g == sg;
+        }
+
+        void DrainBestRouteQueue()
+        {
+            int guard = 0;
+            while (cableJob == null && bestRouteQueue.Count > 0 && guard++ < 32)
+            {
+                var q = bestRouteQueue[0];
+                bestRouteQueue.RemoveAt(0);
+                if (BestRouteTargetDone(q.tile, q.link)) continue;
+                int pick = q.pick;
+                if (q.link && pick >= 0 && !PlanPowerLink(q.tile, pick, out _, out _)) pick = -1;
+                if (TryStartConnectPower(q.tile, pick, q.link, out string msg))
+                {
+                    PowerNote("Best Power Routing: " + msg);
+                    MainGamePowerCableVisuals.Refresh(MainGameController.Instance);
+                    return;
+                }
+                // No free crew, crew stopped, or not enough Materials / ship cords yet: keep it and retry later.
+                if (msg != null && (msg.IndexOf("crew", StringComparison.OrdinalIgnoreCase) >= 0
+                    || msg.IndexOf("Materials", StringComparison.OrdinalIgnoreCase) >= 0
+                    || msg.IndexOf("Satisfaction", StringComparison.OrdinalIgnoreCase) >= 0))
+                {
+                    bestRouteQueue.Insert(0, q);
+                    return;
+                }
+                // No route at all: tell the player instead of leaving it stuck silently.
+                if (!string.IsNullOrEmpty(msg)) PowerNote($"{BuildingNameOn(q.tile)} could not be cabled: {msg}");
+            }
+        }
+
         bool CableCrewAvailableForAuto()
         {
             if (!ColonistsWorking) return false;
@@ -778,6 +838,8 @@ namespace GameDevTV.RTS.MainGame
         public void RetryQueuedAutoCables()
         {
             if (cableJob != null || !RealtimeClock) return;
+            DrainBestRouteQueue(); // Best Power Routing requests go before plain auto-cables
+            if (cableJob != null) return;
             RecoverMissedAutoCables(); // HGW-306: the queue is not saved, so re-find finished buildings left uncabled
             if (autoCableQueue.Count == 0) return;
             if (!CableCrewAvailableForAuto()) return;
@@ -826,6 +888,7 @@ namespace GameDevTV.RTS.MainGame
         {
             cableJob = null;
             autoCableQueue.Clear();
+            bestRouteQueue.Clear();
             ResetPowerRouting();
         }
 
@@ -846,6 +909,7 @@ namespace GameDevTV.RTS.MainGame
         {
             cableJob = null;
             autoCableQueue.Clear();
+            bestRouteQueue.Clear();
             RestorePowerRoutingFrom(s, map);
             if (s == null || !s.cableJobActive || s.cableJobRoute == null || s.cableJobRoute.Length == 0) return;
             int target = map != null ? map(s.cableJobTarget) : s.cableJobTarget;

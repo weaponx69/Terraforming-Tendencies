@@ -43,6 +43,13 @@ namespace GameDevTV.RTS.UI
         /// <summary>HGW-180: open the card on Best Power Routing (Power panel or a building's right-click menu).</summary>
         public static void OpenRouting(int focusTile)
         {
+            // Best Power Routing now opens as a situation window, not the card off to the side.
+            MainGameDecisionWindowUI.EnsureAttached();
+            MainGameDecisionWindowUI.OpenBestPowerRouting(focusTile);
+        }
+
+        static void OpenRoutingSideCard_Unused(int focusTile)
+        {
             EnsureExists();
             if (Instance == null) return;
             Instance.routingOpen = true;
@@ -342,6 +349,7 @@ namespace GameDevTV.RTS.UI
             routeBtnLabel.color = new Color(1f, 0.92f, 0.55f, 1f);
             routeBtn.onClick.AddListener(() =>
             {
+                if (!routingOpen) { MainGameDecisionWindowUI.OpenBestPowerRouting(-1); return; }
                 routingOpen = !routingOpen;
                 routingFocus = -1;
                 advice = null;

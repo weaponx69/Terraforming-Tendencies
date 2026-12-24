@@ -388,6 +388,10 @@ namespace GameDevTV.RTS.MainGame
             var sum = GetPowerSummary();
             if (sum.UnconnectedGenerators.Count > 0 || sum.UnconnectedConsumers.Count > 0 || sum.SplitGridShortKw > 0)
                 return true;
+            // Split grids: a finished generator feeding its own separate grid instead of the Ship Grid.
+            EnsurePowerSolved();
+            foreach (var t in Board.Tiles)
+                if (!t.Broken && !SiteOnTile(t.Index) && IsGeneratorTile(t) && GeneratorOffShipGrid(t.Index)) return true;
             foreach (var g in powerGrids)
             {
                 if (g.Tiles.Count == 0) continue;
@@ -697,7 +701,7 @@ namespace GameDevTV.RTS.MainGame
                 if (cableJob != null)
                 {
                     if (cableJob.Target == x.tile) continue;
-                    QueueAutoCable(x.tile);
+                    QueueBestRouteCable(x.tile, x.pick, x.link);
                     queued++;
                     didSomething = true;
                     continue;
@@ -726,7 +730,7 @@ namespace GameDevTV.RTS.MainGame
                     // Crew busy elsewhere or no free crew: let the cord crew take it as soon as it can.
                     if (msg != null && msg.IndexOf("crew", StringComparison.OrdinalIgnoreCase) >= 0)
                     {
-                        QueueAutoCable(x.tile);
+                        QueueBestRouteCable(x.tile, x.pick, x.link);
                         queued++;
                         didSomething = true;
                     }

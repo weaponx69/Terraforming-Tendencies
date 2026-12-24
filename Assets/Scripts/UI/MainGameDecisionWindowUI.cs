@@ -119,6 +119,128 @@ namespace GameDevTV.RTS.UI
 
         MainGameDecisionWindowEntry currentEntry;
         bool isPreviewMode;
+        // Best Power Routing shown as a situation window (Brian 2026-12-24: "its supposed to be in a situation window
+        // instead of a window off to the side"). Player-opened, not queued, never saved.
+        bool routingWindowOpen;
+        int routingWindowFocus = -1;
+        string routingWindowNote = "";
+
+        /// <summary>Open Best Power Routing in the situation window (Power panel, building right-click, forecast card).</summary>
+        public static void OpenBestPowerRouting(int focusTile)
+        {
+            EnsureAttached();
+            if (Instance == null) return;
+            var col = MainGameController.Instance != null ? MainGameController.Instance.Colony : null;
+            if (col == null || !MainGameController.IsActive) return;
+            Instance.routingWindowOpen = true;
+            Instance.routingWindowFocus = focusTile;
+            Instance.routingWindowNote = "";
+            Instance.isPreviewMode = false;
+            // A real situation card that is open stays queued-open in the colony and comes back after this closes.
+            Instance.PresentWindow(col, new MainGameDecisionWindowEntry
+            {
+                kind = (int)MainGameEventCardKind.PowerWarning,
+                siteIndex = col.ActiveCampIndex
+            });
+        }
+
+        void CloseRoutingWindow()
+        {
+            routingWindowOpen = false;
+            routingWindowNote = "";
+            CloseModal(releaseClock: true);
+        }
+
+        void BuildBestPowerRoutingContent(MainGameColony col, List<ChoiceSpec> choices)
+        {
+            artImage.texture = LoadArt("event_art_dust_storm");
+            kickerText.text = "POWER SITUATION";
+            titleText.text = "BEST POWER ROUTING";
+            siteText.text = MainGameUiText.SanitizeForTmp((col != null ? col.SiteDisplayName(col.ActiveCampIndex) : "Landing Basin").ToUpperInvariant());
+            var advice = col != null ? col.BestPowerRouting(routingWindowFocus) : null;
+            var sb = new System.Text.StringBuilder();
+            if (advice != null)
+            {
+                if (!string.IsNullOrEmpty(advice.Headline)) sb.Append(advice.Headline.Replace("BEST POWER ROUTING: ", "")).Append("\n\n");
+                int shown = 0;
+                foreach (var w in advice.Why)
+                {
+                    if (shown++ >= 4) break;
+                    sb.Append("- ").Append(w).Append('\n');
+                }
+            }
+            if (col != null && col.BestRouteQueueCount > 0)
+                sb.Append($"\n{col.BestRouteQueueCount} cable run(s) queued for the cord crew.");
+            bodyText.text = MainGameUiText.SanitizeForTmp(sb.ToString().TrimEnd());
+            statusText.text = MainGameUiText.SanitizeForTmp(routingWindowNote.Length > 0 ? routingWindowNote
+                : "The cord crew walks out and lays every new cable in continuous real time.");
+
+            bool has = col != null && col.HasBestPowerRouteFix(routingWindowFocus);
+            if (has)
+            {
+                string label = col.BestPowerRouteButtonLabel(routingWindowFocus);
+                choices.Add(new ChoiceSpec
+                {
+                    Label = (string.IsNullOrEmpty(label) ? "Apply Best Power Route" : label).ToUpperInvariant(),
+                    Caption = "Sends the cord crew to cable idle generators, unpowered buildings and split grids to the grid that needs them.",
+                    Interactable = true,
+                    IsPrimary = true,
+                    OnClick = () => RoutingApply(-1)
+                });
+            }
+            if (advice != null)
+            {
+                for (int i = 0; i < advice.Fixes.Count && choices.Count < choiceButtons.Length - 1; i++)
+                {
+                    int idx = i;
+                    var f = advice.Fixes[i];
+                    choices.Add(new ChoiceSpec
+                    {
+                        Label = $"FIX {i + 1}",
+                        Caption = f.Label,
+                        Interactable = true,
+                        OnClick = () => RoutingApply(idx)
+                    });
+                }
+            }
+            choices.Add(new ChoiceSpec
+            {
+                Label = "CLOSE",
+                Caption = has ? "Leave the power grid as it is for now." : "Nothing needs rerouting right now.",
+                Interactable = true,
+                OnClick = CloseRoutingWindow
+            });
+        }
+
+        void RoutingApply(int fixIndex)
+        {
+            var ctrl = MainGameController.Instance;
+            var col = ctrl != null ? ctrl.Colony : null;
+            if (col == null) { CloseRoutingWindow(); return; }
+            bool applied;
+            MainGameBuildingId buildToPlace;
+            string msg;
+            if (fixIndex < 0)
+                applied = col.ApplyBestPowerRoute(routingWindowFocus, out buildToPlace, out msg);
+            else
+            {
+                var advice = col.BestPowerRouting(routingWindowFocus);
+                if (fixIndex >= advice.Fixes.Count) { CloseRoutingWindow(); return; }
+                applied = col.ApplyPowerFix(advice.Fixes[fixIndex], out buildToPlace, out msg);
+            }
+            MainGamePowerCableVisuals.Refresh(ctrl);
+            MainGamePowerPanelUI.RefreshNow();
+            if (!string.IsNullOrEmpty(msg)) MainGameHUD.Instance?.PrependNote(msg);
+            if (!applied && buildToPlace != MainGameBuildingId.None)
+            {
+                CloseRoutingWindow();
+                BottomBarActionsUI.AdvisorPlayBuildingCard(MainGameColony.GeneratorCardName(buildToPlace));
+                return;
+            }
+            // Stay in the situation window and show the result, so the player can apply the next fix.
+            routingWindowNote = msg ?? "";
+            RefreshOpenWindow(col, currentEntry);
+        }
         bool heldClock;
         float nextPollTime;
 
@@ -570,6 +692,13 @@ namespace GameDevTV.RTS.UI
             if (IsOpen && currentEntry == null) CloseModal(releaseClock: true);
             if (!IsOpen && currentEntry != null) currentEntry = null;
 
+            if (IsOpen && routingWindowOpen && currentEntry != null)
+            {
+                // Player-opened Best Power Routing situation window: stays until the player closes it.
+                return;
+            }
+            if (!IsOpen) routingWindowOpen = false;
+
             if (IsOpen && currentEntry != null)
             {
                 // Keep live status bar fresh if open. A window whose problem got fixed closes on its own.
@@ -667,6 +796,7 @@ namespace GameDevTV.RTS.UI
         {
             if (modalRoot != null) modalRoot.SetActive(false);
             currentEntry = null;
+            routingWindowOpen = false;
             if (releaseClock) ReleaseClockHold();
         }
 
@@ -727,6 +857,13 @@ namespace GameDevTV.RTS.UI
             ApplyTheme(style, accent);
 
             var choices = new List<ChoiceSpec>(3);
+
+            if (routingWindowOpen && !isPreviewMode)
+            {
+                BuildBestPowerRoutingContent(col, choices);
+                ApplyChoices(style, accent, choices);
+                return;
+            }
 
             switch (entry.Kind)
             {
