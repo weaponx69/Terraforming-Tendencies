@@ -46,6 +46,7 @@ namespace GameDevTV.RTS.MainGame
                 mainGameStep = MainGameStep,
                 stepMarked = stepMarked,
                 secondIceObjectiveFound = SecondIceObjectiveFound,
+                waterReserveSurveyCardOffered = WaterReserveSurveyCardOffered,
                 dustStormActive = DustStormActive,
                 energy = Energy,
                 shuttleLandWeek = ShuttleLandWeek,
@@ -267,6 +268,7 @@ namespace GameDevTV.RTS.MainGame
             MainGameStep = s.mainGameStep;
             stepMarked = s.stepMarked;
             SecondIceObjectiveFound = s.secondIceObjectiveFound;
+            WaterReserveSurveyCardOffered = s.waterReserveSurveyCardOffered;
             DustStormActive = s.dustStormActive;
             Energy = s.energy;
             ShuttleLandWeek = s.shuttleLandWeek;

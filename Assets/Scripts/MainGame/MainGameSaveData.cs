@@ -190,6 +190,7 @@ namespace GameDevTV.RTS.MainGame
         public int mainGameStep;
         public int stepMarked;
         public bool secondIceObjectiveFound;
+        public bool waterReserveSurveyCardOffered; // Brian 2026-12-24; old saves read false
         public bool dustStormActive;
         public int energy;
         /// <summary>Starship battery charge (2026-12-09). -1 = a save from before the battery: load with a full charge.</summary>

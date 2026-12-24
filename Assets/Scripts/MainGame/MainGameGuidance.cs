@@ -311,7 +311,7 @@ namespace GameDevTV.RTS.MainGame
         public static bool TrySecondIceHoldMessage(MainGameColony colony, bool finishedSearch, out string message)
         {
             message = null;
-            if (colony == null || colony.MainGameStep >= 4) return false;
+            if (colony == null || colony.SecondIceSurveyOpen) return false;
             if (!colony.HasSurveyedIce()) return false;
             if (colony.MainGameStep <= 1) return false;
 

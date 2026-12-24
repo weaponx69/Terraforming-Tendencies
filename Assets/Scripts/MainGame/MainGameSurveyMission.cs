@@ -1472,12 +1472,12 @@ namespace GameDevTV.RTS.MainGame
                 {
                     if (t.DepositLeft <= 0) continue;
                     if (t.Feature != MainGameFeature.Ice && t.Feature != MainGameFeature.Glacier) continue;
-                    if (colony.MainGameStep >= 4 && colony.Board.FirstIceTiles.Contains(t.Index)) continue;
+                    if (colony.SecondIceSurveyOpen && colony.Board.FirstIceTiles.Contains(t.Index)) continue;
                     if (colony.ShouldHoldSecondaryIce(t.Index)) continue;
                     if (colony.Dist(center, t.Index) > MainGameData.HarvestRange) continue;
                     // Already-revealed leaked pads still need the step-4 find flag.
                     if (!t.Revealed
-                        || (colony.MainGameStep >= 4
+                        || (colony.SecondIceSurveyOpen
                             && !colony.SecondIceObjectiveFound
                             && !colony.Board.FirstIceTiles.Contains(t.Index)))
                         toReveal.Add(t.Index);
@@ -1496,9 +1496,9 @@ namespace GameDevTV.RTS.MainGame
                         if (mt.DepositLeft > 0
                             && (mt.Feature == MainGameFeature.Ice || mt.Feature == MainGameFeature.Glacier)
                             && !colony.ShouldHoldSecondaryIce(markTile)
-                            && !(colony.MainGameStep >= 4 && colony.Board.FirstIceTiles.Contains(markTile))
+                            && !(colony.SecondIceSurveyOpen && colony.Board.FirstIceTiles.Contains(markTile))
                             && (!mt.Revealed
-                                || (colony.MainGameStep >= 4 && !colony.SecondIceObjectiveFound)))
+                                || (colony.SecondIceSurveyOpen && !colony.SecondIceObjectiveFound)))
                             toReveal.Add(markTile);
                         break;
                     }

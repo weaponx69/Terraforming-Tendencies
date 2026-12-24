@@ -999,7 +999,7 @@ namespace GameDevTV.RTS.MainGame
         /// </summary>
         public void EnsureSecondIceSurveyTarget()
         {
-            if (Colony == null || Colony.MainGameStep < 4 || Colony.SecondIceDrill())
+            if (Colony == null || !Colony.SecondIceSurveyOpen || Colony.SecondIceDrill())
                 return;
             if (Colony.SecondIceObjectiveFound)
                 return;
@@ -1989,10 +1989,10 @@ namespace GameDevTV.RTS.MainGame
                 }
                 if (Colony != null && Colony.AsksForMaterialsMine())
                     EnsureMaterialsSurveyTarget();
-                if (Colony != null && Colony.MainGameStep >= 4 && !Colony.SecondIceDrill())
+                if (Colony != null && Colony.SecondIceSurveyOpen && !Colony.SecondIceDrill())
                     EnsureSecondIceSurveyTarget();
                 // Second-ice aquifer ghost: re-seat when the find flag is set (mesh-pivot AquiferCovers used to skip it).
-                if (Colony != null && Colony.MainGameStep >= 4 && Colony.SecondIceObjectiveFound
+                if (Colony != null && Colony.SecondIceSurveyOpen && Colony.SecondIceObjectiveFound
                     && !Colony.SecondIceDrill())
                 {
                     // Found-but-still-hidden ice pad (Brian t466u): uncover it so the ghost's hexes pass the ice-range rule.

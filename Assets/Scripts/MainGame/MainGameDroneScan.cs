@@ -1866,7 +1866,7 @@ namespace GameDevTV.RTS.MainGame
         {
             var colony = MainGameController.Instance?.Colony;
             if (colony == null || route.Count < MinConfirmTiles) return false;
-            if (colony.MainGameStep >= 4 && colony.SecondIceTargetTile() >= 0)
+            if (colony.SecondIceSurveyOpen && colony.SecondIceTargetTile() >= 0)
                 return colony.ReachesNewIce(route[route.Count - 1]);
             int goal = FindNearestIceGoal(colony);
             if (goal < 0) return false;
@@ -2006,7 +2006,7 @@ namespace GameDevTV.RTS.MainGame
 
             int bestTile = -1;
             int bestD = int.MaxValue;
-            int newIce = colony.MainGameStep >= 4 ? colony.SecondIceTargetTile() : -1;
+            int newIce = colony.SecondIceSurveyOpen ? colony.SecondIceTargetTile() : -1;
             var depositMarks = MainGameInteractableIndex.DepositMarks;
             for (int m = 0; m < depositMarks.Count; m++)
             {
@@ -2028,7 +2028,7 @@ namespace GameDevTV.RTS.MainGame
 
         static int FindNearestIceGoal(MainGameColony colony)
         {
-            if (colony.MainGameStep >= 4)
+            if (colony.SecondIceSurveyOpen)
             {
                 int nu = colony.SecondIceTargetTile();
                 if (nu >= 0) return nu;
@@ -2043,7 +2043,7 @@ namespace GameDevTV.RTS.MainGame
                 var t = colony.Board.At(i);
                 if (t.DepositLeft <= 0) continue;
                 if (t.Feature != MainGameFeature.Ice && t.Feature != MainGameFeature.Glacier) continue;
-                if (colony.MainGameStep >= 4 && colony.Board.FirstIceTiles.Contains(i)) continue;
+                if (colony.SecondIceSurveyOpen && colony.Board.FirstIceTiles.Contains(i)) continue;
                 int d = colony.Dist(home, i);
                 if (d >= bestD) continue;
                 bestD = d;

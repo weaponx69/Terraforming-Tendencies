@@ -104,7 +104,7 @@ namespace GameDevTV.RTS.MainGame
             if (colony.MainGameStep <= 4 && colony.HasUnrevealedIce())
                 return PingNearestIce();
 
-            if (colony.MainGameStep >= 4 && !colony.SecondIceDrill() && colony.SecondIceTargetTile() >= 0)
+            if (colony.SecondIceSurveyOpen && !colony.SecondIceDrill() && colony.SecondIceTargetTile() >= 0)
                 return PingNearestIce();
 
             if (TryFindNearestDeposit(out SectorNode node, out int dist, out string dir, wantGeothermal: false))
@@ -243,7 +243,7 @@ namespace GameDevTV.RTS.MainGame
             var colony = MainGameController.Instance?.Colony;
             if (colony == null) return;
 
-            bool secondIce = colony.MainGameStep >= 4 && !colony.SecondIceDrill();
+            bool secondIce = colony.SecondIceSurveyOpen && !colony.SecondIceDrill();
             if (secondIce)
                 colony.RefreshSecondIceTiles();
 
@@ -254,6 +254,7 @@ namespace GameDevTV.RTS.MainGame
                 if (tile.Feature != MainGameFeature.Ice && tile.Feature != MainGameFeature.Glacier) continue;
                 if (secondIce && colony.Board.FirstIceTiles.Contains(i)) continue;
                 if (tile.Revealed) continue;
+                if (colony.ShouldHoldSecondaryIce(i)) { RemoveMarker(i); continue; } // Brian 2026-12-24: next ice ? hidden until it is time
                 EnsureMarker(i);
             }
         }
@@ -426,7 +427,7 @@ namespace GameDevTV.RTS.MainGame
             var colony = ctrl?.Colony;
             if (colony == null) return;
 
-            bool secondIce = colony.MainGameStep >= 4 && !colony.SecondIceDrill();
+            bool secondIce = colony.SecondIceSurveyOpen && !colony.SecondIceDrill();
             if (secondIce)
                 colony.RefreshSecondIceTiles();
 
@@ -437,6 +438,7 @@ namespace GameDevTV.RTS.MainGame
                 if (tile.Feature != MainGameFeature.Ice && tile.Feature != MainGameFeature.Glacier) continue;
                 if (secondIce && colony.Board.FirstIceTiles.Contains(i)) continue;
                 if (tile.Revealed) continue;
+                if (colony.ShouldHoldSecondaryIce(i)) continue;
                 tiles.Add(i);
             }
 
@@ -481,7 +483,7 @@ namespace GameDevTV.RTS.MainGame
                 && TryPickNearestIceTile(out iceTile, out _, out _, out _))
                 return true;
 
-            if (colony.MainGameStep >= 4 && !colony.SecondIceDrill() && colony.SecondIceTargetTile() >= 0
+            if (colony.SecondIceSurveyOpen && !colony.SecondIceDrill() && colony.SecondIceTargetTile() >= 0
                 && TryPickNearestIceTile(out iceTile, out _, out _, out _))
                 return true;
 
@@ -545,7 +547,7 @@ namespace GameDevTV.RTS.MainGame
                 }
             }
 
-            secondIceObjective = colony.MainGameStep >= 4;
+            secondIceObjective = colony.SecondIceSurveyOpen;
 
             if (secondIceObjective)
             {
@@ -710,6 +712,7 @@ namespace GameDevTV.RTS.MainGame
                     continue;
                 if (tile.DepositLeft <= 0) continue;
                 if (tile.Revealed) continue;
+                if (colony.ShouldHoldSecondaryIce(i)) continue; // Brian 2026-12-24: next ice ? hidden until it is time
 
                 keep.Add(i);
                 EnsureMarker(i);

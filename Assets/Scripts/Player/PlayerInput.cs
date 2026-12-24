@@ -1864,7 +1864,7 @@ namespace GameDevTV.RTS.Player
                             : aquiferColony.NearestRevealedIceTile(aquiferSnapTile);
                         // Step 4: the second aquifer belongs beside the NEW ice. The nearest revealed ice can be the first
                         // deposit, which can never accept it, so the ghost stayed on a hex that refused to build (Brian t466u).
-                        if (!onIceHex && aquiferColony.MainGameStep >= 4 && aquiferColony.SecondIceObjectiveFound
+                        if (!onIceHex && aquiferColony.SecondIceSurveyOpen && aquiferColony.SecondIceObjectiveFound
                             && !aquiferColony.SecondIceDrill())
                         {
                             int newIce = aquiferColony.SecondIceTargetTile();

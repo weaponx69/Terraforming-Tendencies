@@ -17,7 +17,8 @@ namespace GameDevTV.RTS.MainGame
         PowerWarning = 7,  // ship battery draining / power deficit / Science Lab without power
         OxygenWarning = 8, // breathable oxygen running low
         WaterWarning = 9,  // drinking water (plus spare ice) running low
-        HydroponicsWarning = 10 // HGW-318: food stores / food growing heading low before hunger
+        HydroponicsWarning = 10, // HGW-318: food stores / food growing heading low before hunger
+        WaterReserveSurvey = 11 // Brian 2026-12-24: after the Deep-Core, water reserve running low again -> Survey Team for the next ice
     }
 
     /// <summary>HGW-313: early-warning situation cards (power / oxygen / water).</summary>
@@ -25,7 +26,7 @@ namespace GameDevTV.RTS.MainGame
     {
         public static bool IsEarlyWarning(MainGameEventCardKind k) =>
             k == MainGameEventCardKind.PowerWarning || k == MainGameEventCardKind.OxygenWarning || k == MainGameEventCardKind.WaterWarning
-            || k == MainGameEventCardKind.HydroponicsWarning;
+            || k == MainGameEventCardKind.HydroponicsWarning || k == MainGameEventCardKind.WaterReserveSurvey;
     }
 
     public enum MainGameEventWindowStyle
@@ -488,6 +489,31 @@ namespace GameDevTV.RTS.MainGame
             return false;
         }
 
+        /// <summary>
+        /// Brian 2026-12-24: right after the Deep-Core Mining Laser is built, one situation card says the water reserve is
+        /// running low again and offers a Survey Team for the next ice (its ? is now marked). Once per run (saved).
+        /// </summary>
+        void EvaluateWaterReserveSurveyCard(int site)
+        {
+            if (WaterReserveSurveyCardOffered) return;
+            if (!HasFinishedMaterialsMine() || MainGameStep < 2) return;
+            if (SecondIceObjectiveFound || SecondIceDrill() || !SecondIceSurveyOpen) { WaterReserveSurveyCardOffered = true; return; }
+            if (HasWindowFor(site, MainGameEventCardKind.WaterReserveSurvey)) return;
+            WaterReserveSurveyCardOffered = true;
+            EnqueueEventWindow(new MainGameDecisionWindowEntry
+            {
+                kind = (int)MainGameEventCardKind.WaterReserveSurvey,
+                siteIndex = site,
+                siteName = SiteDisplayName(site),
+                hasDeadline = false,
+                deadlineHoursLeft = -1f,
+                priority = 1,
+                createdWeek = Week
+            });
+            MainGameController.Instance?.EnsureSecondIceSurveyTarget();
+            MainGameIceMarkers.Instance?.EnsureMarkersForActiveObjectives();
+        }
+
         public bool EarlyWaterWarningActive()
         {
             if (ContractCancelled || Roster.Count == 0) return false;
@@ -519,6 +545,7 @@ namespace GameDevTV.RTS.MainGame
                 Offer(MainGameEventCardKind.OxygenWarning, (float)(O2Runway() * 7.0 * 24.0));
             if (EarlyWaterWarningActive())
                 Offer(MainGameEventCardKind.WaterWarning, DrinkingWaterRunwayWeeks() * 7f * 24f);
+            EvaluateWaterReserveSurveyCard(site);
             // HGW-318: only before the hunger crisis card takes over (under 4 days or anyone hungry).
             if (EarlyHydroponicsWarningActive() && !HasWindowFor(site, MainGameEventCardKind.Hunger))
                 Offer(MainGameEventCardKind.HydroponicsWarning, ActiveFoodRunwayDays() * 24f);
@@ -719,6 +746,7 @@ namespace GameDevTV.RTS.MainGame
                     MainGameEventCardKind.OxygenWarning => EarlyOxygenWarningActive(),
                     MainGameEventCardKind.WaterWarning => EarlyWaterWarningActive(),
                     MainGameEventCardKind.HydroponicsWarning => EarlyHydroponicsWarningActive() && !HasWindowFor(e.siteIndex, MainGameEventCardKind.Hunger),
+                    MainGameEventCardKind.WaterReserveSurvey => !SecondIceObjectiveFound && !SecondIceDrill(),
                     _ => false
                 };
             }
@@ -938,6 +966,7 @@ namespace GameDevTV.RTS.MainGame
             MainGameEventCardKind.OxygenWarning => "oxygen running low",
             MainGameEventCardKind.WaterWarning => "water running low",
             MainGameEventCardKind.HydroponicsWarning => "food growing short",
+            MainGameEventCardKind.WaterReserveSurvey => "water reserve running low again",
             _ => "colony alert"
         };
 

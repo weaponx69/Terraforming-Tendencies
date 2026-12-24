@@ -746,7 +746,7 @@ namespace GameDevTV.RTS.Player
             // Company Orbital Scan: ping hidden ice/deposits (step-4 second ice too — even while Survey is armed).
             if (!cancelled && colony != null && colony.WantsOrbitalScanCard())
             {
-                if (colony.MainGameStep >= 4 && !colony.SecondIceDrill())
+                if (colony.SecondIceSurveyOpen && !colony.SecondIceDrill())
                     MainGameController.Instance?.EnsureMinimumIceDeposits(2);
                 BlueprintCardSO orbital = null;
                 foreach (var c in masterDeck)

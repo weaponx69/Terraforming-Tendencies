@@ -958,6 +958,9 @@ namespace GameDevTV.RTS.UI
                 case MainGameEventCardKind.HydroponicsWarning:
                     BuildHydroponicsWarningContent(col, entry, siteName, choices);
                     break;
+                case MainGameEventCardKind.WaterReserveSurvey:
+                    BuildWaterReserveSurveyContent(col, entry, siteName, choices);
+                    break;
             }
 
             ApplyChoices(style, accent, choices);
@@ -1269,7 +1272,7 @@ namespace GameDevTV.RTS.UI
                     bodyText.text = MainGameUiText.SanitizeForTmp(lead
                         + "A Water Ice Aquifer is already being built. Keep the crew working and make sure it gets power so the new ice starts flowing.");
                 }
-                else if (col.MainGameStep < 4)
+                else if (!col.SecondIceSurveyOpen)
                 {
                     int beds = col.TotalBeds();
                     int goal = MainGameData.BedsGoal;
@@ -1306,6 +1309,35 @@ namespace GameDevTV.RTS.UI
                 }
             }
             choices.Add(EarlyDeferChoice(col, "KEEP WATCHING FOR NOW", "Closes this warning; it returns later if water keeps falling."));
+        }
+
+        // Brian 2026-12-24: after the Deep-Core Mining Laser, the water reserve is running low again; send a Survey Team.
+        void BuildWaterReserveSurveyContent(MainGameColony col, MainGameDecisionWindowEntry entry, string siteName, List<ChoiceSpec> choices)
+        {
+            artImage.texture = LoadArt("event_art_hunger");
+            kickerText.text = "EARLY WARNING";
+            titleText.text = "WATER RESERVE RUNNING LOW AGAIN";
+            siteText.text = MainGameUiText.SanitizeForTmp(siteName);
+            float weeks = isPreviewMode || col == null ? 3f : col.DrinkingWaterRunwayWeeks();
+            bodyText.text = MainGameUiText.SanitizeForTmp(
+                "Commander, the Deep-Core crew's ground readings picked up a new subsurface ice signature, and a survey marker (?) is now showing on the ridge.\n\n"
+                + "Our water reserve is running low again. Send a Survey Team toward that marker to confirm the ice, so we can drill another Water Ice Aquifer before anyone goes thirsty.");
+            statusText.text = MainGameUiText.SanitizeForTmp($"Water: {(col != null ? col.Water : 0)}  ·  Ice: {(col != null ? col.IceStock : 0)}  ·  About {weeks * 7f:0.#} days left");
+            choices.Add(new ChoiceSpec
+            {
+                Label = "SEND SURVEY TEAM",
+                Caption = "Arms the Survey Team: pick the new ? marker, paint a trail toward it, then press OK.",
+                Interactable = true,
+                IsPrimary = true,
+                OnClick = () =>
+                {
+                    col?.CompleteOpenDecisionWindow(deferred: false);
+                    CloseModal(releaseClock: true);
+                    MainGameIceMarkers.Instance?.EnsureMarkersForActiveObjectives();
+                    MainGameHUD.Instance?.BeginDroneScanFromUi();
+                }
+            });
+            choices.Add(EarlyDeferChoice(col, "KEEP WATCHING FOR NOW", "Closes this card; the survey marker stays on the ridge for a Survey Team."));
         }
 
         // HGW-318 (Brian 2026-12-24): hydroponics / food heads-up before the hunger crisis card.

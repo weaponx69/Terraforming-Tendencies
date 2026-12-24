@@ -28,6 +28,8 @@ namespace GameDevTV.RTS.MainGame
         /// Until then the HUD asks for Survey, not a second aquifer.
         /// </summary>
         public bool SecondIceObjectiveFound { get; private set; }
+        /// <summary>Brian 2026-12-24: the post-Deep-Core "water reserve running low again" survey card was already offered (saved).</summary>
+        public bool WaterReserveSurveyCardOffered { get; set; }
         int stepMarked;
         public bool DustStormActive { get; private set; }
         public bool SolarDarkened => DustStormActive;
@@ -359,7 +361,7 @@ namespace GameDevTV.RTS.MainGame
         /// </summary>
         public bool PrepareSecondIceForSurvey()
         {
-            if (MainGameStep < 4 || SecondIceObjectiveFound || SecondIceDrill())
+            if (!SecondIceSurveyOpen || SecondIceObjectiveFound || SecondIceDrill())
                 return false;
 
             RefreshSecondIceTiles();
@@ -590,7 +592,7 @@ namespace GameDevTV.RTS.MainGame
                     return false;
                 }
                 // Step 4+: wait for Survey to find the new ice, then place beside it.
-                if (MainGameStep >= 4 && !SecondIceDrill())
+                if (SecondIceSurveyOpen && !SecondIceDrill())
                 {
                     if (!SecondIceObjectiveFound)
                     {
@@ -785,7 +787,7 @@ namespace GameDevTV.RTS.MainGame
                 {
                     Board.FirstIceTiles.Add(index);
                 }
-                if (MainGameStep >= 4
+                if (SecondIceSurveyOpen
                     && !holdSecondaryIce
                     && (t.Feature == MainGameFeature.Ice || t.Feature == MainGameFeature.Glacier)
                     && t.DepositLeft > 0
@@ -819,7 +821,7 @@ namespace GameDevTV.RTS.MainGame
                 var t = Board.At(index);
                 if (t.DepositLeft <= 0) continue;
                 if (t.Feature != MainGameFeature.Ice && t.Feature != MainGameFeature.Glacier) continue;
-                if (MainGameStep >= 4 && Board.FirstIceTiles.Contains(index)) continue;
+                if (SecondIceSurveyOpen && Board.FirstIceTiles.Contains(index)) continue;
 
                 bool holdSecondaryIce = ShouldHoldSecondaryIce(index);
                 bool was = t.Revealed;
@@ -828,7 +830,7 @@ namespace GameDevTV.RTS.MainGame
                     t.Revealed = true;
                     t.Lit = true;
                 }
-                if (MainGameStep >= 4
+                if (SecondIceSurveyOpen
                     && !holdSecondaryIce
                     && !Board.FirstIceTiles.Contains(index))
                     SecondIceObjectiveFound = true;
@@ -866,9 +868,15 @@ namespace GameDevTV.RTS.MainGame
         /// Opening map and Survey Team both hold layout second ice (or any non-first ice pad)
         /// while the step is still below 4, so the second deposit cannot leak early.
         /// </summary>
+        /// <summary>
+        /// Brian 2026-12-24: the next ice opens right after the Deep-Core Mining Laser is built (the water-reserve
+        /// situation card invites a Survey Team), not only from step 4. Step 4+ stays open for old saves.
+        /// </summary>
+        public bool SecondIceSurveyOpen => MainGameStep >= 4 || HasFinishedMaterialsMine();
+
         public bool ShouldHoldSecondaryIce(int index)
         {
-            if (MainGameStep >= 4) return false;
+            if (SecondIceSurveyOpen) return false;
             if (index < 0 || index >= Board.Tiles.Count) return false;
             var t = Board.At(index);
             if (t.DepositLeft <= 0) return false;
@@ -904,7 +912,7 @@ namespace GameDevTV.RTS.MainGame
             if (!t.Revealed) return false;
             if (Board.FirstIceTiles.Contains(tileIndex) || Board.FirstIceTiles.Count == 0)
                 return true;
-            if (MainGameStep < 4) return false;
+            if (!SecondIceSurveyOpen) return false;
             return SecondIceObjectiveFound || SecondIceDrill();
         }
 
@@ -1184,7 +1192,7 @@ namespace GameDevTV.RTS.MainGame
 
         public bool ReachesNewIce(int cell)
         {
-            if (MainGameStep < 4 || SecondIceDrill())
+            if (!SecondIceSurveyOpen || SecondIceDrill())
                 return true;
             if (!AnyRevealedNonFirstIce())
                 return false;
@@ -1200,7 +1208,7 @@ namespace GameDevTV.RTS.MainGame
         /// </summary>
         public int HealFoundSecondIce()
         {
-            if (MainGameStep < 4 || !SecondIceObjectiveFound || SecondIceDrill()) return -1;
+            if (!SecondIceSurveyOpen || !SecondIceObjectiveFound || SecondIceDrill()) return -1;
             RefreshSecondIceTiles();
             if (AnyRevealedNonFirstIce()) return -1;
             int ice = NewIceTile();
@@ -1691,7 +1699,7 @@ namespace GameDevTV.RTS.MainGame
             if (ExtraAquiferHeldByProgression()) return false;
             if (!HasIceInHarvestRange(tile)) return false;
             if (AquiferDepositTakenReason(tile).Length > 0) return false;
-            if (MainGameStep >= 4 && !SecondIceDrill())
+            if (SecondIceSurveyOpen && !SecondIceDrill())
             {
                 if (!SecondIceObjectiveFound) return false;
                 if (SecondIceTargetTile() >= 0 && !ReachesNewIce(tile)) return false;
@@ -1718,7 +1726,7 @@ namespace GameDevTV.RTS.MainGame
         /// on the main track. The first aquifer (none built or building yet) is never gated.
         /// </summary>
         public bool ExtraAquiferHeldByProgression() =>
-            MainGameStep < 4 && (FinishedAquiferCount() > 0 || AquiferUnderConstruction() || AnyAquiferTile());
+            !SecondIceSurveyOpen && (FinishedAquiferCount() > 0 || AquiferUnderConstruction() || AnyAquiferTile());
 
         bool AnyAquiferTile()
         {
