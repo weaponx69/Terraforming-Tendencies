@@ -12,7 +12,18 @@ namespace GameDevTV.RTS.MainGame
         DustStorm = 3,
         ColonistsOnTheWay = 4,
         ScientificDiscovery = 5,
-        Breakdown = 6 // breakdown decision events (Brian 2026-12-20)
+        Breakdown = 6, // breakdown decision events (Brian 2026-12-20)
+        // HGW-313 (Brian 2026-12-23): early-warning situation cards that pause the clock WELL BEFORE a crisis.
+        PowerWarning = 7,  // ship battery draining / power deficit / Science Lab without power
+        OxygenWarning = 8, // breathable oxygen running low
+        WaterWarning = 9   // drinking water (plus spare ice) running low
+    }
+
+    /// <summary>HGW-313: early-warning situation cards (power / oxygen / water).</summary>
+    public static class MainGameEarlyWarnings
+    {
+        public static bool IsEarlyWarning(MainGameEventCardKind k) =>
+            k == MainGameEventCardKind.PowerWarning || k == MainGameEventCardKind.OxygenWarning || k == MainGameEventCardKind.WaterWarning;
     }
 
     public enum MainGameEventWindowStyle
@@ -299,6 +310,7 @@ namespace GameDevTV.RTS.MainGame
             EvaluateActiveSiteTriggers();
             EvaluateRemoteSiteTriggers();
             EvaluateBreakdownTriggers();
+            EvaluateEarlyWarningTriggers();
             PruneResolvedWindows();
         }
 
@@ -382,6 +394,104 @@ namespace GameDevTV.RTS.MainGame
                     });
                 }
             }
+        }
+
+        // ── HGW-313 (Brian 2026-12-23): early-warning situation cards ─────────────────────────────
+        // "Maybe we need to add more situation cards to help the player avoid battery drain issues. They need to be
+        // warned well before time." / "The situation cards should block it and players from extreme circumstances."
+        public const int EarlyPowerBatteryPercent = 60;     // warn once the ship battery is at or below 60 %
+        public const double EarlyPowerHoursLeft = 48.0;     // ... or under 2 colony days of charge left at the current draw
+        public const double EarlyOxygenRunwayWeeks = 3.0;   // warn under 3 weeks of breathable oxygen
+        public const float EarlyWaterRunwayWeeks = 3.0f;    // warn under 3 weeks of drinking water (tank + spare ice)
+
+        /// <summary>Power early warning: battery draining early, a real power deficit, or a finished Science Lab with no power.</summary>
+        public bool EarlyPowerWarningActive(out string why)
+        {
+            why = "";
+            if (ContractCancelled) return false;
+            int pct = ShipBatteryPercent;
+            double h = ShipBatteryHoursLeft();
+            bool drawing = ShipBatteryDrawKw() > 0;
+            if (drawing && ShipBatteryKwh > 0.0001 && (pct <= EarlyPowerBatteryPercent || (h >= 0 && h < EarlyPowerHoursLeft)))
+            {
+                why = h >= 0
+                    ? $"Ship battery {pct}%, about {FormatEventCountdown((float)h)} left at the current draw."
+                    : $"Ship battery {pct}%.";
+                return true;
+            }
+            var sum = GetPowerSummary();
+            int labTile = UnpoweredScienceLabTile();
+            if (labTile >= 0)
+            {
+                why = "A Science Lab has no power, so research cannot make progress.";
+                return true;
+            }
+            if (sum != null && (sum.ColonyShortKw > 0 || sum.SplitGridShortKw > 0) && drawing && h >= 0 && h < 72.0)
+            {
+                why = $"Power deficit of {Math.Max(sum.ColonyShortKw, sum.SplitGridShortKw)} kW; the ship battery has about {FormatEventCountdown((float)h)} left.";
+                return true;
+            }
+            return false;
+        }
+
+        public int UnpoweredScienceLabTile()
+        {
+            for (int i = 0; i < Board.Tiles.Count; i++)
+            {
+                var t = Board.At(i);
+                if (t.Building != MainGameBuildingId.ScienceLab || t.Broken) continue;
+                if (!IsPowered(i)) return i;
+            }
+            return -1;
+        }
+
+        public bool EarlyOxygenWarningActive()
+        {
+            if (ContractCancelled || O2Need() <= 0) return false;
+            return O2Runway() < EarlyOxygenRunwayWeeks;
+        }
+
+        public float DrinkingWaterRunwayWeeks()
+        {
+            int perIce = Math.Max(1, MainGameData.WaterPerIce);
+            int drinkable = Water + Math.Max(0, IceStock - IceReservedForProcessors()) * perIce;
+            float weeklyNeed = Math.Max(1, Roster.Count * MainGameData.WaterPerColonistPerWeek);
+            return drinkable / weeklyNeed;
+        }
+
+        public bool EarlyWaterWarningActive()
+        {
+            if (ContractCancelled || Roster.Count == 0) return false;
+            return DrinkingWaterRunwayWeeks() < EarlyWaterRunwayWeeks;
+        }
+
+        void EvaluateEarlyWarningTriggers()
+        {
+            int site = ActiveCampIndex;
+            if (!IsSiteInhabited(site)) return;
+            void Offer(MainGameEventCardKind kind, float deadlineHours)
+            {
+                if (HasWindowFor(site, kind) || IsOnCooldown(site, kind)) return;
+                EnqueueEventWindow(new MainGameDecisionWindowEntry
+                {
+                    kind = (int)kind,
+                    siteIndex = site,
+                    siteName = SiteDisplayName(site),
+                    hasDeadline = deadlineHours > 0f,
+                    deadlineHoursLeft = deadlineHours > 0f ? deadlineHours : -1f,
+                    priority = 1, // heads-up: after urgent crises, before corporate dispatches
+                    createdWeek = Week
+                });
+            }
+            if (EarlyPowerWarningActive(out _))
+            {
+                double h = ShipBatteryHoursLeft();
+                Offer(MainGameEventCardKind.PowerWarning, h >= 0 ? (float)h : -1f);
+            }
+            if (EarlyOxygenWarningActive())
+                Offer(MainGameEventCardKind.OxygenWarning, (float)(O2Runway() * 7.0 * 24.0));
+            if (EarlyWaterWarningActive())
+                Offer(MainGameEventCardKind.WaterWarning, DrinkingWaterRunwayWeeks() * 7f * 24f);
         }
 
         void EvaluateRemoteSiteTriggers()
@@ -569,6 +679,18 @@ namespace GameDevTV.RTS.MainGame
             if (e == null || !IsSiteInhabited(e.siteIndex)) return false;
             if (e.Kind == MainGameEventCardKind.ScientificDiscovery) return true;
             if (e.Kind == MainGameEventCardKind.Breakdown) return BreakdownStillPending(e);
+            // HGW-313 early warnings live at the camp in view only; they close on their own once the problem is fixed.
+            if (MainGameEarlyWarnings.IsEarlyWarning(e.Kind))
+            {
+                if (e.siteIndex != ActiveCampIndex) return false;
+                return e.Kind switch
+                {
+                    MainGameEventCardKind.PowerWarning => EarlyPowerWarningActive(out _),
+                    MainGameEventCardKind.OxygenWarning => EarlyOxygenWarningActive(),
+                    MainGameEventCardKind.WaterWarning => EarlyWaterWarningActive(),
+                    _ => false
+                };
+            }
 
             if (e.siteIndex == ActiveCampIndex)
             {
@@ -781,6 +903,9 @@ namespace GameDevTV.RTS.MainGame
             MainGameEventCardKind.DustStorm => "dust storm approaching",
             MainGameEventCardKind.ColonistsOnTheWay => "colonists on the way",
             MainGameEventCardKind.Breakdown => "building broken down",
+            MainGameEventCardKind.PowerWarning => "ship battery draining",
+            MainGameEventCardKind.OxygenWarning => "oxygen running low",
+            MainGameEventCardKind.WaterWarning => "water running low",
             _ => "colony alert"
         };
 

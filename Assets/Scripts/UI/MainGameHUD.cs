@@ -412,6 +412,12 @@ namespace GameDevTV.RTS.UI
         const string TopRowSepTight = "<color=#5B7899> </color><color=#5B7899>|</color><color=#5B7899> </color>";
         int batteryAlarmLevel;
         float batteryAlarmNextRepeat;
+        // HGW-313: debounce single-frame alert flickers at high time speeds, and never beep while the clock is paused.
+        float batteryAlarmRiseSince = -1f;
+        int batteryAlarmPendingLevel;
+        float batteryAlarmLastBeep = -100f;
+        const float BatteryAlarmDwellSeconds = 2f;
+        const float BatteryAlarmMinGapSeconds = 6f;
         AudioSource batteryAlarmSource;
         readonly AudioClip[] batteryAlarmClips = new AudioClip[5];
 
@@ -449,15 +455,47 @@ namespace GameDevTV.RTS.UI
             }
 
             float now = Time.unscaledTime;
+            // HGW-313: the alarm uses unscaled time, so it kept beeping every 6 s while the game was paused
+            // (situation cards, pause menu, Space). Stay silent while paused.
+            bool clockPaused = Time.timeScale <= 0.001f || PauseMenuUI.IsOpen
+                || (MainGameTimeLapse.Instance != null && MainGameTimeLapse.Instance.IsPaused);
+            if (clockPaused)
+            {
+                if (batteryAlarmSource != null && batteryAlarmSource.isPlaying) batteryAlarmSource.Stop();
+                batteryAlarmRiseSince = -1f;
+                batteryAlarmPendingLevel = 0;
+                if (lvl < batteryAlarmLevel) batteryAlarmLevel = lvl;
+                return;
+            }
+
             if (lvl > batteryAlarmLevel)
             {
-                PlayBatteryAlarm(lvl);
-                batteryAlarmNextRepeat = now + 6f;
+                // HGW-313: at 100,000x the deficit can flicker for a frame while the battery is still healthy.
+                // Only sound a rise that holds for a short real-time dwell (critical level 3+ sounds at once).
+                if (batteryAlarmRiseSince < 0f || lvl > batteryAlarmPendingLevel)
+                {
+                    if (batteryAlarmRiseSince < 0f) batteryAlarmRiseSince = now;
+                    batteryAlarmPendingLevel = lvl;
+                }
+                bool held = now - batteryAlarmRiseSince >= BatteryAlarmDwellSeconds;
+                if ((held || lvl >= 3) && now - batteryAlarmLastBeep >= BatteryAlarmMinGapSeconds)
+                {
+                    PlayBatteryAlarm(lvl);
+                    batteryAlarmLastBeep = now;
+                    batteryAlarmNextRepeat = now + 6f;
+                    batteryAlarmLevel = lvl;
+                    batteryAlarmRiseSince = -1f;
+                    batteryAlarmPendingLevel = 0;
+                }
+                return;
             }
-            else if (lvl >= 3 && now >= batteryAlarmNextRepeat)
+            batteryAlarmRiseSince = -1f;
+            batteryAlarmPendingLevel = 0;
+            if (lvl >= 3 && now >= batteryAlarmNextRepeat)
             {
                 // 6 h left or empty: repeat, at most once every 6 real seconds, until the ship is on a generator.
                 PlayBatteryAlarm(lvl);
+                batteryAlarmLastBeep = now;
                 batteryAlarmNextRepeat = now + 6f;
             }
             batteryAlarmLevel = lvl;

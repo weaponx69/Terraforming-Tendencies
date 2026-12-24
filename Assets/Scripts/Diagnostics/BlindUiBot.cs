@@ -12,6 +12,7 @@ using UnityEngine.EventSystems;
 using UnityEngine.InputSystem;
 using UnityEngine.InputSystem.LowLevel;
 using UnityEngine.UI;
+using GameDevTV.RTS.MainGame;
 
 namespace GameDevTV.RTS.Diagnostics
 {
@@ -489,10 +490,33 @@ namespace GameDevTV.RTS.Diagnostics
             var ui = SeeTexts(false);
             if (FindPlayhead(ui, out _) && !wakeLogged) { wakeLogged = true; Log("  timeline was hidden; hovered the bottom edge to wake it"); }
         }
+        static readonly Regex SituationChoice = new(@"^\s*[-\u2013\u2014]\s+(.+?)\s+[-\u2013\u2014]\s*(\|.*)?$", RegexOptions.Singleline);
+
+        bool PaceNeedsAttention(List<Btn> buttons)
+        {
+            string txt = string.Join(" || ", SeeTexts(false).Select(t => t.Text)) + " " + (hudRes ?? "") + " " + (hint ?? "") + " " + (objective ?? "");
+            if (Regex.IsMatch(txt, @"BATT EMPTY|ship battery is empty|POWER FORECAST:\s*(short|battery running down)|EARLY WARNING|SHIP BATTERY IS DRAINING|POWER IS RUNNING SHORT|OXYGEN IS RUNNING LOW|WATER IS RUNNING LOW", RegexOptions.IgnoreCase)) return true;
+            if (SeeTexts(true).Any(t => t.World && Regex.IsMatch(t.Text, @"NO POWER|OVERLOADED|SHIP BATTERY EMPTY", RegexOptions.IgnoreCase))) return true;
+            if (buttons != null && buttons.Any(b => SituationChoice.IsMatch(b.Label ?? ""))) return true;
+            var col = MainGameController.Instance?.Colony;
+            if (col != null)
+            {
+                if (col.EarlyPowerWarningActive(out _) || col.EarlyOxygenWarningActive() || col.EarlyWaterWarningActive()) return true;
+                var want = Regex.Match((hint ?? "") + " " + (objective ?? ""), @"\bresearch ([A-Z][A-Za-z\-]+(?: [A-Z][A-Za-z\-]+){0,3})", RegexOptions.IgnoreCase);
+                if (want.Success && col.Research != null && col.Research.Active == MainGameResearchId.None
+                    && !Regex.IsMatch(want.Groups[1].Value, @"team|points|lab", RegexOptions.IgnoreCase)) return true;
+            }
+            return false;
+        }
+
         IEnumerator HoldTimeline(Vector2 ph, List<Btn> buttons, bool walking)
         {
             actions++; playheadDrags++;
             string want = walking ? "1000x" : (prologueDoneLogged ? "100,000x" : "10,000x");
+            // HGW-313 (Brian 2026-12-23): the bot kept failing because it speed-ran at 100,000x instead of making logical
+            // choices. Hold a slower pace while power is short, a Science Lab is unpowered, an early warning is up,
+            // or the objective's research has not been started yet.
+            if (want == "100,000x" && PaceNeedsAttention(buttons)) want = "1000x";
             var sp = buttons.FirstOrDefault(b => LabelIs(b.Label, want));
             if (sp.Sel != null && lastHoldSpeed != want) { yield return ClickButton(sp, "hold speed " + want); lastHoldSpeed = want; }
             var barGo = TopHit(ph);
@@ -545,7 +569,7 @@ namespace GameDevTV.RTS.Diagnostics
             if (gained > 1) { playheadOk++; playheadGameMinutes += gained; holdFails = 0; }
             else if (++holdFails == 3) Finding("timeline", $"Three timeline holds in a row did not move the clock. Hint: {Short(hint, 100)}");
         }
-        string lastHoldSpeed = ""; bool jogStuckLogged, prologueDoneLogged; int shipBayClicks; bool shipFittingHydroponics; float hydroTriedUntil, powerFixCooldownUntil, podSalvageTriedUntil, researchTriedUntil; bool needSurveyBeforeBuild; readonly List<Vector2> refusedSpots = new(); float mapNextOpen, mapStayUntil; string stickyHint = ""; public static bool PreferContinue; float handPagesResetAt; bool needFuelPlant; int powerPageTries; int surveyPageTries; float surveyHoldUntil; int fuelPageTries;
+        string lastHoldSpeed = ""; bool jogStuckLogged, prologueDoneLogged; int shipBayClicks; bool shipFittingHydroponics; float hydroTriedUntil, powerFixCooldownUntil, podSalvageTriedUntil, researchTriedUntil; bool needSurveyBeforeBuild; readonly List<Vector2> refusedSpots = new(); float mapNextOpen, mapStayUntil; string stickyHint = ""; public static bool PreferContinue; float handPagesResetAt; bool needFuelPlant; int powerPageTries; int researchPageTries; int surveyPageTries; float surveyHoldUntil; int fuelPageTries;
         IEnumerator ClickAt(Vector2 p, string why)
         {
             actions++;
@@ -990,7 +1014,12 @@ namespace GameDevTV.RTS.Diagnostics
             bool wantsPolarCamp = Regex.IsMatch((hint ?? "") + " " + (objective ?? ""), @"found a polar camp|polar camp|found camp|release polar co2|polar co2 release", RegexOptions.IgnoreCase);
             bool researchOpen = Regex.IsMatch(allText, @"Research tree|Tap a project to begin", RegexOptions.IgnoreCase);
             // Objective says "Research <project> ... in the Science Lab": open the Research card and start that project.
-            var wantResearch = Regex.Match((hint ?? "") + " " + (objective ?? ""), @"Research ([A-Z][A-Za-z\-]+(?: [A-Z][A-Za-z\-]+){0,3})");
+            var wantResearch = Regex.Match((hint ?? "") + " " + (objective ?? ""), @"\b[Rr]esearch ([A-Z][A-Za-z\-]+(?: [A-Z][A-Za-z\-]+){0,3})");
+            bool researchRunning = false;
+            {
+                var rc0 = MainGameController.Instance?.Colony;
+                researchRunning = rc0 != null && rc0.Research != null && rc0.Research.Active != MainGameResearchId.None;
+            }
             if (researchOpen && wantResearch.Success && !wantsPolarCamp && !Regex.IsMatch(allText, @"In progress:", RegexOptions.IgnoreCase))
             {
                 string proj = wantResearch.Groups[1].Value.Trim();
@@ -1006,7 +1035,7 @@ namespace GameDevTV.RTS.Diagnostics
                 var okR = buttons.FirstOrDefault(b => LabelIs(b.Label, "OK"));
                 if (okR.Sel != null) { researchTriedUntil = Time.realtimeSinceStartup + 180f; return ClickButton(okR, "close research tree (project not startable)"); }
             }
-            if (!researchOpen && wantResearch.Success && !wantsPolarCamp && Time.realtimeSinceStartup > researchTriedUntil
+            if (!researchOpen && wantResearch.Success && !wantsPolarCamp && !researchRunning && Time.realtimeSinceStartup > researchTriedUntil
                 && !Regex.IsMatch(allText, @"research(ing)? in progress", RegexOptions.IgnoreCase))
             {
                 var rc = buttons.FirstOrDefault(b => !IsControl(b) && b.Pos.y < Screen.height * 0.35f && b.Label.Contains("|")
@@ -1014,9 +1043,20 @@ namespace GameDevTV.RTS.Diagnostics
                 if (rc.Sel != null)
                 {
                     researchTriedUntil = Time.realtimeSinceStartup + 30f;
+                    researchPageTries = 0;
                     return ClickButton(rc, "objective asks for research: open the research tree");
                 }
+                // HGW-313: the Research card may be on another hand page. Page for it (bounded), and never place another
+                // Science Lab while the lab already stands and the objective is to research in it.
+                if (researchPageTries < 6)
+                {
+                    var moreR = buttons.FirstOrDefault(b => Regex.IsMatch(b.Label, @"more\s*>>", RegexOptions.IgnoreCase));
+                    var backR = buttons.FirstOrDefault(b => Regex.IsMatch(b.Label, @"back", RegexOptions.IgnoreCase) && b.Pos.y < Screen.height * 0.35f);
+                    var pgR = researchPageTries < 4 ? (moreR.Sel != null ? moreR : backR) : (backR.Sel != null ? backR : moreR);
+                    if (pgR.Sel != null) { researchPageTries++; return ClickButton(pgR, "page the hand looking for the Research card"); }
+                }
             }
+            else if (researchRunning || researchOpen) researchPageTries = 0;
             if (researchOpen && wantsPolarCamp)
             {
                 bool running = Regex.IsMatch(allText, @"In progress:", RegexOptions.IgnoreCase);
@@ -1266,6 +1306,30 @@ namespace GameDevTV.RTS.Diagnostics
                 }
             }
 
+            // HGW-313: general situation/decision card handler. Any card whose choices are framed "- ... -" gets the most
+            // logical affordable action; defer only when nothing constructive is offered. Never sit paused behind a card.
+            {
+                var sit = buttons.Where(b => SituationChoice.IsMatch(b.Label ?? "")).ToList();
+                if (sit.Count > 0 && !sit.Any(b => Regex.IsMatch(b.Label, @"RIDE IT OUT|FIT HYDROPONICS|BUILD SOLAR GREENHOUSE|OUTBREAK PROTOCOL|FULL REPAIR|PREPARE BEDS LATER|FIT CREW QUARTERS|BUILD MODULAR HABITAT|KEEP PLAYING", RegexOptions.IgnoreCase)))
+                {
+                    string core(Btn b) => SituationChoice.Match(b.Label).Groups[1].Value;
+                    bool defer(Btn b) => Regex.IsMatch(core(b), @"LEAVE IT|LATER|FOR NOW|KEEP WATCHING|RIDE IT OUT|CONTINUE OPERATIONS|NOT NOW|IGNORE|DISMISS", RegexOptions.IgnoreCase);
+                    int rank(Btn b)
+                    {
+                        string c = core(b);
+                        if (defer(b)) return 50;
+                        if (Regex.IsMatch(c, @"^(BUILD|DEPLOY|FIT|PLACE|INSTALL)", RegexOptions.IgnoreCase)) return 10;
+                        if (Regex.IsMatch(c, @"REPAIR|FIX|CABLE|CONNECT|ROUTE|POWER", RegexOptions.IgnoreCase)) return 20;
+                        if (Regex.IsMatch(c, @"APPROVE|OUTBREAK|TREAT|SEND|START|CHOOSE|RESEARCH|RATION|PRIORITIZE|THROTTLE", RegexOptions.IgnoreCase)) return 30;
+                        return 40;
+                    }
+                    var pick = sit.OrderBy(rank).ThenByDescending(b => b.Pos.y).First();
+                    string why = "situation card: " + core(pick).ToLowerInvariant();
+                    if (rank(pick) == 10 && Regex.IsMatch(core(pick), @"^(BUILD|DEPLOY|FIT|PLACE|INSTALL)", RegexOptions.IgnoreCase))
+                        return ClickAndPlace(pick, why);
+                    return ClickButton(pick, why);
+                }
+            }
             // HGW-310 run11: the "THE DUST STORM DRAWS NEAR" colony crisis offers DEPLOY KILOPOWER UNIT /
             // BUILD WINDMILL GENERATOR / RIDE IT OUT ON CURRENT GRID. None is an accept word, so the bot sat paused
             // behind it until the time cap. Ride it out on the current grid like a player who already has power set up.
@@ -1476,6 +1540,15 @@ namespace GameDevTV.RTS.Diagnostics
                     .Cast<Match>().Select(m => m.Groups[1].Value));
                 // Several cards named: play the one the hint names first ("Build X ... The Y card is for later").
                 var named = cards.Select(c => (c, at: CardNameAt(c, hintLead))).Where(x => x.at >= 0).OrderBy(x => x.at).Select(x => x.c).ToList();
+                // HGW-313: "Research X in the Science Lab" names the lab only as the place to research. If a lab already
+                // stands, never place another one (run 18 placed duplicate Science Labs on Day 132 and 133).
+                {
+                    var colLab = MainGameController.Instance?.Colony;
+                    bool researchAsk = Regex.IsMatch(hintLead, @"\bresearch\b", RegexOptions.IgnoreCase)
+                        && !Regex.IsMatch(hintLead, @"\bBuild (a |an |the )?Science Lab", RegexOptions.IgnoreCase);
+                    if (researchAsk && colLab != null && colLab.ScienceLabCount > 0)
+                        named = named.Where(c => c.Label.IndexOf("Science Lab", StringComparison.OrdinalIgnoreCase) < 0).ToList();
+                }
                 if (named.Count > 0 && (PlacedAlready(named[0]) || CoolingDown(named[0]) || (building.Length > 0 && CardNamedIn(named[0], building))))
                 {
                     hintFirstWaiting = true;

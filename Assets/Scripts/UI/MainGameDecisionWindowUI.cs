@@ -748,6 +748,16 @@ namespace GameDevTV.RTS.UI
                 case MainGameEventCardKind.Breakdown:
                     BuildBreakdownContent(col, entry, siteName, choices);
                     break;
+                // HGW-313 early-warning situation cards
+                case MainGameEventCardKind.PowerWarning:
+                    BuildPowerWarningContent(col, entry, siteName, choices);
+                    break;
+                case MainGameEventCardKind.OxygenWarning:
+                    BuildOxygenWarningContent(col, entry, siteName, choices);
+                    break;
+                case MainGameEventCardKind.WaterWarning:
+                    BuildWaterWarningContent(col, entry, siteName, choices);
+                    break;
             }
 
             ApplyChoices(style, accent, choices);
@@ -914,6 +924,102 @@ namespace GameDevTV.RTS.UI
                     CloseModal(releaseClock: true);
                 }
             });
+        }
+
+        // ── HGW-313 (Brian 2026-12-23): early-warning situation cards ─────────────────────────
+        // Pause the clock well before battery drain, oxygen or water run out, and offer logical fixes.
+        // Research locks are never touched: every build choice goes through CanStartBuildingCardFromEvent.
+        ChoiceSpec EarlyBuildChoice(MainGameColony col, MainGameBuildingId id, string search, string display, string label, string caption, bool primary)
+        {
+            bool can = isPreviewMode || (col != null && col.CanStartBuildingCardFromEvent(id, search, out _));
+            string why = "";
+            if (!isPreviewMode && col != null && !can)
+                col.CanStartBuildingCardFromEvent(id, search, out why);
+            return new ChoiceSpec
+            {
+                Label = label,
+                Caption = can ? caption : why,
+                Interactable = can,
+                IsPrimary = primary && can,
+                OnClick = () => ExecuteCardChoice(col, search, display)
+            };
+        }
+
+        ChoiceSpec EarlyDeferChoice(MainGameColony col, string label, string caption) => new ChoiceSpec
+        {
+            Label = label,
+            Caption = caption,
+            Interactable = true,
+            IsDeferWarning = true,
+            OnClick = () =>
+            {
+                col?.CompleteOpenDecisionWindow(deferred: true);
+                CloseModal(releaseClock: true);
+            }
+        };
+
+        void BuildPowerWarningContent(MainGameColony col, MainGameDecisionWindowEntry entry, string siteName, List<ChoiceSpec> choices)
+        {
+            artImage.texture = LoadArt("event_art_dust_storm");
+            kickerText.text = "EARLY WARNING";
+            titleText.text = "SHIP BATTERY IS DRAINING";
+            siteText.text = MainGameUiText.SanitizeForTmp(siteName);
+            string why = "The ship battery is carrying the colony load.";
+            if (!isPreviewMode && col != null) col.EarlyPowerWarningActive(out why);
+            if (string.IsNullOrEmpty(why)) why = "The ship battery is carrying the colony load.";
+            bool labDark = !isPreviewMode && col != null && col.UnpoweredScienceLabTile() >= 0;
+            if (labDark) titleText.text = "POWER IS RUNNING SHORT";
+            bodyText.text = MainGameUiText.SanitizeForTmp(
+                "Commander, " + why + "\n\n"
+                + "If nothing changes the battery will run dry and everything on the ship grid goes dark. "
+                + "Now is the time to add storm-proof generation or cable an idle generator to the grid that needs it. "
+                + "The cord crew lays any new cable in continuous real time.");
+            int pct = isPreviewMode || col == null ? 58 : col.ShipBatteryPercent;
+            double h = isPreviewMode || col == null ? 40 : col.ShipBatteryHoursLeft();
+            statusText.text = MainGameUiText.SanitizeForTmp($"Ship battery {pct}%"
+                + (h >= 0 ? $"  ·  About {MainGameColony.FormatEventCountdown((float)h)} left at the current draw" : "")
+                + (labDark ? "  ·  Science Lab unpowered" : ""));
+
+            choices.Add(EarlyBuildChoice(col, MainGameBuildingId.WindTurbine, "Windmill", "Windmill", "BUILD WINDMILL GENERATOR",
+                "Selects the Windmill card from hand (storm-proof power). Cable it to the grid that needs it.", true));
+            choices.Add(EarlyBuildChoice(col, MainGameBuildingId.Kilopower, "Kilopower", "Kilopower Unit", "DEPLOY KILOPOWER UNIT",
+                "Selects your Kilopower Unit card from ship cargo (storm-proof power).", false));
+            choices.Add(EarlyBuildChoice(col, MainGameBuildingId.Solar, "Solar Array", "Solar Array", "BUILD SOLAR ARRAY",
+                "Selects the Solar Array card from hand (no power during dust storms).", false));
+            choices.Add(EarlyDeferChoice(col, "KEEP WATCHING FOR NOW", "Closes this warning; it returns later if the battery keeps draining."));
+        }
+
+        void BuildOxygenWarningContent(MainGameColony col, MainGameDecisionWindowEntry entry, string siteName, List<ChoiceSpec> choices)
+        {
+            artImage.texture = LoadArt("event_art_hunger");
+            kickerText.text = "EARLY WARNING";
+            titleText.text = "OXYGEN IS RUNNING LOW";
+            siteText.text = MainGameUiText.SanitizeForTmp(siteName);
+            double weeks = isPreviewMode || col == null ? 2.5 : col.O2Runway();
+            bodyText.text = MainGameUiText.SanitizeForTmp(
+                $"Commander, the colony has about {weeks * 7.0:0.#} days of breathable oxygen left. "
+                + "If the stores hit zero the crew is in danger.\n\n"
+                + "Check that the Atmosphere Processor is powered and cabled, or add another one while there is still time.");
+            statusText.text = MainGameUiText.SanitizeForTmp($"Oxygen: {(col != null ? col.Oxygen : 0)}  ·  About {weeks * 7.0:0.#} days left");
+            choices.Add(EarlyBuildChoice(col, MainGameBuildingId.Oxygen, "Atmosphere Processor", "Atmosphere Processor", "BUILD ATMOSPHERE PROCESSOR",
+                "Selects the Atmosphere Processor card from hand to make more oxygen.", true));
+            choices.Add(EarlyDeferChoice(col, "KEEP WATCHING FOR NOW", "Closes this warning; it returns later if oxygen keeps falling."));
+        }
+
+        void BuildWaterWarningContent(MainGameColony col, MainGameDecisionWindowEntry entry, string siteName, List<ChoiceSpec> choices)
+        {
+            artImage.texture = LoadArt("event_art_hunger");
+            kickerText.text = "EARLY WARNING";
+            titleText.text = "WATER IS RUNNING LOW";
+            siteText.text = MainGameUiText.SanitizeForTmp(siteName);
+            float weeks = isPreviewMode || col == null ? 2.5f : col.DrinkingWaterRunwayWeeks();
+            bodyText.text = MainGameUiText.SanitizeForTmp(
+                $"Commander, counting the spare ice the crew can melt, there are about {weeks * 7f:0.#} days of drinking water left.\n\n"
+                + "Build a Water Ice Aquifer to secure more ice before anyone goes thirsty.");
+            statusText.text = MainGameUiText.SanitizeForTmp($"Water: {(col != null ? col.Water : 0)}  ·  Ice: {(col != null ? col.IceStock : 0)}  ·  About {weeks * 7f:0.#} days left");
+            choices.Add(EarlyBuildChoice(col, MainGameBuildingId.Aquifer, "Water Ice Aquifer", "Water Ice Aquifer", "BUILD WATER ICE AQUIFER",
+                "Selects the Water Ice Aquifer card from hand to drill more ice.", true));
+            choices.Add(EarlyDeferChoice(col, "KEEP WATCHING FOR NOW", "Closes this warning; it returns later if water keeps falling."));
         }
 
         void BuildDustStormContent(MainGameColony col, MainGameDecisionWindowEntry entry, string siteName, List<ChoiceSpec> choices)
