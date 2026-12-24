@@ -1005,12 +1005,12 @@ namespace GameDevTV.RTS.Environment
                         mat.EnableKeyword("_MASKMAP");
                         if (mat.HasProperty("_AORemapMin")) mat.SetFloat("_AORemapMin", 0.30f);
                         if (mat.HasProperty("_AORemapMax")) mat.SetFloat("_AORemapMax", 1.0f);
-                        if (mat.HasProperty("_SmoothnessRemapMin")) mat.SetFloat("_SmoothnessRemapMin", 0.03f);
-                        if (mat.HasProperty("_SmoothnessRemapMax")) mat.SetFloat("_SmoothnessRemapMax", 0.10f);
+                        if (mat.HasProperty("_SmoothnessRemapMin")) mat.SetFloat("_SmoothnessRemapMin", 0.01f);
+                        if (mat.HasProperty("_SmoothnessRemapMax")) mat.SetFloat("_SmoothnessRemapMax", 0.04f);
                     }
                 }
                 if (mat.HasProperty("_Smoothness"))
-                    mat.SetFloat("_Smoothness", mainGameSurface ? 0.08f : 0.04f);
+                    mat.SetFloat("_Smoothness", 0.03f);
                 if (mat.HasProperty("_Metallic")) mat.SetFloat("_Metallic", 0f);
                 ApplyCloseSand(mat);
             }
@@ -1096,7 +1096,7 @@ namespace GameDevTV.RTS.Environment
                     if (mat.HasProperty("_DetailNormalScale"))
                         mat.SetFloat("_DetailNormalScale", mainGameSurface ? 1.15f : 0.85f);
                     if (mat.HasProperty("_DetailSmoothnessScale"))
-                        mat.SetFloat("_DetailSmoothnessScale", 0.35f);
+                        mat.SetFloat("_DetailSmoothnessScale", 0f);
                     mat.EnableKeyword("_DETAIL_MAP");
                     return;
                 }

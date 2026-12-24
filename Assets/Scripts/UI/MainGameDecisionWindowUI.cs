@@ -1472,7 +1472,7 @@ namespace GameDevTV.RTS.UI
             choices.Add(new ChoiceSpec
             {
                 Label = "BUILD MODULAR HABITAT DOME",
-                Caption = canHabitat ? "Selects the Modular Habitat Dome card from hand (+8 beds, 6 kW)." : habReason,
+                Caption = canHabitat ? $"Selects the Modular Habitat Dome card from hand (+{MainGameData.Get(MainGameBuildingId.Habitat).Beds} beds, 6 kW)." : habReason,
                 Interactable = canHabitat,
                 IsPrimary = true,
                 OnClick = () => ExecuteCardChoice(col, "Habitat", "Modular Habitat Dome")

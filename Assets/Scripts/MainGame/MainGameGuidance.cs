@@ -65,8 +65,9 @@ namespace GameDevTV.RTS.MainGame
                 extra = " Right-click the Atmosphere Processor and choose Connect Power: a crew lays the cable from the reactor.";
 
             // Brian 2026-12-16 (t731u): day-1 Kilopower deploy + Starship hookup, in the top hint too.
+            // Skip appending if power guidance already includes a Connect Power instruction so we never duplicate it.
             string kilo = KilopowerDayOneLine(colony);
-            if (!string.IsNullOrEmpty(kilo))
+            if (!string.IsNullOrEmpty(kilo) && !extra.Contains("Connect Power"))
             {
                 // HGW-195: the POWER: lead is printed once, not again in front of the Kilopower day-1 line.
                 if (extra.Contains("POWER: "))
@@ -151,7 +152,7 @@ namespace GameDevTV.RTS.MainGame
                 2 => colony.AsksForMaterialsMine()
                     ? "Deep-Core Mining Laser finished on a surveyed Minerals pad."
                     : "Atmosphere Processor finished and powered.",
-                3 => $"{MainGameData.BedsGoal} beds (ship bunks plus Habitat Domes or Crew Quarters) ready before the shuttle — second ice stays hidden until then.",
+                3 => $"{MainGameData.BedsGoal} beds (ship bunks plus Habitat Domes or Crew Quarters) ready before the shuttle.",
                 4 => colony.SecondIceDrill()
                     ? "Storm power for the Atmosphere Processor: cable a Windmill, Solar Array or the Kilopower to it (right-click the processor: Connect Power or Link to another grid)."
                     : "Second aquifer finished on new ice.",
@@ -241,7 +242,7 @@ namespace GameDevTV.RTS.MainGame
             {
                 1 => "Ice found. The corporation unlocked Ice Aquifer and Atmosphere Processor cards.",
                 2 => "First drill online. Build and power the Atmosphere Processor, then a Deep-Core Mining Laser.",
-                3 => $"Deep-Core is online. Fit more bunks in the ship or place Habitat Domes until you have {MainGameData.BedsGoal} beds for the shuttle crew. Second ice stays hidden until those beds are ready.",
+                3 => $"Deep-Core is online. Fit more bunks in the ship or place Habitat Domes until you have {MainGameData.BedsGoal} beds for the shuttle crew.",
                 4 => "Shuttle window handled. Survey and drill the second ice field.",
                 5 => "Second drill done. Storm incoming: storm power, stock AIR, protect Faith.",
                 6 => "Storm survived. Contract complete.",

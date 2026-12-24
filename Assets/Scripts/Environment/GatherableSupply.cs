@@ -304,9 +304,14 @@ namespace GameDevTV.RTS.Environment
             float bottomReserve = (GameDevTV.RTS.UI.MainGameUiLayout.AboveCardDockY + 76f) * scale + pad;
             float rightReserve = (GameDevTV.RTS.UI.MainGameUiLayout.StatsPanelWidth + 24f) * scale + 50f * scale;
             float topReserve = (GameDevTV.RTS.UI.MainGameUiLayout.BannerHeight + 12f) * scale + pad;
+            // Also exclude the centered Ship Battery readout box directly below the top banner.
+            float batteryBottom = sh - (GameDevTV.RTS.UI.MainGameUiLayout.BannerHeight + 16f + 68f) * scale - pad;
+            float batteryHalfW = 470f * scale + pad;
+            bool overBattery = screenPos.y > batteryBottom && Mathf.Abs(screenPos.x - sw * 0.5f) < batteryHalfW;
             return screenPos.y < bottomReserve
                 || screenPos.x > sw - rightReserve
-                || screenPos.y > sh - topReserve;
+                || screenPos.y > sh - topReserve
+                || overBattery;
         }
 
         static readonly System.Collections.Generic.List<UnityEngine.EventSystems.RaycastResult> uiHits = new();

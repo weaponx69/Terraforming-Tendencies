@@ -206,6 +206,7 @@ namespace GameDevTV.RTS.UI.Components
                     GameDevTV.RTS.MainGame.MainGameBuildingId.ColonyReactor => GameDevTV.RTS.MainGame.MainGameColony.ColonyReactorBadgeText(),
                     GameDevTV.RTS.MainGame.MainGameBuildingId.PowerCable => GameDevTV.RTS.MainGame.MainGameColony.PowerCableBadgeText(),
                     GameDevTV.RTS.MainGame.MainGameBuildingId.GhgFactory => GameDevTV.RTS.MainGame.MainGameColony.GhgFactoryBadgeText(),
+                    GameDevTV.RTS.MainGame.MainGameBuildingId.Habitat => $"+{GameDevTV.RTS.MainGame.MainGameData.Get(GameDevTV.RTS.MainGame.MainGameBuildingId.Habitat).Beds}\nBEDS",
                     _ => null
                 };
                 if (tb != null)

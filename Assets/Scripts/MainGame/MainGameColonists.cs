@@ -2190,12 +2190,12 @@ namespace GameDevTV.RTS.MainGame
             else if (!ShuttleLanded && ShuttleLandWeek >= 0)
             {
                 int w = ShuttleLandWeek - Week;
-                int arriving = n + MainGameData.MainGameShuttleSize;
-                if (w >= 0 && w <= 3 && beds < arriving)
+                int targetBeds = Math.Max(n + MainGameData.MainGameShuttleSize, MainGameData.BedsGoal);
+                if (w >= 0 && w <= 3 && beds < targetBeds)
                 {
                     string when = $"in {SpanText(HoursUntilWeekMark(ShuttleLandWeek))}";
                     list.Add(MakeComplaint("beds", 1, BedSpeaker(),
-                        $"The shuttle lands {when} with {MainGameData.MainGameShuttleSize} more people. We only have {beds} beds for {arriving}. {bedFix}"));
+                        $"The shuttle lands {when} with {MainGameData.MainGameShuttleSize} more people — we need {targetBeds} beds ready (only {beds} now). {bedFix}"));
                 }
             }
 

@@ -146,6 +146,15 @@ namespace GameDevTV.RTS.MainGame
             ShowSurveySnapGround(tileIndex);
         }
 
+        /// <summary>Returns world position of the nearest unrevealed survey target (for HUD occlusion check).</summary>
+        public bool TryGetNearestObjectiveWorld(out Vector3 world)
+        {
+            world = Vector3.zero;
+            if (!TryResolveNearestSurveyTarget(out int iceTile, out SectorNode deposit))
+                return false;
+            return TryObjectiveWorldPosition(iceTile, deposit, out world);
+        }
+
         /// <summary>Pan camera to the same target Orbital Scan pings. Not used by Survey Team card.</summary>
         public void FlyCameraToNearestSurveyTarget(bool pulseMarker = true, float pulseSeconds = PingSeconds)
         {
@@ -875,24 +884,37 @@ namespace GameDevTV.RTS.MainGame
                 return;
             }
 
+            // Only show a subtle ground ring while actively routing a survey target (never leave a flat blue disc on Mars).
+            if (MainGameDroneScan.Instance == null || !MainGameDroneScan.Instance.IsRoutingSurveyMark)
+            {
+                HideSurveySnapGround();
+                return;
+            }
             if (surveySnapGround == null)
             {
                 surveySnapGround = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
                 surveySnapGround.name = "SurveySnapGround";
                 surveySnapGround.transform.SetParent(transform, false);
                 Object.Destroy(surveySnapGround.GetComponent<Collider>());
-                Color c = new Color(0.18f, 0.52f, 1f, 1f);
+                Color c = new Color(0.32f, 0.78f, 0.92f, 0.28f);
                 surveySnapGroundMat = MakeMat(c);
+                if (surveySnapGroundMat != null)
+                {
+                    if (surveySnapGroundMat.HasProperty("_SurfaceType")) surveySnapGroundMat.SetFloat("_SurfaceType", 1f);
+                    if (surveySnapGroundMat.HasProperty("_BlendMode")) surveySnapGroundMat.SetFloat("_BlendMode", 0f);
+                    if (surveySnapGroundMat.HasProperty("_ZWrite")) surveySnapGroundMat.SetFloat("_ZWrite", 0f);
+                    surveySnapGroundMat.renderQueue = 3000;
+                }
                 surveySnapGround.GetComponent<MeshRenderer>().sharedMaterial = surveySnapGroundMat;
             }
 
             Vector3 pos = ColonyTileGrid.CellToWorldOnHighestGround(cell);
-            pos.y += 0.08f;
+            pos.y += 0.05f;
             surveySnapGround.transform.position = pos;
-            surveySnapGround.transform.localScale = new Vector3(4f, 0.08f, 4f);
+            surveySnapGround.transform.localScale = new Vector3(1.4f, 0.025f, 1.4f);
             if (surveySnapGroundMat != null)
             {
-                Color disc = new Color(0.18f, 0.52f, 1f, 1f);
+                Color disc = new Color(0.32f, 0.78f, 0.92f, 0.28f);
                 if (surveySnapGroundMat.HasProperty("_UnlitColor")) surveySnapGroundMat.SetColor("_UnlitColor", disc);
                 else if (surveySnapGroundMat.HasProperty("_BaseColor")) surveySnapGroundMat.SetColor("_BaseColor", disc);
                 if (surveySnapGroundMat.HasProperty("_Color")) surveySnapGroundMat.SetColor("_Color", disc);

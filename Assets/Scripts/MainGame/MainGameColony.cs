@@ -973,11 +973,8 @@ namespace GameDevTV.RTS.MainGame
                         int goal = MainGameData.BedsGoal;
                         string bedsLine = $"Reach {goal} beds ({beds} ready): click the Starship and Enter Ship to fit Crew Quarters ({MainGameData.CrewQuartersPowerKw} kW each from the ship).";
                         if (ShuttleLandWeek >= 0)
-                        {
-                            int weeksLeft = Math.Max(0, ShuttleLandWeek - Week);
-                            return bedsLine + $" Shuttle lands in {SpanText(HoursUntilWeekMark(ShuttleLandWeek))}. Second ice stays hidden until those beds are ready.";
-                        }
-                        return bedsLine + " Second ice stays hidden until those beds are ready.";
+                            return bedsLine + $" Shuttle lands in {SpanText(HoursUntilWeekMark(ShuttleLandWeek))}.";
+                        return bedsLine;
                     }
                 case 4:
                 {
@@ -1437,7 +1434,7 @@ namespace GameDevTV.RTS.MainGame
                 case 0: return "The crew needs a surveyed ice deposit.";
                 case 1: return "The drill has to sit within 3 tiles of that ice.";
                 case 2: return "The Atmosphere Processor has to be powered and fed ice.";
-                case 3: return "The shuttle needs " + MainGameData.BedsGoal + " beds. " + TotalBeds() + " are ready. Second ice stays hidden until then.";
+                case 3: return "The shuttle needs " + MainGameData.BedsGoal + " beds. " + TotalBeds() + " are ready.";
                 case 4: return "A second drill has to reach a new ice deposit.";
                 case 5: return Oxygen > 0
                     ? "Keep the air above zero until the storm passes."

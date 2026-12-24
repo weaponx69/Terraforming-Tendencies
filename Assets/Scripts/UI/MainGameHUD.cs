@@ -374,7 +374,7 @@ namespace GameDevTV.RTS.UI
             string gridLine = colony.ShipGridSupplyText();
             if (!string.IsNullOrEmpty(gridLine))
                 text += "\n<color=#9FD8FF>" + gridLine + "</color>"
-                    + (gridLine.Contains("NOT CONNECTED") ? "  <color=#FF8A7A>(click Apply Best Power Route or right-click it)</color>" : "");
+                    + (gridLine.Contains("NOT CONNECTED") ? "  <color=#FF8A7A>(right-click it to Connect Power)</color>" : "");
             text = MainGameOutpostHub.Relabel(text); // outpost camps: no Starship wording
             var brt = (RectTransform)batteryBox.transform;
             if (text != lastBatteryText || showLvl != lastBatteryShowLvl)

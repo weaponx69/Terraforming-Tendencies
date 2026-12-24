@@ -18,12 +18,12 @@ namespace GameDevTV.RTS.UI.Components
         private const float LabelFontSize = 14f;
         // MainGame keeps nameplates always on (no per-frame hover raycasts) but capped:
         // prefab scale 0.05 × 20pt drew 300-unit-wide names across the cards and side panel.
-        private const float MainGameLabelScale = 0.022f;
-        // Distance-scaled so names keep a readable on-screen size: 0.022 at ~30 m,
-        // never smaller than MinScale up close nor larger than MaxScale far away.
-        private const float ScalePerMeter = 0.022f / 30f;
-        private const float MainGameMinScale = 0.016f;
-        private const float MainGameMaxScale = 0.050f;
+        private const float MainGameLabelScale = 0.0055f;
+        // Distance-scaled so names keep a compact, readable on-screen size: 0.0055 at ~30 m,
+        // staying proportionate up close (MinScale 0.0025) and never oversized far away.
+        private const float ScalePerMeter = 0.0055f / 30f;
+        private const float MainGameMinScale = 0.0025f;
+        private const float MainGameMaxScale = 0.012f;
         private static readonly System.Collections.Generic.List<Transform> mainGamePlates =
             new System.Collections.Generic.List<Transform>(32);
 
@@ -54,12 +54,12 @@ namespace GameDevTV.RTS.UI.Components
                 if (!t.gameObject.activeInHierarchy) continue;
                 float dist = Vector3.Distance(camPos, t.position);
                 float s = Mathf.Clamp(dist * ScalePerMeter, MainGameMinScale, MainGameMaxScale);
-                // Bare "Building Label" roots sit under a 0.05 canvas already.
-                if (t.name != "Label Canvas") s /= 0.05f;
-                t.localScale = Vector3.one * s;
+                // Normalize against actual parent lossyScale so world size stays uniform across all prefabs.
+                float parentScale = (t.parent != null && t.parent.lossyScale.x > 0.0005f) ? t.parent.lossyScale.x : 1f;
+                t.localScale = Vector3.one * (s / parentScale);
             }
         }
-        private const float MainGameLabelFontSize = 16f;
+        private const float MainGameLabelFontSize = 10f;
         private bool mainGameStatic;
         private const float MaxHoverDistance = 120f;
 
@@ -122,11 +122,10 @@ namespace GameDevTV.RTS.UI.Components
         private void ApplyMainGameCap()
         {
             if (labelRoot == null) return;
-            // "Label Canvas" roots are the 0.05 world canvases; a bare "Building Label"
-            // sits under one already, so shrink it relative to that canvas.
-            labelRoot.transform.localScale = labelRoot.name == "Label Canvas"
-                ? Vector3.one * MainGameLabelScale
-                : Vector3.one * (MainGameLabelScale / 0.05f);
+            float parentScale = (labelRoot.transform.parent != null && labelRoot.transform.parent.lossyScale.x > 0.0005f)
+                ? labelRoot.transform.parent.lossyScale.x
+                : 1f;
+            labelRoot.transform.localScale = Vector3.one * (MainGameLabelScale / parentScale);
             if (labelTmp != null)
             {
                 labelTmp.enableAutoSizing = false;

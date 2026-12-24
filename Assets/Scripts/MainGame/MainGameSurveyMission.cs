@@ -495,6 +495,23 @@ namespace GameDevTV.RTS.MainGame
             var scan = MainGameDroneScan.Instance
                        ?? new GameObject("MainGameDroneScan").AddComponent<MainGameDroneScan>();
             scan.ArmSurveyFromCard(TileBudget, days);
+            // If the nearest active '?' marker sits behind the top HUD or off-screen, gently frame it.
+            var markers = MainGameIceMarkers.Instance;
+            if (markers != null && markers.TryGetNearestObjectiveWorld(out Vector3 targetWorld))
+            {
+                Camera cam = GameDevTV.RTS.Player.PlayerInput.Instance != null ? GameDevTV.RTS.Player.PlayerInput.Instance.GameplayCamera : Camera.main;
+                if (cam != null && Screen.width > 0 && Screen.height > 0)
+                {
+                    Vector3 sp = cam.WorldToScreenPoint(targetWorld);
+                    float scale = Mathf.Pow(2f, Mathf.Lerp(Mathf.Log(Screen.width / 1920f, 2f), Mathf.Log(Screen.height / 1080f, 2f), 0.5f));
+                    float topSafe = Screen.height - (GameDevTV.RTS.UI.MainGameUiLayout.BannerHeight + 92f) * scale;
+                    float botSafe = (GameDevTV.RTS.UI.MainGameUiLayout.AboveCardDockY + 96f) * scale;
+                    float rightSafe = Screen.width - (GameDevTV.RTS.UI.MainGameUiLayout.StatsPanelWidth + 48f) * scale;
+                    bool visibleClear = sp.z > 0.5f && sp.x > 48f * scale && sp.x < rightSafe && sp.y > botSafe && sp.y < topSafe;
+                    if (!visibleClear)
+                        markers.FlyCameraToNearestSurveyTarget(pulseMarker: false);
+                }
+            }
             // The locked arm writes its own "Survey Team ready" note; put who volunteered on top of it.
             if (colony != null && !string.IsNullOrEmpty(colony.LastSurveyNote))
                 GameDevTV.RTS.UI.MainGameHUD.Instance?.PrependNote(colony.LastSurveyNote);
@@ -1026,10 +1043,14 @@ namespace GameDevTV.RTS.MainGame
             }
             var phase = CurrentPhase(out int k);
             int n = PlanTileCount;
+            int step = MainGameController.Instance?.Colony?.MainGameStep ?? 0;
+            string scanWhat = step <= 1 ? "scanning for ice"
+                : step == 2 ? "scanning for minerals"
+                : "scanning the survey spot";
             return phase switch
             {
                 FootPhase.WalkingOut => $"Survey Team walking out to the survey spot ({k + 1} of {n} tiles)",
-                FootPhase.Scanning => $"Survey Team scanning for ice at the survey spot — work hour {day} of {total}",
+                FootPhase.Scanning => $"Survey Team {scanWhat} — work hour {day} of {total}",
                 FootPhase.WalkingHome => "Survey Team walking home",
                 _ => "Survey Team arriving home"
             };

@@ -481,10 +481,9 @@ namespace GameDevTV.RTS.UI
 
         static string Stamp(double abs)
         {
-            double intoWeek = abs - System.Math.Floor(abs / MainGameTimeLapse.SecondsPerWeekNormal)
-                * MainGameTimeLapse.SecondsPerWeekNormal;
-            int day = Mathf.Clamp((int)(intoWeek / MainGameTimeLapse.SecondsPerDay), 0, 6);
-            float hour = (float)((intoWeek - day * (double)MainGameTimeLapse.SecondsPerDay)
+            if (abs < 0) abs = 0;
+            int day = (int)System.Math.Floor(abs / MainGameTimeLapse.SecondsPerDay);
+            float hour = (float)((abs - day * (double)MainGameTimeLapse.SecondsPerDay)
                 / MainGameTimeLapse.SecondsPerHour);
             return $"D{day + 1} {MainGameWorkday.ClockText(hour)}";
         }
@@ -669,7 +668,7 @@ namespace GameDevTV.RTS.UI
 
             if (playheadLabel != null)
             {
-                string stamp = $"D{clock.DayIndex + 1} {MainGameWorkday.ClockText(clock.HourOfDay)}";
+                string stamp = Stamp(now);
                 playheadLabel.text = MainGameUiText.SanitizeForTmp(stamp);
                 playheadLabel.color = clock.JogActive || !clock.IsPaused
                     ? new Color(1f, 0.97f, 0.7f, 1f)

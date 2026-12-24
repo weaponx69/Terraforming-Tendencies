@@ -133,6 +133,9 @@ namespace GameDevTV.RTS.MainGame
             }
         }
 
+        Vector3 baseLocalPos;
+        bool hasBaseLocalPos;
+
         void LateUpdate()
         {
             TickDeclutter();
@@ -144,6 +147,36 @@ namespace GameDevTV.RTS.MainGame
             var canvas = GetComponent<Canvas>();
             if (canvas != null && canvas.worldCamera == null)
                 canvas.worldCamera = cam;
+
+            if (!hasBaseLocalPos)
+            {
+                baseLocalPos = transform.localPosition;
+                hasBaseLocalPos = true;
+            }
+            transform.localPosition = baseLocalPos;
+
+            // Keep on-screen '?' markers clear of the top HUD banner & Ship Battery box.
+            float sw = Screen.width, sh = Screen.height;
+            if (sw > 0f && sh > 0f)
+            {
+                Vector3 baseWorld = transform.position;
+                Vector3 sp = cam.WorldToScreenPoint(baseWorld);
+                if (sp.z > 0.5f && sp.x >= 0f && sp.x <= sw)
+                {
+                    float scale = Mathf.Pow(2f, Mathf.Lerp(Mathf.Log(sw / 1920f, 2f), Mathf.Log(sh / 1080f, 2f), 0.5f));
+                    float topReserve = (GameDevTV.RTS.UI.MainGameUiLayout.BannerHeight + 18f) * scale + 28f * scale;
+                    float batteryHalfW = 470f * scale;
+                    if (Mathf.Abs(sp.x - sw * 0.5f) < batteryHalfW)
+                        topReserve = (GameDevTV.RTS.UI.MainGameUiLayout.BannerHeight + 16f + 72f) * scale + 24f * scale;
+                    float maxY = sh - topReserve;
+                    if (sp.y > maxY && sp.y <= sh + 80f * scale)
+                    {
+                        Vector3 clampedWorld = cam.ScreenToWorldPoint(new Vector3(sp.x, maxY, sp.z));
+                        transform.position = clampedWorld;
+                    }
+                }
+            }
+
             Vector3 dir = transform.position - cam.transform.position;
             if (dir.sqrMagnitude < 0.0001f) return;
             transform.rotation = Quaternion.LookRotation(dir.normalized, Vector3.up);
