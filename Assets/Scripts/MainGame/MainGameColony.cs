@@ -1712,12 +1712,27 @@ namespace GameDevTV.RTS.MainGame
         /// surveyed ice deposit with no aquifer yet and the second ice is not still waiting on its survey. Used by the
         /// water early-warning card and event-card building checks so the aquifer is never offered before it can be placed.
         /// </summary>
+        // Per-frame memo: the hand rebuild asks this several times per frame; the full-board scan runs once.
+        int openAquiferDepositFrame = -1;
+        bool openAquiferDepositValue;
+
         public bool HasOpenSurveyedAquiferDeposit()
         {
             if (!Unlocked.Contains(MainGameBuildingId.Aquifer)) return false;
+            if (Application.isPlaying && openAquiferDepositFrame == Time.frameCount)
+                return openAquiferDepositValue;
+            bool result = false;
             for (int i = 0; i < Board.Tiles.Count; i++)
-                if (CanPlaceAquiferPad(i)) return true;
-            return false;
+            {
+                if (CanPlaceAquiferPad(i))
+                {
+                    result = true;
+                    break;
+                }
+            }
+            openAquiferDepositFrame = Time.frameCount;
+            openAquiferDepositValue = result;
+            return result;
         }
 
         /// <summary>

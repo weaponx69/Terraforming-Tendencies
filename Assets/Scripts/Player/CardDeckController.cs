@@ -134,11 +134,27 @@ namespace GameDevTV.RTS.Player
         private void HandleBuildingDied(BuildingDeathEvent _) => RefreshHand();
         private void HandleSupplyGateChanged(Owner owner, int _)
         {
-            if (owner == Owner.Player1) RefreshHand();
+            if (owner == Owner.Player1) QueueSupplyGateRefresh();
         }
         private void HandleSupplyGateChanged(Owner owner, float _)
         {
-            if (owner == Owner.Player1) RefreshHand();
+            if (owner == Owner.Player1) QueueSupplyGateRefresh();
+        }
+
+        // Supply changes (e.g. every building's turn upkeep/income) can fire many times in one frame.
+        // Coalesce them into a single RefreshHand at the end of the frame.
+        private bool supplyGateRefreshQueued;
+
+        private void QueueSupplyGateRefresh()
+        {
+            supplyGateRefreshQueued = true;
+        }
+
+        private void LateUpdate()
+        {
+            if (!supplyGateRefreshQueued) return;
+            supplyGateRefreshQueued = false;
+            RefreshHand();
         }
         private void HandleGenerationStarted(int _, int __) => RefreshHand();
         private void HandleGenerationEnded(int _, int __) => RefreshHand();
@@ -2074,9 +2090,23 @@ namespace GameDevTV.RTS.Player
             discardPile.Clear();
         }
 
+        // Cache Resources.Load results so hand rebuilds don't reload card assets every time.
+        private static readonly Dictionary<string, BlueprintCardSO> starterCardCache = new();
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetStarterCardCache() => starterCardCache.Clear();
+
         private T EnsureStarterCard<T>(string resourcePath) where T : BlueprintCardSO
         {
-            T card = Resources.Load<T>(resourcePath);
+            string cacheKey = typeof(T).FullName + ":" + resourcePath;
+            T card = null;
+            if (starterCardCache.TryGetValue(cacheKey, out var cached) && cached != null)
+                card = cached as T;
+            if (card == null)
+            {
+                card = Resources.Load<T>(resourcePath);
+                if (card != null) starterCardCache[cacheKey] = card;
+            }
             if (card == null)
             {
                 throw new InvalidOperationException(

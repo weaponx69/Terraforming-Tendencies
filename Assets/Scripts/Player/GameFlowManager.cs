@@ -58,6 +58,13 @@ namespace GameDevTV.RTS.Player
 
         private void Update()
         {
+            // MainGame runs on continuous real time: the legacy 2-second turn loop (and its
+            // per-turn hand rebuilds / upkeep) must not fire while MainGame owns the run.
+            if (GameDevTV.RTS.MainGame.MainGameController.IsActive)
+            {
+                return;
+            }
+
             if (isTimerRunning)
             {
                 currentIdleTimer -= Time.deltaTime;
