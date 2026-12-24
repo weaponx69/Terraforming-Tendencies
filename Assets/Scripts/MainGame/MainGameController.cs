@@ -142,12 +142,15 @@ namespace GameDevTV.RTS.MainGame
             var deck = CardDeckController.Instance;
             if (deck?.Hand == null || Colony == null) return true;
 
-            Colony.ObjectiveText(out _, out bool wantSurvey);
             bool hasSurvey = false;
             // Survey + Orbital Scan + Research are seated outside unlock/mine lists.
             int maxAllowed = Colony.Unlocked.Count + Colony.KnownResources.Count + 3 + MainGameColony.ProjectCardsInHand + 1; // +1 Outbreak Protocol
             if (deck.Hand.Count > maxAllowed) return true;
-            if (deck.Hand.Count == 0 && wantSurvey) return true;
+            if (deck.Hand.Count == 0)
+            {
+                Colony.ObjectiveText(out _, out bool wantSurveyEmpty);
+                if (wantSurveyEmpty) return true;
+            }
 
             bool surveying = MainGameSurveyMission.Instance != null
                 && MainGameSurveyMission.Instance.IsSearching;
@@ -179,7 +182,11 @@ namespace GameDevTV.RTS.MainGame
                 return true; // foreign Acts card
             }
 
-            if (wantSurvey && !hasSurvey && !surveying) return true;
+            if (!hasSurvey && !surveying)
+            {
+                Colony.ObjectiveText(out _, out bool wantSurvey);
+                if (wantSurvey) return true;
+            }
             return false;
         }
 
@@ -202,6 +209,8 @@ namespace GameDevTV.RTS.MainGame
             }
         }
 
+        float nextHandAuditTime;
+
         void TrySeedHand()
         {
             if (!syncedFromPlanet || Colony == null) return;
@@ -209,6 +218,8 @@ namespace GameDevTV.RTS.MainGame
             if (deck == null || deck.MasterDeck == null || deck.MasterDeck.Count == 0) return;
             if (handSeeded)
             {
+                if (Time.unscaledTime < nextHandAuditTime) return;
+                nextHandAuditTime = Time.unscaledTime + 0.5f;
                 if (!HandLooksWrongForMainGame()) return;
                 // Wrong hand usually means Acts deck wiring caught up once — not every frame.
                 if (Time.frameCount == lastHandWrongFrame) return;

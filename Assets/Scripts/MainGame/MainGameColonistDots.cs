@@ -1066,11 +1066,15 @@ namespace GameDevTV.RTS.MainGame
                     steerPeople.Add((d.ColonistId, d.T.position));
         }
 
+        static readonly List<MeshRenderer> footprintRendererScratch = new();
+
         void RefreshFootprints(Transform cp)
         {
             footprints.Clear();
-            foreach (var bb in FindObjectsByType<GameDevTV.RTS.Units.BaseBuilding>(FindObjectsSortMode.None))
+            var activeBuildings = GameDevTV.RTS.Units.BaseBuilding.ActiveBuildings;
+            for (int bi = 0; bi < activeBuildings.Count; bi++)
             {
+                var bb = activeBuildings[bi];
                 if (bb == null || !bb.isActiveAndEnabled) continue;
                 if (cp != null && (bb.transform == cp || cp.IsChildOf(bb.transform) || bb.transform.IsChildOf(cp))) continue;
                 if (bb.BuildingSO != null && bb.BuildingSO.Name.IndexOf("Command Post", System.StringComparison.OrdinalIgnoreCase) >= 0) continue;
@@ -1080,8 +1084,11 @@ namespace GameDevTV.RTS.MainGame
                 float baseY = bb.transform.position.y;
                 bool any = false;
                 Bounds b = default;
-                foreach (var r in bb.GetComponentsInChildren<MeshRenderer>(false))
+                footprintRendererScratch.Clear();
+                bb.GetComponentsInChildren(false, footprintRendererScratch);
+                for (int ri = 0; ri < footprintRendererScratch.Count; ri++)
                 {
+                    var r = footprintRendererScratch[ri];
                     if (r == null || (!r.enabled && !building)) continue;
                     var rb = r.bounds;
                     if (rb.min.y > baseY + 1.2f) continue; // floating labels, markers

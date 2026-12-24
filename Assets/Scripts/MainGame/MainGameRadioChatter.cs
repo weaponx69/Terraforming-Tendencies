@@ -198,11 +198,67 @@ namespace GameDevTV.RTS.MainGame
         }
 
         /// <summary>Call once a frame (unscaled). Returns the line that just started, if any.</summary>
+        static readonly Dictionary<string, AudioClip> voiceClipCache = new();
+        static Line pendingVoiceLine;
+        static ResourceRequest pendingVoiceRequest;
+        static string pendingVoiceKey;
+        static bool pendingVoiceFallbackTried;
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        static void ResetVoiceCache()
+        {
+            voiceClipCache.Clear();
+            pendingVoiceLine = null;
+            pendingVoiceRequest = null;
+            pendingVoiceKey = null;
+            pendingVoiceFallbackTried = false;
+        }
+
         public static Line Tick()
         {
-            if (!Enabled || queue.Count == 0) return null;
+            if (!Enabled) return null;
             // PK item 48: hold the radio while an FMV briefing talks; drop lines the briefing already covers.
-            if (FmvBriefingActive()) { StopVoice(); return null; }
+            if (FmvBriefingActive()) { pendingVoiceLine = null; pendingVoiceRequest = null; StopVoice(); return null; }
+
+            // Finish any async voice clip load started on a previous frame (avoids 100ms main-thread FMOD decode stalls).
+            if (pendingVoiceLine != null && pendingVoiceRequest != null)
+            {
+                if (!pendingVoiceRequest.isDone) return null;
+                var loaded = pendingVoiceRequest.asset as AudioClip;
+                if (loaded == null && !pendingVoiceFallbackTried)
+                {
+                    string slot = VoiceSlotFor(pendingVoiceLine.Name);
+                    if (slot != "alan")
+                    {
+                        pendingVoiceFallbackTried = true;
+                        pendingVoiceKey = ClipResourcePath(pendingVoiceLine.VoiceId, "alan");
+                        if (voiceClipCache.TryGetValue(pendingVoiceKey, out var fbCached))
+                        {
+                            loaded = fbCached;
+                        }
+                        else
+                        {
+                            pendingVoiceRequest = Resources.LoadAsync<AudioClip>(pendingVoiceKey);
+                            return null;
+                        }
+                    }
+                }
+                if (pendingVoiceKey != null)
+                    voiceClipCache[pendingVoiceKey] = loaded;
+                var readyLine = pendingVoiceLine;
+                pendingVoiceLine = null;
+                pendingVoiceRequest = null;
+                pendingVoiceKey = null;
+                pendingVoiceFallbackTried = false;
+                if (readyLine.Nag && IsPaused()) return null;
+                lastShownAt = Now();
+                float heldAsync = PlayVoiceClip(loaded);
+                nextFreeAt = lastShownAt + Mathf.Max(MinGapSeconds, heldAsync + VoiceTailGap);
+                LineShown?.Invoke(readyLine);
+                return readyLine;
+            }
+
+            if (queue.Count == 0) return null;
             queue.RemoveAll(l => l != null && FmvCoversKey(l.Key));
             if (queue.Count == 0) return null;
             // t295u: a nag never speaks while the clock is paused; one that is still queued when the player pauses is dropped.
@@ -215,6 +271,22 @@ namespace GameDevTV.RTS.MainGame
             if (Now() - lastShownAt < MinGapSeconds) return null;
             var line = queue[0];
             queue.RemoveAt(0);
+
+            // Kick off async Resources.LoadAsync if the voice clip is not cached yet.
+            if (Application.isPlaying && !string.IsNullOrEmpty(line.VoiceId))
+            {
+                string slot = VoiceSlotFor(line.Name);
+                string key = ClipResourcePath(line.VoiceId, slot);
+                if (!voiceClipCache.ContainsKey(key))
+                {
+                    pendingVoiceLine = line;
+                    pendingVoiceKey = key;
+                    pendingVoiceFallbackTried = slot == "alan";
+                    pendingVoiceRequest = Resources.LoadAsync<AudioClip>(key);
+                    return null;
+                }
+            }
+
             lastShownAt = Now();
             float held = PlayVoice(line);
             nextFreeAt = lastShownAt + Mathf.Max(MinGapSeconds, held + VoiceTailGap);
@@ -353,10 +425,25 @@ namespace GameDevTV.RTS.MainGame
         {
             if (line == null || string.IsNullOrEmpty(line.VoiceId)) return null;
             string slot = VoiceSlotFor(line.Name);
-            var clip = Resources.Load<AudioClip>(ClipResourcePath(line.VoiceId, slot));
-            if (clip == null && slot != "alan")
-                clip = Resources.Load<AudioClip>(ClipResourcePath(line.VoiceId, "alan"));
-            return clip;
+            string key = ClipResourcePath(line.VoiceId, slot);
+            if (voiceClipCache.TryGetValue(key, out var clip) && clip != null)
+                return clip;
+            if (!voiceClipCache.ContainsKey(key))
+            {
+                clip = Resources.Load<AudioClip>(key);
+                voiceClipCache[key] = clip;
+                if (clip != null) return clip;
+            }
+            if (slot != "alan")
+            {
+                string fbKey = ClipResourcePath(line.VoiceId, "alan");
+                if (voiceClipCache.TryGetValue(fbKey, out var fbClip))
+                    return fbClip;
+                fbClip = Resources.Load<AudioClip>(fbKey);
+                voiceClipCache[fbKey] = fbClip;
+                return fbClip;
+            }
+            return null;
         }
 
         /// <summary>Play the matching spoken clip (squelch is baked in). Falls back to the old blip. Returns clip length, or 0 if silent.</summary>
@@ -364,10 +451,16 @@ namespace GameDevTV.RTS.MainGame
         {
             if (!Enabled) return 0f;
             if (!Application.isPlaying) return 0f; // edit-mode tests: no audio, no DontDestroyOnLoad
+            var clip = LoadVoiceClip(line);
+            return PlayVoiceClip(clip);
+        }
+
+        static float PlayVoiceClip(AudioClip clip)
+        {
+            if (!Enabled || !Application.isPlaying) return 0f;
             var audio = AudioManager.Instance;
             float vol = audio != null ? audio.SfxVolume * VoiceVolume : VoiceVolume;
             if (vol <= 0.001f) return 0f;
-            var clip = LoadVoiceClip(line);
             if (clip != null)
             {
                 EnsureVoiceSource();

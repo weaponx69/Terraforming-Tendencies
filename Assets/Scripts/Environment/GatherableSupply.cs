@@ -72,6 +72,7 @@ namespace GameDevTV.RTS.Environment
             {
                 ActiveSupplies.Add(this);
             }
+            GatherableSupplyLabelOverlay.Ensure();
         }
 
         private void OnDisable()
@@ -337,31 +338,25 @@ namespace GameDevTV.RTS.Environment
             return false;
         }
 
-        private void OnGUI()
+        internal void DrawLabelOnRepaint(Camera cam, Vector3 camPos, bool mainGameActive, GUIStyle style)
         {
-            if (Camera.main == null || Supply == null || !IsVisible) return;
-            // HGW-193: outdoor deposit names (Regolith, Minerals, ...) must not bleed through enclosed
-            // 1st-person interiors (Starship or building room), same rule as the HGW-189 outdoor labels.
-            if (GameDevTV.RTS.MainGame.MainGameController.IsActive
-                && GameDevTV.RTS.MainGame.MainGameSpectate.IsInsideEnclosedInterior)
-                return;
-            if (Event.current != null && Event.current.type != EventType.Repaint) return;
+            if (Supply == null || !IsVisible) return;
 
             // Only show name if we're close to the camera
-            float dist = Vector3.Distance(transform.position, Camera.main.transform.position);
-            if (dist > 45f) return;
+            float sqrDist = (transform.position - camPos).sqrMagnitude;
+            if (sqrDist > 45f * 45f) return;
 
-            Vector3 screenPos = Camera.main.WorldToScreenPoint(transform.position + Vector3.up * 2f);
-            
+            Vector3 screenPos = cam.WorldToScreenPoint(transform.position + Vector3.up * 2f);
+
             // If behind the camera, ignore
             if (screenPos.z < 0) return;
 
             // OnGUI draws above every UGUI canvas, so in MainGame keep these names off
             // the card dock / hint bar, the right stats panel and the top banner.
-            if (GameDevTV.RTS.MainGame.MainGameController.IsActive && OverlapsMainGameHud(screenPos))
+            if (mainGameActive && OverlapsMainGameHud(screenPos))
                 return;
             // Nor over the colonist speech bubble or the white notes (label box is 100 x 40).
-            if (GameDevTV.RTS.MainGame.MainGameController.IsActive
+            if (mainGameActive
                 && GameDevTV.RTS.UI.MainGameHUD.OverlapsNotesOrComplaint(screenPos, 56f, 24f))
                 return;
             // Shared cause of labels poking through panels: OnGUI is drawn after every canvas, so any open
@@ -370,18 +365,73 @@ namespace GameDevTV.RTS.Environment
             if (IsUnderUi(screenPos, 56f, 24f))
                 return;
 
-            GUIStyle style = new GUIStyle();
-            style.fontSize = 16;
-            style.fontStyle = FontStyle.Bold;
-            style.alignment = TextAnchor.MiddleCenter;
-
             // Draw a tiny black drop shadow for readability
             style.normal.textColor = Color.black;
             GUI.Label(new Rect(screenPos.x - 50 + 1, Screen.height - screenPos.y - 20 + 1, 100, 40), Supply.name, style);
-            
+
             style.normal.textColor = Color.cyan;
             GUI.Label(new Rect(screenPos.x - 50, Screen.height - screenPos.y - 20, 100, 40), Supply.name, style);
         }
 
+    }
+
+    /// <summary>
+    /// Single OnGUI host for all GatherableSupply labels (replaces ~130 per-instance OnGUI calls that
+    /// triggered hundreds of GUIUtility.BeginGUI allocations every frame).
+    /// </summary>
+    internal sealed class GatherableSupplyLabelOverlay : MonoBehaviour
+    {
+        private static GatherableSupplyLabelOverlay instance;
+        private static GUIStyle cachedStyle;
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetStatics()
+        {
+            instance = null;
+            cachedStyle = null;
+        }
+
+        public static void Ensure()
+        {
+            if (instance != null || !Application.isPlaying) return;
+            var go = new GameObject("[GatherableSupplyLabelOverlay]");
+            DontDestroyOnLoad(go);
+            instance = go.AddComponent<GatherableSupplyLabelOverlay>();
+        }
+
+        private void OnGUI()
+        {
+            var evt = Event.current;
+            if (evt == null || evt.type != EventType.Repaint) return;
+            var supplies = GatherableSupply.ActiveSupplies;
+            if (supplies.Count == 0) return;
+
+            bool mainGameActive = GameDevTV.RTS.MainGame.MainGameController.IsActive;
+            // HGW-193: outdoor deposit names (Regolith, Minerals, ...) must not bleed through enclosed
+            // 1st-person interiors (Starship or building room), same rule as the HGW-189 outdoor labels.
+            if (mainGameActive && GameDevTV.RTS.MainGame.MainGameSpectate.IsInsideEnclosedInterior)
+                return;
+
+            var cam = Camera.main;
+            if (cam == null) return;
+
+            if (cachedStyle == null)
+            {
+                cachedStyle = new GUIStyle
+                {
+                    fontSize = 16,
+                    fontStyle = FontStyle.Bold,
+                    alignment = TextAnchor.MiddleCenter
+                };
+            }
+
+            Vector3 camPos = cam.transform.position;
+            for (int i = 0; i < supplies.Count; i++)
+            {
+                var s = supplies[i];
+                if (s != null)
+                    s.DrawLabelOnRepaint(cam, camPos, mainGameActive, cachedStyle);
+            }
+        }
     }
 }

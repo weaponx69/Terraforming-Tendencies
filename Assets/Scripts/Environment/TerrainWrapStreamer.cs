@@ -20,6 +20,9 @@ namespace GameDevTV.RTS.Environment
             public float MaxZ;
             public MeshRenderer Renderer;
             public MeshCollider Collider;
+            public MeshRenderer[] ScatterRenderers;
+            public bool ScatterInitialized;
+            public bool ScatterShown;
         }
 
         readonly List<Tile> tiles = new();
@@ -44,6 +47,7 @@ namespace GameDevTV.RTS.Environment
                 Transform child = transform.GetChild(i);
                 if (child == null || !child.name.StartsWith("Terrain Ghost")) continue;
                 if (!TryParseTile(child.name, out int x, out int z)) continue;
+                var scatter = CollectMarsScatterRenderers(child);
                 tiles.Add(new Tile
                 {
                     X = x,
@@ -53,7 +57,10 @@ namespace GameDevTV.RTS.Environment
                     MinZ = z * mapHeight,
                     MaxZ = (z + 1) * mapHeight,
                     Renderer = child.GetComponent<MeshRenderer>(),
-                    Collider = child.GetComponent<MeshCollider>()
+                    Collider = child.GetComponent<MeshCollider>(),
+                    ScatterRenderers = scatter,
+                    ScatterInitialized = false,
+                    ScatterShown = false
                 });
             }
 
@@ -104,7 +111,13 @@ namespace GameDevTV.RTS.Environment
                 {
                     if (tile.Renderer.enabled != on)
                         tile.Renderer.enabled = on;
-                    SetMarsScatterRenderersEnabled(tile.Renderer.transform, on);
+                    if (!tile.ScatterInitialized || tile.ScatterShown != on)
+                    {
+                        SetMarsScatterRenderersEnabled(tile.ScatterRenderers, on);
+                        tile.ScatterInitialized = true;
+                        tile.ScatterShown = on;
+                        tiles[i] = tile;
+                    }
                 }
                 if (tile.Collider != null && tile.Collider.enabled != on)
                     tile.Collider.enabled = on;
@@ -129,20 +142,36 @@ namespace GameDevTV.RTS.Environment
                 if (tile.Renderer != null)
                 {
                     tile.Renderer.enabled = on;
-                    SetMarsScatterRenderersEnabled(tile.Renderer.transform, on);
+                    SetMarsScatterRenderersEnabled(tile.ScatterRenderers, on);
+                    tile.ScatterInitialized = true;
+                    tile.ScatterShown = on;
+                    tiles[i] = tile;
                 }
                 if (tile.Collider != null) tile.Collider.enabled = on;
             }
             VisibleTileCount = on ? tiles.Count : 0;
         }
 
-        static void SetMarsScatterRenderersEnabled(Transform terrainGhost, bool on)
+        static MeshRenderer[] CollectMarsScatterRenderers(Transform terrainGhost)
         {
+            var found = new List<MeshRenderer>();
             for (int i = 0; i < terrainGhost.childCount; i++)
             {
                 Transform child = terrainGhost.GetChild(i);
                 if (child == null || !child.name.StartsWith("Mars ", System.StringComparison.Ordinal)) continue;
-                if (child.TryGetComponent<MeshRenderer>(out var mr) && mr.enabled != on)
+                if (child.TryGetComponent<MeshRenderer>(out var mr))
+                    found.Add(mr);
+            }
+            return found.Count > 0 ? found.ToArray() : System.Array.Empty<MeshRenderer>();
+        }
+
+        static void SetMarsScatterRenderersEnabled(MeshRenderer[] scatter, bool on)
+        {
+            if (scatter == null) return;
+            for (int i = 0; i < scatter.Length; i++)
+            {
+                var mr = scatter[i];
+                if (mr != null && mr.enabled != on)
                     mr.enabled = on;
             }
         }

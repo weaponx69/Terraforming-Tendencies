@@ -352,13 +352,37 @@ namespace GameDevTV.RTS.MainGame
             return true;
         }
 
+        static readonly List<Canvas> cachedCanvases = new();
+        static float nextCanvasScanTime;
+        static float nextBlockerRefreshTime;
+        static int lastBlockerScreenW;
+        static int lastBlockerScreenH;
+
         static void CollectBlockers()
         {
-            blockers.Clear();
-            float sw = Screen.width, sh = Screen.height;
-            foreach (var canvas in FindObjectsByType<Canvas>(FindObjectsSortMode.None))
+            float now = Time.unscaledTime;
+            int swi = Screen.width, shi = Screen.height;
+            if (now < nextBlockerRefreshTime && swi == lastBlockerScreenW && shi == lastBlockerScreenH)
+                return;
+            nextBlockerRefreshTime = now + 0.2f;
+            lastBlockerScreenW = swi;
+            lastBlockerScreenH = shi;
+
+            if (now >= nextCanvasScanTime || cachedCanvases.Count == 0)
             {
-                if (!canvas.isActiveAndEnabled || !canvas.isRootCanvas) continue;
+                nextCanvasScanTime = now + 1.0f;
+                cachedCanvases.Clear();
+                foreach (var c in FindObjectsByType<Canvas>(FindObjectsSortMode.None))
+                    if (c != null && c.isRootCanvas && c.renderMode != RenderMode.WorldSpace)
+                        cachedCanvases.Add(c);
+            }
+
+            blockers.Clear();
+            float sw = swi, sh = shi;
+            for (int ci = 0; ci < cachedCanvases.Count; ci++)
+            {
+                var canvas = cachedCanvases[ci];
+                if (canvas == null || !canvas.isActiveAndEnabled || !canvas.isRootCanvas) continue;
                 if (canvas.renderMode == RenderMode.WorldSpace) continue;
                 imageScratch.Clear();
                 canvas.GetComponentsInChildren(false, imageScratch);

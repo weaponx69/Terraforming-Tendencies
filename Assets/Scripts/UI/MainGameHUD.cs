@@ -302,10 +302,10 @@ namespace GameDevTV.RTS.UI
                 // HUD Slice 1: reveal the Details chip once the first Upgrade juncture is reached.
                 if (statsChromeGo != null && colony != null && statsChromeGo.activeSelf != colony.HudStatsDetailShown)
                     ApplyStatsDetailLayout();
+                UpdateBatteryReadout();
             }
 
             SyncChipEndWeekState();
-            UpdateBatteryReadout();
 
             // Status entries stay in the scrollbox until the player dismisses or clears them (no 8-second auto-hide).
             SyncStatusBoxBounds();
@@ -319,6 +319,10 @@ namespace GameDevTV.RTS.UI
         GameObject batteryBox;
         TextMeshProUGUI batteryText;
         Image batteryBg;
+        string lastBatteryText;
+        int lastBatteryShowLvl = -1;
+        GameObject cachedCameraTeachBar;
+        float nextCameraTeachLookup;
 
         void UpdateBatteryReadout()
         {
@@ -372,11 +376,16 @@ namespace GameDevTV.RTS.UI
                 text += "\n<color=#9FD8FF>" + gridLine + "</color>"
                     + (gridLine.Contains("NOT CONNECTED") ? "  <color=#FF8A7A>(click Apply Best Power Route or right-click it)</color>" : "");
             text = MainGameOutpostHub.Relabel(text); // outpost camps: no Starship wording
-            if (batteryText.text != text) batteryText.text = text;
-            var brt = batteryBox.GetComponent<RectTransform>();
-            float w = showLvl > 0 ? 900f : 620f;
-            float pref = batteryText.GetPreferredValues(text, w - 20f, 0f).y + 10f;
-            brt.sizeDelta = new Vector2(w, Mathf.Max(showLvl > 0 ? 56f : 34f, pref));
+            var brt = (RectTransform)batteryBox.transform;
+            if (text != lastBatteryText || showLvl != lastBatteryShowLvl)
+            {
+                lastBatteryText = text;
+                lastBatteryShowLvl = showLvl;
+                batteryText.text = text;
+                float w = showLvl > 0 ? 900f : 620f;
+                float pref = batteryText.GetPreferredValues(text, w - 20f, 0f).y + 10f;
+                brt.sizeDelta = new Vector2(w, Mathf.Max(showLvl > 0 ? 56f : 34f, pref));
+            }
             PlaceBatteryReadout(brt);
             batteryBg.color = showLvl >= 3 ? new Color(0.45f, 0.05f, 0.04f, 0.92f)
                 : showLvl == 2 ? new Color(0.5f, 0.22f, 0.02f, 0.9f)
@@ -392,7 +401,12 @@ namespace GameDevTV.RTS.UI
         /// </summary>
         void PlaceBatteryReadout(RectTransform brt)
         {
-            var teach = GameObject.Find("CameraTeachBar");
+            if (cachedCameraTeachBar == null && Time.unscaledTime >= nextCameraTeachLookup)
+            {
+                nextCameraTeachLookup = Time.unscaledTime + 1f;
+                cachedCameraTeachBar = GameObject.Find("CameraTeachBar");
+            }
+            var teach = cachedCameraTeachBar;
             float x = 0f;
             if (teach != null && teach.activeInHierarchy)
             {
