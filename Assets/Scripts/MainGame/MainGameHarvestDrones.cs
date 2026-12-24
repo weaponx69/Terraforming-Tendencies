@@ -102,11 +102,12 @@ namespace GameDevTV.RTS.MainGame
 
         static Material Unlit(Color c)
         {
-            var shader = Shader.Find("Universal Render Pipeline/Unlit")
+            var shader = Shader.Find("HDRP/Unlit")
                          ?? Shader.Find("Unlit/Color")
                          ?? Shader.Find("Standard");
             var m = new Material(shader);
-            if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", c);
+            if (m.HasProperty("_UnlitColor")) m.SetColor("_UnlitColor", c);
+            else if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", c);
             if (m.HasProperty("_Color")) m.SetColor("_Color", c);
             m.color = c;
             return m;

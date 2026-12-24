@@ -138,8 +138,8 @@ public static class TTWebGLFastBoot
     // Shader.Find cannot see them, so they ride along in the main data as Always Included Shaders (build-time only, restored after).
     static readonly string[] FindShaderNames =
     {
-        "Universal Render Pipeline/Unlit", "Universal Render Pipeline/Lit", "Universal Render Pipeline/Simple Lit",
-        "Universal Render Pipeline/Particles/Unlit", "Universal Render Pipeline/Terrain/Lit", "Standard", "Unlit/Color",
+        "HDRP/Unlit", "HDRP/Lit", "HDRP/Lit",
+        "HDRP/Unlit", "HDRP/TerrainLit", "Standard", "Unlit/Color",
         "Unlit/Transparent", "Sprites/Default", "UI/Default",
         "Hidden/TT/ClimateSkybox", "Skybox/Procedural", "Nature/Terrain/Standard",
         "Legacy Shaders/Transparent/Diffuse", "Transparent/Diffuse",

@@ -117,7 +117,7 @@ namespace GameDevTV.RTS.Environment.Editor
             Material defaultMat = AssetDatabase.GetBuiltinExtraResource<Material>("Default-Material.mat");
             
             // Try to find URP Lit, if we want to use the default URP mat
-            Shader urpShader = Shader.Find("Universal Render Pipeline/Lit");
+            Shader urpShader = Shader.Find("HDRP/Lit");
             if (urpShader != null)
             {
                 Material urpMat = new Material(urpShader);

@@ -683,17 +683,18 @@ namespace GameDevTV.RTS.MainGame
             if (TintMats.TryGetValue(key, out var existing) && existing != null)
                 return existing;
 
-            Shader shader = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
+            Shader shader = Shader.Find("HDRP/Lit") ?? Shader.Find("Standard");
             var mat = new Material(shader);
-            if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", tint);
+            if (mat.HasProperty("_UnlitColor")) mat.SetColor("_UnlitColor", tint);
+            else if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", tint);
             if (mat.HasProperty("_Color")) mat.SetColor("_Color", tint);
             Color glow = new Color(tint.r, tint.g, tint.b, 1f) * 0.55f;
-            if (mat.HasProperty("_EmissionColor"))
+            if (mat.HasProperty("_EmissiveColor"))
             {
                 mat.EnableKeyword("_EMISSION");
-                mat.SetColor("_EmissionColor", glow);
+                mat.SetColor("_EmissiveColor", glow);
             }
-            if (mat.HasProperty("_Surface")) mat.SetFloat("_Surface", 1f);
+            if (mat.HasProperty("_SurfaceType")) mat.SetFloat("_SurfaceType", 1f);
             mat.SetOverrideTag("RenderType", "Transparent");
             mat.SetInt("_SrcBlend", (int)UnityEngine.Rendering.BlendMode.SrcAlpha);
             mat.SetInt("_DstBlend", (int)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);

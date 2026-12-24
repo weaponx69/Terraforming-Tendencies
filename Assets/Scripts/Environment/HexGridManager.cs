@@ -190,7 +190,8 @@ namespace GameDevTV.RTS.Environment
                 outline.endWidth = width;
                 if (outlineMaterial != null)
                 {
-                    if (outlineMaterial.HasProperty("_BaseColor")) outlineMaterial.SetColor("_BaseColor", color);
+                    if (outlineMaterial.HasProperty("_UnlitColor")) outlineMaterial.SetColor("_UnlitColor", color);
+                    else if (outlineMaterial.HasProperty("_BaseColor")) outlineMaterial.SetColor("_BaseColor", color);
                     if (outlineMaterial.HasProperty("_Color")) outlineMaterial.SetColor("_Color", color);
                 }
                 RefreshOutlineGeometry();
@@ -305,7 +306,7 @@ namespace GameDevTV.RTS.Environment
             lr.positionCount = 6;
             lr.startWidth = width;
             lr.endWidth = width;
-            lr.material = new Material(Shader.Find("Universal Render Pipeline/Unlit") ?? Shader.Find("Sprites/Default"));
+            lr.material = new Material(Shader.Find("HDRP/Unlit") ?? Shader.Find("Sprites/Default"));
             lr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             lr.receiveShadows = false;
             lr.numCornerVertices = 2;
@@ -640,7 +641,7 @@ namespace GameDevTV.RTS.Environment
             lr.positionCount = 4;
             lr.startWidth = 0.15f;
             lr.endWidth = 0.15f;
-            lr.material = new Material(Shader.Find("Universal Render Pipeline/Unlit") ?? Shader.Find("Sprites/Default"));
+            lr.material = new Material(Shader.Find("HDRP/Unlit") ?? Shader.Find("Sprites/Default"));
             lr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             lr.receiveShadows = false;
             lr.numCornerVertices = 2;

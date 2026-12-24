@@ -140,14 +140,14 @@ namespace GameDevTV.RTS.Units
 
         private static Material MakeMetal(Color color, float metallic = 0.80f, float smoothness = 0.25f, bool transparent = false)
         {
-            Shader shader = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
+            Shader shader = Shader.Find("HDRP/Lit") ?? Shader.Find("Standard");
             var mat = new Material(shader);
             if (transparent)
             {
                 // URP Lit transparent surface (old Standard _Mode flags alone are ignored by URP).
-                if (mat.HasProperty("_Surface"))
+                if (mat.HasProperty("_SurfaceType"))
                 {
-                    mat.SetFloat("_Surface", 1f);
+                    mat.SetFloat("_SurfaceType", 1f);
                     mat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
                     mat.DisableKeyword("_SURFACE_TYPE_OPAQUE");
                 }
@@ -163,7 +163,8 @@ namespace GameDevTV.RTS.Units
                 mat.renderQueue = 3000;
             }
 
-            if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", color);
+            if (mat.HasProperty("_UnlitColor")) mat.SetColor("_UnlitColor", color);
+            else if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", color);
             if (mat.HasProperty("_Color")) mat.SetColor("_Color", color);
             mat.color = color;
             mat.SetFloat("_Metallic", metallic);
@@ -275,13 +276,13 @@ namespace GameDevTV.RTS.Units
                 softSmokeTex.Apply(false, true);
             }
 
-            Shader sh = Shader.Find("Universal Render Pipeline/Particles/Unlit");
+            Shader sh = Shader.Find("HDRP/Unlit");
             Material m;
             if (sh != null)
             {
                 m = new Material(sh) { name = "VentPuffMat", hideFlags = HideFlags.HideAndDontSave };
-                if (m.HasProperty("_Surface")) m.SetFloat("_Surface", 1f);
-                if (m.HasProperty("_Blend")) m.SetFloat("_Blend", 0f);
+                if (m.HasProperty("_SurfaceType")) m.SetFloat("_SurfaceType", 1f);
+                if (m.HasProperty("_BlendMode")) m.SetFloat("_BlendMode", 0f);
                 if (m.HasProperty("_SrcBlend")) m.SetFloat("_SrcBlend", (float)UnityEngine.Rendering.BlendMode.SrcAlpha);
                 if (m.HasProperty("_DstBlend")) m.SetFloat("_DstBlend", (float)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
                 if (m.HasProperty("_SrcBlendAlpha")) m.SetFloat("_SrcBlendAlpha", (float)UnityEngine.Rendering.BlendMode.One);
@@ -291,8 +292,10 @@ namespace GameDevTV.RTS.Units
                 m.DisableKeyword("_ALPHAPREMULTIPLY_ON");
                 m.SetOverrideTag("RenderType", "Transparent");
                 m.renderQueue = (int)UnityEngine.Rendering.RenderQueue.Transparent;
-                if (m.HasProperty("_BaseMap")) m.SetTexture("_BaseMap", softSmokeTex);
-                if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", Color.white);
+                if (m.HasProperty("_UnlitColorMap")) m.SetTexture("_UnlitColorMap", softSmokeTex);
+                else if (m.HasProperty("_BaseColorMap")) m.SetTexture("_BaseColorMap", softSmokeTex);
+                if (m.HasProperty("_UnlitColor")) m.SetColor("_UnlitColor", Color.white);
+                else if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", Color.white);
             }
             else
             {

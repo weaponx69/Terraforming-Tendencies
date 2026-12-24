@@ -439,7 +439,7 @@ namespace GameDevTV.RTS.MainGame
             var r = pedestal.GetComponent<MeshRenderer>();
             if (r != null)
             {
-                var shader = Shader.Find("Universal Render Pipeline/Unlit")
+                var shader = Shader.Find("HDRP/Unlit")
                              ?? Shader.Find("Unlit/Color");
                 if (shader != null)
                 {

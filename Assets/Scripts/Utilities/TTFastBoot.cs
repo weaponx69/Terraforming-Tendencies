@@ -100,9 +100,8 @@ namespace GameDevTV.RTS.Utilities
     {
         static readonly string[] LitChain =
         {
-            "Universal Render Pipeline/Lit",
-            "Universal Render Pipeline/Simple Lit",
-            "Universal Render Pipeline/Unlit",
+            "HDRP/Lit",
+            "HDRP/Unlit",
             "TT/WebGLUnlit",
             "Standard",
             "Unlit/Color",
@@ -111,11 +110,11 @@ namespace GameDevTV.RTS.Utilities
 
         static readonly string[] UnlitChain =
         {
-            "Universal Render Pipeline/Unlit",
+            "HDRP/Unlit",
             "TT/WebGLUnlit",
             "Unlit/Color",
             "Sprites/Default",
-            "Universal Render Pipeline/Lit"
+            "HDRP/Lit"
         };
 
         static Shader runtimeFallback;
@@ -162,6 +161,7 @@ namespace GameDevTV.RTS.Utilities
 
         public static Shader Lit() => Resolve(LitChain);
         public static Shader Unlit() => Resolve(UnlitChain);
+        public static Shader TerrainLit() => Resolve("HDRP/TerrainLit", "HDRP/Lit", "Nature/Terrain/Standard");
 
         static Material litTemplate;
 
@@ -180,7 +180,7 @@ namespace GameDevTV.RTS.Utilities
             // and enableInstancing then drops the draw.
             // The Boot Resources shader is the one compiled into the player with both forward passes.
             // Package Unlit is often present by name and still draws nothing.
-            var boot = BootFallback() ?? Shader.Find("Universal Render Pipeline/Unlit");
+            var boot = BootFallback() ?? Shader.Find("HDRP/Unlit");
             if (boot != null)
             {
                 var web = new Material(boot) { enableInstancing = false };
@@ -207,10 +207,10 @@ namespace GameDevTV.RTS.Utilities
         {
             string[] critical =
             {
-                "Universal Render Pipeline/Lit",
-                "Universal Render Pipeline/Unlit",
-                "Universal Render Pipeline/Simple Lit",
-                "Universal Render Pipeline/Terrain/Lit",
+                "HDRP/Lit",
+                "HDRP/Unlit",
+                "HDRP/TerrainLit",
+                "HDRP/Decal",
                 "Standard",
                 "Sprites/Default",
                 "Hidden/TT/ClimateSkybox",

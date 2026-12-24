@@ -65,13 +65,15 @@ namespace GameDevTV.RTS.MainGame
             if (m == null) return null;
             m.name = "Jumpsuit_" + name;
             m.enableInstancing = true;
-            if (m.HasProperty("_BaseMap")) m.SetTexture("_BaseMap", null);
-            if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", c);
+            if (m.HasProperty("_UnlitColorMap")) m.SetTexture("_UnlitColorMap", null);
+            else if (m.HasProperty("_BaseColorMap")) m.SetTexture("_BaseColorMap", null);
+            if (m.HasProperty("_UnlitColor")) m.SetColor("_UnlitColor", c);
+            else if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", c);
             if (m.HasProperty("_Color")) m.SetColor("_Color", c);
             if (m.HasProperty("_Metallic")) m.SetFloat("_Metallic", 0f);
             if (m.HasProperty("_Smoothness")) m.SetFloat("_Smoothness", smooth);
             m.DisableKeyword("_EMISSION");
-            if (m.HasProperty("_EmissionColor")) m.SetColor("_EmissionColor", Color.black);
+            if (m.HasProperty("_EmissiveColor")) m.SetColor("_EmissiveColor", Color.black);
             return m;
         }
 
@@ -217,7 +219,8 @@ namespace GameDevTV.RTS.MainGame
         static Material Tint(Material src, Color c, string name)
         {
             var m = new Material(src) { name = "JumpsuitIndoor_" + name, enableInstancing = true };
-            if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", c);
+            if (m.HasProperty("_UnlitColor")) m.SetColor("_UnlitColor", c);
+            else if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", c);
             if (m.HasProperty("_Color")) m.SetColor("_Color", c);
             return m;
         }

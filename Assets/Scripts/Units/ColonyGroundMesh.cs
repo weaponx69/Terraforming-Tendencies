@@ -269,15 +269,16 @@ namespace GameDevTV.RTS.Units
             var mat = TTShader.CreateLit(name);
             if (mat == null) return null;
             mat.hideFlags = HideFlags.HideAndDontSave;
-            if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", color);
+            if (mat.HasProperty("_UnlitColor")) mat.SetColor("_UnlitColor", color);
+            else if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", color);
             if (mat.HasProperty("_Color")) mat.SetColor("_Color", color);
             mat.color = color;
             if (mat.HasProperty("_Smoothness")) mat.SetFloat("_Smoothness", 1f - roughness);
             if (mat.HasProperty("_Metallic")) mat.SetFloat("_Metallic", roughness < 0.5f ? 0.35f : 0f);
-            if (emission.maxColorComponent > 0.01f && mat.HasProperty("_EmissionColor"))
+            if (emission.maxColorComponent > 0.01f && mat.HasProperty("_EmissiveColor"))
             {
                 mat.EnableKeyword("_EMISSION");
-                mat.SetColor("_EmissionColor", emission);
+                mat.SetColor("_EmissiveColor", emission);
                 mat.globalIlluminationFlags = MaterialGlobalIlluminationFlags.RealtimeEmissive;
             }
             return mat;

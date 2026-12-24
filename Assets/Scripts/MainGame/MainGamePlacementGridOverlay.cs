@@ -62,7 +62,7 @@ namespace GameDevTV.RTS.MainGame
             go.AddComponent<MeshFilter>().sharedMesh = mesh;
             var mr = go.AddComponent<MeshRenderer>();
             // Sprites/Default: unlit, alpha-blended, vertex colours, double-sided.
-            var shader = Shader.Find("Sprites/Default") ?? Shader.Find("Universal Render Pipeline/Unlit");
+            var shader = Shader.Find("Sprites/Default") ?? Shader.Find("HDRP/Unlit");
             mr.sharedMaterial = new Material(shader) { name = "PlacementGridOverlay", renderQueue = 3100 };
             mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             mr.receiveShadows = false;

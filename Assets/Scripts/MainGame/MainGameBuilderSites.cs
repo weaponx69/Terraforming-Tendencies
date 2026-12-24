@@ -197,11 +197,11 @@ namespace GameDevTV.RTS.MainGame
         {
             if (backdropMaterial == null)
             {
-                var shader = Shader.Find("Universal Render Pipeline/Unlit") ?? Shader.Find("Unlit/Color") ?? Shader.Find("Sprites/Default");
+                var shader = Shader.Find("HDRP/Unlit") ?? Shader.Find("Unlit/Color") ?? Shader.Find("Sprites/Default");
                 if (shader == null) return null;
                 backdropMaterial = new Material(shader) { name = "Build Site Label Backdrop" };
-                if (backdropMaterial.HasProperty("_Surface")) backdropMaterial.SetFloat("_Surface", 1f); // transparent
-                if (backdropMaterial.HasProperty("_Blend")) backdropMaterial.SetFloat("_Blend", 0f); // alpha
+                if (backdropMaterial.HasProperty("_SurfaceType")) backdropMaterial.SetFloat("_SurfaceType", 1f); // transparent
+                if (backdropMaterial.HasProperty("_BlendMode")) backdropMaterial.SetFloat("_BlendMode", 0f); // alpha
                 if (backdropMaterial.HasProperty("_SrcBlend")) backdropMaterial.SetInt("_SrcBlend", (int)UnityEngine.Rendering.BlendMode.SrcAlpha);
                 if (backdropMaterial.HasProperty("_DstBlend")) backdropMaterial.SetInt("_DstBlend", (int)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
                 if (backdropMaterial.HasProperty("_SrcBlendAlpha")) backdropMaterial.SetInt("_SrcBlendAlpha", (int)UnityEngine.Rendering.BlendMode.One);
@@ -210,7 +210,8 @@ namespace GameDevTV.RTS.MainGame
                 if (backdropMaterial.HasProperty("_Cull")) backdropMaterial.SetInt("_Cull", (int)UnityEngine.Rendering.CullMode.Off);
                 backdropMaterial.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
                 backdropMaterial.SetOverrideTag("RenderType", "Transparent");
-                if (backdropMaterial.HasProperty("_BaseColor")) backdropMaterial.SetColor("_BaseColor", BackdropColor);
+                if (backdropMaterial.HasProperty("_UnlitColor")) backdropMaterial.SetColor("_UnlitColor", BackdropColor);
+                else if (backdropMaterial.HasProperty("_BaseColor")) backdropMaterial.SetColor("_BaseColor", BackdropColor);
                 if (backdropMaterial.HasProperty("_Color")) backdropMaterial.SetColor("_Color", BackdropColor);
                 backdropMaterial.SetInt("unity_GUIZTestMode", (int)UnityEngine.Rendering.CompareFunction.Always);
                 backdropMaterial.renderQueue = LabelRenderQueue - 1;

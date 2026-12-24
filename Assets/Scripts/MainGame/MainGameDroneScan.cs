@@ -852,11 +852,12 @@ namespace GameDevTV.RTS.MainGame
 
         static Material CreateUnlit(Color c)
         {
-            var shader = Shader.Find("Universal Render Pipeline/Unlit")
+            var shader = Shader.Find("HDRP/Unlit")
                          ?? Shader.Find("Unlit/Color")
                          ?? Shader.Find("Standard");
             var m = new Material(shader);
-            if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", c);
+            if (m.HasProperty("_UnlitColor")) m.SetColor("_UnlitColor", c);
+            else if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", c);
             if (m.HasProperty("_Color")) m.SetColor("_Color", c);
             m.color = c;
             return m;
@@ -1611,11 +1612,12 @@ namespace GameDevTV.RTS.MainGame
             paintPreviewLine.numCapVertices = 6;
             paintPreviewLine.numCornerVertices = 4;
             paintPreviewLine.textureMode = LineTextureMode.Stretch;
-            var shader = Shader.Find("Universal Render Pipeline/Unlit")
+            var shader = Shader.Find("HDRP/Unlit")
                          ?? Shader.Find("Unlit/Color")
                          ?? Shader.Find("Sprites/Default");
             var mat = new Material(shader);
-            if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", PreviewOk);
+            if (mat.HasProperty("_UnlitColor")) mat.SetColor("_UnlitColor", PreviewOk);
+            else if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", PreviewOk);
             paintPreviewLine.material = mat;
             paintPreviewLine.positionCount = 0;
         }

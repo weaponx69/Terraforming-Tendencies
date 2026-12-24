@@ -214,14 +214,15 @@ namespace GameDevTV.RTS.MainGame
             if (m == null) return null;
             m.name = "Interior_" + name;
             m.enableInstancing = true;
-            if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", c);
+            if (m.HasProperty("_UnlitColor")) m.SetColor("_UnlitColor", c);
+            else if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", c);
             if (m.HasProperty("_Color")) m.SetColor("_Color", c);
             if (m.HasProperty("_Metallic")) m.SetFloat("_Metallic", metal);
             if (m.HasProperty("_Smoothness")) m.SetFloat("_Smoothness", smooth);
             if (emission.maxColorComponent > 0f)
             {
                 m.EnableKeyword("_EMISSION");
-                m.SetColor("_EmissionColor", emission);
+                m.SetColor("_EmissiveColor", emission);
                 m.globalIlluminationFlags = MaterialGlobalIlluminationFlags.None;
             }
             return m;

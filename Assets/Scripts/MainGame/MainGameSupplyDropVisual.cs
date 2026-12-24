@@ -524,7 +524,8 @@ namespace GameDevTV.RTS.MainGame
             var col = MainGameController.IsActive && MainGameController.Instance != null ? MainGameController.Instance.Colony : null;
             bool empty = col != null && col.SupplyPodEmpty;
             var c = empty ? (lit ? EmptyLit : EmptyDim) : (lit ? BeaconLit : BeaconDim);
-            if (beaconMat.HasProperty("_BaseColor")) beaconMat.SetColor("_BaseColor", c);
+            if (beaconMat.HasProperty("_UnlitColor")) beaconMat.SetColor("_UnlitColor", c);
+            else if (beaconMat.HasProperty("_BaseColor")) beaconMat.SetColor("_BaseColor", c);
             if (beaconMat.HasProperty("_Color")) beaconMat.SetColor("_Color", c);
         }
 
@@ -547,9 +548,10 @@ namespace GameDevTV.RTS.MainGame
         static Material Mat(Color c)
         {
             // Unlit, so the pod stays bright at night and in the dust storm instead of going the colour of the ground.
-            var shader = Shader.Find("Universal Render Pipeline/Unlit") ?? Shader.Find("Unlit/Color");
+            var shader = Shader.Find("HDRP/Unlit") ?? Shader.Find("Unlit/Color");
             var m = new Material(shader);
-            if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", c);
+            if (m.HasProperty("_UnlitColor")) m.SetColor("_UnlitColor", c);
+            else if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", c);
             if (m.HasProperty("_Color")) m.SetColor("_Color", c);
             return m;
         }

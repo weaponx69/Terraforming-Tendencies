@@ -276,7 +276,7 @@ namespace GameDevTV.RTS.Environment
 
         private static Material CreateTransparentFallback(Material source, Color tint)
         {
-            Shader shader = Shader.Find("Universal Render Pipeline/Lit");
+            Shader shader = Shader.Find("HDRP/Lit");
             if (shader == null) shader = Shader.Find("Standard");
 
             Material mat;
@@ -300,9 +300,9 @@ namespace GameDevTV.RTS.Environment
         {
             if (mat == null) return;
 
-            if (mat.HasProperty("_Surface"))
+            if (mat.HasProperty("_SurfaceType"))
             {
-                mat.SetFloat("_Surface", 1f); // Transparent
+                mat.SetFloat("_SurfaceType", 1f); // Transparent
                 mat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
                 mat.DisableKeyword("_SURFACE_TYPE_OPAQUE");
             }

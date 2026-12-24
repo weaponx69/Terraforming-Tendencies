@@ -101,8 +101,8 @@ namespace GameDevTV.RTS.Utilities
 
             Shader shader = Shader.Find("Legacy Shaders/Transparent/Diffuse");
             if (shader == null) shader = Shader.Find("Transparent/Diffuse");
-            if (shader == null) shader = Shader.Find("Universal Render Pipeline/Lit");
-            if (shader == null) shader = Shader.Find("Universal Render Pipeline/Unlit");
+            if (shader == null) shader = Shader.Find("HDRP/Lit");
+            if (shader == null) shader = Shader.Find("HDRP/Unlit");
             if (shader == null) shader = Shader.Find("Standard");
             if (shader == null) shader = Shader.Find("Hidden/Internal-Colored");
 

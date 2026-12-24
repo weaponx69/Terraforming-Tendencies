@@ -286,19 +286,21 @@ namespace GameDevTV.RTS.MainGame
             if (toolMat == null) toolMat = Lit("BuildProp_Tool", new Color(0.16f, 0.17f, 0.2f), 0.5f, 0.5f);
             if (sparkMat == null)
             {
-                var sh = Shader.Find("Universal Render Pipeline/Unlit") ?? Shader.Find("Unlit/Color") ?? Shader.Find("Standard");
+                var sh = Shader.Find("HDRP/Unlit") ?? Shader.Find("Unlit/Color") ?? Shader.Find("Standard");
                 sparkMat = new Material(sh) { name = "BuildProp_Spark", enableInstancing = true };
                 var c = new Color(2.2f, 1.6f, 0.7f);
-                if (sparkMat.HasProperty("_BaseColor")) sparkMat.SetColor("_BaseColor", c);
+                if (sparkMat.HasProperty("_UnlitColor")) sparkMat.SetColor("_UnlitColor", c);
+                else if (sparkMat.HasProperty("_BaseColor")) sparkMat.SetColor("_BaseColor", c);
                 if (sparkMat.HasProperty("_Color")) sparkMat.SetColor("_Color", c);
             }
         }
 
         static Material Lit(string name, Color c, float metal, float smooth)
         {
-            var sh = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
+            var sh = Shader.Find("HDRP/Lit") ?? Shader.Find("Standard");
             var m = new Material(sh) { name = name, enableInstancing = true };
-            if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", c);
+            if (m.HasProperty("_UnlitColor")) m.SetColor("_UnlitColor", c);
+            else if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", c);
             if (m.HasProperty("_Color")) m.SetColor("_Color", c);
             if (m.HasProperty("_Metallic")) m.SetFloat("_Metallic", metal);
             if (m.HasProperty("_Smoothness")) m.SetFloat("_Smoothness", smooth);

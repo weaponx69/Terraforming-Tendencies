@@ -260,7 +260,7 @@ namespace GameDevTV.RTS.Environment
         static void ApplyUrpTerrainMaterial(Terrain terrain)
         {
             if (terrain == null) return;
-            Shader shader = Shader.Find("Universal Render Pipeline/Terrain/Lit")
+            Shader shader = Shader.Find("HDRP/TerrainLit")
                             ?? Shader.Find("Nature/Terrain/Standard");
             if (shader == null) return;
             var mat = new Material(shader);

@@ -26,14 +26,14 @@ namespace GameDevTV.RTS.Utilities
             Shader shader = Shader.Find("Sprites/Default");
             if (shader == null)
             {
-                shader = Shader.Find("Universal Render Pipeline/Unlit");
+                shader = Shader.Find("HDRP/Unlit");
             }
 
             cachedMaterial = new Material(shader);
             if (ringTexture != null)
             {
                 cachedMaterial.mainTexture = ringTexture;
-                cachedMaterial.SetTexture("_BaseMap", ringTexture);
+                cachedMaterial.SetTexture("_BaseColorMap", ringTexture);
             }
 
             cachedMaterial.color = new Color(0.2f, 1f, 0.25f, 0.9f);

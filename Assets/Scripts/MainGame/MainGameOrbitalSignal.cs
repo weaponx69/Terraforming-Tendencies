@@ -161,11 +161,12 @@ namespace GameDevTV.RTS.MainGame
         {
             var rend = go.GetComponent<MeshRenderer>();
             if (rend == null) return;
-            var shader = Shader.Find("Universal Render Pipeline/Unlit")
+            var shader = Shader.Find("HDRP/Unlit")
                          ?? Shader.Find("Unlit/Color")
                          ?? Shader.Find("Standard");
             var mat = new Material(shader);
-            if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", c);
+            if (mat.HasProperty("_UnlitColor")) mat.SetColor("_UnlitColor", c);
+            else if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", c);
             if (mat.HasProperty("_Color")) mat.SetColor("_Color", c);
             mat.color = c;
             rend.sharedMaterial = mat;

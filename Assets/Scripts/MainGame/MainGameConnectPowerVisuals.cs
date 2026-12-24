@@ -62,9 +62,10 @@ namespace GameDevTV.RTS.MainGame
             line.widthMultiplier = 0.7f;
             line.numCornerVertices = 4;
             line.useWorldSpace = true;
-            var shader = Shader.Find("Universal Render Pipeline/Unlit") ?? Shader.Find("Sprites/Default");
+            var shader = Shader.Find("HDRP/Unlit") ?? Shader.Find("Sprites/Default");
             var mat = new Material(shader) { color = new Color(1f, 0.85f, 0.15f, 1f) };
-            if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", new Color(1f, 0.85f, 0.15f, 1f));
+            if (mat.HasProperty("_UnlitColor")) mat.SetColor("_UnlitColor", new Color(1f, 0.85f, 0.15f, 1f));
+            else if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", new Color(1f, 0.85f, 0.15f, 1f));
             line.sharedMaterial = mat;
             line.startColor = line.endColor = new Color(1f, 0.85f, 0.15f, 1f);
             line.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;

@@ -1097,10 +1097,10 @@ namespace GameDevTV.RTS.MainGame
 
         static Material Glow(Material m, Color emission)
         {
-            if (m != null && m.HasProperty("_EmissionColor"))
+            if (m != null && m.HasProperty("_EmissiveColor"))
             {
                 m.EnableKeyword("_EMISSION");
-                m.SetColor("_EmissionColor", emission);
+                m.SetColor("_EmissiveColor", emission);
                 m.globalIlluminationFlags = MaterialGlobalIlluminationFlags.None;
             }
             return m;
@@ -1108,9 +1108,10 @@ namespace GameDevTV.RTS.MainGame
 
         static Material Lit(string name, Color color, float metallic, float smoothness)
         {
-            var sh = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
+            var sh = Shader.Find("HDRP/Lit") ?? Shader.Find("Standard");
             var m = new Material(sh) { name = name, hideFlags = HideFlags.HideAndDontSave };
-            if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", color);
+            if (m.HasProperty("_UnlitColor")) m.SetColor("_UnlitColor", color);
+            else if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", color);
             else m.color = color;
             if (m.HasProperty("_Metallic")) m.SetFloat("_Metallic", metallic);
             if (m.HasProperty("_Smoothness")) m.SetFloat("_Smoothness", smoothness);

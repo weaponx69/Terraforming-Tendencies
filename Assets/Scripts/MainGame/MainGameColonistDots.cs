@@ -75,7 +75,7 @@ namespace GameDevTV.RTS.MainGame
         const float ShapeNorm = 0.856f;            // 1 / asin(0.92)
         const int BoneCount = 10;
         const int BSpine = 0, BHead = 1, BThighA = 2, BShinA = 3, BThighB = 4, BShinB = 5, BArmA = 6, BForeA = 7, BArmB = 8, BForeB = 9;
-        static readonly int EmissionId = Shader.PropertyToID("_EmissionColor");
+        static readonly int EmissionId = Shader.PropertyToID("_EmissiveColor");
 
         sealed class Dot
         {
@@ -2947,7 +2947,8 @@ namespace GameDevTV.RTS.MainGame
         Material MakeScannerMat(Material template, string name, Color baseColor, bool glow)
         {
             var m = new Material(template) { name = name, enableInstancing = true };
-            if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", baseColor);
+            if (m.HasProperty("_UnlitColor")) m.SetColor("_UnlitColor", baseColor);
+            else if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", baseColor);
             if (m.HasProperty("_Color")) m.SetColor("_Color", baseColor);
             if (m.HasProperty("_Metallic")) m.SetFloat("_Metallic", glow ? 0f : 0.45f);
             if (m.HasProperty("_Smoothness")) m.SetFloat("_Smoothness", glow ? 0.9f : 0.5f);
@@ -3193,8 +3194,9 @@ namespace GameDevTV.RTS.MainGame
                     {
                         var c = StateColor((ColonistState)i);
                         var m = new Material(mats[1]) { name = "ColonistBand_" + (ColonistState)i, enableInstancing = true };
-                        if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", c);
-                        if (m.HasProperty("_EmissionColor")) m.SetColor("_EmissionColor", c * 0.45f);
+                        if (m.HasProperty("_UnlitColor")) m.SetColor("_UnlitColor", c);
+                        else if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", c);
+                        if (m.HasProperty("_EmissiveColor")) m.SetColor("_EmissiveColor", c * 0.45f);
                         bandMats[i] = m;
                         modelMatSets[i] = new[] { mats[0], m };
                     }
@@ -3210,14 +3212,15 @@ namespace GameDevTV.RTS.MainGame
             if (stateMats == null)
             {
                 stateMats = new Material[8];
-                var shader = Shader.Find("Universal Render Pipeline/Unlit")
+                var shader = Shader.Find("HDRP/Unlit")
                              ?? Shader.Find("Unlit/Color")
                              ?? Shader.Find("Standard");
                 for (int i = 0; i < stateMats.Length; i++)
                 {
                     var c = StateColor((ColonistState)i);
                     var m = new Material(shader) { enableInstancing = true };
-                    if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", c);
+                    if (m.HasProperty("_UnlitColor")) m.SetColor("_UnlitColor", c);
+                    else if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", c);
                     if (m.HasProperty("_Color")) m.SetColor("_Color", c);
                     m.color = c;
                     stateMats[i] = m;

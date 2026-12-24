@@ -1018,11 +1018,12 @@ namespace GameDevTV.RTS.MainGame
             };
             var mat = mr.material;
             mat.color = c;
-            if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", c);
-            if (mat.HasProperty("_EmissionColor"))
+            if (mat.HasProperty("_UnlitColor")) mat.SetColor("_UnlitColor", c);
+            else if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", c);
+            if (mat.HasProperty("_EmissiveColor"))
             {
                 mat.EnableKeyword("_EMISSION");
-                mat.SetColor("_EmissionColor", c * 1.4f);
+                mat.SetColor("_EmissiveColor", c * 1.4f);
             }
         }
 

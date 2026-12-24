@@ -411,7 +411,8 @@ namespace GameDevTV.RTS.Environment
         static Material MakeRockMaterial(string name, Color baseColor, float smoothness)
         {
             var mat = TTShader.CreateLit(name);
-            if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", baseColor);
+            if (mat.HasProperty("_UnlitColor")) mat.SetColor("_UnlitColor", baseColor);
+            else if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", baseColor);
             else if (mat.HasProperty("_Color")) mat.SetColor("_Color", baseColor);
             if (mat.HasProperty("_Smoothness")) mat.SetFloat("_Smoothness", smoothness);
             if (mat.HasProperty("_Metallic")) mat.SetFloat("_Metallic", 0f);

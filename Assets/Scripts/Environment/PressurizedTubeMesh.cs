@@ -50,10 +50,11 @@ namespace GameDevTV.RTS.Environment
 
         static Material Fallback(Color c, float metallic, float smooth)
         {
-            var sh = Shader.Find("Universal Render Pipeline/Lit");
+            var sh = Shader.Find("HDRP/Lit");
             if (sh == null) sh = Shader.Find("Standard");
             var m = new Material(sh) { color = c, enableInstancing = true };
-            if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", c);
+            if (m.HasProperty("_UnlitColor")) m.SetColor("_UnlitColor", c);
+            else if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", c);
             if (m.HasProperty("_Metallic")) m.SetFloat("_Metallic", metallic);
             if (m.HasProperty("_Smoothness")) m.SetFloat("_Smoothness", smooth);
             return m;

@@ -1555,14 +1555,15 @@ namespace GameDevTV.RTS.Units
             }
             // WebGL strips the instanced variant; turning it on makes the hull draw nothing.
             m.enableInstancing = Application.platform != RuntimePlatform.WebGLPlayer;
-            if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", c);
+            if (m.HasProperty("_UnlitColor")) m.SetColor("_UnlitColor", c);
+            else if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", c);
             if (m.HasProperty("_Color")) m.SetColor("_Color", c);
             if (m.HasProperty("_Metallic")) m.SetFloat("_Metallic", metal);
             if (m.HasProperty("_Smoothness")) m.SetFloat("_Smoothness", smooth);
             if (emission.maxColorComponent > 0f)
             {
                 m.EnableKeyword("_EMISSION");
-                m.SetColor("_EmissionColor", emission);
+                m.SetColor("_EmissiveColor", emission);
                 m.globalIlluminationFlags = MaterialGlobalIlluminationFlags.RealtimeEmissive;
             }
             return m;

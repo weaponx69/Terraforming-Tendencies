@@ -396,7 +396,7 @@ namespace GameDevTV.RTS.MainGame
             }
             if (alpha >= 0.98f)
             {
-                if (mat.HasProperty("_Surface")) mat.SetFloat("_Surface", 0f);
+                if (mat.HasProperty("_SurfaceType")) mat.SetFloat("_SurfaceType", 0f);
                 mat.SetInt("_ZWrite", 1);
                 mat.DisableKeyword("_SURFACE_TYPE_TRANSPARENT");
                 mat.renderQueue = -1;
@@ -405,18 +405,19 @@ namespace GameDevTV.RTS.MainGame
 
         static Material Fade(Material source, float alpha)
         {
-            Shader shader = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
+            Shader shader = Shader.Find("HDRP/Lit") ?? Shader.Find("Standard");
             var mat = source != null ? new Material(source) : (shader != null ? new Material(shader) : null);
             if (mat == null) return source;
             Color color = Color.white;
             if (mat.HasProperty("_BaseColor")) color = mat.GetColor("_BaseColor");
             else if (mat.HasProperty("_Color")) color = mat.color;
             color.a = alpha;
-            if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", color);
+            if (mat.HasProperty("_UnlitColor")) mat.SetColor("_UnlitColor", color);
+            else if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", color);
             if (mat.HasProperty("_Color")) mat.SetColor("_Color", color);
             if (alpha < 0.98f)
             {
-                if (mat.HasProperty("_Surface")) mat.SetFloat("_Surface", 1f);
+                if (mat.HasProperty("_SurfaceType")) mat.SetFloat("_SurfaceType", 1f);
                 mat.SetOverrideTag("RenderType", "Transparent");
                 mat.SetInt("_SrcBlend", (int)UnityEngine.Rendering.BlendMode.SrcAlpha);
                 mat.SetInt("_DstBlend", (int)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);

@@ -126,7 +126,7 @@ namespace GameDevTV.RTS.Environment
             var renderer = seg.GetComponent<MeshRenderer>();
             if (renderer != null)
             {
-                Material mat = new Material(Shader.Find("Universal Render Pipeline/Unlit"));
+                Material mat = new Material(Shader.Find("HDRP/Unlit"));
                 if (mat == null) mat = new Material(Shader.Find("Unlit/Color"));
                 mat.color = new Color(0f, 0.8f, 1f, 0.8f);
                 renderer.material = mat;

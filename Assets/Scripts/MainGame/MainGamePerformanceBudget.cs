@@ -1,7 +1,7 @@
 using GameDevTV.RTS.Environment;
 using UnityEngine;
 using UnityEngine.Rendering;
-using UnityEngine.Rendering.Universal;
+using UnityEngine.Rendering.HighDefinition;
 using UnityEngine.UI;
 
 namespace GameDevTV.RTS.MainGame
@@ -186,16 +186,14 @@ namespace GameDevTV.RTS.MainGame
                 if (cam.clearFlags == CameraClearFlags.Depth || cam.clearFlags == CameraClearFlags.Nothing) continue;
                 cam.clearFlags = CameraClearFlags.Skybox;
                 cam.backgroundColor = ClimateVisualStages.SkyZenith(0f);
-                cam.allowHDR = false;
-                if (cam.TryGetComponent<UniversalAdditionalCameraData>(out var urp))
+                cam.allowHDR = true;
+                if (cam.TryGetComponent<HDAdditionalCameraData>(out var hdCam))
                 {
-                    urp.renderPostProcessing = false;
-                    urp.volumeLayerMask = 0;
-                    urp.antialiasing = AntialiasingMode.None;
+                    hdCam.antialiasing = HDAdditionalCameraData.AntialiasingMode.TemporalAntialiasing;
                 }
             }
 
-            DisableGlobalPostVolumes();
+            // HDRP relies on Global Volumes for Sky, Exposure, and Post-Processing; keep them enabled.
             SuppressSightVisionMeshes();
 
             RenderSettings.ambientMode = AmbientMode.Trilight;

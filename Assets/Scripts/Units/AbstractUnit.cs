@@ -550,7 +550,7 @@ protected UnitSO unitSO;
                 Renderer r = statusIndicator.GetComponent<Renderer>();
 
                 Shader shader = statusShader;
-                if (shader == null) shader = Shader.Find("Universal Render Pipeline/Unlit");
+                if (shader == null) shader = Shader.Find("HDRP/Unlit");
                 if (shader == null) shader = Shader.Find("Unlit/Color");
                 if (shader == null) shader = Shader.Find("Sprites/Default");
 
@@ -568,7 +568,8 @@ protected UnitSO unitSO;
                 else if (color == Color.yellow) displayColor = new Color(1f,   0.85f, 0f,  1f);
                 else if (color == Color.cyan)   displayColor = new Color(0.1f, 0.8f, 1f,  1f);
 
-                if (indicatorMaterial.HasProperty("_BaseColor")) indicatorMaterial.SetColor("_BaseColor", displayColor);
+                if (indicatorMaterial.HasProperty("_UnlitColor")) indicatorMaterial.SetColor("_UnlitColor", displayColor);
+                else if (indicatorMaterial.HasProperty("_BaseColor")) indicatorMaterial.SetColor("_BaseColor", displayColor);
                 indicatorMaterial.color = displayColor;
 
                 statusIndicator.SetActive(true);

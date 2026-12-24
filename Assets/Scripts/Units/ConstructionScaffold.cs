@@ -157,13 +157,14 @@ namespace GameDevTV.RTS.Units
         static Material SharedMaterial()
         {
             if (sharedMat != null) return sharedMat;
-            var shader = Shader.Find("Universal Render Pipeline/Unlit")
+            var shader = Shader.Find("HDRP/Unlit")
                          ?? Shader.Find("Unlit/Color")
                          ?? Shader.Find("Standard");
             sharedMat = shader != null ? new Material(shader) : new Material(Shader.Find("Sprites/Default"));
             // Near-black matte so the poles read against the Mars ground (Brian t114u).
             var c = new Color(0.06f, 0.06f, 0.065f);
-            if (sharedMat.HasProperty("_BaseColor")) sharedMat.SetColor("_BaseColor", c);
+            if (sharedMat.HasProperty("_UnlitColor")) sharedMat.SetColor("_UnlitColor", c);
+            else if (sharedMat.HasProperty("_BaseColor")) sharedMat.SetColor("_BaseColor", c);
             if (sharedMat.HasProperty("_Color")) sharedMat.SetColor("_Color", c);
             sharedMat.color = c;
             sharedMat.enableInstancing = true;

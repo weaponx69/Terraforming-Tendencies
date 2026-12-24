@@ -145,11 +145,12 @@ namespace GameDevTV.RTS.MainGame
         {
             int key = ((Color32)c).GetHashCode() * 31 + Mathf.RoundToInt(emit * 10f);
             if (matCache.TryGetValue(key, out var m) && m != null) return m;
-            var sh = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
+            var sh = Shader.Find("HDRP/Lit") ?? Shader.Find("Standard");
             m = new Material(sh) { name = "BayModule" };
-            if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", c);
+            if (m.HasProperty("_UnlitColor")) m.SetColor("_UnlitColor", c);
+            else if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", c);
             if (m.HasProperty("_Color")) m.SetColor("_Color", c);
-            if (emit > 0f) { m.EnableKeyword("_EMISSION"); m.SetColor("_EmissionColor", c * emit); }
+            if (emit > 0f) { m.EnableKeyword("_EMISSION"); m.SetColor("_EmissiveColor", c * emit); }
             matCache[key] = m;
             return m;
         }

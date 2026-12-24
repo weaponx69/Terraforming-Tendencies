@@ -2216,7 +2216,7 @@ namespace GameDevTV.RTS.Player
                 tileFootprint.name = "ColonyTileFootprint";
                 Object.Destroy(tileFootprint.GetComponent<Collider>());
                 var mr = tileFootprint.GetComponent<MeshRenderer>();
-                var shader = Shader.Find("Universal Render Pipeline/Unlit")
+                var shader = Shader.Find("HDRP/Unlit")
                     ?? Shader.Find("Unlit/Color")
                     ?? Shader.Find("Sprites/Default");
                 tileFootprintMaterial = new Material(shader);
@@ -2238,7 +2238,8 @@ namespace GameDevTV.RTS.Player
                 Color c = joinCount > 0
                     ? new Color(0.15f, 1f, 0.4f, 0.55f)
                     : new Color(0.25f, 0.75f, 1f, 0.5f);
-                if (tileFootprintMaterial.HasProperty("_BaseColor")) tileFootprintMaterial.SetColor("_BaseColor", c);
+                if (tileFootprintMaterial.HasProperty("_UnlitColor")) tileFootprintMaterial.SetColor("_UnlitColor", c);
+                else if (tileFootprintMaterial.HasProperty("_BaseColor")) tileFootprintMaterial.SetColor("_BaseColor", c);
                 else if (tileFootprintMaterial.HasProperty("_Color")) tileFootprintMaterial.SetColor("_Color", c);
                 else tileFootprintMaterial.color = c;
                 lastJoinCount = joinCount;
@@ -2415,7 +2416,8 @@ namespace GameDevTV.RTS.Player
                         if (comboHaloQuads[i].transform.localScale.x
                             >= ColonyTileGrid.HexWidth * 1.1f)
                         {
-                            if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", ghostRing);
+                            if (mat.HasProperty("_UnlitColor")) mat.SetColor("_UnlitColor", ghostRing);
+                            else if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", ghostRing);
                             else if (mat.HasProperty("_Color")) mat.SetColor("_Color", ghostRing);
                             else mat.color = ghostRing;
                             break;
@@ -2801,7 +2803,8 @@ namespace GameDevTV.RTS.Player
             mr.transform.rotation = Quaternion.Euler(90f, 0f, 0f);
             mr.transform.localScale = new Vector3(s, s, 1f);
             var mat = mr.material;
-            if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", color);
+            if (mat.HasProperty("_UnlitColor")) mat.SetColor("_UnlitColor", color);
+            else if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", color);
             else if (mat.HasProperty("_Color")) mat.SetColor("_Color", color);
             else mat.color = color;
         }
@@ -2814,7 +2817,7 @@ namespace GameDevTV.RTS.Player
                 go.name = "ComboHaloQuad";
                 Object.Destroy(go.GetComponent<Collider>());
                 var mr = go.GetComponent<MeshRenderer>();
-                var shader = Shader.Find("Universal Render Pipeline/Unlit")
+                var shader = Shader.Find("HDRP/Unlit")
                     ?? Shader.Find("Unlit/Color")
                     ?? Shader.Find("Sprites/Default");
                 var mat = new Material(shader);

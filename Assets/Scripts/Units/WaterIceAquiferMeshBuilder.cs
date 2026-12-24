@@ -105,9 +105,11 @@ namespace GameDevTV.RTS.Units
         static void ApplyTexture(Material mat, Texture2D tex)
         {
             if (mat == null || tex == null) return;
-            if (mat.HasProperty("_BaseMap")) mat.SetTexture("_BaseMap", tex);
+            if (mat.HasProperty("_UnlitColorMap")) mat.SetTexture("_UnlitColorMap", tex);
+            else if (mat.HasProperty("_BaseColorMap")) mat.SetTexture("_BaseColorMap", tex);
             if (mat.HasProperty("_MainTex")) mat.SetTexture("_MainTex", tex);
-            if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", Color.white);
+            if (mat.HasProperty("_UnlitColor")) mat.SetColor("_UnlitColor", Color.white);
+            else if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", Color.white);
             if (mat.HasProperty("_Color")) mat.SetColor("_Color", Color.white);
         }
 
@@ -183,14 +185,15 @@ namespace GameDevTV.RTS.Units
             var m = TTShader.CreateLit(name);
             if (m == null) return null;
             m.enableInstancing = false;
-            if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", c);
+            if (m.HasProperty("_UnlitColor")) m.SetColor("_UnlitColor", c);
+            else if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", c);
             if (m.HasProperty("_Color")) m.SetColor("_Color", c);
             if (m.HasProperty("_Metallic")) m.SetFloat("_Metallic", metallic);
             if (m.HasProperty("_Smoothness")) m.SetFloat("_Smoothness", smooth);
-            if (emission.HasValue && emission.Value.maxColorComponent > 0.001f && m.HasProperty("_EmissionColor"))
+            if (emission.HasValue && emission.Value.maxColorComponent > 0.001f && m.HasProperty("_EmissiveColor"))
             {
                 m.EnableKeyword("_EMISSION");
-                m.SetColor("_EmissionColor", emission.Value);
+                m.SetColor("_EmissiveColor", emission.Value);
                 m.globalIlluminationFlags = MaterialGlobalIlluminationFlags.RealtimeEmissive;
             }
             return m;

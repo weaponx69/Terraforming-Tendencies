@@ -422,10 +422,11 @@ namespace GameDevTV.RTS.MainGame
         static Material DirtMaterial()
         {
             if (dirtMat != null) return dirtMat;
-            var shader = Shader.Find("Universal Render Pipeline/Lit")
+            var shader = Shader.Find("HDRP/Lit")
                          ?? Shader.Find("Standard");
             dirtMat = new Material(shader);
-            if (dirtMat.HasProperty("_BaseColor")) dirtMat.SetColor("_BaseColor", Dirt);
+            if (dirtMat.HasProperty("_UnlitColor")) dirtMat.SetColor("_UnlitColor", Dirt);
+            else if (dirtMat.HasProperty("_BaseColor")) dirtMat.SetColor("_BaseColor", Dirt);
             if (dirtMat.HasProperty("_Color")) dirtMat.SetColor("_Color", Dirt);
             dirtMat.color = Dirt;
             return dirtMat;

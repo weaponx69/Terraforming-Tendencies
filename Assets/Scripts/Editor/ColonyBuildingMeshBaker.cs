@@ -219,8 +219,8 @@ namespace GameDevTV.RTS
                 // Mat() leaves old emission in place when the new one is black; only the lamp should glow.
                 foreach (var m in renderer.sharedMaterials)
                 {
-                    if (m == null || m.name == "OxygenGlass" || !m.HasProperty("_EmissionColor")) continue;
-                    m.SetColor("_EmissionColor", Color.black);
+                    if (m == null || m.name == "OxygenGlass" || !m.HasProperty("_EmissiveColor")) continue;
+                    m.SetColor("_EmissiveColor", Color.black);
                     m.DisableKeyword("_EMISSION");
                     EditorUtility.SetDirty(m);
                 }
@@ -452,21 +452,22 @@ namespace GameDevTV.RTS
         {
             string path = MeshFolder + "/" + name + ".mat";
             var mat = AssetDatabase.LoadAssetAtPath<Material>(path);
-            var shader = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
+            var shader = Shader.Find("HDRP/Lit") ?? Shader.Find("Standard");
             if (mat == null)
             {
                 mat = new Material(shader) { name = name };
                 AssetDatabase.CreateAsset(mat, path);
             }
-            if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", color);
+            if (mat.HasProperty("_UnlitColor")) mat.SetColor("_UnlitColor", color);
+            else if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", color);
             if (mat.HasProperty("_Color")) mat.SetColor("_Color", color);
             mat.color = color;
             if (mat.HasProperty("_Metallic")) mat.SetFloat("_Metallic", metallic);
             if (mat.HasProperty("_Smoothness")) mat.SetFloat("_Smoothness", smoothness);
-            if (emission.maxColorComponent > 0.01f && mat.HasProperty("_EmissionColor"))
+            if (emission.maxColorComponent > 0.01f && mat.HasProperty("_EmissiveColor"))
             {
                 mat.EnableKeyword("_EMISSION");
-                mat.SetColor("_EmissionColor", emission);
+                mat.SetColor("_EmissiveColor", emission);
                 mat.globalIlluminationFlags = MaterialGlobalIlluminationFlags.RealtimeEmissive;
             }
             EditorUtility.SetDirty(mat);
@@ -476,7 +477,7 @@ namespace GameDevTV.RTS
         static Material GhostMat(string name, Color color, Color emission)
         {
             string path = MeshFolder + "/" + name + ".mat";
-            var shader = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
+            var shader = Shader.Find("HDRP/Lit") ?? Shader.Find("Standard");
             var mat = AssetDatabase.LoadAssetAtPath<Material>(path);
             if (mat == null)
             {
@@ -488,18 +489,19 @@ namespace GameDevTV.RTS
                 mat.shader = shader;
             }
 
-            if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", color);
+            if (mat.HasProperty("_UnlitColor")) mat.SetColor("_UnlitColor", color);
+            else if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", color);
             if (mat.HasProperty("_Color")) mat.SetColor("_Color", color);
             mat.color = color;
             if (mat.HasProperty("_Metallic")) mat.SetFloat("_Metallic", 0.05f);
             if (mat.HasProperty("_Smoothness")) mat.SetFloat("_Smoothness", 0.35f);
-            if (mat.HasProperty("_EmissionColor"))
+            if (mat.HasProperty("_EmissiveColor"))
             {
                 mat.EnableKeyword("_EMISSION");
-                mat.SetColor("_EmissionColor", emission);
+                mat.SetColor("_EmissiveColor", emission);
                 mat.globalIlluminationFlags = MaterialGlobalIlluminationFlags.RealtimeEmissive;
             }
-            if (mat.HasProperty("_Surface")) mat.SetFloat("_Surface", 1f);
+            if (mat.HasProperty("_SurfaceType")) mat.SetFloat("_SurfaceType", 1f);
             mat.SetOverrideTag("RenderType", "Transparent");
             mat.SetInt("_SrcBlend", (int)UnityEngine.Rendering.BlendMode.SrcAlpha);
             mat.SetInt("_DstBlend", (int)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
@@ -527,7 +529,7 @@ namespace GameDevTV.RTS
             Material MakeAqMat(string name, Color color, float metallic, float smoothness, Color emission)
             {
                 string path = matFolder + "/" + name + ".mat";
-                var shader = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
+                var shader = Shader.Find("HDRP/Lit") ?? Shader.Find("Standard");
                 var mat = AssetDatabase.LoadAssetAtPath<Material>(path);
                 if (mat == null)
                 {
@@ -538,23 +540,24 @@ namespace GameDevTV.RTS
                 {
                     mat.shader = shader;
                 }
-                if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", color);
+                if (mat.HasProperty("_UnlitColor")) mat.SetColor("_UnlitColor", color);
+                else if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", color);
                 if (mat.HasProperty("_Color")) mat.SetColor("_Color", color);
                 mat.color = color;
                 if (mat.HasProperty("_Metallic")) mat.SetFloat("_Metallic", metallic);
                 if (mat.HasProperty("_Smoothness")) mat.SetFloat("_Smoothness", smoothness);
-                if (mat.HasProperty("_EmissionColor"))
+                if (mat.HasProperty("_EmissiveColor"))
                 {
                     if (emission.maxColorComponent > 0.005f)
                     {
                         mat.EnableKeyword("_EMISSION");
-                        mat.SetColor("_EmissionColor", emission);
+                        mat.SetColor("_EmissiveColor", emission);
                         mat.globalIlluminationFlags = MaterialGlobalIlluminationFlags.RealtimeEmissive;
                     }
                     else
                     {
                         mat.DisableKeyword("_EMISSION");
-                        mat.SetColor("_EmissionColor", Color.black);
+                        mat.SetColor("_EmissiveColor", Color.black);
                     }
                 }
                 EditorUtility.SetDirty(mat);

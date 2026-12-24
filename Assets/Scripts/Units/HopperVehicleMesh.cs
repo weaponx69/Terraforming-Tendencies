@@ -42,11 +42,13 @@ namespace GameDevTV.RTS.Units
                 if (mats != null && mats[0] != null) return mats;
                 var hull = Lit("HopperHullSteel", HullSteel, 0.82f, 0.58f);
                 if (hull != null && PanelTexture() != null
-                    && (hull.HasProperty("_BaseMap") || hull.HasProperty("_MainTex")))
+                    && (hull.HasProperty("_BaseColorMap") || hull.HasProperty("_MainTex")))
                 {
-                    if (hull.HasProperty("_BaseMap")) hull.SetTexture("_BaseMap", panelTex);
+                    if (hull.HasProperty("_UnlitColorMap")) hull.SetTexture("_UnlitColorMap", panelTex);
+                    else if (hull.HasProperty("_BaseColorMap")) hull.SetTexture("_BaseColorMap", panelTex);
                     if (hull.HasProperty("_MainTex")) hull.SetTexture("_MainTex", panelTex);
-                    if (hull.HasProperty("_BaseColor")) hull.SetColor("_BaseColor", Color.white);
+                    if (hull.HasProperty("_UnlitColor")) hull.SetColor("_UnlitColor", Color.white);
+                    else if (hull.HasProperty("_BaseColor")) hull.SetColor("_BaseColor", Color.white);
                     if (hull.HasProperty("_Color")) hull.SetColor("_Color", Color.white);
                 }
                 mats = new[]
@@ -140,14 +142,15 @@ namespace GameDevTV.RTS.Units
             var m = TTShader.CreateLit(name);
             if (m == null) return null;
             m.enableInstancing = false;
-            if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", c);
+            if (m.HasProperty("_UnlitColor")) m.SetColor("_UnlitColor", c);
+            else if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", c);
             if (m.HasProperty("_Color")) m.SetColor("_Color", c);
             if (m.HasProperty("_Metallic")) m.SetFloat("_Metallic", metallic);
             if (m.HasProperty("_Smoothness")) m.SetFloat("_Smoothness", smooth);
-            if (emission.HasValue && emission.Value.maxColorComponent > 0.001f && m.HasProperty("_EmissionColor"))
+            if (emission.HasValue && emission.Value.maxColorComponent > 0.001f && m.HasProperty("_EmissiveColor"))
             {
                 m.EnableKeyword("_EMISSION");
-                m.SetColor("_EmissionColor", emission.Value);
+                m.SetColor("_EmissiveColor", emission.Value);
             }
             return m;
         }

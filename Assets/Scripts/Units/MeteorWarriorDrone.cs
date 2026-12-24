@@ -69,7 +69,7 @@ namespace GameDevTV.RTS.Units
             tracer.enabled = false;
             
             // Standard Unlit/Color shader if possible, fallback to others
-            Shader shader = Shader.Find("Universal Render Pipeline/Unlit");
+            Shader shader = Shader.Find("HDRP/Unlit");
             if (shader == null) shader = Shader.Find("Unlit/Color");
             if (shader == null) shader = Shader.Find("Sprites/Default");
             

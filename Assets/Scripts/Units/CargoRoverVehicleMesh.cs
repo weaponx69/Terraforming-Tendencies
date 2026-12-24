@@ -352,13 +352,14 @@ namespace GameDevTV.RTS.Units
             var m = TTShader.CreateLit(name);
             if (m == null) return null;
             m.enableInstancing = false;
-            if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", c);
+            if (m.HasProperty("_UnlitColor")) m.SetColor("_UnlitColor", c);
+            else if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", c);
             if (m.HasProperty("_Metallic")) m.SetFloat("_Metallic", metallic);
             if (m.HasProperty("_Smoothness")) m.SetFloat("_Smoothness", smooth);
             if (emission.HasValue && emission.Value.maxColorComponent > 0.001f)
             {
                 m.EnableKeyword("_EMISSION");
-                m.SetColor("_EmissionColor", emission.Value);
+                m.SetColor("_EmissiveColor", emission.Value);
             }
             return m;
         }
@@ -368,7 +369,8 @@ namespace GameDevTV.RTS.Units
             var m = Lit(name, tint, metallic, smooth);
             if (m != null && tex != null)
             {
-                if (m.HasProperty("_BaseMap")) m.SetTexture("_BaseMap", tex);
+                if (m.HasProperty("_UnlitColorMap")) m.SetTexture("_UnlitColorMap", tex);
+                else if (m.HasProperty("_BaseColorMap")) m.SetTexture("_BaseColorMap", tex);
                 if (m.HasProperty("_MainTex")) m.SetTexture("_MainTex", tex);
             }
             return m;

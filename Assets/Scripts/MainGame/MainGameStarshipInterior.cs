@@ -623,11 +623,11 @@ namespace GameDevTV.RTS.MainGame
         void BuildHullCut()
         {
             hullMats = hull.sharedMaterials;
-            var sh = Shader.Find("Universal Render Pipeline/Unlit");
+            var sh = Shader.Find("HDRP/Unlit");
             if (sh == null) return;
             var clear = new Material(sh) { name = "HullCutawayClear" };
-            clear.SetFloat("_Surface", 1f);
-            clear.SetFloat("_Blend", 0f);
+            clear.SetFloat("_SurfaceType", 1f);
+            clear.SetFloat("_BlendMode", 0f);
             clear.SetFloat("_ZWrite", 0f);
             clear.SetFloat("_SrcBlend", (float)BlendMode.Zero);
             clear.SetFloat("_DstBlend", (float)BlendMode.One);
@@ -703,7 +703,7 @@ namespace GameDevTV.RTS.MainGame
             if (hullR != null)
                 foreach (var m in hullR.sharedMaterials)
                     if (m != null && m.name.Contains("StarshipSteel")) { baseMat = m; break; }
-            Shader lit = baseMat != null ? baseMat.shader : Shader.Find("Universal Render Pipeline/Lit");
+            Shader lit = baseMat != null ? baseMat.shader : Shader.Find("HDRP/Lit");
             mats = new Material[MatCount];
             mats[MSteel] = Make(lit, baseMat, "InteriorShell", new Color(0.70f, 0.72f, 0.76f), Color.black, 0.5f, 0.45f);
             mats[MFloor] = Make(lit, null, "InteriorFloor", new Color(0.22f, 0.24f, 0.28f), Color.black, 0.2f, 0.35f);
@@ -728,21 +728,23 @@ namespace GameDevTV.RTS.MainGame
             var m = from != null ? new Material(from) : new Material(sh);
             m.name = name;
             m.enableInstancing = true;
-            if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", c);
+            if (m.HasProperty("_UnlitColor")) m.SetColor("_UnlitColor", c);
+            else if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", c);
             if (m.HasProperty("_Color")) m.SetColor("_Color", c);
             if (m.HasProperty("_Metallic")) m.SetFloat("_Metallic", metal);
             if (m.HasProperty("_Smoothness")) m.SetFloat("_Smoothness", smooth);
-            if (m.HasProperty("_BaseMap")) m.SetTexture("_BaseMap", null);
+            if (m.HasProperty("_UnlitColorMap")) m.SetTexture("_UnlitColorMap", null);
+            else if (m.HasProperty("_BaseColorMap")) m.SetTexture("_BaseColorMap", null);
             if (emission.maxColorComponent > 0f)
             {
                 m.EnableKeyword("_EMISSION");
-                m.SetColor("_EmissionColor", emission);
+                m.SetColor("_EmissiveColor", emission);
                 m.globalIlluminationFlags = MaterialGlobalIlluminationFlags.None;
             }
             else
             {
                 m.DisableKeyword("_EMISSION");
-                if (m.HasProperty("_EmissionColor")) m.SetColor("_EmissionColor", Color.black);
+                if (m.HasProperty("_EmissiveColor")) m.SetColor("_EmissiveColor", Color.black);
             }
             return m;
         }

@@ -192,13 +192,13 @@ namespace GameDevTV.RTS.MainGame
 
         static Material MakeMat(string name, Texture2D tex)
         {
-            Shader sh = Shader.Find("Universal Render Pipeline/Particles/Unlit");
+            Shader sh = Shader.Find("HDRP/Unlit");
             Material m;
             if (sh != null)
             {
                 m = new Material(sh) { name = name, hideFlags = HideFlags.HideAndDontSave };
-                if (m.HasProperty("_Surface")) m.SetFloat("_Surface", 1f);
-                if (m.HasProperty("_Blend")) m.SetFloat("_Blend", 0f);
+                if (m.HasProperty("_SurfaceType")) m.SetFloat("_SurfaceType", 1f);
+                if (m.HasProperty("_BlendMode")) m.SetFloat("_BlendMode", 0f);
                 if (m.HasProperty("_SrcBlend")) m.SetFloat("_SrcBlend", (float)BlendMode.SrcAlpha);
                 if (m.HasProperty("_DstBlend")) m.SetFloat("_DstBlend", (float)BlendMode.OneMinusSrcAlpha);
                 if (m.HasProperty("_SrcBlendAlpha")) m.SetFloat("_SrcBlendAlpha", (float)BlendMode.One);
@@ -208,8 +208,10 @@ namespace GameDevTV.RTS.MainGame
                 m.DisableKeyword("_ALPHAPREMULTIPLY_ON");
                 m.SetOverrideTag("RenderType", "Transparent");
                 m.renderQueue = (int)RenderQueue.Transparent;
-                if (m.HasProperty("_BaseMap")) m.SetTexture("_BaseMap", tex);
-                if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", Color.white);
+                if (m.HasProperty("_UnlitColorMap")) m.SetTexture("_UnlitColorMap", tex);
+                else if (m.HasProperty("_BaseColorMap")) m.SetTexture("_BaseColorMap", tex);
+                if (m.HasProperty("_UnlitColor")) m.SetColor("_UnlitColor", Color.white);
+                else if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", Color.white);
             }
             else
             {

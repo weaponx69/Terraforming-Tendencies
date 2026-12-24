@@ -944,8 +944,8 @@ namespace GameDevTV.RTS.Environment
                     || GameDevTV.RTS.MainGame.MainGameController.IsMainGamePlayScene());
 
             // MainGame: stay on URP Lit — Unlit often reads as a white void with our volume/ambient stack.
-            Shader shader = Shader.Find("Universal Render Pipeline/Lit")
-                            ?? Shader.Find("Universal Render Pipeline/Simple Lit");
+            Shader shader = Shader.Find("HDRP/Lit")
+                            ?? Shader.Find("HDRP/Lit");
             if (shader == null) return;
 
             Material mat = new Material(shader);
@@ -959,17 +959,18 @@ namespace GameDevTV.RTS.Environment
                 Config.AlbedoMap.wrapMode = TextureWrapMode.Repeat;
                 mat.mainTexture = Config.AlbedoMap;
                 mat.mainTextureScale = repeat;
-                if (mat.HasProperty("_BaseMap"))
+                if (mat.HasProperty("_BaseColorMap"))
                 {
-                    mat.SetTexture("_BaseMap", Config.AlbedoMap);
-                    mat.SetTextureScale("_BaseMap", repeat);
+                    mat.SetTexture("_BaseColorMap", Config.AlbedoMap);
+                    mat.SetTextureScale("_BaseColorMap", repeat);
                 }
                 // Mars reference pass (2026-12-11): warmer terracotta/ochre on the photo albedo (was 0.94/0.91/0.86).
                 // Terraforming still multiplies from this base (MainGamePlanetWorks far-ground tint), so Thaw/Wet/Living carry on.
                 var tint = mainGameSurface
                     ? new Color(0.97f, 0.86f, 0.77f, 1f)
                     : new Color(0.82f, 0.76f, 0.70f, 1f);
-                if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", tint);
+                if (mat.HasProperty("_UnlitColor")) mat.SetColor("_UnlitColor", tint);
+                else if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", tint);
                 else if (mat.HasProperty("_Color")) mat.SetColor("_Color", tint);
                 if (Config.NormalMap != null && mat.HasProperty("_BumpMap"))
                 {
@@ -990,7 +991,8 @@ namespace GameDevTV.RTS.Environment
                 var grad = GenerateHeightGradient();
                 grad.name = "ClimateGroundGrad";
                 mat.mainTexture = grad;
-                if (mat.HasProperty("_BaseMap")) mat.SetTexture("_BaseMap", grad);
+                if (mat.HasProperty("_UnlitColorMap")) mat.SetTexture("_UnlitColorMap", grad);
+                else if (mat.HasProperty("_BaseColorMap")) mat.SetTexture("_BaseColorMap", grad);
                 if (mat.HasProperty("_Smoothness")) mat.SetFloat("_Smoothness", 0.1f);
             }
 
@@ -1015,7 +1017,7 @@ namespace GameDevTV.RTS.Environment
         static void EnsureOpaqueTerrainMaterial(Material mat)
         {
             if (mat == null) return;
-            if (mat.HasProperty("_Surface")) mat.SetFloat("_Surface", 0f);
+            if (mat.HasProperty("_SurfaceType")) mat.SetFloat("_SurfaceType", 0f);
             mat.DisableKeyword("_SURFACE_TYPE_TRANSPARENT");
             mat.EnableKeyword("_SURFACE_TYPE_OPAQUE");
             if (mat.HasProperty("_ZWrite")) mat.SetFloat("_ZWrite", 1f);
@@ -1909,12 +1911,12 @@ namespace GameDevTV.RTS.Environment
                             GameDevTV.RTS.Utilities.ReservedSiteBuildUtility.SeatVisualsOnGround(dot, 0.02f);
                             dot.layer = LayerMask.NameToLayer("Supplies"); // Set to Supplies layer
                             var dotRenderer = dot.GetComponent<MeshRenderer>();
-                            var dotMat = new Material(Shader.Find("Universal Render Pipeline/Lit"));
+                            var dotMat = new Material(Shader.Find("HDRP/Lit"));
                             dotMat.color = dotColor;
-                            if (dotMat.HasProperty("_EmissionColor"))
+                            if (dotMat.HasProperty("_EmissiveColor"))
                             {
                                 dotMat.EnableKeyword("_EMISSION");
-                                dotMat.SetColor("_EmissionColor", dotColor * 1.4f);
+                                dotMat.SetColor("_EmissiveColor", dotColor * 1.4f);
                             }
                             dotRenderer.material = dotMat;
 
@@ -2367,7 +2369,8 @@ namespace GameDevTV.RTS.Environment
                             Material[] sharedMaterials = r.sharedMaterials;
                             foreach (var m in sharedMaterials)
                             {
-                                if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", groundColor);
+                                if (m.HasProperty("_UnlitColor")) m.SetColor("_UnlitColor", groundColor);
+                                else if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", groundColor);
                                 else if (m.HasProperty("_Color")) m.SetColor("_Color", groundColor);
                             }
                         }
@@ -2398,7 +2401,8 @@ namespace GameDevTV.RTS.Environment
                                     Material[] gShared = gr.sharedMaterials;
                                     foreach (var gm in gShared)
                                     {
-                                        if (gm.HasProperty("_BaseColor")) gm.SetColor("_BaseColor", groundColor);
+                                        if (gm.HasProperty("_UnlitColor")) gm.SetColor("_UnlitColor", groundColor);
+                                        else if (gm.HasProperty("_BaseColor")) gm.SetColor("_BaseColor", groundColor);
                                         else if (gm.HasProperty("_Color")) gm.SetColor("_Color", groundColor);
                                     }
                                 }
@@ -2450,8 +2454,10 @@ namespace GameDevTV.RTS.Environment
                     Texture2D gradient = GenerateHeightGradient(colorLow, colorMid, colorHigh);
                     gradient.name = "ClimateGroundGrad";
                     mat.mainTexture = gradient;
-                    if (mat.HasProperty("_BaseMap")) mat.SetTexture("_BaseMap", gradient);
-                    if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", baseTint);
+                    if (mat.HasProperty("_UnlitColorMap")) mat.SetTexture("_UnlitColorMap", gradient);
+                    else if (mat.HasProperty("_BaseColorMap")) mat.SetTexture("_BaseColorMap", gradient);
+                    if (mat.HasProperty("_UnlitColor")) mat.SetColor("_UnlitColor", baseTint);
+                    else if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", baseTint);
                     else if (mat.HasProperty("_Color")) mat.SetColor("_Color", baseTint);
 
                     // Terrain wrap ghosts share the generator's material path — retarget them.
@@ -2550,7 +2556,8 @@ namespace GameDevTV.RTS.Environment
                             Material[] sharedMaterials = r.sharedMaterials;
                             foreach (var m in sharedMaterials)
                             {
-                                if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", groundColor);
+                                if (m.HasProperty("_UnlitColor")) m.SetColor("_UnlitColor", groundColor);
+                                else if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", groundColor);
                                 else if (m.HasProperty("_Color")) m.SetColor("_Color", groundColor);
                             }
                         }
@@ -2591,7 +2598,8 @@ namespace GameDevTV.RTS.Environment
                                 {
                                     if (!isMineral)
                                     {
-                                        if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", groundColor);
+                                        if (m.HasProperty("_UnlitColor")) m.SetColor("_UnlitColor", groundColor);
+                                        else if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", groundColor);
                                         else if (m.HasProperty("_Color")) m.SetColor("_Color", groundColor);
                                     }
                                 }

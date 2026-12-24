@@ -50,10 +50,11 @@ namespace GameDevTV.RTS.MainGame
             if (col != null) Destroy(col);
             go.layer = 2; // Ignore Raycast
             go.transform.localScale = new Vector3(WidthMeters / 10f, 1f, WidthMeters / 10f);
-            var shader = Shader.Find("Universal Render Pipeline/Unlit") ?? Shader.Find("Unlit/Color");
+            var shader = Shader.Find("HDRP/Unlit") ?? Shader.Find("Unlit/Color");
             var mat = new Material(shader);
             var water = new Color(0.16f, 0.36f, 0.52f, 1f);
-            if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", water);
+            if (mat.HasProperty("_UnlitColor")) mat.SetColor("_UnlitColor", water);
+            else if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", water);
             if (mat.HasProperty("_Color")) mat.SetColor("_Color", water);
             var r = go.GetComponent<Renderer>();
             r.sharedMaterial = mat;

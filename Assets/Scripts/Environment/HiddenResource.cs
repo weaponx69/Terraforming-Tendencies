@@ -118,10 +118,10 @@ namespace GameDevTV.RTS.Environment
                 Color c = mr.material.color;
                 c.a = 1f;
                 mr.material.color = c;
-                if (mr.material.HasProperty("_EmissionColor"))
+                if (mr.material.HasProperty("_EmissiveColor"))
                 {
                     mr.material.EnableKeyword("_EMISSION");
-                    mr.material.SetColor("_EmissionColor", c * 1.6f);
+                    mr.material.SetColor("_EmissiveColor", c * 1.6f);
                 }
             }
 

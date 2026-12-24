@@ -165,7 +165,9 @@ namespace GameDevTV.RTS.MainGame
 
             float vis = SunVisibility(elevationDeg);
             float intensity = BaseSunIntensity * Mathf.Lerp(0.0f, 1.1f, vis) * Mathf.Lerp(1f, StormDayMul * StormSunExtraMul, storm);
-            sun.intensity = intensity;
+            // HDRP Directional Lights use physical Lux (Mars noon ~60,000 lux vs URP unitless ~1.05).
+            bool isHdrp = sun.TryGetComponent<UnityEngine.Rendering.HighDefinition.HDAdditionalLightData>(out _);
+            sun.intensity = isHdrp ? intensity * 60000f : intensity;
             sun.enabled = intensity > 0.002f;
             // Mars daylight is a pale butterscotch white; it goes amber as the sun nears the horizon.
             Color noonCol = new Color(1f, 0.93f, 0.82f); // Mars reference pass: a touch warmer so sunlit faces read terracotta

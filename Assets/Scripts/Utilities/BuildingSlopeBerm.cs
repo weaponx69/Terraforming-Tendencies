@@ -163,7 +163,8 @@ namespace GameDevTV.RTS.Utilities
                 bermMat = TTShader.CreateLit("SlopeBermRegolith");
                 if (bermMat == null) bermMat = new Material(TTShader.Unlit());
                 var col = new Color(0.50f, 0.33f, 0.22f); // same regolith as the Starship landing pad
-                if (bermMat.HasProperty("_BaseColor")) bermMat.SetColor("_BaseColor", col);
+                if (bermMat.HasProperty("_UnlitColor")) bermMat.SetColor("_UnlitColor", col);
+                else if (bermMat.HasProperty("_BaseColor")) bermMat.SetColor("_BaseColor", col);
                 if (bermMat.HasProperty("_Color")) bermMat.SetColor("_Color", col);
                 if (bermMat.HasProperty("_Smoothness")) bermMat.SetFloat("_Smoothness", 0.05f);
             }

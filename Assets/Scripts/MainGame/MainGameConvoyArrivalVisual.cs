@@ -506,7 +506,8 @@ namespace GameDevTV.RTS.MainGame
                     var m = r.sharedMaterial;
                     var col = new Color(0.25f, 0.9f, 1f) * (1.5f + a);
                     col.a = a * 0.8f;
-                    if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", col);
+                    if (m.HasProperty("_UnlitColor")) m.SetColor("_UnlitColor", col);
+                    else if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", col);
                     if (m.HasProperty("_Color")) m.SetColor("_Color", col);
                 }
                 return k >= 1f;
@@ -594,33 +595,35 @@ namespace GameDevTV.RTS.MainGame
             var m = TTShader.CreateLit(name);
             if (m == null) return null;
             m.enableInstancing = false;
-            if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", c);
+            if (m.HasProperty("_UnlitColor")) m.SetColor("_UnlitColor", c);
+            else if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", c);
             if (m.HasProperty("_Color")) m.SetColor("_Color", c);
             if (m.HasProperty("_Smoothness")) m.SetFloat("_Smoothness", smooth);
             if (m.HasProperty("_Metallic")) m.SetFloat("_Metallic", metallic);
-            if (emission.HasValue && m.HasProperty("_EmissionColor"))
+            if (emission.HasValue && m.HasProperty("_EmissiveColor"))
             {
                 m.EnableKeyword("_EMISSION");
-                m.SetColor("_EmissionColor", emission.Value);
+                m.SetColor("_EmissiveColor", emission.Value);
             }
             return m;
         }
 
         static Material TransparentUnlit(string name, Color c, bool additive)
         {
-            Shader sh = Shader.Find("Universal Render Pipeline/Unlit") ?? TTShader.Unlit();
+            Shader sh = Shader.Find("HDRP/Unlit") ?? TTShader.Unlit();
             var m = sh != null ? new Material(sh) : TTShader.CreateLit(name);
             m.name = name;
             m.hideFlags = HideFlags.HideAndDontSave;
-            if (m.HasProperty("_Surface")) m.SetFloat("_Surface", 1f);
-            if (m.HasProperty("_Blend")) m.SetFloat("_Blend", additive ? 2f : 0f);
+            if (m.HasProperty("_SurfaceType")) m.SetFloat("_SurfaceType", 1f);
+            if (m.HasProperty("_BlendMode")) m.SetFloat("_BlendMode", additive ? 2f : 0f);
             if (m.HasProperty("_SrcBlend")) m.SetFloat("_SrcBlend", (float)BlendMode.SrcAlpha);
             if (m.HasProperty("_DstBlend")) m.SetFloat("_DstBlend", additive ? (float)BlendMode.One : (float)BlendMode.OneMinusSrcAlpha);
             if (m.HasProperty("_ZWrite")) m.SetFloat("_ZWrite", 0f);
             m.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
             m.SetOverrideTag("RenderType", "Transparent");
             m.renderQueue = (int)RenderQueue.Transparent;
-            if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", c);
+            if (m.HasProperty("_UnlitColor")) m.SetColor("_UnlitColor", c);
+            else if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", c);
             if (m.HasProperty("_Color")) m.SetColor("_Color", c);
             return m;
         }
@@ -666,7 +669,8 @@ namespace GameDevTV.RTS.MainGame
             {
                 dustMat = TransparentUnlit("ArrivalDust", Color.white, additive: false);
                 var tex = SoftTex();
-                if (dustMat.HasProperty("_BaseMap")) dustMat.SetTexture("_BaseMap", tex);
+                if (dustMat.HasProperty("_UnlitColorMap")) dustMat.SetTexture("_UnlitColorMap", tex);
+                else if (dustMat.HasProperty("_BaseColorMap")) dustMat.SetTexture("_BaseColorMap", tex);
                 dustMat.mainTexture = tex;
             }
             r.sharedMaterial = dustMat;

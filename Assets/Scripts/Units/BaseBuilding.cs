@@ -990,11 +990,12 @@ namespace GameDevTV.RTS.Units
             var renderer = marker.GetComponent<Renderer>();
             if (renderer != null)
             {
-                Material mat = new Material(Shader.Find("Universal Render Pipeline/Lit")
+                Material mat = new Material(Shader.Find("HDRP/Lit")
                     ?? Shader.Find("Standard"));
                 Color blue = new Color(0.2f, 0.55f, 1f, 1f);
                 mat.color = blue;
-                if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", blue);
+                if (mat.HasProperty("_UnlitColor")) mat.SetColor("_UnlitColor", blue);
+                else if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", blue);
                 if (mat.HasProperty("_Smoothness")) mat.SetFloat("_Smoothness", 0.75f);
                 renderer.material = mat;
                 renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;

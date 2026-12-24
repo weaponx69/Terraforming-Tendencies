@@ -840,7 +840,7 @@ namespace GameDevTV.RTS.MainGame
 
         static Material MakeMat(Color c)
         {
-            var shader = Shader.Find("Universal Render Pipeline/Unlit")
+            var shader = Shader.Find("HDRP/Unlit")
                          ?? Shader.Find("Unlit/Color")
                          ?? Shader.Find("Standard");
             if (shader == null) shader = GameDevTV.RTS.Utilities.TTShader.Unlit();
@@ -850,7 +850,8 @@ namespace GameDevTV.RTS.MainGame
                 return null;
             }
             var m = new Material(shader);
-            if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", c);
+            if (m.HasProperty("_UnlitColor")) m.SetColor("_UnlitColor", c);
+            else if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", c);
             if (m.HasProperty("_Color")) m.SetColor("_Color", c);
             m.color = c;
             return m;
@@ -892,7 +893,8 @@ namespace GameDevTV.RTS.MainGame
             if (surveySnapGroundMat != null)
             {
                 Color disc = new Color(0.18f, 0.52f, 1f, 1f);
-                if (surveySnapGroundMat.HasProperty("_BaseColor")) surveySnapGroundMat.SetColor("_BaseColor", disc);
+                if (surveySnapGroundMat.HasProperty("_UnlitColor")) surveySnapGroundMat.SetColor("_UnlitColor", disc);
+                else if (surveySnapGroundMat.HasProperty("_BaseColor")) surveySnapGroundMat.SetColor("_BaseColor", disc);
                 if (surveySnapGroundMat.HasProperty("_Color")) surveySnapGroundMat.SetColor("_Color", disc);
             }
             surveySnapGround.SetActive(true);

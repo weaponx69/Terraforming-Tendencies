@@ -315,14 +315,15 @@ namespace GameDevTV.RTS.MainGame
             var m = GameDevTV.RTS.Utilities.TTShader.CreateLit(name);
             if (m == null) return null;
             m.enableInstancing = false;
-            if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", c);
+            if (m.HasProperty("_UnlitColor")) m.SetColor("_UnlitColor", c);
+            else if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", c);
             if (m.HasProperty("_Color")) m.SetColor("_Color", c);
             if (m.HasProperty("_Smoothness")) m.SetFloat("_Smoothness", smooth);
             if (m.HasProperty("_Metallic")) m.SetFloat("_Metallic", metallic);
-            if (emission.HasValue && emission.Value.maxColorComponent > 0.001f && m.HasProperty("_EmissionColor"))
+            if (emission.HasValue && emission.Value.maxColorComponent > 0.001f && m.HasProperty("_EmissiveColor"))
             {
                 m.EnableKeyword("_EMISSION");
-                m.SetColor("_EmissionColor", emission.Value);
+                m.SetColor("_EmissiveColor", emission.Value);
             }
             return m;
         }
@@ -607,14 +608,15 @@ namespace GameDevTV.RTS.MainGame
             var m = GameDevTV.RTS.Utilities.TTShader.CreateLit(name);
             if (m == null) return null;
             m.enableInstancing = false;
-            if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", c);
+            if (m.HasProperty("_UnlitColor")) m.SetColor("_UnlitColor", c);
+            else if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", c);
             if (m.HasProperty("_Color")) m.SetColor("_Color", c);
             if (m.HasProperty("_Smoothness")) m.SetFloat("_Smoothness", smooth);
             if (m.HasProperty("_Metallic")) m.SetFloat("_Metallic", metallic);
-            if (emission.HasValue && emission.Value.maxColorComponent > 0.001f && m.HasProperty("_EmissionColor"))
+            if (emission.HasValue && emission.Value.maxColorComponent > 0.001f && m.HasProperty("_EmissiveColor"))
             {
                 m.EnableKeyword("_EMISSION");
-                m.SetColor("_EmissionColor", emission.Value);
+                m.SetColor("_EmissiveColor", emission.Value);
             }
             return m;
         }

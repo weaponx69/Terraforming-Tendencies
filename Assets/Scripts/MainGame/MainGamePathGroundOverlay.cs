@@ -21,7 +21,7 @@ namespace GameDevTV.RTS.MainGame
         float nextApplyUnscaled;
         bool applyDirty;
 
-        static readonly int BaseMapId = Shader.PropertyToID("_BaseMap");
+        static readonly int BaseMapId = Shader.PropertyToID("_BaseColorMap");
         static readonly int MainTexId = Shader.PropertyToID("_MainTex");
 
         public const float MinApplyIntervalSec = 0.2f;
@@ -243,9 +243,9 @@ namespace GameDevTV.RTS.MainGame
                 quad.transform.SetParent(transform, false);
                 Object.Destroy(quad.GetComponent<Collider>());
                 quadRenderer = quad.GetComponent<MeshRenderer>();
-                var shader = Shader.Find("Universal Render Pipeline/Unlit") ?? Shader.Find("Unlit/Transparent");
+                var shader = Shader.Find("HDRP/Unlit") ?? Shader.Find("Unlit/Transparent");
                 var mat = new Material(shader);
-                if (mat.HasProperty("_Surface")) mat.SetFloat("_Surface", 1f);
+                if (mat.HasProperty("_SurfaceType")) mat.SetFloat("_SurfaceType", 1f);
                 mat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
                 mat.DisableKeyword("_SURFACE_TYPE_OPAQUE");
                 mat.SetOverrideTag("RenderType", "Transparent");
@@ -253,7 +253,8 @@ namespace GameDevTV.RTS.MainGame
                 mat.SetInt("_DstBlend", (int)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
                 mat.SetInt("_ZWrite", 0);
                 mat.renderQueue = 3001;
-                if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", new Color(1f, 1f, 1f, 0f));
+                if (mat.HasProperty("_UnlitColor")) mat.SetColor("_UnlitColor", new Color(1f, 1f, 1f, 0f));
+                else if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", new Color(1f, 1f, 1f, 0f));
                 quadRenderer.sharedMaterial = mat;
                 quadRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
                 quadRenderer.receiveShadows = false;
