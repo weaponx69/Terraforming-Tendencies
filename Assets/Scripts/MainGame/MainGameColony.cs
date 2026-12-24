@@ -1693,6 +1693,27 @@ namespace GameDevTV.RTS.MainGame
             return true;
         }
 
+        /// <summary>
+        /// HGW-318 (Brian 2026-12-24): true when a Water Ice Aquifer could legally go on some hex right now, i.e. there is a
+        /// surveyed ice deposit with no aquifer yet and the second ice is not still waiting on its survey. Used by the
+        /// water early-warning card and event-card building checks so the aquifer is never offered before it can be placed.
+        /// </summary>
+        public bool HasOpenSurveyedAquiferDeposit()
+        {
+            if (!Unlocked.Contains(MainGameBuildingId.Aquifer)) return false;
+            for (int i = 0; i < Board.Tiles.Count; i++)
+                if (CanPlaceAquiferPad(i)) return true;
+            return false;
+        }
+
+        /// <summary>HGW-318: a Water Ice Aquifer is under construction anywhere on the board.</summary>
+        public bool AquiferUnderConstruction()
+        {
+            foreach (var site in Board.Sites)
+                if (site.Id == MainGameBuildingId.Aquifer) return true;
+            return false;
+        }
+
         public int NearestRevealedIceTile(int fromTile)
         {
             int best = -1;

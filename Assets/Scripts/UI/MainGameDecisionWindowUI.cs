@@ -955,6 +955,9 @@ namespace GameDevTV.RTS.UI
                 case MainGameEventCardKind.WaterWarning:
                     BuildWaterWarningContent(col, entry, siteName, choices);
                     break;
+                case MainGameEventCardKind.HydroponicsWarning:
+                    BuildHydroponicsWarningContent(col, entry, siteName, choices);
+                    break;
             }
 
             ApplyChoices(style, accent, choices);
@@ -1251,9 +1254,102 @@ namespace GameDevTV.RTS.UI
                 $"Commander, counting the spare ice the crew can melt, there are about {weeks * 7f:0.#} days of drinking water left.\n\n"
                 + "Build a Water Ice Aquifer to secure more ice before anyone goes thirsty.");
             statusText.text = MainGameUiText.SanitizeForTmp($"Water: {(col != null ? col.Water : 0)}  ·  Ice: {(col != null ? col.IceStock : 0)}  ·  About {weeks * 7f:0.#} days left");
-            choices.Add(EarlyBuildChoice(col, MainGameBuildingId.Aquifer, "Water Ice Aquifer", "Water Ice Aquifer", "BUILD WATER ICE AQUIFER",
-                "Selects the Water Ice Aquifer card from hand to drill more ice.", true));
+            // HGW-318 (Brian 2026-12-24): the aquifer is only offered when an open surveyed ice deposit exists.
+            // Otherwise the card points at what has to happen before the second aquifer can be built.
+            bool openDeposit = isPreviewMode || (col != null && col.HasOpenSurveyedAquiferDeposit());
+            if (openDeposit)
+            {
+                choices.Add(EarlyBuildChoice(col, MainGameBuildingId.Aquifer, "Water Ice Aquifer", "Water Ice Aquifer", "BUILD WATER ICE AQUIFER",
+                    "Selects the Water Ice Aquifer card from hand to drill more ice.", true));
+            }
+            else if (!isPreviewMode && col != null)
+            {
+                if (col.AquiferUnderConstruction())
+                {
+                    bodyText.text = MainGameUiText.SanitizeForTmp(
+                        $"Commander, counting the spare ice the crew can melt, there are about {weeks * 7f:0.#} days of drinking water left.\n\n"
+                        + "A Water Ice Aquifer is already being built. Keep the crew working and make sure it gets power so the new ice starts flowing.");
+                }
+                else if (col.MainGameStep < 4)
+                {
+                    int beds = col.TotalBeds();
+                    int goal = MainGameData.BedsGoal;
+                    bool needMine = col.MainGameStep == 2 && !col.HasFinishedMaterialsMine();
+                    bodyText.text = MainGameUiText.SanitizeForTmp(
+                        $"Commander, counting the spare ice the crew can melt, there are about {weeks * 7f:0.#} days of drinking water left.\n\n"
+                        + "The second ice field stays hidden until the colony is ready for the shuttle crew"
+                        + (needMine ? ": finish a Deep-Core Mining Laser, then reach " : ": reach ")
+                        + $"{goal} beds (Crew Quarters in the Starship or Habitat Domes; {beds} ready). Then Survey Team can find the new ice for the second Water Ice Aquifer.");
+                    if (beds < goal)
+                    {
+                        choices.Add(new ChoiceSpec
+                        {
+                            Label = "FIT CREW QUARTERS IN SHIP",
+                            Caption = $"Opens the Starship interior to fit Crew Quarters ({beds} / {goal} beds ready).",
+                            Interactable = true,
+                            IsPrimary = true,
+                            OnClick = () => OpenStarshipForEvent(col)
+                        });
+                        choices.Add(EarlyBuildChoice(col, MainGameBuildingId.Habitat, "Habitat", "Modular Habitat Dome", "BUILD MODULAR HABITAT DOME",
+                            $"Selects the Modular Habitat Dome card from hand ({beds} / {goal} beds ready).", false));
+                    }
+                }
+                else
+                {
+                    bodyText.text = MainGameUiText.SanitizeForTmp(
+                        $"Commander, counting the spare ice the crew can melt, there are about {weeks * 7f:0.#} days of drinking water left.\n\n"
+                        + "There is no open surveyed ice deposit for another Water Ice Aquifer yet. Play a Survey Team card, paint toward a yellow ?, and press OK to find the second ice field, then build the second aquifer within 3 tiles of it.");
+                }
+            }
             choices.Add(EarlyDeferChoice(col, "KEEP WATCHING FOR NOW", "Closes this warning; it returns later if water keeps falling."));
+        }
+
+        // HGW-318 (Brian 2026-12-24): hydroponics / food heads-up before the hunger crisis card.
+        void BuildHydroponicsWarningContent(MainGameColony col, MainGameDecisionWindowEntry entry, string siteName, List<ChoiceSpec> choices)
+        {
+            artImage.texture = LoadArt("event_art_hunger");
+            kickerText.text = "EARLY WARNING";
+            titleText.text = "FOOD STORES ARE THINNING";
+            siteText.text = MainGameUiText.SanitizeForTmp(siteName);
+            float days = isPreviewMode || col == null ? 8f : col.ActiveFoodRunwayDays();
+            int racks = col != null ? col.HydroCompleteCount() : 0;
+            int greenhouses = col != null ? col.CountFinished(MainGameBuildingId.Greenhouse) : 0;
+            bodyText.text = MainGameUiText.SanitizeForTmp(
+                $"Commander, the stores hold about {days:0.#} days of meals, and what the colony grows is not keeping up with what the crew eats.\n\n"
+                + "Fit Hydroponics Racks in the Starship or build a Solar Greenhouse now, before anyone goes hungry.");
+            statusText.text = MainGameUiText.SanitizeForTmp($"Meals: {(col != null ? col.Rations : 0)}  ·  About {days:0.#} days left  ·  Hydroponics Racks: {racks}  ·  Solar Greenhouses: {greenhouses}");
+
+            bool hasStarship = isPreviewMode || entry.siteIndex == 0;
+            bool rackToFit = isPreviewMode || (col != null && (col.HydroRackStateOf(0) == MainGameHydroRackState.ReadyToFit || col.HydroRackStateOf(1) == MainGameHydroRackState.ReadyToFit));
+            bool rackToUpgrade = col != null && (col.CanUpgradeHydroRack(0) || col.CanUpgradeHydroRack(1));
+            if (hasStarship && rackToFit)
+            {
+                choices.Add(new ChoiceSpec
+                {
+                    Label = "FIT HYDROPONICS RACK IN SHIP",
+                    Caption = $"Opens the Starship interior to fit a Hydroponics Rack ({MainGameData.HydroRackMineralCost} Materials).",
+                    Interactable = true,
+                    IsPrimary = true,
+                    OnClick = () => OpenStarshipForEvent(col)
+                });
+            }
+            choices.Add(EarlyBuildChoice(col, MainGameBuildingId.Greenhouse, "Greenhouse", "Solar Greenhouse", "BUILD SOLAR GREENHOUSE",
+                "Selects the Solar Greenhouse card from your hand (requires Materials & power).", !(hasStarship && rackToFit)));
+            if (hasStarship && !rackToFit && rackToUpgrade)
+            {
+                choices.Add(new ChoiceSpec
+                {
+                    Label = "UPGRADE HYDROPONICS RACK IN SHIP",
+                    Caption = "Opens the Starship interior to upgrade a fitted Hydroponics Rack for more meals.",
+                    Interactable = true,
+                    OnClick = () => OpenStarshipForEvent(col)
+                });
+            }
+            if (hasStarship && !rackToFit && !rackToUpgrade && col != null && col.HydroJobActive)
+            {
+                bodyText.text += MainGameUiText.SanitizeForTmp("\n\nA Hydroponics Rack is already being fitted or upgraded in the Starship.");
+            }
+            choices.Add(EarlyDeferChoice(col, "KEEP WATCHING FOR NOW", "Closes this warning; it returns later if food keeps falling."));
         }
 
         void BuildDustStormContent(MainGameColony col, MainGameDecisionWindowEntry entry, string siteName, List<ChoiceSpec> choices)

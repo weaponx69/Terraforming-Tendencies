@@ -246,6 +246,7 @@ namespace GameDevTV.RTS.Audio
             if (c.EarlyPowerWarningActive(out _)) { reason = "power warning"; return true; }
             if (c.EarlyOxygenWarningActive()) { reason = "oxygen running low"; return true; }
             if (c.EarlyWaterWarningActive()) { reason = "water running low"; return true; }
+            if (c.EarlyHydroponicsWarningActive()) { reason = "food growing short"; return true; }
             foreach (var p in c.Roster)
                 if (p != null && p.Thirsty) { reason = "colonist thirsty"; return true; }
             if (c.Board != null)

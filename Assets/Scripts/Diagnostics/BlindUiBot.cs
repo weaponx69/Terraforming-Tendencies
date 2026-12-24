@@ -501,7 +501,7 @@ namespace GameDevTV.RTS.Diagnostics
             var col = MainGameController.Instance?.Colony;
             if (col != null)
             {
-                if (col.EarlyPowerWarningActive(out _) || col.EarlyOxygenWarningActive() || col.EarlyWaterWarningActive()) return true;
+                if (col.EarlyPowerWarningActive(out _) || col.EarlyOxygenWarningActive() || col.EarlyWaterWarningActive() || col.EarlyHydroponicsWarningActive()) return true;
                 var want = Regex.Match((hint ?? "") + " " + (objective ?? ""), @"\bresearch ([A-Z][A-Za-z\-]+(?: [A-Z][A-Za-z\-]+){0,3})", RegexOptions.IgnoreCase);
                 if (want.Success && col.Research != null && col.Research.Active == MainGameResearchId.None
                     && !Regex.IsMatch(want.Groups[1].Value, @"team|points|lab", RegexOptions.IgnoreCase)) return true;
@@ -1345,7 +1345,7 @@ namespace GameDevTV.RTS.Diagnostics
             // logical affordable action; defer only when nothing constructive is offered. Never sit paused behind a card.
             {
                 var sit = buttons.Where(b => SituationChoice.IsMatch(b.Label ?? "")).ToList();
-                if (sit.Count > 0 && !sit.Any(b => Regex.IsMatch(b.Label, @"RIDE IT OUT|FIT HYDROPONICS|BUILD SOLAR GREENHOUSE|OUTBREAK PROTOCOL|FULL REPAIR|PREPARE BEDS LATER|FIT CREW QUARTERS|BUILD MODULAR HABITAT|KEEP PLAYING", RegexOptions.IgnoreCase)))
+                if (sit.Count > 0 && !sit.Any(b => Regex.IsMatch(b.Label, @"RIDE IT OUT|FIT HYDROPONICS|BUILD SOLAR GREENHOUSE|OUTBREAK PROTOCOL|FULL REPAIR|PREPARE BEDS LATER|KEEP PLAYING", RegexOptions.IgnoreCase)))
                 {
                     string core(Btn b) => SituationChoice.Match(b.Label).Groups[1].Value;
                     bool defer(Btn b) => Regex.IsMatch(core(b), @"LEAVE IT|LATER|FOR NOW|KEEP WATCHING|RIDE IT OUT|CONTINUE OPERATIONS|NOT NOW|IGNORE|DISMISS|^CLOSE$", RegexOptions.IgnoreCase);

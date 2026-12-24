@@ -16,14 +16,16 @@ namespace GameDevTV.RTS.MainGame
         // HGW-313 (Brian 2026-12-23): early-warning situation cards that pause the clock WELL BEFORE a crisis.
         PowerWarning = 7,  // ship battery draining / power deficit / Science Lab without power
         OxygenWarning = 8, // breathable oxygen running low
-        WaterWarning = 9   // drinking water (plus spare ice) running low
+        WaterWarning = 9,  // drinking water (plus spare ice) running low
+        HydroponicsWarning = 10 // HGW-318: food stores / food growing heading low before hunger
     }
 
     /// <summary>HGW-313: early-warning situation cards (power / oxygen / water).</summary>
     public static class MainGameEarlyWarnings
     {
         public static bool IsEarlyWarning(MainGameEventCardKind k) =>
-            k == MainGameEventCardKind.PowerWarning || k == MainGameEventCardKind.OxygenWarning || k == MainGameEventCardKind.WaterWarning;
+            k == MainGameEventCardKind.PowerWarning || k == MainGameEventCardKind.OxygenWarning || k == MainGameEventCardKind.WaterWarning
+            || k == MainGameEventCardKind.HydroponicsWarning;
     }
 
     public enum MainGameEventWindowStyle
@@ -403,6 +405,7 @@ namespace GameDevTV.RTS.MainGame
         public const double EarlyPowerHoursLeft = 48.0;     // ... or under 2 colony days of charge left at the current draw
         public const double EarlyOxygenRunwayWeeks = 3.0;   // warn under 3 weeks of breathable oxygen
         public const float EarlyWaterRunwayWeeks = 3.0f;    // warn under 3 weeks of drinking water (tank + spare ice)
+        public const float EarlyFoodRunwayDays = 10f;       // HGW-318: hydroponics heads-up under 10 colony days of meals (hunger card at 4)
 
         /// <summary>Power early warning: battery draining early, a real power deficit, or a finished Science Lab with no power.</summary>
         public bool EarlyPowerWarningActive(out string why)
@@ -459,6 +462,32 @@ namespace GameDevTV.RTS.MainGame
             return drinkable / weeklyNeed;
         }
 
+        /// <summary>
+        /// HGW-318 (Brian 2026-12-24): food is heading low, or the colony grows less than it eats and has no food
+        /// production being built, well before the hunger crisis card.
+        /// </summary>
+        public bool EarlyHydroponicsWarningActive()
+        {
+            if (ContractCancelled || Roster.Count == 0) return false;
+            float days = ActiveFoodRunwayDays();
+            if (days < 4.0f || AnyColonistHungry()) return false;
+            int weeklyNeed = Math.Max(1, Roster.Count * MainGameData.RationsPerColonistPerDay * (int)MainGameColonyTime.DaysPerWeek);
+            bool growingShort = ForecastFoodYield() < weeklyNeed;
+            if (!growingShort) return days < EarlyFoodRunwayDays;
+            if (days < EarlyFoodRunwayDays) return true;
+            // Growing short but stores still comfortable: only warn when nothing is being built to grow more.
+            if (FoodProductionUnderway()) return false;
+            return days < EarlyFoodRunwayDays * 2f;
+        }
+
+        bool FoodProductionUnderway()
+        {
+            if (HydroJobActive) return true;
+            foreach (var site in Board.Sites)
+                if (site.Id == MainGameBuildingId.Greenhouse) return true;
+            return false;
+        }
+
         public bool EarlyWaterWarningActive()
         {
             if (ContractCancelled || Roster.Count == 0) return false;
@@ -490,6 +519,9 @@ namespace GameDevTV.RTS.MainGame
                 Offer(MainGameEventCardKind.OxygenWarning, (float)(O2Runway() * 7.0 * 24.0));
             if (EarlyWaterWarningActive())
                 Offer(MainGameEventCardKind.WaterWarning, DrinkingWaterRunwayWeeks() * 7f * 24f);
+            // HGW-318: only before the hunger crisis card takes over (under 4 days or anyone hungry).
+            if (EarlyHydroponicsWarningActive() && !HasWindowFor(site, MainGameEventCardKind.Hunger))
+                Offer(MainGameEventCardKind.HydroponicsWarning, ActiveFoodRunwayDays() * 24f);
         }
 
         void EvaluateRemoteSiteTriggers()
@@ -686,6 +718,7 @@ namespace GameDevTV.RTS.MainGame
                     MainGameEventCardKind.PowerWarning => EarlyPowerWarningActive(out _),
                     MainGameEventCardKind.OxygenWarning => EarlyOxygenWarningActive(),
                     MainGameEventCardKind.WaterWarning => EarlyWaterWarningActive(),
+                    MainGameEventCardKind.HydroponicsWarning => EarlyHydroponicsWarningActive() && !HasWindowFor(e.siteIndex, MainGameEventCardKind.Hunger),
                     _ => false
                 };
             }
@@ -904,6 +937,7 @@ namespace GameDevTV.RTS.MainGame
             MainGameEventCardKind.PowerWarning => "ship battery draining",
             MainGameEventCardKind.OxygenWarning => "oxygen running low",
             MainGameEventCardKind.WaterWarning => "water running low",
+            MainGameEventCardKind.HydroponicsWarning => "food growing short",
             _ => "colony alert"
         };
 
@@ -1047,6 +1081,15 @@ namespace GameDevTV.RTS.MainGame
                     reason = $"{MainGameData.Get(id).DisplayName} card is not in your hand right now.";
                     return false;
                 }
+            }
+            // HGW-318 (Brian 2026-12-24): never offer a Water Ice Aquifer from a situation card when there is no open
+            // surveyed ice deposit to put it on (e.g. the second ice has not been surveyed yet).
+            if (id == MainGameBuildingId.Aquifer && !HasOpenSurveyedAquiferDeposit())
+            {
+                reason = AquiferUnderConstruction()
+                    ? "A Water Ice Aquifer is already being built."
+                    : "No open surveyed ice deposit yet. Survey for new ice before building another Water Ice Aquifer.";
+                return false;
             }
             return true;
         }
