@@ -188,6 +188,12 @@ namespace GameDevTV.RTS.MainGame
             var mat = mr.sharedMaterial;
             if (mat.mainTexture is Texture2D albedo)
                 albedo.anisoLevel = Mathf.Clamp(anisoLevel, 1, 16);
+            if (mat.HasProperty("_NormalMap") && mat.GetTexture("_NormalMap") is Texture2D hdrpNrm)
+                hdrpNrm.anisoLevel = Mathf.Clamp(anisoLevel, 1, 16);
+            if (mat.HasProperty("_DetailMap") && mat.GetTexture("_DetailMap") is Texture2D hdrpDet)
+                hdrpDet.anisoLevel = Mathf.Clamp(anisoLevel, 1, 16);
+            if (mat.HasProperty("_MaskMap") && mat.GetTexture("_MaskMap") is Texture2D hdrpMask)
+                hdrpMask.anisoLevel = Mathf.Clamp(anisoLevel, 1, 8);
             if (mat.HasProperty("_BumpMap") && mat.GetTexture("_BumpMap") is Texture2D nrm)
                 nrm.anisoLevel = Mathf.Clamp(anisoLevel, 1, 8);
             if (mat.HasProperty("_DetailAlbedoMap") && mat.GetTexture("_DetailAlbedoMap") is Texture2D det)
@@ -200,6 +206,21 @@ namespace GameDevTV.RTS.MainGame
             if (planet == null || !planet.TryGetComponent<MeshRenderer>(out var mr) || mr.sharedMaterial == null)
                 return;
             var mat = mr.sharedMaterial;
+            if (mat.HasProperty("_DetailAlbedoScale"))
+            {
+                float grit = want >= 2 ? 1.25f : want >= 1 ? 1.05f : 0.85f;
+                mat.SetFloat("_DetailAlbedoScale", grit);
+            }
+            if (mat.HasProperty("_DetailNormalScale"))
+            {
+                float dn = want >= 2 ? 1.25f : want >= 1 ? 1.05f : 0.85f;
+                mat.SetFloat("_DetailNormalScale", dn);
+            }
+            if (mat.HasProperty("_NormalScale"))
+            {
+                float bump = want >= 2 ? 1.65f : want >= 1 ? 1.45f : 1.25f;
+                mat.SetFloat("_NormalScale", bump);
+            }
             if (mat.HasProperty("_DetailAlbedoMapScale"))
             {
                 float grit = want >= 2 ? 1.12f : want >= 1 ? 0.9f : 0.72f;

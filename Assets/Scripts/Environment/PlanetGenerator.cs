@@ -972,14 +972,42 @@ namespace GameDevTV.RTS.Environment
                 if (mat.HasProperty("_UnlitColor")) mat.SetColor("_UnlitColor", tint);
                 else if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", tint);
                 else if (mat.HasProperty("_Color")) mat.SetColor("_Color", tint);
-                if (Config.NormalMap != null && mat.HasProperty("_BumpMap"))
+                if (Config.NormalMap != null)
                 {
                     Config.NormalMap.wrapMode = TextureWrapMode.Repeat;
-                    mat.SetTexture("_BumpMap", Config.NormalMap);
-                    mat.SetTextureScale("_BumpMap", repeat);
-                    mat.EnableKeyword("_NORMALMAP");
-                    if (mat.HasProperty("_BumpScale"))
-                        mat.SetFloat("_BumpScale", mainGameSurface ? 1.34f : 0.65f);
+                    if (mat.HasProperty("_NormalMap"))
+                    {
+                        mat.SetTexture("_NormalMap", Config.NormalMap);
+                        mat.SetTextureScale("_NormalMap", repeat);
+                        if (mat.HasProperty("_NormalMapSpace")) mat.SetFloat("_NormalMapSpace", 0f);
+                        if (mat.HasProperty("_NormalScale"))
+                            mat.SetFloat("_NormalScale", mainGameSurface ? 1.55f : 0.85f);
+                        mat.EnableKeyword("_NORMALMAP");
+                        mat.EnableKeyword("_NORMALMAP_TANGENT_SPACE");
+                    }
+                    else if (mat.HasProperty("_BumpMap"))
+                    {
+                        mat.SetTexture("_BumpMap", Config.NormalMap);
+                        mat.SetTextureScale("_BumpMap", repeat);
+                        mat.EnableKeyword("_NORMALMAP");
+                        if (mat.HasProperty("_BumpScale"))
+                            mat.SetFloat("_BumpScale", mainGameSurface ? 1.34f : 0.65f);
+                    }
+                }
+                if (mat.HasProperty("_MaskMap"))
+                {
+                    var maskTex = Resources.Load<Texture2D>("TT/HDRP_MarsMaskMap");
+                    if (maskTex != null)
+                    {
+                        maskTex.wrapMode = TextureWrapMode.Repeat;
+                        mat.SetTexture("_MaskMap", maskTex);
+                        mat.SetTextureScale("_MaskMap", repeat);
+                        mat.EnableKeyword("_MASKMAP");
+                        if (mat.HasProperty("_AORemapMin")) mat.SetFloat("_AORemapMin", 0.30f);
+                        if (mat.HasProperty("_AORemapMax")) mat.SetFloat("_AORemapMax", 1.0f);
+                        if (mat.HasProperty("_SmoothnessRemapMin")) mat.SetFloat("_SmoothnessRemapMin", 0.03f);
+                        if (mat.HasProperty("_SmoothnessRemapMax")) mat.SetFloat("_SmoothnessRemapMax", 0.10f);
+                    }
                 }
                 if (mat.HasProperty("_Smoothness"))
                     mat.SetFloat("_Smoothness", mainGameSurface ? 0.08f : 0.04f);
@@ -1041,23 +1069,43 @@ namespace GameDevTV.RTS.Environment
 
         void ApplyCloseSand(Material mat)
         {
-            if (Config.DetailAlbedoMap == null || !mat.HasProperty("_DetailAlbedoMap")) return;
-            float tiling = Config.DetailTiling > 1f ? Config.DetailTiling : 32f;
-            if (Application.isPlaying
-                && (GameDevTV.RTS.MainGame.MainGameController.IsActive
-                    || GameDevTV.RTS.MainGame.MainGameController.IsMainGamePlayScene()))
-            {
-                if (TryGetPatchWorldSize(out float patchW, out _))
-                    tiling *= Mathf.Clamp(patchW / 512f, 1f, 4f);
-            }
-
-            var repeat = new Vector2(tiling, tiling);
-            Config.DetailAlbedoMap.wrapMode = TextureWrapMode.Repeat;
-            mat.SetTexture("_DetailAlbedoMap", Config.DetailAlbedoMap);
-            mat.SetTextureScale("_DetailAlbedoMap", repeat);
             bool mainGameSurface = Application.isPlaying
                 && (GameDevTV.RTS.MainGame.MainGameController.IsActive
                     || GameDevTV.RTS.MainGame.MainGameController.IsMainGamePlayScene());
+            float tiling = Config.DetailTiling > 1f ? Config.DetailTiling : 32f;
+            if (mainGameSurface && TryGetPatchWorldSize(out float patchW, out _))
+                tiling *= Mathf.Clamp(patchW / 512f, 1f, 4f);
+            var repeat = new Vector2(tiling, tiling);
+
+            // HDRP/Lit uses a single packed RGBA _DetailMap (R=Albedo, G=NormalY, B=Smoothness, A=NormalX).
+            if (mat.HasProperty("_DetailMap"))
+            {
+                var detailTex = Resources.Load<Texture2D>("TT/HDRP_MarsDetailMap");
+                if (detailTex != null)
+                {
+                    detailTex.wrapMode = TextureWrapMode.Repeat;
+                    detailTex.anisoLevel = 16;
+                    detailTex.filterMode = FilterMode.Trilinear;
+                    mat.SetTexture("_DetailMap", detailTex);
+                    mat.SetTextureScale("_DetailMap", repeat);
+                    if (mat.HasProperty("_UVDetail")) mat.SetFloat("_UVDetail", 0f);
+                    if (mat.HasProperty("_UVDetailsMappingMask"))
+                        mat.SetVector("_UVDetailsMappingMask", new Vector4(1f, 0f, 0f, 0f));
+                    if (mat.HasProperty("_DetailAlbedoScale"))
+                        mat.SetFloat("_DetailAlbedoScale", mainGameSurface ? 1.15f : 1.0f);
+                    if (mat.HasProperty("_DetailNormalScale"))
+                        mat.SetFloat("_DetailNormalScale", mainGameSurface ? 1.15f : 0.85f);
+                    if (mat.HasProperty("_DetailSmoothnessScale"))
+                        mat.SetFloat("_DetailSmoothnessScale", 0.35f);
+                    mat.EnableKeyword("_DETAIL_MAP");
+                    return;
+                }
+            }
+
+            if (Config.DetailAlbedoMap == null || !mat.HasProperty("_DetailAlbedoMap")) return;
+            Config.DetailAlbedoMap.wrapMode = TextureWrapMode.Repeat;
+            mat.SetTexture("_DetailAlbedoMap", Config.DetailAlbedoMap);
+            mat.SetTextureScale("_DetailAlbedoMap", repeat);
             if (mat.HasProperty("_DetailAlbedoMapScale"))
                 mat.SetFloat("_DetailAlbedoMapScale", mainGameSurface ? 0.78f : 1f);
             if (Config.DetailNormalMap != null && mat.HasProperty("_DetailNormalMap"))
