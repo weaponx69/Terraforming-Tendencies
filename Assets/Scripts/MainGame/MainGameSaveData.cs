@@ -333,6 +333,11 @@ namespace GameDevTV.RTS.MainGame
         public int processingPendingMode = -1;
         public float processingRetargetHoursLeft;
         public string processingTradeoffLine = "";
+        // 4X eXploit slice 2 (M86/M87): default 0 in older saves.
+        public int corporateOrdersLogged;
+        public int corporatePowerCores;
+        public int corporateRelayNodes;
+        public float waterPumpStallCooldownHours;
         // Card hazards (PK Card disasters). hazardsSaved is false in older saves.
         public bool hazardsSaved;
         public int hazardPauseShifts;

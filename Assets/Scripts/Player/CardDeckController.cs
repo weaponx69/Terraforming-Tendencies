@@ -863,6 +863,23 @@ namespace GameDevTV.RTS.Player
                     next.Add(match);
             }
 
+            // M85 Moderate Heater (terraform warming goal offer, after Keep Playing) & M86 Water Pump (water goal > 5%).
+            if (!cancelled && colony != null)
+            {
+                if (colony.ModerateHeaterUnlocked)
+                {
+                    var hc = MainGameExploitBuildings.CardFor(MainGameBuildingId.ModerateHeater);
+                    if (hc != null && hc.buildingToUnlock != null) BlueprintDraftManager.RegisterBuildingSO(hc.buildingToUnlock);
+                    if (hc != null && !next.Contains(hc)) next.Add(hc);
+                }
+                if (colony.WaterPumpUnlocked)
+                {
+                    var pc = MainGameExploitBuildings.CardFor(MainGameBuildingId.WaterPump);
+                    if (pc != null && pc.buildingToUnlock != null) BlueprintDraftManager.RegisterBuildingSO(pc.buildingToUnlock);
+                    if (pc != null && !next.Contains(pc)) next.Add(pc);
+                }
+            }
+
             // Typed mines for Survey-uncovered deposits (individual resources).
             // Step 1: keep the hand on the Ice Aquifer — iron/gas mines confuse that beat.
             bool deferTypedMines = DeferTypedMines(colony);
@@ -963,6 +980,8 @@ namespace GameDevTV.RTS.Player
             MainGameBuildingId.PowerCable => EnsureStarterCardSafe<UnlockBuildingCardSO>("Cards/PowerCableCard"),
             MainGameBuildingId.GhgFactory => EnsureStarterCardSafe<UnlockBuildingCardSO>("Cards/GHGFactoryCard"),
             MainGameBuildingId.WasteRecycler => EnsureStarterCardSafe<UnlockBuildingCardSO>("Cards/WasteRecyclerCard"),
+            MainGameBuildingId.ModerateHeater => MainGameExploitBuildings.CardFor(MainGameBuildingId.ModerateHeater),
+            MainGameBuildingId.WaterPump => MainGameExploitBuildings.CardFor(MainGameBuildingId.WaterPump),
             _ => null
         };
 

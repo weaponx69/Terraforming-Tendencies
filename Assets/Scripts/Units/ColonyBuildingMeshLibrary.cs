@@ -41,6 +41,8 @@ namespace GameDevTV.RTS.Units
                 case "CO2 Collector": GasWell(d); break;
                 case "GHG Factory": Factory(d); break;
                 case "Waste Recycler": WasteRecycler(d); break; // PK item 67
+                case "Moderate Heater": ModerateHeater(d); break; // M85
+                case "Water Pump": WaterPump(d); break; // M86
                 case "Carbon Dioxide Import Laser": ImportLaser(d); break;
                 case "Atmospheric Condenser":
                 case "Sabatier Plant": Condenser(d); break;
@@ -207,6 +209,84 @@ namespace GameDevTV.RTS.Units
                 if (mesh == null || filter.sharedMesh == mesh) continue;
                 filter.sharedMesh = mesh;
             }
+        }
+
+        /// <summary>M85: Moderate Heater — industrial thermal-stack array with twin heat-exchange towers, radiator fin banks, and amber vents.</summary>
+        static void ModerateHeater(Draft d)
+        {
+            d.Box(new Vector3(0f, 0.05f, 0f), new Vector3(3.4f, 0.10f, 3.0f), Hull);
+            // Twin thermal-exchange towers
+            d.Cylinder(new Vector3(-0.85f, 1.35f, -0.55f), 0.42f, 2.5f, 12, Vector3.up, Steel);
+            d.Cylinder(new Vector3(0.85f, 1.35f, -0.55f), 0.42f, 2.5f, 12, Vector3.up, Steel);
+            d.Cylinder(new Vector3(-0.85f, 2.66f, -0.55f), 0.48f, 0.16f, 12, Vector3.up, Trim);
+            d.Cylinder(new Vector3(0.85f, 2.66f, -0.55f), 0.48f, 0.16f, 12, Vector3.up, Trim);
+            // Central insulated manifold box
+            d.Box(new Vector3(0f, 0.72f, 0.35f), new Vector3(2.4f, 1.15f, 1.1f), Hull);
+            // Front radiator fin bank
+            for (int i = 0; i < 6; i++)
+            {
+                float x = -1.0f + i * 0.40f;
+                d.Box(new Vector3(x, 0.80f, 1.05f), new Vector3(0.08f, 0.95f, 0.38f), Trim);
+            }
+            // Cross-manifold pipes
+            d.Beam(new Vector3(-0.85f, 1.45f, -0.55f), new Vector3(0.85f, 1.45f, -0.55f), 0.14f, Steel);
+            d.Box(new Vector3(0f, 1.38f, 0.35f), new Vector3(1.5f, 0.18f, 0.65f), Pit);
+        }
+
+        /// <summary>M86: Water Pump — matte industrial meltwater pump station with intake manifold, twin surge tanks, and piping.</summary>
+        static void WaterPump(Draft d)
+        {
+            d.Box(new Vector3(0f, 0.05f, 0f), new Vector3(3.4f, 0.10f, 3.0f), Hull);
+            // Twin horizontal surge tanks
+            d.Cylinder(new Vector3(-0.75f, 0.78f, -0.45f), 0.48f, 2.1f, 14, Vector3.forward, Hull);
+            d.Cylinder(new Vector3(0.75f, 0.78f, -0.45f), 0.48f, 2.1f, 14, Vector3.forward, Hull);
+            // Steel cradle bands
+            d.Box(new Vector3(-0.75f, 0.32f, -0.95f), new Vector3(1.0f, 0.42f, 0.22f), Steel);
+            d.Box(new Vector3(-0.75f, 0.32f, 0.05f), new Vector3(1.0f, 0.42f, 0.22f), Steel);
+            d.Box(new Vector3(0.75f, 0.32f, -0.95f), new Vector3(1.0f, 0.42f, 0.22f), Steel);
+            d.Box(new Vector3(0.75f, 0.32f, 0.05f), new Vector3(1.0f, 0.42f, 0.22f), Steel);
+            // Front impeller pump house & intake manifold
+            d.Box(new Vector3(0f, 0.58f, 1.15f), new Vector3(2.2f, 0.85f, 0.82f), Steel);
+            d.Cylinder(new Vector3(0f, 1.18f, 1.15f), 0.32f, 0.45f, 12, Vector3.up, Trim);
+            d.Beam(new Vector3(-0.75f, 0.82f, 0.58f), new Vector3(-0.35f, 0.82f, 1.15f), 0.14f, Trim);
+            d.Beam(new Vector3(0.75f, 0.82f, 0.58f), new Vector3(0.35f, 0.82f, 1.15f), 0.14f, Trim);
+            // Status cabinet
+            d.Box(new Vector3(1.42f, 0.65f, 0.92f), new Vector3(0.42f, 1.05f, 0.35f), Steel);
+            d.Box(new Vector3(1.42f, 0.92f, 1.11f), new Vector3(0.16f, 0.16f, 0.04f), Glass);
+        }
+
+        static Mesh moderateHeaterShared;
+        static Mesh waterPumpShared;
+
+        public static Mesh ModerateHeaterMesh => moderateHeaterShared ??= Build("Moderate Heater");
+        public static Mesh WaterPumpMesh => waterPumpShared ??= Build("Water Pump");
+
+        public static void ApplyModerateHeater(UnityEngine.GameObject root)
+        {
+            if (root == null) return;
+            foreach (var filter in root.GetComponentsInChildren<UnityEngine.MeshFilter>(true))
+            {
+                if (filter == null || filter.gameObject.name != "Building Mesh") continue;
+                var mesh = ModerateHeaterMesh;
+                if (mesh == null || filter.sharedMesh == mesh) continue;
+                filter.sharedMesh = mesh;
+            }
+            foreach (var tmp in root.GetComponentsInChildren<TMPro.TMP_Text>(true))
+                if (tmp != null && !string.IsNullOrEmpty(tmp.text)) tmp.text = "MODERATE HEATER";
+        }
+
+        public static void ApplyWaterPump(UnityEngine.GameObject root)
+        {
+            if (root == null) return;
+            foreach (var filter in root.GetComponentsInChildren<UnityEngine.MeshFilter>(true))
+            {
+                if (filter == null || filter.gameObject.name != "Building Mesh") continue;
+                var mesh = WaterPumpMesh;
+                if (mesh == null || filter.sharedMesh == mesh) continue;
+                filter.sharedMesh = mesh;
+            }
+            foreach (var tmp in root.GetComponentsInChildren<TMPro.TMP_Text>(true))
+                if (tmp != null && !string.IsNullOrEmpty(tmp.text)) tmp.text = "WATER PUMP";
         }
 
         static void ImportLaser(Draft d)

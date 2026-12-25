@@ -140,9 +140,16 @@ namespace GameDevTV.RTS.MainGame
             }
             else if (building != null && WindTurbineMeshBuilder.IsWindBuilding(building.BuildingSO))
                 WindTurbineMeshBuilder.Apply(gameObject);
-            if (building != null && building.ResolvedBuildingSO != null
-                && (building.ResolvedBuildingSO.Name ?? "").IndexOf("Waste Recycler", System.StringComparison.OrdinalIgnoreCase) >= 0)
-                GameDevTV.RTS.Units.ColonyBuildingMeshLibrary.ApplyWasteRecycler(gameObject); // PK item 67
+            if (building != null && building.ResolvedBuildingSO != null)
+            {
+                string bName = building.ResolvedBuildingSO.Name ?? "";
+                if (bName.IndexOf("Waste Recycler", System.StringComparison.OrdinalIgnoreCase) >= 0)
+                    GameDevTV.RTS.Units.ColonyBuildingMeshLibrary.ApplyWasteRecycler(gameObject); // PK item 67
+                else if (bName.IndexOf("Moderate Heater", System.StringComparison.OrdinalIgnoreCase) >= 0)
+                    GameDevTV.RTS.Units.ColonyBuildingMeshLibrary.ApplyModerateHeater(gameObject); // M85
+                else if (bName.IndexOf("Water Pump", System.StringComparison.OrdinalIgnoreCase) >= 0)
+                    GameDevTV.RTS.Units.ColonyBuildingMeshLibrary.ApplyWaterPump(gameObject); // M86
+            }
             ApplyHaul();
             ConstructionScaffold.Ensure(transform);
 
@@ -529,9 +536,16 @@ namespace GameDevTV.RTS.MainGame
                             WaterIceAquiferMeshBuilder.Apply(building.gameObject);
                         else if (WindTurbineMeshBuilder.IsWindBuilding(building.BuildingSO))
                             WindTurbineMeshBuilder.Apply(building.gameObject);
-                        if (building.ResolvedBuildingSO != null
-                            && (building.ResolvedBuildingSO.Name ?? "").IndexOf("Waste Recycler", System.StringComparison.OrdinalIgnoreCase) >= 0)
-                            GameDevTV.RTS.Units.ColonyBuildingMeshLibrary.ApplyWasteRecycler(building.gameObject); // PK item 67
+                        if (building.ResolvedBuildingSO != null)
+                        {
+                            string bName = building.ResolvedBuildingSO.Name ?? "";
+                            if (bName.IndexOf("Waste Recycler", System.StringComparison.OrdinalIgnoreCase) >= 0)
+                                GameDevTV.RTS.Units.ColonyBuildingMeshLibrary.ApplyWasteRecycler(building.gameObject); // PK item 67
+                            else if (bName.IndexOf("Moderate Heater", System.StringComparison.OrdinalIgnoreCase) >= 0)
+                                GameDevTV.RTS.Units.ColonyBuildingMeshLibrary.ApplyModerateHeater(building.gameObject); // M85
+                            else if (bName.IndexOf("Water Pump", System.StringComparison.OrdinalIgnoreCase) >= 0)
+                                GameDevTV.RTS.Units.ColonyBuildingMeshLibrary.ApplyWaterPump(building.gameObject); // M86
+                        }
                     }
                     finally
                     {

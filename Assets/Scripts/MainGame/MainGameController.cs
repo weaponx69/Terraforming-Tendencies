@@ -1561,6 +1561,10 @@ namespace GameDevTV.RTS.MainGame
             if (wasteCard != null) Add(wasteCard.buildingToUnlock);
             var aquiferCard = Resources.Load<GameDevTV.RTS.Player.UnlockBuildingCardSO>("Cards/WaterIceAquiferCard");
             if (aquiferCard != null) Add(aquiferCard.buildingToUnlock);
+            var heaterCard = MainGameExploitBuildings.CardFor(MainGameBuildingId.ModerateHeater);
+            if (heaterCard != null) Add(heaterCard.buildingToUnlock);
+            var pumpCard = MainGameExploitBuildings.CardFor(MainGameBuildingId.WaterPump);
+            if (pumpCard != null) Add(pumpCard.buildingToUnlock);
             return defs;
         }
 

@@ -90,6 +90,16 @@ namespace GameDevTV.RTS.MainGame
                 id = MainGameBuildingId.WasteRecycler;
                 return true;
             }
+            if (n.IndexOf("Moderate Heater", StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                id = MainGameBuildingId.ModerateHeater;
+                return true;
+            }
+            if (n.IndexOf("Water Pump", StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                id = MainGameBuildingId.WaterPump;
+                return true;
+            }
             // PK 26: research-tree buildings before the generic checks below.
             if (n.IndexOf("Science Lab", StringComparison.OrdinalIgnoreCase) >= 0)
             {

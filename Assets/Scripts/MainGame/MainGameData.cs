@@ -109,6 +109,8 @@ namespace GameDevTV.RTS.MainGame
             MainGameBuildingId.Commons => 6, // Brian t736u, was 12
             MainGameBuildingId.GhgFactory => GhgFactoryPowerKw,
             MainGameBuildingId.WasteRecycler => WasteRecyclerPowerKw,
+            MainGameBuildingId.ModerateHeater => ModerateHeaterPowerKw,
+            MainGameBuildingId.WaterPump => WaterPumpPowerKw,
             _ => 0
         };
 
@@ -372,6 +374,17 @@ namespace GameDevTV.RTS.MainGame
         public const int WasteRecyclerPerDay = 20;
         public const int WasteRecyclerMineralCost = 14;
         public const int WasteRecyclerPowerKw = 4;
+        // ── M85 Moderate Heater & M86 Water Pump (4X eXploit slice) ──
+        public const int ModerateHeaterMineralCost = 18;
+        public const int ModerateHeaterBuildWeeks = 2;
+        public const int ModerateHeaterPowerKw = 8;
+        public const float ModerateHeaterHeatTier0 = 3f;
+        public const float ModerateHeaterHeatUpgrade = 1.5f;
+        public const int WaterPumpMineralCost = 22;
+        public const int WaterPumpBuildWeeks = 2;
+        public const int WaterPumpPowerKw = 7;
+        public const float WaterPumpMeltTier0 = 0.09f;
+        public const float WaterPumpMeltUpgrade = 0.045f;
         public const int WasteStorage = 40;
         public const int WasteMoraleLossPerDay = 2;
         /// <summary>Weeks in a row over waste storage before someone falls sick for a week.</summary>
@@ -415,6 +428,8 @@ namespace GameDevTV.RTS.MainGame
             MainGameBuildingId.PowerCable => new(id, "Power Cable", PowerCableBuildWeeks, 0, 0, false, 0, 0, 0),
             MainGameBuildingId.GhgFactory => new(id, "Greenhouse-Gas Factory", GhgFactoryBuildWeeks, 0, 0, true, 0, 0, 0),
             MainGameBuildingId.WasteRecycler => new(id, "Waste Recycler", 2, 0, 0, true, 0, 0, 0),
+            MainGameBuildingId.ModerateHeater => new(id, "Moderate Heater", ModerateHeaterBuildWeeks, 0, 0, true, 0, 0, 0),
+            MainGameBuildingId.WaterPump => new(id, "Water Pump", WaterPumpBuildWeeks, 0, 0, true, 0, 0, 0),
             _ => new(MainGameBuildingId.None, "", 0, 0, 0, false, 0, 0, 0)
         };
 
@@ -462,6 +477,8 @@ namespace GameDevTV.RTS.MainGame
             MainGameBuildingId.Co2Collector => 8f,
             MainGameBuildingId.SabatierPlant => 8f,
             MainGameBuildingId.WasteRecycler => 8f,
+            MainGameBuildingId.ModerateHeater => 8f,
+            MainGameBuildingId.WaterPump => 8f,
             _ => 0f
         };
 
@@ -513,6 +530,8 @@ namespace GameDevTV.RTS.MainGame
             MainGameBuildingId.PowerCable => PowerCableMineralCost,
             MainGameBuildingId.GhgFactory => GhgFactoryMineralCost,
             MainGameBuildingId.WasteRecycler => WasteRecyclerMineralCost,
+            MainGameBuildingId.ModerateHeater => ModerateHeaterMineralCost,
+            MainGameBuildingId.WaterPump => WaterPumpMineralCost,
             _ => 0
         };
 
@@ -575,6 +594,8 @@ namespace GameDevTV.RTS.MainGame
             || id == MainGameBuildingId.Habitat
             || id == MainGameBuildingId.WindTurbine
             || id == MainGameBuildingId.Greenhouse
-            || id == MainGameBuildingId.Commons;
+            || id == MainGameBuildingId.Commons
+            || id == MainGameBuildingId.ModerateHeater
+            || id == MainGameBuildingId.WaterPump;
     }
 }

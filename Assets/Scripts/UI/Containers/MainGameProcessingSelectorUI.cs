@@ -122,7 +122,7 @@ namespace GameDevTV.RTS.MainGame
             var prt = panel.GetComponent<RectTransform>();
             prt.anchorMin = prt.anchorMax = new Vector2(0.5f, 0.5f);
             prt.sizeDelta = new Vector2(700f, 560f);
-            prt.anchoredPosition = new Vector2(150f, 30f);
+            prt.anchoredPosition = new Vector2(150f, 100f);
             panel.GetComponent<Image>().color = Navy;
             var outline = panel.AddComponent<Outline>();
             outline.effectColor = new Color(0.95f, 0.55f, 0.20f, 1f);

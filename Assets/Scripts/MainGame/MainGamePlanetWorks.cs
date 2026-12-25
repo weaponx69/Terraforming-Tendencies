@@ -770,6 +770,7 @@ namespace GameDevTV.RTS.MainGame
             {
                 float t = MainGameWorksData.BaseTemperature;
                 t += MainGameWorksData.GreenhouseFactoryHeat * ActiveGhgFactoryCount;
+                t += ModerateHeaterHeatTotal; // M85: powered Moderate Heaters (+3C..+6C each)
                 t += RemoteRigHeat; // Slice 2: supported remote warming rigs at outposts
                 if (Built(MainGamePlanetProject.NanorodLoft) > 0) t += MainGameWorksData.NanorodHeat;
                 t += MainGameWorksData.MirrorHeat * Math.Min(Built(MainGamePlanetProject.OrbitalMirror), MainGameWorksData.MirrorMax);
@@ -1339,7 +1340,8 @@ namespace GameDevTV.RTS.MainGame
             float ramp = Mathf.Clamp(1f + PlanetTemperature / 15f, 1f, 2f);
             return (MainGameWorksData.MeltBase
                 + MainGameWorksData.MeltPerPolarCamp * FoundedPolarCamps(true)
-                + MainGameWorksData.MeltPerPermafrostSite * Built(MainGamePlanetProject.PermafrostDistribution)) * ramp;
+                + MainGameWorksData.MeltPerPermafrostSite * Built(MainGamePlanetProject.PermafrostDistribution)
+                + WaterPumpMeltBonusHere) * ramp;
         }
 
         float SoilCleanRate(bool skip)

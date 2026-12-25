@@ -516,6 +516,8 @@ namespace GameDevTV.RTS.MainGame
             // PK 32 (b): a scrammed reactor makes nothing until an Engineer restarts it.
             if (t.ScramLeft > 0 && MainGameColony.IsReactor(t.Building)) return 0;
             int power = MainGameData.Get(t.Building).PowerOutput;
+            if (t.Building == MainGameBuildingId.CommandPost)
+                power += CorporateAuxiliaryPowerKw; // M87: Corporate Auxiliary Power Cores & Relay Nodes
             if (t.Building == MainGameBuildingId.Solar || t.Building == MainGameBuildingId.WindTurbine)
                 power += MainGameData.PowerUpgradeOutput * ClampedTier(t.UpgradeTier);
             // Breakdown decision events: a jury-rigged generator makes half power until fully repaired.
@@ -545,6 +547,8 @@ namespace GameDevTV.RTS.MainGame
                 MainGameBuildingId.Solar or MainGameBuildingId.WindTurbine => $"{PowerFor(t)} power",
                 MainGameBuildingId.Oxygen => $"{MainGameColony.PerDay(OxygenProducedFor(t))} air a day (ice use stays {MainGameColony.PerDay(IceConsumedFor(t))} a day)",
                 MainGameBuildingId.WasteRecycler => $"+{MainGameData.WasteRecyclerPerDay} waste a day while powered", // PK item 67
+                MainGameBuildingId.ModerateHeater => $"+{ModerateHeaterHeatFor(t):0.0}°C warming target while powered ({MainGameData.ModerateHeaterPowerKw} kW)", // M85
+                MainGameBuildingId.WaterPump => $"+{WaterPumpMeltFor(t):0.00}% meltwater/shift while staffed & powered", // M86
                 _ => "tier " + t.UpgradeTier
             };
         }

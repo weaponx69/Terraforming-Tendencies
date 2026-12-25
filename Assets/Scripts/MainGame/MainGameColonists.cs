@@ -590,6 +590,7 @@ namespace GameDevTV.RTS.MainGame
             MainGameBuildingId.Co2Collector => Co2Operator,
             MainGameBuildingId.ScienceLab => LabOperator,
             MainGameBuildingId.SabatierPlant => SabatierOperator,
+            MainGameBuildingId.WaterPump => ColonistTrait.Engineer | ColonistTrait.Generalist,
             _ => ColonistTrait.None
         };
 
@@ -836,6 +837,7 @@ namespace GameDevTV.RTS.MainGame
             PromoteQualifiedOverSubstitutes(); // Brian 2026-12-20: qualified colonists stay preferred
             StaffOperators(MainGameBuildingId.Oxygen);
             StaffOperators(MainGameBuildingId.Greenhouse);
+            StaffOperators(MainGameBuildingId.WaterPump);
             StaffHydroRack();
             TryCrewHydroFit(log);
             // Card hazards: a broken building gets a free Engineer or Builder before new construction.

@@ -88,6 +88,7 @@ namespace GameDevTV.RTS.MainGame
                 TickRemoteWarmingRigs(); // Slice 2: remote warming rig construction runs in continuous hours
                 TickCampAutoModeHour(); // Slice 3: per-camp AUTO mode routine upkeep, repairs & convoys in continuous hours
                 TickExploitHour(); // M83: processing retarget timer + sulfate baking, continuous hours
+                TickHeaterAndPumpHour(); // M85/M86: Moderate Heater warming + Water Pump melt + stalled-melt voice
             }
             finally { SettleScale = 1f; }
         }
