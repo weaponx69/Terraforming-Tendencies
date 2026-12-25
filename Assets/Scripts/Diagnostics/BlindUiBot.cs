@@ -1013,7 +1013,7 @@ namespace GameDevTV.RTS.Diagnostics
                 return ClickButton(keep, "prologue complete -> keep playing");
             }
             // Planet Map: found polar camps and start terraforming projects instead of opening & closing immediately.
-            bool wantsPolarCamp = Regex.IsMatch((hint ?? "") + " " + (objective ?? ""), @"found a polar camp|polar camp|found camp|release polar co2|polar co2 release", RegexOptions.IgnoreCase);
+            bool wantsPolarCamp = Regex.IsMatch((hint ?? "") + " " + (objective ?? "") + " " + (stickyHint ?? ""), @"found a polar camp|polar camp|found camp|release polar co2|polar co2 release", RegexOptions.IgnoreCase);
             bool researchOpen = Regex.IsMatch(allText, @"Research tree|Tap a project to begin", RegexOptions.IgnoreCase);
             // Objective says "Research <project> ... in the Science Lab": open the Research card and start that project.
             var wantResearch = Regex.Match((hint ?? "") + " " + (objective ?? ""), @"\b[Rr]esearch ([A-Z][A-Za-z\-]+(?: [A-Z][A-Za-z\-]+){0,3})");
@@ -1305,7 +1305,7 @@ namespace GameDevTV.RTS.Diagnostics
                     foreach (var pb in buttons)
                     {
                         string head = Regex.Split(Regex.Replace(pb.Label, "<[^>]+>", ""), @"\s[—\-–(|:]\s?|\n|\|")[0].Trim();
-                        if (head.Length < 5 || LabelIs(head, "Close map") || LabelIs(head, "How to win")) continue;
+                        if (head.Length < 5 || LabelIs(head, "Close map") || LabelIs(head, "How to win") || head.StartsWith("DO THIS", StringComparison.OrdinalIgnoreCase)) continue;
                         if (want.IndexOf(head, StringComparison.OrdinalIgnoreCase) < 0) continue;
                         string key = "map:" + head;
                         if (cardCooldownReal.TryGetValue(key, out float until) && Time.realtimeSinceStartup < until) continue;
