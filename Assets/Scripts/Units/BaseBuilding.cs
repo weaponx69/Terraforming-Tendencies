@@ -368,6 +368,17 @@ namespace GameDevTV.RTS.Units
             }
         }
 
+        /// <summary>M85/M86: swap cloned GHG Factory / Waste Recycler meshes and nameplates for the heater and pump.</summary>
+        void ApplyExploitBuildingMeshes()
+        {
+            var def = ResolvedBuildingSO;
+            string n = def != null ? ((def.Name ?? def.name) ?? "") : "";
+            if (n.IndexOf("Moderate Heater", System.StringComparison.OrdinalIgnoreCase) >= 0)
+                ColonyBuildingMeshLibrary.ApplyModerateHeater(gameObject);
+            else if (n.IndexOf("Water Pump", System.StringComparison.OrdinalIgnoreCase) >= 0)
+                ColonyBuildingMeshLibrary.ApplyWaterPump(gameObject);
+        }
+
         /// <summary>PK item 67: true for the dedicated Waste Recycler definition.</summary>
         static bool IsWasteRecyclerDef(BuildingSO def) =>
             def != null && ((def.Name ?? def.name) ?? "").IndexOf("Waste Recycler", System.StringComparison.OrdinalIgnoreCase) >= 0;
@@ -383,6 +394,7 @@ namespace GameDevTV.RTS.Units
                 WindTurbineMeshBuilder.Apply(gameObject);
             if (IsWasteRecyclerDef(ResolvedBuildingSO)) // PK item 67
                 ColonyBuildingMeshLibrary.ApplyWasteRecycler(gameObject);
+            ApplyExploitBuildingMeshes();
 
             // Automatically attach damaged status indicator programmatically
             if (gameObject.GetComponent<GameDevTV.RTS.UI.Components.DamagedIndicator>() == null)
@@ -1515,6 +1527,7 @@ namespace GameDevTV.RTS.Units
                 WindTurbineMeshBuilder.Apply(gameObject);
             if (IsWasteRecyclerDef(ResolvedBuildingSO)) // PK item 67: placement ghost
                 ColonyBuildingMeshLibrary.ApplyWasteRecycler(gameObject);
+            ApplyExploitBuildingMeshes();
 
             SuppressNavMeshCarving();
 

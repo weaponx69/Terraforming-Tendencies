@@ -211,48 +211,125 @@ namespace GameDevTV.RTS.Units
             }
         }
 
-        /// <summary>M85: Moderate Heater — industrial thermal-stack array with twin heat-exchange towers, radiator fin banks, and amber vents.</summary>
+        /// <summary>M85: Moderate Heater — hard-sci-fi thermal plant on a compact dark skid (no flat ground pad).</summary>
         static void ModerateHeater(Draft d)
         {
-            d.Box(new Vector3(0f, 0.05f, 0f), new Vector3(3.4f, 0.10f, 3.0f), Hull);
-            // Twin thermal-exchange towers
-            d.Cylinder(new Vector3(-0.85f, 1.35f, -0.55f), 0.42f, 2.5f, 12, Vector3.up, Steel);
-            d.Cylinder(new Vector3(0.85f, 1.35f, -0.55f), 0.42f, 2.5f, 12, Vector3.up, Steel);
-            d.Cylinder(new Vector3(-0.85f, 2.66f, -0.55f), 0.48f, 0.16f, 12, Vector3.up, Trim);
-            d.Cylinder(new Vector3(0.85f, 2.66f, -0.55f), 0.48f, 0.16f, 12, Vector3.up, Trim);
-            // Central insulated manifold box
-            d.Box(new Vector3(0f, 0.72f, 0.35f), new Vector3(2.4f, 1.15f, 1.1f), Hull);
-            // Front radiator fin bank
-            for (int i = 0; i < 6; i++)
+            // Compact dark structural skid and corner feet, sitting on the terrain.
+            d.Box(new Vector3(-1.18f, 0.07f, 0.02f), new Vector3(0.20f, 0.14f, 2.55f), Pit);
+            d.Box(new Vector3(1.18f, 0.07f, 0.02f), new Vector3(0.20f, 0.14f, 2.55f), Pit);
+            d.Box(new Vector3(0f, 0.06f, -1.12f), new Vector3(2.55f, 0.12f, 0.20f), Pit);
+            d.Box(new Vector3(0f, 0.06f, 1.16f), new Vector3(2.55f, 0.12f, 0.20f), Pit);
+            d.Box(new Vector3(-1.18f, 0.10f, -1.12f), new Vector3(0.34f, 0.20f, 0.34f), Steel);
+            d.Box(new Vector3(1.18f, 0.10f, -1.12f), new Vector3(0.34f, 0.20f, 0.34f), Steel);
+            d.Box(new Vector3(-1.18f, 0.10f, 1.16f), new Vector3(0.34f, 0.20f, 0.34f), Steel);
+            d.Box(new Vector3(1.18f, 0.10f, 1.16f), new Vector3(0.34f, 0.20f, 0.34f), Steel);
+
+            // Modular main housing with weathered aerospace armor and ribbed panels.
+            d.Box(new Vector3(-0.22f, 0.86f, -0.28f), new Vector3(2.05f, 1.42f, 1.48f), Steel);
+            d.Box(new Vector3(-0.22f, 0.88f, 0.50f), new Vector3(1.82f, 1.12f, 0.07f), Hull);
+            d.Box(new Vector3(-1.28f, 0.88f, -0.28f), new Vector3(0.07f, 1.12f, 1.22f), Hull);
+            d.Box(new Vector3(0.84f, 0.88f, -0.28f), new Vector3(0.07f, 1.12f, 1.22f), Hull);
+            for (int i = 0; i < 5; i++)
             {
-                float x = -1.0f + i * 0.40f;
-                d.Box(new Vector3(x, 0.80f, 1.05f), new Vector3(0.08f, 0.95f, 0.38f), Trim);
+                float x = -0.98f + i * 0.38f;
+                d.Box(new Vector3(x, 0.88f, 0.55f), new Vector3(0.06f, 1.16f, 0.05f), Steel);
             }
-            // Cross-manifold pipes
-            d.Beam(new Vector3(-0.85f, 1.45f, -0.55f), new Vector3(0.85f, 1.45f, -0.55f), 0.14f, Steel);
-            d.Box(new Vector3(0f, 1.38f, 0.35f), new Vector3(1.5f, 0.18f, 0.65f), Pit);
+            d.Box(new Vector3(-0.22f, 1.62f, -0.28f), new Vector3(2.22f, 0.12f, 1.64f), Steel);
+            // Angled roof armor.
+            d.OrientedBox(new Vector3(-0.22f, 1.78f, -0.62f), new Vector3(2.05f, 0.08f, 0.72f), Quaternion.Euler(-22f, 0f, 0f), Hull);
+            d.OrientedBox(new Vector3(-0.22f, 1.78f, 0.08f), new Vector3(2.05f, 0.08f, 0.72f), Quaternion.Euler(22f, 0f, 0f), Hull);
+
+            // Front radiator fin bank with warm amber glow between louvered fins.
+            d.Box(new Vector3(-0.22f, 0.78f, 1.02f), new Vector3(1.95f, 1.05f, 0.10f), Pit);
+            for (int i = 0; i < 8; i++)
+            {
+                float x = -1.08f + i * 0.25f;
+                d.Box(new Vector3(x, 0.80f, 1.16f), new Vector3(0.055f, 0.98f, 0.34f), Steel);
+                if (i < 7)
+                    d.Box(new Vector3(x + 0.125f, 0.78f, 1.10f), new Vector3(0.10f, 0.72f, 0.06f), Trim);
+            }
+            for (int i = 0; i < 4; i++)
+                d.Box(new Vector3(-0.22f, 0.42f + i * 0.24f, 1.32f), new Vector3(1.85f, 0.035f, 0.05f), Steel);
+
+            // Twin heat-exchange stacks behind the housing, with bands and exhaust caps.
+            d.Cylinder(new Vector3(-0.78f, 1.55f, -1.05f), 0.34f, 2.55f, 16, Vector3.up, Steel);
+            d.Cylinder(new Vector3(0.42f, 1.55f, -1.05f), 0.34f, 2.55f, 16, Vector3.up, Steel);
+            d.Cylinder(new Vector3(-0.78f, 1.15f, -1.05f), 0.38f, 0.08f, 16, Vector3.up, Trim);
+            d.Cylinder(new Vector3(0.42f, 1.15f, -1.05f), 0.38f, 0.08f, 16, Vector3.up, Trim);
+            d.Cylinder(new Vector3(-0.78f, 2.05f, -1.05f), 0.38f, 0.08f, 16, Vector3.up, Hull);
+            d.Cylinder(new Vector3(0.42f, 2.05f, -1.05f), 0.38f, 0.08f, 16, Vector3.up, Hull);
+            d.Cylinder(new Vector3(-0.78f, 2.90f, -1.05f), 0.40f, 0.14f, 16, Vector3.up, Trim);
+            d.Cylinder(new Vector3(0.42f, 2.90f, -1.05f), 0.40f, 0.14f, 16, Vector3.up, Trim);
+            d.Cylinder(new Vector3(-0.78f, 3.05f, -1.05f), 0.22f, 0.16f, 12, Vector3.up, Pit);
+            d.Cylinder(new Vector3(0.42f, 3.05f, -1.05f), 0.22f, 0.16f, 12, Vector3.up, Pit);
+
+            // Insulated manifold pipes from stacks into the housing, plus side intake/exhaust housings.
+            d.Beam(new Vector3(-0.78f, 1.70f, -0.78f), new Vector3(-0.55f, 1.35f, -0.95f), 0.12f, Hull);
+            d.Beam(new Vector3(0.42f, 1.70f, -0.78f), new Vector3(0.20f, 1.35f, -0.95f), 0.12f, Hull);
+            d.Beam(new Vector3(-0.78f, 2.35f, -1.05f), new Vector3(0.42f, 2.35f, -1.05f), 0.11f, Steel);
+            d.Box(new Vector3(1.22f, 0.62f, -0.15f), new Vector3(0.42f, 0.72f, 0.70f), Steel);
+            d.Cylinder(new Vector3(1.22f, 1.05f, -0.15f), 0.16f, 0.18f, 10, Vector3.up, Trim);
+            d.Box(new Vector3(-1.48f, 0.55f, 0.35f), new Vector3(0.36f, 0.62f, 0.55f), Steel);
+            d.Cylinder(new Vector3(-1.48f, 0.55f, 0.68f), 0.14f, 0.16f, 10, Vector3.forward, Pit);
+
+            // Status beacon.
+            d.Cylinder(new Vector3(0.62f, 1.86f, 0.28f), 0.05f, 0.38f, 8, Vector3.up, Steel);
+            d.Cylinder(new Vector3(0.62f, 2.10f, 0.28f), 0.09f, 0.12f, 8, Vector3.up, Trim);
         }
 
-        /// <summary>M86: Water Pump — matte industrial meltwater pump station with intake manifold, twin surge tanks, and piping.</summary>
+        /// <summary>M86: Water Pump — hard-sci-fi aquifer extraction station on a compact dark skid (no flat ground pad).</summary>
         static void WaterPump(Draft d)
         {
-            d.Box(new Vector3(0f, 0.05f, 0f), new Vector3(3.4f, 0.10f, 3.0f), Hull);
-            // Twin horizontal surge tanks
-            d.Cylinder(new Vector3(-0.75f, 0.78f, -0.45f), 0.48f, 2.1f, 14, Vector3.forward, Hull);
-            d.Cylinder(new Vector3(0.75f, 0.78f, -0.45f), 0.48f, 2.1f, 14, Vector3.forward, Hull);
-            // Steel cradle bands
-            d.Box(new Vector3(-0.75f, 0.32f, -0.95f), new Vector3(1.0f, 0.42f, 0.22f), Steel);
-            d.Box(new Vector3(-0.75f, 0.32f, 0.05f), new Vector3(1.0f, 0.42f, 0.22f), Steel);
-            d.Box(new Vector3(0.75f, 0.32f, -0.95f), new Vector3(1.0f, 0.42f, 0.22f), Steel);
-            d.Box(new Vector3(0.75f, 0.32f, 0.05f), new Vector3(1.0f, 0.42f, 0.22f), Steel);
-            // Front impeller pump house & intake manifold
-            d.Box(new Vector3(0f, 0.58f, 1.15f), new Vector3(2.2f, 0.85f, 0.82f), Steel);
-            d.Cylinder(new Vector3(0f, 1.18f, 1.15f), 0.32f, 0.45f, 12, Vector3.up, Trim);
-            d.Beam(new Vector3(-0.75f, 0.82f, 0.58f), new Vector3(-0.35f, 0.82f, 1.15f), 0.14f, Trim);
-            d.Beam(new Vector3(0.75f, 0.82f, 0.58f), new Vector3(0.35f, 0.82f, 1.15f), 0.14f, Trim);
-            // Status cabinet
-            d.Box(new Vector3(1.42f, 0.65f, 0.92f), new Vector3(0.42f, 1.05f, 0.35f), Steel);
-            d.Box(new Vector3(1.42f, 0.92f, 1.11f), new Vector3(0.16f, 0.16f, 0.04f), Glass);
+            // Compact dark metal skid and feet.
+            d.Box(new Vector3(-1.15f, 0.07f, 0f), new Vector3(0.20f, 0.14f, 2.55f), Pit);
+            d.Box(new Vector3(1.15f, 0.07f, 0f), new Vector3(0.20f, 0.14f, 2.55f), Pit);
+            d.Box(new Vector3(0f, 0.06f, -1.12f), new Vector3(2.50f, 0.12f, 0.20f), Pit);
+            d.Box(new Vector3(0f, 0.06f, 1.12f), new Vector3(2.50f, 0.12f, 0.20f), Pit);
+            d.Box(new Vector3(-1.15f, 0.10f, -1.12f), new Vector3(0.32f, 0.20f, 0.32f), Steel);
+            d.Box(new Vector3(1.15f, 0.10f, -1.12f), new Vector3(0.32f, 0.20f, 0.32f), Steel);
+            d.Box(new Vector3(-1.15f, 0.10f, 1.12f), new Vector3(0.32f, 0.20f, 0.32f), Steel);
+            d.Box(new Vector3(1.15f, 0.10f, 1.12f), new Vector3(0.32f, 0.20f, 0.32f), Steel);
+
+            // Twin pressurized vertical buffer tanks with metallic bands and domed caps.
+            Vector3 tA = new Vector3(-0.72f, 0f, -0.42f);
+            Vector3 tB = new Vector3(0.62f, 0f, -0.55f);
+            d.Cylinder(tA + new Vector3(0f, 0.22f, 0f), 0.58f, 0.18f, 18, Vector3.up, Steel);
+            d.Cylinder(tA + new Vector3(0f, 1.05f, 0f), 0.50f, 1.55f, 20, Vector3.up, Hull);
+            d.Cylinder(tA + new Vector3(0f, 0.62f, 0f), 0.54f, 0.08f, 20, Vector3.up, Steel);
+            d.Cylinder(tA + new Vector3(0f, 1.28f, 0f), 0.54f, 0.08f, 20, Vector3.up, Steel);
+            d.DomeCap(tA + new Vector3(0f, 1.82f, 0f), 0.50f, Vector3.up, 20, 6, Steel);
+            d.Cylinder(tB + new Vector3(0f, 0.20f, 0f), 0.48f, 0.16f, 16, Vector3.up, Steel);
+            d.Cylinder(tB + new Vector3(0f, 0.88f, 0f), 0.42f, 1.28f, 18, Vector3.up, Hull);
+            d.Cylinder(tB + new Vector3(0f, 0.55f, 0f), 0.46f, 0.07f, 18, Vector3.up, Steel);
+            d.Cylinder(tB + new Vector3(0f, 1.12f, 0f), 0.46f, 0.07f, 18, Vector3.up, Steel);
+            d.DomeCap(tB + new Vector3(0f, 1.52f, 0f), 0.42f, Vector3.up, 18, 5, Steel);
+
+            // Wellhead derrick and pump head at the front.
+            d.Box(new Vector3(-0.05f, 0.28f, 0.85f), new Vector3(1.15f, 0.28f, 0.85f), Steel);
+            d.Cylinder(new Vector3(-0.05f, 0.72f, 0.85f), 0.28f, 0.62f, 14, Vector3.up, Steel);
+            d.Cylinder(new Vector3(-0.05f, 1.10f, 0.85f), 0.34f, 0.12f, 14, Vector3.up, Trim);
+            d.Box(new Vector3(-0.42f, 1.35f, 0.55f), new Vector3(0.08f, 2.15f, 0.08f), Steel);
+            d.Box(new Vector3(0.32f, 1.35f, 0.55f), new Vector3(0.08f, 2.15f, 0.08f), Steel);
+            d.Box(new Vector3(-0.42f, 1.35f, 1.15f), new Vector3(0.08f, 2.15f, 0.08f), Steel);
+            d.Box(new Vector3(0.32f, 1.35f, 1.15f), new Vector3(0.08f, 2.15f, 0.08f), Steel);
+            d.Box(new Vector3(-0.05f, 2.42f, 0.85f), new Vector3(0.92f, 0.10f, 0.78f), Steel);
+            d.Beam(new Vector3(-0.42f, 0.55f, 0.55f), new Vector3(0.32f, 1.55f, 0.55f), 0.05f, Steel);
+            d.Beam(new Vector3(0.32f, 0.55f, 1.15f), new Vector3(-0.42f, 1.55f, 1.15f), 0.05f, Steel);
+            d.Cylinder(new Vector3(-0.05f, 1.85f, 0.85f), 0.10f, 0.85f, 10, Vector3.up, Hull);
+            d.Cylinder(new Vector3(-0.05f, 2.32f, 0.85f), 0.16f, 0.10f, 10, Vector3.up, Trim);
+
+            // Insulated frost-lined piping from the pump head to both tanks.
+            d.Beam(new Vector3(-0.05f, 0.95f, 0.55f), tA + new Vector3(0.15f, 1.15f, 0.35f), 0.12f, Hull);
+            d.Beam(new Vector3(0.18f, 0.95f, 0.62f), tB + new Vector3(-0.10f, 1.05f, 0.32f), 0.12f, Hull);
+            d.Cylinder(new Vector3(-0.05f, 0.55f, 0.15f), 0.09f, 1.55f, 8, Vector3.right, Steel);
+            d.Beam(tA + new Vector3(0.42f, 0.85f, 0.05f), tB + new Vector3(-0.36f, 0.78f, 0.02f), 0.10f, Steel);
+            d.Cylinder(new Vector3(-0.05f, 1.02f, 0.42f), 0.12f, 0.05f, 10, Vector3.up, Trim);
+
+            // Control cabinet with a cyan/blue status strip.
+            d.Box(new Vector3(1.28f, 0.62f, 0.72f), new Vector3(0.42f, 1.05f, 0.32f), Steel);
+            d.Box(new Vector3(1.28f, 0.78f, 0.90f), new Vector3(0.26f, 0.08f, 0.04f), Glass);
+            d.Box(new Vector3(1.28f, 0.58f, 0.90f), new Vector3(0.18f, 0.16f, 0.04f), Glass);
+            d.Cylinder(new Vector3(1.28f, 1.22f, 0.72f), 0.05f, 0.16f, 8, Vector3.up, Glass);
         }
 
         static Mesh moderateHeaterShared;
@@ -272,7 +349,7 @@ namespace GameDevTV.RTS.Units
                 filter.sharedMesh = mesh;
             }
             foreach (var tmp in root.GetComponentsInChildren<TMPro.TMP_Text>(true))
-                if (tmp != null && !string.IsNullOrEmpty(tmp.text)) tmp.text = "MODERATE HEATER";
+                if (tmp != null) tmp.text = "MODERATE HEATER";
         }
 
         public static void ApplyWaterPump(UnityEngine.GameObject root)
@@ -286,7 +363,7 @@ namespace GameDevTV.RTS.Units
                 filter.sharedMesh = mesh;
             }
             foreach (var tmp in root.GetComponentsInChildren<TMPro.TMP_Text>(true))
-                if (tmp != null && !string.IsNullOrEmpty(tmp.text)) tmp.text = "WATER PUMP";
+                if (tmp != null) tmp.text = "WATER PUMP";
         }
 
         static void ImportLaser(Draft d)
