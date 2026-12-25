@@ -1140,6 +1140,13 @@ namespace GameDevTV.RTS.MainGame
             }
             // HGW-318 (Brian 2026-12-24): never offer a Water Ice Aquifer from a situation card when there is no open
             // surveyed ice deposit to put it on (e.g. the second ice has not been surveyed yet).
+            int matCost = id == MainGameBuildingId.Kilopower ? 0 : MainGameData.MineralCost(id);
+            int haveMats = GetStock(MainGameResourceId.Minerals);
+            if (matCost > 0 && haveMats < matCost)
+            {
+                reason = $"Need {matCost} Materials (have {haveMats}).";
+                return false;
+            }
             if (id == MainGameBuildingId.Aquifer && !HasOpenSurveyedAquiferDeposit())
             {
                 reason = AquiferUnderConstruction()
