@@ -94,6 +94,6 @@ namespace GameDevTV.RTS.MainGame
 
         /// <summary>Short card-corner badge: what one processor makes a shift.</summary>
         public static string RegolithProcessorBadgeText() =>
-            $"+{MainGameData.RegolithProcessorMaterialsPerWeek} Mat\n+{MainGameData.RegolithProcessorIronPerWeek} iron\nper 7 days";
+            $"+{MainGameColony.PerDay(MainGameData.RegolithProcessorMaterialsPerWeek)} Mat\n+{MainGameColony.PerDay(MainGameData.RegolithProcessorIronPerWeek)} iron\n/day";
     }
 }

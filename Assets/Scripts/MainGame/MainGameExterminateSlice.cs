@@ -188,6 +188,7 @@ namespace GameDevTV.RTS.MainGame
 
         readonly float[] rivalClaimProgress = new float[6];
         int rivalWarnedMask;
+        int rivalLockedNotifiedMask;
         int activeRivalContestSector = -1;
 
         public string LastPowerComplaint => lastPowerComplaint;
@@ -397,38 +398,75 @@ namespace GameDevTV.RTS.MainGame
             }
         }
 
+        public static int RoundEventChoiceAMaterialCost(MainGameRoundEventId id) => id switch
+        {
+            MainGameRoundEventId.OrbitalSupplyWindow => 10,
+            MainGameRoundEventId.RivalTelemetryPing => 6,
+            MainGameRoundEventId.SubsurfaceTremor => 10,
+            MainGameRoundEventId.SolarFlareWarning => 4,
+            MainGameRoundEventId.DustCloggedIntake => 8,
+            _ => 0
+        };
+
+        public bool CanAffordRoundEventChoiceA(MainGameRoundEventId id, out string reason)
+        {
+            int cost = RoundEventChoiceAMaterialCost(id);
+            int have = GetStock(MainGameResourceId.Minerals);
+            if (have < cost)
+            {
+                reason = $"Need {cost} Materials (have {have}).";
+                return false;
+            }
+            reason = "";
+            return true;
+        }
+
         public bool ResolveRoundEvent(bool choiceA, out string outcome)
         {
             var id = (MainGameRoundEventId)activeRoundEventId;
             if (id == MainGameRoundEventId.None) id = MainGameRoundEventId.DustCloggedIntake;
             activeRoundEventId = 0;
 
+            if (choiceA && !CanAffordRoundEventChoiceA(id, out string whyNot))
+            {
+                Satisfaction = Math.Clamp(Satisfaction - 4, 0, 100);
+                Faith = Math.Clamp(Faith - 3, 0, 100);
+                outcome = $"{id}: could not afford Materials ({whyNot}) — shortfall hit morale (-4 Satisfaction, -3 Faith).";
+                LastTerraformNote = outcome;
+                Debug.Log($"[M90] {outcome}");
+                return true;
+            }
+
+            bool colonyBroke = GetStock(MainGameResourceId.Minerals) <= 0 && !HasWorkingMaterialsIncome();
+
             switch (id)
             {
                 case MainGameRoundEventId.OrbitalSupplyWindow:
                     if (choiceA)
                     {
-                        TrySpendStock(MainGameResourceId.Minerals, Math.Min(10, GetStock(MainGameResourceId.Minerals)));
+                        TrySpendStock(MainGameResourceId.Minerals, 10);
                         IceStock += 8;
                         Rations += 8;
                         Satisfaction = Math.Clamp(Satisfaction + 2, 0, 100);
-                        outcome = "Orbital Supply Window: bartered Materials for +8 Ice, +8 Food, +2 Satisfaction.";
+                        outcome = "Orbital Supply Window: bartered 10 Materials for +8 Ice, +8 Food, +2 Satisfaction.";
                     }
                     else
                     {
-                        Faith = Math.Clamp(Faith + 5, 0, 100);
+                        Faith = Math.Clamp(Faith + (colonyBroke ? -2 : 5), 0, 100);
                         AddStock(MainGameResourceId.Minerals, 6);
-                        outcome = "Orbital Supply Window: clean audit sent (+5 Faith, +6 Materials).";
+                        outcome = colonyBroke
+                            ? "Orbital Supply Window: HQ flagged empty stock during audit (-2 Faith, +6 Materials)."
+                            : "Orbital Supply Window: clean audit sent (+5 Faith, +6 Materials).";
                     }
                     break;
                 case MainGameRoundEventId.RivalTelemetryPing:
                     if (choiceA)
                     {
-                        TrySpendStock(MainGameResourceId.Minerals, Math.Min(6, GetStock(MainGameResourceId.Minerals)));
+                        TrySpendStock(MainGameResourceId.Minerals, 6);
                         for (int i = 1; i < rivalClaimProgress.Length; i++)
                             rivalClaimProgress[i] = Mathf.Max(0f, rivalClaimProgress[i] - 15f);
                         Faith = Math.Clamp(Faith + 3, 0, 100);
-                        outcome = "Rival Telemetry Ping: jammed rival sweep (all rival claims -15%, +3 Faith).";
+                        outcome = "Rival Telemetry Ping: jammed rival sweep (-6 Materials, all rival claims -15%, +3 Faith).";
                     }
                     else
                     {
@@ -441,44 +479,48 @@ namespace GameDevTV.RTS.MainGame
                 case MainGameRoundEventId.SubsurfaceTremor:
                     if (choiceA)
                     {
-                        TrySpendStock(MainGameResourceId.Minerals, Math.Min(10, GetStock(MainGameResourceId.Minerals)));
+                        TrySpendStock(MainGameResourceId.Minerals, 10);
                         Satisfaction = Math.Clamp(Satisfaction + 5, 0, 100);
                         outcome = "Subsurface Tremor: foundations reinforced (-10 Materials, +5 Satisfaction).";
                     }
                     else
                     {
-                        Faith = Math.Clamp(Faith + 4, 0, 100);
+                        Faith = Math.Clamp(Faith + (colonyBroke ? -2 : 4), 0, 100);
                         Satisfaction = Math.Clamp(Satisfaction - 4, 0, 100);
-                        outcome = "Subsurface Tremor: seismic logs sent to HQ (+4 Faith, -4 Satisfaction).";
+                        outcome = colonyBroke
+                            ? "Subsurface Tremor: unreinforced tremor rattled bankrupt camp (-2 Faith, -4 Satisfaction)."
+                            : "Subsurface Tremor: seismic logs sent to HQ (+4 Faith, -4 Satisfaction).";
                     }
                     break;
                 case MainGameRoundEventId.SolarFlareWarning:
                     if (choiceA)
                     {
-                        TrySpendStock(MainGameResourceId.Minerals, Math.Min(4, GetStock(MainGameResourceId.Minerals)));
+                        TrySpendStock(MainGameResourceId.Minerals, 4);
                         Satisfaction = Math.Clamp(Satisfaction + 5, 0, 100);
                         outcome = "Solar Flare Warning: crews sheltered safely (-4 Materials, +5 Satisfaction).";
                     }
                     else
                     {
                         AddStock(MainGameResourceId.Minerals, 8);
-                        Faith = Math.Clamp(Faith + 2, 0, 100);
+                        Faith = Math.Clamp(Faith + (colonyBroke ? -2 : 2), 0, 100);
                         Satisfaction = Math.Clamp(Satisfaction - 5, 0, 100);
-                        outcome = "Solar Flare Warning: shifts pushed through shielding (+8 Materials, +2 Faith, -5 Satisfaction).";
+                        outcome = "Solar Flare Warning: shifts pushed through shielding (+8 Materials, -5 Satisfaction).";
                     }
                     break;
                 default: // DustCloggedIntake
                     if (choiceA)
                     {
-                        TrySpendStock(MainGameResourceId.Minerals, Math.Min(8, GetStock(MainGameResourceId.Minerals)));
+                        TrySpendStock(MainGameResourceId.Minerals, 8);
                         Satisfaction = Math.Clamp(Satisfaction + 4, 0, 100);
                         outcome = "Dust-Clogged Intake: emergency filter purge complete (-8 Materials, +4 Satisfaction).";
                     }
                     else
                     {
-                        Faith = Math.Clamp(Faith + 2, 0, 100);
+                        Faith = Math.Clamp(Faith + (colonyBroke ? -2 : 2), 0, 100);
                         Satisfaction = Math.Clamp(Satisfaction - 3, 0, 100);
-                        outcome = "Dust-Clogged Intake: intakes throttled to save Materials (+2 Faith, -3 Satisfaction).";
+                        outcome = colonyBroke
+                            ? "Dust-Clogged Intake: intakes throttled with empty stores (-2 Faith, -3 Satisfaction)."
+                            : "Dust-Clogged Intake: intakes throttled to save Materials (+2 Faith, -3 Satisfaction).";
                     }
                     break;
             }
@@ -502,6 +544,7 @@ namespace GameDevTV.RTS.MainGame
                     // Win by founding first: clear rival claim.
                     rivalClaimProgress[i] = 0f;
                     rivalWarnedMask &= ~(1 << i);
+                    rivalLockedNotifiedMask &= ~(1 << i);
                     if (activeRivalContestSector == i) activeRivalContestSector = -1;
                     continue;
                 }
@@ -515,6 +558,13 @@ namespace GameDevTV.RTS.MainGame
                     rivalWarnedMask |= 1 << i;
                     activeRivalContestSector = i;
                     Debug.Log($"[M91] Rival claim warning triggered for {s.Def.Name} ({rivalClaimProgress[i]:0}%).");
+                }
+                else if (rivalClaimProgress[i] >= 100f && (rivalLockedNotifiedMask & (1 << i)) == 0)
+                {
+                    rivalLockedNotifiedMask |= 1 << i;
+                    if (WhyCannotContestSector(i).Length == 0)
+                        activeRivalContestSector = i;
+                    Debug.Log($"[M91] Rival claim reached 100% for {s.Def.Name}.");
                 }
             }
         }
@@ -550,6 +600,7 @@ namespace GameDevTV.RTS.MainGame
             Faith = Math.Max(0, Faith - faith);
             rivalClaimProgress[sector] = Mathf.Max(0f, rivalClaimProgress[sector] - RivalClaimContestPushback);
             if (rivalClaimProgress[sector] < 60f) rivalWarnedMask &= ~(1 << sector);
+            if (rivalClaimProgress[sector] < 95f) rivalLockedNotifiedMask &= ~(1 << sector);
             if (activeRivalContestSector == sector) activeRivalContestSector = -1;
 
             string sName = planetSectors[sector].Def.Name;
@@ -649,6 +700,58 @@ namespace GameDevTV.RTS.MainGame
             }
         }
 
+        public void DismissRivalContestModal()
+        {
+            activeRivalContestSector = -1;
+        }
+
+        public static void GetPetitionChoiceCosts(MainGamePetitionId id, int choice, out int matCost, out int foodCost)
+        {
+            matCost = 0;
+            foodCost = 0;
+            if (choice == 0)
+            {
+                switch (id)
+                {
+                    case MainGamePetitionId.ScienceLabFunding: matCost = 10; break;
+                    case MainGamePetitionId.MemorialMoraleRally: foodCost = 6; break;
+                    case MainGamePetitionId.FreshHydroponicsRations: matCost = 6; break;
+                    default: matCost = 6; break;
+                }
+            }
+            else if (choice == 1)
+            {
+                switch (id)
+                {
+                    case MainGamePetitionId.ScienceLabFunding: matCost = 4; break;
+                    case MainGamePetitionId.MemorialMoraleRally: foodCost = 2; break;
+                    case MainGamePetitionId.FreshHydroponicsRations: matCost = 3; break;
+                    default: matCost = 2; break;
+                }
+            }
+        }
+
+        public bool CanAffordPetitionChoice(MainGamePetitionId id, int choice, out string reason)
+        {
+            GetPetitionChoiceCosts(id, choice, out int matCost, out int foodCost);
+            if (matCost > 0)
+            {
+                int have = GetStock(MainGameResourceId.Minerals);
+                if (have < matCost)
+                {
+                    reason = $"Need {matCost} Materials (have {have}).";
+                    return false;
+                }
+            }
+            if (foodCost > 0 && Rations < foodCost)
+            {
+                reason = $"Need {foodCost} Food (have {Rations}).";
+                return false;
+            }
+            reason = "";
+            return true;
+        }
+
         /// <summary>choice: 0 = Grant, 1 = Compromise, 2 = Decline.</summary>
         public bool ResolveColonistPetition(int choice, out string outcome)
         {
@@ -657,30 +760,41 @@ namespace GameDevTV.RTS.MainGame
             string who = ActivePetitionerName;
             activePetitionId = 0;
 
+            if ((choice == 0 || choice == 1) && !CanAffordPetitionChoice(id, choice, out string whyNot))
+            {
+                petitionLoyaltyShift -= 2;
+                Satisfaction = Math.Clamp(Satisfaction - 6, 0, 100);
+                Faith = Math.Clamp(Faith - 2, 0, 100);
+                outcome = $"Could not fund {who}'s petition ({whyNot}) — crew morale fell (-6 Satisfaction, -2 Faith, Loyalty -2).";
+                LastTerraformNote = outcome;
+                Debug.Log($"[M92] {outcome}");
+                return true;
+            }
+
             if (choice == 0) // Grant
             {
                 petitionLoyaltyShift += 2;
                 switch (id)
                 {
                     case MainGamePetitionId.ScienceLabFunding:
-                        TrySpendStock(MainGameResourceId.Minerals, Math.Min(10, GetStock(MainGameResourceId.Minerals)));
+                        TrySpendStock(MainGameResourceId.Minerals, 10);
                         Satisfaction = Math.Clamp(Satisfaction + 6, 0, 100);
                         Faith = Math.Clamp(Faith + 4, 0, 100);
                         outcome = $"Granted {who}'s Science Lab Funding (-10 Materials, +6 Satisfaction, +4 Faith, Loyalty +2).";
                         break;
                     case MainGamePetitionId.MemorialMoraleRally:
-                        Rations = Math.Max(0, Rations - 6);
+                        Rations -= 6;
                         Satisfaction = Math.Clamp(Satisfaction + 9, 0, 100);
                         Faith = Math.Clamp(Faith + 2, 0, 100);
                         outcome = $"Granted {who}'s Memorial & Morale Rally (-6 Food, +9 Satisfaction, +2 Faith, Loyalty +2).";
                         break;
                     case MainGamePetitionId.FreshHydroponicsRations:
-                        TrySpendStock(MainGameResourceId.Minerals, Math.Min(6, GetStock(MainGameResourceId.Minerals)));
+                        TrySpendStock(MainGameResourceId.Minerals, 6);
                         Satisfaction = Math.Clamp(Satisfaction + 8, 0, 100);
                         outcome = $"Granted {who}'s Fresh Hydroponics Rations (-6 Materials, +8 Satisfaction, Loyalty +2).";
                         break;
                     default:
-                        TrySpendStock(MainGameResourceId.Minerals, Math.Min(6, GetStock(MainGameResourceId.Minerals)));
+                        TrySpendStock(MainGameResourceId.Minerals, 6);
                         Satisfaction = Math.Clamp(Satisfaction + 8, 0, 100);
                         outcome = $"Granted {who}'s Extra Habitat Rest Shift (-6 Materials, +8 Satisfaction, Loyalty +2).";
                         break;
@@ -692,23 +806,23 @@ namespace GameDevTV.RTS.MainGame
                 switch (id)
                 {
                     case MainGamePetitionId.ScienceLabFunding:
-                        TrySpendStock(MainGameResourceId.Minerals, Math.Min(4, GetStock(MainGameResourceId.Minerals)));
+                        TrySpendStock(MainGameResourceId.Minerals, 4);
                         Satisfaction = Math.Clamp(Satisfaction + 2, 0, 100);
                         Faith = Math.Clamp(Faith + 2, 0, 100);
                         outcome = $"Compromised on {who}'s Science Lab Funding (-4 Materials, +2 Satisfaction, +2 Faith, Loyalty +1).";
                         break;
                     case MainGamePetitionId.MemorialMoraleRally:
-                        Rations = Math.Max(0, Rations - 2);
+                        Rations -= 2;
                         Satisfaction = Math.Clamp(Satisfaction + 4, 0, 100);
                         outcome = $"Compromised on {who}'s Memorial Rally (-2 Food, +4 Satisfaction, Loyalty +1).";
                         break;
                     case MainGamePetitionId.FreshHydroponicsRations:
-                        TrySpendStock(MainGameResourceId.Minerals, Math.Min(3, GetStock(MainGameResourceId.Minerals)));
+                        TrySpendStock(MainGameResourceId.Minerals, 3);
                         Satisfaction = Math.Clamp(Satisfaction + 4, 0, 100);
                         outcome = $"Compromised on {who}'s Fresh Greens (-3 Materials, +4 Satisfaction, Loyalty +1).";
                         break;
                     default:
-                        TrySpendStock(MainGameResourceId.Minerals, Math.Min(2, GetStock(MainGameResourceId.Minerals)));
+                        TrySpendStock(MainGameResourceId.Minerals, 2);
                         Satisfaction = Math.Clamp(Satisfaction + 4, 0, 100);
                         Faith = Math.Clamp(Faith + 1, 0, 100);
                         outcome = $"Compromised on {who}'s Rest Shift (-2 Materials, +4 Satisfaction, +1 Faith, Loyalty +1).";
@@ -718,6 +832,7 @@ namespace GameDevTV.RTS.MainGame
             else // Decline
             {
                 petitionLoyaltyShift -= 2;
+                bool healthy = GetStock(MainGameResourceId.Minerals) > 0 && Satisfaction >= 30;
                 if (id == MainGamePetitionId.ScienceLabFunding)
                 {
                     AddStock(MainGameResourceId.Minerals, 4);
@@ -726,9 +841,12 @@ namespace GameDevTV.RTS.MainGame
                 }
                 else
                 {
-                    Faith = Math.Clamp(Faith + 2, 0, 100);
+                    int faithDelta = healthy ? 2 : -2;
+                    Faith = Math.Clamp(Faith + faithDelta, 0, 100);
                     Satisfaction = Math.Clamp(Satisfaction - 5, 0, 100);
-                    outcome = $"Declined {who}'s petition (+2 Faith, -5 Satisfaction, Loyalty -2).";
+                    outcome = healthy
+                        ? $"Declined {who}'s petition (+2 Faith, -5 Satisfaction, Loyalty -2)."
+                        : $"Declined {who}'s petition amid colony strain (-2 Faith, -5 Satisfaction, Loyalty -2).";
                 }
             }
 
@@ -762,6 +880,7 @@ namespace GameDevTV.RTS.MainGame
             if (activeRivalContestSector > 0 && activeRivalContestSector < planetSectors.Count
                 && !planetSectors[activeRivalContestSector].Founded
                 && RivalClaimProgress(activeRivalContestSector) >= RivalClaimWarnThreshold
+                && !(RivalClaimProgress(activeRivalContestSector) >= 99.5f && WhyCannotContestSector(activeRivalContestSector).Length > 0)
                 && !HasWindowFor(site, MainGameEventCardKind.RivalContest)
                 && !IsOnCooldown(site, MainGameEventCardKind.RivalContest))
             {

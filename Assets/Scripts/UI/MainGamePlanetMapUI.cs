@@ -803,7 +803,7 @@ namespace GameDevTV.RTS.UI
             string next = g < n ? c.GoalProgress(g) : "Mars is a living planet.";
             projectsHeader.text = MainGameUiText.SanitizeForTmp(
                 $"<b>Goal {Math.Min(g + 1, n)} of {n}:</b> {next}\n<size=85%>Warming target {c.TemperatureTarget:0}°C · polar CO2 left {c.PolarCo2Left:0.0000} atm · "
-                + $"loss {c.AtmosphericLossPerShift:0.0000} atm per 7 days{(c.MagneticShieldOnline ? " (shielded)" : "")} · Materials here {c.GetStock(MainGameResourceId.Minerals)}\n"
+                + $"loss {c.AtmosphericLossPerShift / 7.0:0.0000} atm/day{(c.MagneticShieldOnline ? " (shielded)" : "")} · Materials here {c.GetStock(MainGameResourceId.Minerals)}\n"
                 + $"{c.PopulationLine()} · Building pool {c.UpgradePoints} pts (shared) · crew points {c.CrewUpgradePointsTotal()} (each colonist keeps their own) · Colony Ledger {MainGameLedger.Points}"
                 + (g < n && c.ShiftsSinceGoal < MainGameWorksData.MinShiftsPerGoal ? $" · next goal can count in {(MainGameWorksData.MinShiftsPerGoal - c.ShiftsSinceGoal) * 7} days" : "")
                 + "\nProject cards for the next goal are also in your hand.</size>");

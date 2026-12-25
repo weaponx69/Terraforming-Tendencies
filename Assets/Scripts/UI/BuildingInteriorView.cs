@@ -399,7 +399,7 @@ namespace GameDevTV.RTS.UI
             scaler.matchWidthOrHeight = 0.5f;
             canvasGo.AddComponent<GraphicRaycaster>();
 
-            var bar = Panel("InteriorBar", canvasGo.transform, Navy, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(-520, 96), new Vector2(520, 196));
+            var bar = Panel("InteriorBar", canvasGo.transform, Navy, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(-360, 108), new Vector2(360, 196));
             var top = Panel("Hint", bar, new Color(0, 0, 0, 0), new Vector2(0, 0.52f), new Vector2(1, 1), new Vector2(10, 0), new Vector2(-10, -4));
             top.GetComponent<Image>().raycastTarget = false;
             hintText = Text("HintText", top, "", 19, White, Vector2.zero, Vector2.one, TextAlignmentOptions.Center);

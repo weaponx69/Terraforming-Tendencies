@@ -199,8 +199,8 @@ namespace GameDevTV.RTS.UI
             if (hintLabel != null)
             {
                 hintLabel.text = canStart
-                    ? $"Tap a project to begin. +{pts} research pts per 7 days — each staffed Scientist makes 1 point per {MainGameData.LabHoursPerResearchPoint:0} lab-hours (2 workdays). Time keeps running."
-                    : $"In progress: {MainGameResearch.DisplayName(research.Active)} — {research.WeeksRemaining} pts left at +{pts} per 7 days";
+                    ? $"Tap a project to begin. +{MainGameColony.PerDay(pts)} research pts/day — each staffed Scientist makes 1 point per {MainGameData.LabHoursPerResearchPoint:0} lab-hours (2 workdays). Time keeps running."
+                    : $"In progress: {MainGameResearch.DisplayName(research.Active)} — {research.WeeksRemaining} pts left at +{MainGameColony.PerDay(pts)}/day";
                 if (!string.IsNullOrEmpty(feedback))
                     hintLabel.text = $"<b><color=#FFE08A>{feedback}</color></b>   {hintLabel.text}";
             }

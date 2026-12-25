@@ -415,7 +415,7 @@ namespace GameDevTV.RTS.UI.Containers
 
             // Only rebuild when the hand actually changes — polling was fighting scroll
             // and recreating ScriptableObjects every half-second.
-            int handPoll = GameDevTV.RTS.MainGame.MainGameController.IsActive ? 120 : 30;
+            int handPoll = GameDevTV.RTS.MainGame.MainGameController.IsActive ? 15 : 30;
             if (Time.frameCount % handPoll == 0 && HandFingerprintChanged())
                 RefreshBar();
             else

@@ -123,7 +123,7 @@ namespace GameDevTV.RTS.MainGame
 
         float eventEvalAccumHours;
         const float EventEvalIntervalHours = 0.5f;
-        const float DeferCooldownHours = 36f;     // 1.5 colony days before a deferred unresolved crisis re-surfaces
+        const float DeferCooldownHours = 96f;     // 4 colony days before a deferred unresolved crisis re-surfaces
         const float ExpireCooldownHours = 48f;    // 2 colony days after an expired crisis penalty
         const float ActionCooldownHours = 24f;    // 1 colony day grace after player takes a constructive choice
 
@@ -863,7 +863,24 @@ namespace GameDevTV.RTS.MainGame
             openDecisionWindow = null;
             // Breakdowns are tracked per building (BreakdownDecided), so no per-kind cooldown that would hide the next breakdown.
             if (e.Kind != MainGameEventCardKind.ScientificDiscovery && e.Kind != MainGameEventCardKind.Breakdown)
-                SetCooldown(e.siteIndex, e.Kind, deferred ? DeferCooldownHours : ActionCooldownHours);
+            {
+                float cd = ActionCooldownHours;
+                if (deferred)
+                {
+                    cd = e.Kind switch
+                    {
+                        MainGameEventCardKind.DustStorm => 168f,
+                        MainGameEventCardKind.RivalContest => 168f,
+                        MainGameEventCardKind.PowerWarning => 120f,
+                        MainGameEventCardKind.OxygenWarning => 120f,
+                        MainGameEventCardKind.WaterWarning => 120f,
+                        MainGameEventCardKind.HydroponicsWarning => 120f,
+                        MainGameEventCardKind.Hunger => CanStartBuildingCardFromEvent(MainGameBuildingId.Greenhouse, "Greenhouse", out _) ? DeferCooldownHours : 120f,
+                        _ => DeferCooldownHours
+                    };
+                }
+                SetCooldown(e.siteIndex, e.Kind, cd);
+            }
         }
 
         /// <summary>
@@ -1679,8 +1696,14 @@ namespace GameDevTV.RTS.MainGame
             return list;
         }
 
-        /// <summary>Hand card is seated while any camp has sick crew.</summary>
-        public bool WantsOutbreakProtocolCard() => !ContractCancelled && SickSites().Count > 0;
+        /// <summary>Hand card is seated only while at least one sick camp can actually start treatment.</summary>
+        public bool WantsOutbreakProtocolCard()
+        {
+            if (ContractCancelled) return false;
+            foreach (int i in SickSites())
+                if (OutbreakSiteCanStart(i)) return true;
+            return false;
+        }
 
         bool OutbreakSiteCanStart(int siteIndex)
         {

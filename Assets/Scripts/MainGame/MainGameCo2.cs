@@ -115,6 +115,6 @@ namespace GameDevTV.RTS.MainGame
         }
 
         /// <summary>Short card-corner badge: what one collector gathers a shift.</summary>
-        public static string Co2CollectorBadgeText() => $"+{MainGameData.Co2CollectorPerWeek} CO2\nper 7 days";
+        public static string Co2CollectorBadgeText() => $"+{MainGameColony.PerDay(MainGameData.Co2CollectorPerWeek)} CO2\n/day";
     }
 }

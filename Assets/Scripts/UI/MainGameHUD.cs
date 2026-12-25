@@ -1022,7 +1022,9 @@ namespace GameDevTV.RTS.UI
                         {
                             showJump = true;
                             if (ga.IsCrisis || ga.TargetSector != colony.ActiveCampIndex || colony.IsCampAutoMode(colony.ActiveCampIndex))
-                                baseHint = "DO THIS: " + ga.ShortLabel;
+                                baseHint = ga.ShortLabel != null && ga.ShortLabel.StartsWith("DO THIS:", System.StringComparison.Ordinal)
+                                    ? ga.ShortLabel
+                                    : "DO THIS: " + ga.ShortLabel;
                             if (doThisJumpBg != null && doThisJumpLabel != null)
                             {
                                 doThisJumpBg.color = ga.IsCrisis
@@ -1052,8 +1054,15 @@ namespace GameDevTV.RTS.UI
         }
 
         /// <summary>t559u: the one objective line, led by a small step tag.</summary>
-        string HintWithTag(string body) =>
-            (string.IsNullOrEmpty(hintTag) ? "" : $"<color=#7FD8FF>{hintTag}</color>   ") + MainGameUiText.SanitizeForTmp(PowerOnOwnLine(body));
+        string HintWithTag(string body)
+        {
+            if (!string.IsNullOrEmpty(body))
+            {
+                while (body.StartsWith("DO THIS: DO THIS:", System.StringComparison.Ordinal))
+                    body = body.Substring("DO THIS: ".Length);
+            }
+            return (string.IsNullOrEmpty(hintTag) ? "" : $"<color=#7FD8FF>{hintTag}</color>   ") + MainGameUiText.SanitizeForTmp(PowerOnOwnLine(body));
+        }
 
         /// <summary>v2 2026-12-16: start the POWER instruction on its own line so it is never cut off at the end of the hint.</summary>
         static string PowerOnOwnLine(string body)
@@ -1650,7 +1659,9 @@ namespace GameDevTV.RTS.UI
                 if (t.Building == MainGameBuildingId.Oxygen && !t.Broken && colony.IsPowered(t.Index)) { g = colony.PowerGridAt(t.Index); break; }
             if (g == null) return "processor on";
             string src = g.GeneratorKw > 0 ? $"generators {g.GeneratorKw} kW" : "ship battery";
-            return $"processor on {src} · grid load {g.RunningKw} kW";
+            return g.RunningKw < g.WantedKw
+                ? $"processor on {src} · grid load {g.WantedKw} kW ({g.RunningKw} kW powered)"
+                : $"processor on {src} · grid load {g.WantedKw} kW";
         }
 
         static void SuppressActsUi()

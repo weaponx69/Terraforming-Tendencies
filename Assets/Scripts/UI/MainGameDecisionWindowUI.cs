@@ -1604,11 +1604,13 @@ namespace GameDevTV.RTS.UI
             statusText.text = MainGameUiText.SanitizeForTmp(
                 $"Counter-building: {counter}  ·  Materials: {(col != null ? col.GetStock(MainGameResourceId.Minerals) : 42)}  ·  Satisfaction: {(col != null ? col.Satisfaction : 72)}  ·  Faith: {(col != null ? col.Faith : 68)}");
 
+            string aWhy = "";
+            bool canA = isPreviewMode || col == null || col.CanAffordRoundEventChoiceA(id, out aWhy);
             choices.Add(new ChoiceSpec
             {
                 Label = aLabel,
-                Caption = aCap,
-                Interactable = true,
+                Caption = canA ? aCap : aWhy,
+                Interactable = canA,
                 IsPrimary = true,
                 OnClick = () => ResolveRoundEventChoice(col, choiceA: true)
             });
@@ -1647,9 +1649,12 @@ namespace GameDevTV.RTS.UI
             kickerText.text = "RIVAL CONSORTIUM ALERT";
             titleText.text = "SECTOR CLAIM CONTESTED";
             siteText.text = MainGameUiText.SanitizeForTmp(siteName);
-            bodyText.text = MainGameUiText.SanitizeForTmp(
-                $"A rival consortium survey rig is closing in on {siteName} ({pct:0}% claim progress). If their claim reaches 100%, they lock sector rights until we contest them.\n\n"
-                + "Deploy a counter-claim now to push them back, or found our own outpost first.");
+            bool locked = pct >= 99.5f;
+            bodyText.text = MainGameUiText.SanitizeForTmp(locked
+                ? $"A rival consortium has locked {siteName} (100% claim). Their claim blocks founding an outpost here until we contest them.\n\n"
+                  + "Deploy a counter-claim to push them back once we have the Materials and Faith."
+                : $"A rival consortium survey rig is closing in on {siteName} ({pct:0}% claim progress). If their claim reaches 100%, they lock sector rights until we contest them.\n\n"
+                  + "Deploy a counter-claim now to push them back, or found our own outpost first.");
             statusText.text = MainGameUiText.SanitizeForTmp(
                 $"Rival claim: {pct:0}%  ·  Contest cost: {mat} Materials, {faith} Faith" + (why.Length > 0 ? $"  ·  {why}" : ""));
 
@@ -1670,11 +1675,14 @@ namespace GameDevTV.RTS.UI
             choices.Add(new ChoiceSpec
             {
                 Label = "MONITOR FROM PLANET MAP",
-                Caption = "Leave the claim bar active — contest or found a camp before 100%.",
+                Caption = locked
+                    ? "Leave the rival claim locked for now — contest it later from the Planet Map."
+                    : "Leave the claim bar active — contest or found a camp before 100%.",
                 Interactable = true,
                 IsDeferWarning = true,
                 OnClick = () =>
                 {
+                    col?.DismissRivalContestModal();
                     col?.CompleteOpenDecisionWindow(deferred: true);
                     CloseModal(releaseClock: true);
                 }
@@ -1701,19 +1709,22 @@ namespace GameDevTV.RTS.UI
             statusText.text = MainGameUiText.SanitizeForTmp(
                 $"Petitioner: {petitioner}  ·  Crew Loyalty Shift: {loyaltyStr}  ·  Satisfaction: {(col != null ? col.Satisfaction : 74)}  ·  Faith: {(col != null ? col.Faith : 68)}");
 
+            string gWhy = "", cWhy = "";
+            bool canGrant = isPreviewMode || col == null || col.CanAffordPetitionChoice(id, 0, out gWhy);
+            bool canComp = isPreviewMode || col == null || col.CanAffordPetitionChoice(id, 1, out cWhy);
             choices.Add(new ChoiceSpec
             {
                 Label = gLabel,
-                Caption = gCap,
-                Interactable = true,
+                Caption = canGrant ? gCap : gWhy,
+                Interactable = canGrant,
                 IsPrimary = true,
                 OnClick = () => ResolvePetitionChoice(col, 0)
             });
             choices.Add(new ChoiceSpec
             {
                 Label = cLabel,
-                Caption = cCap,
-                Interactable = true,
+                Caption = canComp ? cCap : cWhy,
+                Interactable = canComp,
                 IsPrimary = false,
                 OnClick = () => ResolvePetitionChoice(col, 1)
             });
@@ -1978,10 +1989,10 @@ namespace GameDevTV.RTS.UI
 
                 if (!c.Interactable)
                 {
-                    var bg = choiceBgImgs[i].color;
-                    choiceBgImgs[i].color = new Color(bg.r, bg.g, bg.b, bg.a * 0.45f);
+                    choiceBgImgs[i].color = light ? new Color(0.75f, 0.75f, 0.78f, 0.40f) : new Color(0.20f, 0.22f, 0.26f, 0.55f);
+                    choiceBorderImgs[i].color = light ? new Color(0.60f, 0.60f, 0.64f, 0.45f) : new Color(0.32f, 0.35f, 0.40f, 0.55f);
                     var lc = choiceLabels[i].color;
-                    choiceLabels[i].color = new Color(lc.r, lc.g, lc.b, 0.50f);
+                    choiceLabels[i].color = new Color(lc.r, lc.g, lc.b, 0.48f);
                     choiceCaptions[i].color = light ? CaptionSecondaryLight : CaptionSecondaryDark;
                 }
             }

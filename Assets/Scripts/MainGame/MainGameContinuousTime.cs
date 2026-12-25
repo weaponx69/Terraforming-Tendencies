@@ -141,10 +141,45 @@ namespace GameDevTV.RTS.MainGame
                 rtAirCriticalDay = rtProcessorProducedDay = false;
                 stepMarked = MainGameStep;
                 AssignJobs(log);
+                // Sustained blackout (empty battery + power deficit) drains morale/faith and cancels contract if unrecovered.
+                if (IsShipGridBlackout())
+                {
+                    blackoutDays++;
+                    ApplyMoraleAndRecompute(-8);
+                    Faith = Math.Max(0, Faith - 10);
+                    log.Add($"BLACKOUT (day {blackoutDays}): ship battery empty with power deficit (-8 Satisfaction, -10 Faith).");
+                }
+                else
+                {
+                    blackoutDays = 0;
+                }
+
+                // Bankrupt/stalled colony: 0 Materials with no active Materials income decays Faith and cancels contract.
+                if ((TerraformChapterActive || Week >= 2) && GetStock(MainGameResourceId.Minerals) <= 0 && !HasWorkingMaterialsIncome())
+                {
+                    insolventDays++;
+                    if (insolventDays >= 3)
+                    {
+                        Faith = Math.Max(0, Faith - 8);
+                        ApplyMoraleAndRecompute(-4);
+                        log.Add($"CORPORATE AUDIT (day {insolventDays}): 0 Materials and no Materials income (-8 Faith, -4 Satisfaction).");
+                    }
+                }
+                else
+                {
+                    insolventDays = 0;
+                }
+
                 // Brian 2026-12-23: loss conditions apply in every stage until Mars is a living planet.
                 if (!LivingPlanetWon)
                 {
-                    if (Satisfaction <= 0)
+                    if (Oxygen <= 0)
+                        CancelContract("The corporation cancelled the contract. The mission ran out of air.");
+                    else if (blackoutDays >= 5)
+                        CancelContract("The corporation cancelled the contract. Sustained colony blackout left life support unpowered.");
+                    else if (insolventDays >= 10)
+                        CancelContract("The corporation cancelled the contract. The colony went bankrupt with 0 Materials and no income.");
+                    else if (Satisfaction <= 0)
                         CancelContract("The corporation cancelled the contract. Colonist satisfaction is too low.");
                     else if (Faith <= 0 && !TryExtendContractForAirReserves(O2Need(), log))
                         CancelContract("The corporation lost faith in this mission and cancelled the contract.");
@@ -235,7 +270,7 @@ namespace GameDevTV.RTS.MainGame
                 RunDependenceContract(log);
                 CheckWarmingDeadline(log); // Slice 1: 100-year warming deadline to 0 C
             }
-            if (DustStormActive && Oxygen <= 0 && !LivingPlanetWon && !ContractCancelled)
+            if (Oxygen <= 0 && !LivingPlanetWon && !ContractCancelled)
                 CancelContract("The corporation cancelled the contract. The mission ran out of air.");
             if (ContractCancelled)
             {

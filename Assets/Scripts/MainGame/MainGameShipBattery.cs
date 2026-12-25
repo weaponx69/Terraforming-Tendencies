@@ -593,6 +593,7 @@ namespace GameDevTV.RTS.MainGame
 
         public static string HoursLeftText(double hours)
         {
+            if (hours <= 0.0001) return "empty (0 h)";
             if (hours < 1) return "under 1 h left";
             if (hours < 48) return $"{Math.Floor(hours):0} h left";
             return $"{hours / 24.0:0.0} days left";
@@ -612,7 +613,9 @@ namespace GameDevTV.RTS.MainGame
                 if (ShipBatteryKwh >= MainGameData.ShipBatteryCapacityKwh - 0.0001)
                     return $"Ship battery {Kwh(ShipBatteryKwh)} full · on generator power";
                 int drawG = ShipBatteryDrawKw();
-                if (drawG > 0) return $"{head} · generator short {drawG} kW · {HoursLeftText(ShipBatteryHoursLeft())}";
+                if (drawG > 0) return ShipBatteryKwh <= 0.0001
+                    ? $"{head} · generator short {drawG} kW"
+                    : $"{head} · generator short {drawG} kW · {HoursLeftText(ShipBatteryHoursLeft())}";
                 return up > 0 ? $"{head} · recharging +{up} kW" : $"{head} · on generator power, no spare kW to recharge";
             }
             if (ShipBatteryKwh <= 0.0001) return head;

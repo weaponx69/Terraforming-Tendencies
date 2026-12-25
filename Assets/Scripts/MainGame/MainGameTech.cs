@@ -229,7 +229,7 @@ namespace GameDevTV.RTS.MainGame
                       .Append(MainGameResearch.PointsFor(Research.Active) - Research.WeeksRemaining).Append('/')
                       .Append(MainGameResearch.PointsFor(Research.Active)).Append(" pts");
                 else sb.Append("nothing running");
-                sb.Append(" · +").Append(ResearchPointsPerShift()).Append(" pts per 7 days · Labs ").Append(ScienceLabCount).AppendLine();
+                sb.Append(" · +").Append(MainGameColony.PerDay(ResearchPointsPerShift())).Append(" pts/day · Labs ").Append(ScienceLabCount).AppendLine();
             }
             if (SabatierPlantCount > 0 || GetStock(MainGameResourceId.Methane) > 0)
                 sb.Append("FUEL · methane ").Append(GetStock(MainGameResourceId.Methane))
@@ -256,7 +256,7 @@ namespace GameDevTV.RTS.MainGame
             + $"Power reaches 2 tiles (right-click a building, Connect Power, and a crew cables it). Rare dust-storm scram ({MainGameData.SmallReactorScramPercent}%); an Engineer restarts it.";
 
         public static string ScienceLabBadgeText() => $"1 pt per\n{MainGameData.LabHoursPerResearchPoint:0} lab-h\na Scientist";
-        public static string SabatierBadgeText() => $"+{MainGameData.SabatierMethanePerWeek} CH4\n+{MainGameData.SabatierOxidizerPerWeek} O2 fuel\nper 7 days";
+        public static string SabatierBadgeText() => $"+{MainGameColony.PerDay(MainGameData.SabatierMethanePerWeek)} CH4\n+{MainGameColony.PerDay(MainGameData.SabatierOxidizerPerWeek)} O2 fuel\n/day";
         public static string SmallReactorBadgeText() => "+POWER\nstorm-\nproof";
     }
 }

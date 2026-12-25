@@ -2187,7 +2187,9 @@ namespace GameDevTV.RTS.MainGame
             {
                 int without = n - beds;
                 list.Add(MakeComplaint("beds", 2, BedSpeaker(),
-                    $"{without} of us have no bed. There are {beds} beds for {n} people. {bedFix}"));
+                    MainGameStep <= 3 && beds < MainGameData.BedsGoal
+                        ? $"{without} of us have no bed. There are {beds} beds for {n} people (need {MainGameData.BedsGoal} beds for the colony target). {bedFix}"
+                        : $"{without} of us have no bed. There are {beds} beds for {n} people. {bedFix}"));
             }
             else if (!ShuttleLanded && ShuttleLandWeek >= 0)
             {

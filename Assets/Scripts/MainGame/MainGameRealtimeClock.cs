@@ -105,6 +105,7 @@ namespace GameDevTV.RTS.MainGame
                 {
                     if (t.Building != MainGameBuildingId.Oxygen || t.Broken) continue;
                     if (!IsPowered(t.Index)) continue;
+                    if (IsShipGridBlackout() && PowerGridAt(t.Index) == ShipGrid()) continue;
                     int h = Get(rtProcHours, t.Index) + 1;
                     int iceDue = IceConsumedFor(t) * h / HoursPerWeek - Get(rtProcIce, t.Index);
                     if (iceDue > 0 && IceStock < iceDue) continue; // starved for ice this hour

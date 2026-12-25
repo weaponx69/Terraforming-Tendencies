@@ -63,6 +63,29 @@ namespace GameDevTV.RTS.MainGame
         /// <summary>One-time materials-producer tip shown this run (not saved; Brian 2026-12-09).</summary>
         bool materialsProducerTipShown;
 
+        int blackoutDays;
+        int insolventDays;
+
+        public bool IsShipGridBlackout() => ShipBatteryKwh <= 0.0001 && ShipBatteryDrawKw() > 0;
+
+        public bool HasWorkingMaterialsIncome()
+        {
+            foreach (var (type, take) in mineSources)
+                if (type == MainGameResourceId.Minerals && take != null) return true;
+            foreach (var t in Board.Tiles)
+            {
+                if (t.Broken) continue;
+                if (t.Building == MainGameBuildingId.RegolithProcessor && IsPowered(t.Index)) return true;
+            }
+            if (MaterialsMineUnderConstruction) return true;
+            foreach (var s in Board.Sites)
+            {
+                if (s.Id == MainGameBuildingId.RegolithProcessor)
+                    return true;
+            }
+            return false;
+        }
+
         Func<int, int, int> _dist = (a, b) => a == b ? 0 : 99;
         Func<int, int> _supply;
 
@@ -299,6 +322,8 @@ namespace GameDevTV.RTS.MainGame
             KnownResources.Clear();
             ClearMineSources();
             materialsProducerTipShown = false;
+            blackoutDays = 0;
+            insolventDays = 0;
             ResetShipBattery();
             StormPowerGraceLeft = -1;
             ResetDependenceContract();
@@ -2038,7 +2063,7 @@ namespace GameDevTV.RTS.MainGame
                 CheckWarmingDeadline(log); // Slice 1: 100-year warming deadline to 0 C
             }
 
-            if (DustStormActive && Oxygen <= 0 && !LivingPlanetWon)
+            if (Oxygen <= 0 && !LivingPlanetWon)
             {
                 CancelContract("The corporation cancelled the contract. The mission ran out of air.");
                 log.Add(ContractMessage);
