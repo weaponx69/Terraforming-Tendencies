@@ -67,6 +67,12 @@ namespace GameDevTV.RTS.UI
         static readonly Color OwnedClaim = new Color(0.36f, 0.95f, 0.55f, 1f);
         static readonly Color SurveyedClaim = new Color(0.35f, 0.80f, 1f, 1f);
         static readonly Color UnclaimedFrontier = new Color(1f, 0.72f, 0.28f, 1f);
+        // M91: Rival claim bar per sector tile + Contest Sector action button.
+        readonly List<(GameObject root, RectTransform fillRt, Image fillImg, TextMeshProUGUI label)> rivalBars = new();
+        Button contestButton;
+        TextMeshProUGUI contestLabel;
+        static readonly Color RivalContestedFrame = new Color(0.98f, 0.48f, 0.18f, 1f);
+        static readonly Color RivalClaimedFrame = new Color(0.95f, 0.24f, 0.20f, 1f);
         // Item 18 phases 2–7: planetary projects, trade routes and the planet's look.
         readonly List<(Button button, TextMeshProUGUI label)> projectButtons = new();
         TextMeshProUGUI projectsHeader;
@@ -235,6 +241,16 @@ namespace GameDevTV.RTS.UI
             var log = new List<string>();
             c.TryFoundCamp(selected, log);
             noteText.text = MainGameUiText.SanitizeForTmp(c.LastPlanetNote);
+            Refresh();
+        }
+
+        void ContestSector()
+        {
+            var c = Colony;
+            if (c == null) return;
+            c.TryContestSector(selected, out string msg);
+            noteText.text = MainGameUiText.SanitizeForTmp(msg);
+            MainGameHUD.Instance?.Refresh(c);
             Refresh();
         }
 
@@ -451,8 +467,12 @@ namespace GameDevTV.RTS.UI
                 string crisisTag = string.IsNullOrEmpty(siteCrisis) ? "" : $" · ALERT: {siteCrisis}";
                 string autoTag = s.Founded && s.AutoMode ? " · <color=#7EF5A0>AUTO</color>" : "";
                 var claim = c.SectorClaim(i);
+                float rivalPct = !s.Founded ? c.RivalClaimProgress(i) : 0f;
+                bool rivalClaimed = !s.Founded && c.IsSectorRivalClaimed(i);
                 string claimTag = claim == MainGameSectorClaim.Owned ? "<color=#5CF28C><b>OWNED</b></color> · "
                     : s.TravelShiftsLeft > 0 ? ""
+                    : rivalClaimed ? "<color=#FF5B52><b>RIVAL CLAIMED</b></color> · "
+                    : rivalPct >= 1f ? $"<color=#FF9838><b>CONTESTED {rivalPct:0}%</b></color> · "
                     : claim == MainGameSectorClaim.FrontierSurveyed ? "<color=#59CCFF><b>SURVEYED / UNCLAIMED</b></color> · "
                     : claim == MainGameSectorClaim.FrontierUnclaimed ? "<color=#FFB847><b>UNCLAIMED</b></color> · "
                     : "";
@@ -474,11 +494,28 @@ namespace GameDevTV.RTS.UI
                     : Color.Lerp(baseCol, new Color(0.2f, 0.12f, 0.1f, 1f), 0.45f);
                 if (i < claimFrames.Count)
                 {
-                    // Rival overlay hooks (M91) can recolor these frames later.
                     claimFrames[i].color = claim == MainGameSectorClaim.Owned ? OwnedClaim
+                        : rivalClaimed ? RivalClaimedFrame
+                        : rivalPct >= 1f ? RivalContestedFrame
                         : claim == MainGameSectorClaim.FrontierSurveyed ? SurveyedClaim
                         : claim == MainGameSectorClaim.FrontierUnclaimed ? UnclaimedFrontier
                         : new Color(0f, 0f, 0f, 0f);
+                }
+                if (i < rivalBars.Count)
+                {
+                    bool showBar = !s.Founded && rivalPct > 0.01f;
+                    var rb = rivalBars[i];
+                    rb.root.SetActive(showBar);
+                    tiles[i].label.margin = showBar ? new Vector4(0f, 0f, 0f, 18f) : Vector4.zero;
+                    if (showBar)
+                    {
+                        float frac = Mathf.Clamp01(rivalPct / 100f);
+                        rb.fillRt.anchorMax = new Vector2(frac, 1f);
+                        rb.fillImg.color = rivalPct >= 75f ? RivalClaimedFrame : RivalContestedFrame;
+                        rb.label.text = rivalClaimed
+                            ? "RIVAL CLAIMED 100% — CONTEST REQUIRED"
+                            : $"RIVAL CLAIMING: {rivalPct:0}%";
+                    }
                 }
                 tiles[i].ring.effectColor = i == selected ? new Color(1f, 0.9f, 0.3f, 1f) : i == c.ActiveCampIndex ? new Color(0.4f, 1f, 0.5f, 1f) : new Color(0f, 0f, 0f, 0.6f);
                 tiles[i].ring.effectDistance = i == selected || i == c.ActiveCampIndex ? new Vector2(4f, -4f) : new Vector2(2f, -2f);
@@ -522,6 +559,14 @@ namespace GameDevTV.RTS.UI
                     + $"Trip by {MainGameColony.VehicleName(MainGameColony.VehicleFor(selected))}: {tch4} methane + {to2} oxygen fuel, {(ts) * 7} day{((ts) * 7 == 1 ? "" : "s")} on the way.";
                 string tripRisk = c.TripRiskText(selected, false);
                 if (tripRisk.Length > 0) info += $" <color=#FF9A5A>{tripRisk}</color>";
+                float selRival = c.RivalClaimProgress(selected);
+                if (selRival > 0.01f)
+                {
+                    c.ContestSectorCost(selected, out int cMat, out int cFaith);
+                    info += c.IsSectorRivalClaimed(selected)
+                        ? $"\n<color=#FF6B6B><b>RIVAL CLAIMED (100%):</b> Sector locked by rival consortium. Click Contest Sector (-{cMat} Materials, -{cFaith} Faith) to break their claim.</color>"
+                        : $"\n<color=#FFB05C><b>RIVAL CLAIMING ({selRival:0}%):</b> Rival consortium advancing. Found a camp first or Contest Sector (-{cMat} Materials, -{cFaith} Faith) to push them back -45%.</color>";
+                }
                 // PR B (Item 74): upfront Outpost Starter Checklist + never-stranded guarantee.
                 info += "\n<size=84%>" + c.OutpostFoundingChecklist(selected) + "</size>";
             }
@@ -577,10 +622,22 @@ namespace GameDevTV.RTS.UI
             {
                 string why = c.WhyCannotFoundCamp(selected);
                 foundButton.interactable = why.Length == 0;
-                foundLabel.text = MainGameUiText.SanitizeForTmp(why.Length == 0 ? "Found camp here" : c.FoundCampShortWhy(selected));
+                foundLabel.text = MainGameUiText.SanitizeForTmp(why.Length == 0 ? "Found camp here" : (c.IsSectorRivalClaimed(selected) ? "Rival claimed — contest" : c.FoundCampShortWhy(selected)));
                 // 2026-12-18: the full reason lives in the note band under the buttons, not inside the button.
                 if (why.Length > 0 && string.IsNullOrEmpty(noteText.text))
                     noteText.text = MainGameUiText.SanitizeForTmp(why);
+            }
+            if (contestButton != null)
+            {
+                bool showContest = !sel.Founded && c.RivalClaimProgress(selected) > 0.01f;
+                contestButton.gameObject.SetActive(showContest);
+                if (showContest)
+                {
+                    c.ContestSectorCost(selected, out int cMat, out int cFaith);
+                    string cWhy = c.WhyCannotContestSector(selected);
+                    contestButton.interactable = cWhy.Length == 0;
+                    contestLabel.text = MainGameUiText.SanitizeForTmp($"Contest Sector (-{cMat} Mat, -{cFaith} Faith)");
+                }
             }
             bool other = sel.Founded && !here;
             goButton.gameObject.SetActive(other);
@@ -1148,6 +1205,36 @@ namespace GameDevTV.RTS.UI
                     new Vector2(290f, 104f), SpecialtyColor(def.Specialty), () => Select(idx), 19f, out var label);
                 var ring = b.gameObject.AddComponent<Outline>();
                 tiles.Add((b.GetComponent<Image>(), label, ring));
+
+                // M91: bottom-anchored Rival Claim Bar inside each sector tile (hidden when 0%).
+                var barGo = new GameObject("Rival Claim Bar", typeof(RectTransform), typeof(Image));
+                barGo.transform.SetParent(b.transform, false);
+                var rivalBarRt = barGo.GetComponent<RectTransform>();
+                rivalBarRt.anchorMin = new Vector2(0f, 0f);
+                rivalBarRt.anchorMax = new Vector2(1f, 0f);
+                rivalBarRt.pivot = new Vector2(0.5f, 0f);
+                rivalBarRt.offsetMin = new Vector2(8f, 4f);
+                rivalBarRt.offsetMax = new Vector2(-8f, 18f);
+                var barBg = barGo.GetComponent<Image>();
+                barBg.color = new Color(0.08f, 0.05f, 0.05f, 0.92f);
+                barBg.raycastTarget = false;
+
+                var fillGo = new GameObject("Fill", typeof(RectTransform), typeof(Image));
+                fillGo.transform.SetParent(barGo.transform, false);
+                var fillRt = fillGo.GetComponent<RectTransform>();
+                fillRt.anchorMin = new Vector2(0f, 0f);
+                fillRt.anchorMax = new Vector2(0f, 1f);
+                fillRt.offsetMin = Vector2.zero;
+                fillRt.offsetMax = Vector2.zero;
+                var fillImg = fillGo.GetComponent<Image>();
+                fillImg.color = RivalContestedFrame;
+                fillImg.raycastTarget = false;
+
+                var barLbl = Label(barGo.transform, "RivalLabel", "", 10.5f, FontStyles.Bold, Vector2.zero, new Vector2(266f, 14f), TextAlignmentOptions.Center);
+                barLbl.color = Color.white;
+                barLbl.raycastTarget = false;
+                barGo.SetActive(false);
+                rivalBars.Add((barGo, fillRt, fillImg, barLbl));
             }
 
             // Map bottom is -106, action buttons top is -295: use the whole gap so long sector text fits.
@@ -1156,6 +1243,9 @@ namespace GameDevTV.RTS.UI
             detailText.overflowMode = TextOverflowModes.Truncate;
             foundButton = MakeButton(box.transform, "Found Camp Button", "Found camp here", new Vector2(0.5f, 0.5f), new Vector2(-370f, -320f),
                 new Vector2(360f, 50f), new Color(0.15f, 0.45f, 0.28f, 1f), Found, 18f, out foundLabel);
+            contestButton = MakeButton(box.transform, "Contest Sector Button", "Contest Sector", new Vector2(0.5f, 0.5f), new Vector2(10f, -320f),
+                new Vector2(340f, 50f), new Color(0.68f, 0.24f, 0.16f, 1f), ContestSector, 17f, out contestLabel);
+            contestButton.gameObject.SetActive(false);
             goButton = MakeButton(box.transform, "Go To Camp Button", "Go to this camp", new Vector2(0.5f, 0.5f), new Vector2(-370f, -320f),
                 new Vector2(360f, 50f), new Color(0.15f, 0.45f, 0.28f, 1f), GoToCamp, 18f, out goLabel);
             supplyButton = MakeButton(box.transform, "Send Supplies Button", "Send rations", new Vector2(0.5f, 0.5f), new Vector2(0f, -320f),

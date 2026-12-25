@@ -89,6 +89,7 @@ namespace GameDevTV.RTS.MainGame
                 TickCampAutoModeHour(); // Slice 3: per-camp AUTO mode routine upkeep, repairs & convoys in continuous hours
                 TickExploitHour(); // M83: processing retarget timer + sulfate baking, continuous hours
                 TickHeaterAndPumpHour(); // M85/M86: Moderate Heater warming + Water Pump melt + stalled-melt voice
+                TickExterminateSliceHour(); // M88-M92: crisis complaints, round events, rival claims, colonist petitions
             }
             finally { SettleScale = 1f; }
         }

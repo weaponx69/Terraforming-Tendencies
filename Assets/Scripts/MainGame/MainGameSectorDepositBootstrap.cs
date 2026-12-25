@@ -136,6 +136,7 @@ namespace GameDevTV.RTS.MainGame
                 LandingSiteResourceLayout.ForHomeCell(homeCell).SnapGatherableNodes(ctrl, sector.Nodes);
 
             MainGameExploitSlice.SpawnPads(ctrl, colony); // M82: Hematite / Sulfate pads on outpost maps only
+            MainGameTharsisGlacier.SpawnBonusTargets(ctrl, colony); // M75: Tharsis glacier bonus survey targets
 
             Debug.Log($"[MainGame] Landing basin — mystery deposits near camp: {near} (target ≥{MinMysteryDepositsNearCamp}).");
         }

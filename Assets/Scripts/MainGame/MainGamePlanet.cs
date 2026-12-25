@@ -194,6 +194,7 @@ namespace GameDevTV.RTS.MainGame
             ResetExploreForNewRun();
             ResetExpandSliceForNewRun();
             RestoreExploitSlice(null); // M83: new run starts on balanced Materials
+            RestoreExterminateSlice(null); // M88-M92: fresh run starts clean
         }
 
         bool IsNextToFoundedSector(int index)
@@ -219,6 +220,7 @@ namespace GameDevTV.RTS.MainGame
             var s = planetSectors[index];
             if (s.Founded) return s.IsHome ? "This is your home camp." : "You already have a camp here.";
             if (s.TravelShiftsLeft > 0) return $"The crew is on the way: arrives in {(s.TravelShiftsLeft) * 7} day{((s.TravelShiftsLeft) * 7 == 1 ? "" : "s")}.";
+            if (IsSectorRivalClaimed(index)) return "Rival consortium claimed this sector — Contest Sector first.";
             if (!IsNextToFoundedSector(index)) return "Too far: found a camp in a neighboring sector first.";
             int crew = MainGamePlanetData.CampCrew;
             if (Roster.Count - crew < MainGamePlanetData.HomeMinimumCrew)

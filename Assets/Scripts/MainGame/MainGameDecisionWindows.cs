@@ -19,7 +19,10 @@ namespace GameDevTV.RTS.MainGame
         WaterWarning = 9,  // drinking water (plus spare ice) running low
         HydroponicsWarning = 10, // HGW-318: food stores / food growing heading low before hunger
         WaterReserveSurvey = 11, // Brian 2026-12-24: after the Deep-Core, water reserve running low again -> Survey Team for the next ice
-        ImmigrationShuttle = 12 // M81: one-time Corporate Immigration Shuttle beat toward Population 24
+        ImmigrationShuttle = 12, // M81: one-time Corporate Immigration Shuttle beat toward Population 24
+        RoundEvent = 13,         // M90: post-Goal-4 continuous real-time round event
+        RivalContest = 14,       // M91: rival consortium sector claim warning / contest
+        ColonistPetition = 15    // M92: post-Keep-Playing colonist petition card
     }
 
     /// <summary>HGW-313: early-warning situation cards (power / oxygen / water).</summary>
@@ -62,6 +65,7 @@ namespace GameDevTV.RTS.MainGame
         {
             MainGameEventCardKind.ColonistsOnTheWay => MainGameEventWindowStyle.LightDispatch,
             MainGameEventCardKind.ImmigrationShuttle => MainGameEventWindowStyle.LightDispatch,
+            MainGameEventCardKind.ColonistPetition => MainGameEventWindowStyle.LightDispatch,
             MainGameEventCardKind.ScientificDiscovery => MainGameEventWindowStyle.CelebratoryDiscovery,
             _ => MainGameEventWindowStyle.DarkUrgent
         };
@@ -317,6 +321,7 @@ namespace GameDevTV.RTS.MainGame
             EvaluateBreakdownTriggers();
             EvaluateEarlyWarningTriggers();
             EvaluateImmigrationShuttleTrigger(); // M81
+            EvaluateExterminateSliceTriggers(); // M90/M91/M92
             PruneResolvedWindows();
         }
 
@@ -739,6 +744,7 @@ namespace GameDevTV.RTS.MainGame
             if (e == null || !IsSiteInhabited(e.siteIndex)) return false;
             if (e.Kind == MainGameEventCardKind.ScientificDiscovery) return true;
             if (e.Kind == MainGameEventCardKind.ImmigrationShuttle) return ImmigrationShuttleWindowValid(e);
+            if (e.Kind == MainGameEventCardKind.RoundEvent || e.Kind == MainGameEventCardKind.RivalContest || e.Kind == MainGameEventCardKind.ColonistPetition) return ExterminateWindowValid(e);
             if (e.Kind == MainGameEventCardKind.Breakdown) return BreakdownStillPending(e);
             // HGW-313 early warnings live at the camp in view only; they close on their own once the problem is fixed.
             if (MainGameEarlyWarnings.IsEarlyWarning(e.Kind))

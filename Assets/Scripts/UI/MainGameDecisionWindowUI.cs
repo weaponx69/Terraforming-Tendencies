@@ -899,6 +899,9 @@ namespace GameDevTV.RTS.UI
             MainGameEventCardKind.ColonistsOnTheWay => AccentDispatch,
             MainGameEventCardKind.ImmigrationShuttle => AccentDispatch,
             MainGameEventCardKind.ScientificDiscovery => AccentDiscovery,
+            MainGameEventCardKind.RoundEvent => AccentDustStorm,
+            MainGameEventCardKind.RivalContest => AccentHunger,
+            MainGameEventCardKind.ColonistPetition => AccentDiscovery,
             _ => AccentHunger
         };
 
@@ -964,6 +967,15 @@ namespace GameDevTV.RTS.UI
                     break;
                 case MainGameEventCardKind.ImmigrationShuttle:
                     BuildImmigrationShuttleContent(col, entry, siteName, choices);
+                    break;
+                case MainGameEventCardKind.RoundEvent:
+                    BuildRoundEventContent(col, entry, siteName, choices);
+                    break;
+                case MainGameEventCardKind.RivalContest:
+                    BuildRivalContestContent(col, entry, siteName, choices);
+                    break;
+                case MainGameEventCardKind.ColonistPetition:
+                    BuildColonistPetitionContent(col, entry, siteName, choices);
                     break;
             }
 
@@ -1571,6 +1583,156 @@ namespace GameDevTV.RTS.UI
                 col.HoldImmigrationShuttle();
                 col.CompleteOpenDecisionWindow(deferred: true);
             }
+            CloseModal(releaseClock: true);
+        }
+
+
+        // M90: Post-Goal-4 continuous real-time round event card.
+        void BuildRoundEventContent(MainGameColony col, MainGameDecisionWindowEntry entry, string siteName, List<ChoiceSpec> choices)
+        {
+            var id = (col != null && col.ActiveRoundEvent != MainGameRoundEventId.None)
+                ? col.ActiveRoundEvent
+                : MainGameRoundEventId.RivalTelemetryPing;
+            MainGameColony.GetRoundEventText(id, out string title, out string counter, out string body,
+                out string aLabel, out string aCap, out string bLabel, out string bCap);
+
+            artImage.texture = LoadArt(id == MainGameRoundEventId.OrbitalSupplyWindow ? "event_art_colonists" : "event_art_dust_storm");
+            kickerText.text = "MARS ROUND EVENT";
+            titleText.text = MainGameUiText.SanitizeForTmp(title);
+            siteText.text = MainGameUiText.SanitizeForTmp(siteName);
+            bodyText.text = MainGameUiText.SanitizeForTmp(body);
+            statusText.text = MainGameUiText.SanitizeForTmp(
+                $"Counter-building: {counter}  ·  Materials: {(col != null ? col.GetStock(MainGameResourceId.Minerals) : 42)}  ·  Satisfaction: {(col != null ? col.Satisfaction : 72)}  ·  Faith: {(col != null ? col.Faith : 68)}");
+
+            choices.Add(new ChoiceSpec
+            {
+                Label = aLabel,
+                Caption = aCap,
+                Interactable = true,
+                IsPrimary = true,
+                OnClick = () => ResolveRoundEventChoice(col, choiceA: true)
+            });
+            choices.Add(new ChoiceSpec
+            {
+                Label = bLabel,
+                Caption = bCap,
+                Interactable = true,
+                IsPrimary = false,
+                OnClick = () => ResolveRoundEventChoice(col, choiceA: false)
+            });
+        }
+
+        void ResolveRoundEventChoice(MainGameColony col, bool choiceA)
+        {
+            if (col == null) { CloseModal(releaseClock: true); return; }
+            if (col.ResolveRoundEvent(choiceA, out string msg) && !string.IsNullOrEmpty(msg))
+                MainGameHUD.Instance?.PrependNote(msg);
+            col.CompleteOpenDecisionWindow(deferred: false);
+            CloseModal(releaseClock: true);
+        }
+
+        // M91: Rival consortium sector claim warning / contest card.
+        void BuildRivalContestContent(MainGameColony col, MainGameDecisionWindowEntry entry, string siteName, List<ChoiceSpec> choices)
+        {
+            int sector = entry.tileIndex > 0 ? entry.tileIndex : 2;
+            float pct = col != null ? col.RivalClaimProgress(sector) : 82f;
+            int mat = 12, faith = 2;
+            string why = "";
+            if (col != null)
+            {
+                col.ContestSectorCost(sector, out mat, out faith);
+                why = col.WhyCannotContestSector(sector);
+            }
+            artImage.texture = LoadArt("event_art_dust_storm");
+            kickerText.text = "RIVAL CONSORTIUM ALERT";
+            titleText.text = "SECTOR CLAIM CONTESTED";
+            siteText.text = MainGameUiText.SanitizeForTmp(siteName);
+            bodyText.text = MainGameUiText.SanitizeForTmp(
+                $"A rival consortium survey rig is closing in on {siteName} ({pct:0}% claim progress). If their claim reaches 100%, they lock sector rights until we contest them.\n\n"
+                + "Deploy a counter-claim now to push them back, or found our own outpost first.");
+            statusText.text = MainGameUiText.SanitizeForTmp(
+                $"Rival claim: {pct:0}%  ·  Contest cost: {mat} Materials, {faith} Faith" + (why.Length > 0 ? $"  ·  {why}" : ""));
+
+            choices.Add(new ChoiceSpec
+            {
+                Label = $"CONTEST SECTOR (-{mat} MAT, -{faith} FAITH)",
+                Caption = "Push rival claim back -45% immediately.",
+                Interactable = isPreviewMode || why.Length == 0,
+                IsPrimary = true,
+                OnClick = () =>
+                {
+                    if (col != null && col.TryContestSector(sector, out string msg) && !string.IsNullOrEmpty(msg))
+                        MainGameHUD.Instance?.PrependNote(msg);
+                    col?.CompleteOpenDecisionWindow(deferred: false);
+                    CloseModal(releaseClock: true);
+                }
+            });
+            choices.Add(new ChoiceSpec
+            {
+                Label = "MONITOR FROM PLANET MAP",
+                Caption = "Leave the claim bar active — contest or found a camp before 100%.",
+                Interactable = true,
+                IsDeferWarning = true,
+                OnClick = () =>
+                {
+                    col?.CompleteOpenDecisionWindow(deferred: true);
+                    CloseModal(releaseClock: true);
+                }
+            });
+        }
+
+        // M92: Post-Keep-Playing colonist petition card.
+        void BuildColonistPetitionContent(MainGameColony col, MainGameDecisionWindowEntry entry, string siteName, List<ChoiceSpec> choices)
+        {
+            var id = (col != null && col.ActivePetition != MainGamePetitionId.None)
+                ? col.ActivePetition
+                : MainGamePetitionId.ScienceLabFunding;
+            string petitioner = col != null ? col.ActivePetitionerName : "Dr. Priya Nair";
+            int loyalty = col != null ? col.PetitionLoyaltyShift : 0;
+            MainGameColony.GetPetitionText(id, petitioner, out string title, out string faction, out string body,
+                out string gLabel, out string gCap, out string cLabel, out string cCap, out string dLabel, out string dCap);
+
+            artImage.texture = LoadArt("event_art_colonists");
+            kickerText.text = MainGameUiText.SanitizeForTmp(faction);
+            titleText.text = MainGameUiText.SanitizeForTmp(title);
+            siteText.text = MainGameUiText.SanitizeForTmp(siteName);
+            bodyText.text = MainGameUiText.SanitizeForTmp(body);
+            string loyaltyStr = loyalty >= 0 ? $"+{loyalty}" : loyalty.ToString();
+            statusText.text = MainGameUiText.SanitizeForTmp(
+                $"Petitioner: {petitioner}  ·  Crew Loyalty Shift: {loyaltyStr}  ·  Satisfaction: {(col != null ? col.Satisfaction : 74)}  ·  Faith: {(col != null ? col.Faith : 68)}");
+
+            choices.Add(new ChoiceSpec
+            {
+                Label = gLabel,
+                Caption = gCap,
+                Interactable = true,
+                IsPrimary = true,
+                OnClick = () => ResolvePetitionChoice(col, 0)
+            });
+            choices.Add(new ChoiceSpec
+            {
+                Label = cLabel,
+                Caption = cCap,
+                Interactable = true,
+                IsPrimary = false,
+                OnClick = () => ResolvePetitionChoice(col, 1)
+            });
+            choices.Add(new ChoiceSpec
+            {
+                Label = dLabel,
+                Caption = dCap,
+                Interactable = true,
+                IsDeferWarning = true,
+                OnClick = () => ResolvePetitionChoice(col, 2)
+            });
+        }
+
+        void ResolvePetitionChoice(MainGameColony col, int choice)
+        {
+            if (col == null) { CloseModal(releaseClock: true); return; }
+            if (col.ResolveColonistPetition(choice, out string msg) && !string.IsNullOrEmpty(msg))
+                MainGameHUD.Instance?.PrependNote(msg);
+            col.CompleteOpenDecisionWindow(deferred: false);
             CloseModal(releaseClock: true);
         }
 

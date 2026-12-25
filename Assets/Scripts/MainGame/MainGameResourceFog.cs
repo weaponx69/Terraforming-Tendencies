@@ -810,6 +810,7 @@ namespace GameDevTV.RTS.MainGame
             if (IsHeldSecondaryIceWorld(MainGameController.Instance, node.position)) return;
             node.isExplored = true;
             node.isDiscovered = false;
+            MainGameTharsisGlacier.OnNodeRevealed(MainGameController.Instance, node); // M75
 
             if (node.visualGO != null)
             {

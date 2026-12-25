@@ -93,6 +93,7 @@ namespace GameDevTV.RTS.MainGame
             CaptureExpandSlice(s);
             CaptureExploitSlice(s);
             CaptureExploitBuildings(s);
+            CaptureExterminateSlice(s);
             CaptureDecisionWindows(s);
             foreach (var id in Unlocked) s.unlocked.Add((int)id);
             foreach (var id in KnownResources) s.knownResources.Add((int)id);
@@ -359,6 +360,7 @@ namespace GameDevTV.RTS.MainGame
             RestoreExpandSlice(s);
             RestoreExploitSlice(s);
             RestoreExploitBuildings(s);
+            RestoreExterminateSlice(s);
             RestoreDecisionWindows(s);
             ApplyCampFloodAfterLoad(); // PK t606u: a flooded camp loads with its buildings offline; a drained one comes back
 

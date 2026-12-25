@@ -338,6 +338,22 @@ namespace GameDevTV.RTS.MainGame
         public int corporatePowerCores;
         public int corporateRelayNodes;
         public float waterPumpStallCooldownHours;
+        // 4X eXterminate slice (M88-M92): exterminateSliceSaved is false in older saves (clean defaults).
+        public bool exterminateSliceSaved;
+        public float powerComplaintCooldownHours;
+        public float envComplaintCooldownHours;
+        public bool envComplaintPreferCold;
+        public float roundEventHoursLeft;
+        public int lastRoundEventId;
+        public int activeRoundEventId;
+        public float petitionHoursLeft;
+        public int lastPetitionId;
+        public int activePetitionId;
+        public string activePetitionerName = "";
+        public int petitionLoyaltyShift;
+        public int rivalWarnedMask;
+        public int activeRivalContestSector = -1;
+        public List<float> rivalClaimProgress = new();
         // Card hazards (PK Card disasters). hazardsSaved is false in older saves.
         public bool hazardsSaved;
         public int hazardPauseShifts;
