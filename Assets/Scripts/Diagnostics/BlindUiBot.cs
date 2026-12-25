@@ -674,7 +674,8 @@ namespace GameDevTV.RTS.Diagnostics
                     var pm = Regex.Match(plain, @"^(STEP \d+|TERRAFORMING|PROLOGUE COMPLETE|CONTRACT CANCELLED)\s+(.+)$", RegexOptions.Singleline);
                     if (pm.Success && t.Rect.yMax < Screen.height * 0.6f)
                     {
-                        hint = "DO THIS: " + pm.Groups[2].Value.Trim();
+                        string p2 = pm.Groups[2].Value.Trim();
+                        hint = p2.StartsWith("DO THIS:", StringComparison.Ordinal) ? p2 : "DO THIS: " + p2;
                         string tag = pm.Groups[1].Value;
                         objective = (tag.StartsWith("STEP") ? "PROLOGUE - " + tag.Replace("STEP", "Step") : tag) + " " + pm.Groups[2].Value.Trim();
                     }
@@ -1070,7 +1071,8 @@ namespace GameDevTV.RTS.Diagnostics
                 var okR = buttons.FirstOrDefault(b => LabelIs(b.Label, "OK"));
                 if (okR.Sel != null) { researchTriedUntil = Time.realtimeSinceStartup + 180f; return ClickButton(okR, "close research tree (project not startable)"); }
             }
-            if (!researchOpen && wantResearch.Success && !wantsPolarCamp && !researchRunning && Time.realtimeSinceStartup > researchTriedUntil
+            bool needBuildLabFirst = Regex.IsMatch(hint ?? "", @"Build a Science Lab", RegexOptions.IgnoreCase);
+            if (!researchOpen && wantResearch.Success && !needBuildLabFirst && !wantsPolarCamp && !researchRunning && Time.realtimeSinceStartup > researchTriedUntil
                 && !Regex.IsMatch(allText, @"research(ing)? in progress", RegexOptions.IgnoreCase))
             {
                 var rc = buttons.FirstOrDefault(b => !IsControl(b) && b.Pos.y < Screen.height * 0.35f && b.Label.Contains("|")
@@ -1081,14 +1083,18 @@ namespace GameDevTV.RTS.Diagnostics
                     researchPageTries = 0;
                     return ClickButton(rc, "objective asks for research: open the research tree");
                 }
-                // HGW-313: the Research card may be on another hand page. Page for it (bounded), and never place another
-                // Science Lab while the lab already stands and the objective is to research in it.
-                if (researchPageTries < 6)
+                // HGW-313: Research card sits near page 1; page back first, then forward, and retry after cooldown if not found yet.
+                if (researchPageTries < 10)
                 {
                     var moreR = buttons.FirstOrDefault(b => Regex.IsMatch(b.Label, @"more\s*>>", RegexOptions.IgnoreCase));
                     var backR = buttons.FirstOrDefault(b => Regex.IsMatch(b.Label, @"back", RegexOptions.IgnoreCase) && b.Pos.y < Screen.height * 0.35f);
-                    var pgR = researchPageTries < 4 ? (moreR.Sel != null ? moreR : backR) : (backR.Sel != null ? backR : moreR);
+                    var pgR = researchPageTries < 6 ? (backR.Sel != null ? backR : moreR) : (moreR.Sel != null ? moreR : backR);
                     if (pgR.Sel != null) { researchPageTries++; return ClickButton(pgR, "page the hand looking for the Research card"); }
+                }
+                else
+                {
+                    researchPageTries = 0;
+                    researchTriedUntil = Time.realtimeSinceStartup + 20f;
                 }
             }
             else if (researchRunning || researchOpen) researchPageTries = 0;
