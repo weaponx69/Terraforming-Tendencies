@@ -1068,6 +1068,76 @@ namespace GameDevTV.RTS.Diagnostics
                         want = pm.Groups[1].Value.Split(new[] { " or " }, StringSplitOptions.RemoveEmptyEntries)[0].Trim();
                     }
                 }
+                // Fallback when target tech is scrolled off-screen: resolve the first startable prerequisite via MainGameTechTree
+                // and scroll the Research Tree ScrollRect so the real UI button is visible and clickable.
+                {
+                    var colR = MainGameController.Instance?.Colony;
+                    var resR = colR?.Research;
+                    if (resR != null && resR.Active == MainGameResearchId.None)
+                    {
+                        MainGameTechNode targetNode = null;
+                        foreach (var tn in MainGameTechTree.Nodes)
+                            if (tn != null && !tn.IsPlanned && tn.Name.IndexOf(proj, StringComparison.OrdinalIgnoreCase) >= 0)
+                            { targetNode = tn; break; }
+
+                        MainGameResearchId pickId = MainGameResearchId.None;
+                        if (targetNode != null)
+                        {
+                            var q = new Queue<MainGameResearchId>();
+                            var seen = new HashSet<MainGameResearchId>();
+                            q.Enqueue(targetNode.Id);
+                            seen.Add(targetNode.Id);
+                            while (q.Count > 0)
+                            {
+                                var curId = q.Dequeue();
+                                if (resR.IsUnlocked(curId)) continue;
+                                if (resR.WhyCannotBegin(curId, ignoreActive: true) == null)
+                                { pickId = curId; break; }
+                                var curNode = MainGameTechTree.Get(curId);
+                                if (curNode?.AnyOf != null)
+                                    foreach (var pre in curNode.AnyOf)
+                                        if (seen.Add(pre)) q.Enqueue(pre);
+                            }
+                        }
+                        if (pickId != MainGameResearchId.None)
+                        {
+                            string pickName = MainGameResearch.DisplayName(pickId);
+                            var pickBtn = buttons.FirstOrDefault(b => b.Label.IndexOf(pickName, StringComparison.OrdinalIgnoreCase) >= 0
+                                && b.Label.IndexOf("pts", StringComparison.OrdinalIgnoreCase) >= 0
+                                && !Regex.IsMatch(b.Label.TrimStart(), @"^(DONE|LOCKED|PLANNED|RUNNING|NO RESEARCH)", RegexOptions.IgnoreCase));
+                            if (pickBtn.Sel != null)
+                            {
+                                Log($"  research tree: resolved startable tech {pickName} for {proj}");
+                                researchTriedUntil = Time.realtimeSinceStartup + 120f;
+                                return ClickButton(pickBtn, "research tree: start " + pickName + " (for " + proj + ")");
+                            }
+                            // Target button exists in the ScrollRect but is scrolled out of view: scroll the tree to it.
+                            var pickerUi = GameDevTV.RTS.UI.MainGameResearchPickerUI.Instance;
+                            if (pickerUi != null)
+                            {
+                                var sr = pickerUi.GetComponentInChildren<UnityEngine.UI.ScrollRect>(true);
+                                if (sr != null && sr.content != null)
+                                {
+                                    foreach (var b2 in sr.content.GetComponentsInChildren<UnityEngine.UI.Button>(true))
+                                    {
+                                        if (!b2.interactable) continue;
+                                        var tmp2 = b2.GetComponentInChildren<TMPro.TMP_Text>(true);
+                                        if (tmp2 != null && tmp2.text.IndexOf(pickName, StringComparison.OrdinalIgnoreCase) >= 0)
+                                        {
+                                            var brt = b2.GetComponent<RectTransform>();
+                                            float h = Mathf.Max(1f, sr.content.rect.height - sr.viewport.rect.height);
+                                            float y = Mathf.Clamp(-brt.anchoredPosition.y - sr.viewport.rect.height * 0.4f, 0f, h);
+                                            sr.verticalNormalizedPosition = 1f - (y / h);
+                                            Canvas.ForceUpdateCanvases();
+                                            Log($"  research tree: scrolled to {pickName}");
+                                            return null;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
                 var okR = buttons.FirstOrDefault(b => LabelIs(b.Label, "OK"));
                 if (okR.Sel != null) { researchTriedUntil = Time.realtimeSinceStartup + 180f; return ClickButton(okR, "close research tree (project not startable)"); }
             }
