@@ -68,6 +68,9 @@ namespace GameDevTV.RTS.UI
         public static float CurrentVisualHeight { get; private set; } = MainGameUiLayout.TimelineStripHeight;
         Image chromeImg;
         RectTransform speedRowRt;
+        RectTransform timeSkipRowRt;
+        readonly List<Button> timeSkipButtons = new();
+        const float TimeSkipRowWidth = 286f;
         RectTransform hoverZone;
         RectMask2D minimalMask;
         readonly List<GameObject> minimalTicks = new(16);
@@ -132,6 +135,7 @@ namespace GameDevTV.RTS.UI
             BuildTargetMarker();
             BuildSpeedRow();
             speedRowRt = root.Find("HoldSpeedRow") as RectTransform;
+            BuildTimeSkipRow();
             minimalMask = gameObject.AddComponent<RectMask2D>();
             minimalMask.enabled = false;
             // Invisible hover strip along the bottom edge: wakes the minimal timeline even where the thin line is not hit.
@@ -337,6 +341,114 @@ namespace GameDevTV.RTS.UI
                 var t = kv.Value.GetComponentInChildren<TextMeshProUGUI>();
                 if (t != null) t.color = on ? new Color(0.05f, 0.04f, 0.01f, 1f) : new Color(0.96f, 0.98f, 1f, 1f);
             }
+        }
+
+        void BuildTimeSkipRow()
+        {
+            var row = new GameObject("TimeSkipRow");
+            row.transform.SetParent(root, false);
+            timeSkipRowRt = row.AddComponent<RectTransform>();
+            timeSkipRowRt.anchorMin = timeSkipRowRt.anchorMax = new Vector2(1f, 1f);
+            timeSkipRowRt.pivot = new Vector2(1f, 1f);
+            timeSkipRowRt.anchoredPosition = new Vector2(-8f - SpeedRowWidth - 10f, -3f);
+            timeSkipRowRt.sizeDelta = new Vector2(TimeSkipRowWidth, 24f);
+
+            var capGo = new GameObject("TimeSkipCaption");
+            capGo.transform.SetParent(row.transform, false);
+            var cap = capGo.AddComponent<TextMeshProUGUI>();
+            cap.fontSize = 15f;
+            cap.fontStyle = FontStyles.Bold;
+            cap.color = new Color(0.98f, 0.86f, 0.45f, 1f);
+            cap.alignment = TextAlignmentOptions.Right;
+            cap.raycastTarget = false;
+            cap.text = MainGameUiText.SanitizeForTmp("SKIP");
+            var crt = cap.rectTransform;
+            crt.anchorMin = new Vector2(0f, 0f);
+            crt.anchorMax = new Vector2(0f, 1f);
+            crt.pivot = new Vector2(0f, 0.5f);
+            crt.anchoredPosition = Vector2.zero;
+            crt.sizeDelta = new Vector2(44f, 0f);
+
+            var specs = new (string label, float yrs, bool nextEvent, float w)[]
+            {
+                ("+1 Yr", 1f, false, 50f),
+                ("+5 Yr", 5f, false, 50f),
+                ("+10 Yr", 10f, false, 56f),
+                ("Next Event", 0f, true, 76f),
+            };
+            float x = 48f;
+            timeSkipButtons.Clear();
+            foreach (var sp in specs)
+            {
+                var go = new GameObject("TimeSkip_" + sp.label);
+                go.transform.SetParent(row.transform, false);
+                var img = go.AddComponent<Image>();
+                img.color = sp.nextEvent ? new Color(0.18f, 0.34f, 0.48f, 0.98f) : new Color(0.13f, 0.24f, 0.38f, 0.98f);
+                var btn = go.AddComponent<Button>();
+                var rt = img.rectTransform;
+                rt.anchorMin = new Vector2(0f, 0f);
+                rt.anchorMax = new Vector2(0f, 1f);
+                rt.pivot = new Vector2(0f, 0.5f);
+                rt.anchoredPosition = new Vector2(x, 0f);
+                rt.sizeDelta = new Vector2(sp.w, 0f);
+                x += sp.w + 3f;
+
+                var tGo = new GameObject("Label");
+                tGo.transform.SetParent(go.transform, false);
+                var t = tGo.AddComponent<TextMeshProUGUI>();
+                t.fontSize = 14f;
+                t.fontStyle = FontStyles.Bold;
+                t.alignment = TextAlignmentOptions.Center;
+                t.color = new Color(0.96f, 0.98f, 1f, 1f);
+                t.raycastTarget = false;
+                t.enableAutoSizing = true;
+                t.fontSizeMin = 10f;
+                t.fontSizeMax = 14f;
+                t.text = MainGameUiText.SanitizeForTmp(sp.label);
+                var trt = t.rectTransform;
+                trt.anchorMin = Vector2.zero;
+                trt.anchorMax = Vector2.one;
+                trt.offsetMin = trt.offsetMax = Vector2.zero;
+
+                float yrs = sp.yrs;
+                bool ne = sp.nextEvent;
+                btn.onClick.AddListener(() => TriggerTimeSkip(yrs, ne));
+                timeSkipButtons.Add(btn);
+            }
+            row.SetActive(false);
+        }
+
+        void TriggerTimeSkip(float years, bool nextEvent)
+        {
+            var col = MainGameController.Instance != null ? MainGameController.Instance.Colony : null;
+            if (col == null) return;
+            bool ok = nextEvent ? col.TrySkipToNextEvent(out string summary) : col.TryAdvanceTimeSkip(years, out summary);
+            MainGameHUD.Instance?.ShowNote(new List<string> { summary });
+            if (jobLabel != null)
+            {
+                jobLabel.text = MainGameUiText.SanitizeForTmp(summary);
+                holdMessageUntil = Time.unscaledTime + 5f;
+            }
+            if (ok) MainGameTimeLapse.RecordPlay();
+        }
+
+        void RefreshTimeSkipRow(MainGameColony col)
+        {
+            if (timeSkipRowRt == null) return;
+            bool show = !minimal && col != null && col.TerraformChapterActive && !col.ContractCancelled;
+            if (timeSkipRowRt.gameObject.activeSelf != show)
+            {
+                timeSkipRowRt.gameObject.SetActive(show);
+                if (jobLabel != null)
+                {
+                    float rightPad = SpeedRowWidth + 12f + (show ? TimeSkipRowWidth + 14f : 0f);
+                    jobLabel.rectTransform.sizeDelta = new Vector2(-16f - rightPad, 25f);
+                }
+            }
+            if (!show) return;
+            bool can = col.CanTimeSkip(out _);
+            foreach (var b in timeSkipButtons)
+                if (b != null) b.interactable = can;
         }
 
         void BuildTargetMarker()
@@ -618,6 +730,7 @@ namespace GameDevTV.RTS.UI
                 if (jobLabel != null && !holding && !clock.JumpActive && Time.unscaledTime >= holdMessageUntil)
                     jobLabel.text = MainGameUiText.SanitizeForTmp(IdleHint(nearest));
             }
+            RefreshTimeSkipRow(colony);
         }
 
         /// <summary>Slide the visible window so NOW keeps room ahead of it. UI only: no clock or sim state is touched.</summary>
@@ -906,6 +1019,7 @@ namespace GameDevTV.RTS.UI
             }
             if (jobLabel != null) jobLabel.gameObject.SetActive(!on);
             if (speedRowRt != null) speedRowRt.gameObject.SetActive(!on);
+            if (timeSkipRowRt != null && on) timeSkipRowRt.gameObject.SetActive(false);
             if (playheadLabel != null) playheadLabel.gameObject.SetActive(!on);
             if (playheadHead != null) playheadHead.gameObject.SetActive(!on);
             if (targetRt != null && on) targetRt.gameObject.SetActive(false);

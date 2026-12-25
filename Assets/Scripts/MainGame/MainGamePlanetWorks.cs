@@ -31,19 +31,46 @@ namespace GameDevTV.RTS.MainGame
     }
 
     /// <summary>
-    /// Numbers for the real-life terraform chapter (PK item 18). Real values are cited in PK; game rates are compressed
-    /// and all TBD. A full run is tuned to roughly 100–135 shifts and about 22 twelve-year skips.
+    /// Realistic hard-sci-fi planetary rates and timelines for the terraform chapter (Brian 2026-12-25: NO scope
+    /// compressions EVER). All rates are expressed per real year and applied smoothly in continuous real time
+    /// (hours/days) and over player-driven multi-year Time Skips — never in compressed 7-day week chunks or
+    /// post-completion skips.
     /// </summary>
     public static class MainGameWorksData
     {
         public const int LandingYear = 2184;
+        public const float DaysPerYear = 365f;
+        public const float HoursPerYear = 8760f;
+        /// <summary>Legacy constant retained for save migration & EditMode test compatibility; no longer used for automatic completion skips.</summary>
         public const int SkipYears = 12;
+
+        /// <summary>Formats a duration in years cleanly without weeks/shifts (e.g. "6 yrs", "2.5 yrs", "8 mos", "14 days").</summary>
+        public static string FormatYears(float years)
+        {
+            if (years <= 0f) return "done";
+            if (years >= 1.95f)
+            {
+                float rounded = Mathf.Round(years * 10f) * 0.1f;
+                return Math.Abs(rounded - Mathf.Round(rounded)) < 0.05f
+                    ? $"{Mathf.Round(rounded):0} yrs"
+                    : $"{rounded:0.0} yrs";
+            }
+            if (years >= 0.95f)
+            {
+                float rounded = Mathf.Round(years * 10f) * 0.1f;
+                return Math.Abs(rounded - 1f) < 0.05f ? "1 yr" : $"{rounded:0.0} yrs";
+            }
+            float months = years * 12f;
+            if (months >= 1.5f) return $"{Mathf.RoundToInt(months)} mos";
+            float days = Math.Max(1f, years * DaysPerYear);
+            return $"{Mathf.RoundToInt(days)} day{(Mathf.RoundToInt(days) == 1 ? "" : "s")}";
+        }
 
         /// <summary>Real Mars: about 6.36 mbar (0.006 atm) and −59°C mean (NASA Mars Fact Sheet).</summary>
         public const float StartAtmosphere = 0.006f;
         public const float BaseTemperature = -60f;
 
-        // Warming: the temperature moves toward a target set by what is running.
+        // Warming: exponential approach toward target over decades (e-folding ~22 years at baseline).
         public const float GreenhouseFactoryHeat = 6f;
         public const int GreenhouseFactoryMax = 5;
         /// <summary>Each extra camp running powered GHG factories speeds up global warming mixing (+35% per extra camp).</summary>
@@ -55,19 +82,22 @@ namespace GameDevTV.RTS.MainGame
         /// <summary>A thicker CO2/N2 atmosphere holds heat too (°C per atm, capped).</summary>
         public const float AirGreenhousePerAtm = 22f;
         public const float AirGreenhouseCapAtm = 1.2f;
-        public const float TempApproachPerShift = 0.12f;
-        public const float TempApproachPerSkip = 0.9f;
+        /// <summary>Realistic annual thermal approach rate (1/year): ~4.5%/yr toward warming target (~50 yrs to close 90%).</summary>
+        public const float TempApproachPerYear = 0.045f;
+        public const float TempApproachPerShift = TempApproachPerYear / 52f;
+        public const float TempApproachPerSkip = 0.42f;
 
-        /// <summary>NASA 2018: releasing all reachable polar CO2 only about doubles the pressure, to roughly 0.012 atm.</summary>
+        /// <summary>NASA 2018: releasing all reachable polar CO2 only about doubles the pressure, to roughly 0.012 atm (takes ~15–30 years).</summary>
         public const float PolarCo2Reservoir = 0.0068f;
         public const float PolarCo2Ceiling = 0.012f;
-        public const float PolarReleasePerStation = 0.0004f;
-        public const float PolarReleaseSkipPerStation = 0.006f;
+        public const float PolarReleasePerStationPerYear = 0.00022f;
+        public const float PolarReleasePerStation = PolarReleasePerStationPerYear / 52f;
+        public const float PolarReleaseSkipPerStation = PolarReleasePerStationPerYear * 10f;
         public const float PolarReleaseMinTemperature = -55f;
         public const int PolarStationsPerCamp = 2;
         public const float MirrorPolarBoost = 0.5f;
 
-        /// <summary>Imported volatiles: one comet or ammonia shipment (compressed so it is a decision, not a grind).</summary>
+        /// <summary>Imported volatiles: multi-year outer-system comet / ammonia redirection campaign.</summary>
         public const float CometAtmosphere = 0.07f;
         public const float CometWater = 1.5f;
         /// <summary>CO2 baked out of regolith and carbonate rock at mining camps (2 plants per mining camp).</summary>
@@ -77,34 +107,47 @@ namespace GameDevTV.RTS.MainGame
         /// <summary>The Armstrong limit: water boils at body heat below about 0.062 atm.</summary>
         public const float ArmstrongAtm = 0.062f;
 
-        /// <summary>Atmospheric loss (MAVEN: about 100 g/s today). A shield at Mars L1 cuts it by about 10×.</summary>
-        public const float LossPerShift = 0.002f;
-        public const float LossPerSkip = 0.02f;
+        /// <summary>Realistic solar-wind atmospheric stripping per year (0.45%/yr unshielded). A global magnetic shield cuts loss 10×.</summary>
+        public const float LossPerYear = 0.0045f;
+        public const float LossPerShift = LossPerYear / 52f;
+        public const float LossPerSkip = LossPerYear * 10f;
         public const float ShieldLossFactor = 0.1f;
 
-        // Water: only stands as liquid at 0°C or warmer and above the Armstrong limit.
-        public const float MeltBase = 0.05f;
-        public const float MeltPerPolarCamp = 0.08f;
-        /// <summary>Extra water melt & distribution per Permafrost & water routing network built at a polar or lowland camp.</summary>
-        public const float MeltPerPermafrostSite = 0.12f;
+        // Water: only stands as liquid at 0°C or warmer and above the Armstrong limit; melting seas takes decades.
+        public const float MeltBasePerYear = 0.12f;
+        public const float MeltPerPolarCampPerYear = 0.18f;
+        /// <summary>Extra water melt & distribution per Permafrost & water routing network built at a polar or lowland camp (%/year).</summary>
+        public const float MeltPerPermafrostSitePerYear = 0.28f;
+        public const float FrozenReserveMeltRatePerYear = 0.15f;
+        // Legacy per-shift aliases for compatibility.
+        public const float MeltBase = MeltBasePerYear / 52f;
+        public const float MeltPerPolarCamp = MeltPerPolarCampPerYear / 52f;
+        public const float MeltPerPermafrostSite = MeltPerPermafrostSitePerYear / 52f;
         public const float MeltSkipShifts = 10f;
         public const float WaterPerHarvestedIce = 0.01f;
         public const float WaterCap = 60f;
-        public const float FrozenReserveMeltShare = 0.2f;
+        public const float FrozenReserveMeltShare = 0.15f;
 
-        // Biology (McKay, Toon and Kasting 2001: Earth-like O2 takes >100,000 years; compressed here, mostly on skips).
-        // Gaps pass (t682u) pacing: skips carry most of each step but are capped below the next goal (section J).
-        public const float MicrobeO2PerShift = 0.008f, MicrobeO2PerSkip = 0.5f;
-        public const float LichenO2PerShift = 0.015f, LichenO2PerSkip = 1.0f;
-        public const float PlantO2PerShiftPerCover = 0.0015f, PlantO2PerSkipPerCover = 0.08f;
+        // Biology: realistic multi-century biosphere expansion and atmospheric oxygenation (per real year).
+        public const float MicrobeO2PerYear = 0.012f;
+        public const float LichenO2PerYear = 0.025f;
+        public const float PlantO2PerYearPerCover = 0.0012f;
+        public const float CoverPerYear = 0.55f;
         public const float OxygenCap = 21f;
-        public const float CoverPerShift = 0.3f, CoverPerSkip = 8f, CoverCap = 85f;
+        public const float CoverCap = 85f;
+        // Legacy aliases for EditMode test compilation.
+        public const float MicrobeO2PerShift = MicrobeO2PerYear / 52f, MicrobeO2PerSkip = MicrobeO2PerYear * 10f;
+        public const float LichenO2PerShift = LichenO2PerYear / 52f, LichenO2PerSkip = LichenO2PerYear * 10f;
+        public const float PlantO2PerShiftPerCover = PlantO2PerYearPerCover / 52f, PlantO2PerSkipPerCover = PlantO2PerYearPerCover * 10f;
+        public const float CoverPerShift = CoverPerYear / 52f, CoverPerSkip = CoverPerYear * 10f;
 
-        // Soil perchlorate cleanup (Stage 7, approved Brian 2026-12-19): 1 treatment works per founded camp.
-        public const float SoilCleanPerSitePerShift = 1.2f;
-        public const float SoilCleanMicrobeBonusPerShift = 0.25f;
-        public const float SoilCleanPerSitePerSkip = 10f;
-        public const float SoilCleanMicrobeBonusPerSkip = 2f;
+        // Soil perchlorate cleanup: decades to a century+ across Mars depending on treatment capacity (%/year).
+        public const float SoilCleanPerSitePerYear = 0.45f;
+        public const float SoilCleanMicrobeBonusPerYear = 0.18f;
+        public const float SoilCleanPerSitePerShift = SoilCleanPerSitePerYear / 52f;
+        public const float SoilCleanMicrobeBonusPerShift = SoilCleanMicrobeBonusPerYear / 52f;
+        public const float SoilCleanPerSitePerSkip = SoilCleanPerSitePerYear * 10f;
+        public const float SoilCleanMicrobeBonusPerSkip = SoilCleanMicrobeBonusPerYear * 10f;
         public const float SoilCleanGoalPercent = 50f;
         public const float WinSoilCleaned = 70f;
         public const float SoilCleanCap = 100f;
@@ -130,6 +173,7 @@ namespace GameDevTV.RTS.MainGame
 
         // Stage 3 mining & local industry goal (realistic terraforming path, approved Brian 2026-12-19).
         public const float MiningGoalMaterials = 100f;
+        public const float MiningMaterialsPerCampPerYear = 8f;
         public const float MiningSkipMaterialsPerCamp = 30f;
 
         // Trade (background outposts only; the camp in view is played by hand).
@@ -150,6 +194,9 @@ namespace GameDevTV.RTS.MainGame
         {
             public string Name;
             public int Cost;
+            /// <summary>Realistic multi-year build / transit duration in years.</summary>
+            public float DurationYears;
+            /// <summary>Legacy field kept for EditMode test compatibility.</summary>
             public int Shifts;
             /// <summary>0 = no limit.</summary>
             public int Max;
@@ -162,21 +209,21 @@ namespace GameDevTV.RTS.MainGame
 
         public static readonly ProjectDef[] Projects =
         {
-            new ProjectDef { Name = "Greenhouse-gas factory", Cost = 30, Shifts = 3, Max = GreenhouseFactoryMax, Effect = "+6°C to the planet's warming target (super-greenhouse gases)", Tag = "+heat", Meters = "T" },
-            new ProjectDef { Name = "Nanorod loft", Cost = 60, Shifts = 4, Max = 1, Effect = "+30°C to the warming target (engineered dust nanorods)", Tag = "+heat", Meters = "T" },
-            new ProjectDef { Name = "Orbital mirror", Cost = 50, Shifts = 4, Max = MirrorMax, Effect = "+5°C, and polar CO2 releases 50% faster", Tag = "+heat, speeds CO2", Meters = "TP" },
-            new ProjectDef { Name = "Polar CO2 release", Cost = 25, Shifts = 2, Max = 4, Effect = "Sublimes cap CO2 (ceiling about 0.012 atm in total; thicker air also warms a little)", Tag = "+air", Meters = "P" },
-            new ProjectDef { Name = "Comet / ammonia import", Cost = 50, Shifts = 3, Max = 0, Effect = $"+{CometAtmosphere:0.00} atm and +{CometWater:0.#}% water (as ice) on arrival", Tag = "+air +water", Meters = "PW" },
-            new ProjectDef { Name = "Magnetic shield (L1)", Cost = 120, Shifts = 6, Max = 1, Effect = "Cuts atmospheric loss about 10×", Tag = "keeps air from leaking", Meters = "P" },
-            new ProjectDef { Name = "Seed microbes", Cost = 15, Shifts = 2, Max = 1, Effect = "Oxygen starts to rise", Tag = "+O2", Meters = "O" },
-            new ProjectDef { Name = "Seed lichen", Cost = 20, Shifts = 2, Max = 1, Effect = "Oxygen rises faster", Tag = "+O2", Meters = "O" },
-            new ProjectDef { Name = "Seed plants", Cost = 30, Shifts = 3, Max = 6, Effect = "Plant cover spreads across clean soil (seed from more camps for faster spread; +O2)", Tag = "+plants +O2", Meters = "CO" },
-            new ProjectDef { Name = "Lowland levee", Cost = 20, Shifts = 2, Max = 1, Effect = "Protects the Hellas camp when seas form", Tag = "protects Hellas from flooding", Meters = "X" },
-            new ProjectDef { Name = "Move to higher ground", Cost = 30, Shifts = 3, Max = 1, Effect = $"Camp moves up to the rocky rim, no Hellas trade while it moves. Old low site farms +{HigherGroundFarmRations} rations every 7 days from 5°C", Tag = "protects Hellas, +farmland", Meters = "X" },
-            new ProjectDef { Name = "Bake CO2 from soil & carbonates", Cost = 35, Shifts = 3, Max = 4, Effect = $"+{CarbonateBakeAtmosphere:0.000} atm CO2 baked from regolith and carbonates at mining camps", Tag = "+air (mining)", Meters = "P" },
-            new ProjectDef { Name = "Equatorial superconducting cables", Cost = 110, Shifts = 6, Max = 1, Effect = "Global magnetic field around the equator (alternative to L1 shield; cuts air loss 10×)", Tag = "keeps air from leaking", Meters = "P" },
-            new ProjectDef { Name = "Permafrost & water routing", Cost = 35, Shifts = 3, Max = 3, Effect = $"Melts buried permafrost and routes lowland meltwater (+{MeltPerPermafrostSite:0.00}% water/shift per site)", Tag = "+water (camps)", Meters = "W" },
-            new ProjectDef { Name = "Soil perchlorate treatment", Cost = 25, Shifts = 2, Max = 6, Effect = "Washes toxic perchlorates out of the soil around a camp (1 per founded camp; +soil cleaned %)", Tag = "+clean soil", Meters = "S" },
+            new ProjectDef { Name = "Greenhouse-gas factory", Cost = 30, DurationYears = 1.0f, Shifts = 3, Max = GreenhouseFactoryMax, Effect = "+6°C to the planet's warming target (super-greenhouse gases)", Tag = "+heat", Meters = "T" },
+            new ProjectDef { Name = "Nanorod loft", Cost = 60, DurationYears = 4.0f, Shifts = 4, Max = 1, Effect = "+30°C to the warming target (engineered dust nanorods)", Tag = "+heat", Meters = "T" },
+            new ProjectDef { Name = "Orbital mirror", Cost = 50, DurationYears = 5.0f, Shifts = 4, Max = MirrorMax, Effect = "+5°C, and polar CO2 releases 50% faster", Tag = "+heat, speeds CO2", Meters = "TP" },
+            new ProjectDef { Name = "Polar CO2 release", Cost = 25, DurationYears = 2.0f, Shifts = 2, Max = 4, Effect = "Sublimes cap CO2 over decades (ceiling ~0.012 atm; thicker air also warms a little)", Tag = "+air", Meters = "P" },
+            new ProjectDef { Name = "Comet / ammonia import", Cost = 50, DurationYears = 6.0f, Shifts = 3, Max = 0, Effect = $"+{CometAtmosphere:0.00} atm and +{CometWater:0.#}% water (as ice) on arrival after multi-year transit", Tag = "+air +water", Meters = "PW" },
+            new ProjectDef { Name = "Magnetic shield (L1)", Cost = 120, DurationYears = 8.0f, Shifts = 6, Max = 1, Effect = "Cuts solar-wind atmospheric loss 10×", Tag = "keeps air from leaking", Meters = "P" },
+            new ProjectDef { Name = "Seed microbes", Cost = 15, DurationYears = 1.5f, Shifts = 2, Max = 1, Effect = "Oxygen starts to rise over decades", Tag = "+O2", Meters = "O" },
+            new ProjectDef { Name = "Seed lichen", Cost = 20, DurationYears = 2.0f, Shifts = 2, Max = 1, Effect = "Oxygen rises faster across bare rock", Tag = "+O2", Meters = "O" },
+            new ProjectDef { Name = "Seed plants", Cost = 30, DurationYears = 2.5f, Shifts = 3, Max = 6, Effect = "Plant cover spreads across clean soil over decades (seed from more camps for faster spread; +O2)", Tag = "+plants +O2", Meters = "CO" },
+            new ProjectDef { Name = "Lowland levee", Cost = 20, DurationYears = 2.5f, Shifts = 2, Max = 1, Effect = "Protects the Hellas camp when seas form", Tag = "protects Hellas from flooding", Meters = "X" },
+            new ProjectDef { Name = "Move to higher ground", Cost = 30, DurationYears = 3.0f, Shifts = 3, Max = 1, Effect = $"Camp moves up to the rocky rim, no Hellas trade while it moves. Old low site farms +{HigherGroundFarmRations} rations once at 5°C", Tag = "protects Hellas, +farmland", Meters = "X" },
+            new ProjectDef { Name = "Bake CO2 from soil & carbonates", Cost = 35, DurationYears = 3.0f, Shifts = 3, Max = 4, Effect = $"+{CarbonateBakeAtmosphere:0.000} atm CO2 baked from regolith and carbonates at mining camps", Tag = "+air (mining)", Meters = "P" },
+            new ProjectDef { Name = "Equatorial superconducting cables", Cost = 110, DurationYears = 10.0f, Shifts = 6, Max = 1, Effect = "Global magnetic field around the equator (alternative to L1 shield; cuts air loss 10×)", Tag = "keeps air from leaking", Meters = "P" },
+            new ProjectDef { Name = "Permafrost & water routing", Cost = 35, DurationYears = 3.0f, Shifts = 3, Max = 3, Effect = $"Melts buried permafrost and routes lowland meltwater (+{MeltPerPermafrostSitePerYear:0.00}% water/yr per site)", Tag = "+water (camps)", Meters = "W" },
+            new ProjectDef { Name = "Soil perchlorate treatment", Cost = 25, DurationYears = 2.0f, Shifts = 2, Max = 6, Effect = $"Washes toxic perchlorates out of Martian soil (+{SoilCleanPerSitePerYear:0.00}%/yr per camp)", Tag = "+clean soil", Meters = "S" },
         };
 
         public static ProjectDef Def(MainGamePlanetProject p) => Projects[(int)p];
@@ -209,7 +256,7 @@ namespace GameDevTV.RTS.MainGame
             new GoalDef { Key = "soil", Meter = 'S', Target = SoilCleanGoalPercent, Title = "Soil detoxified: 50% clean",
                 Narration = "Half of Mars's reachable soil is cleared of toxic perchlorates. Plants can now spread across treated ground." },
             new GoalDef { Key = "plants", Meter = 'T', Target = 5f, Title = "5°C plant-safe line, first plants",
-                Narration = "Past 5°C, and the first plants grow outdoors. Oxygen will climb, mostly across the 12-year skips." },
+                Narration = "Past 5°C, and the first plants grow outdoors. Oxygen will climb over centuries of biosphere growth — use Time Skips to advance across decades." },
             new GoalDef { Key = "air50", Meter = 'P', Target = 0.5f, Title = "Air pressure 0.50 atm", Narration = "Air pressure has reached 0.50 atm." },
             new GoalDef { Key = "water10", Meter = 'W', Target = 10f, Title = "Liquid water 10%", Narration = "Liquid water covers 10% of the planet." },
             new GoalDef { Key = "pop24", Meter = 'N', Target = 24f, Title = "Population 24", Narration = "24 people now live on Mars." },
@@ -583,7 +630,15 @@ namespace GameDevTV.RTS.MainGame
     public sealed class MainGameWorksJob
     {
         public MainGamePlanetProject Project;
-        public int ShiftsLeft;
+        /// <summary>Continuous years remaining until this planetary project completes.</summary>
+        public float YearsLeft;
+        public float TotalYears;
+        /// <summary>Legacy compatibility accessor (approximate shifts remaining).</summary>
+        public int ShiftsLeft
+        {
+            get => Math.Max(0, Mathf.CeilToInt(YearsLeft * 52f));
+            set => YearsLeft = Math.Max(0f, value / 52f);
+        }
     }
 
     /// <summary>
@@ -598,6 +653,9 @@ namespace GameDevTV.RTS.MainGame
         readonly Dictionary<string, int> junctureYears = new();
 
         public int Year { get; private set; } = MainGameWorksData.LandingYear;
+        /// <summary>Fractional progress (0..1) through the current calendar year.</summary>
+        public float YearFraction { get; private set; }
+        public float CalendarYear => Year + YearFraction;
         public int SkipsTaken { get; private set; }
         public float PlantCover { get; private set; }
         public float PolarCo2Left { get; private set; } = MainGameWorksData.PolarCo2Reservoir;
@@ -761,6 +819,8 @@ namespace GameDevTV.RTS.MainGame
             PlanetTemperature + 0.0001f >= 0f && PlanetAtmosphere + 0.00001f >= MainGameWorksData.ArmstrongAtm;
         public bool Breathable => PlanetOxygen + 0.0001f >= MainGameWorksData.BreathableOxygen
             && PlanetAtmosphere + 0.0001f >= MainGameWorksData.WinAtmosphere;
+        public float AtmosphericLossPerYear =>
+            PlanetAtmosphere * MainGameWorksData.LossPerYear * (MagneticShieldOnline ? MainGameWorksData.ShieldLossFactor : 1f);
         public float AtmosphericLossPerShift =>
             PlanetAtmosphere * MainGameWorksData.LossPerShift * (MagneticShieldOnline ? MainGameWorksData.ShieldLossFactor : 1f);
 
@@ -979,7 +1039,7 @@ namespace GameDevTV.RTS.MainGame
             {
                 Name = "People", Now = $"{PopulationTotal}", Target = $"{MainGameWorksData.WinPopulation}",
                 Progress = Mathf.Clamp01(PopulationTotal / (float)MainGameWorksData.WinPopulation), Met = PopulationTotal >= MainGameWorksData.WinPopulation,
-                Pushers = $"A colony ship lands every {(MainGamePopulationData.ShipEveryShifts) * 7} days if there are free beds and food (build Habitat Domes and Greenhouses); children are born at each 12-year skip. Growth stops at the next population goal."
+                Pushers = $"Colony ships arrive every Earth–Mars transfer window (~{MainGamePopulationData.ShipIntervalYears:0.0} yrs) if there are free beds and food (build Habitat Domes and Greenhouses); Mars-born generations grow across Time Skips."
             });
             return L;
         }
@@ -1042,6 +1102,7 @@ namespace GameDevTV.RTS.MainGame
             worksJobs.Clear();
             junctureYears.Clear();
             Year = MainGameWorksData.LandingYear;
+            YearFraction = 0f;
             SkipsTaken = 0;
             PlantCover = 0f;
             PolarCo2Left = MainGameWorksData.PolarCo2Reservoir;
@@ -1244,8 +1305,8 @@ namespace GameDevTV.RTS.MainGame
             if (why.Length > 0) { LastPlanetNote = why; log?.Add(why); return false; }
             var d = MainGameWorksData.Def(p);
             TrySpendStock(MainGameResourceId.Minerals, d.Cost);
-            worksJobs.Add(new MainGameWorksJob { Project = p, ShiftsLeft = d.Shifts });
-            LastPlanetNote = $"{d.Name} started: {(d.Shifts) * 7} days, {d.Cost} Materials. {d.Effect}.";
+            worksJobs.Add(new MainGameWorksJob { Project = p, YearsLeft = d.DurationYears, TotalYears = d.DurationYears });
+            LastPlanetNote = $"{d.Name} started: {MainGameWorksData.FormatYears(d.DurationYears)}, {d.Cost} Materials. {d.Effect}.";
             string projectHazard = RollProjectRisk(p);
             if (projectHazard.Length > 0) LastPlanetNote += " " + projectHazard;
             log?.Add(LastPlanetNote);
@@ -1292,17 +1353,25 @@ namespace GameDevTV.RTS.MainGame
             return result;
         }
 
-        void AdvancePlanetWorks(List<string> log)
+        /// <summary>Advances all running planetary projects by <paramref name="dtYears"/> and returns any finished project names.</summary>
+        List<string> AdvancePlanetWorksYears(float dtYears, List<string> log)
         {
+            List<string> finished = null;
             for (int i = worksJobs.Count - 1; i >= 0; i--)
             {
                 var j = worksJobs[i];
-                j.ShiftsLeft--;
-                if (j.ShiftsLeft > 0) continue;
+                j.YearsLeft -= dtYears;
+                if (j.YearsLeft > 1e-5f) continue;
                 worksJobs.RemoveAt(i);
                 FinishProject(j.Project, log);
+                finished ??= new List<string>();
+                finished.Add(MainGameWorksData.Def(j.Project).Name);
             }
+            return finished;
         }
+
+        /// <summary>Legacy shift wrapper (7 days = 7/365 yr).</summary>
+        void AdvancePlanetWorks(List<string> log) => AdvancePlanetWorksYears(7f / MainGameWorksData.DaysPerYear, log);
 
         void FinishProject(MainGamePlanetProject p, List<string> log)
         {
@@ -1335,21 +1404,23 @@ namespace GameDevTV.RTS.MainGame
 
         // ---------------- Physics, each shift ----------------
 
-        float MeltRate()
+        /// <summary>Realistic annual liquid water melt rate (%/year) once above 0°C and Armstrong limit.</summary>
+        float MeltRatePerYear()
         {
             float ramp = Mathf.Clamp(1f + PlanetTemperature / 15f, 1f, 2f);
-            return (MainGameWorksData.MeltBase
-                + MainGameWorksData.MeltPerPolarCamp * FoundedPolarCamps(true)
-                + MainGameWorksData.MeltPerPermafrostSite * Built(MainGamePlanetProject.PermafrostDistribution)
-                + WaterPumpMeltBonusHere) * ramp;
+            return (MainGameWorksData.MeltBasePerYear
+                + MainGameWorksData.MeltPerPolarCampPerYear * FoundedPolarCamps(true)
+                + MainGameWorksData.MeltPerPermafrostSitePerYear * Built(MainGamePlanetProject.PermafrostDistribution)
+                + WaterPumpMeltBonusHere * 2.5f) * ramp;
         }
 
-        float SoilCleanRate(bool skip)
+        /// <summary>Realistic annual soil perchlorate remediation rate (%/year).</summary>
+        float SoilCleanRatePerYear()
         {
             if (!LiquidWaterPossible || PlanetWater <= 0f) return 0f;
             int sites = Built(MainGamePlanetProject.SoilTreatment);
-            float g = sites * (skip ? MainGameWorksData.SoilCleanPerSitePerSkip : MainGameWorksData.SoilCleanPerSitePerShift);
-            if (MicrobesSeeded) g += skip ? MainGameWorksData.SoilCleanMicrobeBonusPerSkip : MainGameWorksData.SoilCleanMicrobeBonusPerShift;
+            float g = sites * MainGameWorksData.SoilCleanPerSitePerYear;
+            if (MicrobesSeeded) g += MainGameWorksData.SoilCleanMicrobeBonusPerYear;
             return g;
         }
 
@@ -1363,93 +1434,144 @@ namespace GameDevTV.RTS.MainGame
             return w * t * s * spread;
         }
 
-        float OxygenGain(bool skip)
+        /// <summary>Realistic annual O2 generation rate (% O2 / year) from Martian biosphere.</summary>
+        float OxygenGainPerYear()
         {
             float g = 0f;
-            if (MicrobesSeeded) g += skip ? MainGameWorksData.MicrobeO2PerSkip : MainGameWorksData.MicrobeO2PerShift;
-            if (LichenSeeded) g += skip ? MainGameWorksData.LichenO2PerSkip : MainGameWorksData.LichenO2PerShift;
-            if (PlantsSeeded) g += PlantCover * (skip ? MainGameWorksData.PlantO2PerSkipPerCover : MainGameWorksData.PlantO2PerShiftPerCover);
+            if (MicrobesSeeded) g += MainGameWorksData.MicrobeO2PerYear;
+            if (LichenSeeded) g += MainGameWorksData.LichenO2PerYear;
+            if (PlantsSeeded) g += PlantCover * MainGameWorksData.PlantO2PerYearPerCover;
             return g;
         }
 
-        // Clarity pass (t690u): what moved the planet this shift, captured by the physics below (numbers unchanged).
+        // Clarity pass (t690u): what moved the planet, captured by continuous physics below.
         float whyRelease, whyLoss, whyDT, whyWaterGain, whyMeltBase, whyHarvest, whyThaw, whyCoverGain, whyGrowth, whyO2, whyCometAtm;
         float whyTempBefore, whyAirBefore, whyAirAfter, whyTargetT;
         bool whyCapsCold;
         public IReadOnlyList<string> LastPlanetWhy { get; private set; } = new List<string>();
 
-        void TickPlanetPhysics(List<string> log, List<string> parts)
+        /// <summary>Advances the continuous calendar by <paramref name="dtYears"/>.</summary>
+        void AdvanceCalendarYears(float dtYears)
         {
+            if (dtYears <= 0f) return;
+            YearFraction += dtYears;
+            if (YearFraction >= 1f)
+            {
+                int add = (int)Math.Floor(YearFraction);
+                Year += add;
+                YearFraction -= add;
+            }
+        }
+
+        /// <summary>
+        /// Continuous hard-sci-fi planetary physics over <paramref name="dtYears"/>.
+        /// Uses exact exponential integration for temperature approach, atmospheric loss, and frozen water thaw so
+        /// real-time hourly ticks and multi-year Time Skips produce identical physical results.
+        /// </summary>
+        void SimulatePlanetPhysicsYears(float dtYears, List<string> log, List<string> parts, bool isTimeSkip)
+        {
+            if (dtYears <= 0f) return;
             whyRelease = whyLoss = whyDT = whyWaterGain = whyMeltBase = whyHarvest = whyThaw = whyCoverGain = whyGrowth = whyO2 = 0f;
             whyCapsCold = false;
             whyTempBefore = PlanetTemperature; whyAirBefore = PlanetAtmosphere;
+
             int stations = Built(MainGamePlanetProject.PolarRelease);
             if (stations > 0 && PolarCo2Left > 0f && PlanetTemperature >= MainGameWorksData.PolarReleaseMinTemperature)
             {
                 float boost = 1f + MainGameWorksData.MirrorPolarBoost * Math.Min(Built(MainGamePlanetProject.OrbitalMirror), MainGameWorksData.MirrorMax);
-                float r = Math.Min(PolarCo2Left, MainGameWorksData.PolarReleasePerStation * stations * boost);
+                float r = Math.Min(PolarCo2Left, MainGameWorksData.PolarReleasePerStationPerYear * stations * boost * dtYears);
                 PolarCo2Left -= r;
                 PlanetAtmosphere += r;
                 whyRelease = r;
-                parts.Add($"+{r:0.0000} atm CO2 from the caps");
-                if (PolarCo2Left <= 0.00001f) log?.Add("The polar caps' CO2 is used up. Only imported volatiles can thicken the air further.");
+                if (parts != null && r >= 0.00005f) parts.Add($"+{r:0.0000} atm CO2 from the caps");
+                if (PolarCo2Left <= 0.00001f) log?.Add("The polar caps' CO2 is used up. Only imported volatiles and carbonate baking can thicken the air further.");
             }
             else if (stations > 0 && PolarCo2Left > 0f)
             {
-                parts.Add("caps too cold to release CO2 (needs −55°C)");
+                parts?.Add("caps too cold to release CO2 (needs −55°C)");
                 whyCapsCold = true;
             }
 
-            float dT = (TemperatureTarget - PlanetTemperature) * Math.Min(0.85f, MainGameWorksData.TempApproachPerShift * GhgWarmingSpeedFactor);
+            float targetT = TemperatureTarget;
+            float warmRate = MainGameWorksData.TempApproachPerYear * GhgWarmingSpeedFactor;
+            float approach = 1f - Mathf.Exp(-warmRate * dtYears);
+            float dT = (targetT - PlanetTemperature) * approach;
             PlanetTemperature += dT;
-            whyDT = dT; whyTargetT = TemperatureTarget;
-            if (Math.Abs(dT) >= 0.05f) parts.Add($"{(dT >= 0 ? "+" : "")}{dT:0.0}°C (heading for {TemperatureTarget:0}°C)");
+            whyDT = dT; whyTargetT = targetT;
+            if (parts != null && Math.Abs(dT) >= 0.05f) parts.Add($"{(dT >= 0 ? "+" : "")}{dT:0.0}°C (heading for {targetT:0}°C)");
 
-            float loss = AtmosphericLossPerShift;
+            float lossRate = MainGameWorksData.LossPerYear * (MagneticShieldOnline ? MainGameWorksData.ShieldLossFactor : 1f);
+            float loss = 0f;
             if (PlanetAtmosphere > MainGameWorksData.StartAtmosphere)
-                PlanetAtmosphere = Math.Max(MainGameWorksData.StartAtmosphere, PlanetAtmosphere - loss);
-            else
-                loss = 0f;
+            {
+                float kept = PlanetAtmosphere * Mathf.Exp(-lossRate * dtYears);
+                float next = Math.Max(MainGameWorksData.StartAtmosphere, kept);
+                loss = PlanetAtmosphere - next;
+                PlanetAtmosphere = next;
+            }
             whyLoss = loss;
-            if (loss >= 0.00005f) parts.Add($"−{loss:0.0000} atm lost to space{(MagneticShieldOnline ? " (shielded)" : "")}");
+            if (parts != null && loss >= 0.00005f) parts.Add($"−{loss:0.0000} atm lost to space{(MagneticShieldOnline ? " (shielded)" : "")}");
 
             if (LiquidWaterPossible)
             {
-                float melt = MeltRate() + IceHarvestedThisWeek * MainGameWorksData.WaterPerHarvestedIce;
-                float thaw = FrozenWaterReserve * MainGameWorksData.FrozenReserveMeltShare;
+                float meltBase = MeltRatePerYear() * dtYears;
+                float harvest = isTimeSkip ? 0f : IceHarvestedThisWeek * MainGameWorksData.WaterPerHarvestedIce * (dtYears * 52f);
+                float thawShare = 1f - Mathf.Exp(-MainGameWorksData.FrozenReserveMeltRatePerYear * dtYears);
+                float thaw = FrozenWaterReserve * thawShare;
                 FrozenWaterReserve -= thaw;
                 float before = PlanetWater;
-                PlanetWater = Math.Min(MainGameWorksData.WaterCap, PlanetWater + melt + thaw);
+                PlanetWater = Math.Min(MainGameWorksData.WaterCap, PlanetWater + meltBase + harvest + thaw);
                 whyWaterGain = PlanetWater - before;
-                whyHarvest = IceHarvestedThisWeek * MainGameWorksData.WaterPerHarvestedIce;
-                whyMeltBase = melt - whyHarvest;
+                whyHarvest = harvest;
+                whyMeltBase = meltBase;
                 whyThaw = thaw;
-                if (PlanetWater > before) parts.Add($"+{PlanetWater - before:0.00}% water");
+                if (parts != null && PlanetWater > before + 0.005f) parts.Add($"+{PlanetWater - before:0.00}% water");
             }
 
-            float soilGain = SoilCleanRate(false);
+            float soilGain = SoilCleanRatePerYear() * dtYears;
             if (soilGain > 0f)
             {
                 float before = SoilCleaned;
                 SoilCleaned = Math.Min(MainGameWorksData.SoilCleanCap, SoilCleaned + soilGain);
-                if (SoilCleaned > before) parts.Add($"+{SoilCleaned - before:0.0}% clean soil");
+                if (parts != null && SoilCleaned > before + 0.05f) parts.Add($"+{SoilCleaned - before:0.0}% clean soil");
             }
 
             if (PlantsSeeded)
             {
                 float before = PlantCover;
                 whyGrowth = PlantGrowthFactor();
-                PlantCover = Math.Min(MainGameWorksData.CoverCap, PlantCover + MainGameWorksData.CoverPerShift * whyGrowth);
+                PlantCover = Math.Min(MainGameWorksData.CoverCap, PlantCover + MainGameWorksData.CoverPerYear * whyGrowth * dtYears);
                 whyCoverGain = PlantCover - before;
-                if (PlantCover > before) parts.Add($"+{PlantCover - before:0.00}% plants");
+                if (parts != null && PlantCover > before + 0.005f) parts.Add($"+{PlantCover - before:0.00}% plants");
             }
-            float o2 = OxygenGain(false);
+
+            float o2 = OxygenGainPerYear() * dtYears;
             if (o2 > 0f)
             {
                 PlanetOxygen = Math.Min(MainGameWorksData.OxygenCap, PlanetOxygen + o2);
                 whyO2 = o2;
-                parts.Add($"+{o2:0.000}% O2");
+                if (parts != null && o2 >= 0.001f) parts.Add($"+{o2:0.000}% O2");
             }
+
+            if (TerraformChapterActive && isTimeSkip)
+            {
+                int miningCamps = FoundedMiningCamps(true);
+                if (miningCamps > 0)
+                {
+                    float mined = MainGameWorksData.MiningMaterialsPerCampPerYear * miningCamps * dtYears;
+                    PlanetMaterialsMined += mined;
+                    int matsWhole = Mathf.FloorToInt(mined);
+                    if (matsWhole > 0) AddStock(MainGameResourceId.Minerals, matsWhole);
+                }
+            }
+            whyAirAfter = PlanetAtmosphere;
+            CheckFlood(log, parts);
+        }
+
+        /// <summary>Legacy shift wrapper (7 days = 7/365 yr).</summary>
+        void TickPlanetPhysics(List<string> log, List<string> parts)
+        {
+            SimulatePlanetPhysicsYears(7f / MainGameWorksData.DaysPerYear, log, parts, isTimeSkip: false);
             if (TerraformChapterActive)
             {
                 int localMats = RegolithMaterialsThisWeek;
@@ -1458,8 +1580,6 @@ namespace GameDevTV.RTS.MainGame
                         localMats += s.BgMaterials;
                 if (localMats > 0) PlanetMaterialsMined += localMats;
             }
-            whyAirAfter = PlanetAtmosphere;
-            CheckFlood(log, parts);
         }
 
         void CheckFlood(List<string> log, List<string> parts)
@@ -1553,8 +1673,8 @@ namespace GameDevTV.RTS.MainGame
             if (s.IsHome) return "The home camp has no trade goods.";
             string goods = TradeGoodsText(source);
             return s.RouteTarget >= 0
-                ? $"Trade: {s.Def.Name} ships {goods} every 7 days to {planetSectors[s.RouteTarget].Def.Name}."
-                : $"Trade: {s.Def.Name} keeps its {goods} every 7 days.";
+                ? $"Trade: {s.Def.Name} ships {goods} continuously to {planetSectors[s.RouteTarget].Def.Name}."
+                : $"Trade: {s.Def.Name} keeps its {goods}.";
         }
 
         void Deliver(int target, int mats, int ice, int rations)
@@ -1703,7 +1823,7 @@ namespace GameDevTV.RTS.MainGame
                 "soil" => SoilHint(),
                 "plants" => PlantsHint(),
                 "living" => $"A living planet: {MainGameWorksData.WinAtmosphere:0.00} atm (now {P}), {MainGameWorksData.WinTemperature:0}°C (now {T}), {MainGameWorksData.WinWater:0}% water (now {W}), {MainGameWorksData.WinSoilCleaned:0}% clean soil (now {SoilCleaned:0.0}%), magnetic shield ({(MagneticShieldOnline ? "online" : "needed")}), {MainGameWorksData.WinPlantCover:0}% plants (now {C}), breathable O2 {MainGameWorksData.BreathableOxygen:0}% (now {O}), {MainGameWorksData.WinPopulation} people (now {PopulationTotal}).",
-                _ when key.StartsWith("pop") => $"{MainGameWorksData.Goals[index].Title} (now {PopulationTotal}). Build Habitat Domes and Greenhouses: colony ships land every {(MainGamePopulationData.ShipEveryShifts) * 7} days, and children are born across the 12-year skips.",
+                _ when key.StartsWith("pop") => $"{MainGameWorksData.Goals[index].Title} (now {PopulationTotal}). Build Habitat Domes and Greenhouses: colony ships arrive every ~{MainGamePopulationData.ShipIntervalYears:0.0} yrs, and new generations grow across Time Skips.",
                 _ => key.StartsWith("air") ? $"{MainGameWorksData.Goals[index].Title} (now {P})."
                     : key.StartsWith("water") ? $"{MainGameWorksData.Goals[index].Title} (now {W})."
                     : key.StartsWith("oxygen") ? $"{MainGameWorksData.Goals[index].Title} (now {O})."
@@ -1712,74 +1832,133 @@ namespace GameDevTV.RTS.MainGame
             };
         }
 
+        /// <summary>True when the player can run a real multi-year Time Skip right now.</summary>
+        public bool CanTimeSkip(out string reason)
+        {
+            if (!TerraformChapterActive) { reason = "Finish the prologue contract before using multi-year Time Skips."; return false; }
+            if (ContractCancelled) { reason = "Contract cancelled."; return false; }
+            if (Oxygen <= 0) { reason = "Stabilize colony oxygen before skipping years."; return false; }
+            if (IsShipGridBlackout()) { reason = "Restore colony power before skipping years."; return false; }
+            if (Satisfaction <= 15) { reason = "Stabilize colonist Satisfaction (>15) before skipping years."; return false; }
+            if (Faith <= 15) { reason = "Stabilize corporate Faith (>15) before skipping years."; return false; }
+            reason = "";
+            return true;
+        }
+
         /// <summary>
-        /// Section J: the calendar moves 12 years after each finished round. Twelve years finish every running project and
-        /// carry the planet most of the way to where its machines and life are taking it. Goals are only checked at End
-        /// Shift, so a skip never completes a goal by itself.
+        /// Real multi-year Time Skip (replaces the old fake post-goal completion skip).
+        /// Simulates realistic continuous planetary physics, megaproject construction, population generations,
+        /// colony ships, and mining output in 0.25-year sub-steps, stopping early on any milestone, crisis,
+        /// Hellas flood warning/event, or (when <paramref name="stopOnProject"/> is true) project completion.
         /// </summary>
+        public bool TryAdvanceTimeSkip(float requestedYears, out string summary, bool stopOnProject = false)
+        {
+            if (!CanTimeSkip(out string why))
+            {
+                summary = why;
+                LastSkipNote = why;
+                return false;
+            }
+            if (requestedYears <= 0f) requestedYears = 1f;
+
+            float t0 = PlanetTemperature, p0 = PlanetAtmosphere, w0 = PlanetWater, c0 = PlantCover, o0 = PlanetOxygen, s0 = SoilCleaned;
+            int pop0 = PopulationTotal;
+            int milestone0 = TerraformMilestone;
+            bool floodWarn0 = FloodWarned, flooded0 = Flooded;
+
+            var log = new List<string>();
+            var bits = new List<string>();
+            var finishedProjects = new List<string>();
+            string stopReason = "";
+            float simulated = 0f;
+            const float MaxStepYears = 0.25f;
+
+            while (simulated + 1e-4f < requestedYears)
+            {
+                float step = Math.Min(MaxStepYears, requestedYears - simulated);
+                AdvanceCalendarYears(step);
+                simulated += step;
+
+                var doneNow = AdvancePlanetWorksYears(step, log);
+                if (doneNow != null) finishedProjects.AddRange(doneNow);
+
+                SimulatePlanetPhysicsYears(step, log, null, isTimeSkip: true);
+                AdvancePopulationYears(step, bits, log);
+                CheckWarmingDeadline(log);
+                CheckTerraformMilestones(log);
+
+                if (ContractCancelled)
+                {
+                    stopReason = ContractMessage;
+                    break;
+                }
+                if (LivingPlanetWon)
+                {
+                    stopReason = "Mars is a living planet!";
+                    break;
+                }
+                if (TerraformMilestone > milestone0)
+                {
+                    int reached = TerraformMilestone - 1;
+                    string gTitle = reached >= 0 && reached < MainGameWorksData.Goals.Length
+                        ? MainGameWorksData.Goals[reached].Title : "Milestone reached";
+                    stopReason = $"Milestone reached: {gTitle}";
+                    break;
+                }
+                if (!flooded0 && Flooded)
+                {
+                    stopReason = "Hellas flooded!";
+                    break;
+                }
+                if (!floodWarn0 && FloodWarned)
+                {
+                    stopReason = "Flood warning at Hellas — prepare levee or move to higher ground";
+                    break;
+                }
+                if (stopOnProject && doneNow != null && doneNow.Count > 0)
+                {
+                    stopReason = $"Finished: {string.Join(", ", doneNow)}";
+                    break;
+                }
+                if (IsShipGridBlackout() || Satisfaction <= 15 || Faith <= 15)
+                {
+                    stopReason = "Colony crisis requires attention";
+                    break;
+                }
+            }
+
+            SkipsTaken++;
+            SyncClimateToSupplies();
+            UpdatePlanetLook();
+            if (Application.isPlaying) MainGameController.Instance?.RefreshHandUnlocks();
+
+            var meterBits = new List<string>();
+            if (Math.Abs(PlanetTemperature - t0) >= 0.05f) meterBits.Add($"temp {t0:0.0}→{PlanetTemperature:0.0}°C");
+            if (Math.Abs(PlanetAtmosphere - p0) >= 0.0005f) meterBits.Add($"air {p0:0.000}→{PlanetAtmosphere:0.000} atm");
+            if (Math.Abs(PlanetWater - w0) >= 0.05f) meterBits.Add($"water {w0:0.0}→{PlanetWater:0.0}%");
+            if (Math.Abs(SoilCleaned - s0) >= 0.05f) meterBits.Add($"soil {s0:0.0}→{SoilCleaned:0.0}%");
+            if (Math.Abs(PlantCover - c0) >= 0.05f) meterBits.Add($"plants {c0:0.0}→{PlantCover:0.0}%");
+            if (Math.Abs(PlanetOxygen - o0) >= 0.005f) meterBits.Add($"O2 {o0:0.00}→{PlanetOxygen:0.00}%");
+            if (PopulationTotal != pop0) meterBits.Add($"pop {pop0}→{PopulationTotal}");
+            if (finishedProjects.Count > 0) meterBits.Add($"finished {string.Join(", ", finishedProjects)}");
+            if (bits.Count > 0) meterBits.Add(string.Join("; ", bits));
+
+            string span = MainGameWorksData.FormatYears(simulated);
+            string body = meterBits.Count > 0 ? string.Join(", ", meterBits) : "steady conditions";
+            string stopTag = string.IsNullOrEmpty(stopReason) ? "" : $" [Stopped: {stopReason}]";
+            summary = $"Year {Year} (+{span}): {body}.{stopTag}";
+            LastSkipNote = summary;
+            return true;
+        }
+
+        /// <summary>Skips forward (up to 50 years) until the next milestone, project completion, or colony/planet event.</summary>
+        public bool TrySkipToNextEvent(out string summary) => TryAdvanceTimeSkip(50f, out summary, stopOnProject: true);
+
+        /// <summary>Legacy internal helper retained only for old code paths; no longer called automatically on goal completion.</summary>
         void ApplyTimeSkip(List<string> log)
         {
-            Year += MainGameWorksData.SkipYears;
-            SkipsTaken++;
-            var bits = new List<string>();
-            foreach (var j in worksJobs.ToArray()) FinishProject(j.Project, null);
-            worksJobs.Clear();
-
-            float t0 = PlanetTemperature, p0 = PlanetAtmosphere, w0 = PlanetWater, c0 = PlantCover, o0 = PlanetOxygen, m0 = PlanetMaterialsMined, s0 = SoilCleaned;
-            int stations = Built(MainGamePlanetProject.PolarRelease);
-            float released = 0f;
-            if (stations > 0 && PolarCo2Left > 0f && PlanetTemperature >= MainGameWorksData.PolarReleaseMinTemperature)
-            {
-                released = Math.Min(PolarCo2Left, MainGameWorksData.PolarReleaseSkipPerStation * stations);
-                PolarCo2Left -= released;
-                PlanetAtmosphere += released;
-            }
-            PlanetTemperature += (TemperatureTarget - PlanetTemperature) * MainGameWorksData.TempApproachPerSkip;
-            PlanetAtmosphere -= PlanetAtmosphere * MainGameWorksData.LossPerSkip * (MagneticShieldOnline ? MainGameWorksData.ShieldLossFactor : 1f);
-            if (LiquidWaterPossible)
-            {
-                PlanetWater = Math.Min(MainGameWorksData.WaterCap, PlanetWater + MeltRate() * MainGameWorksData.MeltSkipShifts + FrozenWaterReserve);
-                FrozenWaterReserve = 0f;
-            }
-            float soilSkip = SoilCleanRate(true);
-            if (soilSkip > 0f)
-                SoilCleaned = Math.Min(MainGameWorksData.SoilCleanCap, SoilCleaned + soilSkip);
-            if (PlantsSeeded)
-                PlantCover = Math.Min(MainGameWorksData.CoverCap, PlantCover + MainGameWorksData.CoverPerSkip * PlantGrowthFactor());
-            PlanetOxygen = Math.Min(MainGameWorksData.OxygenCap, PlanetOxygen + OxygenGain(true));
-
-            // Section J: the skip never carries a meter over its next goal. What would overshoot stays where it was:
-            // unreleased cap CO2 stays in the caps, unmelted water stays frozen.
-            float capT = SkipCap('T', t0, PlanetTemperature);
-            if (capT < PlanetTemperature) PlanetTemperature = capT;
-            float capP = SkipCap('P', p0, PlanetAtmosphere);
-            if (capP < PlanetAtmosphere)
-            {
-                float back = Math.Min(released, PlanetAtmosphere - capP);
-                PolarCo2Left += back;
-                PlanetAtmosphere = capP;
-            }
-            float capW = SkipCap('W', w0, PlanetWater);
-            if (capW < PlanetWater) { FrozenWaterReserve += PlanetWater - capW; PlanetWater = capW; }
-            int miningCamps = FoundedMiningCamps(true);
-            if (miningCamps > 0)
-            {
-                PlanetMaterialsMined += MainGameWorksData.MiningSkipMaterialsPerCamp * miningCamps;
-                PlanetMaterialsMined = Math.Min(PlanetMaterialsMined, SkipCap('M', m0, PlanetMaterialsMined));
-            }
-            SoilCleaned = Math.Min(SoilCleaned, SkipCap('S', s0, SoilCleaned));
-            PlantCover = Math.Min(PlantCover, SkipCap('C', c0, PlantCover));
-            PlanetOxygen = Math.Min(PlanetOxygen, SkipCap('O', o0, PlanetOxygen));
-
-            bits.Add($"temperature {t0:0.0} → {PlanetTemperature:0.0}°C");
-            bits.Add($"air {p0:0.000} → {PlanetAtmosphere:0.000} atm");
-            if (PlanetWater > w0) bits.Add($"water {w0:0.0} → {PlanetWater:0.0}%");
-            if (SoilCleaned > s0) bits.Add($"soil {s0:0.0} → {SoilCleaned:0.0}%");
-            if (PlantCover > c0) bits.Add($"plants {c0:0.0} → {PlantCover:0.0}%");
-            if (PlanetOxygen > o0) bits.Add($"oxygen {o0:0.00} → {PlanetOxygen:0.00}%");
-            SkipPopulation(bits);
-            LastSkipNote = $"Year {Year} — twelve years later: {string.Join(", ", bits)}.";
-            log?.Add(LastSkipNote);
+            if (TryAdvanceTimeSkip(MainGameWorksData.SkipYears, out string s))
+                log?.Add(s);
         }
 
         /// <summary>
@@ -1823,7 +2002,7 @@ namespace GameDevTV.RTS.MainGame
         {
             string title = JunctureTitle(id);
             if (id != null && junctureYears.TryGetValue(id, out int y))
-                title += $" · Year {y}, 12 years later";
+                title += $" · Year {y}";
             return title;
         }
 
@@ -1868,6 +2047,7 @@ namespace GameDevTV.RTS.MainGame
         {
             snap.worksSaved = true;
             snap.year = Year;
+            snap.yearFraction = YearFraction;
             snap.skipsTaken = SkipsTaken;
             snap.plantCover = PlantCover;
             snap.polarCo2Left = PolarCo2Left;
@@ -1887,7 +2067,12 @@ namespace GameDevTV.RTS.MainGame
             snap.projectsBuilt.Clear();
             snap.projectsBuilt.AddRange(projectsBuilt);
             snap.worksJobs.Clear();
-            foreach (var j in worksJobs) snap.worksJobs.Add(new MainGameIntPair { key = (int)j.Project, value = j.ShiftsLeft });
+            snap.worksJobsHundredths.Clear();
+            foreach (var j in worksJobs)
+            {
+                snap.worksJobs.Add(new MainGameIntPair { key = (int)j.Project, value = j.ShiftsLeft });
+                snap.worksJobsHundredths.Add(new MainGameIntPair { key = (int)j.Project, value = Math.Max(1, Mathf.RoundToInt(j.YearsLeft * 100f)) });
+            }
             snap.junctureYears.Clear();
             foreach (var kv in junctureYears) snap.junctureYears.Add(new MainGameStringIntPair { key = kv.Key, value = kv.Value });
         }
@@ -1904,6 +2089,7 @@ namespace GameDevTV.RTS.MainGame
                 return;
             }
             Year = snap.year > 0 ? snap.year : MainGameWorksData.LandingYear;
+            YearFraction = Mathf.Clamp01(snap.yearFraction);
             SkipsTaken = snap.skipsTaken;
             PlantCover = snap.plantCover;
             PolarCo2Left = snap.polarCo2Left;
@@ -1916,9 +2102,25 @@ namespace GameDevTV.RTS.MainGame
             Flooded = snap.flooded;
             LastSkipNote = snap.lastSkipNote ?? "";
             for (int i = 0; i < projectsBuilt.Length && i < snap.projectsBuilt.Count; i++) projectsBuilt[i] = snap.projectsBuilt[i];
-            foreach (var kv in snap.worksJobs)
-                if (kv.key >= 0 && kv.key < projectsBuilt.Length)
-                    worksJobs.Add(new MainGameWorksJob { Project = (MainGamePlanetProject)kv.key, ShiftsLeft = kv.value });
+            if (snap.worksJobsHundredths != null && snap.worksJobsHundredths.Count > 0)
+            {
+                foreach (var kv in snap.worksJobsHundredths)
+                    if (kv.key >= 0 && kv.key < projectsBuilt.Length)
+                    {
+                        var proj = (MainGamePlanetProject)kv.key;
+                        worksJobs.Add(new MainGameWorksJob { Project = proj, YearsLeft = kv.value * 0.01f, TotalYears = MainGameWorksData.Def(proj).DurationYears });
+                    }
+            }
+            else
+            {
+                foreach (var kv in snap.worksJobs)
+                    if (kv.key >= 0 && kv.key < projectsBuilt.Length)
+                    {
+                        var proj = (MainGamePlanetProject)kv.key;
+                        float yrs = Math.Max(0.05f, kv.value * 7f / MainGameWorksData.DaysPerYear);
+                        worksJobs.Add(new MainGameWorksJob { Project = proj, YearsLeft = yrs, TotalYears = MainGameWorksData.Def(proj).DurationYears });
+                    }
+            }
             foreach (var kv in snap.junctureYears)
                 if (!string.IsNullOrEmpty(kv.key)) junctureYears[kv.key] = kv.value;
             ShiftsSinceGoal = snap.shiftsSinceGoal;

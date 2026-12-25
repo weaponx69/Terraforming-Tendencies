@@ -79,8 +79,9 @@ namespace GameDevTV.RTS.UI
         // 2026-12-19 UI fix: the project list scrolls; rows grow to fit their readable text.
         RectTransform projectsContent;
         GameObject projectsBox;
-        const float ProjectsViewportTop = 282f;
-        const float ProjectsViewportH = 634f;
+        const float ProjectsViewportTop = 240f;
+        const float ProjectsViewportH = 592f;
+        readonly List<Button> mapTimeSkipButtons = new();
         const float ProjectTitleSize = 17f;
         const float ProjectBodySize = 14f;
         Button tradeButton;
@@ -537,8 +538,8 @@ namespace GameDevTV.RTS.UI
                 {
                     if (c.Built(MainGamePlanetProject.HigherGround) > 0)
                         info += c.HellasFarmland
-                            ? $"<color=#9f9>On higher ground: the camp sits on the rocky rim, safe from the sea. The old low site is farmland (+{MainGameWorksData.HigherGroundFarmRations} rations every 7 days).</color>\n"
-                            : $"<color=#9f9>On higher ground: the camp sits on the rocky rim, safe from the sea. The old low site becomes farmland at 5°C (+{MainGameWorksData.HigherGroundFarmRations} rations every 7 days).</color>\n";
+                            ? $"<color=#9f9>On higher ground: the camp sits on the rocky rim, safe from the sea. The old low site is farmland (+{MainGameWorksData.HigherGroundFarmRations} rations).</color>\n"
+                            : $"<color=#9f9>On higher ground: the camp sits on the rocky rim, safe from the sea. The old low site becomes farmland at 5°C (+{MainGameWorksData.HigherGroundFarmRations} rations).</color>\n";
                     else if (c.Queued(MainGamePlanetProject.HigherGround) > 0)
                         info += "<color=#fc9>Moving to higher ground: crew and key buildings are going up to the rocky rim. No trade until the move is done.</color>\n";
                     else if (c.Built(MainGamePlanetProject.LowlandLevee) == 0 && c.Queued(MainGamePlanetProject.LowlandLevee) == 0 && !c.Flooded)
@@ -805,10 +806,12 @@ namespace GameDevTV.RTS.UI
             string next = g < n ? c.GoalProgress(g) : "Mars is a living planet.";
             projectsHeader.text = MainGameUiText.SanitizeForTmp(
                 $"<b>Goal {Math.Min(g + 1, n)} of {n}:</b> {next}\n<size=85%>Warming target {c.TemperatureTarget:0}°C · polar CO2 left {c.PolarCo2Left:0.0000} atm · "
-                + $"loss {c.AtmosphericLossPerShift / 7.0:0.0000} atm/day{(c.MagneticShieldOnline ? " (shielded)" : "")} · Materials here {c.GetStock(MainGameResourceId.Minerals)}\n"
+                + $"loss {c.AtmosphericLossPerYear:0.0000} atm/yr{(c.MagneticShieldOnline ? " (shielded)" : "")} · Materials here {c.GetStock(MainGameResourceId.Minerals)}\n"
                 + $"{c.PopulationLine()} · Building pool {c.UpgradePoints} pts (shared) · crew points {c.CrewUpgradePointsTotal()} (each colonist keeps their own) · Colony Ledger {MainGameLedger.Points}"
-                + (g < n && c.ShiftsSinceGoal < MainGameWorksData.MinShiftsPerGoal ? $" · next goal can count in {(MainGameWorksData.MinShiftsPerGoal - c.ShiftsSinceGoal) * 7} days" : "")
                 + "\nProject cards for the next goal are also in your hand.</size>");
+            bool canSkip = c.CanTimeSkip(out _);
+            foreach (var sb in mapTimeSkipButtons)
+                if (sb != null) sb.interactable = canSkip;
             for (int i = 0; i < projectButtons.Count; i++)
             {
                 var p = (MainGamePlanetProject)i;
@@ -859,8 +862,8 @@ namespace GameDevTV.RTS.UI
                 string why = c.WhyCannotStartProject(p);
                 string count = d.Max == 1 ? "" : d.Max > 1 ? $" · {built}/{d.Max}" : built > 0 ? $" · {built} so far" : "";
                 string building = "";
-                foreach (var j in c.WorksJobs) if (j.Project == p) { building = $" · building, {(j.ShiftsLeft) * 7} day{((j.ShiftsLeft) * 7 == 1 ? "" : "s")} left"; break; }
-                string state = why.Length == 0 ? $"<color=#9f9>Start: {d.Cost} Materials, {(d.Shifts) * 7} days</color>" : $"<color=#fc9>{why}</color>";
+                foreach (var j in c.WorksJobs) if (j.Project == p) { building = $" · building, {MainGameWorksData.FormatYears(j.YearsLeft)} left"; break; }
+                string state = why.Length == 0 ? $"<color=#9f9>Start: {d.Cost} Materials, {MainGameWorksData.FormatYears(d.DurationYears)}</color>" : $"<color=#fc9>{why}</color>";
                 // Card hazards: a project is a strong card; its hazard is announced a few shifts ahead.
                 var pr = c.ProjectRisk(p);
                 if (c.TerraformChapterActive)
@@ -936,6 +939,16 @@ namespace GameDevTV.RTS.UI
             c.TryStartProject(proj, new List<string>());
             noteText.text = MainGameUiText.SanitizeForTmp(c.LastPlanetNote);
             MainGameHUD.Instance?.Refresh(c);
+            Refresh();
+        }
+
+        void RunMapTimeSkip(float years, bool nextEvent)
+        {
+            var c = Colony;
+            if (c == null) return;
+            bool ok = nextEvent ? c.TrySkipToNextEvent(out string summary) : c.TryAdvanceTimeSkip(years, out summary);
+            MainGameHUD.Instance?.ShowNote(new List<string> { summary });
+            if (ok) MainGameTimeLapse.RecordPlay();
             Refresh();
         }
 
@@ -1111,6 +1124,26 @@ namespace GameDevTV.RTS.UI
             projectsHeader.fontSizeMax = 16f;
             // 2026-12-19 UI fix: 15 projects squeezed into ~40 px rows shrank the text to ~8 px and ran lines together.
             // Rows are now tall enough for readable text, and the list scrolls (mouse wheel or drag) inside a masked viewport.
+            // Real multi-year Time Skip bar right above the Projects list (replaces old fake completion skips).
+            var skipSpecs = new (string label, float yrs, bool nextEvent, float x, float w)[]
+            {
+                ("+1 Yr", 1f, false, -210f, 110f),
+                ("+5 Yr", 5f, false, -90f, 110f),
+                ("+10 Yr", 10f, false, 30f, 115f),
+                ("Next Event", 0f, true, 185f, 175f),
+            };
+            mapTimeSkipButtons.Clear();
+            foreach (var sp in skipSpecs)
+            {
+                float yrs = sp.yrs;
+                bool ne = sp.nextEvent;
+                var sb = MakeButton(pbox.transform, "PlanetMap TimeSkip " + sp.label + " Button", "Skip " + sp.label,
+                    new Vector2(0.5f, 0.5f), new Vector2(sp.x, 263f), new Vector2(sp.w, 34f),
+                    ne ? new Color(0.18f, 0.36f, 0.50f, 1f) : new Color(0.12f, 0.24f, 0.38f, 1f),
+                    () => RunMapTimeSkip(yrs, ne), 14f, out _);
+                mapTimeSkipButtons.Add(sb);
+            }
+
             var viewport = new GameObject("Projects Viewport", typeof(RectTransform), typeof(Image), typeof(RectMask2D), typeof(ScrollRect));
             viewport.transform.SetParent(pbox.transform, false);
             var vrt = viewport.GetComponent<RectTransform>();

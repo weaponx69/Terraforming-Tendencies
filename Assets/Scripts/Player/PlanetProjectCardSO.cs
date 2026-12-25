@@ -29,7 +29,7 @@ namespace GameDevTV.RTS.Player
             }
             var d = MainGameWorksData.Def(p);
             card.cardName = d.Name;
-            card.cardDescription = $"{d.Cost} Materials, {MainGameColony.WeeksAsDays(d.Shifts)}. {d.Effect}.";
+            card.cardDescription = $"{d.Cost} Materials, {MainGameWorksData.FormatYears(d.DurationYears)}. {d.Effect}.";
             if (card.icon == null) card.icon = icon;
             return card;
         }

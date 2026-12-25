@@ -99,16 +99,46 @@ namespace GameDevTV.RTS.MainGame
             UpdatePlanetLook();
         }
 
+        /// <summary>Continuous hourly planetary simulation on the real-time clock (no 7-day week chunking).</summary>
+        void TickTerraformHour()
+        {
+            if (!TerraformChapterActive) return;
+            const float dtYears = 1f / MainGameWorksData.HoursPerYear;
+            AdvanceCalendarYears(dtYears);
+            AdvancePlanetWorksYears(dtYears, rtLog);
+            SimulatePlanetPhysicsYears(dtYears, rtLog, null, isTimeSkip: false);
+        }
+
+        /// <summary>Continuous daily terraforming settlement: colony ships, warming deadline, milestones, and planet visuals.</summary>
+        void TickTerraformDay(List<string> log)
+        {
+            if (!TerraformChapterActive) return;
+            var planet = new List<string>();
+            TickPopulationContinuous(1f, log, planet);
+            CheckWarmingDeadline(log);
+            CheckTerraformMilestones(log);
+            SyncClimateToSupplies();
+            UpdatePlanetLook();
+        }
+
+        /// <summary>Legacy weekly settlement for EditMode tests without RealtimeClock (and background camp report).</summary>
         void TickTerraform(List<string> log)
         {
             if (!TerraformChapterActive) return;
             var camps = new List<string>();
             var planet = new List<string>();
             whyCometAtm = 0f;
-            AdvancePlanetWorks(log);
+            if (!RealtimeClock)
+            {
+                AdvanceCalendarYears(7f / MainGameWorksData.DaysPerYear);
+                AdvancePlanetWorks(log);
+            }
             TickPlanetCamps(log, camps);
-            TickPlanetPhysics(log, planet);
-            TickPopulation(log, planet);
+            if (!RealtimeClock)
+            {
+                TickPlanetPhysics(log, planet);
+                TickPopulation(log, planet);
+            }
             // Clarity pass (t690u): the report says what moved the planet and why, in plain sentences.
             var why = PlanetShiftWhy();
             LastPlanetWhy = why;
@@ -139,33 +169,25 @@ namespace GameDevTV.RTS.MainGame
         }
 
         /// <summary>
-        /// One goal at most per End Shift (each round is one step). A finished goal queues its Upgrade screen and moves the
-        /// calendar 12 years (section J). The skip runs after the check, so it never completes a goal by itself.
+        /// Checks whether the current terraforming milestone is met in continuous real time or during a real Time Skip.
+        /// No MinShiftsPerGoal week-gating and NO fake post-completion +12-year skip: milestones count immediately
+        /// when reached, and players advance multi-year projects using real Time Skips.
         /// </summary>
         void CheckTerraformMilestones(List<string> log)
         {
             if (TerraformMilestone < 0 || TerraformMilestone >= MainGameWorksData.Goals.Length) return;
-            ShiftsSinceGoal++;
             if (!GoalMet(TerraformMilestone)) return;
             var g = MainGameWorksData.Goals[TerraformMilestone];
-            if (ShiftsSinceGoal < MainGameWorksData.MinShiftsPerGoal)
-            {
-                // Pacing (gaps pass): the colony needs a few shifts to settle after a skip before the next goal counts.
-                int wait = MainGameWorksData.MinShiftsPerGoal - ShiftsSinceGoal;
-                LastTerraformNote = $"{g.Title} is met. It counts in {(wait) * 7} more days, once the colony has settled after the last skip.";
-                return;
-            }
             ShiftsSinceGoal = 0;
             TerraformMilestone++;
             AwardLedger("goal:" + g.Key, MainGameLedger.GoalPoints);
             if (g.Key == "living") AwardLedger("win", MainGameLedger.WinPoints);
             log?.Add($"Goal reached: {g.Title}. {g.Narration}");
-            ApplyTimeSkip(log);
             string id = "terraform:" + g.Key;
             junctureYears[id] = Year;
             EnqueueUpgradeJuncture(id);
             if (g.Key == "living") LivingPlanetWon = true;
-            LastTerraformNote = $"{g.Title}. {g.Narration} {LastSkipNote}";
+            LastTerraformNote = $"Year {Year}: {g.Title}. {g.Narration}";
         }
 
         public string TerraformObjectiveText()

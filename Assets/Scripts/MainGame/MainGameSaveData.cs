@@ -367,6 +367,7 @@ namespace GameDevTV.RTS.MainGame
         // Item 18 phases 2–7: planetary projects, biology, 12-year calendar, flood and the win. worksSaved is false in older saves.
         public bool worksSaved;
         public int year;
+        public float yearFraction;
         public int skipsTaken;
         public float plantCover;
         public float polarCo2Left;
@@ -380,6 +381,7 @@ namespace GameDevTV.RTS.MainGame
         public string lastSkipNote = "";
         public List<int> projectsBuilt = new();
         public List<MainGameIntPair> worksJobs = new();
+        public List<MainGameIntPair> worksJobsHundredths = new();
         public List<MainGameStringIntPair> junctureYears = new();
         // Gaps pass (t682u): ladder version (2 = 25 goals with population), pacing, population, Ledger run id.
         public int ladderVersion;
@@ -387,6 +389,7 @@ namespace GameDevTV.RTS.MainGame
         public int shiftsSinceGoal;
         public bool populationSaved;
         public int nextShipWeek = -1;
+        public float nextShipDays = -1f;
         public int settlersLanded;
         public int bornOnMars;
         public int retirements;

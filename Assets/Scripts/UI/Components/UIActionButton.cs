@@ -877,7 +877,7 @@ namespace GameDevTV.RTS.UI.Components
                 && CardDeckController.Instance.Hand[projCmd.HandIndex] is PlanetProjectCardSO projTip)
             {
                 var pd = MainGameWorksData.Def(projTip.project);
-                tooltipText = $"<b>{pd.Name}</b>  [{pd.Tag}]\n{pd.Effect}.\n{pd.Cost} Materials, {pd.Shifts} weeks.\n";
+                tooltipText = $"<b>{pd.Name}</b>  [{pd.Tag}]\n{pd.Effect}.\n{pd.Cost} Materials, {MainGameWorksData.FormatYears(pd.DurationYears)}.\n";
             }
             else if (!string.IsNullOrEmpty(cardGoal) && TerraformingGoalColors.IsSectorCompletionGoal(cardGoal))
             {

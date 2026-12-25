@@ -571,6 +571,7 @@ namespace GameDevTV.RTS.Diagnostics
             else if (++holdFails == 3) Finding("timeline", $"Three timeline holds in a row did not move the clock. Hint: {Short(hint, 100)}");
         }
         string lastHoldSpeed = ""; bool jogStuckLogged, prologueDoneLogged; int shipBayClicks; bool shipFittingHydroponics; float hydroTriedUntil, powerFixCooldownUntil, podSalvageTriedUntil, researchTriedUntil; bool needSurveyBeforeBuild; readonly List<Vector2> refusedSpots = new(); float mapNextOpen, mapStayUntil; string stickyHint = ""; public static bool PreferContinue; float handPagesResetAt; bool needFuelPlant; int powerPageTries; bool powerPagingForward; int researchPageTries; bool researchPagingForward; int surveyPageTries; float surveyHoldUntil; int fuelPageTries; bool fuelPagingForward; int fuelCo2Built, fuelSabatierBuilt; float wasteRecyclerTriedUntil;
+        float timeSkipNextAt;
         bool victoryLogged;
         float habitatTriedUntil;
         IEnumerator ClickAt(Vector2 p, string why)
@@ -1946,7 +1947,31 @@ namespace GameDevTV.RTS.Diagnostics
                 if (more.Sel != null) { handPages++; return ClickButton(more, "page the hand looking for: " + string.Join(", ", advice.Take(3))); }
             }
 
-            // 4) Clock: if paused and nothing asked, run it fast.
+            // 4) Clock: if paused and nothing asked, run it fast (or use real multi-year Time Skip in terraforming).
+            var tsCol = MainGameController.Instance?.Colony;
+            if (tsCol != null && tsCol.TerraformChapterActive && !tsCol.LivingPlanetWon
+                && tsCol.CanTimeSkip(out _) && tsCol.Board.Sites.Count == 0
+                && Time.realtimeSinceStartup > timeSkipNextAt)
+            {
+                bool hasPlanetProgress = tsCol.WorksJobs.Count > 0
+                    || tsCol.TemperatureTarget > tsCol.PlanetTemperature + 0.5f
+                    || tsCol.Built(MainGamePlanetProject.PolarRelease) > 0
+                    || tsCol.Built(MainGamePlanetProject.SoilTreatment) > 0
+                    || tsCol.Built(MainGamePlanetProject.PermafrostDistribution) > 0
+                    || tsCol.MicrobesSeeded || tsCol.LichenSeeded || tsCol.PlantsSeeded
+                    || tsCol.FreeBeds > 0;
+                if (hasPlanetProgress)
+                {
+                    var skipBtn = buttons.FirstOrDefault(b =>
+                        LabelIs(b.Label, "Next Event") || LabelIs(b.Label, "Skip Next Event")
+                        || LabelIs(b.Label, "+5 Yr") || LabelIs(b.Label, "Skip +5 Yr"));
+                    if (skipBtn.Sel != null)
+                    {
+                        timeSkipNextAt = Time.realtimeSinceStartup + 4f;
+                        return ClickButton(skipBtn, "real multi-year Time Skip for planetary terraforming progress");
+                    }
+                }
+            }
             // The clock now idles at 1x (real time) instead of PAUSED; to a player both mean "nothing is moving fast".
             bool paused = hudTime.Contains("PAUSED") || Regex.IsMatch(hudTime, @"^\s*1x\b");
             if (paused)

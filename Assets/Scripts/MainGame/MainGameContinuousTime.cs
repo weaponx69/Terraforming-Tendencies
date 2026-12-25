@@ -90,6 +90,7 @@ namespace GameDevTV.RTS.MainGame
                 TickExploitHour(); // M83: processing retarget timer + sulfate baking, continuous hours
                 TickHeaterAndPumpHour(); // M85/M86: Moderate Heater warming + Water Pump melt + stalled-melt voice
                 TickExterminateSliceHour(); // M88-M92: crisis complaints, round events, rival claims, colonist petitions
+                TickTerraformHour(); // HGW-339: continuous real-time planetary physics & megaproject progress
             }
             finally { SettleScale = 1f; }
         }
@@ -169,6 +170,8 @@ namespace GameDevTV.RTS.MainGame
                 {
                     insolventDays = 0;
                 }
+
+                if (TerraformChapterActive) TickTerraformDay(log); // HGW-339: daily continuous milestone, ship & deadline checks
 
                 // Brian 2026-12-23: loss conditions apply in every stage until Mars is a living planet.
                 if (!LivingPlanetWon)
@@ -264,11 +267,12 @@ namespace GameDevTV.RTS.MainGame
             stepMarked = MainGameStep;
             if (TerraformChapterActive)
             {
+                // Planetary physics, megaprojects, population ships, deadlines & milestones now run continuously
+                // in SettleProductionHour / SettleDay; only periodic camp trade & hazard/ground summaries remain here.
                 TickTerraform(log);
                 TickHazards(log);
                 TickCampGround(log);
                 RunDependenceContract(log);
-                CheckWarmingDeadline(log); // Slice 1: 100-year warming deadline to 0 C
             }
             if (Oxygen <= 0 && !LivingPlanetWon && !ContractCancelled)
                 CancelContract("The corporation cancelled the contract. The mission ran out of air.");

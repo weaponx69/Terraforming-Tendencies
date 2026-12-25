@@ -11,12 +11,17 @@ namespace GameDevTV.RTS.MainGame
     /// </summary>
     public static class MainGamePopulationData
     {
-        /// <summary>A colony ship every this many shifts (a compressed Earth–Mars transfer window, about 26 months).</summary>
+        /// <summary>Legacy weekly alias (kept for EditMode tests only; runtime uses realistic Earth–Mars synodic transfer windows).</summary>
         public const int ShipEveryShifts = 6;
+        /// <summary>Realistic Earth–Mars Hohmann transfer window: ~26 months (2.14 years).</summary>
+        public const float ShipIntervalYears = 2.14f;
+        public const float ShipIntervalDays = ShipIntervalYears * 365f;
         public const int ShipSettlers = 3;
-        /// <summary>Children raised during a 12-year skip, as a share of the camp's crew.</summary>
+        /// <summary>Realistic annual rate of Mars-born children coming of age (as a share of crew per year).</summary>
+        public const float BirthRatePerYear = 0.015f;
+        /// <summary>Legacy 12-year birth share constant (kept for compatibility).</summary>
         public const float BirthShare = 0.15f;
-        /// <summary>At most this many children come of age per 12-year skip (a small colony, not a boom).</summary>
+        /// <summary>Maximum Mars-born youth joining per decade of simulation.</summary>
         public const int BirthMaxPerSkip = 4;
         /// <summary>Settlers and births need this many shifts of food with them counted (same as Request crew).</summary>
         public const int FoodRunwayShifts = 3;
@@ -41,8 +46,12 @@ namespace GameDevTV.RTS.MainGame
 
     public sealed partial class MainGameColony
     {
-        /// <summary>Colony week when the next colony ship lands (−1 before the terraform chapter).</summary>
+        /// <summary>Legacy week mark for EditMode tests; runtime uses continuous <see cref="NextShipDays"/>.</summary>
         public int NextShipWeek { get; private set; } = -1;
+        /// <summary>Continuous days remaining until the next Earth–Mars synodic colony ship (−1 before terraform chapter).</summary>
+        public float NextShipDays { get; private set; } = -1f;
+        float ageYearsAccum;
+        float birthAccum;
         public int SettlersLanded { get; private set; }
         public int BornOnMars { get; private set; }
         public int Retirements { get; private set; }
@@ -66,6 +75,9 @@ namespace GameDevTV.RTS.MainGame
         void ResetPopulationForNewRun()
         {
             NextShipWeek = -1;
+            NextShipDays = -1f;
+            ageYearsAccum = 0f;
+            birthAccum = 0f;
             SettlersLanded = 0;
             BornOnMars = 0;
             Retirements = 0;
@@ -76,6 +88,7 @@ namespace GameDevTV.RTS.MainGame
         void StartPopulationClock()
         {
             if (NextShipWeek < 0) NextShipWeek = Week + MainGamePopulationData.ShipEveryShifts;
+            if (NextShipDays < 0f) NextShipDays = MainGamePopulationData.ShipIntervalDays;
         }
 
         /// <summary>True when the camp in view can feed <paramref name="people"/> for the food runway (Request crew rule).</summary>
@@ -117,7 +130,11 @@ namespace GameDevTV.RTS.MainGame
 
         public string PopulationLine()
         {
-            string ship = NextShipWeek < 0 ? "" : $" · next colony ship in {(ShiftsToNextShip) * 7} day{((ShiftsToNextShip) * 7 == 1 ? "" : "s")}";
+            string ship = "";
+            if (NextShipDays >= 0f)
+                ship = $" · next colony ship in {MainGameWorksData.FormatYears(NextShipDays / MainGameWorksData.DaysPerYear)}";
+            else if (NextShipWeek >= 0)
+                ship = $" · next colony ship in {(ShiftsToNextShip) * 7} day{((ShiftsToNextShip) * 7 == 1 ? "" : "s")}";
             return $"People {PopulationTotal} of {PopulationTarget} wanted (here {Roster.Count}, beds {TotalBeds()}){ship}";
         }
 
@@ -180,13 +197,31 @@ namespace GameDevTV.RTS.MainGame
             return c;
         }
 
-        /// <summary>Each shift of the terraform chapter: a colony ship lands at each transfer window.</summary>
+        /// <summary>Continuous real-time colony ship check (no 7-day week chunking).</summary>
+        void TickPopulationContinuous(float dtDays, List<string> log, List<string> parts)
+        {
+            if (!TerraformChapterActive || dtDays <= 0f) return;
+            if (NextShipDays < 0f) StartPopulationClock();
+            NextShipDays -= dtDays;
+            while (NextShipDays <= 0f)
+            {
+                NextShipDays += MainGamePopulationData.ShipIntervalDays;
+                LandColonyShip(log, parts);
+            }
+        }
+
+        /// <summary>Legacy shift-based wrapper for EditMode tests.</summary>
         void TickPopulation(List<string> log, List<string> parts)
         {
             if (!TerraformChapterActive) return;
             if (NextShipWeek < 0) StartPopulationClock();
             if (Week < NextShipWeek) return;
             NextShipWeek = Week + MainGamePopulationData.ShipEveryShifts;
+            LandColonyShip(log, parts);
+        }
+
+        void LandColonyShip(List<string> log, List<string> parts)
+        {
             int wanted = Math.Min(MainGamePopulationData.ShipSettlers, PopulationTarget - PopulationTotal);
             if (wanted <= 0)
             {
@@ -217,55 +252,77 @@ namespace GameDevTV.RTS.MainGame
             parts.Add($"+{n} settler{(n == 1 ? "" : "s")}");
         }
 
-        /// <summary>
-        /// The 12-year skip for people: everyone ages 12 years; those past retirement hand over to the next generation
-        /// (same type, taught skill, attributes halfway to the parent's); children raised in those years join as Rookies.
-        /// Births stop short of the next population goal (section J: a skip never completes a goal).
-        /// </summary>
-        void SkipPopulation(List<string> bits)
-        {
-            var handed = new List<string>();
-            foreach (var c in Roster) AgeAndMaybeHandOver(c, handed);
-            foreach (var s in planetSectors)
-            {
-                if (!s.Founded || s.Index == ActiveCampIndex) continue;
-                for (int i = 0; i < s.Crew.Count; i++)
-                {
-                    var cs = s.Crew[i];
-                    var c = ColonistOf(cs, Week);
-                    c.Age = cs.age > 0 ? cs.age : MainGamePopulationData.DefaultAge(cs.id);
-                    if (!AgeAndMaybeHandOver(c, handed)) { cs.age = c.Age; continue; }
-                    var save = SaveOf(c);
-                    save.state = cs.state;
-                    save.jobTile = cs.jobTile;
-                    s.Crew[i] = save;
-                }
-            }
-            if (handed.Count > 0)
-                bits.Add(handed.Count <= 3 ? "a new generation: " + string.Join("; ", handed) : $"{handed.Count} retired and their children took over");
+        /// <summary>Legacy 12-year skip wrapper; delegates to continuous <see cref="AdvancePopulationYears"/>.</summary>
+        void SkipPopulation(List<string> bits) => AdvancePopulationYears(MainGameWorksData.SkipYears, bits, null);
 
-            int born = Roster.Count >= 6 ? Math.Clamp((int)(Roster.Count * MainGamePopulationData.BirthShare), 1, MainGamePopulationData.BirthMaxPerSkip) : 0;
-            int popCap = (int)Math.Floor(SkipCap('N', PopulationTotal, PopulationTotal + born) + 0.0001f);
-            born = Math.Min(born, Math.Max(0, popCap - PopulationTotal));
-            born = Math.Min(born, Math.Max(0, PopulationTarget - PopulationTotal));
-            born = Math.Min(born, RoomForNewcomers(born));
-            if (born > 0)
+        /// <summary>
+        /// Advances population continuously over <paramref name="years"/>: colonists age, retirees hand over to the next
+        /// generation, Mars-born youth come of age proportionally to elapsed years, and Earth–Mars synodic colony ships land.
+        /// </summary>
+        void AdvancePopulationYears(float years, List<string> bits, List<string> log)
+        {
+            if (years <= 0f) return;
+            ageYearsAccum += years;
+            int wholeYears = (int)Math.Floor(ageYearsAccum + 1e-5f);
+            if (wholeYears > 0)
             {
-                for (int k = 0; k < born; k++)
+                ageYearsAccum -= wholeYears;
+                var handed = new List<string>();
+                foreach (var c in Roster) AgeAndMaybeHandOver(c, wholeYears, handed);
+                foreach (var s in planetSectors)
                 {
-                    var parent = Roster[(BornOnMars * 5 + k * 3) % Roster.Count];
-                    AddNewcomer(NeededTrait(k), MainGameData.ColonistSkillRookie, MainGamePopulationData.ComeOfAge, FamilyOf(parent.Name));
-                    BornOnMars++;
+                    if (!s.Founded || s.Index == ActiveCampIndex) continue;
+                    for (int i = 0; i < s.Crew.Count; i++)
+                    {
+                        var cs = s.Crew[i];
+                        var c = ColonistOf(cs, Week);
+                        c.Age = cs.age > 0 ? cs.age : MainGamePopulationData.DefaultAge(cs.id);
+                        if (!AgeAndMaybeHandOver(c, wholeYears, handed)) { cs.age = c.Age; continue; }
+                        var save = SaveOf(c);
+                        save.state = cs.state;
+                        save.jobTile = cs.jobTile;
+                        s.Crew[i] = save;
+                    }
                 }
-                bits.Add($"{born} born and raised on Mars joined the crew (people {PopulationTotal})");
+                if (handed.Count > 0)
+                    bits?.Add(handed.Count <= 3 ? "a new generation: " + string.Join("; ", handed) : $"{handed.Count} retired and their children took over");
+            }
+
+            // Synodic colony ships arrive every ~2.14 years during multi-year simulation.
+            var shipParts = new List<string>();
+            TickPopulationContinuous(years * MainGameWorksData.DaysPerYear, log, shipParts);
+            foreach (var sp in shipParts)
+                if (sp.StartsWith("+", StringComparison.Ordinal)) bits?.Add(sp + " on colony ship");
+
+            // Mars-born children come of age continuously with elapsed years.
+            if (Roster.Count >= 6)
+            {
+                birthAccum += Roster.Count * MainGamePopulationData.BirthRatePerYear * years;
+                int born = (int)Math.Floor(birthAccum + 1e-5f);
+                if (born > 0)
+                {
+                    birthAccum -= born;
+                    born = Math.Min(born, Math.Max(0, PopulationTarget - PopulationTotal));
+                    born = Math.Min(born, RoomForNewcomers(born));
+                    if (born > 0)
+                    {
+                        for (int k = 0; k < born; k++)
+                        {
+                            var parent = Roster[(BornOnMars * 5 + k * 3) % Roster.Count];
+                            AddNewcomer(NeededTrait(k), MainGameData.ColonistSkillRookie, MainGamePopulationData.ComeOfAge, FamilyOf(parent.Name));
+                            BornOnMars++;
+                        }
+                        bits?.Add($"{born} born and raised on Mars joined the crew (people {PopulationTotal})");
+                    }
+                }
             }
         }
 
-        /// <summary>Adds 12 years. Past retirement the colonist's child takes the same job; returns true when that happened.</summary>
-        bool AgeAndMaybeHandOver(MainGameColonist c, List<string> handed)
+        /// <summary>Adds <paramref name="years"/>. Past retirement the colonist's child takes the same job; returns true when that happened.</summary>
+        bool AgeAndMaybeHandOver(MainGameColonist c, int years, List<string> handed)
         {
             if (c.Age <= 0) c.Age = MainGamePopulationData.DefaultAge(c.Id);
-            c.Age += MainGameWorksData.SkipYears;
+            c.Age += years;
             if (c.Age < MainGamePopulationData.RetireAge) return false;
             string parent = c.Name;
             var child = NextGenerationOf(c, c.Id, NewName(FamilyOf(c.Name)));
@@ -285,6 +342,7 @@ namespace GameDevTV.RTS.MainGame
         {
             snap.populationSaved = true;
             snap.nextShipWeek = NextShipWeek;
+            snap.nextShipDays = NextShipDays;
             snap.settlersLanded = SettlersLanded;
             snap.bornOnMars = BornOnMars;
             snap.retirements = Retirements;
@@ -298,6 +356,9 @@ namespace GameDevTV.RTS.MainGame
         internal void RestorePopulation(MainGameColonySnapshot snap)
         {
             NextShipWeek = snap.populationSaved ? snap.nextShipWeek : -1;
+            NextShipDays = snap.populationSaved && snap.nextShipDays >= 0f
+                ? snap.nextShipDays
+                : (NextShipWeek >= 0 ? Math.Max(1f, (NextShipWeek - Week) * 7f) : -1f);
             SettlersLanded = snap.settlersLanded;
             BornOnMars = snap.bornOnMars;
             Retirements = snap.retirements;
