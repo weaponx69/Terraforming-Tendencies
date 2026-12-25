@@ -875,6 +875,8 @@ namespace GameDevTV.RTS.UI.Containers
         {
             if (!GameDevTV.RTS.MainGame.MainGameController.IsActive || button == null) return;
             int cost = GameDevTV.RTS.MainGame.MainGameCardMap.MineralCost(card);
+            if (cost <= 0 && card is GameDevTV.RTS.Player.PlanetProjectCardSO ppCard)
+                cost = ppCard.GetMaterialsPlayCost();
             int have = MainGameMineralsOnHand();
             var cargoColony = GameDevTV.RTS.MainGame.MainGameController.Instance?.Colony;
             string cargoText = null;
