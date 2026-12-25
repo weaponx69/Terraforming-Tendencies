@@ -1141,6 +1141,11 @@ namespace GameDevTV.RTS.Diagnostics
                 var okR = buttons.FirstOrDefault(b => LabelIs(b.Label, "OK"));
                 if (okR.Sel != null) { researchTriedUntil = Time.realtimeSinceStartup + 180f; return ClickButton(okR, "close research tree (project not startable)"); }
             }
+            if (researchOpen && (researchRunning || Regex.IsMatch(allText, @"In progress:", RegexOptions.IgnoreCase)))
+            {
+                var okClose = buttons.FirstOrDefault(b => LabelIs(b.Label, "OK") || LabelIs(b.Label, "Close") || LabelIs(b.Label, "Done"));
+                if (okClose.Sel != null) return ClickButton(okClose, "close research tree (research running)");
+            }
             bool needBuildLabFirst = Regex.IsMatch(hint ?? "", @"Build a Science Lab", RegexOptions.IgnoreCase);
             if (!researchOpen && wantResearch.Success && !needBuildLabFirst && !wantsPolarCamp && !researchRunning && Time.realtimeSinceStartup > researchTriedUntil
                 && !Regex.IsMatch(allText, @"research(ing)? in progress", RegexOptions.IgnoreCase))
