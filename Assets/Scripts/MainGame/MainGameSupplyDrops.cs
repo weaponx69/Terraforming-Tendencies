@@ -90,7 +90,7 @@ namespace GameDevTV.RTS.MainGame
         /// <summary>End of week, before Week++ (same timing as the shuttle): land the drop due this week.</summary>
         void LandSupplyDrop(List<string> log)
         {
-            if (ContractCancelled || Week + 1 < NextSupplyDropWeek) return;
+            if (ContractCancelled || EarthDropsPhasedOut || NextSupplyDropWeek < 0 || Week + 1 < NextSupplyDropWeek) return;
             var sent = new StringBuilder();
             var local = new StringBuilder();
             // PK item 49: nothing is credited on touchdown; the cargo is packed into crates the crew carries in.
@@ -137,6 +137,7 @@ namespace GameDevTV.RTS.MainGame
         public string SupplyDropComingChip()
         {
             if (ContractCancelled) return "";
+            if (EarthDropsPhasedOut) return $"Self-sufficient (Earth drops ended Yr {EarthDropsPhasedOutYear})";
             string pod = SupplyPodChip(); // PK item 49
             if (LastSupplyDropWeek >= 0 && LastSupplyDropWeek == Week) return string.IsNullOrEmpty(pod) ? "Supply drop landed" : pod;
             string next = $"Supply drop in {SpanText(HoursUntilWeekMark(NextSupplyDropWeek))}";
@@ -147,6 +148,11 @@ namespace GameDevTV.RTS.MainGame
         public string SupplyDropDetail()
         {
             var sb = new StringBuilder();
+            if (EarthDropsPhasedOut)
+            {
+                sb.AppendLine($"EARTH CARGO · Phased out in Year {EarthDropsPhasedOutYear} — Mars is self-sufficient.");
+                return sb.ToString();
+            }
             int w = SupplyDropWeeksLeft;
             sb.Append("EARTH CARGO · next supply drop in ").Append(SpanText(HoursUntilWeekMark(NextSupplyDropWeek)));
             sb.AppendLine();

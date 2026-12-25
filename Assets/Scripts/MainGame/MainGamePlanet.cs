@@ -108,6 +108,10 @@ namespace GameDevTV.RTS.MainGame
         public int FloodShifts;
         /// <summary>PK 26 travel: shifts until the founding crew arrives (the camp is not founded until then).</summary>
         public int TravelShiftsLeft;
+        /// <summary>HGW-341: realistic centuries-scale resident population of this Martian settlement.</summary>
+        public long SettlementPopulation;
+        /// <summary>HGW-341: organically grown residential & civic districts in mature settlements.</summary>
+        public int CivicDistricts;
 
         public MainGamePlanetData.SectorDef Def => MainGamePlanetData.Sectors[Index];
         public bool IsHome => Def.Specialty == MainGameSectorSpecialty.HomeCamp;
@@ -143,6 +147,8 @@ namespace GameDevTV.RTS.MainGame
         public float remoteRigHoursLeft;
         /// <summary>Slice 3: per-camp AUTO mode. Older saves default cleanly to false.</summary>
         public bool autoMode;
+        public long settlementPopulation;
+        public int civicDistricts;
     }
 
     /// <summary>
@@ -455,7 +461,9 @@ namespace GameDevTV.RTS.MainGame
                     route = s.RouteTarget + 1, inboxMaterials = s.InboxMaterials, inboxIce = s.InboxIce, floodShifts = s.FloodShifts,
                     travelShiftsLeft = s.TravelShiftsLeft,
                     remoteRig = s.RemoteRig, remoteRigHoursLeft = s.RemoteRigHoursLeft,
-                    autoMode = s.AutoMode
+                    autoMode = s.AutoMode,
+                    settlementPopulation = s.SettlementPopulation,
+                    civicDistricts = s.CivicDistricts
                 };
                 save.crew.AddRange(s.Crew);
                 snap.planetSectors.Add(save);
@@ -498,6 +506,8 @@ namespace GameDevTV.RTS.MainGame
                 s.RemoteRig = Math.Clamp(save.remoteRig, 0, 2);
                 s.RemoteRigHoursLeft = Math.Max(0f, save.remoteRigHoursLeft);
                 s.AutoMode = save.autoMode;
+                s.SettlementPopulation = save.settlementPopulation;
+                s.CivicDistricts = Math.Max(0, save.civicDistricts);
                 s.Crew.Clear();
                 if (save.crew != null) s.Crew.AddRange(save.crew);
             }

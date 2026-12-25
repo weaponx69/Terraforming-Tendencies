@@ -86,6 +86,8 @@ namespace GameDevTV.RTS.UI
         const float ProjectBodySize = 14f;
         Button tradeButton;
         TextMeshProUGUI tradeLabel;
+        Button charterLawButton;
+        TextMeshProUGUI charterLawLabel;
         Image mapImage;
         Image northCap;
         Image southCap;
@@ -807,8 +809,8 @@ namespace GameDevTV.RTS.UI
             projectsHeader.text = MainGameUiText.SanitizeForTmp(
                 $"<b>Goal {Math.Min(g + 1, n)} of {n}:</b> {next}\n<size=85%>Warming target {c.TemperatureTarget:0}°C · polar CO2 left {c.PolarCo2Left:0.0000} atm · "
                 + $"loss {c.AtmosphericLossPerYear:0.0000} atm/yr{(c.MagneticShieldOnline ? " (shielded)" : "")} · Materials here {c.GetStock(MainGameResourceId.Minerals)}\n"
-                + $"{c.PopulationLine()} · Building pool {c.UpgradePoints} pts (shared) · crew points {c.CrewUpgradePointsTotal()} (each colonist keeps their own) · Colony Ledger {MainGameLedger.Points}"
-                + "\nProject cards for the next goal are also in your hand.</size>");
+                + $"{c.PopulationLine()} · {MainGameEraData.EraShortName(c.CurrentEra)} · Districts {c.TotalCivicDistricts} · Ledger {MainGameLedger.Points}"
+                + $"\nLaws: {c.ActiveLawsSummary()}" + (c.EarthDropsPhasedOut ? $" · Self-sufficient (Yr {c.EarthDropsPhasedOutYear})" : "") + "</size>");
             bool canSkip = c.CanTimeSkip(out _);
             foreach (var sb in mapTimeSkipButtons)
                 if (sb != null) sb.interactable = canSkip;
@@ -875,6 +877,15 @@ namespace GameDevTV.RTS.UI
             tradeButton.gameObject.SetActive(outpost);
             if (outpost)
                 tradeLabel.text = MainGameUiText.SanitizeForTmp(c.TradeRouteText(selected) + "  (click to change)");
+            if (charterLawButton != null)
+            {
+                charterLawButton.gameObject.SetActive(!outpost && c.TerraformChapterActive);
+                charterLawButton.interactable = c.MartianLawsUnlocked;
+                if (charterLawLabel != null)
+                    charterLawLabel.text = MainGameUiText.SanitizeForTmp(c.MartianLawsUnlocked
+                        ? $"Charter Law: {MainGameEraData.GovernanceName(c.ActiveGovernanceLaw)} · {MainGameEraData.PopulationLawName(c.ActivePopulationLaw)}  (click to cycle)"
+                        : "Martian Charter Laws unlock in Age II (100+ population)");
+            }
         }
 
         /// <summary>Sizes each project row to its text (never below a readable minimum) and stacks the rows in the scroll content.</summary>
@@ -1184,6 +1195,15 @@ namespace GameDevTV.RTS.UI
             }
             tradeButton = MakeButton(pbox.transform, "Trade Route Button", "Trade route", new Vector2(0.5f, 0.5f), new Vector2(0f, -385f),
                 new Vector2(590f, 54f), new Color(0.38f, 0.3f, 0.14f, 1f), CycleTrade, 15f, out tradeLabel);
+            charterLawButton = MakeButton(pbox.transform, "Charter Law Button", "Charter Laws", new Vector2(0.5f, 0.5f), new Vector2(0f, -385f),
+                new Vector2(590f, 54f), new Color(0.16f, 0.30f, 0.44f, 1f), () =>
+                {
+                    var ctrl = MainGameController.Instance;
+                    if (ctrl == null || ctrl.Colony == null) return;
+                    string msg = ctrl.Colony.CycleNextCharterLaw();
+                    if (!string.IsNullOrEmpty(msg)) MainGameHUD.Instance?.PrependNote(msg);
+                    Refresh();
+                }, 14f, out charterLawLabel);
 
             mapTitle = Label(box.transform, "Title", "PLANET MAP — MARS", 32f, FontStyles.Bold, new Vector2(0f, 395f), new Vector2(1100f, 44f), TextAlignmentOptions.Center);
             metersText = Label(box.transform, "Meters", "", 18f, FontStyles.Normal, new Vector2(0f, 350f), new Vector2(1140f, 32f), TextAlignmentOptions.Center);

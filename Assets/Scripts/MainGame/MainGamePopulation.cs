@@ -130,12 +130,13 @@ namespace GameDevTV.RTS.MainGame
 
         public string PopulationLine()
         {
+            EnsurePlanetaryPopulationFloor();
             string ship = "";
             if (NextShipDays >= 0f)
                 ship = $" · next colony ship in {MainGameWorksData.FormatYears(NextShipDays / MainGameWorksData.DaysPerYear)}";
             else if (NextShipWeek >= 0)
                 ship = $" · next colony ship in {(ShiftsToNextShip) * 7} day{((ShiftsToNextShip) * 7 == 1 ? "" : "s")}";
-            return $"People {PopulationTotal} of {PopulationTarget} wanted (here {Roster.Count}, beds {TotalBeds()}){ship}";
+            return $"Mars Pop {MainGameEraData.FormatPopulation(PlanetaryPopulation)} (Gen {CurrentGeneration}) · Crew {PopulationTotal}/{PopulationTarget} (here {Roster.Count}, beds {TotalBeds()}){ship}";
         }
 
         ColonistTrait NeededTrait(int k)
@@ -180,7 +181,7 @@ namespace GameDevTV.RTS.MainGame
             return fam;
         }
 
-        MainGameColonist AddNewcomer(ColonistTrait trait, int skill, int age, string family)
+        MainGameColonist AddNewcomer(ColonistTrait trait, int skill, int age, string family, int generation = 1, bool bornOnMars = false)
         {
             var c = new MainGameColonist
             {
@@ -190,7 +191,10 @@ namespace GameDevTV.RTS.MainGame
                 Morale = Satisfaction,
                 IdleSinceWeek = Week,
                 Skill = skill,
-                Age = age
+                Age = age,
+                AgeYears = age,
+                Generation = Math.Max(1, generation),
+                BornOnMars = bornOnMars
             };
             RollAttributes(c);
             Roster.Add(c);
@@ -309,7 +313,8 @@ namespace GameDevTV.RTS.MainGame
                         for (int k = 0; k < born; k++)
                         {
                             var parent = Roster[(BornOnMars * 5 + k * 3) % Roster.Count];
-                            AddNewcomer(NeededTrait(k), MainGameData.ColonistSkillRookie, MainGamePopulationData.ComeOfAge, FamilyOf(parent.Name));
+                            int childGen = Math.Max(2, parent.Generation + 1);
+                            AddNewcomer(NeededTrait(k), MainGameData.ColonistSkillRookie, MainGamePopulationData.ComeOfAge, FamilyOf(parent.Name), childGen, bornOnMars: true);
                             BornOnMars++;
                         }
                         bits?.Add($"{born} born and raised on Mars joined the crew (people {PopulationTotal})");
@@ -318,24 +323,66 @@ namespace GameDevTV.RTS.MainGame
             }
         }
 
-        /// <summary>Adds <paramref name="years"/>. Past retirement the colonist's child takes the same job; returns true when that happened.</summary>
+        /// <summary>Continuous real-time aging helper called daily so colonists age smoothly even without Time Skips.</summary>
+        internal void AdvanceColonistAgingYears(float dtYears, List<string> log)
+        {
+            if (dtYears <= 0f) return;
+            ageYearsAccum += dtYears;
+            int wholeYears = (int)Math.Floor(ageYearsAccum + 1e-5f);
+            if (wholeYears <= 0) return;
+            ageYearsAccum -= wholeYears;
+            var handed = new List<string>();
+            foreach (var c in Roster) AgeAndMaybeHandOver(c, wholeYears, handed);
+            foreach (var s in planetSectors)
+            {
+                if (!s.Founded || s.Index == ActiveCampIndex) continue;
+                for (int i = 0; i < s.Crew.Count; i++)
+                {
+                    var cs = s.Crew[i];
+                    var c = ColonistOf(cs, Week);
+                    c.Age = cs.age > 0 ? cs.age : MainGamePopulationData.DefaultAge(cs.id);
+                    if (!AgeAndMaybeHandOver(c, wholeYears, handed)) { cs.age = c.Age; cs.ageYears = c.Age; continue; }
+                    var save = SaveOf(c);
+                    save.state = cs.state;
+                    save.jobTile = cs.jobTile;
+                    s.Crew[i] = save;
+                }
+            }
+            foreach (var h in handed) log?.Add(h);
+        }
+
+        /// <summary>Adds <paramref name="years"/>. Past retirement the colonist's next-generation child takes over (looped for multi-decade skips); returns true when at least one handover happened.</summary>
         bool AgeAndMaybeHandOver(MainGameColonist c, int years, List<string> handed)
         {
             if (c.Age <= 0) c.Age = MainGamePopulationData.DefaultAge(c.Id);
+            if (c.Generation <= 0) c.Generation = 1;
             c.Age += years;
+            c.AgeYears = c.Age;
             if (c.Age < MainGamePopulationData.RetireAge) return false;
-            string parent = c.Name;
-            var child = NextGenerationOf(c, c.Id, NewName(FamilyOf(c.Name)));
-            c.Name = child.Name;
-            c.Skill = child.Skill;
-            c.Experience = 0;
-            // Item 19: the child is a new person and starts with no personal Upgrade Points; the parent's unspent ones are not inherited.
-            c.UpgradePoints = 0;
-            foreach (var a in RolledAttributes) c.SetAttribute(a, child.GetAttribute(a));
-            c.Age = 20 + (c.Id % 9);
-            Retirements++;
-            handed.Add($"{parent} retired; {c.Name} took over as {SkillTitle(c.Skill)} {RoleName(c.Traits)}");
-            return true;
+
+            bool any = false;
+            while (c.Age >= MainGamePopulationData.RetireAge)
+            {
+                int overflow = c.Age - MainGamePopulationData.RetireAge;
+                string parent = c.Name;
+                int parentGen = Math.Max(1, c.Generation);
+                var child = NextGenerationOf(c, c.Id, NewName(FamilyOf(c.Name)));
+                c.Name = child.Name;
+                c.Skill = child.Skill;
+                c.Experience = 0;
+                // Item 19: the child is a new person and starts with no personal Upgrade Points; the parent's unspent ones are not inherited.
+                c.UpgradePoints = 0;
+                foreach (var a in RolledAttributes) c.SetAttribute(a, child.GetAttribute(a));
+                c.Generation = parentGen + 1;
+                c.BornOnMars = true;
+                c.Age = Math.Min(MainGamePopulationData.RetireAge - 1, 20 + (c.Id % 9) + overflow);
+                c.AgeYears = c.Age;
+                Retirements++;
+                BornOnMars++;
+                handed.Add($"{parent} (Gen {parentGen}) retired; {c.Name} (Gen {c.Generation}, Mars-born) took over as {SkillTitle(c.Skill)} {RoleName(c.Traits)}");
+                any = true;
+            }
+            return any;
         }
 
         internal void CapturePopulation(MainGameColonySnapshot snap)

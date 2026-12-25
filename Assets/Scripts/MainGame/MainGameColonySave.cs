@@ -127,7 +127,10 @@ namespace GameDevTV.RTS.MainGame
                     piled = t.Piled,
                     repairApproved = t.RepairApproved,
                     bypassed = t.Bypassed,
-                    breakdownDecided = t.BreakdownDecided
+                    breakdownDecided = t.BreakdownDecided,
+                    ageYears = t.AgeYears,
+                    builtEra = t.BuiltEra,
+                    endOfLifeWarned = t.EndOfLifeWarned
                 });
             }
             foreach (var site in Board.Sites)
@@ -178,6 +181,9 @@ namespace GameDevTV.RTS.MainGame
                     resilience = c.Resilience,
                     curiosity = c.Curiosity,
                     age = c.Age,
+                    ageYears = c.AgeYears,
+                    generation = Math.Max(1, c.Generation),
+                    bornOnMars = c.BornOnMars,
                     walkSecondsLeft = c.WalkSecondsLeft,
                     roleXpBuilder = c.RoleXpBuilder, roleXpEngineer = c.RoleXpEngineer, roleXpSurveyor = c.RoleXpSurveyor,
                     roleXpScientist = c.RoleXpScientist, roleXpGrower = c.RoleXpGrower, roleXpHauler = c.RoleXpHauler
@@ -234,6 +240,9 @@ namespace GameDevTV.RTS.MainGame
                 t.RepairApproved = !s.repairSignoffSaved || ts.repairApproved;
                 t.Bypassed = ts.bypassed && t.Building != MainGameBuildingId.None && !t.Broken;
                 t.BreakdownDecided = ts.breakdownDecided;
+                t.AgeYears = Math.Max(0f, ts.ageYears);
+                t.BuiltEra = Math.Clamp(ts.builtEra, 0, (int)MarsEra.LivingWorld);
+                t.EndOfLifeWarned = ts.endOfLifeWarned;
                 if (ts.trail) surveyTrailTiles.Add(index);
                 map[ts.index] = index;
             }
@@ -394,6 +403,9 @@ namespace GameDevTV.RTS.MainGame
                     Resilience = cs.resilience,
                     Curiosity = cs.curiosity,
                     Age = cs.age,
+                    AgeYears = cs.ageYears > 0f ? cs.ageYears : cs.age,
+                    Generation = cs.generation > 0 ? cs.generation : 1,
+                    BornOnMars = cs.bornOnMars,
                     WalkSecondsLeft = Math.Max(0f, cs.walkSecondsLeft),
                     RoleXpBuilder = cs.roleXpBuilder, RoleXpEngineer = cs.roleXpEngineer, RoleXpSurveyor = cs.roleXpSurveyor,
                     RoleXpScientist = cs.roleXpScientist, RoleXpGrower = cs.roleXpGrower, RoleXpHauler = cs.roleXpHauler

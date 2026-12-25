@@ -29,6 +29,12 @@ namespace GameDevTV.RTS.MainGame
         public bool Bypassed;
         /// <summary>Breakdown decision events: the player already answered this breakdown's decision window (no re-pop).</summary>
         public bool BreakdownDecided;
+        /// <summary>HGW-341: operational age of this structure in Earth years (50-100 yr lifespan).</summary>
+        public float AgeYears;
+        /// <summary>HGW-341: MarsEra (0-4) this structure was built or last refurbished in.</summary>
+        public int BuiltEra;
+        /// <summary>HGW-341: true once the 80% end-of-life warning has been logged.</summary>
+        public bool EndOfLifeWarned;
     }
 
     public sealed class MainGameSite

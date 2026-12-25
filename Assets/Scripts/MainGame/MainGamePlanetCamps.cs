@@ -316,6 +316,7 @@ namespace GameDevTV.RTS.MainGame
             skill = c.Skill, experience = c.Experience, upgradePoints = c.UpgradePoints, idleSinceWeek = c.IdleSinceWeek,
             endurance = c.Endurance, temperament = c.Temperament, sociability = c.Sociability,
             resilience = c.Resilience, curiosity = c.Curiosity, age = c.Age,
+            ageYears = c.AgeYears, generation = Math.Max(1, c.Generation), bornOnMars = c.BornOnMars,
             roleXpBuilder = c.RoleXpBuilder, roleXpEngineer = c.RoleXpEngineer, roleXpSurveyor = c.RoleXpSurveyor,
             roleXpScientist = c.RoleXpScientist, roleXpGrower = c.RoleXpGrower, roleXpHauler = c.RoleXpHauler
         };
@@ -328,6 +329,9 @@ namespace GameDevTV.RTS.MainGame
                 Skill = cs.skill, Experience = cs.experience, UpgradePoints = Math.Max(0, cs.upgradePoints), LastWorkedTile = -1, IdleSinceWeek = week,
                 Endurance = cs.endurance, Temperament = cs.temperament, Sociability = cs.sociability,
                 Resilience = cs.resilience, Curiosity = cs.curiosity, Age = cs.age,
+                AgeYears = cs.ageYears > 0f ? cs.ageYears : cs.age,
+                Generation = cs.generation > 0 ? cs.generation : 1,
+                BornOnMars = cs.bornOnMars,
                 RoleXpBuilder = cs.roleXpBuilder, RoleXpEngineer = cs.roleXpEngineer, RoleXpSurveyor = cs.roleXpSurveyor,
                 RoleXpScientist = cs.roleXpScientist, RoleXpGrower = cs.roleXpGrower, RoleXpHauler = cs.roleXpHauler
             };

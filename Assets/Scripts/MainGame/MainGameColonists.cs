@@ -104,6 +104,12 @@ namespace GameDevTV.RTS.MainGame
         public int Curiosity = MainGameData.AttributeNeutral;
         /// <summary>Years (gaps pass). 0 = not set yet; the landing default is used at the first skip.</summary>
         public int Age;
+        /// <summary>HGW-341: continuous fractional age in Earth years (synced with Age).</summary>
+        public float AgeYears;
+        /// <summary>HGW-341: lineage generation (1 = Earth-born founding/settler crew, 2+ = Mars-born generations).</summary>
+        public int Generation = 1;
+        /// <summary>HGW-341: true for colonists born and raised on Mars.</summary>
+        public bool BornOnMars;
 
         public int GetAttribute(ColonistAttribute a) => a switch
         {
@@ -1156,7 +1162,7 @@ namespace GameDevTV.RTS.MainGame
                     continue;
                 }
                 if (!crewWorking) continue;
-                made += SliceF("gh:" + t.Index, GreenhouseYieldFor(op, t.UpgradeTier) * GreenhouseCoverSpeed(op, t.Index) * BypassOutputFactor(t)); // jury-rigged: half
+                made += SliceF("gh:" + t.Index, GreenhouseYieldFor(op, t.UpgradeTier) * GreenhouseCoverSpeed(op, t.Index) * BypassOutputFactor(t) * EraOutputMultiplier(t)); // jury-rigged: half
             }
             if (made > 0)
             {

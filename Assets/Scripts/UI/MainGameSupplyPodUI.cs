@@ -166,10 +166,18 @@ namespace GameDevTV.RTS.UI
 
         void RefreshChip(MainGameColony col)
         {
+            if (col.EarthDropsPhasedOut && !col.SupplyPodActive)
+            {
+                chipText.text = $"<b><color=#73FF8C>SELF-SUFFICIENT</color></b>\n<size=11><color=#73D9FF>Earth drops ended (Yr {col.EarthDropsPhasedOutYear})</color></size>";
+                return;
+            }
             string top = col.SupplyPodActive
                 ? (col.SupplyPodEmpty ? "<color=#73FF8C>CARGO POD EMPTY</color>" : $"CARGO POD {col.SupplyPodCratesDelivered}/{col.SupplyPodCratesTotal}")
                 : $"SUPPLY DROP · {NextDropEta(col)}";
-            chipText.text = $"<b>{top}</b>\n<size=11><color=#73D9FF>Next manifest: {MainGameSupplyPodData.FocusName(col.NextManifestFocus)}</color></size>";
+            string sub = col.EarthDropsPhasedOut
+                ? $"Earth drops ended (Yr {col.EarthDropsPhasedOutYear})"
+                : $"Next manifest: {MainGameSupplyPodData.FocusName(col.NextManifestFocus)}";
+            chipText.text = $"<b>{top}</b>\n<size=11><color=#73D9FF>{sub}</color></size>";
         }
 
         void RefreshPlate(MainGameColony col)
@@ -215,7 +223,8 @@ namespace GameDevTV.RTS.UI
             }
             for (int i = 0; i < focusButtons.Length; i++)
             {
-                bool on = MainGameSupplyPodData.AllFocus[i] == col.NextManifestFocus;
+                focusButtons[i].interactable = !col.EarthDropsPhasedOut;
+                bool on = !col.EarthDropsPhasedOut && MainGameSupplyPodData.AllFocus[i] == col.NextManifestFocus;
                 focusButtons[i].GetComponent<Image>().color = on ? new Color(0.62f, 0.42f, 0.06f, 1f) : ButtonNavy;
                 focusOutlines[i].effectColor = on ? new Color(Amber.r, Amber.g, Amber.b, 0.95f) : new Color(Cyan.r, Cyan.g, Cyan.b, 0.25f);
             }

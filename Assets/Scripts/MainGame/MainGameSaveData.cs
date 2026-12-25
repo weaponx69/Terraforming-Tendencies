@@ -35,6 +35,10 @@ namespace GameDevTV.RTS.MainGame
         // Breakdown decision events (Brian 2026-12-20): jury-rigged bypass, and the breakdown window already answered. Old slots read false.
         public bool bypassed;
         public bool breakdownDecided;
+        // HGW-341: building lifespan (50-100 yrs) & era-evolving architecture. Older saves default to 0 / false.
+        public float ageYears;
+        public int builtEra;
+        public bool endOfLifeWarned;
     }
 
     [Serializable]
@@ -87,6 +91,9 @@ namespace GameDevTV.RTS.MainGame
         public int curiosity;
         /// <summary>Gaps pass: age in years (0 in older saves = the default landing age).</summary>
         public int age;
+        public float ageYears;
+        public int generation;
+        public bool bornOnMars;
         /// <summary>HGW-39/41: real seconds this builder still has to walk to their pad. Absent (0) in older saves = already on site.</summary>
         public float walkSecondsLeft;
         /// <summary>Brian 2026-12-20: role-learning XP for a role outside their specialty (1 XP per work hour covering it; 300 XP = learns it).</summary>
@@ -398,6 +405,19 @@ namespace GameDevTV.RTS.MainGame
         public string ledgerRunId = "";
         public List<string> ledgerAwarded = new();
         public int ledgerCrewCapBonus;
+
+        // HGW-341: Mars eras, centuries-scale planetary population, Earth drop phase-out, Charter Laws & Institutions.
+        public bool civSaved;
+        public int currentEra;
+        public long planetaryPopulation;
+        public bool earthDropsPhasedOut;
+        public int earthDropsPhasedOutYear = -1;
+        public int lawGovernance;
+        public int lawPopulation;
+        public int lawEcology;
+        public int lawCulture;
+        public int institutionsMask;
+        public string lastCivilizationNote = "";
 
         // Research
         public List<int> researchUnlocked = new();

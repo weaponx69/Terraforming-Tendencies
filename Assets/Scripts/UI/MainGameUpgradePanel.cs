@@ -257,12 +257,40 @@ namespace GameDevTV.RTS.UI
                 foreach (var s in colony.Board.Sites)
                     if (s.Tile == t.Index) { busy = true; break; }
                 if (busy) continue;
+                string lifeInfo = colony.BuildingLifespanLine(t);
+                string effectLine = string.IsNullOrEmpty(lifeInfo)
+                    ? colony.BuildingEffectLine(t)
+                    : $"{colony.BuildingEffectLine(t)} · {lifeInfo}";
                 AddBuildingRow(colony, MainGameData.Get(t.Building).DisplayName,
-                    colony.BuildingEffectLine(t), t.UpgradeTier, () =>
+                    effectLine, t.UpgradeTier, () =>
                     {
                         if (colony.TryUpgradeBuilding(t.Index, out string note))
                             MainGameHUD.Instance?.PrependNote(note);
                     }, BuildingPicture(t.Building));
+            }
+
+            // HGW-341: Era refurbishment & lifespan replacement for aging, worn-out, or older-era structures.
+            foreach (var t in colony.Board.Tiles)
+            {
+                if (!colony.CanRefurbishOrUpgradeEra(t)) continue;
+                int tileIdx = t.Index;
+                int cost = MainGameEraData.RefurbishMaterialsCost(t.Building);
+                int haveMats = colony.GetStock(MainGameResourceId.Minerals);
+                string bName = MainGameData.Get(t.Building).DisplayName;
+                string label = $"{bName} · {colony.BuildingLifespanLine(t)} -> {MainGameEraData.EraRoman(colony.CurrentEra)}";
+                string btnText = haveMats >= cost
+                    ? $"Refurbish ({cost} Mat)"
+                    : $"Needs {cost} Mat (have {haveMats})";
+                buildingRowCount++;
+                MakeRow(buildingList, label, false, BuildingPicture(t.Building),
+                    new RowButton(btnText, haveMats >= cost, 250f, () =>
+                    {
+                        if (colony.TryRefurbishBuilding(tileIdx, out string note))
+                        {
+                            MainGameHUD.Instance?.PrependNote(note);
+                            MainGameController.Instance?.RefreshBuildingEraVisuals();
+                        }
+                    }));
             }
 
             if (colony.HasFinishedMaterialsMine())

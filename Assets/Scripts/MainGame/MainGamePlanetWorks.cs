@@ -1116,6 +1116,7 @@ namespace GameDevTV.RTS.MainGame
             LastSkipNote = "";
             ShiftsSinceGoal = MainGameWorksData.MinShiftsPerGoal;
             ResetPopulationForNewRun();
+            ResetCivilizationForNewRun();
         }
 
         public void MarkLivingPlanetCelebrated() => LivingPlanetCelebrated = true;
@@ -1360,7 +1361,7 @@ namespace GameDevTV.RTS.MainGame
             for (int i = worksJobs.Count - 1; i >= 0; i--)
             {
                 var j = worksJobs[i];
-                j.YearsLeft -= dtYears;
+                j.YearsLeft -= dtYears * LawProjectSpeedMultiplier();
                 if (j.YearsLeft > 1e-5f) continue;
                 worksJobs.RemoveAt(i);
                 FinishProject(j.Project, log);
@@ -1884,6 +1885,7 @@ namespace GameDevTV.RTS.MainGame
 
                 SimulatePlanetPhysicsYears(step, log, null, isTimeSkip: true);
                 AdvancePopulationYears(step, bits, log);
+                AdvanceCivilizationYears(step, bits, log, isTimeSkip: true);
                 CheckWarmingDeadline(log);
                 CheckTerraformMilestones(log);
 
@@ -2064,6 +2066,7 @@ namespace GameDevTV.RTS.MainGame
                 ? MainGameWorksData.Goals[TerraformMilestone].Key : "done";
             snap.shiftsSinceGoal = ShiftsSinceGoal;
             CapturePopulation(snap);
+            CaptureCivilization(snap);
             snap.projectsBuilt.Clear();
             snap.projectsBuilt.AddRange(projectsBuilt);
             snap.worksJobs.Clear();
@@ -2082,6 +2085,7 @@ namespace GameDevTV.RTS.MainGame
             ResetWorksForNewRun();
             if (snap == null) return;
             RestorePopulation(snap);
+            RestoreCivilization(snap);
             if (!snap.worksSaved)
             {
                 // Item 11 saves (goals 0–4 on the old Processor/Windmill heat): map onto the new ladder (gaps pass).

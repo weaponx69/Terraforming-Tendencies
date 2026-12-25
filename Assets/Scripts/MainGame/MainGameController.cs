@@ -1603,6 +1603,20 @@ namespace GameDevTV.RTS.MainGame
             MainGameConstruction.ReconcileActiveJobs();
             MainGameBuildingRegistry.Invalidate();
             MainGamePowerCableVisuals.Refresh(this);
+            RefreshBuildingEraVisuals();
+        }
+
+        /// <summary>HGW-341: apply subtle era architecture & aging visual styling to all placed colony buildings.</summary>
+        public void RefreshBuildingEraVisuals()
+        {
+            if (Colony == null || Colony.Board == null) return;
+            foreach (var b in BaseBuilding.ActiveBuildings)
+            {
+                if (b == null) continue;
+                if (!TryResolveBuildingTile(b, out int tileIdx)) continue;
+                if (tileIdx < 0 || tileIdx >= Colony.Board.Tiles.Count) continue;
+                MainGameEraVisuals.ApplyToBuilding(b.gameObject, Colony, Colony.Board.At(tileIdx));
+            }
         }
 
         /// <summary>

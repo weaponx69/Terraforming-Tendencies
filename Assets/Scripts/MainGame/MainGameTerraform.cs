@@ -107,14 +107,16 @@ namespace GameDevTV.RTS.MainGame
             AdvanceCalendarYears(dtYears);
             AdvancePlanetWorksYears(dtYears, rtLog);
             SimulatePlanetPhysicsYears(dtYears, rtLog, null, isTimeSkip: false);
+            AdvanceCivilizationYears(dtYears, null, rtLog, isTimeSkip: false);
         }
 
-        /// <summary>Continuous daily terraforming settlement: colony ships, warming deadline, milestones, and planet visuals.</summary>
+        /// <summary>Continuous daily terraforming settlement: colony ships, aging, warming deadline, milestones, and planet visuals.</summary>
         void TickTerraformDay(List<string> log)
         {
             if (!TerraformChapterActive) return;
             var planet = new List<string>();
             TickPopulationContinuous(1f, log, planet);
+            AdvanceColonistAgingYears(1f / MainGameWorksData.DaysPerYear, log);
             CheckWarmingDeadline(log);
             CheckTerraformMilestones(log);
             SyncClimateToSupplies();
@@ -281,8 +283,9 @@ namespace GameDevTV.RTS.MainGame
 
         public string TerraformMetersLine()
         {
-            return $"Year {Year} · Air {PlanetAtmosphere:0.000} atm · O2 {PlanetOxygen:0.00}% · Temp {PlanetTemperature:0.0}°C"
-                + $" · Water {PlanetWater:0.0}% · Soil {SoilCleaned:0.0}% · Plants {PlantCover:0.0}% · People {PopulationTotal}"
+            EnsurePlanetaryPopulationFloor();
+            return $"Year {Year} · {MainGameEraData.EraShortName(CurrentEra)} · Gen {CurrentGeneration} · Air {PlanetAtmosphere:0.000} atm · O2 {PlanetOxygen:0.00}% · Temp {PlanetTemperature:0.0}°C"
+                + $" · Water {PlanetWater:0.0}% · Soil {SoilCleaned:0.0}% · Plants {PlantCover:0.0}% · Pop {MainGameEraData.FormatPopulation(PlanetaryPopulation)} (Crew {PopulationTotal})"
                 + (TerraformChapterActive ? " · " + WarmingDeadlineChip() : "");
         }
 

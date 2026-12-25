@@ -310,6 +310,7 @@ namespace GameDevTV.RTS.MainGame
         {
             Board.At(tile).Building = id;
             Board.At(tile).Revealed = true;
+            StampNewBuildingEra(Board.At(tile));
         }
 
         public void DebugForceStorm(bool on) => DustStormActive = on;
@@ -783,6 +784,7 @@ namespace GameDevTV.RTS.MainGame
             }
             Board.At(tile).Building = id;
             Board.At(tile).Revealed = true;
+            StampNewBuildingEra(Board.At(tile));
             Board.Sites.RemoveAll(s => s.Tile == tile);
             OnReactorPlaced(id);
             TryAutoCableOnFinished(tile, null);
@@ -1326,6 +1328,7 @@ namespace GameDevTV.RTS.MainGame
                 MainGameGuidance.AppendGuideBlock(sb, this);
             }
 
+            AppendCivilizationSummary(sb);
             sb.AppendLine(MainGameEarthDependence.DetailBlock(this));
             sb.AppendLine(SupplyDropDetail());
             sb.AppendLine();
@@ -1836,6 +1839,7 @@ namespace GameDevTV.RTS.MainGame
         {
             if (s == null) return;
             Board.At(s.Tile).Building = s.Id;
+            StampNewBuildingEra(Board.At(s.Tile));
             log?.Add($"Completed {MainGameData.Get(s.Id).DisplayName}");
             Board.Sites.RemoveAll(x => x.Tile == s.Tile);
             MainGameConstruction.CompleteVisualAtTile(s.Tile);
