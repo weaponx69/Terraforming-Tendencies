@@ -521,9 +521,9 @@ namespace GameDevTV.RTS.Diagnostics
             if (sp.Sel != null && lastHoldSpeed != want) { yield return ClickButton(sp, "hold speed " + want); lastHoldSpeed = want; }
             var barGo = TopHit(ph);
             if (barGo == null) { holdFails++; yield break; }
-            // Rightmost point of the same bar = near the end of the shown span (a player holds far right to run far).
-            Vector2 at = new Vector2(ph.x + 40f, ph.y);
-            for (float x = Screen.width * 0.97f; x > ph.x + 20f; x -= 8f)
+            // Rightmost point of the draggable timeline track, staying left of the HOLD SPEED buttons on the far right.
+            Vector2 at = new Vector2(Mathf.Min(ph.x + 60f, Screen.width * 0.76f), ph.y);
+            for (float x = Screen.width * 0.76f; x > ph.x + 20f; x -= 8f)
             {
                 var p = new Vector2(x, ph.y);
                 var h = TopHit(p);
@@ -1631,11 +1631,11 @@ namespace GameDevTV.RTS.Diagnostics
                     needSurveyBeforeBuild = false;
                     return PlayCard(survCard, "survey before building on unsurveyed tiles");
                 }
-                if (surveyPageTries < 4)
+                if (surveyPageTries < 8)
                 {
                     var moreS = buttons.FirstOrDefault(b => Regex.IsMatch(b.Label, @"more\s*>>", RegexOptions.IgnoreCase));
                     var backBtn = buttons.FirstOrDefault(b => Regex.IsMatch(b.Label, @"back", RegexOptions.IgnoreCase) && b.Pos.y < Screen.height * 0.35f);
-                    var pgS = surveyPageTries < 2 ? (moreS.Sel != null ? moreS : backBtn) : (backBtn.Sel != null ? backBtn : moreS);
+                    var pgS = backBtn.Sel != null ? backBtn : moreS;
                     if (pgS.Sel != null) { surveyPageTries++; return ClickButton(pgS, "page the hand to find Survey Team"); }
                 }
                 surveyPageTries = 0;
