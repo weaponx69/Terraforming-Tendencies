@@ -1281,7 +1281,7 @@ namespace GameDevTV.RTS.Diagnostics
                             string key = "map:contest_polar";
                             if (!cardCooldownReal.TryGetValue(key, out float uCon) || Time.realtimeSinceStartup >= uCon)
                             {
-                                cardCooldownReal[key] = Time.realtimeSinceStartup + 15f;
+                                cardCooldownReal[key] = Time.realtimeSinceStartup + 120f;
                                 mapStayUntil = Time.realtimeSinceStartup + 6f;
                                 Log($"  planet map: contesting rival claim -> [{Short(contestBtn.Label, 70)}]");
                                 return ClickButton(contestBtn, "planet map: contest polar sector");
