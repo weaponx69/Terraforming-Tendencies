@@ -47,6 +47,9 @@ namespace GameDevTV.RTS.Diagnostics
         string hudTime = "", hudRes = "", hint = "", objective = "";
         string farthest = "";
         bool ended;
+        string stopPart = "";
+        int stopDay = 0;
+        bool partStopTriggered = false;
 
         static readonly string[] ControlLabels =
         { "II", "1x", "10x", "100x", "1000x", "10,000x", "100,000x", "< Q", "E >", "Hide UI", "Show UI", "Less", "More", "Menu (Esc)", "Details", "Help (H)" };
@@ -95,7 +98,8 @@ namespace GameDevTV.RTS.Diagnostics
             // run.sh adds these before Play so the game's own Awake code finds a mouse; reuse them if present.
             vm = InputSystem.devices.OfType<Mouse>().FirstOrDefault(d => d.name == "BlindBotMouse") ?? InputSystem.AddDevice<Mouse>("BlindBotMouse");
             vk = InputSystem.devices.OfType<Keyboard>().FirstOrDefault(d => d.name == "BlindBotKeyboard") ?? InputSystem.AddDevice<Keyboard>("BlindBotKeyboard");
-            Log($"bot start screen={Screen.width}x{Screen.height}");
+            InitPartStop();
+            Log($"bot start screen={Screen.width}x{Screen.height} stopPart='{stopPart}' stopDay={stopDay}");
             StartCoroutine(Run());
         }
 
@@ -713,6 +717,8 @@ namespace GameDevTV.RTS.Diagnostics
             {
                 if (maxRealSeconds > 0f && Time.realtimeSinceStartup - startReal > maxRealSeconds) { Finish("real-time cap reached"); yield break; }
                 FlushErrors();
+                CheckPartStop();
+                if (ended) yield break;
                 IEnumerator step = null;
                 try { step = Decide(); }
                 catch (Exception e) { Log("bot decide error: " + e.Message); }
@@ -753,6 +759,8 @@ namespace GameDevTV.RTS.Diagnostics
             public float stuck_days;
             public string oneshot = "";
             public int oneshot_seq;
+            public string stop_part = "";
+            public int stop_day;
         }
         McpControl mcp = new McpControl();
         int mcpClickDone, mcpOneshotDone;
@@ -1172,6 +1180,8 @@ namespace GameDevTV.RTS.Diagnostics
                     victoryLogged = true;
                     string vp = Shot("living_planet_victory");
                     Log($"VICTORY: LIVING PLANET REACHED! Week={polarCol.Week} Year={polarCol.Year} Air={polarCol.PlanetAtmosphere:0.000} O2={polarCol.PlanetOxygen:0.00}% Temp={polarCol.PlanetTemperature:0.0}C Water={polarCol.PlanetWater:0.0}% Soil={polarCol.SoilCleaned:0.0}% Plants={polarCol.PlantCover:0.0}% People={polarCol.PopulationTotal} Sat={polarCol.Satisfaction} shot={Path.GetFileName(vp)}");
+                    try { MainGameSaveSlots.SaveNow("living planet victory"); } catch (Exception e) { Log("Victory save warning: " + e.Message); }
+                    Finish("victory: LIVING PLANET REACHED");
                 }
                 return null;
             }
@@ -2438,6 +2448,117 @@ namespace GameDevTV.RTS.Diagnostics
                 // No timer stop (Brian 2026-12-23): a softlock is reported, and the run goes on so MCP live controls can help.
                 if (level == 3) Log("softlock reported; run continues (no timer stop)");
             }
+        }
+
+        void InitPartStop()
+        {
+            stopPart = (System.Environment.GetEnvironmentVariable("TT_BLIND_PLAYTEST_STOP_PART")
+                ?? System.Environment.GetEnvironmentVariable("HGW_BLIND_STOP_PART") ?? "").Trim().ToLowerInvariant();
+            string sd = System.Environment.GetEnvironmentVariable("TT_BLIND_PLAYTEST_STOP_DAY")
+                ?? System.Environment.GetEnvironmentVariable("HGW_BLIND_STOP_DAY") ?? "";
+            if (int.TryParse(sd.Trim(), out int parsedDay) && parsedDay > 0) stopDay = parsedDay;
+            if (stopPart.StartsWith("day:") && int.TryParse(stopPart.Substring(4), out int pDay) && pDay > 0)
+            {
+                stopDay = pDay;
+                stopPart = "";
+            }
+        }
+
+        void CheckPartStop()
+        {
+            if (ended || partStopTriggered) return;
+            var col = MainGameController.Instance?.Colony;
+            if (col == null || string.IsNullOrEmpty(hudTime)) return;
+            string activePart = !string.IsNullOrEmpty(mcp?.stop_part) ? mcp.stop_part.Trim().ToLowerInvariant() : stopPart;
+            int activeDay = (mcp != null && mcp.stop_day > 0) ? mcp.stop_day : stopDay;
+            if (string.IsNullOrEmpty(activePart) && activeDay <= 0) return;
+
+            double curDay = Math.Max(gameHours / 24.0, col.Week * 7.0);
+            bool hit = false;
+            string reason = "";
+
+            if (activeDay > 0 && curDay >= activeDay)
+            {
+                hit = true;
+                reason = $"part stop: day {activeDay} reached (day {curDay:0.#}, era {col.CurrentEra})";
+            }
+            else if (!string.IsNullOrEmpty(activePart))
+            {
+                switch (activePart)
+                {
+                    case "prologue":
+                    case "part1":
+                        if (col.TerraformChapterActive)
+                        {
+                            hit = true;
+                            reason = $"part stop: prologue complete (day {curDay:0.#}, TerraformChapterActive=true)";
+                        }
+                        break;
+                    case "early":
+                    case "part2":
+                    case "industrial":
+                        if (col.TerraformChapterActive && (col.CurrentEra >= MarsEra.IndustrialOutposts || curDay >= 84.0))
+                        {
+                            hit = true;
+                            reason = $"part stop: early colony complete (day {curDay:0.#}, era {col.CurrentEra})";
+                        }
+                        break;
+                    case "mid":
+                    case "part3":
+                    case "atmospheric":
+                        if (col.TerraformChapterActive && (col.CurrentEra >= MarsEra.AtmosphericDawn || curDay >= 134.0))
+                        {
+                            hit = true;
+                            reason = $"part stop: mid colony complete (day {curDay:0.#}, era {col.CurrentEra})";
+                        }
+                        break;
+                    case "late":
+                    case "part4":
+                    case "green":
+                        if (col.TerraformChapterActive && (col.CurrentEra >= MarsEra.GreenFrontier || curDay >= 536.0))
+                        {
+                            hit = true;
+                            reason = $"part stop: late terraforming complete (day {curDay:0.#}, era {col.CurrentEra})";
+                        }
+                        break;
+                    case "victory":
+                    case "part5":
+                    case "living":
+                    case "living_planet":
+                        if (col.LivingPlanetWon)
+                        {
+                            hit = true;
+                            reason = $"part stop: living planet victory (day {curDay:0.#}, year {col.Year})";
+                        }
+                        break;
+                    default:
+                        if (activePart.StartsWith("era:") && int.TryParse(activePart.Substring(4), out int eraNum))
+                        {
+                            if ((int)col.CurrentEra >= eraNum)
+                            {
+                                hit = true;
+                                reason = $"part stop: era {col.CurrentEra} reached (day {curDay:0.#})";
+                            }
+                        }
+                        else if (activePart.StartsWith("milestone:") && int.TryParse(activePart.Substring(10), out int msNum))
+                        {
+                            if (col.TerraformChapterActive && col.TerraformMilestone >= msNum)
+                            {
+                                hit = true;
+                                reason = $"part stop: terraform milestone {col.TerraformMilestone} reached (day {curDay:0.#})";
+                            }
+                        }
+                        break;
+                }
+            }
+
+            if (!hit) return;
+            partStopTriggered = true;
+            string tag = "part_done_" + Regex.Replace(string.IsNullOrEmpty(activePart) ? ("day" + activeDay) : activePart, "[^a-zA-Z0-9_-]+", "_");
+            Shot(tag);
+            try { MainGameSaveSlots.SaveNow(reason); Log("Saved checkpoint slot after " + reason); }
+            catch (Exception e) { Log("Checkpoint save warning: " + e.Message); }
+            Finish(reason);
         }
 
         void Finish(string why)
