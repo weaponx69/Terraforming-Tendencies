@@ -1276,7 +1276,7 @@ namespace GameDevTV.RTS.Diagnostics
                             return ClickButton(foundBtn, "planet map: found polar camp");
                         }
                         var contestBtn = buttons.FirstOrDefault(b => b.Label.TrimStart().StartsWith("Contest Sector", StringComparison.OrdinalIgnoreCase));
-                        if (contestBtn.Sel != null && Regex.IsMatch(allText, @"RIVAL CLAIMED|Rival claimed", RegexOptions.IgnoreCase))
+                        if (contestBtn.Sel != null && Regex.IsMatch(allText, @"RIVAL CLAIMED \(100%\)|Rival claimed", RegexOptions.IgnoreCase) && allText.IndexOf("RIVAL CLAIMED (100%)", StringComparison.OrdinalIgnoreCase) >= 0)
                         {
                             string key = "map:contest_polar";
                             if (!cardCooldownReal.TryGetValue(key, out float uCon) || Time.realtimeSinceStartup >= uCon)
@@ -1654,7 +1654,7 @@ namespace GameDevTV.RTS.Diagnostics
                 }
                 else
                 {
-                    var backF = buttons.FirstOrDefault(b => Regex.IsMatch(b.Label, @"<<\s*back", RegexOptions.IgnoreCase));
+                    var backF = buttons.FirstOrDefault(b => Regex.IsMatch(b.Label, @"back", RegexOptions.IgnoreCase) && b.Pos.y < Screen.height * 0.35f);
                     var moreF = buttons.FirstOrDefault(b => Regex.IsMatch(b.Label, @"more\s*>>", RegexOptions.IgnoreCase));
                     if (!fuelPagingForward && backF.Sel != null && fuelPageTries < 20)
                     {
