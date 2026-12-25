@@ -428,7 +428,8 @@ namespace GameDevTV.RTS.MainGame
 
         public static void SetEnclosed(bool on)
         {
-            Enclosed = on;
+            // HGW-329 (Brian 2026-12-24): "3rd person should show an enclosed ship also." The Starship is always enclosed.
+            Enclosed = true;
             if (Current != null && Current.open) Current.SetOpen(true);
         }
         static float nextEnsure;
@@ -558,6 +559,29 @@ namespace GameDevTV.RTS.MainGame
             SnapUpperDeckLift();
         }
 
+        /// <summary>
+        /// HGW-329: keep a third-person / Enter Ship camera inside the enclosed hull lining (walls, roof and belly),
+        /// so the closed hull skin never blocks the view. Input and output are world positions.
+        /// </summary>
+        public Vector3 ClampCameraInsideWorld(Vector3 world)
+        {
+            Vector3 m = ToShip(world);
+            m.x = Mathf.Clamp(m.x, StarshipCommandPostMesh.AftX + 1.5f, StarshipCommandPostMesh.NoseStartX + 2f);
+            float axis = StarshipCommandPostMesh.AxisY;
+            float dy = m.y - axis, dz = m.z;
+            float rad = Mathf.Sqrt(dy * dy + dz * dz);
+            float maxR = Mathf.Max(0.5f, StarshipCommandPostMesh.RadiusAt(m.x) - 0.75f);
+            if (rad > maxR)
+            {
+                float k = maxR / rad;
+                m.y = axis + dy * k;
+                m.z = dz * k;
+            }
+            float floor = StarshipBayMap3D.HoldFloorY + 0.5f;
+            if (m.y < floor) m.y = floor;
+            return ToWorld(m);
+        }
+
         public Vector3 ToWorld(Vector3 shipM) => transform.TransformPoint(shipM);
         public Vector3 ToShip(Vector3 world) => transform.InverseTransformPoint(world);
 
@@ -588,7 +612,7 @@ namespace GameDevTV.RTS.MainGame
             me.PickSide();
             if (!me.open) OpenedBySpectate = bySpectate;
             else if (!bySpectate) OpenedBySpectate = false;
-            if (!bySpectate) Enclosed = false; // the player's own Enter Ship view is always the cutaway
+            Enclosed = true; // HGW-329 (Brian 2026-12-24): no cutaways; 3rd person and Enter Ship show the enclosed ship too
             me.SetOpen(true);
             if (bySpectate) HoldSide = true;
             return true;

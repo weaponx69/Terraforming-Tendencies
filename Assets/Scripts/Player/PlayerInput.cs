@@ -580,7 +580,7 @@ namespace GameDevTV.RTS.Player
 
         void SyncMainGameDirectCameraPose()
         {
-            if (GameDevTV.RTS.UI.BuildingInteriorView.DirectInteriorCameraActive) return;
+            if (GameDevTV.RTS.UI.BuildingInteriorView.DirectInteriorCameraActive || GameDevTV.RTS.UI.MainGameShipView3D.DirectInteriorCameraActive) return;
             if (playerCamera == null || cameraTarget == null) return;
 
             MainGameOrbitBasis(out float lift, out float pull, out _);
@@ -1166,7 +1166,7 @@ namespace GameDevTV.RTS.Player
         void PanCameraFocus(Vector3 worldDelta)
         {
             // PK item 28: riding along with a colonist owns the focus (WASD / drag / scroll pan do nothing).
-            if (GameDevTV.RTS.MainGame.MainGameSpectate.IsActive || GameDevTV.RTS.UI.BuildingInteriorView.DirectInteriorCameraActive) return;
+            if (GameDevTV.RTS.MainGame.MainGameSpectate.IsActive || GameDevTV.RTS.UI.BuildingInteriorView.DirectInteriorCameraActive || GameDevTV.RTS.UI.MainGameShipView3D.DirectInteriorCameraActive) return;
             var t = GetCameraFollowTransform();
             if (t == null) return;
             Vector3 pos = t.position + worldDelta;
@@ -3070,7 +3070,7 @@ namespace GameDevTV.RTS.Player
         bool RightLookBlocked()
         {
             if (!MainGameDirectCamera) return true;
-            if (MainGameSpectate.IsActive || GameDevTV.RTS.UI.BuildingInteriorView.DirectInteriorCameraActive) return true; // ride-along & enclosed room have their own right-mouse mouselook
+            if (MainGameSpectate.IsActive || GameDevTV.RTS.UI.BuildingInteriorView.DirectInteriorCameraActive || GameDevTV.RTS.UI.MainGameShipView3D.DirectInteriorCameraActive) return true; // ride-along & enclosed room have their own right-mouse mouselook
             if (PauseMenuUI.IsOpen || MainMenuUI.IsOpen) return true;
             var hud = MainGameHUD.Instance;
             if (hud != null && hud.BriefingBlocksClicks) return true;
@@ -3179,7 +3179,7 @@ namespace GameDevTV.RTS.Player
         {
             // PK item 28: right mouse is mouselook while riding along (no building menu / move order on release).
             // A tap that cancels placement is handled in MainGameSpectate (drag vs click).
-            if (GameDevTV.RTS.MainGame.MainGameSpectate.IsActive || GameDevTV.RTS.UI.BuildingInteriorView.DirectInteriorCameraActive) return;
+            if (GameDevTV.RTS.MainGame.MainGameSpectate.IsActive || GameDevTV.RTS.UI.BuildingInteriorView.DirectInteriorCameraActive || GameDevTV.RTS.UI.MainGameShipView3D.DirectInteriorCameraActive) return;
             // Hold-right look drag: the release is not a right-click (no menu, no placement cancel, no move order).
             if (rightLookSuppressRelease)
             {

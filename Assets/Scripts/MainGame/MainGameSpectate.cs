@@ -506,6 +506,24 @@ namespace GameDevTV.RTS.MainGame
             }
             if (lookEngaged) ApplyLook(pi, cam);
             KeepIndoorCameraOnOpenSide(cam);
+            KeepThirdPersonCameraInsideEnclosedShip(cam);
+        }
+
+        /// <summary>HGW-329: 3rd-person ride-along aboard the now always-enclosed Starship keeps the camera inside the cabin.</summary>
+        void KeepThirdPersonCameraInsideEnclosedShip(Camera cam)
+        {
+            var ship = MainGameStarshipInterior.Current;
+            var dots = MainGameColonistDots.Instance;
+            if (cam == null || ship == null || !MainGameStarshipInterior.IsOpen || !MainGameStarshipInterior.Enclosed) return;
+            if (dots == null || !dots.IsInShip(ColonistId)) return;
+            // Frame from behind the followed colonist along the corridor, on the same level, so the chase view shows them.
+            Vector3 d = ship.ToShip(dot != null ? dot.position : PlayerInput.GetCameraFocusPosition());
+            float backX = d.x - 2.6f >= -19.5f ? -2.6f : 2.6f;
+            Vector3 eye = d + new Vector3(backX, 0.9f, -0.6f * ship.Far);
+            Vector3 pos = ship.ClampCameraInsideWorld(ship.ToWorld(eye));
+            Vector3 look = (dot != null ? dot.position : PlayerInput.GetCameraFocusPosition() + Vector3.up * DotGroundLift) + Vector3.up * 0.3f - pos;
+            if (look.sqrMagnitude < 0.0001f) { cam.transform.position = pos; return; }
+            cam.transform.SetPositionAndRotation(pos, Quaternion.LookRotation(look, Vector3.up));
         }
 
         /// <summary>
@@ -517,7 +535,7 @@ namespace GameDevTV.RTS.MainGame
         {
             var inside = MainGameStarshipInterior.Current;
             var dots = MainGameColonistDots.Instance;
-            if (inside == null || !MainGameStarshipInterior.IsOpen || dots == null || !dots.IsInShip(ColonistId)) { indoorCamFix = false; return; }
+            if (inside == null || !MainGameStarshipInterior.IsOpen || MainGameStarshipInterior.Enclosed || dots == null || !dots.IsInShip(ColonistId)) { indoorCamFix = false; return; }
             Vector3 c = inside.ToShip(cam.transform.position);
             Vector3 f = inside.ToShip(PlayerInput.GetCameraFocusPosition());
             float fixedZ = KeepCameraOnOpenSide(c.z, f.z, inside.Far, 1.5f);
@@ -526,7 +544,7 @@ namespace GameDevTV.RTS.MainGame
             indoorCamFix = true;
             c.z = Mathf.Lerp(c.z, fixedZ, Mathf.Max(k, 0.08f));
             Vector3 pos = inside.ToWorld(c);
-            Vector3 look = PlayerInput.GetCameraFocusPosition() + Vector3.up * PivotLift - pos;
+            Vector3 look = (dot != null ? dot.position : PlayerInput.GetCameraFocusPosition() + Vector3.up * DotGroundLift) + Vector3.up * 0.3f - pos;
             if (look.sqrMagnitude < 0.0001f) return;
             cam.transform.SetPositionAndRotation(pos, Quaternion.LookRotation(look, Vector3.up));
         }

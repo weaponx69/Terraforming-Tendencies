@@ -56,6 +56,9 @@ namespace GameDevTV.RTS.Units
             }
         }
 
+        /// <summary>HGW-329: Home Camp flatbed parking spot in Starship-local metres (airlock side is -Z; hull radius 4.5, lift tower outer face -6.6).</summary>
+        public const float HomeParkX = -3f, HomeParkZ = -11.5f;
+
         /// <summary>World-space logistics apron anchor beside the command post (for convoy / parked visuals).</summary>
         public static bool TryGetParkAnchor(Transform commandPost, bool outpostCamp, out Vector3 worldPosition, out float yawDegrees)
         {
@@ -66,15 +69,19 @@ namespace GameDevTV.RTS.Units
                 return TryGetOutpostParkAnchor(commandPost, out worldPosition, out yawDegrees);
             if (StarshipCommandPostMesh.UseStarship)
             {
-                Vector3 door = StarshipCommandPostMesh.DoorSpot(commandPost, 2);
-                Vector3 lift = StarshipCommandPostMesh.DoorSpot(commandPost, 8);
-                Vector3 side = Vector3.Cross(Vector3.up, (lift - door).normalized);
-                if (side.sqrMagnitude < 0.01f) side = commandPost.right;
-                side.y = 0f;
-                side.Normalize();
-                worldPosition = door + side * 5.8f;
+                // HGW-329 (Brian 2026-12-24): "The vehicles need to sit outside the starship not inside it."
+                // Place the spot straight in the Starship's own frame, on the airlock / crew-lift side (-Z), past the
+                // hull radius and the lift tower, instead of the old door-to-lift cross product that tilted back into the hull.
+                var f = StarshipCommandPostMesh.ShipFrame(commandPost);
+                if (f == null) f = commandPost;
+                Vector3 m = new Vector3(HomeParkX, 0f, HomeParkZ);
+                worldPosition = f.TransformPoint(new Vector3(-m.x, m.y, -m.z) * StarshipCommandPostMesh.MeterToLocal);
                 worldPosition.y = ColonyTileGrid.SampleGroundY(worldPosition);
-                yawDegrees = Mathf.Atan2(side.x, side.z) * Mathf.Rad2Deg + 90f;
+                Vector3 along = f.TransformDirection(Vector3.left); // ship-local +X in world
+                along.y = 0f;
+                if (along.sqrMagnitude < 0.0001f) along = Vector3.right;
+                along.Normalize();
+                yawDegrees = Mathf.Atan2(along.x, along.z) * Mathf.Rad2Deg;
                 return true;
             }
             worldPosition = commandPost.position + commandPost.right * 5.5f;

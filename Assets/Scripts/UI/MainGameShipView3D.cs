@@ -89,6 +89,8 @@ namespace GameDevTV.RTS.UI
         public static DeckView View { get; private set; }
         public static int SelectedBay { get; private set; } = -1;
         public static int HoverBay { get; private set; } = -1;
+        /// <summary>HGW-329: Enter Ship owns the camera inside the enclosed Starship (PlayerInput leaves it alone).</summary>
+        public static bool DirectInteriorCameraActive => IsOpen && !TestBypass && !MainGameSpectate.IsActive && MainGameStarshipInterior.Enclosed;
 
         /// <summary>Test seam: lets EditMode tests open the view without a running main game / scene Starship.</summary>
         public static bool TestBypass;
@@ -164,6 +166,7 @@ namespace GameDevTV.RTS.UI
                 if (Instance.canvasGo != null) Instance.canvasGo.SetActive(false);
                 Instance.ClearModules();
             }
+            if (Instance != null) Instance.RestoreShipNearClip();
             if (!TestBypass && !MainGameSpectate.IsActive)
             {
                 MainGameStarshipInterior.ShowUpperDeck(true);
@@ -287,11 +290,107 @@ namespace GameDevTV.RTS.UI
             RefreshModules(true);
         }
 
+        // HGW-329: inside-the-hull camera for the enclosed Enter Ship view.
+        Vector3 shipEye;          // interior-local metres
+        float shipYawDeg, shipPitchDeg;
+        bool shipLookDrag;
+        DeckView shipEyeView = (DeckView)(-1);
+        float savedShipNear = -1f;
+
+        void PlaceInsideEye()
+        {
+            var me = MainGameStarshipInterior.Current;
+            if (me == null) return;
+            if (View == DeckView.LowerAndHold)
+            {
+                // In the hold aisle looking forward along the ship, bunk rooms and stores either side.
+                shipEye = new Vector3(-8.5f, StarshipBayMap3D.HoldFloorY + 1.45f, 0.4f * me.Far);
+                shipPitchDeg = 4f;
+            }
+            else
+            {
+                // Aft end of the upper deck corridor looking forward toward the Flight Deck.
+                shipEye = new Vector3(-17.5f, StarshipInteriorDeck.UpperY + 1.6f, 0f);
+                shipPitchDeg = 6f;
+            }
+            shipYawDeg = 90f; // interior-local +X (forward along the hull)
+            shipEyeView = View;
+            var cam = PlayerInput.Instance != null ? PlayerInput.Instance.GameplayCamera : Camera.main;
+            if (cam != null && savedShipNear < 0f) { savedShipNear = cam.nearClipPlane; cam.nearClipPlane = Mathf.Min(cam.nearClipPlane, MainGameSpectate.FpNearClip); }
+        }
+
+        void RestoreShipNearClip()
+        {
+            if (savedShipNear < 0f) return;
+            var cam = PlayerInput.Instance != null ? PlayerInput.Instance.GameplayCamera : Camera.main;
+            if (cam != null) cam.nearClipPlane = savedShipNear;
+            savedShipNear = -1f;
+        }
+
+        void ApplyInsideCamera()
+        {
+            var me = MainGameStarshipInterior.Current;
+            var cam = PlayerInput.Instance != null ? PlayerInput.Instance.GameplayCamera : Camera.main;
+            if (me == null || cam == null) return;
+            if (shipEyeView != View) PlaceInsideEye();
+            Quaternion rot = me.Root.rotation * Quaternion.Euler(shipPitchDeg, shipYawDeg, 0f);
+            cam.transform.SetPositionAndRotation(me.ClampCameraInsideWorld(me.ToWorld(shipEye)), rot);
+        }
+
+        void TickInsideCamera()
+        {
+            if (!DirectInteriorCameraActive) return;
+            var me = MainGameStarshipInterior.Current;
+            if (me == null || PauseMenuUI.IsOpen || MainMenuUI.IsOpen) return;
+            if (shipEyeView != View) PlaceInsideEye();
+            float dt = Mathf.Min(Time.unscaledDeltaTime, 0.05f);
+            var mouse = Mouse.current;
+            var kb = Keyboard.current;
+            if (mouse != null)
+            {
+                if (mouse.rightButton.wasPressedThisFrame && (EventSystem.current == null || !EventSystem.current.IsPointerOverGameObject())) shipLookDrag = true;
+                else if (!mouse.rightButton.isPressed) shipLookDrag = false;
+                if (shipLookDrag)
+                {
+                    Vector2 d = mouse.delta.ReadValue();
+                    shipYawDeg = Mathf.Repeat(shipYawDeg + d.x * 0.22f, 360f);
+                    shipPitchDeg = Mathf.Clamp(shipPitchDeg - d.y * 0.22f, -55f, 65f);
+                }
+            }
+            if (kb != null)
+            {
+                float yawIn = (kb.eKey.isPressed ? 1f : 0f) - (kb.qKey.isPressed ? 1f : 0f);
+                if (Mathf.Abs(yawIn) > 0.01f) shipYawDeg = Mathf.Repeat(shipYawDeg + yawIn * 85f * dt, 360f);
+                float fwd = (kb.wKey.isPressed || kb.upArrowKey.isPressed ? 1f : 0f) - (kb.sKey.isPressed || kb.downArrowKey.isPressed ? 1f : 0f);
+                float str = (kb.dKey.isPressed || kb.rightArrowKey.isPressed ? 1f : 0f) - (kb.aKey.isPressed || kb.leftArrowKey.isPressed ? 1f : 0f);
+                if (Mathf.Abs(fwd) > 0.01f || Mathf.Abs(str) > 0.01f)
+                {
+                    float rad = shipYawDeg * Mathf.Deg2Rad;
+                    Vector3 f = new Vector3(Mathf.Sin(rad), 0f, Mathf.Cos(rad));
+                    Vector3 r = new Vector3(Mathf.Cos(rad), 0f, -Mathf.Sin(rad));
+                    Vector3 mv = (f * fwd + r * str).normalized * (3f * dt);
+                    Vector3 next = shipEye + mv;
+                    next.x = Mathf.Clamp(next.x, -19.5f, 8.5f);
+                    next.z = Mathf.Clamp(next.z, -1.6f, 1.6f);
+                    shipEye = next;
+                }
+            }
+            ApplyInsideCamera();
+        }
+
         void FrameCamera()
         {
             var me = MainGameStarshipInterior.Current;
             var pi = PlayerInput.Instance;
             if (me == null || pi == null) return;
+            if (MainGameStarshipInterior.Enclosed)
+            {
+                // HGW-329: the hull is closed, so frame from inside the cabin instead of outside the steel skin.
+                shipEyeView = (DeckView)(-1);
+                PlaceInsideEye();
+                ApplyInsideCamera();
+                return;
+            }
             if (View == DeckView.LowerAndHold)
             {
                 // Brian t651u: the hold sits under the lower deck slab, so look at it side-on and low, in the clear area above the bottom bar.
@@ -327,6 +426,8 @@ namespace GameDevTV.RTS.UI
         }
 
         const float HoldFrameX = -5.5f, HoldFrameY = 0.3f, HoldFrameZoom = 71f, HoldFrameElevationDeg = 5f, HoldCloseX = 2.5f, HoldCloseZoom = 62f;
+
+        void LateUpdate() => TickInsideCamera();
 
         void Update()
         {

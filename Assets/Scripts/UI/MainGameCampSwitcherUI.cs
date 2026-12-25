@@ -132,6 +132,7 @@ namespace GameDevTV.RTS.UI
             var c = ctrl != null ? ctrl.Colony : null;
             bool show = MainGameController.IsActive && c != null && c.TerraformChapterActive && !c.ContractCancelled
                         && !MainGamePlanetMapUI.IsShowing && !MainGameShipView3D.IsOpen && !MainGameStarshipInteriorUI.IsOpen
+                        && !BuildingInteriorView.IsOpen // HGW-329: the bottom-right camp bar covered the interior EXIT button
                         && !MainMenuUI.IsOpen;
             if (panel.activeSelf != show) panel.SetActive(show);
             if (!show) return;
