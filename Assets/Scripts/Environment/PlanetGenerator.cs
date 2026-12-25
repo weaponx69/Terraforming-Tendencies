@@ -967,8 +967,8 @@ namespace GameDevTV.RTS.Environment
                 // Mars reference pass (2026-12-11): warmer terracotta/ochre on the photo albedo (was 0.94/0.91/0.86).
                 // Terraforming still multiplies from this base (MainGamePlanetWorks far-ground tint), so Thaw/Wet/Living carry on.
                 var tint = mainGameSurface
-                    ? new Color(0.97f, 0.86f, 0.77f, 1f)
-                    : new Color(0.82f, 0.76f, 0.70f, 1f);
+                    ? new Color(0.82f, 0.72f, 0.64f, 1f)
+                    : new Color(0.76f, 0.66f, 0.58f, 1f);
                 if (mat.HasProperty("_UnlitColor")) mat.SetColor("_UnlitColor", tint);
                 else if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", tint);
                 else if (mat.HasProperty("_Color")) mat.SetColor("_Color", tint);
@@ -981,7 +981,7 @@ namespace GameDevTV.RTS.Environment
                         mat.SetTextureScale("_NormalMap", repeat);
                         if (mat.HasProperty("_NormalMapSpace")) mat.SetFloat("_NormalMapSpace", 0f);
                         if (mat.HasProperty("_NormalScale"))
-                            mat.SetFloat("_NormalScale", mainGameSurface ? 0.90f : 0.85f);
+                            mat.SetFloat("_NormalScale", mainGameSurface ? 1.22f : 0.95f);
                         mat.EnableKeyword("_NORMALMAP");
                         mat.EnableKeyword("_NORMALMAP_TANGENT_SPACE");
                     }
@@ -1003,14 +1003,14 @@ namespace GameDevTV.RTS.Environment
                         mat.SetTexture("_MaskMap", maskTex);
                         mat.SetTextureScale("_MaskMap", repeat);
                         mat.EnableKeyword("_MASKMAP");
-                        if (mat.HasProperty("_AORemapMin")) mat.SetFloat("_AORemapMin", 0.30f);
+                        if (mat.HasProperty("_AORemapMin")) mat.SetFloat("_AORemapMin", 0.24f);
                         if (mat.HasProperty("_AORemapMax")) mat.SetFloat("_AORemapMax", 1.0f);
                         if (mat.HasProperty("_SmoothnessRemapMin")) mat.SetFloat("_SmoothnessRemapMin", 0.01f);
-                        if (mat.HasProperty("_SmoothnessRemapMax")) mat.SetFloat("_SmoothnessRemapMax", 0.04f);
+                        if (mat.HasProperty("_SmoothnessRemapMax")) mat.SetFloat("_SmoothnessRemapMax", 0.05f);
                     }
                 }
                 if (mat.HasProperty("_Smoothness"))
-                    mat.SetFloat("_Smoothness", 0.03f);
+                    mat.SetFloat("_Smoothness", 0.02f);
                 if (mat.HasProperty("_Metallic")) mat.SetFloat("_Metallic", 0f);
                 ApplyCloseSand(mat);
             }
@@ -1092,9 +1092,9 @@ namespace GameDevTV.RTS.Environment
                     if (mat.HasProperty("_UVDetailsMappingMask"))
                         mat.SetVector("_UVDetailsMappingMask", new Vector4(1f, 0f, 0f, 0f));
                     if (mat.HasProperty("_DetailAlbedoScale"))
-                        mat.SetFloat("_DetailAlbedoScale", mainGameSurface ? 0.75f : 1.0f);
+                        mat.SetFloat("_DetailAlbedoScale", mainGameSurface ? 0.92f : 1.0f);
                     if (mat.HasProperty("_DetailNormalScale"))
-                        mat.SetFloat("_DetailNormalScale", mainGameSurface ? 0.50f : 0.85f);
+                        mat.SetFloat("_DetailNormalScale", mainGameSurface ? 0.78f : 0.85f);
                     if (mat.HasProperty("_DetailSmoothnessScale"))
                         mat.SetFloat("_DetailSmoothnessScale", 0f);
                     mat.EnableKeyword("_DETAIL_MAP");

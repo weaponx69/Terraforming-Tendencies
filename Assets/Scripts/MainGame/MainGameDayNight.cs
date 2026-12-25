@@ -1,3 +1,5 @@
+using UnityEngine.Rendering;
+using UnityEngine.Rendering.HighDefinition;
 using UnityEngine;
 
 namespace GameDevTV.RTS.MainGame
@@ -20,6 +22,10 @@ namespace GameDevTV.RTS.MainGame
         public const float NoonElevationDeg = 68f;
 
         public static float LastDayFactor { get; private set; } = 1f;
+        /// <summary>Optional Play-mode QA override for hour of day (-1 = follow live clock).</summary>
+        public static float DebugHourOverride = -1f;
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        static void ResetDayNightStatics() { DebugHourOverride = -1f; StormBlend = 0f; lastStormTick = -1f; haveBaseAmbient = false; baseFogEnd = -1f; }
 
         // Next-sprint backlog (Brian t419u): the dust storm is visible. StormBlend eases 0..1 on real time so the
         // amber haze, dimmer sun and closer fog ramp in when the storm hits and clear when it ends. Every value is a
@@ -97,6 +103,7 @@ namespace GameDevTV.RTS.MainGame
             bool storm = false;
             var clock = MainGameTimeLapse.Instance;
             if (clock != null) hour = clock.HourOfDay;
+            if (DebugHourOverride >= 0f) hour = DebugHourOverride;
             var colony = MainGameController.Instance != null ? MainGameController.Instance.Colony : null;
             if (colony != null) storm = colony.DustStormActive;
 
@@ -111,6 +118,7 @@ namespace GameDevTV.RTS.MainGame
 
             ApplySun(elev, yaw, dayFactor, duskWarm, stormW);
             ApplyAmbientAndSky(skyProgress, zenith, horizon, sunset, dayFactor, duskWarm, stormW);
+            MainGameHdrpAtmosphere.Apply(skyProgress, zenith, horizon, sunset, dayFactor, duskWarm, stormW);
             MainGameCampLights.SetNightBrightness(1f - dayFactor);
         }
 
@@ -165,16 +173,16 @@ namespace GameDevTV.RTS.MainGame
 
             float vis = SunVisibility(elevationDeg);
             float intensity = BaseSunIntensity * Mathf.Lerp(0.0f, 1.1f, vis) * Mathf.Lerp(1f, StormDayMul * StormSunExtraMul, storm);
-            // HDRP Directional Lights use physical Lux (Mars noon ~60,000 lux vs URP unitless ~1.05).
+            // HDRP Directional Lights use physical Lux (Mars noon ~55,000 lux paired with EV100 13.85 ACES).
             bool isHdrp = sun.TryGetComponent<UnityEngine.Rendering.HighDefinition.HDAdditionalLightData>(out _);
-            sun.intensity = isHdrp ? intensity * 60000f : intensity;
+            sun.intensity = isHdrp ? intensity * 55000f : intensity;
             sun.enabled = intensity > 0.002f;
-            // Mars daylight is a pale butterscotch white; it goes amber as the sun nears the horizon.
-            Color noonCol = new Color(1f, 0.93f, 0.82f); // Mars reference pass: a touch warmer so sunlit faces read terracotta
-            Color lowCol = new Color(1f, 0.66f, 0.42f);
-            sun.color = Color.Lerp(Color.Lerp(noonCol, lowCol, Mathf.Clamp01(duskWarm * 1.1f)), StormSunColor, storm * 0.7f);
+            // Mars daylight is warm butterscotch-terracotta; it shifts deeper amber near the horizon and during storms.
+            Color noonCol = new Color(1f, 0.90f, 0.77f);
+            Color lowCol = new Color(1f, 0.64f, 0.40f);
+            sun.color = Color.Lerp(Color.Lerp(noonCol, lowCol, Mathf.Clamp01(duskWarm * 1.1f)), StormSunColor, storm * 0.75f);
             if (sun.shadows == LightShadows.None) sun.shadows = LightShadows.Soft;
-            sun.shadowStrength = Mathf.Lerp(0.85f, 0.45f, storm);
+            sun.shadowStrength = Mathf.Lerp(0.92f, 0.42f, storm);
 
         }
 
@@ -239,4 +247,153 @@ namespace GameDevTV.RTS.MainGame
             }
         }
     }
+
+    /// <summary>
+    /// Runtime HDRP Global Volume driving ACES tonemapping, physically balanced midday/night/storm exposure,
+    /// Martian-to-living GradientSky ambient lighting, and smooth exponential HDRP fog (including dust-storm haze).
+    /// Prevents washed-out midday terrain under physical Lux sun intensities without modifying scene assets on disk.
+    /// </summary>
+    public static class MainGameHdrpAtmosphere
+    {
+        static GameObject volumeGo;
+        static Volume volume;
+        static VolumeProfile profile;
+        static VisualEnvironment visualEnv;
+        static GradientSky gradientSky;
+        static Exposure exposure;
+        static Tonemapping tonemapping;
+        static ColorAdjustments colorAdj;
+        static Fog fog;
+
+        static readonly Color StormFogColor = new Color(0.68f, 0.43f, 0.26f, 1f);
+        static readonly Color ClearMarsFogColor = new Color(0.76f, 0.56f, 0.44f, 1f);
+        static readonly Color LivingFogColor = new Color(0.62f, 0.76f, 0.90f, 1f);
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        static void ResetStatics()
+        {
+            volumeGo = null;
+            volume = null;
+            profile = null;
+            visualEnv = null;
+            gradientSky = null;
+            exposure = null;
+            tonemapping = null;
+            colorAdj = null;
+            fog = null;
+        }
+
+        public static void EnsureVolume()
+        {
+            if (volumeGo != null && volume != null && profile != null) return;
+
+            volumeGo = new GameObject("MainGame HDRP Atmosphere Volume");
+            Object.DontDestroyOnLoad(volumeGo);
+            volume = volumeGo.AddComponent<Volume>();
+            volume.isGlobal = true;
+            volume.priority = 50f;
+            volume.weight = 1f;
+
+            profile = ScriptableObject.CreateInstance<VolumeProfile>();
+            profile.name = "MainGame HDRP Mars Profile (Runtime)";
+            profile.hideFlags = HideFlags.HideAndDontSave;
+            volume.sharedProfile = profile;
+
+            visualEnv = profile.Add<VisualEnvironment>(true);
+            visualEnv.skyType.Override((int)SkyType.Gradient);
+            visualEnv.skyAmbientMode.Override(SkyAmbientMode.Dynamic);
+
+            gradientSky = profile.Add<GradientSky>(true);
+            gradientSky.skyIntensityMode.Override(SkyIntensityMode.Lux);
+            gradientSky.desiredLuxValue.Override(9000f);
+            gradientSky.gradientDiffusion.Override(0.85f);
+
+            exposure = profile.Add<Exposure>(true);
+            exposure.mode.Override(ExposureMode.Fixed);
+            exposure.fixedExposure.Override(13.85f);
+
+            tonemapping = profile.Add<Tonemapping>(true);
+            tonemapping.mode.Override(TonemappingMode.ACES);
+
+            colorAdj = profile.Add<ColorAdjustments>(true);
+            colorAdj.postExposure.Override(0f);
+            colorAdj.contrast.Override(12f);
+            colorAdj.saturation.Override(8f);
+
+            fog = profile.Add<Fog>(true);
+            fog.enabled.Override(true);
+            fog.colorMode.Override(FogColorMode.ConstantColor);
+            fog.color.Override(ClearMarsFogColor);
+            fog.meanFreePath.Override(520f);
+            fog.baseHeight.Override(-15f);
+            fog.maximumHeight.Override(180f);
+            fog.maxFogDistance.Override(4000f);
+            fog.anisotropy.Override(0.35f);
+        }
+
+        public static void Apply(
+            float skyProgress,
+            Color zenith,
+            Color horizon,
+            Color sunset,
+            float dayFactor,
+            float duskWarm,
+            float stormBlend)
+        {
+            if (!Application.isPlaying) return;
+            EnsureVolume();
+
+            float day01 = Mathf.Clamp01((dayFactor - MainGameDayNight.MidnightDayFactor)
+                / Mathf.Max(0.01f, MainGameDayNight.NoonDayFactor - MainGameDayNight.MidnightDayFactor));
+            float storm = Mathf.Clamp01(stormBlend);
+            float skyP = Mathf.Clamp01(skyProgress);
+
+            float targetEv = Mathf.Lerp(10.55f, 13.85f, Mathf.Pow(day01, 0.72f));
+            targetEv -= storm * 0.95f;
+            exposure.fixedExposure.Override(targetEv);
+
+            colorAdj.contrast.Override(Mathf.Lerp(10f, 3f, storm));
+            colorAdj.saturation.Override(Mathf.Lerp(-8f, -14f, storm));
+
+            Color nightTop = new Color(0.04f, 0.05f, 0.12f);
+            Color nightMid = new Color(0.06f, 0.07f, 0.14f);
+            Color nightBot = new Color(0.03f, 0.03f, 0.05f);
+            Color groundCol = Color.Lerp(new Color(0.38f, 0.22f, 0.14f), new Color(0.18f, 0.30f, 0.15f), skyP);
+
+            Color topCol = Color.Lerp(nightTop, zenith, dayFactor);
+            Color midCol = Color.Lerp(nightMid, horizon, dayFactor);
+            Color botCol = Color.Lerp(nightBot, groundCol, dayFactor);
+            if (duskWarm > 0.01f)
+                midCol = Color.Lerp(midCol, sunset, duskWarm * 0.45f);
+            if (storm > 0.001f)
+            {
+                Color stormSky = StormFogColor * Mathf.Lerp(0.45f, 0.92f, dayFactor);
+                topCol = Color.Lerp(topCol, stormSky * 0.85f, storm * 0.78f);
+                midCol = Color.Lerp(midCol, stormSky, storm * 0.88f);
+                botCol = Color.Lerp(botCol, stormSky * 0.65f, storm * 0.70f);
+            }
+
+            gradientSky.top.Override(topCol);
+            gradientSky.middle.Override(midCol);
+            gradientSky.bottom.Override(botCol);
+            float skyLux = Mathf.Lerp(1100f, 9200f, day01) * Mathf.Lerp(1f, 0.62f, storm);
+            gradientSky.desiredLuxValue.Override(skyLux);
+
+            float camGroundY = 0f;
+            var cam = Camera.main;
+            if (cam != null) camGroundY = GameDevTV.RTS.Player.ColonyTileGrid.SampleGroundY(cam.transform.position);
+
+            Color baseFog = Color.Lerp(ClearMarsFogColor, LivingFogColor, skyP);
+            if (duskWarm > 0.01f) baseFog = Color.Lerp(baseFog, sunset, duskWarm * 0.35f);
+            baseFog = Color.Lerp(nightMid, baseFog, dayFactor);
+            Color fogCol = Color.Lerp(baseFog, StormFogColor * Mathf.Lerp(0.42f, 0.95f, dayFactor), storm);
+
+            fog.color.Override(fogCol);
+            fog.meanFreePath.Override(Mathf.Lerp(540f, 54f, storm * storm * (3f - 2f * storm)));
+            fog.baseHeight.Override(camGroundY - 12f);
+            fog.maximumHeight.Override(camGroundY + Mathf.Lerp(160f, 340f, storm));
+            fog.anisotropy.Override(Mathf.Lerp(0.32f, 0.64f, storm));
+        }
+    }
+
 }

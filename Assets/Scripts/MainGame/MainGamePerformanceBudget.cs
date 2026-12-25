@@ -39,6 +39,7 @@ namespace GameDevTV.RTS.MainGame
             earlyPresentationApplied = true;
             ApplyMainGameCameraPresentation();
             EnsureMainGameSunlight();
+            MainGameHdrpAtmosphere.EnsureVolume();
         }
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
@@ -61,8 +62,8 @@ namespace GameDevTV.RTS.MainGame
 
             QualitySettings.vSyncCount = 0;
             Application.targetFrameRate = TargetFps;
-            QualitySettings.shadowDistance = Mathf.Min(QualitySettings.shadowDistance, 22f);
-            QualitySettings.shadows = UnityEngine.ShadowQuality.HardOnly;
+            QualitySettings.shadowDistance = Mathf.Min(QualitySettings.shadowDistance, 85f);
+            QualitySettings.shadows = UnityEngine.ShadowQuality.All;
             QualitySettings.pixelLightCount = 0;
 
             GameDevTV.RTS.UI.Containers.MinimapUI.SetMainGameSuspended(true);

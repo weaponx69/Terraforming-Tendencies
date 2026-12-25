@@ -208,17 +208,17 @@ namespace GameDevTV.RTS.MainGame
             var mat = mr.sharedMaterial;
             if (mat.HasProperty("_DetailAlbedoScale"))
             {
-                float grit = want >= 2 ? 0.75f : want >= 1 ? 0.66f : 0.58f;
+                float grit = want >= 2 ? 0.92f : want >= 1 ? 0.82f : 0.72f;
                 mat.SetFloat("_DetailAlbedoScale", grit);
             }
             if (mat.HasProperty("_DetailNormalScale"))
             {
-                float dn = want >= 2 ? 0.50f : want >= 1 ? 0.44f : 0.38f;
+                float dn = want >= 2 ? 0.78f : want >= 1 ? 0.66f : 0.54f;
                 mat.SetFloat("_DetailNormalScale", dn);
             }
             if (mat.HasProperty("_NormalScale"))
             {
-                float bump = want >= 2 ? 0.90f : want >= 1 ? 0.80f : 0.70f;
+                float bump = want >= 2 ? 1.22f : want >= 1 ? 1.08f : 0.92f;
                 mat.SetFloat("_NormalScale", bump);
             }
             if (mat.HasProperty("_DetailAlbedoMapScale"))

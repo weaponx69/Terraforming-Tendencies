@@ -206,7 +206,13 @@ namespace GameDevTV.RTS.EditorTools
                     if (EditorApplication.isCompiling) return "busy: compiling";
                     EditorApplication.isPlaying = true;
                     return "ok play requested";
+                case "playdirect":
+                    if (EditorApplication.isCompiling) return "busy: compiling";
+                    PlayFromMainMenu.SuppressForAutomatedPlay();
+                    EditorApplication.isPlaying = true;
+                    return "ok playdirect requested (main menu suppressed for this run)";
                 case "stop":
+                    PlayFromMainMenu.ClearAutomatedSuppression();
                     EditorApplication.isPlaying = false;
                     return "ok stop requested";
                 case "pause":
@@ -228,6 +234,8 @@ namespace GameDevTV.RTS.EditorTools
                 case "reload":
                     EditorUtility.RequestScriptReload();
                     return "ok reload requested";
+                case "visualqc":
+                    return ExecuteVisualQc(arg);
                 default:
                     return "error: unknown command " + cmd;
             }
@@ -247,5 +255,58 @@ namespace GameDevTV.RTS.EditorTools
             }
             return "error: pipeline package not loaded";
         }
+
+        static string ExecuteVisualQc(string arg)
+        {
+            if (!EditorApplication.isPlaying) return "error: not in Play mode";
+            var ctrl = GameDevTV.RTS.MainGame.MainGameController.Instance;
+            if (arg == "startnew")
+            {
+                if (ctrl == null)
+                {
+                    foreach (var btn in UnityEngine.Object.FindObjectsByType<UnityEngine.UI.Button>(FindObjectsInactive.Exclude, FindObjectsSortMode.None))
+                    {
+                        if (btn == null || !btn.interactable) continue;
+                        var label = btn.GetComponentInChildren<TMPro.TMP_Text>();
+                        string txt = label != null ? label.text : btn.name;
+                        if (txt != null && txt.IndexOf("NEW GAME", StringComparison.OrdinalIgnoreCase) >= 0)
+                        {
+                            btn.onClick.Invoke();
+                            return "ok clicked New Game button: " + txt;
+                        }
+                    }
+                    return "error: no MainGameController or New Game button";
+                }
+                ctrl.BeginNewMainGameRunForPlaytest();
+                return "ok started new playtest run";
+            }
+            if (arg == "midday")
+            {
+                GameDevTV.RTS.MainGame.MainGameDayNight.DebugHourOverride = 12.2f;
+                ctrl?.Colony?.DebugForceStorm(false);
+                GameDevTV.RTS.MainGame.MainGameDayNight.Tick();
+                return "ok midday set";
+            }
+            if (arg == "storm")
+            {
+                GameDevTV.RTS.MainGame.MainGameDayNight.DebugHourOverride = 12.2f;
+                ctrl?.Colony?.DebugForceStorm(true);
+                GameDevTV.RTS.MainGame.MainGameDayNight.Tick();
+                return "ok storm forced";
+            }
+            if (arg == "flora")
+            {
+                GameDevTV.RTS.MainGame.MainGameDayNight.DebugHourOverride = 12.2f;
+                ctrl?.Colony?.DebugForceStorm(false);
+                var existing = GameObject.Find("VisualQcFloraRoot") ?? new GameObject("VisualQcFloraRoot");
+                Vector3 campPos = ctrl != null ? ctrl.CampCameraWorld() - Vector3.up * 2.5f : Vector3.zero;
+                campPos.y = GameDevTV.RTS.Player.ColonyTileGrid.SampleGroundY(campPos);
+                existing.transform.position = campPos;
+                GameDevTV.RTS.MainGame.MainGameFlora.Sync(existing.transform, 0.80f, 0.72f);
+                return $"ok flora synced at {campPos} pieces={GameDevTV.RTS.MainGame.MainGameFlora.PieceCount} ponds={GameDevTV.RTS.MainGame.MainGameFlora.PondCount}";
+            }
+            return "error: unknown visualqc arg " + arg;
+        }
+
     }
 }

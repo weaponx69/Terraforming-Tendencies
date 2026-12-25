@@ -139,6 +139,12 @@ namespace GameDevTV.RTS.Environment
                 for (int i = plants.Count - 1; i >= 0; i--)
                 {
                     if (plants[i] == null) { plants.RemoveAt(i); continue; }
+                    if (GameDevTV.RTS.MainGame.MainGameFlora.IsSubmerged(plants[i].transform.position, plants[i].transform.position.y))
+                    {
+                        Destroy(plants[i]);
+                        plants.RemoveAt(i);
+                        continue;
+                    }
                     if (Random.value < chance)
                     {
                         Destroy(plants[i]);
@@ -362,6 +368,8 @@ namespace GameDevTV.RTS.Environment
 
             if (Physics.Raycast(spawnPos, Vector3.down, out RaycastHit hit, 100f, mask))
             {
+                if (GameDevTV.RTS.MainGame.MainGameFlora.IsSubmerged(hit.point, hit.point.y))
+                    return;
                 int prefabIdx = Random.Range(0, grassPrefabs.Length);
                 var inst = new GrassInstance
                 {
@@ -465,6 +473,8 @@ namespace GameDevTV.RTS.Environment
 
             if (Physics.Raycast(spawnPos, Vector3.down, out RaycastHit hit, 100f, mask))
             {
+                if (GameDevTV.RTS.MainGame.MainGameFlora.IsSubmerged(hit.point, hit.point.y))
+                    return null;
                 // Simple distance check for plant spacing
                 bool tooClose = false;
                 int checkCount = Mathf.Min(collection.Count, 10);
