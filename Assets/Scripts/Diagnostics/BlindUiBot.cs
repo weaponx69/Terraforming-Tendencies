@@ -516,7 +516,7 @@ namespace GameDevTV.RTS.Diagnostics
             // HGW-313 (Brian 2026-12-23): the bot kept failing because it speed-ran at 100,000x instead of making logical
             // choices. Hold a slower pace while power is short, a Science Lab is unpowered, an early warning is up,
             // or the objective's research has not been started yet.
-            if (want == "100,000x" && PaceNeedsAttention(buttons)) want = "1000x";
+            if (want == "100,000x" && PaceNeedsAttention(buttons)) want = "10,000x";
             var sp = buttons.FirstOrDefault(b => LabelIs(b.Label, want));
             if (sp.Sel != null && lastHoldSpeed != want) { yield return ClickButton(sp, "hold speed " + want); lastHoldSpeed = want; }
             var barGo = TopHit(ph);
@@ -2031,7 +2031,8 @@ namespace GameDevTV.RTS.Diagnostics
                     refusedSpots.Add(p);
                     if (refusedSpots.Count > 40) refusedSpots.RemoveAt(0);
                 }
-                if (hitUnsurveyed && ++unsurveyedHits >= 2)
+                bool isSurveyCard = card.Label.IndexOf("Survey", StringComparison.OrdinalIgnoreCase) >= 0;
+                if (!isSurveyCard && hitUnsurveyed && ++unsurveyedHits >= 2)
                 {
                     needSurveyBeforeBuild = true;
                     Log($"  placement hit unsurveyed tiles ({unsurveyedHits}x); deferring build to survey first");
@@ -2039,7 +2040,8 @@ namespace GameDevTV.RTS.Diagnostics
                 }
             }
             yield return MouseClick(center, MouseButton.Right);
-            if (refusals.Any(x => Regex.IsMatch(x, @"unsurveyed|survey (this spot )?first|scout|unexplored", RegexOptions.IgnoreCase)))
+            bool isSurveyCardEnd = card.Label.IndexOf("Survey", StringComparison.OrdinalIgnoreCase) >= 0;
+            if (!isSurveyCardEnd && refusals.Any(x => Regex.IsMatch(x, @"unsurveyed|survey (this spot )?first|scout|unexplored", RegexOptions.IgnoreCase)))
                 needSurveyBeforeBuild = true;
             Log($"  could not place {Short(card.Label, 40)} after {tries} spots; refusals: {string.Join(" / ", refusals.Take(4))}");
             if (CardNamedIn(card, hint))
