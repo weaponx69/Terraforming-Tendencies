@@ -36,6 +36,11 @@ namespace GameDevTV.RTS.UI
         /// <summary>True while a victory or game-over overlay is on screen (world labels stay off it, GB-46).</summary>
         public static bool AnyVisible => shown != null && shown.IsVisible;
 
+        /// <summary>True while the "A LIVING PLANET" victory screen is on screen (End Credits theme).</summary>
+        public static bool LivingPlanetVictoryVisible =>
+            AnyVisible && shown.headlineText != null && shown.headlineText.text != null
+            && shown.headlineText.text.IndexOf("LIVING PLANET", System.StringComparison.OrdinalIgnoreCase) >= 0;
+
         public static void EnsureAllSubscribed()
         {
             var uis = Resources.FindObjectsOfTypeAll<GameOverUI>();

@@ -328,6 +328,9 @@ namespace GameDevTV.RTS.MainGame
         public static MainGameMilestoneCutsceneUI Instance { get; private set; }
         public static bool IsOpen => Instance != null && Instance.activeReq != null;
 
+        /// <summary>Clip id of the milestone cutscene card on screen ("landing", "living_planet", ...), or null when none.</summary>
+        public static string ActiveClipId => Instance != null && Instance.activeReq != null ? Instance.activeReq.ClipId : null;
+
         const float CardWidth = 920f;
         const float ViewportHeight = 404f;
         const float LandingDelaySeconds = 1.2f;

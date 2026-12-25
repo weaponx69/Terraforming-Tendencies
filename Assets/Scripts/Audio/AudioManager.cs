@@ -44,6 +44,29 @@ namespace GameDevTV.RTS.Audio
         private float masterLevel;      // current music master, including the startup fade-in
         private bool musicPaused;
 
+        // Epic themes (Brian 2026-12-25: "Just put it in the game. I still want the game music to change with the game though."):
+        // Opening Title theme on the main menu / title screen and the opening landing intro; End Credits theme on the
+        // Living Planet victory. Both sit on their own sources and duck the dynamic mood mix underneath, so the
+        // calm / crisis / dust storm music keeps running and comes back when the theme fades out.
+        private AudioSource openingSource;
+        private AudioSource endCreditsSource;
+        private AudioClip openingClip;
+        private AudioClip endCreditsClip;
+        private float openingWeight;
+        private float endCreditsWeight;
+        private bool openingWanted;
+        private bool endCreditsWanted;
+        private bool bootOpeningActive = true;   // opening theme from app start until the first run's landing intro is done
+        private bool menuSeenThisBoot;
+        private float bootOpeningSince = -1f;
+        private float menuClosedAt = -1f;
+        private float landingSeenAt = -1f;
+        private const float BootMenuWaitSeconds = 3f;        // menu spawns right after the scene loads; wait a moment for it
+        private const float LandingIntroWaitSeconds = 6f;    // landing card queues ~1.2 s after the run starts
+        private const float LandingIntroHoldSeconds = 12f;   // keep the opening theme over the landing card this long at most
+        /// <summary>Seconds for the epic themes to fade in or out against the dynamic in-game music.</summary>
+        public const float ThemeCrossfadeSeconds = 3f;
+
         /// <summary>Background music moods. Dust storm beats crisis; crisis beats calm.</summary>
         public enum MusicMood { Calm = 0, Crisis = 1, DustStorm = 2 }
 
@@ -109,6 +132,8 @@ namespace GameDevTV.RTS.Audio
 
             if (crisisSource == null) crisisSource = CreateMusicSource();
             if (dustStormSource == null) dustStormSource = CreateMusicSource();
+            if (openingSource == null) openingSource = CreateMusicSource();
+            if (endCreditsSource == null) endCreditsSource = CreateMusicSource();
 
             if (soundEffectSource == null)
             {
@@ -140,7 +165,23 @@ namespace GameDevTV.RTS.Audio
                 {
                     Debug.LogError("[AudioManager] Could not load BGM clip from Resources path 'Audio/Music/AtmosphericSoundtrack'.");
                 }
+                openingClip = Resources.Load<AudioClip>("Audio/Music/Theme_Opening_Williams_Epic");
+                endCreditsClip = Resources.Load<AudioClip>("Audio/Music/Theme_EndCredits_Williams_Epic");
+                if (openingClip == null) Debug.LogWarning("[AudioManager] Opening theme 'Audio/Music/Theme_Opening_Williams_Epic' not found.");
+                if (endCreditsClip == null) Debug.LogWarning("[AudioManager] End credits theme 'Audio/Music/Theme_EndCredits_Williams_Epic' not found.");
+                bootOpeningSince = Time.unscaledTime;
                 setupComplete = true;
+                UpdateThemeTargets();
+                // Start on the Opening Title theme when it is wanted and available; it fades in with the master.
+                if (openingWanted && openingClip != null)
+                {
+                    openingSource.clip = openingClip;
+                    openingSource.time = 0f;
+                    openingSource.Play();
+                    openingWeight = 1f;
+                    ApplyMusicMix();
+                    Debug.Log("[AudioManager] Opening Title theme started.");
+                }
             }
             else
             {
@@ -174,6 +215,7 @@ namespace GameDevTV.RTS.Audio
                 if (candidateMood != currentMood && Time.unscaledTime - candidateMoodSince >= MoodHoldSeconds)
                     SwitchMood(candidateMood);
             }
+            UpdateThemes();
             if (crossfading)
             {
                 crossfadeElapsed += Time.unscaledDeltaTime;
@@ -311,9 +353,108 @@ namespace GameDevTV.RTS.Audio
 
         private void ApplyMusicMix()
         {
-            if (musicSource != null) musicSource.volume = masterLevel * moodWeights[0];
-            if (crisisSource != null) crisisSource.volume = masterLevel * moodWeights[1];
-            if (dustStormSource != null) dustStormSource.volume = masterLevel * moodWeights[2];
+            float dynamicLevel = masterLevel * (1f - Mathf.Clamp01(openingWeight + endCreditsWeight));
+            if (musicSource != null) musicSource.volume = dynamicLevel * moodWeights[0];
+            if (crisisSource != null) crisisSource.volume = dynamicLevel * moodWeights[1];
+            if (dustStormSource != null) dustStormSource.volume = dynamicLevel * moodWeights[2];
+            if (openingSource != null) openingSource.volume = masterLevel * openingWeight;
+            if (endCreditsSource != null) endCreditsSource.volume = masterLevel * endCreditsWeight;
+        }
+
+        /// <summary>Which epic theme fits right now (read-only; changes no game state).</summary>
+        private void UpdateThemeTargets()
+        {
+            bool menuOpen = GameDevTV.RTS.UI.MainMenuUI.IsOpen;
+            float now = Time.unscaledTime;
+
+            // Living Planet victory: the "A LIVING PLANET" victory screen, or the living_planet milestone cutscene.
+            bool credits = false;
+            var controller = GameDevTV.RTS.MainGame.MainGameController.Instance;
+            var colony = controller != null ? controller.Colony : null;
+            if (colony != null && colony.LivingPlanetCelebrated && GameDevTV.RTS.UI.GameOverUI.LivingPlanetVictoryVisible) credits = true;
+            if (GameDevTV.RTS.MainGame.MainGameMilestoneCutsceneUI.ActiveClipId == "living_planet") credits = true;
+
+            bool opening = false;
+            if (!credits)
+            {
+                if (menuOpen)
+                {
+                    menuSeenThisBoot = true;
+                    opening = true;
+                }
+                else if (bootOpeningActive)
+                {
+                    bool landingOpen = GameDevTV.RTS.MainGame.MainGameMilestoneCutsceneUI.ActiveClipId == "landing";
+                    if (landingOpen && landingSeenAt < 0f) landingSeenAt = now;
+                    if (menuSeenThisBoot)
+                    {
+                        if (menuClosedAt < 0f) menuClosedAt = now;
+                        // Hold through the landing intro card, then hand off to the dynamic in-game music.
+                        if (landingSeenAt >= 0f)
+                        {
+                            opening = landingOpen && now - landingSeenAt < LandingIntroHoldSeconds;
+                            if (!opening) bootOpeningActive = false;
+                        }
+                        else
+                        {
+                            opening = now - menuClosedAt < LandingIntroWaitSeconds;
+                            if (!opening) bootOpeningActive = false;
+                        }
+                    }
+                    else
+                    {
+                        // Menu skipped (editor setting, ?play=1, blind bot): opening theme only over the landing intro.
+                        if (landingSeenAt >= 0f)
+                        {
+                            opening = landingOpen && now - landingSeenAt < LandingIntroHoldSeconds;
+                            if (!opening) bootOpeningActive = false;
+                        }
+                        else if (now - bootOpeningSince < BootMenuWaitSeconds) opening = true;
+                        else bootOpeningActive = false;
+                    }
+                }
+            }
+
+            openingWanted = opening && openingClip != null;
+            endCreditsWanted = credits && endCreditsClip != null;
+        }
+
+        private void UpdateThemes()
+        {
+            UpdateThemeTargets();
+            float step = Time.unscaledDeltaTime / Mathf.Max(0.01f, ThemeCrossfadeSeconds);
+            bool changed = false;
+            changed |= StepTheme(openingSource, openingClip, openingWanted, ref openingWeight, step);
+            changed |= StepTheme(endCreditsSource, endCreditsClip, endCreditsWanted, ref endCreditsWeight, step);
+            if (changed) ApplyMusicMix();
+        }
+
+        private bool StepTheme(AudioSource src, AudioClip clip, bool wanted, ref float weight, float step)
+        {
+            if (src == null || clip == null) return false;
+            float before = weight;
+            if (wanted)
+            {
+                if (!src.isPlaying && weight <= 0f)
+                {
+                    src.clip = clip;
+                    src.time = 0f;
+                    src.Play();
+                    if (musicPaused) src.Pause();
+                }
+                else if (!src.isPlaying && !musicPaused)
+                {
+                    // Theme ran to its end while still wanted: loop it.
+                    src.Play();
+                }
+                weight = Mathf.MoveTowards(weight, 1f, step);
+            }
+            else
+            {
+                weight = Mathf.MoveTowards(weight, 0f, step);
+                if (weight <= 0f && src.isPlaying) src.Stop();
+            }
+            return !Mathf.Approximately(before, weight);
         }
 
         /// <summary>Master music volume 0–1 (persisted). Applies immediately.</summary>
@@ -403,7 +544,7 @@ namespace GameDevTV.RTS.Audio
         public void PauseMusic()
         {
             musicPaused = true;
-            foreach (var src in new[] { musicSource, crisisSource, dustStormSource })
+            foreach (var src in new[] { musicSource, crisisSource, dustStormSource, openingSource, endCreditsSource })
                 if (src != null && src.isPlaying) src.Pause();
         }
 
@@ -418,6 +559,8 @@ namespace GameDevTV.RTS.Audio
                 var src = SourceFor((MusicMood)i);
                 if (src != null && !src.isPlaying && (moodWeights[i] > 0f || i == (int)currentMood)) src.UnPause();
             }
+            if (openingSource != null && !openingSource.isPlaying && openingWeight > 0f && openingSource.clip != null) openingSource.UnPause();
+            if (endCreditsSource != null && !endCreditsSource.isPlaying && endCreditsWeight > 0f && endCreditsSource.clip != null) endCreditsSource.UnPause();
         }
 
         public void PlayHexHoverSound()

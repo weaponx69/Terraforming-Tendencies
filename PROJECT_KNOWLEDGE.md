@@ -2628,3 +2628,14 @@ Display only: awards, goal order, unlocks and research locks unchanged. Slice 2 
   - `IsStarshipClearanceBlocked` no longer exempts deposit or ice tiles inside the Starship clearance ring, so a mine or pad cannot be placed where it would clip the hull.
   - Build-clearance footprint now starts at `AftX - 1.8 m` (past the Raptor bells) and ends at `TipX + 0.8 m` (past the nose), and `BuildClearanceMarginWorld` is `0.55` (was `0.35`) so buildings and scaffolding keep a clean gap from the hull, tail/forward fins, and boarding gantry.
 - Removed the temporary `visualqc camp` / closeup / dump / dismiss harness. Verification screenshot: `/home/brian/hgw_xfer/hgw346_starship_clearance.png`.
+
+### Epic Opening Title & End Credits Themes (2026-12-25, Brian: "I love the music. ... Don't fix it now though. Just put it in the game. I still want the game music to change with the game though.") — HDRP, hgw compile PASS 0 errors
+- **Assets** (`Assets/Resources/Audio/Music/`): Brian's approved John Williams-style epic themes, converted from the 24-bit WAV masters to Ogg Vorbis (quality 7, stereo 44.1 kHz) to keep git light:
+  - `Theme_Opening_Williams_Epic.ogg` (1:20) — Opening Title.
+  - `Theme_EndCredits_Williams_Epic.ogg` (2:00) — End Credits.
+- **Wiring** (`AudioManager.cs`, plus read-only helpers `MainMenuUI.IsOpen`, `GameOverUI.LivingPlanetVictoryVisible`, `MainGameMilestoneCutsceneUI.ActiveClipId`):
+  - **Opening Title**: plays from app start and while the main menu / title screen is open, and holds through the opening landing intro card (`landing`) on the first run. When the menu closes and the landing intro is done, it crossfades (3 s) into the dynamic in-game music. Going back to the main menu brings the Opening Title back.
+  - **End Credits**: plays on the Living Planet victory — the "A LIVING PLANET" victory screen or the `living_planet` milestone cutscene — then hands back to the dynamic music if the player keeps playing.
+  - Each theme has its own looping source and ducks the mood mix underneath; the calm / crisis / dust storm tracks keep running and switching, so all existing dynamic music (storms, crises, moods) is preserved. Music volume and pause apply to the themes too.
+- **Future audio polish (not now, per Brian):** replace the synthesized drums in the epic Opening Title and End Credits themes with more realistic, more robust acoustic orchestral drum samples.
+- Not yet heard in Play mode (Unity Editor was closed after a crash at 3:18 PM ET); awaiting Brian's playtest.
