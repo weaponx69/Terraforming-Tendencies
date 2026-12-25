@@ -1217,7 +1217,7 @@ namespace GameDevTV.RTS.Diagnostics
                     var startable = buttons.Where(b => b.Label.IndexOf("pts", StringComparison.OrdinalIgnoreCase) >= 0
                         && !Regex.IsMatch(b.Label.TrimStart(), @"^(DONE|LOCKED|PLANNED|RUNNING|NO RESEARCH)", RegexOptions.IgnoreCase)).ToList();
                     Btn pick = default;
-                    foreach (var kw in new[] { "Nanorod", "Orbital", "Magnetic", "Shield", "Carbonate", "Comet", "Permafrost", "Soil", "Microbe", "Lichen", "Plant", "Printed", "Reactor" })
+                    foreach (var kw in new[] { "Flatbed", "Nanorod", "Orbital", "Magnetic", "Shield", "Carbonate", "Comet", "Permafrost", "Soil", "Microbe", "Lichen", "Plant", "Printed", "Reactor" })
                     {
                         pick = startable.FirstOrDefault(b => b.Label.IndexOf(kw, StringComparison.OrdinalIgnoreCase) >= 0);
                         if (pick.Sel != null) break;
@@ -1359,6 +1359,17 @@ namespace GameDevTV.RTS.Diagnostics
                 {
                     if (inTerraform && polarCol.ActiveCampIndex == 0)
                     {
+                        if (!polarCol.HasFlatbed)
+                        {
+                            var flatBtn = buttons.FirstOrDefault(b => b.Label.IndexOf("Flatbed", StringComparison.OrdinalIgnoreCase) >= 0
+                                && b.Label.IndexOf("Build", StringComparison.OrdinalIgnoreCase) >= 0
+                                && b.Label.IndexOf("in progress", StringComparison.OrdinalIgnoreCase) < 0);
+                            if (flatBtn.Sel != null)
+                            {
+                                mapStayUntil = Time.realtimeSinceStartup + 6f;
+                                return ClickButton(flatBtn, "planet map: build Autonomous Flatbed (0-fuel convoys)");
+                            }
+                        }
                         bool needMining = polarCol.FoundedMiningCamps(false) == 0;
                         if (needMining)
                         {
@@ -1390,7 +1401,9 @@ namespace GameDevTV.RTS.Diagnostics
                                     || t.Text.IndexOf("Rival consortium claimed this sector", StringComparison.OrdinalIgnoreCase) >= 0));
                                 var matsMatchM = Regex.Match(allText, @"Materials packed \((\d+) here", RegexOptions.IgnoreCase);
                                 int matsHereM = matsMatchM.Success && int.TryParse(matsMatchM.Groups[1].Value, out int mhM) ? mhM : -1;
-                                if (contestM.Sel != null && selRivalM && (matsHereM < 0 || matsHereM >= 26))
+                                polarCol.TripFuel(2, false, out int needCh4M, out int needO2M);
+                                bool fuelReadyM = polarCol.GetStock(MainGameResourceId.Methane) >= needCh4M && polarCol.GetStock(MainGameResourceId.Oxidizer) >= needO2M;
+                                if (contestM.Sel != null && selRivalM && fuelReadyM && (matsHereM < 0 || matsHereM >= 26))
                                 {
                                     string keyM = "map:contest_mining";
                                     if (!cardCooldownReal.TryGetValue(keyM, out float uConM) || Time.realtimeSinceStartup >= uConM)
