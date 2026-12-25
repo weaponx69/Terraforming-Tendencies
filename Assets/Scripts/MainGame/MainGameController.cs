@@ -1565,6 +1565,8 @@ namespace GameDevTV.RTS.MainGame
             if (heaterCard != null) Add(heaterCard.buildingToUnlock);
             var pumpCard = MainGameExploitBuildings.CardFor(MainGameBuildingId.WaterPump);
             if (pumpCard != null) Add(pumpCard.buildingToUnlock);
+            var farmCard = MainGameExploitBuildings.CardFor(MainGameBuildingId.OutdoorFarm);
+            if (farmCard != null) Add(farmCard.buildingToUnlock);
             return defs;
         }
 

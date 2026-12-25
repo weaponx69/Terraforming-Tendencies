@@ -385,6 +385,15 @@ namespace GameDevTV.RTS.MainGame
         public const int WaterPumpPowerKw = 7;
         public const float WaterPumpMeltTier0 = 0.09f;
         public const float WaterPumpMeltUpgrade = 0.045f;
+
+        // HGW-340: Outdoor Farm (open-air agriculture once outdoor plants, clean soil, and liquid water are viable).
+        public const int OutdoorFarmMineralCost = 8;
+        public const int OutdoorFarmBuildWeeks = 1;
+        public const int OutdoorFarmRationsPerWeek = 140;
+        public const int OutdoorFarmUpgradeMeals = 35;
+        public const float OutdoorFarmMinSoilCleaned = 25f;
+        public const float OutdoorFarmPlantCoverPerYear = 0.35f;
+        public const float OutdoorFarmOxygenPerYear = 0.04f;
         public const int WasteStorage = 40;
         public const int WasteMoraleLossPerDay = 2;
         /// <summary>Weeks in a row over waste storage before someone falls sick for a week.</summary>
@@ -430,6 +439,7 @@ namespace GameDevTV.RTS.MainGame
             MainGameBuildingId.WasteRecycler => new(id, "Waste Recycler", 2, 0, 0, true, 0, 0, 0),
             MainGameBuildingId.ModerateHeater => new(id, "Moderate Heater", ModerateHeaterBuildWeeks, 0, 0, true, 0, 0, 0),
             MainGameBuildingId.WaterPump => new(id, "Water Pump", WaterPumpBuildWeeks, 0, 0, true, 0, 0, 0),
+            MainGameBuildingId.OutdoorFarm => new(id, "Outdoor Farm", OutdoorFarmBuildWeeks, 0, 0, false, 0, 0, 0),
             _ => new(MainGameBuildingId.None, "", 0, 0, 0, false, 0, 0, 0)
         };
 
@@ -479,6 +489,7 @@ namespace GameDevTV.RTS.MainGame
             MainGameBuildingId.WasteRecycler => 8f,
             MainGameBuildingId.ModerateHeater => 8f,
             MainGameBuildingId.WaterPump => 8f,
+            MainGameBuildingId.OutdoorFarm => 6f,
             _ => 0f
         };
 
@@ -532,6 +543,7 @@ namespace GameDevTV.RTS.MainGame
             MainGameBuildingId.WasteRecycler => WasteRecyclerMineralCost,
             MainGameBuildingId.ModerateHeater => ModerateHeaterMineralCost,
             MainGameBuildingId.WaterPump => WaterPumpMineralCost,
+            MainGameBuildingId.OutdoorFarm => OutdoorFarmMineralCost,
             _ => 0
         };
 
@@ -596,6 +608,7 @@ namespace GameDevTV.RTS.MainGame
             || id == MainGameBuildingId.Greenhouse
             || id == MainGameBuildingId.Commons
             || id == MainGameBuildingId.ModerateHeater
-            || id == MainGameBuildingId.WaterPump;
+            || id == MainGameBuildingId.WaterPump
+            || id == MainGameBuildingId.OutdoorFarm;
     }
 }

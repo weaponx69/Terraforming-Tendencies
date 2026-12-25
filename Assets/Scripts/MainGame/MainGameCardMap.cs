@@ -100,6 +100,11 @@ namespace GameDevTV.RTS.MainGame
                 id = MainGameBuildingId.WaterPump;
                 return true;
             }
+            if (n.IndexOf("Outdoor Farm", StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                id = MainGameBuildingId.OutdoorFarm;
+                return true;
+            }
             // PK 26: research-tree buildings before the generic checks below.
             if (n.IndexOf("Science Lab", StringComparison.OrdinalIgnoreCase) >= 0)
             {

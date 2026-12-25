@@ -549,6 +549,7 @@ namespace GameDevTV.RTS.MainGame
                 MainGameBuildingId.WasteRecycler => $"+{MainGameData.WasteRecyclerPerDay} waste a day while powered", // PK item 67
                 MainGameBuildingId.ModerateHeater => $"+{ModerateHeaterHeatFor(t):0.0}°C warming target while powered ({MainGameData.ModerateHeaterPowerKw} kW)", // M85
                 MainGameBuildingId.WaterPump => $"+{WaterPumpMeltFor(t):0.00}% meltwater/shift while staffed & powered", // M86
+                MainGameBuildingId.OutdoorFarm => $"{MainGameData.OutdoorFarmRationsPerWeek + MainGameData.OutdoorFarmUpgradeMeals * ClampedTier(t.UpgradeTier)} meals at Trained baseline (0 kW, +{MainGameData.OutdoorFarmPlantCoverPerYear:0.00}% plants/yr)", // HGW-340
                 _ => "tier " + t.UpgradeTier
             };
         }

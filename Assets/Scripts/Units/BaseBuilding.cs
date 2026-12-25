@@ -377,6 +377,8 @@ namespace GameDevTV.RTS.Units
                 ColonyBuildingMeshLibrary.ApplyModerateHeater(gameObject);
             else if (n.IndexOf("Water Pump", System.StringComparison.OrdinalIgnoreCase) >= 0)
                 ColonyBuildingMeshLibrary.ApplyWaterPump(gameObject);
+            else if (n.IndexOf("Outdoor Farm", System.StringComparison.OrdinalIgnoreCase) >= 0)
+                ColonyBuildingMeshLibrary.ApplyOutdoorFarm(gameObject);
         }
 
         /// <summary>PK item 67: true for the dedicated Waste Recycler definition.</summary>

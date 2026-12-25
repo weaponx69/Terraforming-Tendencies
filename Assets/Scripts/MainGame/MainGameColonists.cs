@@ -575,6 +575,7 @@ namespace GameDevTV.RTS.MainGame
         public static bool IsEmergencySurvivalBuild(MainGameBuildingId id) => id switch
         {
             MainGameBuildingId.Greenhouse => true,  // food
+            MainGameBuildingId.OutdoorFarm => true, // food (HGW-340)
             MainGameBuildingId.Aquifer => true,     // water
             MainGameBuildingId.Solar => true,       // power
             MainGameBuildingId.WindTurbine => true, // power
@@ -592,6 +593,7 @@ namespace GameDevTV.RTS.MainGame
         {
             MainGameBuildingId.Oxygen => ColonistTrait.Engineer,
             MainGameBuildingId.Greenhouse => ColonistTrait.Grower | ColonistTrait.Generalist,
+            MainGameBuildingId.OutdoorFarm => ColonistTrait.Grower | ColonistTrait.Generalist,
             MainGameBuildingId.RegolithProcessor => RegolithOperator,
             MainGameBuildingId.Co2Collector => Co2Operator,
             MainGameBuildingId.ScienceLab => LabOperator,
@@ -843,6 +845,7 @@ namespace GameDevTV.RTS.MainGame
             PromoteQualifiedOverSubstitutes(); // Brian 2026-12-20: qualified colonists stay preferred
             StaffOperators(MainGameBuildingId.Oxygen);
             StaffOperators(MainGameBuildingId.Greenhouse);
+            StaffOperators(MainGameBuildingId.OutdoorFarm);
             StaffOperators(MainGameBuildingId.WaterPump);
             StaffHydroRack();
             TryCrewHydroFit(log);
@@ -1169,6 +1172,28 @@ namespace GameDevTV.RTS.MainGame
                 Rations += made;
                 RationsMadeThisWeek += made;
                 log.Add($"+{made} rations from the Greenhouse.");
+            }
+            // HGW-340: Open-air Outdoor Farm harvest (no power needed; requires viable outdoor conditions).
+            StaffOperators(MainGameBuildingId.OutdoorFarm);
+            int farmMade = 0;
+            foreach (var t in Board.Tiles)
+            {
+                if (t.Building != MainGameBuildingId.OutdoorFarm || t.Broken) continue;
+                if (!OutdoorFarmViable) { log.Add("Outdoor Farm dormant — needs outdoor plants, clean soil and liquid water."); continue; }
+                var op = FirstCrew(t.Index, ColonistState.Operating);
+                if (op == null)
+                {
+                    log.Add("Outdoor Farm idle — no Grower on shift.");
+                    continue;
+                }
+                if (!crewWorking) continue;
+                farmMade += SliceF("farm:" + t.Index, OutdoorFarmYieldFor(op, t.UpgradeTier) * GreenhouseCoverSpeed(op, t.Index) * BypassOutputFactor(t) * EraOutputMultiplier(t));
+            }
+            if (farmMade > 0)
+            {
+                Rations += farmMade;
+                RationsMadeThisWeek += farmMade;
+                log.Add($"+{farmMade} rations from the Outdoor Farm.");
             }
             HarvestHydroRack(log, crewWorking);
 
@@ -1677,6 +1702,43 @@ namespace GameDevTV.RTS.MainGame
         {
             foreach (string text in TakeNewAlerts(3))
                 log.Add("Heads up: " + text);
+        }
+
+        public static int OutdoorFarmYieldForTrait(ColonistTrait trait, int skill, int tier = 0)
+        {
+            int s = Math.Clamp(skill, MainGameData.ColonistSkillRookie, MainGameData.ColonistSkillExpert);
+            int grower = (MainGameData.OutdoorFarmRationsPerWeek + MainGameData.OutdoorFarmUpgradeMeals * Math.Max(0, tier)) * s / 2;
+            if ((trait & ColonistTrait.Grower) != 0) return grower;
+            return (grower + 1) / 2;
+        }
+
+        public static int OutdoorFarmYieldFor(MainGameColonist c, int tier = 0) =>
+            c == null ? 0 : OutdoorFarmYieldForTrait(c.Traits, c.Skill, tier);
+
+        int ForecastOutdoorFarmYield()
+        {
+            if (!ColonistsWorking || !OutdoorFarmViable) return 0;
+            bool growerFree = false, generalistFree = false, otherFree = false;
+            foreach (var c in Roster)
+            {
+                if (!CanTakeNewJob(c)) continue;
+                if (c.Has(ColonistTrait.Grower)) growerFree = true;
+                else if (c.Has(ColonistTrait.Generalist)) generalistFree = true;
+                else otherFree = true;
+            }
+            int yield = 0;
+            foreach (var t in Board.Tiles)
+            {
+                if (t.Building != MainGameBuildingId.OutdoorFarm || t.Broken) continue;
+                var op = FirstCrew(t.Index, ColonistState.Operating);
+                int before = yield;
+                if (op != null) yield += OutdoorFarmYieldFor(op, t.UpgradeTier);
+                else if (growerFree) { yield += OutdoorFarmYieldForTrait(ColonistTrait.Grower, MainGameData.ColonistSkillTrained, t.UpgradeTier); growerFree = false; }
+                else if (generalistFree) { yield += OutdoorFarmYieldForTrait(ColonistTrait.Generalist, MainGameData.ColonistSkillTrained, t.UpgradeTier); generalistFree = false; }
+                else if (otherFree) { yield += OutdoorFarmYieldForTrait(ColonistTrait.Generalist, MainGameData.ColonistSkillTrained, t.UpgradeTier); otherFree = false; }
+                yield = before + (int)System.Math.Floor((yield - before) * BypassOutputFactor(t) * EraOutputMultiplier(t));
+            }
+            return yield;
         }
 
         int ForecastGreenhouseYield(bool ignorePower = false)

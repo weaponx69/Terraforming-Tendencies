@@ -5,6 +5,14 @@ using UnityEngine;
 
 namespace GameDevTV.RTS.MainGame
 {
+    /// <summary>HGW-340: Progressive outdoor spacesuit stages tied to live Martian atmosphere.</summary>
+    public enum AtmosphereSuitStage
+    {
+        FullEvaSpacesuit = 0, // Stage 0: < 0.10 atm or < -10°C — full pressurized EVA suit, helmet, visor, life-support pack
+        BreatherMaskGear = 1, // Stage 1: >= 0.10 atm & >= -10°C (O2 < 16% or < 0.65 atm) — light thermal/work gear + compact breather mask
+        Shirtsleeve = 2       // Stage 2: >= 0.65 atm, >= 0°C & >= 16% O2 — normal colony workwear, no helmet or spacesuit outdoors
+    }
+
     /// <summary>Planetary projects (PK item 18 phases 2–7, approved Brian t680s2531). Each maps to a real proposed method.</summary>
     public enum MainGamePlanetProject
     {
@@ -170,6 +178,13 @@ namespace GameDevTV.RTS.MainGame
         public const float WinPlantCover = 70f;
         /// <summary>Breathable: at least 16% O2 of ~1 atm air (an O2 partial pressure of about 0.16 atm). TBD.</summary>
         public const float BreathableOxygen = 16f;
+
+        // HGW-340: Gradual 3-stage spacesuit transition thresholds as Mars becomes habitable.
+        public const float BreatherSuitMinAtm = 0.10f;
+        public const float BreatherSuitMinTempC = -10f;
+        public const float ShirtsleeveMinAtm = 0.65f;
+        public const float ShirtsleeveMinTempC = 0f;
+        public const float ShirtsleeveMinO2 = BreathableOxygen;
 
         // Stage 3 mining & local industry goal (realistic terraforming path, approved Brian 2026-12-19).
         public const float MiningGoalMaterials = 100f;
@@ -819,6 +834,81 @@ namespace GameDevTV.RTS.MainGame
             PlanetTemperature + 0.0001f >= 0f && PlanetAtmosphere + 0.00001f >= MainGameWorksData.ArmstrongAtm;
         public bool Breathable => PlanetOxygen + 0.0001f >= MainGameWorksData.BreathableOxygen
             && PlanetAtmosphere + 0.0001f >= MainGameWorksData.WinAtmosphere;
+
+        // ── HGW-340: Progressive Atmosphere Suit Stages ────────────────────
+        /// <summary>Highest atmosphere suit milestone already announced (0 = EVA only, 1 = Breather Mask, 2 = Shirtsleeve).</summary>
+        public int SuitStageAnnounced { get; internal set; }
+
+        public AtmosphereSuitStage CurrentSuitStage
+        {
+            get
+            {
+                if (PlanetAtmosphere + 0.0001f >= MainGameWorksData.ShirtsleeveMinAtm
+                    && PlanetTemperature + 0.0001f >= MainGameWorksData.ShirtsleeveMinTempC
+                    && PlanetOxygen + 0.0001f >= MainGameWorksData.ShirtsleeveMinO2)
+                    return AtmosphereSuitStage.Shirtsleeve;
+                if (PlanetAtmosphere + 0.0001f >= MainGameWorksData.BreatherSuitMinAtm
+                    && PlanetTemperature + 0.0001f >= MainGameWorksData.BreatherSuitMinTempC)
+                    return AtmosphereSuitStage.BreatherMaskGear;
+                return AtmosphereSuitStage.FullEvaSpacesuit;
+            }
+        }
+
+        /// <summary>
+        /// Colony O2 life-support multiplier by outdoor atmosphere stage:
+        /// Stage 0 (Full EVA) = 100%, Stage 1 (Breather Mask) = 55%, Stage 2 (Shirtsleeve breathable) = 0%.
+        /// </summary>
+        public float SuitOxygenDrainFactor => CurrentSuitStage switch
+        {
+            AtmosphereSuitStage.Shirtsleeve => 0f,
+            AtmosphereSuitStage.BreatherMaskGear => 0.55f,
+            _ => 1f
+        };
+
+        /// <summary>
+        /// Gradual per-colonist suit transition as Mars crosses atmospheric thresholds, so crew members
+        /// visibly adopt breather gear and later shirtsleeve workwear progressively in real time.
+        /// </summary>
+        public AtmosphereSuitStage EffectiveSuitStageForColonist(int colonistId)
+        {
+            float stagger = ((uint)(colonistId * 2654435761u) % 100u) / 100f;
+            float s2Atm = MainGameWorksData.ShirtsleeveMinAtm + stagger * 0.07f;
+            float s2Temp = MainGameWorksData.ShirtsleeveMinTempC + stagger * 2.0f;
+            float s2O2 = MainGameWorksData.ShirtsleeveMinO2 + stagger * 1.2f;
+            if (PlanetAtmosphere + 0.0001f >= s2Atm
+                && PlanetTemperature + 0.0001f >= s2Temp
+                && PlanetOxygen + 0.0001f >= s2O2)
+                return AtmosphereSuitStage.Shirtsleeve;
+
+            float s1Atm = MainGameWorksData.BreatherSuitMinAtm + stagger * 0.04f;
+            float s1Temp = MainGameWorksData.BreatherSuitMinTempC + stagger * 3.0f;
+            if (PlanetAtmosphere + 0.0001f >= s1Atm
+                && PlanetTemperature + 0.0001f >= s1Temp)
+                return AtmosphereSuitStage.BreatherMaskGear;
+
+            return AtmosphereSuitStage.FullEvaSpacesuit;
+        }
+
+        void CheckAtmosphereSuitMilestones(List<string> log, List<string> parts)
+        {
+            var stage = CurrentSuitStage;
+            if (stage >= AtmosphereSuitStage.BreatherMaskGear && SuitStageAnnounced < 1)
+            {
+                SuitStageAnnounced = 1;
+                string note = "Atmosphere milestone: Mars air passed 0.10 atm & -10°C — colonists are transitioning from bulky EVA spacesuits to thermal workwear with compact breather masks (colony O2 drain -45%).";
+                LastTerraformNote = note;
+                log?.Add(note);
+                parts?.Add("breather-mask habitable");
+            }
+            if (stage >= AtmosphereSuitStage.Shirtsleeve && SuitStageAnnounced < 2)
+            {
+                SuitStageAnnounced = 2;
+                string note = "Atmosphere milestone: Mars air is now breathable (0.65+ atm, 0°C+, 16%+ O2) — colonists can work outside in shirtsleeve colony clothes with no helmets or spacesuits (colony O2 drain eliminated).";
+                LastTerraformNote = note;
+                log?.Add(note);
+                parts?.Add("shirtsleeve breathable");
+            }
+        }
         public float AtmosphericLossPerYear =>
             PlanetAtmosphere * MainGameWorksData.LossPerYear * (MagneticShieldOnline ? MainGameWorksData.ShieldLossFactor : 1f);
         public float AtmosphericLossPerShift =>
@@ -1110,6 +1200,7 @@ namespace GameDevTV.RTS.MainGame
             PlanetMaterialsMined = 0f;
             SoilCleaned = 0f;
             LivingPlanetWon = false;
+            SuitStageAnnounced = 0;
             LivingPlanetCelebrated = false;
             FloodWarned = false;
             Flooded = false;
@@ -1546,7 +1637,19 @@ namespace GameDevTV.RTS.MainGame
                 if (parts != null && PlantCover > before + 0.005f) parts.Add($"+{PlantCover - before:0.00}% plants");
             }
 
-            float o2 = OxygenGainPerYear() * dtYears;
+            int activeFarms = OutdoorFarmActiveCountHere;
+            if (activeFarms > 0 && dtYears > 0f)
+            {
+                float farmCover = activeFarms * MainGameData.OutdoorFarmPlantCoverPerYear * dtYears;
+                if (farmCover > 0f && PlantCover < MainGameWorksData.CoverCap)
+                {
+                    float beforeF = PlantCover;
+                    PlantCover = Math.Min(MainGameWorksData.CoverCap, PlantCover + farmCover);
+                    if (parts != null && PlantCover > beforeF + 0.005f) parts.Add($"+{PlantCover - beforeF:0.00}% farm crops");
+                }
+            }
+
+            float o2 = (OxygenGainPerYear() + activeFarms * MainGameData.OutdoorFarmOxygenPerYear) * dtYears;
             if (o2 > 0f)
             {
                 PlanetOxygen = Math.Min(MainGameWorksData.OxygenCap, PlanetOxygen + o2);
@@ -1566,6 +1669,7 @@ namespace GameDevTV.RTS.MainGame
                 }
             }
             whyAirAfter = PlanetAtmosphere;
+            CheckAtmosphereSuitMilestones(log, parts);
             CheckFlood(log, parts);
         }
 

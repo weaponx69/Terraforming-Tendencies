@@ -878,6 +878,12 @@ namespace GameDevTV.RTS.Player
                     if (pc != null && pc.buildingToUnlock != null) BlueprintDraftManager.RegisterBuildingSO(pc.buildingToUnlock);
                     if (pc != null && !next.Contains(pc)) next.Add(pc);
                 }
+                if (colony.OutdoorFarmUnlocked)
+                {
+                    var fc = MainGameExploitBuildings.CardFor(MainGameBuildingId.OutdoorFarm);
+                    if (fc != null && fc.buildingToUnlock != null) BlueprintDraftManager.RegisterBuildingSO(fc.buildingToUnlock);
+                    if (fc != null && !next.Contains(fc)) next.Add(fc);
+                }
             }
 
             // Typed mines for Survey-uncovered deposits (individual resources).
@@ -982,6 +988,7 @@ namespace GameDevTV.RTS.Player
             MainGameBuildingId.WasteRecycler => EnsureStarterCardSafe<UnlockBuildingCardSO>("Cards/WasteRecyclerCard"),
             MainGameBuildingId.ModerateHeater => MainGameExploitBuildings.CardFor(MainGameBuildingId.ModerateHeater),
             MainGameBuildingId.WaterPump => MainGameExploitBuildings.CardFor(MainGameBuildingId.WaterPump),
+            MainGameBuildingId.OutdoorFarm => MainGameExploitBuildings.CardFor(MainGameBuildingId.OutdoorFarm),
             _ => null
         };
 

@@ -35,6 +35,16 @@ namespace GameDevTV.RTS.MainGame
         /// <summary>Jumpsuit only while inside a pressurized interior (the Starship deck, or HGW-168 an open building cutaway); EVA suit everywhere else.</summary>
         public static bool WearsJumpsuit(bool inShip, bool inBuilding = false) => inShip || inBuilding;
 
+        /// <summary>HGW-340: Colonists wear fitted workwear indoors OR outdoors once Mars reaches Stage 1 (Breather Mask) or Stage 2 (Shirtsleeve).</summary>
+        public static bool WearsJumpsuitForAtmosphere(bool inShip, bool inBuilding, AtmosphereSuitStage outdoorStage) =>
+            inShip || inBuilding || outdoorStage != AtmosphereSuitStage.FullEvaSpacesuit;
+
+        /// <summary>HGW-340: Stage 1 outdoor breather mask + slim rebreather pack (never worn indoors).</summary>
+        public static bool WearsBreatherMask(bool inShip, bool inBuilding, AtmosphereSuitStage outdoorStage) =>
+            !inShip && !inBuilding && outdoorStage == AtmosphereSuitStage.BreatherMaskGear;
+
+        static Material breatherBodyMat, breatherFilterMat, breatherIndicatorMat;
+
         static Mesh capsule, sphere, cube;
         static Material[] suit, accent, skin, hair;
         static Material boot;
@@ -226,8 +236,68 @@ namespace GameDevTV.RTS.MainGame
         }
 
         /// <summary>
+        /// HGW-340: Build compact Stage 1 breather mask / respirator (on "head" bone) and slim back rebreather pack
+        /// (on "spine" bone) so colonists visibly transition out of bulky EVA suits before shirtsleeve air is reached.
+        /// </summary>
+        public static List<Renderer> BuildBreatherGear(Transform body, Material baseMat)
+        {
+            var parts = new List<Renderer>(6);
+            if (body == null) return parts;
+            EnsureAssets(baseMat);
+            breatherBodyMat ??= Mat(baseMat, new Color(0.14f, 0.16f, 0.20f), "BreatherBody", 0.45f);
+            breatherFilterMat ??= Mat(baseMat, new Color(0.32f, 0.36f, 0.42f), "BreatherFilter", 0.50f);
+            breatherIndicatorMat ??= Mat(baseMat, new Color(0.22f, 0.72f, 0.86f), "BreatherStatus", 0.65f);
+
+            Transform head = null, spine = null;
+            foreach (var t in body.GetComponentsInChildren<Transform>(true))
+            {
+                if (head == null && t.name == "head") head = t;
+                else if (spine == null && t.name == "spine") spine = t;
+            }
+
+            void AddPart(Transform bone, string partName, Mesh mesh, Material mat, Vector3 pos, Vector3 scale)
+            {
+                if (bone == null || mesh == null || mat == null) return;
+                var go = new GameObject("Breather_" + partName);
+                go.layer = bone.gameObject.layer;
+                go.transform.SetParent(bone, false);
+                go.transform.localPosition = pos;
+                go.transform.localRotation = Quaternion.identity;
+                go.transform.localScale = scale;
+                go.AddComponent<MeshFilter>().sharedMesh = mesh;
+                var r = go.AddComponent<MeshRenderer>();
+                r.sharedMaterial = mat;
+                r.shadowCastingMode = ShadowCastingMode.Off;
+                r.receiveShadows = false;
+                r.lightProbeUsage = LightProbeUsage.Off;
+                r.reflectionProbeUsage = ReflectionProbeUsage.Off;
+                r.enabled = false;
+                parts.Add(r);
+            }
+
+            // Compact lower-face respirator cup, dual side filter pods, and head strap on the head bone.
+            AddPart(head, "MaskCup", capsule, breatherBodyMat, new Vector3(0f, 0.115f, 0.095f), new Vector3(0.105f, 0.075f, 0.072f));
+            AddPart(head, "FilterL", sphere, breatherFilterMat, new Vector3(-0.066f, 0.105f, 0.076f), new Vector3(0.046f, 0.052f, 0.052f));
+            AddPart(head, "FilterR", sphere, breatherFilterMat, new Vector3( 0.066f, 0.105f, 0.076f), new Vector3(0.046f, 0.052f, 0.052f));
+            AddPart(head, "MaskStrap", cube, breatherBodyMat, new Vector3(0f, 0.132f, 0.005f), new Vector3(0.212f, 0.020f, 0.212f));
+
+            // Slim upper-back thermal/O2 micro-rebreather pack (noticeably sleeker than full EVA backpack).
+            AddPart(spine, "RebreatherPack", cube, breatherBodyMat, new Vector3(0f, 0.23f, -0.130f), new Vector3(0.175f, 0.215f, 0.088f));
+            AddPart(spine, "RebreatherStrip", cube, breatherIndicatorMat, new Vector3(0f, 0.28f, -0.176f), new Vector3(0.085f, 0.026f, 0.018f));
+            return parts;
+        }
+
+        public static void ApplyBreatherGear(List<Renderer> breatherParts, bool shown, bool wearMask)
+        {
+            if (breatherParts == null) return;
+            bool on = shown && wearMask;
+            for (int i = 0; i < breatherParts.Count; i++)
+                if (breatherParts[i] != null && breatherParts[i].enabled != on) breatherParts[i].enabled = on;
+        }
+
+        /// <summary>
         /// Show the right look. <paramref name="suitRenderer"/> keeps its enabled flag (the colonist's shown/hidden
-        /// state); only whether it draws changes. Jumpsuit parts draw only while shown and indoors.
+        /// state); only whether it draws changes. Jumpsuit parts draw when shown and wearing jumpsuits/workwear.
         /// </summary>
         public static void Apply(Renderer suitRenderer, List<Renderer> parts, bool shown, bool indoor)
         {

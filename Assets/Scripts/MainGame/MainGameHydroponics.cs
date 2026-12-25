@@ -658,7 +658,7 @@ namespace GameDevTV.RTS.MainGame
             return total;
         }
 
-        public int ForecastFoodYield(bool ignorePower = false) => ForecastGreenhouseYield(ignorePower) + ForecastHydroYield(ignorePower);
+        public int ForecastFoodYield(bool ignorePower = false) => ForecastGreenhouseYield(ignorePower) + ForecastOutdoorFarmYield() + ForecastHydroYield(ignorePower);
 
         public int HarvestHydroRack(List<string> log, bool crewWorking)
         {

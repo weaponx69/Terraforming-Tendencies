@@ -1297,7 +1297,9 @@ namespace GameDevTV.RTS.MainGame
         public int O2Need()
         {
             if (Colonists <= 0) return 0;
-            return (int)Math.Ceiling(Colonists * MainGameData.O2PerColonist);
+            float factor = SuitOxygenDrainFactor;
+            if (factor <= 0f) return 0;
+            return Math.Max(1, (int)Math.Ceiling(Colonists * MainGameData.O2PerColonist * factor));
         }
 
         public double O2Runway()

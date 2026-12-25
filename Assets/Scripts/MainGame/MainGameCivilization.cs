@@ -127,6 +127,7 @@ namespace GameDevTV.RTS.MainGame
                 MainGameBuildingId.Habitat => 85f,
                 MainGameBuildingId.Commons => 85f,
                 MainGameBuildingId.ScienceLab => 80f,
+                MainGameBuildingId.OutdoorFarm => 80f,
                 MainGameBuildingId.Greenhouse => 75f,
                 MainGameBuildingId.Oxygen => 75f,
                 MainGameBuildingId.RegolithProcessor => 75f,
@@ -901,6 +902,7 @@ namespace GameDevTV.RTS.MainGame
             snap.lawEcology = (int)ActiveEcologyLaw;
             snap.lawCulture = (int)ActiveCultureLaw;
             snap.institutionsMask = (int)UnlockedInstitutions;
+            snap.suitStageAnnounced = SuitStageAnnounced;
             snap.lastCivilizationNote = LastCivilizationNote ?? "";
         }
 
@@ -925,6 +927,7 @@ namespace GameDevTV.RTS.MainGame
             ActiveEcologyLaw = (EcologyLaw)Math.Clamp(snap.lawEcology, 0, 2);
             ActiveCultureLaw = (CultureLaw)Math.Clamp(snap.lawCulture, 0, 3);
             UnlockedInstitutions = (MartianInstitutionFlags)snap.institutionsMask;
+            SuitStageAnnounced = Math.Clamp(snap.suitStageAnnounced, 0, 2);
             LastCivilizationNote = snap.lastCivilizationNote ?? "";
         }
     }

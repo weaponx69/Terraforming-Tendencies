@@ -208,6 +208,7 @@ namespace GameDevTV.RTS.UI.Components
                     GameDevTV.RTS.MainGame.MainGameBuildingId.GhgFactory => GameDevTV.RTS.MainGame.MainGameColony.GhgFactoryBadgeText(),
                     GameDevTV.RTS.MainGame.MainGameBuildingId.ModerateHeater => GameDevTV.RTS.MainGame.MainGameColony.ModerateHeaterBadgeText(),
                     GameDevTV.RTS.MainGame.MainGameBuildingId.WaterPump => GameDevTV.RTS.MainGame.MainGameColony.WaterPumpBadgeText(),
+                    GameDevTV.RTS.MainGame.MainGameBuildingId.OutdoorFarm => GameDevTV.RTS.MainGame.MainGameColony.OutdoorFarmBadgeText(),
                     GameDevTV.RTS.MainGame.MainGameBuildingId.Habitat => $"+{GameDevTV.RTS.MainGame.MainGameData.Get(GameDevTV.RTS.MainGame.MainGameBuildingId.Habitat).Beds}\nBEDS",
                     _ => null
                 };
@@ -831,6 +832,7 @@ namespace GameDevTV.RTS.UI.Components
                 if (tTipId == GameDevTV.RTS.MainGame.MainGameBuildingId.GhgFactory) return GameDevTV.RTS.MainGame.MainGameColony.GhgFactoryCardText();
                 if (tTipId == GameDevTV.RTS.MainGame.MainGameBuildingId.ModerateHeater) return GameDevTV.RTS.MainGame.MainGameColony.ModerateHeaterCardText();
                 if (tTipId == GameDevTV.RTS.MainGame.MainGameBuildingId.WaterPump) return GameDevTV.RTS.MainGame.MainGameColony.WaterPumpCardText();
+                if (tTipId == GameDevTV.RTS.MainGame.MainGameBuildingId.OutdoorFarm) return GameDevTV.RTS.MainGame.MainGameColony.OutdoorFarmCardText(GameDevTV.RTS.MainGame.MainGameController.Instance?.Colony);
             }
 
             string tooltipText = command.Name + "\n";

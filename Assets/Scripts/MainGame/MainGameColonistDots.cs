@@ -145,8 +145,11 @@ namespace GameDevTV.RTS.MainGame
             public int HoldVer = -1;
             public int ShipVer;
             public bool ShipFaced;
-            public List<Renderer> SuitParts;   // PK 42D v2: indoor jumpsuit parts on the bones
+            public List<Renderer> SuitParts;     // PK 42D v2: indoor jumpsuit / colony workwear parts on the bones
             public bool JumpsuitOn;
+            public List<Renderer> BreatherParts; // HGW-340: Stage 1 compact breather mask & slim rebreather pack
+            public bool BreatherOn;
+            public AtmosphereSuitStage OutdoorSuitStage;
             // HGW-168: drawn inside an open building cutaway (interior spot index, and which opening it was picked for).
             public bool InHab;
             public int HabSpot = -1, HabSerial = -1;
@@ -428,6 +431,7 @@ namespace GameDevTV.RTS.MainGame
             TickBrains(colony);
             UpdateShipInterior(dt);
             UpdateBuildingInterior(dt); // HGW-168
+            SyncAtmosphereSuits(colony); // HGW-340: gradual 3-stage outdoor suit transition
             if (dt <= 0f) return;
             PrepareSteering();
             // Only walking dots need per-frame work; settled dots keep the position and visibility RefreshTargets gave them.
@@ -873,16 +877,48 @@ namespace GameDevTV.RTS.MainGame
         }
 
 
-        /// <summary>PK 42D v2: jumpsuit aboard, EVA suit outside (parts built on first use).</summary>
+        /// <summary>
+        /// PK 42D v2 + HGW-340: fitted jumpsuit indoors, and progressive 3-stage outdoor transition
+        /// (Stage 0 Full EVA -> Stage 1 Light Thermal Workwear + Breather Mask -> Stage 2 Shirtsleeve).
+        /// </summary>
         static void SetJumpsuit(Dot d, bool on)
         {
             if (d.Body == null || d.R == null) return;
-            if (on && d.SuitParts == null)
-                d.SuitParts = ColonistJumpsuit.Build(d.Body, d.ColonistId, d.R.sharedMaterials.Length > 0 ? d.R.sharedMaterials[0] : null);
-            bool want = on && ColonistJumpsuit.WearsJumpsuit(d.InShip, d.InHab);
-            if (want == d.JumpsuitOn && (d.SuitParts == null || d.SuitParts.Count == 0 || d.SuitParts[0] == null || d.SuitParts[0].enabled == (want && d.R.enabled))) return;
-            d.JumpsuitOn = want;
-            ColonistJumpsuit.Apply(d.R, d.SuitParts, d.R.enabled, want);
+            bool wantJumpsuit = on
+                ? ColonistJumpsuit.WearsJumpsuitForAtmosphere(d.InShip, d.InHab, d.OutdoorSuitStage)
+                : ColonistJumpsuit.WearsJumpsuitForAtmosphere(false, false, d.OutdoorSuitStage);
+            bool wantBreather = ColonistJumpsuit.WearsBreatherMask(d.InShip, d.InHab, d.OutdoorSuitStage);
+            var baseMat = d.R.sharedMaterials.Length > 0 ? d.R.sharedMaterials[0] : null;
+            if (wantJumpsuit && d.SuitParts == null)
+                d.SuitParts = ColonistJumpsuit.Build(d.Body, d.ColonistId, baseMat);
+            if (wantBreather && d.BreatherParts == null)
+                d.BreatherParts = ColonistJumpsuit.BuildBreatherGear(d.Body, baseMat);
+
+            bool suitSynced = wantJumpsuit == d.JumpsuitOn
+                && (d.SuitParts == null || d.SuitParts.Count == 0 || d.SuitParts[0] == null || d.SuitParts[0].enabled == (wantJumpsuit && d.R.enabled));
+            bool breatherSynced = wantBreather == d.BreatherOn
+                && (d.BreatherParts == null || d.BreatherParts.Count == 0 || d.BreatherParts[0] == null || d.BreatherParts[0].enabled == (wantBreather && d.R.enabled));
+            if (suitSynced && breatherSynced) return;
+
+            d.JumpsuitOn = wantJumpsuit;
+            d.BreatherOn = wantBreather;
+            ColonistJumpsuit.Apply(d.R, d.SuitParts, d.R.enabled, wantJumpsuit);
+            ColonistJumpsuit.ApplyBreatherGear(d.BreatherParts, d.R.enabled, wantBreather);
+        }
+
+        void SyncAtmosphereSuits(MainGameColony colony)
+        {
+            if (colony == null) return;
+            foreach (var d in dots.Values)
+            {
+                if (d.Body == null || d.R == null) continue;
+                var stage = colony.EffectiveSuitStageForColonist(d.ColonistId);
+                d.OutdoorSuitStage = stage;
+                bool wantJumpsuit = ColonistJumpsuit.WearsJumpsuitForAtmosphere(d.InShip, d.InHab, stage);
+                bool wantBreather = ColonistJumpsuit.WearsBreatherMask(d.InShip, d.InHab, stage);
+                if (wantJumpsuit != d.JumpsuitOn || wantBreather != d.BreatherOn)
+                    SetJumpsuit(d, wantJumpsuit);
+            }
         }
 
         /// <summary>Wearing the indoor jumpsuit right now (tests and diagnostics).</summary>
@@ -2202,6 +2238,7 @@ namespace GameDevTV.RTS.MainGame
             {
                 d.R.enabled = shown;
                 if (d.SuitParts != null) ColonistJumpsuit.Apply(d.R, d.SuitParts, shown, d.JumpsuitOn);
+                if (d.BreatherParts != null) ColonistJumpsuit.ApplyBreatherGear(d.BreatherParts, shown, d.BreatherOn);
                 SyncScanner(d);
                 SyncWorkProps(d);
             }

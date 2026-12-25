@@ -149,6 +149,8 @@ namespace GameDevTV.RTS.MainGame
                     GameDevTV.RTS.Units.ColonyBuildingMeshLibrary.ApplyModerateHeater(gameObject); // M85
                 else if (bName.IndexOf("Water Pump", System.StringComparison.OrdinalIgnoreCase) >= 0)
                     GameDevTV.RTS.Units.ColonyBuildingMeshLibrary.ApplyWaterPump(gameObject); // M86
+                else if (bName.IndexOf("Outdoor Farm", System.StringComparison.OrdinalIgnoreCase) >= 0)
+                    GameDevTV.RTS.Units.ColonyBuildingMeshLibrary.ApplyOutdoorFarm(gameObject); // HGW-340
             }
             ApplyHaul();
             ConstructionScaffold.Ensure(transform);
@@ -545,6 +547,8 @@ namespace GameDevTV.RTS.MainGame
                                 GameDevTV.RTS.Units.ColonyBuildingMeshLibrary.ApplyModerateHeater(building.gameObject); // M85
                             else if (bName.IndexOf("Water Pump", System.StringComparison.OrdinalIgnoreCase) >= 0)
                                 GameDevTV.RTS.Units.ColonyBuildingMeshLibrary.ApplyWaterPump(building.gameObject); // M86
+                            else if (bName.IndexOf("Outdoor Farm", System.StringComparison.OrdinalIgnoreCase) >= 0)
+                                GameDevTV.RTS.Units.ColonyBuildingMeshLibrary.ApplyOutdoorFarm(building.gameObject); // HGW-340
                         }
                     }
                     finally

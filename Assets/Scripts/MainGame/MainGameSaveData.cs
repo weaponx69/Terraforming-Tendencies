@@ -417,6 +417,8 @@ namespace GameDevTV.RTS.MainGame
         public int lawEcology;
         public int lawCulture;
         public int institutionsMask;
+        // HGW-340: highest announced atmosphere suit stage (0 = EVA, 1 = Breather Mask, 2 = Shirtsleeve). Older saves default to 0.
+        public int suitStageAnnounced;
         public string lastCivilizationNote = "";
 
         // Research

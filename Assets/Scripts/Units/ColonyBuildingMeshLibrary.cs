@@ -43,6 +43,7 @@ namespace GameDevTV.RTS.Units
                 case "Waste Recycler": WasteRecycler(d); break; // PK item 67
                 case "Moderate Heater": ModerateHeater(d); break; // M85
                 case "Water Pump": WaterPump(d); break; // M86
+                case "Outdoor Farm": OutdoorFarm(d); break; // HGW-340
                 case "Carbon Dioxide Import Laser": ImportLaser(d); break;
                 case "Atmospheric Condenser":
                 case "Sabatier Plant": Condenser(d); break;
@@ -332,11 +333,102 @@ namespace GameDevTV.RTS.Units
             d.Cylinder(new Vector3(1.28f, 1.22f, 0.72f), 0.05f, 0.16f, 8, Vector3.up, Glass);
         }
 
+        /// <summary>
+        /// HGW-340: Outdoor Farm — grounded hard-sci-fi open-air Martian agricultural plot:
+        /// dark steel perimeter curb, 4 raised cultivated loam soil beds, drip-irrigation header tank & lines,
+        /// solar moisture sensor, and dense green crop rows rising directly from the soil (no floating parts).
+        /// </summary>
+        static void OutdoorFarm(Draft d)
+        {
+            // Grounded low-profile galvanized steel perimeter curb (fits neatly inside 1.82m hex half-size).
+            d.Box(new Vector3(0f, 0.05f, -1.58f), new Vector3(3.36f, 0.10f, 0.12f), Steel);
+            d.Box(new Vector3(0f, 0.05f,  1.58f), new Vector3(3.36f, 0.10f, 0.12f), Steel);
+            d.Box(new Vector3(-1.62f, 0.05f, 0f), new Vector3(0.12f, 0.10f, 3.04f), Steel);
+            d.Box(new Vector3( 1.62f, 0.05f, 0f), new Vector3(0.12f, 0.10f, 3.04f), Steel);
+
+            // Corner anchor posts grounded at y = 0.
+            float[] cx = { -1.58f, 1.58f };
+            float[] cz = { -1.54f, 1.54f };
+            for (int ix = 0; ix < 2; ix++)
+            for (int iz = 0; iz < 2; iz++)
+                d.Box(new Vector3(cx[ix], 0.18f, cz[iz]), new Vector3(0.14f, 0.36f, 0.14f), Steel);
+
+            // Drip-irrigation header tank & control manifold along the back edge (z = -1.32).
+            d.Box(new Vector3(-1.12f, 0.26f, -1.28f), new Vector3(0.68f, 0.52f, 0.42f), Steel);
+            d.Cylinder(new Vector3(-1.12f, 0.62f, -1.28f), 0.26f, 0.58f, 14, Vector3.right, Hull);
+            d.Cylinder(new Vector3(0.15f, 0.16f, -1.36f), 0.05f, 2.70f, 8, Vector3.right, Steel);
+            // Compact solar moisture sensor post at front-right corner.
+            d.Cylinder(new Vector3(1.36f, 0.45f, -1.28f), 0.04f, 0.90f, 8, Vector3.up, Steel);
+            d.Box(new Vector3(1.36f, 0.88f, -1.28f), new Vector3(0.32f, 0.06f, 0.24f), Glass);
+
+            // 4 raised cultivated loam soil beds with drip-irrigation pipes and lush green crop rows.
+            float[] rowX = { -1.08f, -0.36f, 0.36f, 1.08f };
+            for (int r = 0; r < rowX.Length; r++)
+            {
+                float x = rowX[r];
+                // Grounded cultivated dark loam berm (y = 0..0.18).
+                d.Box(new Vector3(x, 0.09f, 0.14f), new Vector3(0.50f, 0.18f, 2.52f), Pit);
+                // Thin steel drip-irrigation line along the center of each bed.
+                d.Cylinder(new Vector3(x, 0.19f, 0.05f), 0.025f, 2.68f, 6, Vector3.forward, Steel);
+                // Dense green crop foliage clusters seated directly into the soil berm.
+                for (int k = 0; k < 6; k++)
+                {
+                    float z = -0.92f + k * 0.42f;
+                    float h = 0.24f + ((r + k) % 3) * 0.05f;
+                    d.Box(new Vector3(x - 0.12f, 0.16f + h * 0.5f, z), new Vector3(0.20f, h, 0.28f), Trim);
+                    d.Box(new Vector3(x + 0.12f, 0.16f + h * 0.45f, z + 0.08f), new Vector3(0.19f, h * 0.9f, 0.26f), Trim);
+                }
+            }
+        }
+
         static Mesh moderateHeaterShared;
         static Mesh waterPumpShared;
+        static Mesh outdoorFarmShared;
+        static Material outdoorFarmCropMat;
+        static Material outdoorFarmSoilMat;
 
         public static Mesh ModerateHeaterMesh => moderateHeaterShared ??= Build("Moderate Heater");
         public static Mesh WaterPumpMesh => waterPumpShared ??= Build("Water Pump");
+        public static Mesh OutdoorFarmMesh => outdoorFarmShared ??= Build("Outdoor Farm");
+
+        static Material EnsureFarmMat(ref Material slot, string name, Color color, float smoothness)
+        {
+            if (slot != null) return slot;
+            var mat = GameDevTV.RTS.Utilities.TTShader.CreateLit(name);
+            if (mat == null) return null;
+            mat.hideFlags = HideFlags.HideAndDontSave;
+            if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", color);
+            if (mat.HasProperty("_UnlitColor")) mat.SetColor("_UnlitColor", color);
+            if (mat.HasProperty("_Color")) mat.SetColor("_Color", color);
+            if (mat.HasProperty("_Smoothness")) mat.SetFloat("_Smoothness", smoothness);
+            if (mat.HasProperty("_Metallic")) mat.SetFloat("_Metallic", 0f);
+            slot = mat;
+            return slot;
+        }
+
+        public static void ApplyOutdoorFarm(UnityEngine.GameObject root)
+        {
+            if (root == null) return;
+            var cropMat = EnsureFarmMat(ref outdoorFarmCropMat, "OutdoorFarmCrop", new Color(0.18f, 0.46f, 0.16f), 0.22f);
+            var soilMat = EnsureFarmMat(ref outdoorFarmSoilMat, "OutdoorFarmLoam", new Color(0.20f, 0.13f, 0.08f), 0.10f);
+            foreach (var filter in root.GetComponentsInChildren<UnityEngine.MeshFilter>(true))
+            {
+                if (filter == null || filter.gameObject.name != "Building Mesh") continue;
+                var mesh = OutdoorFarmMesh;
+                if (mesh != null && filter.sharedMesh != mesh)
+                    filter.sharedMesh = mesh;
+                var mr = filter.GetComponent<UnityEngine.MeshRenderer>();
+                if (mr != null && mr.sharedMaterials != null && mr.sharedMaterials.Length >= 5)
+                {
+                    var mats = mr.sharedMaterials;
+                    if (soilMat != null) mats[Pit] = soilMat;
+                    if (cropMat != null) mats[Trim] = cropMat;
+                    mr.sharedMaterials = mats;
+                }
+            }
+            foreach (var tmp in root.GetComponentsInChildren<TMPro.TMP_Text>(true))
+                if (tmp != null) tmp.text = "OUTDOOR FARM";
+        }
 
         public static void ApplyModerateHeater(UnityEngine.GameObject root)
         {
