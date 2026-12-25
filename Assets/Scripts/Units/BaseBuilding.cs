@@ -397,6 +397,7 @@ namespace GameDevTV.RTS.Units
             if (IsWasteRecyclerDef(ResolvedBuildingSO)) // PK item 67
                 ColonyBuildingMeshLibrary.ApplyWasteRecycler(gameObject);
             ApplyExploitBuildingMeshes();
+            ColonyBuildingFmvVisuals.Apply(this);
 
             // Automatically attach damaged status indicator programmatically
             if (gameObject.GetComponent<GameDevTV.RTS.UI.Components.DamagedIndicator>() == null)
@@ -630,6 +631,7 @@ namespace GameDevTV.RTS.Units
 
             // Activate any procedural visual effects (e.g. SmokestackVisuals).
             GetComponent<SmokestackVisuals>()?.ActivateSmoke();
+            ColonyBuildingFmvVisuals.Apply(this);
 
             // Combolands: former RTS build menu options become hand cards next week.
             if (Owner == Owner.Player1)
@@ -1650,6 +1652,7 @@ namespace GameDevTV.RTS.Units
             DeferColonyActScoreOnce();
             CompleteConstruction();
             GameDevTV.RTS.Utilities.ReservedSiteBuildUtility.GroundBuilding(this);
+            ColonyBuildingFmvVisuals.Apply(this);
         }
 
         /// <summary>

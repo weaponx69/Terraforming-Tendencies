@@ -1159,6 +1159,7 @@ namespace GameDevTV.RTS.MainGame
             {
                 var r = renderers[i];
                 if (r == null || r is ParticleSystemRenderer) continue;
+                if (GameDevTV.RTS.Utilities.BuildingSlopeBerm.IsBerm(r.transform)) continue;
                 var mat = r.sharedMaterial;
                 if (mat == null) continue;
                 r.GetPropertyBlock(Block);

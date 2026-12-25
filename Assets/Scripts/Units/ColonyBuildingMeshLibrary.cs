@@ -27,9 +27,18 @@ namespace GameDevTV.RTS.Units
 
         public static Mesh Build(string buildingName)
         {
-            // Item 45: pressurized inflatables come from the Blender models first.
+            // Item 45: pressurized inflatables come from the Blender models first (unless BuildHardSciFi is requested).
             var inflatable = InflatableBuildingMeshes.TryBuild(buildingName);
             if (inflatable != null) return inflatable;
+            return BuildHardSciFi(buildingName);
+        }
+
+        /// <summary>
+        /// HGW-346: Hard-sci-fi ribbed/geodesic/industrial procedural meshes matching the FMV look,
+        /// with height-mapped UVs and tangents for Martian dust weathering &amp; HDRP normal maps.
+        /// </summary>
+        public static Mesh BuildHardSciFi(string buildingName)
+        {
             var d = new Draft();
             switch (buildingName)
             {
@@ -51,8 +60,10 @@ namespace GameDevTV.RTS.Units
                 case "Subterranean Apartment Block": Apartments(d); break;
                 case "Subglacial Water Extractor": Subglacial(d); break;
                 case "Solar Greenhouse": Greenhouse(d); break;
+                case "Solar Array":
+                case "Solar Panel": SolarArray(d); break;
                 case "Sector Command Center":
-                case "Science Lab": SectorCommand(d); break; // Science Lab is an inflatable (item 45); this is its fallback
+                case "Science Lab": SectorCommand(d); break;
                 case "Methanogenic Microbe Spreader": Spreader(d); break;
                 case "Magnetic Shield Generator":
                 case "Small Nuclear Reactor": Shield(d); break;
@@ -107,26 +118,77 @@ namespace GameDevTV.RTS.Units
             d.Box(new Vector3(1.5f, 0.35f, -1.15f), new Vector3(0.9f, 0.45f, 0.7f), Hull);
         }
 
+        static void LatticeDrillMast(Draft d, Vector3 basePos, float baseHalf, float topHalf, float height, int stages)
+        {
+            float stageH = height / stages;
+            for (int s = 0; s < stages; s++)
+            {
+                float y0 = basePos.y + s * stageH;
+                float y1 = y0 + stageH;
+                float t0 = s / (float)stages;
+                float t1 = (s + 1) / (float)stages;
+                float h0 = Mathf.Lerp(baseHalf, topHalf, t0);
+                float h1 = Mathf.Lerp(baseHalf, topHalf, t1);
+                Vector3[] c0 = {
+                    new Vector3(basePos.x - h0, y0, basePos.z - h0),
+                    new Vector3(basePos.x + h0, y0, basePos.z - h0),
+                    new Vector3(basePos.x + h0, y0, basePos.z + h0),
+                    new Vector3(basePos.x - h0, y0, basePos.z + h0)
+                };
+                Vector3[] c1 = {
+                    new Vector3(basePos.x - h1, y1, basePos.z - h1),
+                    new Vector3(basePos.x + h1, y1, basePos.z - h1),
+                    new Vector3(basePos.x + h1, y1, basePos.z + h1),
+                    new Vector3(basePos.x - h1, y1, basePos.z + h1)
+                };
+                for (int i = 0; i < 4; i++)
+                {
+                    int next = (i + 1) % 4;
+                    d.Beam(c0[i], c1[i], 0.055f, Steel);          // vertical corner chord
+                    d.Beam(c1[i], c1[next], 0.042f, Steel);       // horizontal tier bar
+                    d.Beam(c0[i], c1[next], 0.032f, Steel);       // X-brace 1
+                    d.Beam(c0[next], c1[i], 0.032f, Steel);       // X-brace 2
+                }
+            }
+            // Crown pulley block & amber work beacon
+            d.Box(new Vector3(basePos.x, basePos.y + height + 0.08f, basePos.z), new Vector3(topHalf * 2.4f, 0.14f, topHalf * 2.4f), Steel);
+            d.Box(new Vector3(basePos.x, basePos.y + height + 0.20f, basePos.z), new Vector3(0.16f, 0.10f, 0.16f), Trim);
+            // Central rotary drill string & kelly drive
+            d.Cylinder(new Vector3(basePos.x, basePos.y + height * 0.5f, basePos.z), 0.065f, height, 10, Vector3.up, Pit);
+            d.Cylinder(new Vector3(basePos.x, basePos.y + 0.25f, basePos.z), 0.24f, 0.28f, 12, Vector3.up, Steel);
+            // Hydraulic diagonal outrigger struts from mast mid-tier to chassis corners
+            for (int sx = -1; sx <= 1; sx += 2)
+                for (int sz = -1; sz <= 1; sz += 2)
+                    d.Beam(
+                        new Vector3(basePos.x + sx * baseHalf * 0.9f, basePos.y + height * 0.36f, basePos.z + sz * baseHalf * 0.9f),
+                        new Vector3(basePos.x + sx * (baseHalf + 0.62f), basePos.y, basePos.z + sz * (baseHalf + 0.55f)),
+                        0.045f, Trim);
+        }
+
         static void Iron(Draft d)
         {
-            d.SquarePad(FoundationHalf(2.1f), 0.04f, 0.025f, Hull); // Item 50: square foundation pad (was a round disc)
-            d.Slope(0.04f, 1.7f, 0.38f, 0.85f, 16, Pit);
-            d.Disc(new Vector3(0f, 0.38f, 0f), 0.85f, 0f, 12, Pit);
-            d.Box(new Vector3(1.35f, 0.55f, 0f), new Vector3(0.7f, 0.9f, 0.9f), Steel);
-            d.Beam(new Vector3(1.05f, 0.95f, 0f), new Vector3(-0.15f, 1.35f, 0f), 0.08f, Steel);
-            d.Beam(new Vector3(-0.15f, 1.35f, 0f), new Vector3(-0.15f, 0.45f, 0f), 0.04f, Trim);
-            d.Box(new Vector3(-1.25f, 0.4f, 0.9f), new Vector3(0.7f, 0.55f, 0.7f), Hull);
+            d.SquarePad(FoundationHalf(1.80f), 0.06f, 0.025f, Pit);
+            d.Box(new Vector3(0f, 0.18f, 0f), new Vector3(3.1f, 0.20f, 2.3f), Steel);
+            LatticeDrillMast(d, new Vector3(-0.35f, 0.28f, 0f), 0.42f, 0.22f, 3.05f, 4);
+            // Side ore hopper & twin storage tanks
+            d.Box(new Vector3(1.05f, 0.65f, 0.35f), new Vector3(0.85f, 0.78f, 1.05f), Hull);
+            d.Cylinder(new Vector3(1.05f, 0.62f, -0.65f), 0.30f, 0.92f, 12, Vector3.right, Hull);
+            d.Box(new Vector3(1.05f, 1.10f, 0.35f), new Vector3(0.75f, 0.10f, 0.92f), Trim);
+            d.Beam(new Vector3(-0.05f, 0.85f, 0.25f), new Vector3(0.72f, 0.95f, 0.35f), 0.07f, Steel);
         }
 
         static void GasWell(Draft d)
         {
-            d.Box(new Vector3(0f, 0.05f, 0f), new Vector3(3.4f, 0.1f, 2.6f), Hull);
-            d.Cylinder(new Vector3(-0.35f, 0.45f, 0f), 0.28f, 0.7f, 10, Vector3.up, Steel);
-            d.Box(new Vector3(-0.35f, 0.85f, 0f), new Vector3(0.7f, 0.12f, 0.16f), Trim);
-            d.Box(new Vector3(-0.35f, 0.7f, 0.35f), new Vector3(0.16f, 0.16f, 0.45f), Trim);
-            d.Cylinder(new Vector3(0.85f, 0.32f, 0f), 0.28f, 1.3f, 12, Vector3.right, Steel);
-            d.Cylinder(new Vector3(0.15f, 0.55f, -0.85f), 0.08f, 0.9f, 6, Vector3.up, Steel);
-            d.Box(new Vector3(1.45f, 0.4f, 0f), new Vector3(0.45f, 0.55f, 0.55f), Hull);
+            d.SquarePad(FoundationHalf(1.78f), 0.06f, 0.025f, Pit);
+            d.Box(new Vector3(0f, 0.18f, 0f), new Vector3(3.0f, 0.18f, 2.2f), Steel);
+            LatticeDrillMast(d, new Vector3(-0.45f, 0.27f, 0f), 0.38f, 0.18f, 2.95f, 4);
+            // Pressurized vertical gas separator tanks + manifold pipes
+            d.Cylinder(new Vector3(0.85f, 0.95f, 0.52f), 0.34f, 1.35f, 14, Vector3.up, Hull);
+            d.Cylinder(new Vector3(0.85f, 0.95f, -0.45f), 0.34f, 1.35f, 14, Vector3.up, Hull);
+            d.Cylinder(new Vector3(0.85f, 1.25f, 0.52f), 0.36f, 0.06f, 14, Vector3.up, Trim);
+            d.Cylinder(new Vector3(0.85f, 1.25f, -0.45f), 0.36f, 0.06f, 14, Vector3.up, Trim);
+            d.Beam(new Vector3(-0.15f, 0.72f, 0.15f), new Vector3(0.85f, 0.72f, 0.52f), 0.065f, Steel);
+            d.Beam(new Vector3(0.85f, 1.48f, 0.52f), new Vector3(0.85f, 1.48f, -0.45f), 0.065f, Steel);
         }
 
         static void Factory(Draft d)
@@ -511,24 +573,93 @@ namespace GameDevTV.RTS.Units
 
         static void Subglacial(Draft d)
         {
-            d.SquarePad(FoundationHalf(1.9f), 0.05f, 0.025f, Hull); // Item 50: square foundation pad (was a round disc)
-            d.Ring(0.12f, 0.7f, 1.15f, 16, Glass);
-            d.Box(new Vector3(0f, 0.55f, -1.05f), new Vector3(1.2f, 0.85f, 0.9f), Steel);
-            d.Cylinder(new Vector3(0f, 0.35f, 0.15f), 0.12f, 0.5f, 8, Vector3.up, Steel);
-            d.Cylinder(new Vector3(1.15f, 0.4f, 0.4f), 0.32f, 0.7f, 10, Vector3.up, Steel);
-            d.Beam(new Vector3(0.3f, 0.4f, -0.5f), new Vector3(1.05f, 0.45f, 0.3f), 0.08f, Trim);
+            d.SquarePad(FoundationHalf(1.80f), 0.06f, 0.025f, Pit);
+            d.Box(new Vector3(0f, 0.18f, 0f), new Vector3(3.15f, 0.20f, 2.45f), Steel);
+            LatticeDrillMast(d, new Vector3(-0.40f, 0.28f, 0f), 0.44f, 0.22f, 3.25f, 4);
+            // Insulated thermal melt-water tanks + heat-exchanger box
+            d.Cylinder(new Vector3(0.95f, 0.78f, 0.55f), 0.36f, 1.15f, 14, Vector3.up, Hull);
+            d.Cylinder(new Vector3(0.95f, 0.78f, -0.45f), 0.36f, 1.15f, 14, Vector3.up, Hull);
+            d.Box(new Vector3(0.95f, 0.55f, 0.05f), new Vector3(0.55f, 0.62f, 0.52f), Steel);
+            d.Beam(new Vector3(-0.08f, 0.92f, 0.25f), new Vector3(0.95f, 0.92f, 0.55f), 0.07f, Trim);
+            d.Beam(new Vector3(0.95f, 1.25f, 0.55f), new Vector3(0.95f, 1.25f, -0.45f), 0.06f, Steel);
         }
 
         static void Greenhouse(Draft d)
         {
-            d.Box(new Vector3(0f, 0.08f, 0f), new Vector3(3.8f, 0.16f, 2.2f), Hull);
-            d.Box(new Vector3(0f, 0.7f, 0f), new Vector3(3.4f, 1.05f, 1.7f), Glass);
-            d.Box(new Vector3(0f, 0.7f, 0f), new Vector3(3.5f, 0.06f, 0.06f), Steel);
-            d.Box(new Vector3(0f, 0.7f, 0f), new Vector3(0.06f, 1.1f, 1.75f), Steel);
-            d.Box(new Vector3(-1.15f, 0.7f, 0f), new Vector3(0.05f, 1.05f, 1.7f), Steel);
-            d.Box(new Vector3(1.15f, 0.7f, 0f), new Vector3(0.05f, 1.05f, 1.7f), Steel);
-            d.Box(new Vector3(0f, 1.25f, 0f), new Vector3(3.5f, 0.08f, 1.8f), Steel);
-            d.Box(new Vector3(0f, 1.32f, 0f), new Vector3(2.4f, 0.06f, 0.7f), Trim);
+            d.SquarePad(FoundationHalf(1.82f), 0.06f, 0.025f, Pit);
+            // Concrete/steel stem wall perimeter
+            d.Box(new Vector3(0f, 0.22f, 0f), new Vector3(3.45f, 0.32f, 2.15f), Hull);
+            // Translucent matte-tinted vaulted canopy
+            d.Box(new Vector3(0f, 0.80f, 0f), new Vector3(3.25f, 0.86f, 1.92f), Glass);
+            d.Box(new Vector3(0f, 1.28f, 0f), new Vector3(3.20f, 0.20f, 1.38f), Glass);
+            // Visible geodesic/truss arched frame ribs + longitudinal purlins + diagonal braces
+            const int bays = 5;
+            for (int i = 0; i <= bays; i++)
+            {
+                float x = -1.62f + i * (3.24f / bays);
+                Vector3 lb = new Vector3(x, 0.36f, -0.98f);
+                Vector3 lm = new Vector3(x, 1.22f, -0.96f);
+                Vector3 lt = new Vector3(x, 1.42f, -0.66f);
+                Vector3 rt = new Vector3(x, 1.42f, 0.66f);
+                Vector3 rm = new Vector3(x, 1.22f, 0.96f);
+                Vector3 rb = new Vector3(x, 0.36f, 0.98f);
+                d.Beam(lb, lm, 0.055f, Steel);
+                d.Beam(lm, lt, 0.055f, Steel);
+                d.Beam(lt, rt, 0.055f, Steel);
+                d.Beam(rt, rm, 0.055f, Steel);
+                d.Beam(rm, rb, 0.055f, Steel);
+                if (i < bays)
+                {
+                    float nx = -1.62f + (i + 1) * (3.24f / bays);
+                    d.Beam(lm, new Vector3(nx, 1.22f, -0.96f), 0.04f, Steel);
+                    d.Beam(rm, new Vector3(nx, 1.22f, 0.96f), 0.04f, Steel);
+                    d.Beam(lt, new Vector3(nx, 1.42f, -0.66f), 0.04f, Steel);
+                    d.Beam(rt, new Vector3(nx, 1.42f, 0.66f), 0.04f, Steel);
+                    // Diagonal geodesic wind-bracing
+                    d.Beam(lb, new Vector3(nx, 1.22f, -0.96f), 0.028f, Steel);
+                    d.Beam(rb, new Vector3(nx, 1.22f, 0.96f), 0.028f, Steel);
+                }
+            }
+            // End airlock vestibule & side water reclamation tank
+            d.Box(new Vector3(1.80f, 0.56f, 0f), new Vector3(0.45f, 0.85f, 0.78f), Steel);
+            d.Box(new Vector3(2.03f, 0.52f, 0f), new Vector3(0.05f, 0.68f, 0.48f), Pit);
+            d.Cylinder(new Vector3(-1.35f, 0.52f, -1.25f), 0.24f, 0.72f, 12, Vector3.up, Hull);
+            d.Box(new Vector3(0f, 1.46f, 0f), new Vector3(2.2f, 0.06f, 0.14f), Trim);
+        }
+
+        /// <summary>HGW-346: Continuous low-profile rows of dark navy photovoltaic panels on angled steel truss frames.</summary>
+        static void SolarArray(Draft d)
+        {
+            d.SquarePad(FoundationHalf(1.82f), 0.04f, 0.025f, Pit);
+            // 3 continuous low-profile rows of angled PV panels
+            float[] rowZ = { -1.12f, 0.0f, 1.12f };
+            Quaternion tilt = Quaternion.Euler(22f, 0f, 0f);
+            for (int r = 0; r < rowZ.Length; r++)
+            {
+                float z = rowZ[r];
+                // Grounded concrete/steel rail sleeper
+                d.Box(new Vector3(0f, 0.07f, z), new Vector3(3.30f, 0.08f, 0.22f), Steel);
+                // 4 angled steel A-frame truss supports along each row
+                for (int k = 0; k < 4; k++)
+                {
+                    float x = -1.35f + k * 0.90f;
+                    d.Beam(new Vector3(x, 0.08f, z - 0.18f), new Vector3(x, 0.62f, z - 0.06f), 0.045f, Steel);
+                    d.Beam(new Vector3(x, 0.08f, z + 0.18f), new Vector3(x, 0.48f, z + 0.06f), 0.045f, Steel);
+                    d.Beam(new Vector3(x, 0.34f, z - 0.12f), new Vector3(x, 0.34f, z + 0.12f), 0.032f, Steel);
+                }
+                // Longitudinal steel torque tube
+                d.Cylinder(new Vector3(0f, 0.56f, z), 0.035f, 3.25f, 8, Vector3.right, Steel);
+                // Continuous dark navy-blue photovoltaic panel bank (steel bezel + PV glass face)
+                d.OrientedBox(new Vector3(0f, 0.62f, z), new Vector3(3.36f, 0.045f, 0.78f), tilt, Steel);
+                d.OrientedBox(new Vector3(0f, 0.648f, z), new Vector3(3.26f, 0.025f, 0.70f), tilt, Glass);
+                // Thin steel seam dividers across the continuous panel bank
+                for (int p = -2; p <= 2; p++)
+                    d.OrientedBox(new Vector3(p * 0.65f, 0.652f, z), new Vector3(0.028f, 0.03f, 0.74f), tilt, Steel);
+            }
+            // Utility power inverter cabinet + amber hazard trim + cable conduit linking rows
+            d.Box(new Vector3(1.56f, 0.38f, -0.56f), new Vector3(0.38f, 0.62f, 0.52f), Hull);
+            d.Box(new Vector3(1.56f, 0.66f, -0.56f), new Vector3(0.40f, 0.06f, 0.54f), Trim);
+            d.Box(new Vector3(1.52f, 0.10f, 0f), new Vector3(0.10f, 0.08f, 2.35f), Steel);
         }
 
         static void SectorCommand(Draft d)
@@ -556,41 +687,86 @@ namespace GameDevTV.RTS.Units
 
         static void Shield(Draft d)
         {
-            d.SquarePad(FoundationHalf(2.0f), 0.06f, 0.025f, Hull); // Item 50: square foundation pad (was a round disc)
-            d.Ring(0.55f, 1.05f, 1.35f, 24, Steel);
-            d.Ring(0.42f, 1.15f, 1.25f, 24, Steel);
-            for (int i = 0; i < 4; i++)
+            d.SquarePad(FoundationHalf(1.82f), 0.06f, 0.025f, Pit);
+            // Heavy industrial grating skid
+            d.Box(new Vector3(0f, 0.14f, 0f), new Vector3(3.2f, 0.14f, 2.9f), Steel);
+            // Ribbed central containment cylinder
+            d.Cylinder(new Vector3(-0.35f, 0.88f, 0f), 0.72f, 1.35f, 12, Vector3.up, Hull);
+            d.Cylinder(new Vector3(-0.35f, 1.62f, 0f), 0.56f, 0.22f, 12, Vector3.up, Steel);
+            for (int i = 0; i < 6; i++)
             {
-                float a = i * Mathf.PI * 0.5f;
-                d.Box(new Vector3(Mathf.Cos(a) * 1.2f, 0.35f, Mathf.Sin(a) * 1.2f),
-                    new Vector3(0.35f, 0.45f, 0.28f), Trim, a);
+                float a = i * Mathf.PI / 3f;
+                d.Box(new Vector3(-0.35f + Mathf.Cos(a) * 0.74f, 0.88f, Mathf.Sin(a) * 0.74f),
+                    new Vector3(0.10f, 1.32f, 0.14f), Steel, a);
             }
-            d.Cylinder(new Vector3(0f, 0.4f, 0f), 0.22f, 0.55f, 10, Vector3.up, Glass);
+            // Boxy heat-exchanger enclosure & vertical finned radiator panels
+            d.Box(new Vector3(0.92f, 0.62f, 0.48f), new Vector3(0.92f, 0.85f, 1.05f), Hull);
+            d.Box(new Vector3(0.92f, 0.96f, 0.48f), new Vector3(0.96f, 0.08f, 1.08f), Trim);
+            for (int i = 0; i < 4; i++)
+                d.Box(new Vector3(0.62f + i * 0.26f, 0.88f, -0.78f), new Vector3(0.08f, 1.32f, 0.88f), Steel);
+            // External coolant piping manifolds
+            d.Beam(new Vector3(0.28f, 1.18f, 0.25f), new Vector3(0.92f, 1.18f, 0.48f), 0.09f, Steel);
+            d.Beam(new Vector3(0.28f, 0.75f, -0.35f), new Vector3(0.95f, 0.75f, -0.78f), 0.09f, Steel);
+            d.Cylinder(new Vector3(0.92f, 1.45f, 0.48f), 0.12f, 0.72f, 10, Vector3.up, Steel); // vent stack
+            // Perimeter safety stanchions
+            for (int sx = -1; sx <= 1; sx += 2)
+                for (int sz = -1; sz <= 1; sz += 2)
+                    d.Cylinder(new Vector3(sx * 1.48f, 0.48f, sz * 1.32f), 0.035f, 0.56f, 6, Vector3.up, Trim);
         }
 
         // PK 32 (b): Kilopower Unit — a small fission core buried behind a regolith berm, with its cone radiator on top.
         static void Kilopower(Draft d)
         {
-            d.SquarePad(FoundationHalf(1.95f), 0.03f, 0.025f, Hull); // Item 50: square foundation pad (was a round disc)
-            d.Slope(0.5f, 1.15f, 0.04f, 1.85f, 24, Pit);
-            d.Ring(0.5f, 0.45f, 1.15f, 24, Pit);
-            d.Cylinder(new Vector3(0f, 0.75f, 0f), 0.32f, 0.7f, 12, Vector3.up, Steel);
-            d.Slope(2.05f, 0.1f, 1.1f, 0.9f, 16, Trim);
-            d.Slope(1.1f, 0.9f, 1.05f, 0.92f, 16, Steel);
-            d.Cylinder(new Vector3(0f, 2.15f, 0f), 0.05f, 0.3f, 6, Vector3.up, Steel);
-            d.Box(new Vector3(1.35f, 0.3f, 0f), new Vector3(0.5f, 0.35f, 0.35f), Steel);
+            d.SquarePad(FoundationHalf(1.82f), 0.06f, 0.025f, Pit);
+            d.Box(new Vector3(0f, 0.12f, 0f), new Vector3(2.9f, 0.12f, 2.6f), Steel);
+            // Armored reactor core pedestal + radiator umbrella cone
+            d.Cylinder(new Vector3(-0.35f, 0.58f, 0f), 0.48f, 0.82f, 10, Vector3.up, Hull);
+            d.Cylinder(new Vector3(-0.35f, 1.12f, 0f), 0.26f, 0.45f, 10, Vector3.up, Steel);
+            d.Slope(2.15f, 0.14f, 1.25f, 0.96f, 12, Hull);
+            d.Slope(1.25f, 0.96f, 1.18f, 0.99f, 12, Trim);
+            // Boxy power-conditioning / heat-exchanger enclosure + piping
+            d.Box(new Vector3(0.88f, 0.54f, 0.35f), new Vector3(0.88f, 0.72f, 1.10f), Hull);
+            d.Box(new Vector3(0.88f, 0.88f, 0.35f), new Vector3(0.92f, 0.07f, 1.14f), Trim);
+            d.Box(new Vector3(0.88f, 0.48f, -0.68f), new Vector3(0.75f, 0.60f, 0.55f), Steel);
+            d.Beam(new Vector3(0.05f, 0.68f, 0.20f), new Vector3(0.55f, 0.68f, 0.35f), 0.08f, Steel);
+            d.Beam(new Vector3(0.05f, 0.46f, -0.20f), new Vector3(0.58f, 0.46f, -0.62f), 0.08f, Steel);
+            // Perimeter safety framing posts
+            for (int sx = -1; sx <= 1; sx += 2)
+                for (int sz = -1; sz <= 1; sz += 2)
+                    d.Cylinder(new Vector3(sx * 1.35f, 0.44f, sz * 1.20f), 0.032f, 0.52f, 6, Vector3.up, Trim);
         }
 
         // PK 32 (b): Colony Reactor — containment dome, turbine hall and a radiator wing.
         static void ColonyReactor(Draft d)
         {
-            d.SquarePad(FoundationHalf(2.15f), 0.05f, 0.025f, Hull); // Item 50: square foundation pad (was a round disc)
-            d.Cylinder(new Vector3(-0.35f, 0.55f, 0f), 0.95f, 1.0f, 20, Vector3.up, Steel);
-            d.Slope(1.6f, 0.15f, 1.05f, 0.95f, 20, Hull);
-            d.Box(new Vector3(1.05f, 0.4f, 0.55f), new Vector3(0.9f, 0.7f, 0.8f), Steel);
-            d.Box(new Vector3(1.05f, 0.95f, -0.75f), new Vector3(0.12f, 1.4f, 1.2f), Trim);
-            d.Box(new Vector3(1.35f, 0.95f, -0.75f), new Vector3(0.12f, 1.4f, 1.2f), Trim);
-            d.Cylinder(new Vector3(-0.35f, 1.0f, 0f), 0.3f, 0.2f, 10, Vector3.up, Glass);
+            d.SquarePad(FoundationHalf(1.82f), 0.06f, 0.025f, Pit);
+            d.Box(new Vector3(0f, 0.16f, 0f), new Vector3(3.45f, 0.18f, 3.15f), Steel);
+            // Ribbed armored containment dome & collar
+            d.Cylinder(new Vector3(-0.55f, 0.82f, 0f), 0.92f, 1.15f, 12, Vector3.up, Hull);
+            d.Slope(1.85f, 0.22f, 1.38f, 0.92f, 12, Hull);
+            for (int i = 0; i < 8; i++)
+            {
+                float a = i * Mathf.PI * 0.25f;
+                d.Beam(
+                    new Vector3(-0.55f + Mathf.Cos(a) * 0.95f, 0.25f, Mathf.Sin(a) * 0.95f),
+                    new Vector3(-0.55f + Mathf.Cos(a) * 0.24f, 1.84f, Mathf.Sin(a) * 0.24f),
+                    0.065f, Steel);
+            }
+            // Boxy turbine & heat-exchanger hall + twin steam exhaust stacks
+            d.Box(new Vector3(0.95f, 0.68f, 0.52f), new Vector3(1.10f, 0.92f, 1.25f), Hull);
+            d.Box(new Vector3(0.95f, 1.12f, 0.52f), new Vector3(1.14f, 0.09f, 1.28f), Trim);
+            d.Cylinder(new Vector3(0.75f, 1.58f, 0.78f), 0.14f, 0.95f, 10, Vector3.up, Steel);
+            d.Cylinder(new Vector3(1.15f, 1.52f, 0.78f), 0.14f, 0.82f, 10, Vector3.up, Steel);
+            // Finned vertical radiator wing bank
+            for (int i = 0; i < 4; i++)
+                d.Box(new Vector3(0.55f + i * 0.28f, 0.96f, -0.88f), new Vector3(0.08f, 1.48f, 1.05f), Steel);
+            // Heavy external piping manifolds
+            d.Beam(new Vector3(0.28f, 1.08f, 0.35f), new Vector3(0.58f, 1.08f, 0.52f), 0.11f, Steel);
+            d.Beam(new Vector3(0.28f, 0.78f, -0.45f), new Vector3(0.95f, 0.78f, -0.88f), 0.10f, Steel);
+            // Perimeter safety stanchions & top rail
+            for (int sx = -1; sx <= 1; sx += 2)
+                for (int sz = -1; sz <= 1; sz += 2)
+                    d.Cylinder(new Vector3(sx * 1.60f, 0.52f, sz * 1.46f), 0.035f, 0.58f, 6, Vector3.up, Trim);
         }
 
         // PK 32 (b): Power Cable — a buried run with one low pole and insulators (conducts only).
@@ -628,17 +804,69 @@ namespace GameDevTV.RTS.Units
 
         static void HabitatDomes(Draft d)
         {
-            // One hex is about 4.3 m from center to center. Stay inside that so a
-            // neighbor does not sit inside the dome.
-            var main = new Vector3(-0.38f, 0f, 0f);
-            var annex = new Vector3(1.13f, 0f, 0f);
-            d.SquarePad(FoundationHalf(1.87f), 0.05f, 0.025f, Hull); // Item 50: square foundation pad (was a round disc)
-            d.Ring(0.08f, 1.70f, 1.85f, 28, Steel);
-            HabitatShell(d, main, 1.16f, 0.50f, 24, 8, false, 0f);
-            HabitatShell(d, annex, 0.65f, 0.40f, 20, 6, true, 0f);
-            d.Cylinder((main + annex) * 0.5f + new Vector3(0f, 0.26f, 0f), 0.26f, 0.57f, 12, Vector3.right, Steel);
-            d.Cylinder(main + new Vector3(0f, 1.74f, 0f), 0.03f, 0.32f, 6, Vector3.up, Trim);
-            d.Box(main + new Vector3(0.07f, 1.88f, 0f), new Vector3(0.18f, 0.04f, 0.1f), Trim);
+            // HGW-346: Polygonal/octagonal segmented habitat module with raised bolted structural ribs,
+            // inset dark thermal/viewport panels, bolted airlock vestibule, and connecting corridor stub.
+            d.SquarePad(FoundationHalf(1.82f), 0.06f, 0.025f, Pit);
+            var main = new Vector3(-0.18f, 0f, 0f);
+            const float rBase = 1.24f;
+            const float rWall = 1.18f;
+            const float rCrown = 0.52f;
+            const float yBase = 0.12f;
+            const float yEave = 1.05f;
+            const float yRoof = 1.56f;
+
+            // Octagonal concrete/steel foundation plinth & lower armored skirt
+            d.Cylinder(main + new Vector3(0f, yBase * 0.5f, 0f), rBase, yBase, 8, Vector3.up, Steel);
+            // Main 8-sided octagonal segmented hull walls
+            d.Cylinder(main + new Vector3(0f, (yBase + yEave) * 0.5f, 0f), rWall, yEave - yBase, 8, Vector3.up, Hull);
+            // Faceted octagonal roof slope & cupola cap
+            d.Slope(yRoof, rCrown, yEave, rWall, 8, Hull);
+            d.Cylinder(main + new Vector3(0f, yRoof + 0.04f, 0f), rCrown * 0.96f, 0.09f, 8, Vector3.up, Steel);
+
+            // 8 raised bolted structural ribs radiating from the roof crown down every octagonal corner
+            for (int i = 0; i < 8; i++)
+            {
+                float a = (i + 0.5f) * (Mathf.PI * 2f / 8f);
+                float ca = Mathf.Cos(a);
+                float sa = Mathf.Sin(a);
+                Vector3 pFoot = main + new Vector3(ca * (rWall + 0.04f), yBase, sa * (rWall + 0.04f));
+                Vector3 pEave = main + new Vector3(ca * (rWall + 0.05f), yEave + 0.02f, sa * (rWall + 0.05f));
+                Vector3 pCrown = main + new Vector3(ca * (rCrown + 0.03f), yRoof + 0.05f, sa * (rCrown + 0.03f));
+                d.Beam(pFoot, pEave, 0.095f, Steel);
+                d.Beam(pEave, pCrown, 0.085f, Steel);
+                // Anchor foot bracket
+                d.Box(main + new Vector3(ca * (rBase + 0.04f), 0.16f, sa * (rBase + 0.04f)), new Vector3(0.16f, 0.22f, 0.16f), Steel, a);
+            }
+            // Horizontal structural belly-band & eave ring
+            d.Ring(yEave, rWall - 0.02f, rWall + 0.06f, 8, Steel);
+
+            // Inset dark thermal/viewport panels on 4 non-door octagonal faces
+            int[] winFaces = { 1, 2, 5, 6 };
+            for (int w = 0; w < winFaces.Length; w++)
+            {
+                float a = winFaces[w] * (Mathf.PI * 2f / 8f);
+                Vector3 dir = new Vector3(Mathf.Cos(a), 0f, Mathf.Sin(a));
+                float yaw = Mathf.Atan2(dir.x, dir.z);
+                Vector3 center = main + dir * (rWall * 0.93f) + new Vector3(0f, 0.64f, 0f);
+                d.Box(center, new Vector3(0.58f, 0.36f, 0.09f), Steel, yaw);
+                d.Box(center + dir * 0.03f, new Vector3(0.46f, 0.24f, 0.06f), Glass, yaw);
+            }
+
+            // Bolted Airlock Vestibule on +X with double bulkhead frame & steps
+            d.Box(main + new Vector3(1.42f, 0.56f, 0f), new Vector3(0.68f, 0.88f, 0.86f), Hull);
+            d.Box(main + new Vector3(1.42f, 0.98f, 0f), new Vector3(0.72f, 0.08f, 0.90f), Trim);
+            d.Box(main + new Vector3(1.77f, 0.52f, 0f), new Vector3(0.06f, 0.72f, 0.52f), Pit);
+            d.Box(main + new Vector3(1.88f, 0.10f, 0f), new Vector3(0.32f, 0.12f, 0.72f), Steel);
+
+            // Short connecting pressurized corridor stub on -X + external HVAC utility pack on -Z
+            d.Cylinder(main + new Vector3(-1.32f, 0.50f, 0f), 0.34f, 0.52f, 10, Vector3.right, Steel);
+            d.Cylinder(main + new Vector3(-1.58f, 0.50f, 0f), 0.38f, 0.08f, 10, Vector3.right, Trim);
+            d.Box(main + new Vector3(0.15f, 0.44f, -1.26f), new Vector3(0.68f, 0.62f, 0.42f), Steel);
+            d.Cylinder(main + new Vector3(0.32f, 0.82f, -1.26f), 0.07f, 0.58f, 8, Vector3.up, Steel);
+
+            // Roof comms mast & solar sensor beacon
+            d.Cylinder(main + new Vector3(0f, yRoof + 0.36f, 0f), 0.032f, 0.62f, 6, Vector3.up, Steel);
+            d.Box(main + new Vector3(0.10f, yRoof + 0.56f, 0f), new Vector3(0.24f, 0.06f, 0.14f), Trim);
         }
 
         static void OxygenProcessor(Draft d)
@@ -788,16 +1016,52 @@ namespace GameDevTV.RTS.Units
 
         static void Dome(Draft d, float radius, bool airlock)
         {
-            d.SquarePad(FoundationHalf(radius + 0.45f), 0.05f, 0.025f, Hull); // Item 50: square foundation pad (was a round disc)
-            d.Ring(0.12f, radius - 0.08f, radius + 0.18f, 20, Steel);
-            d.Hemisphere(new Vector3(0f, 0.12f, 0f), radius, 16, 8, Glass);
-            if (airlock)
-                d.Box(new Vector3(0f, 0.4f, radius * 0.75f), new Vector3(0.7f, 0.7f, 0.55f), Steel);
-            else
+            d.SquarePad(FoundationHalf(radius + 0.45f), 0.06f, 0.025f, Pit);
+            // Heavy bolted foundation ring collar
+            d.Cylinder(new Vector3(0f, 0.14f, 0f), radius + 0.12f, 0.24f, 16, Vector3.up, Steel);
+            d.Ring(0.26f, radius - 0.04f, radius + 0.15f, 16, Hull);
+            // Translucent matte-tinted pressurized dome panels
+            d.Hemisphere(new Vector3(0f, 0.24f, 0f), radius, 16, 8, Glass);
+
+            // Visible triangulated geodesic lattice strut framework around the dome exterior
+            const int meridians = 12;
+            const int rings = 3;
+            float rFrame = radius + 0.035f;
+            float[] ringAngles = { 0.0f, 0.48f, 0.96f, 1.38f };
+            for (int r = 0; r < rings; r++)
             {
-                d.Box(new Vector3(-0.7f, 0.12f, 0.85f), new Vector3(0.7f, 0.12f, 0.4f), Trim);
-                d.Box(new Vector3(0.75f, 0.12f, 0.4f), new Vector3(0.5f, 0.12f, 0.7f), Trim);
+                float phi0 = ringAngles[r];
+                float phi1 = ringAngles[r + 1];
+                float rad0 = Mathf.Cos(phi0) * rFrame;
+                float y0 = 0.24f + Mathf.Sin(phi0) * rFrame;
+                float rad1 = Mathf.Cos(phi1) * rFrame;
+                float y1 = 0.24f + Mathf.Sin(phi1) * rFrame;
+                for (int m = 0; m < meridians; m++)
+                {
+                    float a0 = m * (Mathf.PI * 2f / meridians);
+                    float a1 = ((m + 1) % meridians) * (Mathf.PI * 2f / meridians);
+                    Vector3 p00 = new Vector3(Mathf.Cos(a0) * rad0, y0, Mathf.Sin(a0) * rad0);
+                    Vector3 p10 = new Vector3(Mathf.Cos(a1) * rad0, y0, Mathf.Sin(a1) * rad0);
+                    Vector3 p01 = new Vector3(Mathf.Cos(a0) * rad1, y1, Mathf.Sin(a0) * rad1);
+                    Vector3 p11 = new Vector3(Mathf.Cos(a1) * rad1, y1, Mathf.Sin(a1) * rad1);
+                    d.Beam(p00, p01, 0.042f, Steel);  // meridian rib
+                    d.Beam(p01, p11, 0.038f, Steel);  // horizontal ring girder
+                    d.Beam(p00, p11, 0.026f, Steel);  // geodesic diagonal strut
+                }
             }
+            // Crown hub ring
+            d.Cylinder(new Vector3(0f, 0.24f + rFrame * 0.98f, 0f), rFrame * 0.22f, 0.08f, 12, Vector3.up, Steel);
+
+            // Interior crop/planter beds visible beneath the dome
+            d.Box(new Vector3(-radius * 0.35f, 0.30f, 0f), new Vector3(radius * 0.42f, 0.14f, radius * 0.95f), Trim);
+            d.Box(new Vector3(radius * 0.35f, 0.30f, 0f), new Vector3(radius * 0.42f, 0.14f, radius * 0.95f), Trim);
+
+            // Airlock vestibule + side HVAC unit
+            d.Box(new Vector3(0f, 0.48f, radius * 0.88f), new Vector3(0.76f, 0.78f, 0.62f), Hull);
+            d.Box(new Vector3(0f, 0.86f, radius * 0.88f), new Vector3(0.80f, 0.07f, 0.66f), Trim);
+            d.Box(new Vector3(0f, 0.44f, radius * 0.88f + 0.32f), new Vector3(0.46f, 0.62f, 0.05f), Pit);
+            if (!airlock)
+                d.Cylinder(new Vector3(radius * 0.92f, 0.52f, -0.35f), 0.22f, 0.68f, 10, Vector3.up, Steel);
         }
 
         static void Windmill(Draft d)
@@ -1141,6 +1405,23 @@ namespace GameDevTV.RTS.Units
                 var mesh = new Mesh { name = name };
                 mesh.SetVertices(verts);
                 mesh.SetNormals(normals);
+
+                // HGW-346: Height-mapped box UVs (U wraps horizontally along walls, V = height/2.2m clamped [0,1])
+                // so native HDRP/Lit textures render both crisp panel seams and heavy bottom-up Martian dust.
+                var uvs = new Vector2[verts.Count];
+                for (int i = 0; i < verts.Count; i++)
+                {
+                    Vector3 p = verts[i];
+                    Vector3 n = i < normals.Count ? normals[i] : Vector3.up;
+                    float ax = Mathf.Abs(n.x);
+                    float ay = Mathf.Abs(n.y);
+                    float az = Mathf.Abs(n.z);
+                    float u = ay > 0.65f ? (p.x + p.z) * 0.45f : (ax > az ? p.z * 0.55f : p.x * 0.55f);
+                    float v = Mathf.Clamp01(p.y / 2.2f);
+                    uvs[i] = new Vector2(u, v);
+                }
+                mesh.SetUVs(0, uvs);
+
                 int count = 0;
                 for (int i = 0; i < tris.Length; i++)
                     if (tris[i].Count > 0) count = i + 1;
@@ -1148,6 +1429,7 @@ namespace GameDevTV.RTS.Units
                 for (int i = 0; i < mesh.subMeshCount; i++)
                     mesh.SetTriangles(tris[i], i);
                 mesh.RecalculateBounds();
+                mesh.RecalculateTangents();
                 return mesh;
             }
         }

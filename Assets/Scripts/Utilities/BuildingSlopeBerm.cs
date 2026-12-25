@@ -26,6 +26,7 @@ namespace GameDevTV.RTS.Utilities
 
         public static bool IsBerm(Transform t)
         {
+            if (ColonyBuildingFmvVisuals.IsDressing(t)) return true;
             for (; t != null; t = t.parent)
                 if (t.name == BermName) return true;
             return false;
