@@ -1169,7 +1169,7 @@ namespace GameDevTV.RTS.Diagnostics
                 else
                 {
                     researchPageTries = 0;
-                    researchTriedUntil = Time.realtimeSinceStartup + 20f;
+                    researchTriedUntil = Time.realtimeSinceStartup + 90f;
                 }
             }
             else if (researchRunning || researchOpen) researchPageTries = 0;
@@ -1439,7 +1439,10 @@ namespace GameDevTV.RTS.Diagnostics
                         if (Regex.IsMatch(c, @"BEST POWER ROUT|CABLE|CONNECT", RegexOptions.IgnoreCase)) return 5;
                         if (Regex.IsMatch(c, @"^(BUILD|DEPLOY|FIT|PLACE|INSTALL)", RegexOptions.IgnoreCase)) return 10;
                         if (Regex.IsMatch(c, @"REPAIR|FIX|CABLE|CONNECT|ROUTE|POWER", RegexOptions.IgnoreCase)) return 20;
-                        if (Regex.IsMatch(c, @"APPROVE|OUTBREAK|TREAT|SEND|START|CHOOSE|RESEARCH|RATION|PRIORITIZE|THROTTLE", RegexOptions.IgnoreCase)) return 30;
+                        if (Regex.IsMatch(c, @"OUTBREAK|TREAT", RegexOptions.IgnoreCase)) return 25;
+                        int matsNow = MainGameController.Instance?.Colony?.GetStock(MainGameResourceId.Minerals) ?? 99;
+                        if (matsNow < 35 && Regex.IsMatch(c, @"-\s*\d+\s*MAT", RegexOptions.IgnoreCase)) return 45;
+                        if (Regex.IsMatch(c, @"APPROVE|SEND|START|CHOOSE|RESEARCH|RATION|PRIORITIZE|THROTTLE", RegexOptions.IgnoreCase)) return 30;
                         return 40;
                     }
                     var pick = sit.OrderBy(rank).ThenByDescending(b => b.Pos.y).First();
@@ -1617,8 +1620,9 @@ namespace GameDevTV.RTS.Diagnostics
                     needFuelPlant = false;
                 }
             }
-            // Survey before building: a visible ? means the ground ahead is unsurveyed.
-            if (!surveyBlocked && Time.realtimeSinceStartup > surveyHoldUntil && SeeTexts(true).Any(t => t.World && t.Text.Trim() == "?" && TopHit(t.Pos) == null)
+            // Survey before building: a visible ? only triggers auto-survey during Prologue (after Prologue, placement refusal sets needSurveyBeforeBuild).
+            bool inPrologueSurvey = Regex.IsMatch((objective ?? "") + " " + (hint ?? ""), @"PROLOGUE|FIND ICE", RegexOptions.IgnoreCase);
+            if (inPrologueSurvey && !surveyBlocked && Time.realtimeSinceStartup > surveyHoldUntil && SeeTexts(true).Any(t => t.World && t.Text.Trim() == "?" && TopHit(t.Pos) == null)
                 && !Regex.IsMatch((objective ?? "") + " " + (hint ?? ""), @"walking to tile|heading out|scanning", RegexOptions.IgnoreCase))
                 needSurveyBeforeBuild = true;
             // Survey before building when placement hit unsurveyed ground.
@@ -1708,7 +1712,7 @@ namespace GameDevTV.RTS.Diagnostics
                 if (c.Sel != null) return PlayCard(c, "screen advice: " + name);
             }
             // Page forward only. Clicking "<< back" when "more >>" is gone just flips the hand back and forth.
-            if (Time.realtimeSinceStartup > handPagesResetAt) { handPages = 0; handPagesResetAt = Time.realtimeSinceStartup + 90f; }
+            if (Time.realtimeSinceStartup > handPagesResetAt) { handPages = 0; handPagesResetAt = Time.realtimeSinceStartup + 150f; }
             if (advice.Count > 0 && handPages < 12)
             {
                 var more = buttons.FirstOrDefault(b => Regex.IsMatch(b.Label, @"more\s*>>", RegexOptions.IgnoreCase));
