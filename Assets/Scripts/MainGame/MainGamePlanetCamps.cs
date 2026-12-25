@@ -141,6 +141,12 @@ namespace GameDevTV.RTS.MainGame
 
             // 1. Store the camp being left, with its numbers for the background simulation.
             var src = planetSectors[ActiveCampIndex];
+            // Brian 2026-12-25: founded camps automatically switch to AUTO when the player leaves them.
+            if (src.Founded && !src.AutoMode)
+            {
+                src.AutoMode = true;
+                EnsureAutoTradeRoute(src);
+            }
             src.Seed = current.depositSeed != 0 ? current.depositSeed : src.Seed;
             src.Crew.Clear();
             src.Crew.AddRange(current.colony.roster);
@@ -161,6 +167,8 @@ namespace GameDevTV.RTS.MainGame
 
             // 2. The camp to load.
             var tgt = planetSectors[target];
+            // Keep manual control on the camp the player is actively viewing (can still toggle AUTO manually).
+            tgt.AutoMode = false;
             int homeSeed = planetSectors[0].Seed != 0 ? planetSectors[0].Seed : (current.depositSeed != 0 ? current.depositSeed : 1);
             if (tgt.Seed == 0) tgt.Seed = SeedForSector(homeSeed, target);
             seed = tgt.Seed;

@@ -233,6 +233,11 @@ namespace GameDevTV.RTS.MainGame
                 if (s.TravelShiftsLeft > 0) continue;
                 s.Founded = true;
                 s.FoundedWeek = Week;
+                if (s.Index != ActiveCampIndex && !s.AutoMode)
+                {
+                    s.AutoMode = true;
+                    EnsureAutoTradeRoute(s);
+                }
                 log?.Add($"The {VehicleName(VehicleFor(s.Index))} arrived: the {s.Def.Name} camp is founded.");
                 SyncColonistLocations(); // founding crew arrived: now on that camp's roster
             }
