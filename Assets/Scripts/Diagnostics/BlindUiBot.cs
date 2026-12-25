@@ -1161,8 +1161,10 @@ namespace GameDevTV.RTS.Diagnostics
                 var okClose = buttons.FirstOrDefault(b => LabelIs(b.Label, "OK") || LabelIs(b.Label, "Close") || LabelIs(b.Label, "Done"));
                 if (okClose.Sel != null) return ClickButton(okClose, "close research tree (research running)");
             }
+            bool inTerraform = polarCol != null && polarCol.TerraformChapterActive;
+            bool wantTerraformResearch = inTerraform && !wantsPolarCamp && polarCol.ActiveCampIndex == 0 && polarCol.ScienceLabCount > 0;
             bool needBuildLabFirst = Regex.IsMatch(hint ?? "", @"Build a Science Lab", RegexOptions.IgnoreCase);
-            if (!researchOpen && wantResearch.Success && !wantResearchAlreadyDone && !needBuildLabFirst && !wantsPolarCamp && !researchRunning && Time.realtimeSinceStartup > researchTriedUntil
+            if (!researchOpen && ((wantResearch.Success && !wantResearchAlreadyDone && !needBuildLabFirst) || wantTerraformResearch) && !wantsPolarCamp && !researchRunning && Time.realtimeSinceStartup > researchTriedUntil
                 && !Regex.IsMatch(allText, @"research(ing)? in progress", RegexOptions.IgnoreCase))
             {
                 var rc = buttons.FirstOrDefault(b => !IsControl(b) && b.Pos.y < Screen.height * 0.35f && b.Label.Contains("|")
@@ -1206,6 +1208,34 @@ namespace GameDevTV.RTS.Diagnostics
                 }
                 var okResearch = buttons.FirstOrDefault(b => LabelIs(b.Label, "OK"));
                 if (okResearch.Sel != null) return ClickButton(okResearch, "close research tree");
+            }
+            if (researchOpen && inTerraform && !wantsPolarCamp)
+            {
+                bool running = researchRunning || Regex.IsMatch(allText, @"In progress:", RegexOptions.IgnoreCase);
+                if (!running)
+                {
+                    var startable = buttons.Where(b => b.Label.IndexOf("pts", StringComparison.OrdinalIgnoreCase) >= 0
+                        && !Regex.IsMatch(b.Label.TrimStart(), @"^(DONE|LOCKED|PLANNED|RUNNING|NO RESEARCH)", RegexOptions.IgnoreCase)).ToList();
+                    Btn pick = default;
+                    foreach (var kw in new[] { "Nanorod", "Orbital", "Magnetic", "Shield", "Carbonate", "Comet", "Permafrost", "Soil", "Microbe", "Lichen", "Plant", "Printed", "Reactor" })
+                    {
+                        pick = startable.FirstOrDefault(b => b.Label.IndexOf(kw, StringComparison.OrdinalIgnoreCase) >= 0);
+                        if (pick.Sel != null) break;
+                    }
+                    if (pick.Sel == null && startable.Count > 0) pick = startable[0];
+                    if (pick.Sel != null)
+                    {
+                        Log($"  research tree (terraform): starting [{Short(pick.Label, 60)}]");
+                        return ClickButton(pick, "research tree: start terraforming research");
+                    }
+                }
+                var okT = buttons.FirstOrDefault(b => LabelIs(b.Label, "OK") || LabelIs(b.Label, "Close") || LabelIs(b.Label, "Done"));
+                if (okT.Sel != null) { researchTriedUntil = Time.realtimeSinceStartup + 180f; return ClickButton(okT, "close research tree (terraform)"); }
+            }
+            if (inTerraform && !wantsPolarCamp && polarCol.ActiveCampIndex != 0 && !buttons.Any(b => LabelIs(b.Label, "Close map")))
+            {
+                var homeBtn = buttons.FirstOrDefault(b => b.Label.TrimStart().StartsWith("Home:", StringComparison.OrdinalIgnoreCase));
+                if (homeBtn.Sel != null) return ClickButton(homeBtn, "terraform: return to Home Base");
             }
             bool mapOpen = buttons.Any(b => LabelIs(b.Label, "Close map"));
             if (mapOpen)
@@ -1327,6 +1357,75 @@ namespace GameDevTV.RTS.Diagnostics
                 }
                 else
                 {
+                    if (inTerraform && polarCol.ActiveCampIndex == 0)
+                    {
+                        bool needMining = polarCol.FoundedMiningCamps(false) == 0;
+                        if (needMining)
+                        {
+                            var tharsisTile = buttons.FirstOrDefault(b => b.Label.TrimStart().StartsWith("Tharsis Highlands", StringComparison.OrdinalIgnoreCase));
+                            if (tharsisTile.Sel != null && tharsisTile.Label.IndexOf("ON THE WAY", StringComparison.OrdinalIgnoreCase) >= 0)
+                            {
+                                var closeWaitM = buttons.FirstOrDefault(b => LabelIs(b.Label, "Close map"));
+                                if (closeWaitM.Sel != null) { mapNextOpen = Time.realtimeSinceStartup + 40f; return ClickButton(closeWaitM, "mining crew is on the way"); }
+                            }
+                            var detailM = ui.FirstOrDefault(t => !t.World && Regex.IsMatch(t.Text.TrimStart(), @"^(Landing Basin|North Polar Cap|South Polar Cap|Tharsis Highlands|Equatorial Belt|Hellas Lowland)\s+[—–-]"));
+                            bool tharsisSelected = (detailM.Text ?? "").TrimStart().StartsWith("Tharsis Highlands", StringComparison.OrdinalIgnoreCase);
+                            if (!tharsisSelected && tharsisTile.Sel != null)
+                            {
+                                mapStayUntil = Time.realtimeSinceStartup + 8f;
+                                return ClickButton(tharsisTile, "planet map: select Tharsis Highlands mining sector");
+                            }
+                            if (tharsisSelected)
+                            {
+                                var foundM = buttons.FirstOrDefault(b => b.Label.IndexOf("Found camp here", StringComparison.OrdinalIgnoreCase) >= 0);
+                                if (foundM.Sel != null)
+                                {
+                                    mapStayUntil = Time.realtimeSinceStartup + 6f;
+                                    Log("  planet map: founding Tharsis Highlands -> [Found camp here]");
+                                    return ClickButton(foundM, "planet map: found mining camp");
+                                }
+                                var contestM = buttons.FirstOrDefault(b => b.Label.TrimStart().StartsWith("Contest Sector", StringComparison.OrdinalIgnoreCase));
+                                bool selRivalM = ui.Any(t => !t.World && (
+                                    (t.Text.IndexOf("Rival claimed", StringComparison.OrdinalIgnoreCase) >= 0 && t.Text.IndexOf("contest", StringComparison.OrdinalIgnoreCase) >= 0)
+                                    || t.Text.IndexOf("Rival consortium claimed this sector", StringComparison.OrdinalIgnoreCase) >= 0));
+                                var matsMatchM = Regex.Match(allText, @"Materials packed \((\d+) here", RegexOptions.IgnoreCase);
+                                int matsHereM = matsMatchM.Success && int.TryParse(matsMatchM.Groups[1].Value, out int mhM) ? mhM : -1;
+                                if (contestM.Sel != null && selRivalM && (matsHereM < 0 || matsHereM >= 26))
+                                {
+                                    string keyM = "map:contest_mining";
+                                    if (!cardCooldownReal.TryGetValue(keyM, out float uConM) || Time.realtimeSinceStartup >= uConM)
+                                    {
+                                        cardCooldownReal[keyM] = Time.realtimeSinceStartup + 60f;
+                                        mapStayUntil = Time.realtimeSinceStartup + 6f;
+                                        return ClickButton(contestM, "planet map: contest Tharsis Highlands");
+                                    }
+                                }
+                            }
+                            var closeM = buttons.FirstOrDefault(b => LabelIs(b.Label, "Close map"));
+                            if (closeM.Sel != null && !(mapStayUntil > Time.realtimeSinceStartup)) { mapNextOpen = Time.realtimeSinceStartup + 30f; return ClickButton(closeM, "done with the planet map"); }
+                            return null;
+                        }
+                        else
+                        {
+                            string[] projOrder = {
+                                "Nanorod loft", "Orbital mirror", "Magnetic shield (L1)",
+                                "Bake CO2 from soil", "Comet / ammonia import",
+                                "Permafrost & water routing", "Soil perchlorate treatment",
+                                "Seed microbes", "Seed lichen", "Seed plants"
+                            };
+                            foreach (var pName in projOrder)
+                            {
+                                var pBtn = buttons.FirstOrDefault(b => b.Label.TrimStart().StartsWith(pName, StringComparison.OrdinalIgnoreCase));
+                                if (pBtn.Sel == null) continue;
+                                string pKey = "map:proj:" + pName;
+                                if (cardCooldownReal.TryGetValue(pKey, out float uP) && Time.realtimeSinceStartup < uP) continue;
+                                cardCooldownReal[pKey] = Time.realtimeSinceStartup + 25f;
+                                mapStayUntil = Time.realtimeSinceStartup + 6f;
+                                Log($"  planet map (terraform): starting [{pName}]");
+                                return ClickButton(pBtn, "planet map: start " + pName);
+                            }
+                        }
+                    }
                     string want = Regex.Replace(string.IsNullOrEmpty(hint) ? stickyHint : hint, @"\(Then:.*$", "");
                     foreach (var pb in buttons)
                     {
@@ -1343,7 +1442,7 @@ namespace GameDevTV.RTS.Diagnostics
                 var close = buttons.FirstOrDefault(b => LabelIs(b.Label, "Close map"));
                 if (close.Sel != null && !(mapStayUntil > Time.realtimeSinceStartup)) return ClickButton(close, "done with the planet map");
             }
-            else if (((hint ?? "").IndexOf("Planet Map", StringComparison.OrdinalIgnoreCase) >= 0 || wantsPolarCamp) && Time.realtimeSinceStartup > mapNextOpen)
+            else if (((hint ?? "").IndexOf("Planet Map", StringComparison.OrdinalIgnoreCase) >= 0 || wantsPolarCamp || (inTerraform && polarCol.ActiveCampIndex == 0)) && Time.realtimeSinceStartup > mapNextOpen)
             {
                 var open = buttons.FirstOrDefault(b => b.Label.TrimStart().StartsWith("Planet Map", StringComparison.OrdinalIgnoreCase));
                 if (open.Sel != null) { mapNextOpen = Time.realtimeSinceStartup + 35f; mapStayUntil = Time.realtimeSinceStartup + 8f; return ClickButton(open, wantsPolarCamp ? "open Planet Map to found polar camp" : "hint points at the Planet Map"); }
