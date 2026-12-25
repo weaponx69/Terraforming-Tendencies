@@ -1970,6 +1970,7 @@ namespace GameDevTV.RTS.MainGame
             int pop0 = PopulationTotal;
             int milestone0 = TerraformMilestone;
             bool floodWarn0 = FloodWarned, flooded0 = Flooded;
+            int eraAlert0 = EraDeadlineAlertSerial;
 
             var log = new List<string>();
             var bits = new List<string>();
@@ -2029,6 +2030,11 @@ namespace GameDevTV.RTS.MainGame
                 if (IsShipGridBlackout() || Satisfaction <= 15 || Faith <= 15)
                 {
                     stopReason = "Colony crisis requires attention";
+                    break;
+                }
+                if (EraDeadlineAlertSerial != eraAlert0)
+                {
+                    stopReason = EraOverdue ? $"Era deadline missed - {NextEraDeadlineLine()}" : $"Era deadline approaching - {NextEraDeadlineLine()}";
                     break;
                 }
             }

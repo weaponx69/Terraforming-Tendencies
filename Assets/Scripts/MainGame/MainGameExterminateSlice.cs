@@ -532,6 +532,20 @@ namespace GameDevTV.RTS.MainGame
 
         // ── M91: Rival Claim Bar + Sector Contest ───────────────────────────
 
+        /// <summary>HGW-343: modest extra rival claim pressure during multi-year Time Skips while the colony is overdue for its next Age.</summary>
+        void AdvanceOverdueRivalClaimsYears(float dtYears)
+        {
+            if (!RivalClaimsEligible || dtYears <= 0f) return;
+            for (int i = 1; i < planetSectors.Count && i < rivalClaimProgress.Length; i++)
+            {
+                var sec = planetSectors[i];
+                if (sec.Founded || sec.TravelShiftsLeft > 0) continue;
+                float perYear = SectorBordersFounded(i) ? 3f : 1.5f;
+                rivalClaimProgress[i] = Mathf.Min(100f, rivalClaimProgress[i] + perYear * dtYears);
+            }
+        }
+
+
         void TickRivalClaimsHour()
         {
             if (!RivalClaimsEligible) return;
@@ -550,7 +564,7 @@ namespace GameDevTV.RTS.MainGame
                 }
                 if (s.TravelShiftsLeft > 0) continue; // Colony crew already en route.
 
-                float rate = SectorBordersFounded(i) ? 0.45f : 0.18f;
+                float rate = (SectorBordersFounded(i) ? 0.45f : 0.18f) * EraOverdueRivalClaimMultiplier; // HGW-343: overdue Age deadline speeds rival claims
                 rivalClaimProgress[i] = Mathf.Min(100f, rivalClaimProgress[i] + rate);
 
                 if (rivalClaimProgress[i] >= RivalClaimWarnThreshold && (rivalWarnedMask & (1 << i)) == 0)

@@ -420,6 +420,9 @@ namespace GameDevTV.RTS.MainGame
         // HGW-340: highest announced atmosphere suit stage (0 = EVA, 1 = Breather Mask, 2 = Shirtsleeve). Older saves default to 0.
         public int suitStageAnnounced;
         public string lastCivilizationNote = "";
+        // HGW-343: era deadline warning/missed alert masks (bit = target Age). Older saves default to 0.
+        public int eraDeadlineWarnMask;
+        public int eraDeadlineMissedMask;
 
         // Research
         public List<int> researchUnlocked = new();
