@@ -897,6 +897,7 @@ namespace GameDevTV.RTS.UI
             MainGameEventCardKind.Sickness => AccentSickness,
             MainGameEventCardKind.DustStorm => AccentDustStorm,
             MainGameEventCardKind.ColonistsOnTheWay => AccentDispatch,
+            MainGameEventCardKind.ImmigrationShuttle => AccentDispatch,
             MainGameEventCardKind.ScientificDiscovery => AccentDiscovery,
             _ => AccentHunger
         };
@@ -960,6 +961,9 @@ namespace GameDevTV.RTS.UI
                     break;
                 case MainGameEventCardKind.WaterReserveSurvey:
                     BuildWaterReserveSurveyContent(col, entry, siteName, choices);
+                    break;
+                case MainGameEventCardKind.ImmigrationShuttle:
+                    BuildImmigrationShuttleContent(col, entry, siteName, choices);
                     break;
             }
 
@@ -1501,6 +1505,73 @@ namespace GameDevTV.RTS.UI
                     CloseModal(releaseClock: true);
                 }
             });
+        }
+
+        // M81: one-time Corporate Immigration Shuttle beat while the colony pushes toward Population 24.
+        void BuildImmigrationShuttleContent(MainGameColony col, MainGameDecisionWindowEntry entry, string siteName, List<ChoiceSpec> choices)
+        {
+            artImage.texture = LoadArt("event_art_colonists");
+            kickerText.text = "CORPORATE DISPATCH";
+            titleText.text = "IMMIGRATION SHUTTLE";
+            siteText.text = MainGameUiText.SanitizeForTmp(siteName);
+            int crew = MainGameColony.ImmigrationShuttleCrew;
+            bool ready = isPreviewMode || col == null || col.ImmigrationShuttleReady(out _, out _);
+            bodyText.text = MainGameUiText.SanitizeForTmp(
+                $"Commander, Corporate Operations has a second immigration shuttle in orbit with {crew} trained crew, ready to help the colony grow toward 24 people.\n\n"
+                + (ready
+                    ? "Your camp has the beds and food to take them in now."
+                    : "Your camp is short on beds or food for them. Hold the shuttle until you are ready, or take them in on tight rations."));
+            statusText.text = MainGameUiText.SanitizeForTmp(isPreviewMode || col == null
+                ? $"Free beds here: 8 of {crew} needed  ·  Food: enough for 21 days with the new crew  ·  People 18 of 24"
+                : col.ImmigrationShuttleReadinessLine());
+
+            if (ready)
+            {
+                choices.Add(new ChoiceSpec
+                {
+                    Label = $"ACCEPT SHUTTLE (+{crew} CREW)",
+                    Caption = $"{crew} trained colonists join this camp.",
+                    Interactable = true,
+                    IsPrimary = true,
+                    OnClick = () => ResolveImmigrationShuttle(col, accept: true, tight: false)
+                });
+            }
+            else
+            {
+                choices.Add(new ChoiceSpec
+                {
+                    Label = $"ACCEPT WITH TIGHT RATIONS (+{crew} CREW)",
+                    Caption = "They land anyway. Expect crowding or short food until you build beds and grow more food.",
+                    Interactable = true,
+                    IsDeferWarning = true,
+                    OnClick = () => ResolveImmigrationShuttle(col, accept: true, tight: true)
+                });
+            }
+            choices.Add(new ChoiceSpec
+            {
+                Label = "HOLD SHUTTLE (WAIT UNTIL READY)",
+                Caption = "The shuttle stays in orbit and asks again in about a day and a half.",
+                Interactable = true,
+                IsPrimary = !ready,
+                OnClick = () => ResolveImmigrationShuttle(col, accept: false, tight: false)
+            });
+        }
+
+        void ResolveImmigrationShuttle(MainGameColony col, bool accept, bool tight)
+        {
+            if (col == null) { CloseModal(releaseClock: true); return; }
+            if (accept)
+            {
+                if (col.AcceptImmigrationShuttle(tight, out string msg) && !string.IsNullOrEmpty(msg))
+                    MainGameHUD.Instance?.PrependNote(msg);
+                col.CompleteOpenDecisionWindow(deferred: false);
+            }
+            else
+            {
+                col.HoldImmigrationShuttle();
+                col.CompleteOpenDecisionWindow(deferred: true);
+            }
+            CloseModal(releaseClock: true);
         }
 
         void BuildBreakdownContent(MainGameColony col, MainGameDecisionWindowEntry entry, string siteName, List<ChoiceSpec> choices)

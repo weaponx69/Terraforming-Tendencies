@@ -61,6 +61,12 @@ namespace GameDevTV.RTS.UI
         TextMeshProUGUI vehicleLabel;
         TextMeshProUGUI openLabel;
         readonly List<(Image bg, TextMeshProUGUI label, Outline ring)> tiles = new();
+        // M80: bold claim outline behind each sector tile (owned / frontier), plus the M78 camps count in the title.
+        readonly List<Image> claimFrames = new();
+        TextMeshProUGUI mapTitle;
+        static readonly Color OwnedClaim = new Color(0.36f, 0.95f, 0.55f, 1f);
+        static readonly Color SurveyedClaim = new Color(0.35f, 0.80f, 1f, 1f);
+        static readonly Color UnclaimedFrontier = new Color(1f, 0.72f, 0.28f, 1f);
         // Item 18 phases 2–7: planetary projects, trade routes and the planet's look.
         readonly List<(Button button, TextMeshProUGUI label)> projectButtons = new();
         TextMeshProUGUI projectsHeader;
@@ -217,6 +223,7 @@ namespace GameDevTV.RTS.UI
         void Select(int index)
         {
             selected = index;
+            Colony?.MarkSectorSurveyed(index); // M80: scouting a sector on the map surveys it
             noteText.text = "";
             Refresh();
         }
@@ -428,6 +435,12 @@ namespace GameDevTV.RTS.UI
             metersText.text = MainGameUiText.SanitizeForTmp(
                 $"Year {c.Year} · Air {c.PlanetAtmosphere:0.000} atm · O2 {c.PlanetOxygen:0.00}% ({(c.Breathable ? "breathable" : "not breathable")}) · Temp {c.PlanetTemperature:0.0}°C · Water {c.PlanetWater:0.0}% · Soil {c.SoilCleaned:0.0}% · Plants {c.PlantCover:0.0}% · Shield {(c.MagneticShieldOnline ? "ON" : "OFF")}");
             RefreshLook(c);
+            int foundedCamps = c.FoundedCampCount;
+            if (mapTitle != null)
+            {
+                string title = $"PLANET MAP — MARS    <size=70%><color=#FFC75C>CAMPS {foundedCamps}/{MainGameColony.MaxPlanetCamps}</color></size>";
+                if (mapTitle.text != title) mapTitle.text = title;
+            }
 
             for (int i = 0; i < tiles.Count && i < c.PlanetSectors.Count; i++)
             {
@@ -437,6 +450,12 @@ namespace GameDevTV.RTS.UI
                 string siteCrisis = c.GetSiteCrisisMarker(i);
                 string crisisTag = string.IsNullOrEmpty(siteCrisis) ? "" : $" · ALERT: {siteCrisis}";
                 string autoTag = s.Founded && s.AutoMode ? " · <color=#7EF5A0>AUTO</color>" : "";
+                var claim = c.SectorClaim(i);
+                string claimTag = claim == MainGameSectorClaim.Owned ? "<color=#5CF28C><b>OWNED</b></color> · "
+                    : s.TravelShiftsLeft > 0 ? ""
+                    : claim == MainGameSectorClaim.FrontierSurveyed ? "<color=#59CCFF><b>SURVEYED / UNCLAIMED</b></color> · "
+                    : claim == MainGameSectorClaim.FrontierUnclaimed ? "<color=#FFB847><b>UNCLAIMED</b></color> · "
+                    : "";
                 string status = s.IsHome ? $"HOME CAMP · {c.CampCrewCount(i)} crew{autoTag}{where}{crisisTag}"
                     : s.Founded ? (s.FloodShifts > 0 ? $"OUTPOST · FLOODED{autoTag}{where}"
                         : def.Specialty == MainGameSectorSpecialty.LowlandBasin && c.Built(MainGamePlanetProject.HigherGround) > 0 ? $"OUTPOST · ON HIGHER GROUND{autoTag}{where}"
@@ -445,12 +464,22 @@ namespace GameDevTV.RTS.UI
                     : c.WhyCannotFoundCamp(i).StartsWith("Too far") ? "Unexplored · too far"
                     : !c.HasVehicle(MainGameColony.VehicleFor(i)) ? $"Unclaimed · needs {MainGameColony.VehicleName(MainGameColony.VehicleFor(i))}"
                     : "Unclaimed · can found";
-                tiles[i].label.text = MainGameUiText.SanitizeForTmp($"<b>{def.Name}</b>\n{MainGamePlanetData.SpecialtyName(def.Specialty)}\n<size=80%>{status}</size>");
+                tiles[i].label.text = MainGameUiText.SanitizeForTmp($"<b>{def.Name}</b>\n{MainGamePlanetData.SpecialtyName(def.Specialty)}\n<size=80%>{claimTag}{status}</size>");
                 var baseCol = SpecialtyColor(def.Specialty);
                 // Green-end pass: land tiles go green with the planet's look; polar tiles stay icy.
                 if (def.Specialty != MainGameSectorSpecialty.PolarIce && def.Specialty != MainGameSectorSpecialty.HomeCamp)
                     baseCol = Color.Lerp(baseCol, new Color(0.30f, 0.58f, 0.28f, 1f), Mathf.Clamp01(c.PlanetLook) * 0.8f);
-                tiles[i].bg.color = s.Founded ? baseCol : Color.Lerp(baseCol, new Color(0.2f, 0.12f, 0.1f, 1f), 0.45f);
+                // M80: owned sectors take a clear owned tint; unowned stay muted.
+                tiles[i].bg.color = s.Founded ? Color.Lerp(baseCol, new Color(0.10f, 0.42f, 0.30f, 1f), 0.55f)
+                    : Color.Lerp(baseCol, new Color(0.2f, 0.12f, 0.1f, 1f), 0.45f);
+                if (i < claimFrames.Count)
+                {
+                    // Rival overlay hooks (M91) can recolor these frames later.
+                    claimFrames[i].color = claim == MainGameSectorClaim.Owned ? OwnedClaim
+                        : claim == MainGameSectorClaim.FrontierSurveyed ? SurveyedClaim
+                        : claim == MainGameSectorClaim.FrontierUnclaimed ? UnclaimedFrontier
+                        : new Color(0f, 0f, 0f, 0f);
+                }
                 tiles[i].ring.effectColor = i == selected ? new Color(1f, 0.9f, 0.3f, 1f) : i == c.ActiveCampIndex ? new Color(0.4f, 1f, 0.5f, 1f) : new Color(0f, 0f, 0f, 0.6f);
                 tiles[i].ring.effectDistance = i == selected || i == c.ActiveCampIndex ? new Vector2(4f, -4f) : new Vector2(2f, -2f);
             }
@@ -1064,7 +1093,7 @@ namespace GameDevTV.RTS.UI
             tradeButton = MakeButton(pbox.transform, "Trade Route Button", "Trade route", new Vector2(0.5f, 0.5f), new Vector2(0f, -385f),
                 new Vector2(590f, 54f), new Color(0.38f, 0.3f, 0.14f, 1f), CycleTrade, 15f, out tradeLabel);
 
-            Label(box.transform, "Title", "PLANET MAP — MARS", 32f, FontStyles.Bold, new Vector2(0f, 395f), new Vector2(1100f, 44f), TextAlignmentOptions.Center);
+            mapTitle = Label(box.transform, "Title", "PLANET MAP — MARS", 32f, FontStyles.Bold, new Vector2(0f, 395f), new Vector2(1100f, 44f), TextAlignmentOptions.Center);
             metersText = Label(box.transform, "Meters", "", 18f, FontStyles.Normal, new Vector2(0f, 350f), new Vector2(1140f, 32f), TextAlignmentOptions.Center);
             metersText.enableAutoSizing = true;
             metersText.fontSizeMin = 11f;
@@ -1105,6 +1134,16 @@ namespace GameDevTV.RTS.UI
             {
                 int idx = i;
                 var def = MainGamePlanetData.Sectors[i];
+                var frameGo = new GameObject("Claim Frame " + def.Name, typeof(RectTransform), typeof(Image));
+                frameGo.transform.SetParent(map.transform, false);
+                var frt = frameGo.GetComponent<RectTransform>();
+                frt.anchorMin = frt.anchorMax = frt.pivot = new Vector2(0.5f, 0.5f);
+                frt.anchoredPosition = def.MapPos;
+                frt.sizeDelta = new Vector2(290f + 14f, 104f + 14f);
+                var frameImg = frameGo.GetComponent<Image>();
+                frameImg.raycastTarget = false;
+                frameImg.color = new Color(0f, 0f, 0f, 0f);
+                claimFrames.Add(frameImg);
                 var b = MakeButton(map.transform, "Sector " + def.Name, def.Name, new Vector2(0.5f, 0.5f), def.MapPos,
                     new Vector2(290f, 104f), SpecialtyColor(def.Specialty), () => Select(idx), 19f, out var label);
                 var ring = b.gameObject.AddComponent<Outline>();

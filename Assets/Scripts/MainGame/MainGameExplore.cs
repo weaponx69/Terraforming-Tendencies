@@ -72,6 +72,7 @@ namespace GameDevTV.RTS.MainGame
             if (reconShiftsLeft <= 0) return;
             reconShiftsLeft--;
             if (reconShiftsLeft > 0) return;
+            MarkNeighborSectorsSurveyed(ActiveCampIndex); // M80: recon surveys the neighboring sectors
             string result = reconWillSummary ? CompleteReconSectorSummary() : CompleteReconRevealPad();
             LastPlanetNote = result;
             log?.Add(result);

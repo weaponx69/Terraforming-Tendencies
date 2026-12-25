@@ -322,6 +322,11 @@ namespace GameDevTV.RTS.MainGame
         public string pendingExploreSpeech = "";
         public string pendingExploreOptionA = "";
         public string pendingExploreOptionB = "";
+        // 4X eXpand slice (M80 sector surveys, M81 immigration shuttle). expandSliceSaved is false in older saves.
+        public bool expandSliceSaved;
+        public int sectorSurveyedMask;
+        public bool immigrationShuttleResolved;
+        public bool immigrationShuttleHeld;
         // Card hazards (PK Card disasters). hazardsSaved is false in older saves.
         public bool hazardsSaved;
         public int hazardPauseShifts;

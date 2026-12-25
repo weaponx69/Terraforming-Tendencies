@@ -19,6 +19,9 @@ namespace GameDevTV.RTS.UI
         GameObject panel;
         TextMeshProUGUI campLabel, autoLabel, homeLabel, nextLabel, noteLabel;
         GameObject autoButton, homeButton, nextButton;
+        TextMeshProUGUI campsCountLabel;
+        GameObject expandHint;
+        TextMeshProUGUI expandHintLabel;
         Image autoBg;
         static readonly Color AutoOnGreen = new Color(0.14f, 0.48f, 0.30f, 0.96f);
         float nextTick;
@@ -76,6 +79,23 @@ namespace GameDevTV.RTS.UI
 
             campLabel = MakeText(panel.transform, "CampLabel", "CAMP: Landing Basin", 16f, Amber, 28f);
             campLabel.fontStyle = FontStyles.Bold;
+            // M78: live "Camps x/6" count in the camp bar (shown once Keep Playing starts the terraform chapter).
+            campsCountLabel = MakeText(panel.transform, "CampsCount", "CAMPS 1/6", 15f, new Color(0.62f, 0.95f, 0.70f, 1f), 28f);
+            campsCountLabel.fontStyle = FontStyles.Bold;
+            // M78: one-line discoverability hint above the camp bar until the first outpost is founded.
+            expandHint = new GameObject("ExpandHint", typeof(RectTransform), typeof(Image));
+            expandHint.transform.SetParent(transform, false);
+            var hrt = (RectTransform)expandHint.transform;
+            hrt.anchorMin = hrt.anchorMax = new Vector2(1f, 0f);
+            hrt.pivot = new Vector2(1f, 0f);
+            hrt.anchoredPosition = new Vector2(-12f, MainGameUiLayout.LiveCardBottomMargin + 34f + 6f + 36f + 4f);
+            hrt.sizeDelta = new Vector2(470f, 28f);
+            expandHint.GetComponent<Image>().color = Navy;
+            expandHint.GetComponent<Image>().raycastTarget = false;
+            expandHintLabel = MakeText(expandHint.transform, "ExpandHintLabel", "Open Planet Map to scout and found a second camp.", 14f, Color.white, 24f);
+            var hlrt = expandHintLabel.rectTransform;
+            hlrt.anchorMin = Vector2.zero; hlrt.anchorMax = Vector2.one; hlrt.offsetMin = Vector2.zero; hlrt.offsetMax = Vector2.zero;
+            expandHint.SetActive(false);
             autoButton = MakeButton(panel.transform, "AutoCampButton", "AUTO: OFF", ToggleAuto, out autoLabel);
             autoBg = autoButton.GetComponent<Image>();
             var ale = autoButton.GetComponent<LayoutElement>();
@@ -135,7 +155,11 @@ namespace GameDevTV.RTS.UI
                         && !BuildingInteriorView.IsOpen // HGW-329: the bottom-right camp bar covered the interior EXIT button
                         && !MainMenuUI.IsOpen;
             if (panel.activeSelf != show) panel.SetActive(show);
-            if (!show) return;
+            if (!show)
+            {
+                if (expandHint != null && expandHint.activeSelf) expandHint.SetActive(false);
+                return;
+            }
 
             int active = c.ActiveCampIndex;
             string name = c.ActiveCamp.Def.Name;
@@ -152,6 +176,23 @@ namespace GameDevTV.RTS.UI
             int founded = 0;
             foreach (var s in c.PlanetSectors) if (s.Founded) founded++;
             bool multi = founded >= 2;
+            if (campsCountLabel != null)
+            {
+                string ct = $"CAMPS {founded}/{MainGameColony.MaxPlanetCamps}";
+                if (campsCountLabel.text != ct) { campsCountLabel.text = ct; FitWidth(campsCountLabel, 0f); }
+            }
+            if (expandHint != null)
+            {
+                bool hintOn = founded < 2;
+                if (expandHint.activeSelf != hintOn) expandHint.SetActive(hintOn);
+                if (hintOn)
+                {
+                    var hrt2 = (RectTransform)expandHint.transform;
+                    float hy = MainGameUiLayout.LiveCardBottomMargin + 34f + 6f + 36f + 4f;
+                    var prt2 = (RectTransform)panel.transform;
+                    hrt2.anchoredPosition = new Vector2(prt2.anchoredPosition.x, hy);
+                }
+            }
             bool wantHome = multi && active != 0;
             if (homeButton.activeSelf != wantHome) homeButton.SetActive(wantHome);
             if (wantHome) FitButton(homeButton, homeLabel);

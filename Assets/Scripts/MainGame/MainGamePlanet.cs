@@ -192,6 +192,7 @@ namespace GameDevTV.RTS.MainGame
             ResetWorksForNewRun();
             ResetMobilityForNewRun();
             ResetExploreForNewRun();
+            ResetExpandSliceForNewRun();
         }
 
         bool IsNextToFoundedSector(int index)
