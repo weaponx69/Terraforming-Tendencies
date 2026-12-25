@@ -1276,7 +1276,7 @@ namespace GameDevTV.RTS.Diagnostics
                             return ClickButton(foundBtn, "planet map: found polar camp");
                         }
                         var contestBtn = buttons.FirstOrDefault(b => b.Label.TrimStart().StartsWith("Contest Sector", StringComparison.OrdinalIgnoreCase));
-                        if (contestBtn.Sel != null)
+                        if (contestBtn.Sel != null && Regex.IsMatch(allText, @"RIVAL CLAIMED|Rival claimed", RegexOptions.IgnoreCase))
                         {
                             string key = "map:contest_polar";
                             if (!cardCooldownReal.TryGetValue(key, out float uCon) || Time.realtimeSinceStartup >= uCon)
@@ -1302,7 +1302,7 @@ namespace GameDevTV.RTS.Diagnostics
                             return ClickButton(stepBtn, "planet map: polar prerequisite");
                         }
                     }
-                    if (Regex.IsMatch(allText, @"Needs \d+ methane", RegexOptions.IgnoreCase))
+                    if (Regex.IsMatch(allText, @"Needs \d+ methane|Need more trip fuel", RegexOptions.IgnoreCase))
                     {
                         var closeFuel = buttons.FirstOrDefault(b => LabelIs(b.Label, "Close map"));
                         if (closeFuel.Sel != null) { mapNextOpen = Time.realtimeSinceStartup + 30f; if (fuelCo2Built == 0 || fuelSabatierBuilt == 0) needFuelPlant = true; return ClickButton(closeFuel, "polar trip needs fuel"); }
