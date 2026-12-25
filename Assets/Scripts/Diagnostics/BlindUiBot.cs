@@ -2047,7 +2047,7 @@ namespace GameDevTV.RTS.Diagnostics
                     if (Regex.IsMatch(t.Text, @"can't|cannot|not enough|needs|too far|blocked|invalid|must|already taken|occupied|unsurveyed|survey", RegexOptions.IgnoreCase))
                         refusals.Add(Short(t.Text, 120));
                     if (Regex.IsMatch(t.Text, @"already taken|occupied|already has|overlap", RegexOptions.IgnoreCase)) hitTaken = true;
-                    if (Regex.IsMatch(t.Text, @"unsurveyed|survey (this spot )?first|scout|unexplored", RegexOptions.IgnoreCase)) hitUnsurveyed = true;
+                    if (Regex.IsMatch(t.Text, @"unsurveyed|survey (this spot )?first|must be surveyed|unexplored tile", RegexOptions.IgnoreCase)) hitUnsurveyed = true;
                 }
                 if (hitTaken || hitUnsurveyed)
                 {
@@ -2055,7 +2055,7 @@ namespace GameDevTV.RTS.Diagnostics
                     if (refusedSpots.Count > 40) refusedSpots.RemoveAt(0);
                 }
                 bool isSurveyCard = card.Label.IndexOf("Survey", StringComparison.OrdinalIgnoreCase) >= 0;
-                if (!isSurveyCard && hitUnsurveyed && ++unsurveyedHits >= 2)
+                if (!isSurveyCard && hitUnsurveyed && ++unsurveyedHits >= 6)
                 {
                     needSurveyBeforeBuild = true;
                     Log($"  placement hit unsurveyed tiles ({unsurveyedHits}x); deferring build to survey first");
@@ -2064,7 +2064,7 @@ namespace GameDevTV.RTS.Diagnostics
             }
             yield return MouseClick(center, MouseButton.Right);
             bool isSurveyCardEnd = card.Label.IndexOf("Survey", StringComparison.OrdinalIgnoreCase) >= 0;
-            if (!isSurveyCardEnd && refusals.Any(x => Regex.IsMatch(x, @"unsurveyed|survey (this spot )?first|scout|unexplored", RegexOptions.IgnoreCase)))
+            if (!isSurveyCardEnd && refusals.Any(x => Regex.IsMatch(x, @"unsurveyed|survey (this spot )?first|must be surveyed|unexplored tile", RegexOptions.IgnoreCase)))
                 needSurveyBeforeBuild = true;
             Log($"  could not place {Short(card.Label, 40)} after {tries} spots; refusals: {string.Join(" / ", refusals.Take(4))}");
             if (CardNamedIn(card, hint))
