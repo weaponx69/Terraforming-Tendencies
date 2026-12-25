@@ -487,6 +487,8 @@ namespace GameDevTV.RTS.MainGame
         public int petitionRotation;
         // HGW-337: rival introduction + late-era Martian Autonomy rebellion. Null in older saves = clean defaults.
         public MainGameRivalArcSave rivalArc;
+        // HGW-344: branching multi-era storylines + persistent Martian Chronicle. Null in older saves = clean defaults.
+        public MainGameChronicleSave chronicle;
     }
 
     /// <summary>One world building, so the map shows what the colony owns after a load.</summary>

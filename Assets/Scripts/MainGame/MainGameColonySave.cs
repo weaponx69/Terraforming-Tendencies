@@ -97,6 +97,7 @@ namespace GameDevTV.RTS.MainGame
             CaptureDecisionWindows(s);
             CaptureOutpostCrises(s);
             CaptureRivalArc(s); // HGW-337
+            CaptureChronicle(s); // HGW-344
             foreach (var id in Unlocked) s.unlocked.Add((int)id);
             foreach (var id in KnownResources) s.knownResources.Add((int)id);
             foreach (var kv in stocks) s.stocks.Add(new MainGameIntPair { key = (int)kv.Key, value = kv.Value });
@@ -375,6 +376,7 @@ namespace GameDevTV.RTS.MainGame
             RestoreDecisionWindows(s);
             RestoreOutpostCrises(s);
             RestoreRivalArc(s); // HGW-337
+            RestoreChronicle(s); // HGW-344
             ApplyCampFloodAfterLoad(); // PK t606u: a flooded camp loads with its buildings offline; a drained one comes back
 
             Roster.Clear();

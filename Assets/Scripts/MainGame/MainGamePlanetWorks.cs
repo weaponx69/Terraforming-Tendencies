@@ -2145,8 +2145,9 @@ namespace GameDevTV.RTS.MainGame
         }
 
         public string LivingPlanetSummary() =>
-            $"Year {Year}: {PlanetAtmosphere:0.00} atm with {PlanetOxygen:0.0}% oxygen (breathable, magnetic shield online), {PlanetTemperature:0.0}°C, "
-            + $"{PlanetWater:0}% water, {SoilCleaned:0}% clean soil, {PlantCover:0}% plant cover, {PopulationTotal} people in {FoundedCampCount} camps. Mars is a living planet.";
+            $"Year {Year} — {ColonyLegacyTitle} ({ColonyLegacyEpithet}): {PlanetAtmosphere:0.00} atm with {PlanetOxygen:0.0}% oxygen (breathable, magnetic shield online), {PlanetTemperature:0.0}°C, "
+            + $"{PlanetWater:0}% water, {SoilCleaned:0}% clean soil, {PlantCover:0}% plant cover, {MainGameEraData.FormatPopulation(PlanetaryPopulation)} Mars residents ({PopulationTotal} local crew) across {FoundedCampCount} camps. "
+            + $"Mars is a living planet ({ChronicleEntries.Count} Chronicle milestones recorded).";
 
         void UpdatePlanetLook()
         {

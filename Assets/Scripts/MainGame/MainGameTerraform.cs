@@ -188,7 +188,7 @@ namespace GameDevTV.RTS.MainGame
             string id = "terraform:" + g.Key;
             junctureYears[id] = Year;
             EnqueueUpgradeJuncture(id);
-            if (g.Key == "living") LivingPlanetWon = true;
+            if (g.Key == "living") { LivingPlanetWon = true; RecordChronicle("Victory", "A Living Planet", $"Mars became a living world under {ColonyLegacyTitle}."); }
             LastTerraformNote = $"Year {Year}: {g.Title}. {g.Narration}";
         }
 

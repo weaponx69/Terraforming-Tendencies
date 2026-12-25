@@ -95,6 +95,9 @@ namespace GameDevTV.RTS.UI
         Image equatorBand;
         // Clarity pass (t690u): the How to win panel.
         GameObject winPanel;
+        GameObject chroniclePanel;
+        TextMeshProUGUI chronicleToggleLabel;
+        TextMeshProUGUI chronicleBody;
         TextMeshProUGUI winHeader;
         TextMeshProUGUI winToggleLabel;
         readonly List<(TextMeshProUGUI name, Image fill, TextMeshProUGUI now, TextMeshProUGUI pushers, Image row)> winRows = new();
@@ -196,6 +199,7 @@ namespace GameDevTV.RTS.UI
         {
             if (!IsShowing) return;
             if (winPanel != null && winPanel.activeSelf) { winPanel.SetActive(false); if (winToggleLabel != null) winToggleLabel.text = "How to win"; }
+            if (chroniclePanel != null && chroniclePanel.activeSelf) { chroniclePanel.SetActive(false); if (chronicleToggleLabel != null) chronicleToggleLabel.text = "Chronicle"; }
             panel.SetActive(false);
             if (heldClock)
             {
@@ -738,6 +742,7 @@ namespace GameDevTV.RTS.UI
             if (projectsBox != null && projectsBox.activeSelf != projectsShown) projectsBox.SetActive(projectsShown);
             if (projectsShown) RefreshProjects(c, sel, outpost);
             RefreshWin(c);
+            RefreshChronicle(c);
             LayoutNoteBand();
         }
 
@@ -777,9 +782,25 @@ namespace GameDevTV.RTS.UI
         void ToggleWin()
         {
             if (winPanel == null) return;
+            if (chroniclePanel != null && chroniclePanel.activeSelf) { chroniclePanel.SetActive(false); if (chronicleToggleLabel != null) chronicleToggleLabel.text = "Chronicle"; }
             winPanel.SetActive(!winPanel.activeSelf);
             if (winToggleLabel != null) winToggleLabel.text = winPanel.activeSelf ? "Back to map" : "How to win";
             Refresh();
+        }
+
+        void ToggleChronicle()
+        {
+            if (chroniclePanel == null) return;
+            if (winPanel != null && winPanel.activeSelf) { winPanel.SetActive(false); if (winToggleLabel != null) winToggleLabel.text = "How to win"; }
+            chroniclePanel.SetActive(!chroniclePanel.activeSelf);
+            if (chronicleToggleLabel != null) chronicleToggleLabel.text = chroniclePanel.activeSelf ? "Back to map" : "Chronicle";
+            Refresh();
+        }
+
+        void RefreshChronicle(MainGameColony c)
+        {
+            if (chroniclePanel == null || !chroniclePanel.activeSelf || chronicleBody == null) return;
+            chronicleBody.text = MainGameUiText.SanitizeForTmp(c.ChroniclePanelText(22));
         }
 
         /// <summary>The How to win panel: each win meter, how close it is, and what pushes it.</summary>
@@ -815,7 +836,7 @@ namespace GameDevTV.RTS.UI
             projectsHeader.text = MainGameUiText.SanitizeForTmp(
                 $"<b>Goal {Math.Min(g + 1, n)} of {n}:</b> {next}\n<size=85%>Warming target {c.TemperatureTarget:0}°C · polar CO2 left {c.PolarCo2Left:0.0000} atm · "
                 + $"loss {c.AtmosphericLossPerYear:0.0000} atm/yr{(c.MagneticShieldOnline ? " (shielded)" : "")} · Materials here {c.GetStock(MainGameResourceId.Minerals)}\n"
-                + $"{c.PopulationLine()} · {MainGameEraData.EraShortName(c.CurrentEra)} · Districts {c.TotalCivicDistricts} · Ledger {MainGameLedger.Points}"
+                + $"<b>{c.ColonyLegacyTitle}</b> · {c.PopulationLine()} · {MainGameEraData.EraShortName(c.CurrentEra)} · Districts {c.TotalCivicDistricts} · Ledger {MainGameLedger.Points}"
                 + $"\nLaws: {c.ActiveLawsSummary()}" + (c.EarthDropsPhasedOut ? $" · Self-sufficient (Yr {c.EarthDropsPhasedOutYear})" : "")
                 + (c.HasNextEra ? $"\n{c.NextEraRequirementSummary()}\n{c.NextEraDeadlineLine()}" : "") + "</size>");
             bool canSkip = c.CanTimeSkip(out _);
@@ -1360,6 +1381,8 @@ namespace GameDevTV.RTS.UI
             vehicleLabel.fontSizeMin = 9f;
             vehicleLabel.fontSizeMax = 15f;
             vehicleButton.gameObject.SetActive(false);
+            MakeButton(box.transform, "Chronicle Button", "Chronicle", new Vector2(0.5f, 0.5f), new Vector2(290f, 395f),
+                new Vector2(170f, 44f), new Color(0.22f, 0.3f, 0.46f, 1f), ToggleChronicle, 18f, out chronicleToggleLabel);
             MakeButton(box.transform, "Back To Camp Button", "Close map", new Vector2(0.5f, 0.5f), new Vector2(480f, 395f),
                 new Vector2(180f, 44f), new Color(0.3f, 0.3f, 0.34f, 1f), Close, 18f, out _);
             BuildNextStepStrip(box.transform);
@@ -1424,6 +1447,23 @@ namespace GameDevTV.RTS.UI
             Label(winPanel.transform, "Win Footer", "Projects are cards in your hand and in the Projects box on the right. Each card is tagged with what it does (+heat, +air, +water, +O2, +plants).", 16f,
                 FontStyles.Italic, new Vector2(0f, -362f), new Vector2(1100f, 40f), TextAlignmentOptions.Center).color = new Color(1f, 0.92f, 0.55f, 1f);
             winPanel.SetActive(false);
+
+            // HGW-344: Martian Chronicle overlay panel showing dynamic Colony Legacy Title, storyline branches & dated history.
+            chroniclePanel = new GameObject("Martian Chronicle", typeof(RectTransform), typeof(Image));
+            chroniclePanel.transform.SetParent(box.transform, false);
+            var crt = chroniclePanel.GetComponent<RectTransform>();
+            crt.anchorMin = crt.anchorMax = crt.pivot = new Vector2(0.5f, 0.5f);
+            crt.sizeDelta = new Vector2(1180f, 800f);
+            crt.anchoredPosition = new Vector2(0f, -58f);
+            chroniclePanel.GetComponent<Image>().color = new Color(0.04f, 0.06f, 0.09f, 1f);
+            Label(chroniclePanel.transform, "Chronicle Title", "MARTIAN CHRONICLE & COLONY LEGACY", 30f, FontStyles.Bold, new Vector2(0f, 365f), new Vector2(1100f, 40f), TextAlignmentOptions.Center);
+            chronicleBody = Label(chroniclePanel.transform, "Chronicle Body", "", 17f, FontStyles.Normal, new Vector2(0f, -25f), new Vector2(1110f, 690f), TextAlignmentOptions.TopLeft);
+            chronicleBody.color = new Color(0.9f, 0.94f, 0.98f, 1f);
+            chronicleBody.enableAutoSizing = true;
+            chronicleBody.fontSizeMin = 12f;
+            chronicleBody.fontSizeMax = 17f;
+            chronicleBody.overflowMode = TextOverflowModes.Truncate;
+            chroniclePanel.SetActive(false);
 
             panel.SetActive(false);
         }

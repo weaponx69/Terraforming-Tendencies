@@ -800,6 +800,7 @@ namespace GameDevTV.RTS.UI
                 MainGameEventCardKind.OutpostUnrest => $"[{site.ToUpperInvariant()}] LABOR UNREST",
                 MainGameEventCardKind.OutpostHazard => $"[{site.ToUpperInvariant()}] LIFE-SUPPORT EQUIPMENT EMERGENCY",
                 MainGameEventCardKind.MartianRebellion => $"[{site.ToUpperInvariant()}] MARTIAN AUTONOMY REBELLION",
+                MainGameEventCardKind.StoryTurningPoint => "MARTIAN CHRONICLE",
                 _ => $"ALERT AT {site.ToUpperInvariant()}"
             };
             string timeTxt = crisis.hasDeadline
@@ -911,6 +912,7 @@ namespace GameDevTV.RTS.UI
             MainGameEventCardKind.OutpostHazard => AccentDustStorm,
             MainGameEventCardKind.RivalIntroduction => AccentHunger,
             MainGameEventCardKind.MartianRebellion => AccentSickness,
+            MainGameEventCardKind.StoryTurningPoint => AccentDiscovery,
             _ => AccentHunger
         };
 
@@ -997,6 +999,10 @@ namespace GameDevTV.RTS.UI
                     break;
                 case MainGameEventCardKind.MartianRebellion:
                     BuildMartianRebellionContent(col, entry, siteName, choices);
+                    break;
+                // HGW-344: branching multi-era storyline turning points & follow-ups
+                case MainGameEventCardKind.StoryTurningPoint:
+                    BuildStoryTurningPointContent(col, entry, siteName, choices);
                     break;
             }
 
@@ -1881,6 +1887,49 @@ namespace GameDevTV.RTS.UI
             {
                 if (!string.IsNullOrEmpty(msg)) MainGameHUD.Instance?.PrependNote(msg);
                 return; // cannot afford: keep the card open
+            }
+            col.CompleteOpenDecisionWindow(deferred: false);
+            CloseModal(releaseClock: true);
+        }
+
+        // HGW-344: branching multi-era storyline turning points & diverging follow-ups.
+        void BuildStoryTurningPointContent(MainGameColony col, MainGameDecisionWindowEntry entry, string siteName, List<ChoiceSpec> choices)
+        {
+            var id = col != null ? col.PendingStoryEvent : MainGameStoryEventId.SovereigntyCharter;
+            var card = col != null ? col.GetStoryCardContent(id) : default;
+            artImage.texture = LoadArt(string.IsNullOrEmpty(card.ArtKey) ? "event_art_discovery" : card.ArtKey);
+            kickerText.text = MainGameUiText.SanitizeForTmp(string.IsNullOrEmpty(card.Kicker) ? "MARTIAN CHRONICLE" : card.Kicker);
+            titleText.text = MainGameUiText.SanitizeForTmp(string.IsNullOrEmpty(card.Title) ? "MARTIAN CHRONICLE" : card.Title);
+            siteText.text = MainGameUiText.SanitizeForTmp(col != null ? col.ColonyLegacyTitle : siteName);
+            bodyText.text = MainGameUiText.SanitizeForTmp(card.Body ?? "");
+            statusText.text = MainGameUiText.SanitizeForTmp(card.Status ?? "");
+
+            if (card.Choices != null)
+            {
+                for (int i = 0; i < card.Choices.Count; i++)
+                {
+                    int choiceIdx = i;
+                    var ch = card.Choices[i];
+                    bool canClick = isPreviewMode || string.IsNullOrEmpty(ch.DisabledReason);
+                    choices.Add(new ChoiceSpec
+                    {
+                        Label = ch.Label,
+                        Caption = canClick ? ch.Caption : ch.DisabledReason,
+                        IsPrimary = ch.IsPrimary,
+                        Interactable = canClick,
+                        OnClick = () => ResolveStoryTurningPointChoice(col, choiceIdx)
+                    });
+                }
+            }
+        }
+
+        void ResolveStoryTurningPointChoice(MainGameColony col, int choice)
+        {
+            if (col == null) { CloseModal(releaseClock: true); return; }
+            if (!col.ResolveStoryEvent(choice, out string msg))
+            {
+                if (!string.IsNullOrEmpty(msg)) MainGameHUD.Instance?.PrependNote(msg);
+                return;
             }
             col.CompleteOpenDecisionWindow(deferred: false);
             CloseModal(releaseClock: true);

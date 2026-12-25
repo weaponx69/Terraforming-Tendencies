@@ -29,7 +29,9 @@ namespace GameDevTV.RTS.MainGame
         OutpostHazard = 18,      // life-support / dust-storm equipment emergency
         // HGW-337: rival faction lore + late-era Martian autonomy arc.
         RivalIntroduction = 19,  // first contact: who the rival is and why they clash
-        MartianRebellion = 20    // [SITE] Martian Autonomy Rebellion
+        MartianRebellion = 20,   // [SITE] Martian Autonomy Rebellion
+        // HGW-344: branching multi-era storyline turning points & diverging follow-ups.
+        StoryTurningPoint = 21   // Martian Chronicle branching story card
     }
 
     /// <summary>HGW-313: early-warning situation cards (power / oxygen / water).</summary>
@@ -338,6 +340,7 @@ namespace GameDevTV.RTS.MainGame
             EvaluateImmigrationShuttleTrigger(); // M81
             EvaluateExterminateSliceTriggers(); // M90/M91/M92
             EvaluateRivalArcTriggers(); // HGW-337: rival first contact + Martian Autonomy rebellion
+            EvaluateStorylineTriggers(); // HGW-344: branching multi-era storylines
             PruneResolvedWindows();
         }
 
@@ -763,6 +766,7 @@ namespace GameDevTV.RTS.MainGame
             if (e.Kind == MainGameEventCardKind.RoundEvent || e.Kind == MainGameEventCardKind.RivalContest || e.Kind == MainGameEventCardKind.ColonistPetition) return ExterminateWindowValid(e);
             if (IsOutpostCrisis(e.Kind)) return OutpostCrisisStillValid(e);
             if (e.Kind == MainGameEventCardKind.RivalIntroduction || e.Kind == MainGameEventCardKind.MartianRebellion) return RivalArcWindowValid(e);
+            if (e.Kind == MainGameEventCardKind.StoryTurningPoint) return StoryTurningPointWindowValid(e);
             if (e.Kind == MainGameEventCardKind.Breakdown) return BreakdownStillPending(e);
             // HGW-313 early warnings live at the camp in view only; they close on their own once the problem is fixed.
             if (MainGameEarlyWarnings.IsEarlyWarning(e.Kind))
@@ -1016,6 +1020,7 @@ namespace GameDevTV.RTS.MainGame
             MainGameEventCardKind.RivalContest => "rival contest",
             MainGameEventCardKind.RivalIntroduction => "Helios Extraction Combine first contact",
             MainGameEventCardKind.MartianRebellion => "Martian Autonomy Rebellion",
+            MainGameEventCardKind.StoryTurningPoint => "Martian Chronicle turning point",
             MainGameEventCardKind.ColonistPetition => "colonist petition",
             MainGameEventCardKind.OutpostRaid => "rival sabotage attempt",
             MainGameEventCardKind.OutpostUnrest => "labor unrest",

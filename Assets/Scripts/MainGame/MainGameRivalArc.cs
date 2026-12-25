@@ -135,7 +135,7 @@ namespace GameDevTV.RTS.MainGame
             {
                 var s = planetSectors[i];
                 if (s.Founded || s.TravelShiftsLeft > 0) continue;
-                float rate = RivalClaimPercentPerYear(i) * EraOverdueRivalClaimMultiplier;
+                float rate = RivalClaimPercentPerYear(i) * EraOverdueRivalClaimMultiplier * ChronicleRivalClaimMultiplier;
                 rivalClaimProgress[i] = Mathf.Min(100f, rivalClaimProgress[i] + rate * dtYears);
                 CheckRivalClaimWarnings(i);
             }
@@ -232,6 +232,7 @@ namespace GameDevTV.RTS.MainGame
             rivalStageAnnounced = (int)CurrentEra;
             string note = $"First contact: {MainGameRivalFaction.Name} ({MainGameRivalFaction.Doctrine}) is staking unclaimed sectors. It opposes open-sky terraforming.";
             Note(note);
+            RecordChronicle("Helios", "First Contact: Helios Extraction Combine", "Confronted the Earth-backed dome-industry consortium.");
         }
 
         // ── Late-era Martian Autonomy / Colonist Rebellion ────────────────────
@@ -371,6 +372,7 @@ namespace GameDevTV.RTS.MainGame
             }
             rebellionSite = -1;
             rebellionRivalFomented = false;
+            RecordChronicle("Autonomy", $"[{name}] Martian Autonomy Rebellion", choice == 0 ? "Granted a local charter." : (choice == 1 ? "Negotiated power-sharing concessions." : "Cracked down with security patrols."));
             LastCivilizationNote = outcome;
             Note(outcome);
             return true;

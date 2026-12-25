@@ -390,6 +390,7 @@ namespace GameDevTV.RTS.MainGame
             float mult = 1f + era * 0.10f;
             if (IsBuildingAging(t)) mult *= 0.80f;
             mult *= RebellionProductionMultiplier; // HGW-337: rebellion strikes / crackdown slowdowns
+            mult *= ChronicleProductionMultiplier; // HGW-344: storyline branch modifiers
             return mult;
         }
 
@@ -411,6 +412,7 @@ namespace GameDevTV.RTS.MainGame
             civicDistrictAccum = 0f;
             EraDeadlineWarnMask = 0;
             EraDeadlineMissedMask = 0;
+            ResetChronicleForNewRun();
             eraOverdueFaithAccum = 0;
             eraOverdueSatAccum = 0;
             foreach (var s in planetSectors)
@@ -440,6 +442,7 @@ namespace GameDevTV.RTS.MainGame
             CheckEraDeadlines(dtYears, bits, log, isTimeSkip);
             AdvanceOrganicCivicDistricts(dtYears, bits, log);
             AdvanceRivalArcYears(dtYears, bits, log); // HGW-337: multi-decade rival claims + rebellion arc
+            AdvanceChronicleYears(dtYears); // HGW-344: branching storylines & Martian Chronicle
         }
 
         void EnsurePlanetaryPopulationFloor()
@@ -721,6 +724,7 @@ namespace GameDevTV.RTS.MainGame
                 LastCivilizationNote = note;
                 bits?.Add($"entered {MainGameEraData.EraName(CurrentEra)}");
                 log?.Add(note);
+                RecordChronicle("Age", MainGameEraData.EraName(CurrentEra), $"Architecture evolved to {MainGameEraData.ArchitectureStyle(CurrentEra)}.");
             }
         }
 
@@ -805,7 +809,7 @@ namespace GameDevTV.RTS.MainGame
                 }
 
                 // Modest ongoing pressure: -1/yr, rising to -2/yr after 25 years overdue; never pushes below the floor.
-                double perYear = EraYearsOverdue > 25.0 ? 2.0 : 1.0;
+                double perYear = (EraYearsOverdue > 25.0 ? 2.0 : 1.0) * ChronicleOverduePressureMultiplier;
                 eraOverdueFaithAccum += perYear * dtYears;
                 eraOverdueSatAccum += perYear * dtYears;
                 int floor = MainGameEraData.EraOverduePressureFloor;
@@ -858,6 +862,7 @@ namespace GameDevTV.RTS.MainGame
 
             EarthDropsPhasedOut = true;
             EarthDropsPhasedOutYear = Year;
+            RecordChronicle("Milestone", "Martian Self-Sufficiency", "Earth supply drops phased out as Martian industry took over.");
             NextSupplyDropWeek = -1;
             string note = $"Year {Year} — Martian Self-Sufficiency! Local food, water, air, and industry have ended reliance on Earth supply drops.";
             LastCivilizationNote = note;
@@ -985,6 +990,8 @@ namespace GameDevTV.RTS.MainGame
             LastCivilizationNote = note;
             bits?.Add($"founded {name}");
             log?.Add(note);
+            if (flag == MartianInstitutionFlags.FirstMarsBorn)
+                RecordChronicle("Milestone", "First Mars-Born Generation", "The first children born on Mars entered the colony history.");
         }
 
         /// <summary>
@@ -1058,6 +1065,7 @@ namespace GameDevTV.RTS.MainGame
                 sb.AppendLine($"  Charter Laws: {ActiveLawsSummary()}");
             if (TotalCivicDistricts > 0)
                 sb.AppendLine($"  Organic Districts: {TotalCivicDistricts} residential & civic districts across Mars");
+            AppendChronicleSummary(sb);
             if (UnlockedInstitutions != MartianInstitutionFlags.None)
             {
                 var names = new List<string>();
