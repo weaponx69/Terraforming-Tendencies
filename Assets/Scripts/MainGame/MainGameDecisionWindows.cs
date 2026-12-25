@@ -22,7 +22,11 @@ namespace GameDevTV.RTS.MainGame
         ImmigrationShuttle = 12, // M81: one-time Corporate Immigration Shuttle beat toward Population 24
         RoundEvent = 13,         // M90: post-Goal-4 continuous real-time round event
         RivalContest = 14,       // M91: rival consortium sector claim warning / contest
-        ColonistPetition = 15    // M92: post-Keep-Playing colonist petition card
+        ColonistPetition = 15,   // M92: post-Keep-Playing colonist petition card
+        // HGW-342: outpost crises that can fire at ANY founded camp (tagged with the settlement name).
+        OutpostRaid = 16,        // rival consortium raid / perimeter sabotage
+        OutpostUnrest = 17,      // outpost dissatisfaction / labor unrest
+        OutpostHazard = 18       // life-support / dust-storm equipment emergency
     }
 
     /// <summary>HGW-313: early-warning situation cards (power / oxygen / water).</summary>
@@ -74,7 +78,10 @@ namespace GameDevTV.RTS.MainGame
             Kind == MainGameEventCardKind.Hunger
             || Kind == MainGameEventCardKind.Sickness
             || Kind == MainGameEventCardKind.DustStorm
-            || Kind == MainGameEventCardKind.Breakdown;
+            || Kind == MainGameEventCardKind.Breakdown
+            || Kind == MainGameEventCardKind.OutpostRaid
+            || Kind == MainGameEventCardKind.OutpostUnrest
+            || Kind == MainGameEventCardKind.OutpostHazard;
 
         public MainGameDecisionWindowEntry Clone() => new()
         {
@@ -194,6 +201,7 @@ namespace GameDevTV.RTS.MainGame
             // 2. Tick deadlines continuously for ALL sites (active AND non-visited remote sites).
             TickAllSiteDeadlines(dh);
             AdvanceOutbreakProtocolHours(dh);
+            AdvanceOutpostCrisisHours(dh); // HGW-342: per founded camp raid / unrest / life-support schedule
 
             // 3. Periodically evaluate crisis & heads-up triggers (active site + inhabited remote sites).
             eventEvalAccumHours += dh;
@@ -285,7 +293,11 @@ namespace GameDevTV.RTS.MainGame
             SetCooldown(e.siteIndex, e.Kind, ExpireCooldownHours);
             string site = string.IsNullOrEmpty(e.siteName) ? SiteDisplayName(e.siteIndex) : e.siteName;
 
-            if (e.siteIndex == ActiveCampIndex)
+            if (IsOutpostCrisis(e.Kind))
+            {
+                ExpireOutpostCrisis(e);
+            }
+            else if (e.siteIndex == ActiveCampIndex)
             {
                 switch (e.Kind)
                 {
@@ -745,6 +757,7 @@ namespace GameDevTV.RTS.MainGame
             if (e.Kind == MainGameEventCardKind.ScientificDiscovery) return true;
             if (e.Kind == MainGameEventCardKind.ImmigrationShuttle) return ImmigrationShuttleWindowValid(e);
             if (e.Kind == MainGameEventCardKind.RoundEvent || e.Kind == MainGameEventCardKind.RivalContest || e.Kind == MainGameEventCardKind.ColonistPetition) return ExterminateWindowValid(e);
+            if (IsOutpostCrisis(e.Kind)) return OutpostCrisisStillValid(e);
             if (e.Kind == MainGameEventCardKind.Breakdown) return BreakdownStillPending(e);
             // HGW-313 early warnings live at the camp in view only; they close on their own once the problem is fixed.
             if (MainGameEarlyWarnings.IsEarlyWarning(e.Kind))
@@ -994,6 +1007,12 @@ namespace GameDevTV.RTS.MainGame
             MainGameEventCardKind.WaterWarning => "water running low",
             MainGameEventCardKind.HydroponicsWarning => "food growing short",
             MainGameEventCardKind.WaterReserveSurvey => "water reserve running low again",
+            MainGameEventCardKind.RoundEvent => "round event",
+            MainGameEventCardKind.RivalContest => "rival contest",
+            MainGameEventCardKind.ColonistPetition => "colonist petition",
+            MainGameEventCardKind.OutpostRaid => "rival sabotage attempt",
+            MainGameEventCardKind.OutpostUnrest => "labor unrest",
+            MainGameEventCardKind.OutpostHazard => "life-support equipment emergency",
             _ => "colony alert"
         };
 

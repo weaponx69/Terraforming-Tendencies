@@ -23,8 +23,10 @@ namespace GameDevTV.RTS.MainGame
     /// (APPROVED 2026-12-22, Brian t1510u; Brian t1531u "It still feels busy. Can we make it more simple?").
     ///
     /// 1. Per-camp AUTO mode (saved per sector as autoMode; older saves default cleanly to false):
-    ///    - Runs routine upkeep in continuous real time: auto-approves/executes routine repairs & reactor restarts,
-    ///      auto-links default trade routes, and dispatches routine ration convoys when donor surplus allows.
+    ///    - HGW-342 (Brian 2026-12-25): does ONLY the absolute minimum — emergency life-support stabilization
+    ///      (an emergency ration convoy only when a camp is about to run out of food) so a background camp does not
+    ///      starve the moment the player looks away. It never approves repairs, never links trade routes, and never
+    ///      resolves crises, raids, unrest, or strategic decisions; those always wait for the player.
     ///    - Quiets non-critical routine nags for AUTO camps in global attention routing.
     ///    - NEVER suppresses genuine crises (Hunger, Sickness, DustStorm, Breakdown) — Frostpunk-style decision cards
     ///      still surface regardless of which camp is in view.
@@ -64,12 +66,11 @@ namespace GameDevTV.RTS.MainGame
             s.AutoMode = enabled;
             if (enabled)
             {
-                EnsureAutoTradeRoute(s);
-                note = $"{s.Def.Name}: AUTO ON — routine repairs, upkeep & convoys run automatically; crises still surface.";
+                note = $"{s.Def.Name}: AUTO ON — emergency food top-up only when the camp is about to run out; repairs, crises, raids & unrest wait for you.";
             }
             else
             {
-                note = $"{s.Def.Name}: AUTO OFF — back to manual control.";
+                note = $"{s.Def.Name}: MANUAL — you are in direct control.";
             }
             LastPlanetNote = note;
             return true;
@@ -132,41 +133,9 @@ namespace GameDevTV.RTS.MainGame
             {
                 var s = planetSectors[i];
                 if (!s.Founded || !s.AutoMode) continue;
-
-                EnsureAutoTradeRoute(s);
-
-                if (i == ActiveCampIndex)
-                {
-                    TickActiveAutoCampHour(s);
-                }
-                else
-                {
-                    TickBackgroundAutoCampHour(s);
-                }
-            }
-        }
-
-        void TickActiveAutoCampHour(MainGamePlanetSector s)
-        {
-            // 1. Auto-approve routine repairs / jury-rig follow-ups / scrammed reactor restarts,
-            //    leaving genuinely unanswered Breakdown crisis windows for the player's decision card.
-            for (int t = 0; t < Board.Tiles.Count; t++)
-            {
-                if (!NeedsRepairSignoff(t)) continue;
-                var tile = Board.At(t);
-                if (!tile.BreakdownDecided && HasPendingBreakdownWindowForTile(s.Index, t)) continue;
-                ApproveRepair(t, out _);
-            }
-
-            // 2. If an active AUTO outpost is running low on rations, request a routine supply convoy
-            //    (only if no rations convoy is already en route and a donor has surplus).
-            if (!s.IsHome && Colonists > 0)
-            {
-                int lowThreshold = Math.Max(14, Colonists * MainGameData.RationsPerColonistPerDay * 3);
-                if (AvailableRations < lowThreshold && !HasIncomingSupplyConvoy(s.Index, MainGameSupplyKind.Rations))
-                {
-                    TryRequestSupplies(MainGameSupplyKind.Rations);
-                }
+                // HGW-342: the camp the player is viewing is under direct player control, even if AUTO is toggled on.
+                if (i == ActiveCampIndex) continue;
+                TickBackgroundAutoCampHour(s);
             }
         }
 
@@ -182,71 +151,16 @@ namespace GameDevTV.RTS.MainGame
 
         void TickBackgroundAutoCampHour(MainGamePlanetSector s)
         {
-            // 1. Routine continuous-time repairs in the background camp snapshot (when crewed and not stalled/flooded).
-            if (s.Crew != null && s.Crew.Count > 0 && !s.Stalled && s.FloodShifts <= 0 && !string.IsNullOrEmpty(s.SnapshotJson))
-            {
-                var snap = ParseCamp(s);
-                if (snap?.colony?.tiles != null)
-                {
-                    bool changed = false;
-                    for (int t = 0; t < snap.colony.tiles.Count; t++)
-                    {
-                        var ts = snap.colony.tiles[t];
-                        if (ts == null || ts.building == 0) continue;
-
-                        bool routineBroken = ts.broken && ts.repairLeft > 0 && ts.brokenBy != (int)MainGameHazard.Flood
-                            && (ts.repairApproved || ts.breakdownDecided);
-                        bool routineBypass = ts.bypassed && !ts.broken;
-                        bool routineScram = ts.scramLeft > 0 && IsReactor((MainGameBuildingId)ts.building)
-                            && (ts.repairApproved || ts.breakdownDecided);
-
-                        if (routineBroken)
-                        {
-                            ts.repairApproved = true;
-                            ts.repairLeft = Math.Max(0, ts.repairLeft - 1);
-                            if (ts.repairLeft == 0)
-                            {
-                                ts.broken = false;
-                                ts.bypassed = false;
-                                ts.repairApproved = false;
-                                ts.breakdownDecided = false;
-                            }
-                            changed = true;
-                            break; // one routine repair crew-hour per camp per hour
-                        }
-                        if (routineBypass)
-                        {
-                            ts.repairApproved = true;
-                            ts.repairLeft = Math.Max(0, ts.repairLeft - 1);
-                            if (ts.repairLeft == 0)
-                            {
-                                ts.bypassed = false;
-                                ts.repairApproved = false;
-                                ts.breakdownDecided = false;
-                            }
-                            changed = true;
-                            break;
-                        }
-                        if (routineScram)
-                        {
-                            ts.repairApproved = true;
-                            ts.scramLeft = Math.Max(0, ts.scramLeft - 1);
-                            if (ts.scramLeft == 0) ts.repairApproved = false;
-                            changed = true;
-                            break;
-                        }
-                    }
-                    if (changed) s.SnapshotJson = JsonUtility.ToJson(snap);
-                }
-            }
-
-            // 2. Routine ration resupply from active camp when this background AUTO camp gets low
-            //    and the active camp has comfortable surplus (never starves the active camp).
+            // HGW-342: bare-minimum survival upkeep only. No repairs, no trade-route changes, no crisis handling.
+            // Emergency ration convoy only when this camp has under ~1.5 days of food left (or is already stalled),
+            // and only when the camp in view keeps a comfortable surplus (never starves the camp in view).
             if (s.Crew != null && s.Crew.Count > 0)
             {
-                int lowThreshold = Math.Max(14, s.Crew.Count * MainGameData.RationsPerColonistPerDay * 3);
+                float foodDays = s.Rations / (float)Math.Max(1, s.Crew.Count * MainGameData.RationsPerColonistPerDay);
                 int donorBuffer = MainGamePlanetData.SupplyRunRations + Math.Max(28, Colonists * MainGameData.RationsPerColonistPerDay * 4);
-                if (s.Rations < lowThreshold && AvailableRations >= donorBuffer && WhyCannotSendSupplies(s.Index).Length == 0)
+                if ((s.Stalled || foodDays < 1.5f) && AvailableRations >= donorBuffer
+                    && !HasIncomingSupplyConvoy(s.Index, MainGameSupplyKind.Rations)
+                    && WhyCannotSendSupplies(s.Index).Length == 0)
                 {
                     TrySendSupplies(s.Index);
                 }

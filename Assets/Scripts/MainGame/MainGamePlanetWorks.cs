@@ -1979,6 +1979,15 @@ namespace GameDevTV.RTS.MainGame
             float simulated = 0f;
             const float MaxStepYears = 0.25f;
 
+            // HGW-342: a crisis / situation already waiting at any founded camp stops the skip before it starts.
+            EvaluateAllSiteEventTriggers();
+            if (AnyCampCrisisPending(out string pending0))
+            {
+                summary = $"Time Skip held: {pending0} needs your decision.";
+                LastSkipNote = summary;
+                return false;
+            }
+
             while (simulated + 1e-4f < requestedYears)
             {
                 float step = Math.Min(MaxStepYears, requestedYears - simulated);
@@ -1993,6 +2002,16 @@ namespace GameDevTV.RTS.MainGame
                 AdvanceCivilizationYears(step, bits, log, isTimeSkip: true);
                 CheckWarmingDeadline(log);
                 CheckTerraformMilestones(log);
+
+                // HGW-342: outpost crises (raids, unrest, life-support emergencies), round events, petitions and rival
+                // contests advance with the skipped years; stop early so the player can intercede.
+                AdvanceOutpostCrisisHours(step * MainGameWorksData.HoursPerYear);
+                EvaluateAllSiteEventTriggers();
+                if (AnyCampCrisisPending(out string campCrisis))
+                {
+                    stopReason = $"{campCrisis} — needs your decision";
+                    break;
+                }
 
                 if (ContractCancelled)
                 {

@@ -187,6 +187,34 @@ namespace GameDevTV.RTS.MainGame
         int petitionLoyaltyShift;
 
         readonly float[] rivalClaimProgress = new float[6];
+        // HGW-342: round events & petitions rotate across ALL founded camps (-1 = legacy save: camp in view).
+        int activeRoundEventSite = -1;
+        int activePetitionSite = -1;
+        int roundEventRotation;
+        int petitionRotation;
+
+        int NextFoundedCampInRotation(ref int rotation)
+        {
+            var founded = new List<int>();
+            for (int i = 0; i < planetSectors.Count; i++)
+                if (planetSectors[i].Founded && IsSiteInhabited(i)) founded.Add(i);
+            if (founded.Count == 0) return ActiveCampIndex;
+            int pick = founded[((rotation % founded.Count) + founded.Count) % founded.Count];
+            rotation++;
+            return pick;
+        }
+
+        int EventSiteOrActive(int site) =>
+            site >= 0 && site < planetSectors.Count && planetSectors[site].Founded && IsSiteInhabited(site) ? site : ActiveCampIndex;
+
+        bool HasWindowOfKindAnywhere(MainGameEventCardKind kind)
+        {
+            if (openDecisionWindow != null && openDecisionWindow.Kind == kind) return true;
+            foreach (var kv in siteEventQueues)
+                for (int i = 0; i < kv.Value.Count; i++)
+                    if (kv.Value[i] != null && kv.Value[i].Kind == kind) return true;
+            return false;
+        }
         int rivalWarnedMask;
         int rivalLockedNotifiedMask;
         int activeRivalContestSector = -1;
@@ -326,9 +354,10 @@ namespace GameDevTV.RTS.MainGame
             roundEventHoursLeft = Mathf.Max(0f, roundEventHoursLeft - 1f);
             if (roundEventHoursLeft > 0f) return;
 
-            int next = 1 + ((lastRoundEventId + Week + ActiveCampIndex) % 5);
+            int next = 1 + ((lastRoundEventId + Week + roundEventRotation) % 5);
             if (next == lastRoundEventId) next = (next % 5) + 1;
             activeRoundEventId = next;
+            activeRoundEventSite = NextFoundedCampInRotation(ref roundEventRotation); // HGW-342
             lastRoundEventId = next;
             roundEventHoursLeft = RoundEventIntervalHours;
 
@@ -421,17 +450,22 @@ namespace GameDevTV.RTS.MainGame
             return true;
         }
 
-        public bool ResolveRoundEvent(bool choiceA, out string outcome)
+        public bool ResolveRoundEvent(bool choiceA, out string outcome) => ResolveRoundEvent(choiceA, ActiveCampIndex, out outcome);
+
+        public bool ResolveRoundEvent(bool choiceA, int site, out string outcome)
         {
             var id = (MainGameRoundEventId)activeRoundEventId;
             if (id == MainGameRoundEventId.None) id = MainGameRoundEventId.DustCloggedIntake;
             activeRoundEventId = 0;
+            activeRoundEventSite = -1;
+            int satBefore = Satisfaction;
 
             if (choiceA && !CanAffordRoundEventChoiceA(id, out string whyNot))
             {
                 Satisfaction = Math.Clamp(Satisfaction - 4, 0, 100);
                 Faith = Math.Clamp(Faith - 3, 0, 100);
                 outcome = $"{id}: could not afford Materials ({whyNot}) — shortfall hit morale (-4 Satisfaction, -3 Faith).";
+                MoveSatisfactionDeltaToSite(site, satBefore, ref outcome);
                 LastTerraformNote = outcome;
                 Debug.Log($"[M90] {outcome}");
                 return true;
@@ -526,8 +560,20 @@ namespace GameDevTV.RTS.MainGame
             }
 
             LastTerraformNote = outcome;
+            MoveSatisfactionDeltaToSite(site, satBefore, ref outcome);
             Debug.Log($"[M90] {outcome}");
             return true;
+        }
+
+        /// <summary>HGW-342: a round event / petition at another founded camp changes THAT camp's Satisfaction.</summary>
+        void MoveSatisfactionDeltaToSite(int site, int satBefore, ref string outcome)
+        {
+            if (site == ActiveCampIndex || site < 0 || site >= planetSectors.Count) return;
+            int delta = Satisfaction - satBefore;
+            if (delta == 0) return;
+            Satisfaction = satBefore;
+            AdjustSiteSatisfaction(site, delta);
+            outcome = $"[{planetSectors[site].Def.Name}] " + outcome;
         }
 
         // ── M91: Rival Claim Bar + Sector Contest ───────────────────────────
@@ -645,6 +691,7 @@ namespace GameDevTV.RTS.MainGame
             int next = 1 + ((lastPetitionId + Week + TerraformMilestone) % 4);
             if (next == lastPetitionId) next = (next % 4) + 1;
             activePetitionId = next;
+            activePetitionSite = NextFoundedCampInRotation(ref petitionRotation); // HGW-342
             lastPetitionId = next;
             petitionHoursLeft = PetitionIntervalHours;
             PickExterminateSpeaker(ColonistTrait.Grower, out activePetitionerName, out _);
@@ -767,12 +814,16 @@ namespace GameDevTV.RTS.MainGame
         }
 
         /// <summary>choice: 0 = Grant, 1 = Compromise, 2 = Decline.</summary>
-        public bool ResolveColonistPetition(int choice, out string outcome)
+        public bool ResolveColonistPetition(int choice, out string outcome) => ResolveColonistPetition(choice, ActiveCampIndex, out outcome);
+
+        public bool ResolveColonistPetition(int choice, int site, out string outcome)
         {
             var id = (MainGamePetitionId)activePetitionId;
             if (id == MainGamePetitionId.None) id = MainGamePetitionId.ExtraRestShift;
             string who = ActivePetitionerName;
             activePetitionId = 0;
+            activePetitionSite = -1;
+            int satBefore = Satisfaction;
 
             if ((choice == 0 || choice == 1) && !CanAffordPetitionChoice(id, choice, out string whyNot))
             {
@@ -780,6 +831,7 @@ namespace GameDevTV.RTS.MainGame
                 Satisfaction = Math.Clamp(Satisfaction - 6, 0, 100);
                 Faith = Math.Clamp(Faith - 2, 0, 100);
                 outcome = $"Could not fund {who}'s petition ({whyNot}) — crew morale fell (-6 Satisfaction, -2 Faith, Loyalty -2).";
+                MoveSatisfactionDeltaToSite(site, satBefore, ref outcome);
                 LastTerraformNote = outcome;
                 Debug.Log($"[M92] {outcome}");
                 return true;
@@ -865,6 +917,7 @@ namespace GameDevTV.RTS.MainGame
             }
 
             LastTerraformNote = outcome;
+            MoveSatisfactionDeltaToSite(site, satBefore, ref outcome);
             Debug.Log($"[M92] {outcome}");
             return true;
         }
@@ -875,16 +928,19 @@ namespace GameDevTV.RTS.MainGame
         {
             if (ContractCancelled || !TerraformChapterActive) return;
             int site = ActiveCampIndex;
+            // HGW-342: round events and petitions belong to a rotating founded camp, not only the camp in view.
+            int roundSite = EventSiteOrActive(activeRoundEventSite);
+            int petitionSite = EventSiteOrActive(activePetitionSite);
 
             if (activeRoundEventId != 0 && RoundEventsEligible
-                && !HasWindowFor(site, MainGameEventCardKind.RoundEvent)
-                && !IsOnCooldown(site, MainGameEventCardKind.RoundEvent))
+                && !HasWindowOfKindAnywhere(MainGameEventCardKind.RoundEvent)
+                && !IsOnCooldown(roundSite, MainGameEventCardKind.RoundEvent))
             {
                 EnqueueEventWindow(new MainGameDecisionWindowEntry
                 {
                     kind = (int)MainGameEventCardKind.RoundEvent,
-                    siteIndex = site,
-                    siteName = SiteDisplayName(site),
+                    siteIndex = roundSite,
+                    siteName = SiteDisplayName(roundSite),
                     hasDeadline = false,
                     priority = 1,
                     createdWeek = Week
@@ -911,14 +967,14 @@ namespace GameDevTV.RTS.MainGame
             }
 
             if (activePetitionId != 0 && PetitionsEligible
-                && !HasWindowFor(site, MainGameEventCardKind.ColonistPetition)
-                && !IsOnCooldown(site, MainGameEventCardKind.ColonistPetition))
+                && !HasWindowOfKindAnywhere(MainGameEventCardKind.ColonistPetition)
+                && !IsOnCooldown(petitionSite, MainGameEventCardKind.ColonistPetition))
             {
                 EnqueueEventWindow(new MainGameDecisionWindowEntry
                 {
                     kind = (int)MainGameEventCardKind.ColonistPetition,
-                    siteIndex = site,
-                    siteName = SiteDisplayName(site),
+                    siteIndex = petitionSite,
+                    siteName = SiteDisplayName(petitionSite),
                     hasDeadline = false,
                     priority = 2,
                     createdWeek = Week
@@ -960,6 +1016,10 @@ namespace GameDevTV.RTS.MainGame
             snap.rivalClaimProgress.Clear();
             for (int i = 0; i < rivalClaimProgress.Length; i++)
                 snap.rivalClaimProgress.Add(rivalClaimProgress[i]);
+            snap.activeRoundEventSite = activeRoundEventSite;
+            snap.activePetitionSite = activePetitionSite;
+            snap.roundEventRotation = roundEventRotation;
+            snap.petitionRotation = petitionRotation;
         }
 
         internal void RestoreExterminateSlice(MainGameColonySnapshot snap)
@@ -982,6 +1042,10 @@ namespace GameDevTV.RTS.MainGame
                 petitionLoyaltyShift = 0;
                 rivalWarnedMask = 0;
                 activeRivalContestSector = -1;
+                activeRoundEventSite = -1;
+                activePetitionSite = -1;
+                roundEventRotation = 0;
+                petitionRotation = 0;
                 for (int i = 0; i < rivalClaimProgress.Length; i++) rivalClaimProgress[i] = 0f;
                 MainGameTharsisGlacier.ResetForNewRun();
                 return;
@@ -1001,6 +1065,10 @@ namespace GameDevTV.RTS.MainGame
             petitionLoyaltyShift = snap.petitionLoyaltyShift;
             rivalWarnedMask = snap.rivalWarnedMask;
             activeRivalContestSector = snap.activeRivalContestSector;
+            activeRoundEventSite = snap.activeRoundEventSite;
+            activePetitionSite = snap.activePetitionSite;
+            roundEventRotation = Math.Max(0, snap.roundEventRotation);
+            petitionRotation = Math.Max(0, snap.petitionRotation);
             for (int i = 0; i < rivalClaimProgress.Length; i++)
                 rivalClaimProgress[i] = (snap.rivalClaimProgress != null && i < snap.rivalClaimProgress.Count)
                     ? Mathf.Clamp(snap.rivalClaimProgress[i], 0f, 100f)

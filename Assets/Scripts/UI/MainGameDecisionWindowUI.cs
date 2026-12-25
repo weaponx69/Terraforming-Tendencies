@@ -796,6 +796,9 @@ namespace GameDevTV.RTS.UI
                 MainGameEventCardKind.Sickness => $"MEDICAL ALERT AT {site.ToUpperInvariant()} — SICKNESS SPREADING",
                 MainGameEventCardKind.DustStorm => $"STORM ALERT AT {site.ToUpperInvariant()} — DUST STORM APPROACHING",
                 MainGameEventCardKind.Breakdown => $"BREAKDOWN AT {site.ToUpperInvariant()} — {col.BreakdownBuildingName(crisis).ToUpperInvariant()} OFFLINE",
+                MainGameEventCardKind.OutpostRaid => $"[{site.ToUpperInvariant()}] RIVAL SABOTAGE ATTEMPT",
+                MainGameEventCardKind.OutpostUnrest => $"[{site.ToUpperInvariant()}] LABOR UNREST",
+                MainGameEventCardKind.OutpostHazard => $"[{site.ToUpperInvariant()}] LIFE-SUPPORT EQUIPMENT EMERGENCY",
                 _ => $"ALERT AT {site.ToUpperInvariant()}"
             };
             string timeTxt = crisis.hasDeadline
@@ -805,7 +808,7 @@ namespace GameDevTV.RTS.UI
             remoteTitleText.color = AccentForKind(crisis.Kind);
             remoteTitleText.text = MainGameUiText.SanitizeForTmp(title);
             remoteSubText.text = MainGameUiText.SanitizeForTmp(timeTxt);
-            remoteGoLabel.text = MainGameUiText.SanitizeForTmp("GO TO " + site.ToUpperInvariant());
+            remoteGoLabel.text = MainGameUiText.SanitizeForTmp("JUMP TO " + site.ToUpperInvariant());
             if (!remoteBannerRoot.activeSelf) remoteBannerRoot.SetActive(true);
         }
 
@@ -902,6 +905,9 @@ namespace GameDevTV.RTS.UI
             MainGameEventCardKind.RoundEvent => AccentDustStorm,
             MainGameEventCardKind.RivalContest => AccentHunger,
             MainGameEventCardKind.ColonistPetition => AccentDiscovery,
+            MainGameEventCardKind.OutpostRaid => AccentHunger,
+            MainGameEventCardKind.OutpostUnrest => AccentSickness,
+            MainGameEventCardKind.OutpostHazard => AccentDustStorm,
             _ => AccentHunger
         };
 
@@ -914,7 +920,7 @@ namespace GameDevTV.RTS.UI
             if (goSiteRoot != null)
             {
                 goSiteRoot.SetActive(remoteSite);
-                if (remoteSite && goSiteLabel != null) goSiteLabel.text = MainGameUiText.SanitizeForTmp("GO TO " + siteName);
+                if (remoteSite && goSiteLabel != null) goSiteLabel.text = MainGameUiText.SanitizeForTmp("JUMP TO CAMP: " + siteName);
             }
             if (remoteSite) siteName += "  ·  ANOTHER CAMP";
 
@@ -976,6 +982,11 @@ namespace GameDevTV.RTS.UI
                     break;
                 case MainGameEventCardKind.ColonistPetition:
                     BuildColonistPetitionContent(col, entry, siteName, choices);
+                    break;
+                case MainGameEventCardKind.OutpostRaid:
+                case MainGameEventCardKind.OutpostUnrest:
+                case MainGameEventCardKind.OutpostHazard:
+                    BuildOutpostCrisisContent(col, entry, siteName, choices);
                     break;
             }
 
@@ -1624,10 +1635,100 @@ namespace GameDevTV.RTS.UI
             });
         }
 
+        // HGW-342: outpost crisis cards (rival sabotage, labor unrest, life-support emergency) at any founded camp.
+        void BuildOutpostCrisisContent(MainGameColony col, MainGameDecisionWindowEntry entry, string siteName, List<ChoiceSpec> choices)
+        {
+            string camp = (string.IsNullOrEmpty(entry.siteName) ? (col != null ? col.SiteDisplayName(entry.siteIndex) : "Landing Basin") : entry.siteName).ToUpperInvariant();
+            string tag = "[" + camp + "] ";
+            int strongMat = 0, strongFood = 0, lightMat = 0;
+            if (col != null) col.OutpostCrisisCosts(entry.Kind, out strongMat, out strongFood, out lightMat);
+            int mats = col != null ? col.MaterialsAvailableForSite(entry.siteIndex) : 0;
+            int defense = col != null ? col.OutpostDefense(entry.siteIndex) : 0;
+            string l0, c0, l1, c1, l2, c2, body, kicker;
+            switch (entry.Kind)
+            {
+                case MainGameEventCardKind.OutpostRaid:
+                    kicker = "RIVAL CONSORTIUM RAID";
+                    titleText.text = tag + "RIVAL SABOTAGE ATTEMPT";
+                    body = "Commander, perimeter sensors at " + camp + " picked up rival consortium operatives cutting into the outer lines. "
+                        + "They are after our equipment and stores. If nobody answers, they will sabotage a building and take food.";
+                    l0 = "REINFORCE PERIMETER (-" + strongMat + " MAT)";
+                    c0 = "Builds defenses (+1, now " + defense + "/3) and lifts morale (+3 Satisfaction).";
+                    l1 = "SEND A PATROL (-" + lightMat + " MAT)";
+                    c1 = "Drives the saboteurs off (+1 Satisfaction). Defenses unchanged.";
+                    l2 = "STAND DOWN";
+                    c2 = defense > 0 ? "Defenses absorb it (-1 defense, -2 Satisfaction)." : "Sabotage hits: -6 Satisfaction, -4 Food, a building breaks down.";
+                    artImage.texture = LoadArt("event_art_dust_storm");
+                    statusText.text = MainGameUiText.SanitizeForTmp("Perimeter defenses: " + defense + "/3  ·  Materials: " + mats);
+                    break;
+                case MainGameEventCardKind.OutpostUnrest:
+                    kicker = "DISSATISFACTION & LABOR UNREST";
+                    titleText.text = tag + "LABOR UNREST";
+                    body = "The crews at " + camp + " have stopped listening to shift leads. Morale is slipping, and they say the settlement "
+                        + "has been neglected. They want a real answer from you before unrest spreads.";
+                    l0 = "MEET THEIR DEMANDS (-" + strongFood + " FOOD)";
+                    c0 = "Extra rations and rest for this camp's crew (+8 Satisfaction).";
+                    l1 = "OFFER A COMPROMISE (-" + lightMat + " MAT)";
+                    c1 = "Modest concession (+3 Satisfaction).";
+                    l2 = "IGNORE THE UNREST";
+                    c2 = "Work slowdowns continue (-8 Satisfaction).";
+                    artImage.texture = LoadArt("event_art_hunger");
+                    statusText.text = MainGameUiText.SanitizeForTmp("Materials: " + mats);
+                    break;
+                default:
+                    kicker = "LIFE SUPPORT & DUST EMERGENCY";
+                    titleText.text = tag + "LIFE-SUPPORT EQUIPMENT EMERGENCY";
+                    body = "Dust has worked into the life-support equipment at " + camp + ". Filters are clogging and seals are wearing. "
+                        + "Left alone, the strain will break a building and wear the crew down.";
+                    l0 = "DISPATCH REPAIR CREW (-" + strongMat + " MAT)";
+                    c0 = "Approves repair on broken equipment there (+3 Satisfaction).";
+                    l1 = "CONSERVE LIFE SUPPORT";
+                    c1 = "Runs on reduced load to save Materials (-2 Satisfaction).";
+                    l2 = "LEAVE IT FOR NOW";
+                    c2 = "Equipment fails (-5 Satisfaction, a building breaks down).";
+                    artImage.texture = LoadArt("event_art_dust_storm");
+                    statusText.text = MainGameUiText.SanitizeForTmp("Materials: " + mats);
+                    break;
+            }
+            kickerText.text = kicker;
+            siteText.text = MainGameUiText.SanitizeForTmp(siteName);
+            bodyText.text = MainGameUiText.SanitizeForTmp(body);
+            if (entry.hasDeadline)
+                statusText.text = MainGameUiText.SanitizeForTmp("Answer within " + MainGameColony.FormatEventCountdown(entry.deadlineHoursLeft) + "  ·  " + statusText.text);
+
+            choices.Add(new ChoiceSpec
+            {
+                Label = l0, Caption = c0, IsPrimary = true,
+                Interactable = isPreviewMode || col == null || (mats >= strongMat),
+                OnClick = () => ResolveOutpostCrisisChoice(col, 0)
+            });
+            choices.Add(new ChoiceSpec
+            {
+                Label = l1, Caption = c1,
+                Interactable = isPreviewMode || col == null || mats >= lightMat,
+                OnClick = () => ResolveOutpostCrisisChoice(col, 1)
+            });
+            choices.Add(new ChoiceSpec
+            {
+                Label = l2, Caption = c2, IsDeferWarning = true, Interactable = true,
+                OnClick = () => ResolveOutpostCrisisChoice(col, 2)
+            });
+        }
+
+        void ResolveOutpostCrisisChoice(MainGameColony col, int choice)
+        {
+            if (col == null) { CloseModal(releaseClock: true); return; }
+            bool ok = col.ResolveOutpostCrisis(choice, out string msg);
+            if (!string.IsNullOrEmpty(msg)) MainGameHUD.Instance?.PrependNote(msg);
+            if (!ok) return; // cannot afford: keep the card open so the player can pick another response
+            CloseModal(releaseClock: true);
+        }
+
         void ResolveRoundEventChoice(MainGameColony col, bool choiceA)
         {
             if (col == null) { CloseModal(releaseClock: true); return; }
-            if (col.ResolveRoundEvent(choiceA, out string msg) && !string.IsNullOrEmpty(msg))
+            int site = currentEntry != null ? currentEntry.siteIndex : col.ActiveCampIndex;
+            if (col.ResolveRoundEvent(choiceA, site, out string msg) && !string.IsNullOrEmpty(msg))
                 MainGameHUD.Instance?.PrependNote(msg);
             col.CompleteOpenDecisionWindow(deferred: false);
             CloseModal(releaseClock: true);
@@ -1741,7 +1842,8 @@ namespace GameDevTV.RTS.UI
         void ResolvePetitionChoice(MainGameColony col, int choice)
         {
             if (col == null) { CloseModal(releaseClock: true); return; }
-            if (col.ResolveColonistPetition(choice, out string msg) && !string.IsNullOrEmpty(msg))
+            int site = currentEntry != null ? currentEntry.siteIndex : col.ActiveCampIndex;
+            if (col.ResolveColonistPetition(choice, site, out string msg) && !string.IsNullOrEmpty(msg))
                 MainGameHUD.Instance?.PrependNote(msg);
             col.CompleteOpenDecisionWindow(deferred: false);
             CloseModal(releaseClock: true);
@@ -2035,7 +2137,7 @@ namespace GameDevTV.RTS.UI
             remoteTitleText.color = AccentForKind(kind);
             remoteTitleText.text = MainGameUiText.SanitizeForTmp($"CRISIS AT {siteName.ToUpperInvariant()} — PEOPLE ARE HUNGRY");
             remoteSubText.text = MainGameUiText.SanitizeForTmp($"Deadline running in real time: {MainGameColony.FormatEventCountdown(deadlineHours)} remaining");
-            remoteGoLabel.text = MainGameUiText.SanitizeForTmp("GO TO " + siteName.ToUpperInvariant());
+            remoteGoLabel.text = MainGameUiText.SanitizeForTmp("JUMP TO " + siteName.ToUpperInvariant());
             remoteBannerRoot.SetActive(true);
         }
 

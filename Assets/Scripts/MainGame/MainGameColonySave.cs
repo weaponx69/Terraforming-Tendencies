@@ -95,6 +95,7 @@ namespace GameDevTV.RTS.MainGame
             CaptureExploitBuildings(s);
             CaptureExterminateSlice(s);
             CaptureDecisionWindows(s);
+            CaptureOutpostCrises(s);
             foreach (var id in Unlocked) s.unlocked.Add((int)id);
             foreach (var id in KnownResources) s.knownResources.Add((int)id);
             foreach (var kv in stocks) s.stocks.Add(new MainGameIntPair { key = (int)kv.Key, value = kv.Value });
@@ -371,6 +372,7 @@ namespace GameDevTV.RTS.MainGame
             RestoreExploitBuildings(s);
             RestoreExterminateSlice(s);
             RestoreDecisionWindows(s);
+            RestoreOutpostCrises(s);
             ApplyCampFloodAfterLoad(); // PK t606u: a flooded camp loads with its buildings offline; a drained one comes back
 
             Roster.Clear();

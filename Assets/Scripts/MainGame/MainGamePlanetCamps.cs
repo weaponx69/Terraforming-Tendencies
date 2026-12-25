@@ -144,8 +144,7 @@ namespace GameDevTV.RTS.MainGame
             // Brian 2026-12-25: founded camps automatically switch to AUTO when the player leaves them.
             if (src.Founded && !src.AutoMode)
             {
-                src.AutoMode = true;
-                EnsureAutoTradeRoute(src);
+                src.AutoMode = true; // HGW-342: trade routes stay a player decision
             }
             src.Seed = current.depositSeed != 0 ? current.depositSeed : src.Seed;
             src.Crew.Clear();
@@ -199,6 +198,7 @@ namespace GameDevTV.RTS.MainGame
             c.faith = Faith;
             ShareAcrossCamps(current.colony, c);
             ShareDecisionWindowsAcrossCamps(current.colony, c);
+            ShareOutpostCrisesAcrossCamps(current.colony, c);
             // Trade goods that arrived while away (item 18 phase 7).
             if (tgt.InboxMaterials > 0)
             {

@@ -478,6 +478,13 @@ namespace GameDevTV.RTS.MainGame
         public List<MainGameDecisionCooldownSave> decisionCooldowns = new();
         // Outbreak Protocol treatment / cooldown per camp. Old slots read empty.
         public List<MainGameOutbreakSave> outbreakProtocol = new();
+        // HGW-342: per founded camp outpost crisis schedule & perimeter defenses. Old slots read empty = clean defaults.
+        public List<MainGameOutpostCrisisSave> outpostCrises = new();
+        // HGW-342: which founded camp the active round event / petition belongs to (-1 = legacy: the camp in view).
+        public int activeRoundEventSite = -1;
+        public int activePetitionSite = -1;
+        public int roundEventRotation;
+        public int petitionRotation;
     }
 
     /// <summary>One world building, so the map shows what the colony owns after a load.</summary>
