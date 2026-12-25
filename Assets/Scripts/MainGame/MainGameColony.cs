@@ -1940,7 +1940,7 @@ namespace GameDevTV.RTS.MainGame
                     }
                     if (gained < cap && hasDepletedIce)
                     {
-                        gained += Math.Max(1, Mathf.RoundToInt((cap - gained) * MainGameDeepVein.Share(this)));
+                        gained = cap;
                     }
                     IceStock += gained;
                     IceHarvestedThisWeek += gained;

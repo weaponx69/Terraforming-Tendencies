@@ -22,7 +22,6 @@ namespace GameDevTV.RTS.MainGame
 
         readonly List<string> rtLog = new();
         readonly Dictionary<int, int> rtAqHours = new(), rtAqGot = new(), rtProcHours = new(), rtProcIce = new(), rtProcAir = new();
-        readonly Dictionary<int, double> rtAqDeepCarry = new();
         bool rtWeekRolled = true;
         int rtHours, rtBreathed, rtWasteProcessed, rtDaysOverWaste;
         bool rtAirCritical, rtProcessorProduced;
@@ -100,16 +99,11 @@ namespace GameDevTV.RTS.MainGame
                         gained += take;
                         if (gained >= due) break;
                     }
-                    // M84 Secondary Deep Vein: depleted ice pads tap a deep subsurface aquifer at MainGameDeepVein.Share
-                    // so a colony whose primary ice pads run dry never permanently softlocks on air, water, or Sabatier fuel.
+                    // M84 Secondary Deep Vein: depleted ice pads tap the deep subsurface ice aquifer at full pump rate
+                    // (aquifers cannot take Deep-Core mine upgrades, and 55% is below 2-processor life support + Sabatier).
                     if (gained < due && hasDepletedIce)
                     {
-                        rtAqDeepCarry.TryGetValue(t.Index, out double carry);
-                        carry += (due - gained) * (double)MainGameDeepVein.Share(this);
-                        int deepTake = (int)(carry + 1e-9);
-                        carry -= deepTake;
-                        rtAqDeepCarry[t.Index] = carry;
-                        gained += deepTake;
+                        gained = due;
                     }
                     IceStock += gained;
                     IceHarvestedThisWeek += gained;
