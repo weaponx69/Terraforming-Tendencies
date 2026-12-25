@@ -180,6 +180,8 @@ namespace GameDevTV.RTS.UI
                     if (!c.PlanetSectors[i].Founded && c.WhyCannotFoundCamp(i) != "Too far: found a camp in a neighboring sector first.") { selected = i; break; }
                 if (selected < 0) selected = 0;
             }
+            // An open Starship/building action popup must not float over the Planet Map and cover Close map.
+            GameDevTV.RTS.UI.Containers.BuildingContextMenuUI.Instance?.Hide();
             panel.SetActive(true);
             noteText.text = "";
             var clock = MainGameTimeLapse.Instance;

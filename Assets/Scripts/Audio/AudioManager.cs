@@ -233,8 +233,17 @@ namespace GameDevTV.RTS.Audio
             if (GameDevTV.RTS.MainGame.MainGameColonistVoice.ProcessorUnpowered(c)) { reason = "atmosphere processor unpowered"; return true; }
             foreach (var p in c.Roster)
                 if (p != null && p.SickWeeksLeft > 0) { reason = "colonist sick"; return true; }
-            if (c.ShipBatteryAlertLevel() >= 2) { reason = "ship battery low"; return true; }
             var sum = c.GetPowerSummary();
+            // An empty/low Starship battery is only a crisis when the Starship is actually short on power, or
+            // colonists depend on it (it carries a load) while the colony grid is not healthy. A depleted backup
+            // battery on a Starship with no load, next to a healthy colony grid, is not a crisis.
+            if (c.ShipBatteryAlertLevel() >= 2)
+            {
+                bool shipShort = sum != null && sum.ShipShortKw > 0;
+                bool shipCarriesLoad = sum != null && sum.ShipLoadKw > 0;
+                bool colonyGridHealthy = sum != null && sum.ColonyShortKw <= 0;
+                if (shipShort || (shipCarriesLoad && !colonyGridHealthy)) { reason = "ship battery low"; return true; }
+            }
             if (sum != null && sum.SplitGridShortKw > 0) { reason = "power short"; return true; }
             if (sum != null && sum.ShipShortKw > 0) { reason = "ship grid short"; return true; }
             if (sum != null && sum.ColonyShortKw > 0) { reason = "colony grid short"; return true; }
