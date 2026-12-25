@@ -672,7 +672,7 @@ namespace GameDevTV.RTS.Diagnostics
                 if (!t.World)
                 {
                     string plain = Regex.Replace(t.Text, "<[^>]+>", "").Trim();
-                    var pm = Regex.Match(plain, @"^(STEP \d+|TERRAFORMING|PROLOGUE COMPLETE|CONTRACT CANCELLED)\s+(.+)$", RegexOptions.Singleline);
+                    var pm = Regex.Match(plain, @"^(STEP \d+|OUTPOST SETUP\s*-\s*STEP \d+/\d+|TERRAFORMING|PROLOGUE COMPLETE|CONTRACT CANCELLED)\s+(.+)$", RegexOptions.Singleline);
                     if (pm.Success && t.Rect.yMax < Screen.height * 0.6f)
                     {
                         string p2 = pm.Groups[2].Value.Trim();
@@ -1013,7 +1013,9 @@ namespace GameDevTV.RTS.Diagnostics
                 return ClickButton(keep, "prologue complete -> keep playing");
             }
             // Planet Map: found polar camps and start terraforming projects instead of opening & closing immediately.
-            bool wantsPolarCamp = Regex.IsMatch((hint ?? "") + " " + (objective ?? "") + " " + (stickyHint ?? ""), @"found a polar camp|polar camp|found camp|release polar co2|polar co2 release", RegexOptions.IgnoreCase);
+            var polarCol = MainGameController.Instance?.Colony;
+            bool onPolarGoal = polarCol != null && polarCol.TerraformChapterActive && polarCol.TerraformMilestone == MainGameWorksData.GoalIndex("polar");
+            bool wantsPolarCamp = onPolarGoal || Regex.IsMatch((hint ?? "") + " " + (objective ?? "") + " " + (stickyHint ?? ""), @"found a polar camp|polar camp|found camp|release polar co2|polar co2 release", RegexOptions.IgnoreCase);
             bool researchOpen = Regex.IsMatch(allText, @"Research tree|Tap a project to begin", RegexOptions.IgnoreCase);
             // Objective says "Research <project> ... in the Science Lab": open the Research card and start that project.
             var wantResearch = Regex.Match((hint ?? "") + " " + (objective ?? ""), @"\b[Rr]esearch ([A-Z][A-Za-z\-]+(?: [A-Z][A-Za-z\-]+){0,3})");
@@ -1236,6 +1238,12 @@ namespace GameDevTV.RTS.Diagnostics
                         }
                         else
                         {
+                            var autoOff = buttons.FirstOrDefault(b => b.Label.IndexOf("AUTO Mode: OFF", StringComparison.OrdinalIgnoreCase) >= 0);
+                            if (autoOff.Sel != null)
+                            {
+                                mapStayUntil = Time.realtimeSinceStartup + 6f;
+                                return ClickButton(autoOff, "planet map: enable AUTO Mode for polar camp");
+                            }
                             var release = buttons.FirstOrDefault(b => b.Label.TrimStart().StartsWith("Polar CO2 release", StringComparison.OrdinalIgnoreCase));
                             if (release.Sel != null)
                             {
@@ -1337,7 +1345,7 @@ namespace GameDevTV.RTS.Diagnostics
             }
             else if (((hint ?? "").IndexOf("Planet Map", StringComparison.OrdinalIgnoreCase) >= 0 || wantsPolarCamp) && Time.realtimeSinceStartup > mapNextOpen)
             {
-                var open = buttons.FirstOrDefault(b => LabelIs(b.Label, "Planet Map"));
+                var open = buttons.FirstOrDefault(b => b.Label.TrimStart().StartsWith("Planet Map", StringComparison.OrdinalIgnoreCase));
                 if (open.Sel != null) { mapNextOpen = Time.realtimeSinceStartup + 35f; mapStayUntil = Time.realtimeSinceStartup + 8f; return ClickButton(open, wantsPolarCamp ? "open Planet Map to found polar camp" : "hint points at the Planet Map"); }
             }
             // Inside the starship: complete hydroponics rack or glowing bay before leaving with EXIT (Esc).
