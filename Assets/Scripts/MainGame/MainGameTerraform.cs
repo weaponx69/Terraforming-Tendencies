@@ -177,6 +177,8 @@ namespace GameDevTV.RTS.MainGame
         /// </summary>
         void CheckTerraformMilestones(List<string> log)
         {
+            if (PlanetOxygen >= MainGameWorksData.BreathableOxygen && PlanetAtmosphere >= 0.65f && !HasSeenCutscene(MilestoneCutsceneFlag.BreathableAir))
+                QueueBreathableAirCutscene();
             if (TerraformMilestone < 0 || TerraformMilestone >= MainGameWorksData.Goals.Length) return;
             if (!GoalMet(TerraformMilestone)) return;
             var g = MainGameWorksData.Goals[TerraformMilestone];
@@ -189,6 +191,7 @@ namespace GameDevTV.RTS.MainGame
             junctureYears[id] = Year;
             EnqueueUpgradeJuncture(id);
             if (g.Key == "living") { LivingPlanetWon = true; RecordChronicle("Victory", "A Living Planet", $"Mars became a living world under {ColonyLegacyTitle}."); }
+            QueueTerraformBreakthroughCutscene(g.Key);
             LastTerraformNote = $"Year {Year}: {g.Title}. {g.Narration}";
         }
 

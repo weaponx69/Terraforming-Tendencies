@@ -413,6 +413,7 @@ namespace GameDevTV.RTS.MainGame
             EraDeadlineWarnMask = 0;
             EraDeadlineMissedMask = 0;
             ResetChronicleForNewRun();
+            ResetMilestoneCutscenesForNewRun();
             eraOverdueFaithAccum = 0;
             eraOverdueSatAccum = 0;
             foreach (var s in planetSectors)
@@ -725,6 +726,7 @@ namespace GameDevTV.RTS.MainGame
                 bits?.Add($"entered {MainGameEraData.EraName(CurrentEra)}");
                 log?.Add(note);
                 RecordChronicle("Age", MainGameEraData.EraName(CurrentEra), $"Architecture evolved to {MainGameEraData.ArchitectureStyle(CurrentEra)}.");
+                QueueAgeTransitionCutscene(CurrentEra);
             }
         }
 

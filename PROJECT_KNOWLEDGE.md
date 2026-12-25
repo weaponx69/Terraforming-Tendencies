@@ -2593,3 +2593,18 @@ Display only: awards, goal order, unlocks and research locks unchanged. Slice 2 
   - `MainGameFloodWater` now builds a 24x24 terrain-conforming flood mesh with feathered outer perimeter tucked beneath ground and exposes `TryGetActiveWaterLevel`.
   - `MainGameFlora.Sync` syncs ponds first, snaps dry plants to `groundY - 0.04m`, and culls any plant submerged by ponds or flood water via `MainGameFlora.IsSubmerged` (also enforced in `VegetationManager.cs` on spawn and decay). Upgraded procedural HDRP tree (multi-branch trunk + 5-cluster canopy), shrub (multi-stem + 5 clusters), and 9-blade grass tuft meshes with matte PBR foliage/bark materials.
 - **Visual verification** (`TTEditorCommandBridge.cs` `playdirect` + `visualqc`): verified in HDRP Play mode (9 GB / no-swap) with screenshots staged at `/home/brian/hgw_xfer/hgw336_midday_terrain.png`, `hgw336_dust_storm.png`, and `hgw336_water_vegetation.png`.
+
+### Situation-Card FMV Milestone Cutscenes (2026-12-25)
+- **Overlay & Media Pipeline** (`Assets/Scripts/MainGame/MainGameMilestoneCutsceneUI.cs`):
+  - Frostpunk 2 / Civilization style situation-card overlay in the Heavenly Games Workshop bold navy palette (`#0B1628` / `#132642`, cyan/amber/emerald accents, no rainbow strip) with Era/Year badge, title, 2-line Chronicle subtitle, Continue button + `Space`/`Enter`/`Esc` dismiss, and automatic colony clock `PauseForOverlay`/`ResumeAfterOverlay`.
+  - Streams real FMV clips via `UnityEngine.Video.VideoPlayer` -> `RenderTexture` -> `RawImage` when placed in `Assets/StreamingAssets/Cutscenes/<clipId>.webm` (desktop/Linux preferred) or `.mp4`:
+    - `landing` (Game Start / Starship touchdown in Landing Basin)
+    - `expedition_launch` (Outpost / remote Mars settlement founded)
+    - `age_industrial`, `age_atmospheric`, `age_green`, `age_living` (Mars Age II–V transitions, showing new Age, architecture style, and Colony Legacy title)
+    - `first_liquid_water`, `first_outdoor_plants`, `breathable_air` (major terraforming breakthroughs)
+    - `time_skip` (multi-year Time Skips >= 5 years, summarizing years elapsed and temp/pressure/population deltas)
+    - `living_planet` (Living Planet victory)
+  - **Live animated fallback**: when a clip file is not present yet (or fails to prepare), seamlessly switches to a slow-panning secondary in-game orbital camera over the active Martian site (or procedural Martian horizon gradient if no main camera exists) layered with animated hard-sci-fi telemetry and scanline HUD — never a blank box or error.
+- **Triggers, Save Compatibility & Automated Playtest Safety** (`MainGameSaveData.cs`, `MainGameColonySave.cs`, `MainGameCivilization.cs`, `MainGameMobility.cs`, `MainGameTerraform.cs`, `MainGamePlanetWorks.cs`):
+  - Backward-compatible `seenCutsceneFlags` bitmask persisted in `MainGameColonySnapshot` (older saves automatically seed already-passed one-shot flags on restore so loading an existing save never replays old cutscenes).
+  - Auto-dismisses queued milestone cards without blocking or pausing when `BlindUiBot.Instance != null` or running headless/batchmode.

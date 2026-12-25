@@ -2371,6 +2371,7 @@ namespace GameDevTV.RTS.MainGame
             string stopTag = string.IsNullOrEmpty(stopReason) ? "" : $" [Stopped: {stopReason}]";
             summary = $"Year {Year} (+{span}): {body}.{stopTag}";
             LastSkipNote = summary;
+            if (simulated >= 5f) QueueTimeSkipCutscene(simulated, t0, p0, pop0, stopReason);
             return true;
         }
 

@@ -489,6 +489,8 @@ namespace GameDevTV.RTS.MainGame
         public MainGameRivalArcSave rivalArc;
         // HGW-344: branching multi-era storylines + persistent Martian Chronicle. Null in older saves = clean defaults.
         public MainGameChronicleSave chronicle;
+        // HGW-338: bitmask of milestone FMV situation cards already shown. 0 in older saves = auto-seeded on restore.
+        public int seenCutsceneFlags;
     }
 
     /// <summary>One world building, so the map shows what the colony owns after a load.</summary>
