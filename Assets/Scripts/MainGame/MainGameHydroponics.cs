@@ -615,9 +615,9 @@ namespace GameDevTV.RTS.MainGame
             return (traits & ColonistTrait.Grower) != 0 ? grower : grower / 2;
         }
 
-        public int ForecastHydroYield()
+        public int ForecastHydroYield(bool ignorePower = false)
         {
-            if (!AnyHydroRackComplete || !ColonistsWorking || !IsHydroponicsPowered()) return 0;
+            if (!AnyHydroRackComplete || !ColonistsWorking || (!ignorePower && !IsHydroponicsPowered())) return 0;
             var ops = HydroOperators();
             var used = new HashSet<MainGameColonist>(ops);
             int total = 0, rank = 0;
@@ -658,7 +658,7 @@ namespace GameDevTV.RTS.MainGame
             return total;
         }
 
-        public int ForecastFoodYield() => ForecastGreenhouseYield() + ForecastHydroYield();
+        public int ForecastFoodYield(bool ignorePower = false) => ForecastGreenhouseYield(ignorePower) + ForecastHydroYield(ignorePower);
 
         public int HarvestHydroRack(List<string> log, bool crewWorking)
         {

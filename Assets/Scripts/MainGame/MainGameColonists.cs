@@ -1673,7 +1673,7 @@ namespace GameDevTV.RTS.MainGame
                 log.Add("Heads up: " + text);
         }
 
-        int ForecastGreenhouseYield()
+        int ForecastGreenhouseYield(bool ignorePower = false)
         {
             if (!ColonistsWorking) return 0;
             bool growerFree = false, generalistFree = false, otherFree = false;
@@ -1687,7 +1687,7 @@ namespace GameDevTV.RTS.MainGame
             int yield = 0;
             foreach (var t in Board.Tiles)
             {
-                if (t.Building != MainGameBuildingId.Greenhouse || t.Broken || !IsPowered(t.Index)) continue;
+                if (t.Building != MainGameBuildingId.Greenhouse || t.Broken || (!ignorePower && !IsPowered(t.Index))) continue;
                 var op = FirstCrew(t.Index, ColonistState.Operating);
                 int before = yield;
                 if (op != null) yield += GreenhouseYieldFor(op, t.UpgradeTier);

@@ -481,7 +481,7 @@ namespace GameDevTV.RTS.MainGame
             float days = ActiveFoodRunwayDays();
             if (days < 4.0f || AnyColonistHungry()) return false;
             int weeklyNeed = Math.Max(1, Roster.Count * MainGameData.RationsPerColonistPerDay * (int)MainGameColonyTime.DaysPerWeek);
-            bool growingShort = ForecastFoodYield() < weeklyNeed;
+            bool growingShort = ForecastFoodYield(ignorePower: true) < weeklyNeed; // ignore transient nighttime power dips when checking built food capacity
             if (!growingShort) return days < EarlyFoodRunwayDays;
             if (days < EarlyFoodRunwayDays) return true;
             // Growing short but stores still comfortable: only warn when nothing is being built to grow more.
