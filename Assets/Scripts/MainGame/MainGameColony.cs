@@ -1924,17 +1924,23 @@ namespace GameDevTV.RTS.MainGame
                     if (t.Building != MainGameBuildingId.Aquifer || t.Broken) continue;
                     if (!IsPowered(t.Index)) { log.Add("Ice Aquifer unpowered"); continue; }
                     int gained = 0;
+                    bool hasDepletedIce = false;
                     int cap = MainGameData.Get(MainGameBuildingId.Aquifer).IceHarvestPerWeek;
                     if (t.Bypassed) cap /= 2; // breakdown decision events: jury-rigged, half output
                     foreach (var ice in Board.Tiles)
                     {
-                        if (!ice.Revealed || ice.DepositLeft <= 0) continue;
+                        if (!ice.Revealed) continue;
                         if (ice.Feature != MainGameFeature.Ice && ice.Feature != MainGameFeature.Glacier) continue;
                         if (Dist(t.Index, ice.Index) > MainGameData.HarvestRange) continue;
+                        if (ice.DepositLeft <= 0) { hasDepletedIce = true; continue; }
                         int take = Math.Min(cap - gained, ice.DepositLeft);
                         ice.DepositLeft -= take;
                         gained += take;
                         if (gained >= cap) break;
+                    }
+                    if (gained < cap && hasDepletedIce)
+                    {
+                        gained += Math.Max(1, Mathf.RoundToInt((cap - gained) * MainGameDeepVein.Share(this)));
                     }
                     IceStock += gained;
                     IceHarvestedThisWeek += gained;

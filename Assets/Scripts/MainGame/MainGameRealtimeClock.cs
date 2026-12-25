@@ -22,6 +22,7 @@ namespace GameDevTV.RTS.MainGame
 
         readonly List<string> rtLog = new();
         readonly Dictionary<int, int> rtAqHours = new(), rtAqGot = new(), rtProcHours = new(), rtProcIce = new(), rtProcAir = new();
+        readonly Dictionary<int, double> rtAqDeepCarry = new();
         bool rtWeekRolled = true;
         int rtHours, rtBreathed, rtWasteProcessed, rtDaysOverWaste;
         bool rtAirCritical, rtProcessorProduced;
@@ -87,15 +88,28 @@ namespace GameDevTV.RTS.MainGame
                     if (due <= 0) continue;
                     rtAqGot[t.Index] = Get(rtAqGot, t.Index) + due;
                     int gained = 0;
+                    bool hasDepletedIce = false;
                     foreach (var ice in Board.Tiles)
                     {
-                        if (!ice.Revealed || ice.DepositLeft <= 0) continue;
+                        if (!ice.Revealed) continue;
                         if (ice.Feature != MainGameFeature.Ice && ice.Feature != MainGameFeature.Glacier) continue;
                         if (Dist(t.Index, ice.Index) > MainGameData.HarvestRange) continue;
+                        if (ice.DepositLeft <= 0) { hasDepletedIce = true; continue; }
                         int take = Math.Min(due - gained, ice.DepositLeft);
                         ice.DepositLeft -= take;
                         gained += take;
                         if (gained >= due) break;
+                    }
+                    // M84 Secondary Deep Vein: depleted ice pads tap a deep subsurface aquifer at MainGameDeepVein.Share
+                    // so a colony whose primary ice pads run dry never permanently softlocks on air, water, or Sabatier fuel.
+                    if (gained < due && hasDepletedIce)
+                    {
+                        rtAqDeepCarry.TryGetValue(t.Index, out double carry);
+                        carry += (due - gained) * (double)MainGameDeepVein.Share(this);
+                        int deepTake = (int)(carry + 1e-9);
+                        carry -= deepTake;
+                        rtAqDeepCarry[t.Index] = carry;
+                        gained += deepTake;
                     }
                     IceStock += gained;
                     IceHarvestedThisWeek += gained;
