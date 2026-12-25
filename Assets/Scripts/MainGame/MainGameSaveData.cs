@@ -327,6 +327,12 @@ namespace GameDevTV.RTS.MainGame
         public int sectorSurveyedMask;
         public bool immigrationShuttleResolved;
         public bool immigrationShuttleHeld;
+        // 4X eXploit slice (M83 processing selector). exploitSliceSaved is false in older saves.
+        public bool exploitSliceSaved;
+        public int processingMode;
+        public int processingPendingMode = -1;
+        public float processingRetargetHoursLeft;
+        public string processingTradeoffLine = "";
         // Card hazards (PK Card disasters). hazardsSaved is false in older saves.
         public bool hazardsSaved;
         public int hazardPauseShifts;

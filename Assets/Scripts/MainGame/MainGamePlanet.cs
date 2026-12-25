@@ -193,6 +193,7 @@ namespace GameDevTV.RTS.MainGame
             ResetMobilityForNewRun();
             ResetExploreForNewRun();
             ResetExpandSliceForNewRun();
+            RestoreExploitSlice(null); // M83: new run starts on balanced Materials
         }
 
         bool IsNextToFoundedSector(int index)

@@ -45,6 +45,9 @@ namespace GameDevTV.RTS.MainGame
                 ironF += speed * (MainGameData.RegolithProcessorIronPerWeek
                         + (Research != null && Research.IsUnlocked(MainGameResearchId.IronFromRegolith) ? MainGameTechData.IronFromRegolithBonusPerWeek : 0));
             }
+            // M83 processing selector: Iron Focus lifts iron and trims Materials; Water from Sulfate trims Materials.
+            if (ProcessingMode == MainGameProcessingMode.IronFocus) { ironF *= 1.5; matsF *= 0.75; }
+            else if (ProcessingMode == MainGameProcessingMode.WaterFromSulfate) matsF *= 0.75;
             mats = SliceF("rego:m", matsF); // PK item 44: weekly amounts, sliced per hour on the real-time clock
             iron = SliceF("rego:i", ironF);
             if (mats > 0)

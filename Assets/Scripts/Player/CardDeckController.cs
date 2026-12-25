@@ -871,6 +871,10 @@ namespace GameDevTV.RTS.Player
                 foreach (var res in colony.KnownResources)
                 {
                     BlueprintCardSO mine = FindMainGameMineCard(res);
+                    // M82: Hematite Mine / Sulfate Extractor only after the prologue, on an outpost that has the pad.
+                    if ((res == MainGameResourceId.Hematite || res == MainGameResourceId.Sulfate)
+                        && !MainGameExploitSlice.CardAllowed(colony, res))
+                        mine = null;
                     if (mine is UnlockBuildingCardSO unlockMine && unlockMine.buildingToUnlock != null)
                         BlueprintDraftManager.RegisterBuildingSO(unlockMine.buildingToUnlock);
                     if (mine != null && !next.Contains(mine))
@@ -901,6 +905,8 @@ namespace GameDevTV.RTS.Player
                 MainGameResourceId.Regolith => EnsureStarterCardSafe<UnlockBuildingCardSO>("Cards/BasaltStripMineCard"),
                 MainGameResourceId.Gas => EnsureStarterCardSafe<UnlockBuildingCardSO>("Cards/GasWellCard"),
                 MainGameResourceId.Iron => EnsureStarterCardSafe<UnlockBuildingCardSO>("Cards/IronOreExtractorCard"),
+                MainGameResourceId.Hematite => MainGameExploitSlice.CardFor(MainGameResourceId.Hematite),
+                MainGameResourceId.Sulfate => MainGameExploitSlice.CardFor(MainGameResourceId.Sulfate),
                 _ => null
             };
         }

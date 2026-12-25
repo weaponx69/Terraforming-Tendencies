@@ -38,7 +38,9 @@ namespace GameDevTV.RTS.Environment
                 || name.Contains("mining laser")
                 || name.Contains("gas well")
                 || name.Contains("ore extractor")
-                || name.Contains("iron ore");
+                || name.Contains("iron ore")
+                || name.Contains("hematite")
+                || name.Contains("sulfate");
         }
 
         public static bool IsCommandBuilding(BuildingSO building)

@@ -73,7 +73,7 @@ namespace GameDevTV.RTS.MainGame
                         if (want <= 0) continue;
                         int gained = take(want);
                         if (gained <= 0) continue;
-                        AddStock(type, gained);
+                        CreditMineOutput(type, gained); // M82/M83: hematite -> Iron + Materials, sulfate -> Sulfate
                         mineGainedThisWeek.TryGetValue(type, out int had);
                         mineGainedThisWeek[type] = had + gained;
                     }
@@ -87,6 +87,7 @@ namespace GameDevTV.RTS.MainGame
                 else if (Energy > gen) Energy = gen;
                 TickRemoteWarmingRigs(); // Slice 2: remote warming rig construction runs in continuous hours
                 TickCampAutoModeHour(); // Slice 3: per-camp AUTO mode routine upkeep, repairs & convoys in continuous hours
+                TickExploitHour(); // M83: processing retarget timer + sulfate baking, continuous hours
             }
             finally { SettleScale = 1f; }
         }

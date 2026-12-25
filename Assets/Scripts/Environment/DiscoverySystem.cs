@@ -362,7 +362,9 @@ namespace GameDevTV.RTS.Environment
             if (!BuildingSiteRegistry.IsMineBuilding(building)) return false;
 
             string name = building.Name.ToLowerInvariant();
-            if (name.Contains("gas")) resourceType = "Gas";
+            if (name.Contains("hematite")) resourceType = "Hematite"; // M82
+            else if (name.Contains("sulfate")) resourceType = "Sulfate"; // M82
+            else if (name.Contains("gas")) resourceType = "Gas";
             else if (name.Contains("iron")) resourceType = "Iron";
             else if (name.Contains("regolith") || name.Contains("basalt") || name.Contains("strip"))
                 resourceType = "Regolith";
@@ -513,9 +515,13 @@ namespace GameDevTV.RTS.Environment
             if (resourceType.Equals("Gas", System.StringComparison.OrdinalIgnoreCase))
                 return node.type == SectorNode.NodeType.Gas;
             if (resourceType.Equals("Iron", System.StringComparison.OrdinalIgnoreCase))
-                return node.type == SectorNode.NodeType.Iron;
+                return node.type == SectorNode.NodeType.Iron && MainGame.MainGameExploitSlice.TagOf(node) == null;
             if (resourceType.Equals("Regolith", System.StringComparison.OrdinalIgnoreCase))
-                return node.type == SectorNode.NodeType.Regolith;
+                return node.type == SectorNode.NodeType.Regolith && MainGame.MainGameExploitSlice.TagOf(node) == null;
+            if (resourceType.Equals("Hematite", System.StringComparison.OrdinalIgnoreCase))
+                return MainGame.MainGameExploitSlice.TagOf(node) == MainGame.MainGameExploitSlice.Hematite;
+            if (resourceType.Equals("Sulfate", System.StringComparison.OrdinalIgnoreCase))
+                return MainGame.MainGameExploitSlice.TagOf(node) == MainGame.MainGameExploitSlice.Sulfate;
             return false;
         }
 
@@ -542,7 +548,9 @@ namespace GameDevTV.RTS.Environment
             return resourceType.Equals("Minerals", System.StringComparison.OrdinalIgnoreCase)
                 || resourceType.Equals("Gas", System.StringComparison.OrdinalIgnoreCase)
                 || resourceType.Equals("Iron", System.StringComparison.OrdinalIgnoreCase)
-                || resourceType.Equals("Regolith", System.StringComparison.OrdinalIgnoreCase);
+                || resourceType.Equals("Regolith", System.StringComparison.OrdinalIgnoreCase)
+                || resourceType.Equals("Hematite", System.StringComparison.OrdinalIgnoreCase)
+                || resourceType.Equals("Sulfate", System.StringComparison.OrdinalIgnoreCase);
         }
 
         /// <summary>

@@ -135,6 +135,8 @@ namespace GameDevTV.RTS.MainGame
             if (ctrl.TryGetCell(homeTile, out Vector2Int homeCell))
                 LandingSiteResourceLayout.ForHomeCell(homeCell).SnapGatherableNodes(ctrl, sector.Nodes);
 
+            MainGameExploitSlice.SpawnPads(ctrl, colony); // M82: Hematite / Sulfate pads on outpost maps only
+
             Debug.Log($"[MainGame] Landing basin — mystery deposits near camp: {near} (target ≥{MinMysteryDepositsNearCamp}).");
         }
 
@@ -325,6 +327,30 @@ namespace GameDevTV.RTS.MainGame
                 node.visualGO.transform.position = ground;
                 node.visualGO.transform.localScale = new Vector3(0.7f, 0.12f, 0.7f);
                 GameDevTV.RTS.Utilities.ReservedSiteBuildUtility.SeatVisualsOnGround(node.visualGO, 0.05f);
+            }
+        }
+
+        /// <summary>M82: a Hematite / Sulfate pad, built like the other gatherable pads and tagged by ore.</summary>
+        public static void EnsureGatherablePadForExploit(SectorNode node, PlanetGenerator planet, string tag)
+        {
+            if (node.visualGO == null)
+            {
+                var dot = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+                dot.name = $"Node_{tag}_MainGame";
+                dot.transform.position = node.position;
+                dot.transform.localScale = new Vector3(0.7f, 0.12f, 0.7f);
+                if (planet != null)
+                    dot.transform.SetParent(planet.transform, false);
+                var gs = dot.AddComponent<GatherableSupply>();
+                gs.SetVisible(false);
+                gs.ToggleColliders(false);
+                var hr = dot.AddComponent<HiddenResource>();
+                hr.ResourceTypeName = tag;
+                var ore = dot.AddComponent<MainGameOrePadTag>();
+                ore.Tag = tag;
+                Object.Destroy(dot.GetComponent<Collider>());
+                GameDevTV.RTS.Utilities.ReservedSiteBuildUtility.SeatVisualsOnGround(dot, 0.05f);
+                node.visualGO = dot;
             }
         }
 

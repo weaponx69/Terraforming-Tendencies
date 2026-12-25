@@ -421,6 +421,7 @@ namespace GameDevTV.RTS.UI.Containers
             RefreshThaw();
             RefreshRepairSignoff(); // repair sign-off
             RefreshCommandCenterRow(); // outpost Command Center
+            RefreshProcessingRow(); // M83 Processing Selector
         }
 
         /// <summary>PK t606u: after the thaw goal, say whether this building's ground is shifting and offer to pile it.</summary>
@@ -476,6 +477,7 @@ namespace GameDevTV.RTS.UI.Containers
             RefreshThaw();
             RefreshRepairSignoff(); // repair sign-off
             RefreshCommandCenterRow(); // outpost Command Center
+            RefreshProcessingRow(); // M83 Processing Selector
             if (panelRt != null) LayoutRebuilder.ForceRebuildLayoutImmediate(panelRt);
         }
 
@@ -811,6 +813,7 @@ namespace GameDevTV.RTS.UI.Containers
             BuildPowerRows(panelGo.transform, font); // item 46: link, source picker, switch, priority, disconnect, panel
             BuildRepairSignoffRows(panelGo.transform, font); // repair sign-off
             BuildCommandCenterRow(panelGo.transform, font); // outpost Command Center
+            BuildProcessingRow(panelGo.transform, font); // M83 Processing Selector
 
             confirmButton = CreateMenuButton(panelGo.transform, "Confirm Connect Button", out confirmLabel, font);
             confirmButton.onClick.AddListener(OnConnectConfirmClicked);

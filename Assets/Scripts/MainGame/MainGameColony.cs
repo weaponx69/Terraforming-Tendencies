@@ -1921,7 +1921,7 @@ namespace GameDevTV.RTS.MainGame
                     if (take == null) continue;
                     int gained = take(MineHarvestWanted(type));
                     if (gained <= 0) continue;
-                    AddStock(type, gained);
+                    CreditMineOutput(type, gained);
                     log.Add($"+{gained} {MainGameResourceIdUtil.ToTypeName(type)} from mine");
                 }
 

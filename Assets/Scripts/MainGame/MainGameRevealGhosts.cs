@@ -366,6 +366,11 @@ namespace GameDevTV.RTS.MainGame
 
         static BuildingSO BuildingForNode(SectorNode node)
         {
+            string oreTag = MainGameExploitSlice.TagOf(node);
+            if (oreTag == MainGameExploitSlice.Hematite)
+                return (MainGameExploitSlice.CardFor(MainGameResourceId.Hematite) as GameDevTV.RTS.Player.UnlockBuildingCardSO)?.buildingToUnlock;
+            if (oreTag == MainGameExploitSlice.Sulfate)
+                return (MainGameExploitSlice.CardFor(MainGameResourceId.Sulfate) as GameDevTV.RTS.Player.UnlockBuildingCardSO)?.buildingToUnlock;
             return node.type switch
             {
                 SectorNode.NodeType.Gas => LoadByName("Gas Well", "Cards/GasWellCard"),

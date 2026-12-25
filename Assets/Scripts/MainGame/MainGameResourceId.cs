@@ -17,7 +17,11 @@ namespace GameDevTV.RTS.MainGame
         /// <summary>PK 26: methane fuel from the Sabatier Plant, stored for rovers and the hopper. Appended.</summary>
         Methane = 5,
         /// <summary>PK 26: oxygen from the Sabatier Plant's water electrolysis, stored as rocket oxidizer (not added to the air). Appended.</summary>
-        Oxidizer = 6
+        Oxidizer = 6,
+        /// <summary>M82 (PK 25b): hematite beds. The mine feeds Iron plus bonus Materials. Appended: saves store the int.</summary>
+        Hematite = 7,
+        /// <summary>M82 (PK 25b): hydrated sulfate beds, stored as the Sulfate stock. Appended.</summary>
+        Sulfate = 8
     }
 
     public static class MainGameResourceIdUtil
@@ -30,7 +34,9 @@ namespace GameDevTV.RTS.MainGame
             MainGameResourceId.Regolith,
             MainGameResourceId.Co2,
             MainGameResourceId.Methane,
-            MainGameResourceId.Oxidizer
+            MainGameResourceId.Oxidizer,
+            MainGameResourceId.Hematite,
+            MainGameResourceId.Sulfate
         };
 
         public static bool TryParse(string typeName, out MainGameResourceId id)
@@ -74,6 +80,17 @@ namespace GameDevTV.RTS.MainGame
                 id = MainGameResourceId.Regolith;
                 return true;
             }
+            if (typeName.Equals("Hematite", StringComparison.OrdinalIgnoreCase))
+            {
+                id = MainGameResourceId.Hematite;
+                return true;
+            }
+            if (typeName.Equals("Sulfate", StringComparison.OrdinalIgnoreCase)
+                || typeName.Equals("Sulfates", StringComparison.OrdinalIgnoreCase))
+            {
+                id = MainGameResourceId.Sulfate;
+                return true;
+            }
             return false;
         }
 
@@ -86,6 +103,8 @@ namespace GameDevTV.RTS.MainGame
             MainGameResourceId.Co2 => "CO2",
             MainGameResourceId.Methane => "Methane",
             MainGameResourceId.Oxidizer => "Oxygen fuel",
+            MainGameResourceId.Hematite => "Hematite",
+            MainGameResourceId.Sulfate => "Sulfate",
             _ => id.ToString()
         };
 
