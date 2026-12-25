@@ -381,7 +381,7 @@ namespace GameDevTV.RTS.MainGame
         internal bool RivalArcWindowValid(MainGameDecisionWindowEntry e)
         {
             if (e == null || !TerraformChapterActive || ContractCancelled) return false;
-            if (e.Kind == MainGameEventCardKind.RivalIntroduction) return !rivalIntroShown;
+            if (e.Kind == MainGameEventCardKind.RivalIntroduction) return !rivalIntroShown && RivalClaimsEligible; // HGW-350: Age II+
             if (e.Kind == MainGameEventCardKind.MartianRebellion) return rebellionSite >= 0 && e.siteIndex == rebellionSite;
             return false;
         }

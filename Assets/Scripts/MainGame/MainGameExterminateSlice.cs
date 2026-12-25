@@ -231,10 +231,14 @@ namespace GameDevTV.RTS.MainGame
 
         public bool RoundEventsEligible => TerraformChapterActive && !ContractCancelled && TerraformMilestone >= 4;
         public bool PetitionsEligible => TerraformChapterActive && !ContractCancelled;
-        public bool RivalClaimsEligible => TerraformChapterActive && !ContractCancelled;
+        // HGW-350: rival claims and the Helios Extraction Combine intro start in Age II (Industrial Outposts); Age I stays uncontested.
+        bool RivalRoundEventAllowed => activeRoundEventId != (int)MainGameRoundEventId.RivalTelemetryPing || RivalClaimsEligible;
 
+        public bool RivalClaimsEligible => TerraformChapterActive && !ContractCancelled && CurrentEra >= MarsEra.IndustrialOutposts;
+
+        // HGW-350: reads 0 while rival claims are not eligible (Age I), so saved claim progress stays hidden until Age II.
         public float RivalClaimProgress(int sector) =>
-            sector >= 0 && sector < rivalClaimProgress.Length ? rivalClaimProgress[sector] : 0f;
+            RivalClaimsEligible && sector >= 0 && sector < rivalClaimProgress.Length ? rivalClaimProgress[sector] : 0f;
 
         public bool IsSectorRivalContested(int sector) =>
             sector > 0 && sector < planetSectors.Count && !planetSectors[sector].Founded && RivalClaimProgress(sector) > 0.01f;
@@ -349,6 +353,8 @@ namespace GameDevTV.RTS.MainGame
         void TickRoundEventTimer()
         {
             if (!RoundEventsEligible) return;
+            // HGW-350: drop a pending Helios telemetry event saved from Age I so the round-event deck keeps rolling.
+            if (!RivalRoundEventAllowed) { activeRoundEventId = 0; activeRoundEventSite = -1; }
             if (activeRoundEventId != 0) return;
 
             roundEventHoursLeft = Mathf.Max(0f, roundEventHoursLeft - 1f);
@@ -356,6 +362,8 @@ namespace GameDevTV.RTS.MainGame
 
             int next = 1 + ((lastRoundEventId + Week + roundEventRotation) % 5);
             if (next == lastRoundEventId) next = (next % 5) + 1;
+            // HGW-350: no Helios rival telemetry event before rival claims begin (Age II).
+            if (next == (int)MainGameRoundEventId.RivalTelemetryPing && !RivalClaimsEligible) next = (int)MainGameRoundEventId.SubsurfaceTremor;
             activeRoundEventId = next;
             activeRoundEventSite = NextFoundedCampInRotation(ref roundEventRotation); // HGW-342
             lastRoundEventId = next;
@@ -609,6 +617,7 @@ namespace GameDevTV.RTS.MainGame
         public string WhyCannotContestSector(int sector)
         {
             if (!TerraformChapterActive) return "Rival claims begin after the prologue contract.";
+            if (!RivalClaimsEligible && !ContractCancelled) return "Rival claims begin in Age II (Industrial Outposts).";
             if (ContractCancelled) return "Contract is cancelled.";
             if (sector <= 0 || sector >= planetSectors.Count) return "Home sector cannot be contested.";
             if (planetSectors[sector].Founded) return "You already own this sector.";
@@ -902,7 +911,7 @@ namespace GameDevTV.RTS.MainGame
             int roundSite = EventSiteOrActive(activeRoundEventSite);
             int petitionSite = EventSiteOrActive(activePetitionSite);
 
-            if (activeRoundEventId != 0 && RoundEventsEligible
+            if (activeRoundEventId != 0 && RoundEventsEligible && RivalRoundEventAllowed
                 && !HasWindowOfKindAnywhere(MainGameEventCardKind.RoundEvent)
                 && !IsOnCooldown(roundSite, MainGameEventCardKind.RoundEvent))
             {
@@ -917,7 +926,7 @@ namespace GameDevTV.RTS.MainGame
                 });
             }
 
-            if (activeRivalContestSector > 0 && activeRivalContestSector < planetSectors.Count
+            if (RivalClaimsEligible && activeRivalContestSector > 0 && activeRivalContestSector < planetSectors.Count
                 && !planetSectors[activeRivalContestSector].Founded
                 && RivalClaimProgress(activeRivalContestSector) >= RivalClaimWarnThreshold
                 && !(RivalClaimProgress(activeRivalContestSector) >= 99.5f && WhyCannotContestSector(activeRivalContestSector).Length > 0)
@@ -957,8 +966,8 @@ namespace GameDevTV.RTS.MainGame
             if (e == null || !TerraformChapterActive || ContractCancelled) return false;
             return e.Kind switch
             {
-                MainGameEventCardKind.RoundEvent => activeRoundEventId != 0 && RoundEventsEligible,
-                MainGameEventCardKind.RivalContest => e.tileIndex > 0 && e.tileIndex < planetSectors.Count && !planetSectors[e.tileIndex].Founded,
+                MainGameEventCardKind.RoundEvent => activeRoundEventId != 0 && RoundEventsEligible && RivalRoundEventAllowed,
+                MainGameEventCardKind.RivalContest => RivalClaimsEligible && e.tileIndex > 0 && e.tileIndex < planetSectors.Count && !planetSectors[e.tileIndex].Founded,
                 MainGameEventCardKind.ColonistPetition => activePetitionId != 0 && PetitionsEligible,
                 _ => false
             };

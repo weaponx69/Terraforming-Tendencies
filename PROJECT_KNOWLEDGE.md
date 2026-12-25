@@ -2639,3 +2639,8 @@ Display only: awards, goal order, unlocks and research locks unchanged. Slice 2 
   - Each theme has its own looping source and ducks the mood mix underneath; the calm / crisis / dust storm tracks keep running and switching, so all existing dynamic music (storms, crises, moods) is preserved. Music volume and pause apply to the themes too.
 - **Future audio polish (not now, per Brian):** replace the synthesized drums in the epic Opening Title and End Credits themes with more realistic, more robust acoustic orchestral drum samples.
 - Not yet heard in Play mode (Unity Editor was closed after a crash at 3:18 PM ET); awaiting Brian's playtest.
+
+### Rival Claims Gated to Age II (2026-12-25, Brian: "Yes" to gating rival claims and the Helios intro to a later Age) — HDRP
+- **Age II gate:** rival claims and the Helios Extraction Combine introduction are gated to Age II (*Industrial Outposts*, `CurrentEra >= MarsEra.IndustrialOutposts`) so Age I stays uncontested. `RivalClaimsEligible` now also requires Age II+, and `RivalClaimProgress` reads 0 while it is false, so in Age I no sector shows `CONTESTED`, a rival claim bar, or a `Contest Sector` button, founding is not blocked by a rival claim, and no rival intro or contest card fires (already-queued ones close). The Helios *Rival Telemetry Ping* round event is skipped in Age I. Saved claim progress is kept and shows once Age II begins.
+- **Next-iteration design note (proposed, per Brian 2026-12-25):** when the Helios Extraction Combine (HEC) first begins claiming visible sectors, introduce them with an XCOM 2 Chosen-style reveal cutscene, and have them periodically taunt the player throughout the rest of the run.
+- Not checked in Play yet.
