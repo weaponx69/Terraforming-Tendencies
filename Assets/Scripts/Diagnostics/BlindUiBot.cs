@@ -569,7 +569,7 @@ namespace GameDevTV.RTS.Diagnostics
             if (gained > 1) { playheadOk++; playheadGameMinutes += gained; holdFails = 0; }
             else if (++holdFails == 3) Finding("timeline", $"Three timeline holds in a row did not move the clock. Hint: {Short(hint, 100)}");
         }
-        string lastHoldSpeed = ""; bool jogStuckLogged, prologueDoneLogged; int shipBayClicks; bool shipFittingHydroponics; float hydroTriedUntil, powerFixCooldownUntil, podSalvageTriedUntil, researchTriedUntil; bool needSurveyBeforeBuild; readonly List<Vector2> refusedSpots = new(); float mapNextOpen, mapStayUntil; string stickyHint = ""; public static bool PreferContinue; float handPagesResetAt; bool needFuelPlant; int powerPageTries; int researchPageTries; int surveyPageTries; float surveyHoldUntil; int fuelPageTries;
+        string lastHoldSpeed = ""; bool jogStuckLogged, prologueDoneLogged; int shipBayClicks; bool shipFittingHydroponics; float hydroTriedUntil, powerFixCooldownUntil, podSalvageTriedUntil, researchTriedUntil; bool needSurveyBeforeBuild; readonly List<Vector2> refusedSpots = new(); float mapNextOpen, mapStayUntil; string stickyHint = ""; public static bool PreferContinue; float handPagesResetAt; bool needFuelPlant; int powerPageTries; bool powerPagingForward; int researchPageTries; bool researchPagingForward; int surveyPageTries; float surveyHoldUntil; int fuelPageTries; float wasteRecyclerTriedUntil;
         IEnumerator ClickAt(Vector2 p, string why)
         {
             actions++;
@@ -1017,9 +1017,21 @@ namespace GameDevTV.RTS.Diagnostics
             // Objective says "Research <project> ... in the Science Lab": open the Research card and start that project.
             var wantResearch = Regex.Match((hint ?? "") + " " + (objective ?? ""), @"\b[Rr]esearch ([A-Z][A-Za-z\-]+(?: [A-Z][A-Za-z\-]+){0,3})");
             bool researchRunning = false;
+            bool wantResearchAlreadyDone = false;
             {
                 var rc0 = MainGameController.Instance?.Colony;
                 researchRunning = rc0 != null && rc0.Research != null && rc0.Research.Active != MainGameResearchId.None;
+                if (wantResearch.Success && rc0?.Research != null)
+                {
+                    string wantProj = wantResearch.Groups[1].Value.Trim();
+                    foreach (MainGameResearchId rid in System.Enum.GetValues(typeof(MainGameResearchId)))
+                    {
+                        if (rid == MainGameResearchId.None || !rc0.Research.IsUnlocked(rid)) continue;
+                        string dn = MainGameResearch.DisplayName(rid) ?? "";
+                        if (dn.Length > 0 && (dn.IndexOf(wantProj, StringComparison.OrdinalIgnoreCase) >= 0 || wantProj.IndexOf(dn, StringComparison.OrdinalIgnoreCase) >= 0))
+                        { wantResearchAlreadyDone = true; break; }
+                    }
+                }
             }
             if (researchOpen && wantResearch.Success && !wantsPolarCamp && !Regex.IsMatch(allText, @"In progress:", RegexOptions.IgnoreCase))
             {
@@ -1147,7 +1159,7 @@ namespace GameDevTV.RTS.Diagnostics
                 if (okClose.Sel != null) return ClickButton(okClose, "close research tree (research running)");
             }
             bool needBuildLabFirst = Regex.IsMatch(hint ?? "", @"Build a Science Lab", RegexOptions.IgnoreCase);
-            if (!researchOpen && wantResearch.Success && !needBuildLabFirst && !wantsPolarCamp && !researchRunning && Time.realtimeSinceStartup > researchTriedUntil
+            if (!researchOpen && wantResearch.Success && !wantResearchAlreadyDone && !needBuildLabFirst && !wantsPolarCamp && !researchRunning && Time.realtimeSinceStartup > researchTriedUntil
                 && !Regex.IsMatch(allText, @"research(ing)? in progress", RegexOptions.IgnoreCase))
             {
                 var rc = buttons.FirstOrDefault(b => !IsControl(b) && b.Pos.y < Screen.height * 0.35f && b.Label.Contains("|")
@@ -1156,23 +1168,22 @@ namespace GameDevTV.RTS.Diagnostics
                 {
                     researchTriedUntil = Time.realtimeSinceStartup + 30f;
                     researchPageTries = 0;
+                    researchPagingForward = false;
                     return ClickButton(rc, "objective asks for research: open the research tree");
                 }
-                // HGW-313: Research card sits near page 1; page back first, then forward, and retry after cooldown if not found yet.
-                if (researchPageTries < 10)
-                {
-                    var moreR = buttons.FirstOrDefault(b => Regex.IsMatch(b.Label, @"more\s*>>", RegexOptions.IgnoreCase));
-                    var backR = buttons.FirstOrDefault(b => Regex.IsMatch(b.Label, @"back", RegexOptions.IgnoreCase) && b.Pos.y < Screen.height * 0.35f);
-                    var pgR = researchPageTries < 6 ? (backR.Sel != null ? backR : moreR) : (moreR.Sel != null ? moreR : backR);
-                    if (pgR.Sel != null) { researchPageTries++; return ClickButton(pgR, "page the hand looking for the Research card"); }
-                }
-                else
-                {
-                    researchPageTries = 0;
-                    researchTriedUntil = Time.realtimeSinceStartup + 90f;
-                }
+                // Sweep all the way back to page 1 first, then forward, so a 15+ card hand never stalls mid-way.
+                var moreR = buttons.FirstOrDefault(b => Regex.IsMatch(b.Label, @"more\s*>>", RegexOptions.IgnoreCase));
+                var backR = buttons.FirstOrDefault(b => Regex.IsMatch(b.Label, @"back", RegexOptions.IgnoreCase) && b.Pos.y < Screen.height * 0.35f);
+                if (!researchPagingForward && backR.Sel != null && researchPageTries < 20)
+                { researchPageTries++; return ClickButton(backR, "page the hand looking for the Research card"); }
+                researchPagingForward = true;
+                if (moreR.Sel != null && researchPageTries < 36)
+                { researchPageTries++; return ClickButton(moreR, "page the hand looking for the Research card"); }
+                researchPageTries = 0;
+                researchPagingForward = false;
+                researchTriedUntil = Time.realtimeSinceStartup + 90f;
             }
-            else if (researchRunning || researchOpen) researchPageTries = 0;
+            else if (researchRunning || researchOpen || wantResearchAlreadyDone) { researchPageTries = 0; researchPagingForward = false; }
             if (researchOpen && wantsPolarCamp)
             {
                 bool running = Regex.IsMatch(allText, @"In progress:", RegexOptions.IgnoreCase);
@@ -1477,6 +1488,12 @@ namespace GameDevTV.RTS.Diagnostics
             // Sickness spreading & building breakdown dialogs: take the proper recovery action instead of sitting paused.
             if (buttons.Any(b => b.Label.IndexOf("OUTBREAK PROTOCOL", StringComparison.OrdinalIgnoreCase) >= 0))
             {
+                var wr = buttons.FirstOrDefault(b => b.Label.IndexOf("BUILD WASTE RECYCLER", StringComparison.OrdinalIgnoreCase) >= 0);
+                if (wr.Sel != null && Time.realtimeSinceStartup > wasteRecyclerTriedUntil)
+                {
+                    wasteRecyclerTriedUntil = Time.realtimeSinceStartup + 60f;
+                    return ClickAndPlace(wr, "sickness spreading: build waste recycler");
+                }
                 var outb = buttons.FirstOrDefault(b => b.Label.IndexOf("OUTBREAK PROTOCOL", StringComparison.OrdinalIgnoreCase) >= 0);
                 return ClickButton(outb, "sickness spreading: outbreak protocol");
             }
@@ -1584,6 +1601,7 @@ namespace GameDevTV.RTS.Diagnostics
                     powerFixCooldownUntil = Time.realtimeSinceStartup + 60f; // refreshed after the attempt ends
                     powerApplyAttempt = true;
                     powerPageTries = 0;
+                    powerPagingForward = false;
                     return PlayCard(powerCard, "power deficit / empty ship battery: add storm-proof power");
                 }
                 var cableRoute = buttons.FirstOrDefault(b => b.Label.IndexOf("Apply Best Power Route", StringComparison.OrdinalIgnoreCase) >= 0);
@@ -1592,14 +1610,15 @@ namespace GameDevTV.RTS.Diagnostics
                     powerFixCooldownUntil = Time.realtimeSinceStartup + 25f;
                     return ClickButton(cableRoute, "power deficit / empty ship battery: cable the idle generator");
                 }
-                if (powerPageTries < 6)
-                {
-                    var moreP = buttons.FirstOrDefault(b => Regex.IsMatch(b.Label, @"more\s*>>", RegexOptions.IgnoreCase));
-                    var backP = buttons.FirstOrDefault(b => Regex.IsMatch(b.Label, @"back", RegexOptions.IgnoreCase) && b.Pos.y < Screen.height * 0.35f);
-                    var pgP = powerPageTries < 4 ? (moreP.Sel != null ? moreP : backP) : (backP.Sel != null ? backP : moreP);
-                    if (pgP.Sel != null) { powerPageTries++; return ClickButton(pgP, "page the hand looking for a generator"); }
-                }
+                var moreP = buttons.FirstOrDefault(b => Regex.IsMatch(b.Label, @"more\s*>>", RegexOptions.IgnoreCase));
+                var backP = buttons.FirstOrDefault(b => Regex.IsMatch(b.Label, @"back", RegexOptions.IgnoreCase) && b.Pos.y < Screen.height * 0.35f);
+                if (!powerPagingForward && backP.Sel != null && powerPageTries < 20)
+                { powerPageTries++; return ClickButton(backP, "page the hand looking for a generator"); }
+                powerPagingForward = true;
+                if (moreP.Sel != null && powerPageTries < 36)
+                { powerPageTries++; return ClickButton(moreP, "page the hand looking for a generator"); }
                 powerPageTries = 0;
+                powerPagingForward = false;
                 // No affordable generator found on any hand page: wait longer so paging does not keep dropping the clock to 1x.
                 powerFixCooldownUntil = Time.realtimeSinceStartup + 120f;
             }
