@@ -570,7 +570,7 @@ namespace GameDevTV.RTS.Diagnostics
             if (gained > 1) { playheadOk++; playheadGameMinutes += gained; holdFails = 0; }
             else if (++holdFails == 3) Finding("timeline", $"Three timeline holds in a row did not move the clock. Hint: {Short(hint, 100)}");
         }
-        string lastHoldSpeed = ""; bool jogStuckLogged, prologueDoneLogged; int shipBayClicks; bool shipFittingHydroponics; float hydroTriedUntil, powerFixCooldownUntil, podSalvageTriedUntil, researchTriedUntil; bool needSurveyBeforeBuild; readonly List<Vector2> refusedSpots = new(); float mapNextOpen, mapStayUntil; string stickyHint = ""; public static bool PreferContinue; float handPagesResetAt; bool needFuelPlant; int powerPageTries; bool powerPagingForward; int researchPageTries; bool researchPagingForward; int surveyPageTries; float surveyHoldUntil; int fuelPageTries; float wasteRecyclerTriedUntil;
+        string lastHoldSpeed = ""; bool jogStuckLogged, prologueDoneLogged; int shipBayClicks; bool shipFittingHydroponics; float hydroTriedUntil, powerFixCooldownUntil, podSalvageTriedUntil, researchTriedUntil; bool needSurveyBeforeBuild; readonly List<Vector2> refusedSpots = new(); float mapNextOpen, mapStayUntil; string stickyHint = ""; public static bool PreferContinue; float handPagesResetAt; bool needFuelPlant; int powerPageTries; bool powerPagingForward; int researchPageTries; bool researchPagingForward; int surveyPageTries; float surveyHoldUntil; int fuelPageTries; bool fuelPagingForward; int fuelCo2Built, fuelSabatierBuilt; float wasteRecyclerTriedUntil;
         IEnumerator ClickAt(Vector2 p, string why)
         {
             actions++;
@@ -1275,6 +1275,18 @@ namespace GameDevTV.RTS.Diagnostics
                             Log("  planet map: founding polar camp -> [Found camp here]");
                             return ClickButton(foundBtn, "planet map: found polar camp");
                         }
+                        var contestBtn = buttons.FirstOrDefault(b => b.Label.TrimStart().StartsWith("Contest Sector", StringComparison.OrdinalIgnoreCase));
+                        if (contestBtn.Sel != null)
+                        {
+                            string key = "map:contest_polar";
+                            if (!cardCooldownReal.TryGetValue(key, out float uCon) || Time.realtimeSinceStartup >= uCon)
+                            {
+                                cardCooldownReal[key] = Time.realtimeSinceStartup + 15f;
+                                mapStayUntil = Time.realtimeSinceStartup + 6f;
+                                Log($"  planet map: contesting rival claim -> [{Short(contestBtn.Label, 70)}]");
+                                return ClickButton(contestBtn, "planet map: contest polar sector");
+                            }
+                        }
                     }
                     var stepBtn = buttons.FirstOrDefault(b => Regex.IsMatch(b.Label, @"Open Research|BUILD [A-Z ]*(ROVER|HOPPER)|Build [A-Za-z ]*(Rover|Hopper)", RegexOptions.IgnoreCase)
                         && b.Label.IndexOf("in progress", StringComparison.OrdinalIgnoreCase) < 0
@@ -1293,7 +1305,7 @@ namespace GameDevTV.RTS.Diagnostics
                     if (Regex.IsMatch(allText, @"Needs \d+ methane", RegexOptions.IgnoreCase))
                     {
                         var closeFuel = buttons.FirstOrDefault(b => LabelIs(b.Label, "Close map"));
-                        if (closeFuel.Sel != null) { mapNextOpen = Time.realtimeSinceStartup + 30f; needFuelPlant = true; return ClickButton(closeFuel, "polar trip needs fuel"); }
+                        if (closeFuel.Sel != null) { mapNextOpen = Time.realtimeSinceStartup + 30f; if (fuelCo2Built == 0 || fuelSabatierBuilt == 0) needFuelPlant = true; return ClickButton(closeFuel, "polar trip needs fuel"); }
                     }
                     var closePolar = buttons.FirstOrDefault(b => LabelIs(b.Label, "Close map"));
                     if (closePolar.Sel != null && !(mapStayUntil > Time.realtimeSinceStartup)) { mapNextOpen = Time.realtimeSinceStartup + 30f; return ClickButton(closePolar, "done with the planet map"); }
@@ -1628,18 +1640,35 @@ namespace GameDevTV.RTS.Diagnostics
             }
             if (needFuelPlant)
             {
+                string wantPattern = fuelCo2Built == 0 ? @"CO2\s+Collector" : @"Sabatier";
+                string wantName = fuelCo2Built == 0 ? "CO2 Collector" : "Sabatier";
                 var fuelCard = buttons.FirstOrDefault(b => !IsControl(b) && b.Pos.y < Screen.height * 0.35f && b.Label.Contains("|")
-                    && Regex.IsMatch(b.Label, @"Sabatier", RegexOptions.IgnoreCase) && !CoolingDown(b));
+                    && Regex.IsMatch(b.Label, wantPattern, RegexOptions.IgnoreCase) && !CoolingDown(b));
                 if (fuelCard.Sel != null)
                 {
-                    needFuelPlant = false;
-                    return PlayCard(fuelCard, "need methane for the polar trip: build Sabatier");
+                    if (fuelCo2Built == 0) fuelCo2Built++;
+                    else { fuelSabatierBuilt++; needFuelPlant = false; }
+                    fuelPageTries = 0;
+                    fuelPagingForward = false;
+                    return PlayCard(fuelCard, $"need methane for the polar trip: build {wantName}");
                 }
                 else
                 {
+                    var backF = buttons.FirstOrDefault(b => Regex.IsMatch(b.Label, @"<<\s*back", RegexOptions.IgnoreCase));
                     var moreF = buttons.FirstOrDefault(b => Regex.IsMatch(b.Label, @"more\s*>>", RegexOptions.IgnoreCase));
-                    if (moreF.Sel != null && fuelPageTries < 4) { fuelPageTries++; return ClickButton(moreF, "page the hand looking for Sabatier"); }
+                    if (!fuelPagingForward && backF.Sel != null && fuelPageTries < 20)
+                    {
+                        fuelPageTries++;
+                        return ClickButton(backF, $"page back looking for {wantName}");
+                    }
+                    fuelPagingForward = true;
+                    if (moreF.Sel != null && fuelPageTries < 40)
+                    {
+                        fuelPageTries++;
+                        return ClickButton(moreF, $"page forward looking for {wantName}");
+                    }
                     fuelPageTries = 0;
+                    fuelPagingForward = false;
                     needFuelPlant = false;
                 }
             }
