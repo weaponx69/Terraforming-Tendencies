@@ -389,6 +389,7 @@ namespace GameDevTV.RTS.MainGame
             int era = Math.Clamp(t.BuiltEra, 0, (int)MarsEra.LivingWorld);
             float mult = 1f + era * 0.10f;
             if (IsBuildingAging(t)) mult *= 0.80f;
+            mult *= RebellionProductionMultiplier; // HGW-337: rebellion strikes / crackdown slowdowns
             return mult;
         }
 
@@ -438,6 +439,7 @@ namespace GameDevTV.RTS.MainGame
             CheckEarthDropsPhaseOut(bits, log);
             CheckEraDeadlines(dtYears, bits, log, isTimeSkip);
             AdvanceOrganicCivicDistricts(dtYears, bits, log);
+            AdvanceRivalArcYears(dtYears, bits, log); // HGW-337: multi-decade rival claims + rebellion arc
         }
 
         void EnsurePlanetaryPopulationFloor()
@@ -821,7 +823,7 @@ namespace GameDevTV.RTS.MainGame
                 }
                 // Real-time hours: the hourly rival tick applies the x1.5 multiplier. Time Skips do not run hourly ticks,
                 // so apply a modest yearly overdue claim pressure instead.
-                if (isTimeSkip) AdvanceOverdueRivalClaimsYears(dtYears);
+                // HGW-337: rival claims now advance per year inside AdvanceRivalArcYears (with the overdue x1.5), in real time and Time Skips.
             }
             else if (EraDeadlineApproaching && (EraDeadlineWarnMask & bit) == 0)
             {

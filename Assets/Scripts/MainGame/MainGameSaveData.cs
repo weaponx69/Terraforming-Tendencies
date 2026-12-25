@@ -485,6 +485,8 @@ namespace GameDevTV.RTS.MainGame
         public int activePetitionSite = -1;
         public int roundEventRotation;
         public int petitionRotation;
+        // HGW-337: rival introduction + late-era Martian Autonomy rebellion. Null in older saves = clean defaults.
+        public MainGameRivalArcSave rivalArc;
     }
 
     /// <summary>One world building, so the map shows what the colony owns after a load.</summary>

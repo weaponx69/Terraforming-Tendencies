@@ -498,7 +498,8 @@ namespace GameDevTV.RTS.MainGame
             reason = "";
             if (openDecisionWindow != null && (openDecisionWindow.IsCrisis || IsOutpostCrisis(openDecisionWindow.Kind)
                 || openDecisionWindow.Kind == MainGameEventCardKind.RoundEvent || openDecisionWindow.Kind == MainGameEventCardKind.RivalContest
-                || openDecisionWindow.Kind == MainGameEventCardKind.ColonistPetition))
+                || openDecisionWindow.Kind == MainGameEventCardKind.ColonistPetition
+                || openDecisionWindow.Kind == MainGameEventCardKind.MartianRebellion || openDecisionWindow.Kind == MainGameEventCardKind.RivalIntroduction))
             {
                 reason = CrisisStopReason(openDecisionWindow);
                 return true;
@@ -510,7 +511,8 @@ namespace GameDevTV.RTS.MainGame
                 {
                     if (e == null) continue;
                     if (e.IsCrisis || IsOutpostCrisis(e.Kind) || e.Kind == MainGameEventCardKind.RoundEvent
-                        || e.Kind == MainGameEventCardKind.RivalContest || e.Kind == MainGameEventCardKind.ColonistPetition)
+                        || e.Kind == MainGameEventCardKind.RivalContest || e.Kind == MainGameEventCardKind.ColonistPetition
+                        || e.Kind == MainGameEventCardKind.MartianRebellion || e.Kind == MainGameEventCardKind.RivalIntroduction)
                     {
                         reason = CrisisStopReason(e);
                         return true;

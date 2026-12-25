@@ -26,7 +26,10 @@ namespace GameDevTV.RTS.MainGame
         // HGW-342: outpost crises that can fire at ANY founded camp (tagged with the settlement name).
         OutpostRaid = 16,        // rival consortium raid / perimeter sabotage
         OutpostUnrest = 17,      // outpost dissatisfaction / labor unrest
-        OutpostHazard = 18       // life-support / dust-storm equipment emergency
+        OutpostHazard = 18,      // life-support / dust-storm equipment emergency
+        // HGW-337: rival faction lore + late-era Martian autonomy arc.
+        RivalIntroduction = 19,  // first contact: who the rival is and why they clash
+        MartianRebellion = 20    // [SITE] Martian Autonomy Rebellion
     }
 
     /// <summary>HGW-313: early-warning situation cards (power / oxygen / water).</summary>
@@ -334,6 +337,7 @@ namespace GameDevTV.RTS.MainGame
             EvaluateEarlyWarningTriggers();
             EvaluateImmigrationShuttleTrigger(); // M81
             EvaluateExterminateSliceTriggers(); // M90/M91/M92
+            EvaluateRivalArcTriggers(); // HGW-337: rival first contact + Martian Autonomy rebellion
             PruneResolvedWindows();
         }
 
@@ -758,6 +762,7 @@ namespace GameDevTV.RTS.MainGame
             if (e.Kind == MainGameEventCardKind.ImmigrationShuttle) return ImmigrationShuttleWindowValid(e);
             if (e.Kind == MainGameEventCardKind.RoundEvent || e.Kind == MainGameEventCardKind.RivalContest || e.Kind == MainGameEventCardKind.ColonistPetition) return ExterminateWindowValid(e);
             if (IsOutpostCrisis(e.Kind)) return OutpostCrisisStillValid(e);
+            if (e.Kind == MainGameEventCardKind.RivalIntroduction || e.Kind == MainGameEventCardKind.MartianRebellion) return RivalArcWindowValid(e);
             if (e.Kind == MainGameEventCardKind.Breakdown) return BreakdownStillPending(e);
             // HGW-313 early warnings live at the camp in view only; they close on their own once the problem is fixed.
             if (MainGameEarlyWarnings.IsEarlyWarning(e.Kind))
@@ -1009,6 +1014,8 @@ namespace GameDevTV.RTS.MainGame
             MainGameEventCardKind.WaterReserveSurvey => "water reserve running low again",
             MainGameEventCardKind.RoundEvent => "round event",
             MainGameEventCardKind.RivalContest => "rival contest",
+            MainGameEventCardKind.RivalIntroduction => "Helios Extraction Combine first contact",
+            MainGameEventCardKind.MartianRebellion => "Martian Autonomy Rebellion",
             MainGameEventCardKind.ColonistPetition => "colonist petition",
             MainGameEventCardKind.OutpostRaid => "rival sabotage attempt",
             MainGameEventCardKind.OutpostUnrest => "labor unrest",

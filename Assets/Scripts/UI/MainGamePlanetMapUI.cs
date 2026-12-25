@@ -569,8 +569,14 @@ namespace GameDevTV.RTS.UI
                 {
                     c.ContestSectorCost(selected, out int cMat, out int cFaith);
                     info += c.IsSectorRivalClaimed(selected)
-                        ? $"\n<color=#FF6B6B><b>RIVAL CLAIMED (100%):</b> Sector locked by rival consortium. Click Contest Sector (-{cMat} Materials, -{cFaith} Faith) to break their claim.</color>"
-                        : $"\n<color=#FFB05C><b>RIVAL CLAIMING ({selRival:0}%):</b> Rival consortium advancing. Found a camp first or Contest Sector (-{cMat} Materials, -{cFaith} Faith) to push them back -45%.</color>";
+                        ? $"\n<color=#FF6B6B><b>RIVAL CLAIMED (100%):</b> Sector locked by the Helios Extraction Combine. Click Contest Sector (-{cMat} Materials, -{cFaith} Faith) to break their claim.</color>"
+                        : $"\n<color=#FFB05C><b>RIVAL CLAIMING ({selRival:0}%):</b> Helios Extraction Combine advancing. Found a camp first or Contest Sector (-{cMat} Materials, -{cFaith} Faith) to push them back -45%.</color>";
+                    // HGW-337: rival faction lore and escalation stage on the Planet Map sector details.
+                    info += "\n" + MainGameRivalFaction.MapLoreLine + "\n<color=#FFB0A0>" + c.RivalEscalationLine() + "</color>";
+                }
+                else if (selected > 0 && c.RivalClaimsEligible)
+                {
+                    info += "\n" + MainGameRivalFaction.MapLoreLine;
                 }
                 // PR B (Item 74): upfront Outpost Starter Checklist + never-stranded guarantee.
                 info += "\n<size=84%>" + c.OutpostFoundingChecklist(selected) + "</size>";

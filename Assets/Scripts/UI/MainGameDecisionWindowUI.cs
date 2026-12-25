@@ -799,6 +799,7 @@ namespace GameDevTV.RTS.UI
                 MainGameEventCardKind.OutpostRaid => $"[{site.ToUpperInvariant()}] RIVAL SABOTAGE ATTEMPT",
                 MainGameEventCardKind.OutpostUnrest => $"[{site.ToUpperInvariant()}] LABOR UNREST",
                 MainGameEventCardKind.OutpostHazard => $"[{site.ToUpperInvariant()}] LIFE-SUPPORT EQUIPMENT EMERGENCY",
+                MainGameEventCardKind.MartianRebellion => $"[{site.ToUpperInvariant()}] MARTIAN AUTONOMY REBELLION",
                 _ => $"ALERT AT {site.ToUpperInvariant()}"
             };
             string timeTxt = crisis.hasDeadline
@@ -908,6 +909,8 @@ namespace GameDevTV.RTS.UI
             MainGameEventCardKind.OutpostRaid => AccentHunger,
             MainGameEventCardKind.OutpostUnrest => AccentSickness,
             MainGameEventCardKind.OutpostHazard => AccentDustStorm,
+            MainGameEventCardKind.RivalIntroduction => AccentHunger,
+            MainGameEventCardKind.MartianRebellion => AccentSickness,
             _ => AccentHunger
         };
 
@@ -987,6 +990,13 @@ namespace GameDevTV.RTS.UI
                 case MainGameEventCardKind.OutpostUnrest:
                 case MainGameEventCardKind.OutpostHazard:
                     BuildOutpostCrisisContent(col, entry, siteName, choices);
+                    break;
+                // HGW-337
+                case MainGameEventCardKind.RivalIntroduction:
+                    BuildRivalIntroductionContent(col, entry, siteName, choices);
+                    break;
+                case MainGameEventCardKind.MartianRebellion:
+                    BuildMartianRebellionContent(col, entry, siteName, choices);
                     break;
             }
 
@@ -1648,9 +1658,9 @@ namespace GameDevTV.RTS.UI
             switch (entry.Kind)
             {
                 case MainGameEventCardKind.OutpostRaid:
-                    kicker = "RIVAL CONSORTIUM RAID";
+                    kicker = "HELIOS EXTRACTION COMBINE RAID";
                     titleText.text = tag + "RIVAL SABOTAGE ATTEMPT";
-                    body = "Commander, perimeter sensors at " + camp + " picked up rival consortium operatives cutting into the outer lines. "
+                    body = "Commander, perimeter sensors at " + camp + " picked up Helios Extraction Combine operatives cutting into the outer lines. "
                         + "They are after our equipment and stores. If nobody answers, they will sabotage a building and take food.";
                     l0 = "REINFORCE PERIMETER (-" + strongMat + " MAT)";
                     c0 = "Builds defenses (+1, now " + defense + "/3) and lifts morale (+3 Satisfaction).";
@@ -1747,15 +1757,17 @@ namespace GameDevTV.RTS.UI
                 why = col.WhyCannotContestSector(sector);
             }
             artImage.texture = LoadArt("event_art_dust_storm");
-            kickerText.text = "RIVAL CONSORTIUM ALERT";
+            kickerText.text = "HELIOS EXTRACTION COMBINE ALERT";
             titleText.text = "SECTOR CLAIM CONTESTED";
             siteText.text = MainGameUiText.SanitizeForTmp(siteName);
             bool locked = pct >= 99.5f;
             bodyText.text = MainGameUiText.SanitizeForTmp(locked
-                ? $"A rival consortium has locked {siteName} (100% claim). Their claim blocks founding an outpost here until we contest them.\n\n"
+                ? $"The Helios Extraction Combine has locked {siteName} (100% claim). Their claim blocks founding an outpost here until we contest them.\n\n"
                   + "Deploy a counter-claim to push them back once we have the Materials and Faith."
-                : $"A rival consortium survey rig is closing in on {siteName} ({pct:0}% claim progress). If their claim reaches 100%, they lock sector rights until we contest them.\n\n"
-                  + "Deploy a counter-claim now to push them back, or found our own outpost first.");
+                : $"A Helios Extraction Combine survey rig is closing in on {siteName} ({pct:0}% claim progress). If their claim reaches 100%, they lock sector rights until we contest them.\n\n"
+                  + "Deploy a counter-claim now to push them back, or found our own outpost first.")
+                + "\n\n" + MainGameRivalFaction.DoctrineText
+                + (col != null ? "\n" + col.RivalEscalationLine() + "." : "");
             statusText.text = MainGameUiText.SanitizeForTmp(
                 $"Rival claim: {pct:0}%  ·  Contest cost: {mat} Materials, {faith} Faith" + (why.Length > 0 ? $"  ·  {why}" : ""));
 
@@ -1788,6 +1800,90 @@ namespace GameDevTV.RTS.UI
                     CloseModal(releaseClock: true);
                 }
             });
+        }
+
+
+        // HGW-337: first contact — who the rival is and why we clash.
+        void BuildRivalIntroductionContent(MainGameColony col, MainGameDecisionWindowEntry entry, string siteName, List<ChoiceSpec> choices)
+        {
+            artImage.texture = LoadArt("event_art_dust_storm");
+            kickerText.text = "FIRST CONTACT · RIVAL FACTION";
+            titleText.text = MainGameRivalFaction.Name.ToUpperInvariant();
+            siteText.text = MainGameUiText.SanitizeForTmp(siteName);
+            bodyText.text = MainGameUiText.SanitizeForTmp(MainGameRivalFaction.LoreParagraph
+                + "\n\nTheir claims grow slowly over decades and speed up as the Ages pass. Found a camp first, or Contest Sector from the Planet Map.");
+            statusText.text = MainGameUiText.SanitizeForTmp(col != null ? col.RivalEscalationLine() : MainGameRivalFaction.Doctrine);
+            choices.Add(new ChoiceSpec
+            {
+                Label = "UNDERSTOOD",
+                Caption = "Track Helios claims on the Planet Map.",
+                IsPrimary = true,
+                Interactable = true,
+                OnClick = () =>
+                {
+                    col?.AcknowledgeRivalIntroduction();
+                    col?.CompleteOpenDecisionWindow(deferred: false);
+                    CloseModal(releaseClock: true);
+                }
+            });
+        }
+
+        // HGW-337: late-era Martian Autonomy / Colonist Rebellion.
+        void BuildMartianRebellionContent(MainGameColony col, MainGameDecisionWindowEntry entry, string siteName, List<ChoiceSpec> choices)
+        {
+            int site = entry.siteIndex;
+            string camp = (string.IsNullOrEmpty(entry.siteName) ? siteName : entry.siteName).ToUpperInvariant();
+            string why = col != null ? col.RebellionPressureReason(site) : "";
+            bool fomented = col != null && col.RebellionIsRivalFomented;
+            artImage.texture = LoadArt("event_art_hunger");
+            kickerText.text = "MARTIAN AUTONOMY MOVEMENT";
+            titleText.text = $"[{camp}] MARTIAN AUTONOMY REBELLION";
+            siteText.text = MainGameUiText.SanitizeForTmp(siteName);
+            bodyText.text = MainGameUiText.SanitizeForTmp(
+                $"Generations born on Mars at {camp} have raised the red-and-ochre flag of local self-rule. "
+                + (why.Length > 0 ? $"They say {why}. " : "")
+                + (fomented ? $"{MainGameRivalFaction.ShortName} agents are quietly supplying the separatists, hoping to split the settlements that are terraforming Mars. " : "")
+                + "Work has slowed to strikes and sit-ins. How we answer will shape loyalty across the settlements for decades.");
+            int loyalty = col != null ? col.SettlementLoyalty(site) : 70;
+            statusText.text = MainGameUiText.SanitizeForTmp($"Settlement loyalty: {loyalty}/100  ·  Production: -15% while unresolved");
+
+            string w1 = col != null ? col.WhyCannotResolveRebellion(1) : "";
+            string w2 = col != null ? col.WhyCannotResolveRebellion(2) : "";
+            choices.Add(new ChoiceSpec
+            {
+                Label = "GRANT LOCAL CHARTER AUTONOMY",
+                Caption = "Settlement +12, colony +5 Satisfaction, -6 Faith. Loyalty +25. Output -5% for 10 yrs during handover.",
+                IsPrimary = true,
+                Interactable = true,
+                OnClick = () => ResolveRebellionChoice(col, 0)
+            });
+            choices.Add(new ChoiceSpec
+            {
+                Label = $"NEGOTIATE POWER-SHARING (-{MainGameColony.RebellionConcessionMaterials} MAT, -{MainGameColony.RebellionConcessionFood} FOOD)",
+                Caption = "Cultural concessions: settlement +8, colony +4 Satisfaction, +2 Faith. Loyalty +15." + (w1.Length > 0 ? "  " + w1 : ""),
+                Interactable = isPreviewMode || w1.Length == 0,
+                OnClick = () => ResolveRebellionChoice(col, 1)
+            });
+            choices.Add(new ChoiceSpec
+            {
+                Label = $"CRACK DOWN WITH SECURITY PATROLS (-{MainGameColony.RebellionCrackdownMaterials} MAT)",
+                Caption = "Settlement -12, colony -6 Satisfaction, +5 Faith. Loyalty -25. Output -10% for 15 yrs; unrest returns sooner.",
+                IsDeferWarning = true,
+                Interactable = isPreviewMode || w2.Length == 0,
+                OnClick = () => ResolveRebellionChoice(col, 2)
+            });
+        }
+
+        void ResolveRebellionChoice(MainGameColony col, int choice)
+        {
+            if (col == null) { CloseModal(releaseClock: true); return; }
+            if (!col.ResolveRebellion(choice, out string msg))
+            {
+                if (!string.IsNullOrEmpty(msg)) MainGameHUD.Instance?.PrependNote(msg);
+                return; // cannot afford: keep the card open
+            }
+            col.CompleteOpenDecisionWindow(deferred: false);
+            CloseModal(releaseClock: true);
         }
 
         // M92: Post-Keep-Playing colonist petition card.

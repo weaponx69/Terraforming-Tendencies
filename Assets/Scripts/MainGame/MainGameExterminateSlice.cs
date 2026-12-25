@@ -391,7 +391,7 @@ namespace GameDevTV.RTS.MainGame
                 case MainGameRoundEventId.RivalTelemetryPing:
                     title = "RIVAL TELEMETRY PING";
                     counterBuilding = "Pressurized Rover / Outpost";
-                    body = "Long-range receivers picked up a rival consortium beacon scanning unclaimed sectors near our frontier. Our comms team can jam their survey sweep or ignore it and keep crews on production.";
+                    body = "Long-range receivers picked up a Helios Extraction Combine beacon scanning unclaimed sectors near our frontier. Our comms team can jam their survey sweep or ignore it and keep crews on production.";
                     choiceALabel = "JAM & COUNTER-SURVEY (-6 MAT)";
                     choiceACaption = "Push all rival sector claims back -15%, +3 Faith.";
                     choiceBLabel = "FOCUS ON PRODUCTION (+10 MAT)";
@@ -578,19 +578,8 @@ namespace GameDevTV.RTS.MainGame
 
         // ── M91: Rival Claim Bar + Sector Contest ───────────────────────────
 
-        /// <summary>HGW-343: modest extra rival claim pressure during multi-year Time Skips while the colony is overdue for its next Age.</summary>
-        void AdvanceOverdueRivalClaimsYears(float dtYears)
-        {
-            if (!RivalClaimsEligible || dtYears <= 0f) return;
-            for (int i = 1; i < planetSectors.Count && i < rivalClaimProgress.Length; i++)
-            {
-                var sec = planetSectors[i];
-                if (sec.Founded || sec.TravelShiftsLeft > 0) continue;
-                float perYear = SectorBordersFounded(i) ? 3f : 1.5f;
-                rivalClaimProgress[i] = Mathf.Min(100f, rivalClaimProgress[i] + perYear * dtYears);
-            }
-        }
-
+        // HGW-337: rival claims advance per YEAR (multi-decade pacing) in AdvanceRivalClaimsYears, called from
+        // AdvanceRivalArcYears on continuous real-time hours and during multi-year Time Skips.
 
         void TickRivalClaimsHour()
         {
@@ -606,25 +595,6 @@ namespace GameDevTV.RTS.MainGame
                     rivalWarnedMask &= ~(1 << i);
                     rivalLockedNotifiedMask &= ~(1 << i);
                     if (activeRivalContestSector == i) activeRivalContestSector = -1;
-                    continue;
-                }
-                if (s.TravelShiftsLeft > 0) continue; // Colony crew already en route.
-
-                float rate = (SectorBordersFounded(i) ? 0.45f : 0.18f) * EraOverdueRivalClaimMultiplier; // HGW-343: overdue Age deadline speeds rival claims
-                rivalClaimProgress[i] = Mathf.Min(100f, rivalClaimProgress[i] + rate);
-
-                if (rivalClaimProgress[i] >= RivalClaimWarnThreshold && (rivalWarnedMask & (1 << i)) == 0)
-                {
-                    rivalWarnedMask |= 1 << i;
-                    activeRivalContestSector = i;
-                    Debug.Log($"[M91] Rival claim warning triggered for {s.Def.Name} ({rivalClaimProgress[i]:0}%).");
-                }
-                else if (rivalClaimProgress[i] >= 100f && (rivalLockedNotifiedMask & (1 << i)) == 0)
-                {
-                    rivalLockedNotifiedMask |= 1 << i;
-                    if (WhyCannotContestSector(i).Length == 0)
-                        activeRivalContestSector = i;
-                    Debug.Log($"[M91] Rival claim reached 100% for {s.Def.Name}.");
                 }
             }
         }
@@ -646,7 +616,7 @@ namespace GameDevTV.RTS.MainGame
             ContestSectorCost(sector, out int mat, out int faith);
             int haveMat = GetStock(MainGameResourceId.Minerals);
             if (haveMat < mat) return $"Need {mat} Materials to contest (have {haveMat}).";
-            if (Faith - faith < 5) return $"Faith too low ({Faith}) to challenge the rival consortium.";
+            if (Faith - faith < 5) return $"Faith too low ({Faith}) to challenge the Helios Extraction Combine.";
             return "";
         }
 
