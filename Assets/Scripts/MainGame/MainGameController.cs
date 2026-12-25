@@ -496,10 +496,9 @@ namespace GameDevTV.RTS.MainGame
         bool IsStarshipClearanceBlocked(int tile)
         {
             if (starshipClearanceCells.Count == 0 || tile <= 0 || tile >= indexToCell.Count || Colony == null) return false;
-            if (!starshipClearanceCells.Contains(indexToCell[tile])) return false;
-            var t = Colony.Board.At(tile);
-            if (t.Feature != MainGameFeature.None) return false;
-            return !Colony.Board.FirstIceTiles.Contains(tile) && !Colony.Board.SecondIceTiles.Contains(tile);
+            // Deposit / ice tiles inside the Starship clearance ring stay unbuildable too, so a mine or pad
+            // can never be placed where its mesh would clip the hull, fins, or boarding gantry.
+            return starshipClearanceCells.Contains(indexToCell[tile]);
         }
 
         void RefreshStarshipClearanceTiles()

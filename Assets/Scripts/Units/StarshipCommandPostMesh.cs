@@ -461,7 +461,7 @@ namespace GameDevTV.RTS.Units
         /// <summary>Half-width (world units) of the widest finished building mesh (4.3 across: Deep-Core Mining Laser, Colony Reactor).</summary>
         public const float WidestBuildingHalfExtentWorld = 2.15f;
         /// <summary>Clean gap kept between a building / its scaffold and the ship's visual footprint.</summary>
-        public const float BuildClearanceMarginWorld = 0.35f;
+        public const float BuildClearanceMarginWorld = 0.55f;
         /// <summary>Half-extent of the axis-aligned square a candidate building (finished or scaffolded) can occupy.</summary>
         public const float BuildHalfExtentWorld = WidestBuildingHalfExtentWorld + BuildClearanceMarginWorld;
 
@@ -519,7 +519,7 @@ namespace GameDevTV.RTS.Units
         {
             if (footprintPoly != null) return footprintPoly;
             var pts = new List<Vector2>();
-            float x0 = AftX - 0.6f, x1 = TipX;
+            float x0 = AftX - 1.8f, x1 = TipX + 0.8f; // cover Raptor bells aft of AftX and the nose tip
             const float step = 0.25f;
             int n = Mathf.CeilToInt((x1 - x0) / step);
             for (int i = 0; i <= n; i++)
