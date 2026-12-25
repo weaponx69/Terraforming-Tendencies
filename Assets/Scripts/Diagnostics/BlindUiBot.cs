@@ -571,6 +571,8 @@ namespace GameDevTV.RTS.Diagnostics
             else if (++holdFails == 3) Finding("timeline", $"Three timeline holds in a row did not move the clock. Hint: {Short(hint, 100)}");
         }
         string lastHoldSpeed = ""; bool jogStuckLogged, prologueDoneLogged; int shipBayClicks; bool shipFittingHydroponics; float hydroTriedUntil, powerFixCooldownUntil, podSalvageTriedUntil, researchTriedUntil; bool needSurveyBeforeBuild; readonly List<Vector2> refusedSpots = new(); float mapNextOpen, mapStayUntil; string stickyHint = ""; public static bool PreferContinue; float handPagesResetAt; bool needFuelPlant; int powerPageTries; bool powerPagingForward; int researchPageTries; bool researchPagingForward; int surveyPageTries; float surveyHoldUntil; int fuelPageTries; bool fuelPagingForward; int fuelCo2Built, fuelSabatierBuilt; float wasteRecyclerTriedUntil;
+        bool victoryLogged;
+        float habitatTriedUntil;
         IEnumerator ClickAt(Vector2 p, string why)
         {
             actions++;
@@ -1162,7 +1164,23 @@ namespace GameDevTV.RTS.Diagnostics
                 if (okClose.Sel != null) return ClickButton(okClose, "close research tree (research running)");
             }
             bool inTerraform = polarCol != null && polarCol.TerraformChapterActive;
-            bool wantTerraformResearch = inTerraform && !wantsPolarCamp && polarCol.ActiveCampIndex == 0 && polarCol.ScienceLabCount > 0;
+            if (polarCol != null && polarCol.LivingPlanetWon)
+            {
+                if (!victoryLogged)
+                {
+                    victoryLogged = true;
+                    string vp = Shot("living_planet_victory");
+                    Log($"VICTORY: LIVING PLANET REACHED! Week={polarCol.Week} Year={polarCol.Year} Air={polarCol.PlanetAtmosphere:0.000} O2={polarCol.PlanetOxygen:0.00}% Temp={polarCol.PlanetTemperature:0.0}C Water={polarCol.PlanetWater:0.0}% Soil={polarCol.SoilCleaned:0.0}% Plants={polarCol.PlantCover:0.0}% People={polarCol.PopulationTotal} Sat={polarCol.Satisfaction} shot={Path.GetFileName(vp)}");
+                }
+                return null;
+            }
+            bool needMoreTerraformTech = polarCol != null && polarCol.Research != null && (
+                !polarCol.Research.IsUnlocked(MainGameResearchId.OrbitalEngineering)
+                || !polarCol.Research.IsUnlocked(MainGameResearchId.SoilTreatment)
+                || !polarCol.Research.IsUnlocked(MainGameResearchId.OutdoorCrops)
+                || !polarCol.Research.IsUnlocked(MainGameResearchId.AutonomousFlatbed)
+                || !polarCol.Research.IsUnlocked(MainGameResearchId.MarsRail));
+            bool wantTerraformResearch = inTerraform && !wantsPolarCamp && polarCol.ActiveCampIndex == 0 && polarCol.ScienceLabCount > 0 && needMoreTerraformTech;
             bool needBuildLabFirst = Regex.IsMatch(hint ?? "", @"Build a Science Lab", RegexOptions.IgnoreCase);
             if (!researchOpen && ((wantResearch.Success && !wantResearchAlreadyDone && !needBuildLabFirst) || wantTerraformResearch) && !wantsPolarCamp && !researchRunning && Time.realtimeSinceStartup > researchTriedUntil
                 && !Regex.IsMatch(allText, @"research(ing)? in progress", RegexOptions.IgnoreCase))
@@ -1420,14 +1438,20 @@ namespace GameDevTV.RTS.Diagnostics
                         }
                         else
                         {
-                            string[] projOrder = {
-                                "Nanorod loft", "Orbital mirror", "Magnetic shield (L1)",
-                                "Bake CO2 from soil", "Comet / ammonia import",
-                                "Permafrost & water routing", "Soil perchlorate treatment",
-                                "Seed microbes", "Seed lichen", "Seed plants"
-                            };
+                            bool savingForShield = !polarCol.MagneticShieldOnline
+                                && polarCol.Queued(MainGamePlanetProject.MagneticShield) == 0
+                                && polarCol.TerraformMilestone >= MainGameWorksData.GoalIndex("polar") + 1;
+                            string[] projOrder = savingForShield
+                                ? new[] { "Magnetic shield (L1)" }
+                                : new[] {
+                                    "Nanorod loft", "Orbital mirror",
+                                    "Permafrost & water routing", "Soil perchlorate treatment",
+                                    "Seed microbes", "Seed lichen", "Seed plants",
+                                    "Bake CO2 from soil", "Comet / ammonia import"
+                                };
                             foreach (var pName in projOrder)
                             {
+                                if (pName == "Comet / ammonia import" && polarCol.PlanetAtmosphere >= 1.05f) continue;
                                 var pBtn = buttons.FirstOrDefault(b => b.Label.TrimStart().StartsWith(pName, StringComparison.OrdinalIgnoreCase));
                                 if (pBtn.Sel == null) continue;
                                 string pKey = "map:proj:" + pName;
@@ -1453,7 +1477,7 @@ namespace GameDevTV.RTS.Diagnostics
                     }
                 }
                 var close = buttons.FirstOrDefault(b => LabelIs(b.Label, "Close map"));
-                if (close.Sel != null && !(mapStayUntil > Time.realtimeSinceStartup)) return ClickButton(close, "done with the planet map");
+                if (close.Sel != null) { mapNextOpen = Time.realtimeSinceStartup + 25f; return ClickButton(close, "done with the planet map"); }
             }
             else if (((hint ?? "").IndexOf("Planet Map", StringComparison.OrdinalIgnoreCase) >= 0 || wantsPolarCamp || (inTerraform && polarCol.ActiveCampIndex == 0)) && Time.realtimeSinceStartup > mapNextOpen)
             {
@@ -1590,8 +1614,17 @@ namespace GameDevTV.RTS.Diagnostics
                         if (Regex.IsMatch(c, @"^(BUILD|DEPLOY|FIT|PLACE|INSTALL)", RegexOptions.IgnoreCase)) return 10;
                         if (Regex.IsMatch(c, @"REPAIR|FIX|CABLE|CONNECT|ROUTE|POWER", RegexOptions.IgnoreCase)) return 20;
                         if (Regex.IsMatch(c, @"OUTBREAK|TREAT", RegexOptions.IgnoreCase)) return 25;
-                        int matsNow = MainGameController.Instance?.Colony?.GetStock(MainGameResourceId.Minerals) ?? 99;
-                        if (matsNow < 35 && Regex.IsMatch(c, @"-\s*\d+\s*MAT", RegexOptions.IgnoreCase)) return 45;
+                        var colM = MainGameController.Instance?.Colony;
+                        int matsNow = colM?.GetStock(MainGameResourceId.Minerals) ?? 99;
+                        int matFloor = 35;
+                        if (colM != null && colM.TerraformChapterActive)
+                        {
+                            bool needShield = !colM.MagneticShieldOnline
+                                && colM.Queued(MainGamePlanetProject.MagneticShield) == 0
+                                && colM.TerraformMilestone >= MainGameWorksData.GoalIndex("polar") + 1;
+                            matFloor = needShield ? 130 : 60;
+                        }
+                        if (matsNow < matFloor && Regex.IsMatch(c, @"-\s*\d+\s*MAT", RegexOptions.IgnoreCase)) return 45;
                         if (Regex.IsMatch(c, @"APPROVE|SEND|START|CHOOSE|RESEARCH|RATION|PRIORITIZE|THROTTLE", RegexOptions.IgnoreCase)) return 30;
                         return 40;
                     }
@@ -1600,6 +1633,22 @@ namespace GameDevTV.RTS.Diagnostics
                     if (rank(pick) == 10 && Regex.IsMatch(core(pick), @"^(BUILD|DEPLOY|FIT|PLACE|INSTALL)", RegexOptions.IgnoreCase))
                         return ClickAndPlace(pick, why);
                     return ClickButton(pick, why);
+                }
+            }
+            // Build Modular Habitat Dome when population growth to 48 needs more beds (after Magnetic Shield is started/online).
+            if (inTerraform && polarCol.ActiveCampIndex == 0
+                && (polarCol.MagneticShieldOnline || polarCol.Queued(MainGamePlanetProject.MagneticShield) > 0)
+                && polarCol.PopulationTotal < MainGameWorksData.WinPopulation
+                && polarCol.FreeBeds < 4
+                && polarCol.GetStock(MainGameResourceId.Minerals) >= 24
+                && Time.realtimeSinceStartup > habitatTriedUntil)
+            {
+                var habBtn = buttons.FirstOrDefault(b => !IsControl(b) && b.Pos.y < Screen.height * 0.35f
+                    && b.Label.IndexOf("Modular Habitat", StringComparison.OrdinalIgnoreCase) >= 0);
+                if (habBtn.Sel != null)
+                {
+                    habitatTriedUntil = Time.realtimeSinceStartup + 90f;
+                    return ClickAndPlace(habBtn, "terraform: build Modular Habitat Dome for population growth");
                 }
             }
             // HGW-310 run11: the "THE DUST STORM DRAWS NEAR" colony crisis offers DEPLOY KILOPOWER UNIT /
