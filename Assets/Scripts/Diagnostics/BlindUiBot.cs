@@ -55,7 +55,7 @@ namespace GameDevTV.RTS.Diagnostics
           "launch", "proceed", "resume", "land", "skip", "next" };
         static readonly string[] AvoidWords =
         { "quit", "restart", "delete", "main menu", "abandon", "cancel contract", "exit", "load", "save", "settings",
-          "options", "credits", "demolish", "hide ui", "sector", "less", "more", "back", "cancel" };
+          "options", "credits", "demolish", "hide ui", "sector", "less", "more", "back", "cancel", "next camp" };
 
         public static string Launch(string dir, float maxMinutes)
         {
@@ -697,7 +697,7 @@ namespace GameDevTV.RTS.Diagnostics
         static bool HasWord(string label, string w) =>
             Regex.IsMatch(label, @"(^|[^a-z])" + Regex.Escape(w) + @"([^a-z]|$)", RegexOptions.IgnoreCase);
 
-        bool IsControl(Btn b) => ControlLabels.Any(c => LabelIs(b.Label, c)) || b.Label.StartsWith("Sector");
+        bool IsControl(Btn b) => ControlLabels.Any(c => LabelIs(b.Label, c)) || b.Label.StartsWith("Sector") || b.Label.StartsWith("Next camp", StringComparison.OrdinalIgnoreCase);
 
         // ── main loop ───────────────────────────────────────────────────────────
 
