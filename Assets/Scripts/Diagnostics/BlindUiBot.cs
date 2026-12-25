@@ -1276,7 +1276,13 @@ namespace GameDevTV.RTS.Diagnostics
                             return ClickButton(foundBtn, "planet map: found polar camp");
                         }
                         var contestBtn = buttons.FirstOrDefault(b => b.Label.TrimStart().StartsWith("Contest Sector", StringComparison.OrdinalIgnoreCase));
-                        if (contestBtn.Sel != null && Regex.IsMatch(allText, @"RIVAL CLAIMED \(100%\)|Rival claimed", RegexOptions.IgnoreCase) && allText.IndexOf("RIVAL CLAIMED (100%)", StringComparison.OrdinalIgnoreCase) >= 0)
+                        bool selectedRivalClaimed = ui.Any(t => !t.World && (
+                            (t.Text.IndexOf("Rival claimed", StringComparison.OrdinalIgnoreCase) >= 0 && t.Text.IndexOf("contest", StringComparison.OrdinalIgnoreCase) >= 0)
+                            || t.Text.IndexOf("Rival consortium claimed this sector", StringComparison.OrdinalIgnoreCase) >= 0));
+                        var matsMatch = Regex.Match(allText, @"Materials packed \((\d+) here", RegexOptions.IgnoreCase);
+                        int matsHere = matsMatch.Success && int.TryParse(matsMatch.Groups[1].Value, out int mh) ? mh : -1;
+                        bool enoughMatsToContestAndFound = matsHere < 0 || matsHere >= 26;
+                        if (contestBtn.Sel != null && selectedRivalClaimed && enoughMatsToContestAndFound)
                         {
                             string key = "map:contest_polar";
                             if (!cardCooldownReal.TryGetValue(key, out float uCon) || Time.realtimeSinceStartup >= uCon)
