@@ -1406,7 +1406,10 @@ namespace GameDevTV.RTS.MainGame
             if (Math.Abs(dT) >= 0.05f) parts.Add($"{(dT >= 0 ? "+" : "")}{dT:0.0}°C (heading for {TemperatureTarget:0}°C)");
 
             float loss = AtmosphericLossPerShift;
-            PlanetAtmosphere = Math.Max(0f, PlanetAtmosphere - loss);
+            if (PlanetAtmosphere > MainGameWorksData.StartAtmosphere)
+                PlanetAtmosphere = Math.Max(MainGameWorksData.StartAtmosphere, PlanetAtmosphere - loss);
+            else
+                loss = 0f;
             whyLoss = loss;
             if (loss >= 0.00005f) parts.Add($"−{loss:0.0000} atm lost to space{(MagneticShieldOnline ? " (shielded)" : "")}");
 
@@ -1601,7 +1604,7 @@ namespace GameDevTV.RTS.MainGame
             return MainGameWorksData.Goals[index].Key switch
             {
                 "warming" => T >= -50f,
-                "polar" => P >= MainGameWorksData.PolarCo2Ceiling,
+                "polar" => P >= MainGameWorksData.PolarCo2Ceiling || (Built(MainGamePlanetProject.PolarRelease) > 0 && PolarCo2Left <= 0.0001f),
                 "mining" => FoundedMiningCamps(false) >= 1
                     && PlanetMaterialsMined + 0.0001f >= MainGameWorksData.MiningGoalMaterials
                     && !BigStructuresLocked,
