@@ -512,7 +512,8 @@ namespace GameDevTV.RTS.Diagnostics
         IEnumerator HoldTimeline(Vector2 ph, List<Btn> buttons, bool walking)
         {
             actions++; playheadDrags++;
-            string want = walking ? "1000x" : (prologueDoneLogged ? "100,000x" : "10,000x");
+            if (!prologueDoneLogged && MainGameController.Instance?.Colony?.TerraformChapterActive == true) prologueDoneLogged = true;
+            string want = walking ? (prologueDoneLogged ? "10,000x" : "1000x") : (prologueDoneLogged ? "100,000x" : "10,000x");
             // HGW-313 (Brian 2026-12-23): the bot kept failing because it speed-ran at 100,000x instead of making logical
             // choices. Hold a slower pace while power is short, a Science Lab is unpowered, an early warning is up,
             // or the objective's research has not been started yet.
@@ -1488,8 +1489,11 @@ namespace GameDevTV.RTS.Diagnostics
             // Sickness spreading & building breakdown dialogs: take the proper recovery action instead of sitting paused.
             if (buttons.Any(b => b.Label.IndexOf("OUTBREAK PROTOCOL", StringComparison.OrdinalIgnoreCase) >= 0))
             {
+                var colW = MainGameController.Instance?.Colony;
+                bool hasWasteRecycler = colW != null && (colW.CountFinished(MainGameBuildingId.WasteRecycler) > 0
+                    || colW.Board.Sites.Any(st => st.Id == MainGameBuildingId.WasteRecycler));
                 var wr = buttons.FirstOrDefault(b => b.Label.IndexOf("BUILD WASTE RECYCLER", StringComparison.OrdinalIgnoreCase) >= 0);
-                if (wr.Sel != null && Time.realtimeSinceStartup > wasteRecyclerTriedUntil)
+                if (!hasWasteRecycler && wr.Sel != null && Time.realtimeSinceStartup > wasteRecyclerTriedUntil)
                 {
                     wasteRecyclerTriedUntil = Time.realtimeSinceStartup + 60f;
                     return ClickAndPlace(wr, "sickness spreading: build waste recycler");
