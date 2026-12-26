@@ -2676,3 +2676,8 @@ Display only: awards, goal order, unlocks and research locks unchanged. Slice 2 
 ### 2026-12-26 Playtest-to-End Fixes (Batch 2)
 - **Card risk overlap & Camp bar auto-fit (`UIActionButton`, `MainGameCampSwitcherUI`)**: Removed multi-line risk text overlap on cargo/cost hand cards (full risk stays in hover tooltip) and fitted AUTO: ON/OFF button width on initial Build().
 - **Age I 2nd-camp bot flow (`BlindUiBot`)**: Planet Map mining-camp branch now clicks Build Pressurized Rover / Scout and triggers Sabatier/CO2 fuel plant build when trip fuel is needed.
+
+### 2026-12-26 Playtest-to-End Fixes (Batch 3)
+- **Starship & Slope Berm PBR Material (`StarshipCommandPostMesh`, `BuildingSlopeBerm`, `ColonyBuildingFmvVisuals`)**: Added world-space planar UVs + tangents and shared HDRP/Lit textured Martian regolith PBR material (albedo + normal map, matte) to `StarshipLandingPad` and `BuildingSlopeBerm` instead of flat untextured solid-color material.
+- **Camp bar AUTO button (`MainGameCampSwitcherUI`)**: Widened `autoButton` `LayoutElement` to `108/114px` so `AUTO: OFF` never clips to `AUTO: O...`.
+- **Age I Iron chain bot flow (`BlindUiBot`)**: When Pressurized Rover needs Iron, bot now builds Regolith Extractor + Iron Refinery before returning to Planet Map.

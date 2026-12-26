@@ -149,8 +149,11 @@ namespace GameDevTV.RTS.Utilities
                 v[i] = root.InverseTransformPoint(v[i]);
                 nn[i] = root.InverseTransformDirection(nn[i]).normalized;
             }
+            var uvs = new Vector2[v.Count];
+            for (int i = 0; i < v.Count; i++) uvs[i] = new Vector2(v[i].x * 0.28f, v[i].z * 0.28f);
             var mesh = new Mesh { name = "SlopeLevelingBerm" };
-            mesh.SetVertices(v); mesh.SetNormals(nn); mesh.SetTriangles(tri, 0); mesh.RecalculateBounds();
+            mesh.SetVertices(v); mesh.SetNormals(nn); mesh.SetUVs(0, uvs); mesh.SetTriangles(tri, 0);
+            mesh.RecalculateBounds(); mesh.RecalculateTangents();
             var go = new GameObject(BermName);
             go.layer = root.gameObject.layer;
             go.transform.SetParent(root, false);
@@ -159,11 +162,13 @@ namespace GameDevTV.RTS.Utilities
             go.transform.localScale = Vector3.one;
             go.AddComponent<MeshFilter>().sharedMesh = mesh;
             var mr = go.AddComponent<MeshRenderer>();
-            if (bermMat == null)
+            var regMat = GameDevTV.RTS.Units.ColonyBuildingFmvVisuals.GetSharedRegolithMaterial();
+            if (regMat != null) bermMat = regMat;
+            else if (bermMat == null)
             {
                 bermMat = TTShader.CreateLit("SlopeBermRegolith");
                 if (bermMat == null) bermMat = new Material(TTShader.Unlit());
-                var col = new Color(0.50f, 0.33f, 0.22f); // same regolith as the Starship landing pad
+                var col = new Color(0.50f, 0.33f, 0.22f);
                 if (bermMat.HasProperty("_UnlitColor")) bermMat.SetColor("_UnlitColor", col);
                 else if (bermMat.HasProperty("_BaseColor")) bermMat.SetColor("_BaseColor", col);
                 if (bermMat.HasProperty("_Color")) bermMat.SetColor("_Color", col);

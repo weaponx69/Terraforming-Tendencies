@@ -30,6 +30,7 @@ namespace GameDevTV.RTS.Units
         static Material matSolarPv;
         static Material matTrim;
         static Material matRegolith;
+        public static Material GetSharedRegolithMaterial() { EnsureMaterials(); return matRegolith; }
         static Material matBasaltRock;
         static Material matCompactedPad;
         static Material matSteamParticle;

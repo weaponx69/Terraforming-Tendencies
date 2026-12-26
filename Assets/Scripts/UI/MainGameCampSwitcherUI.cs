@@ -100,7 +100,7 @@ namespace GameDevTV.RTS.UI
             autoBg = autoButton.GetComponent<Image>();
             FitButton(autoButton, autoLabel);
             var ale = autoButton.GetComponent<LayoutElement>();
-            if (ale != null) { ale.minWidth = 86f; ale.preferredWidth = 92f; }
+            if (ale != null) { ale.minWidth = 108f; ale.preferredWidth = 114f; }
             homeButton = MakeButton(panel.transform, "HomeCampButton", "Home: Landing Basin", GoHome, out homeLabel);
             nextButton = MakeButton(panel.transform, "NextCampButton", "Next camp >", NextCamp, out nextLabel);
             noteLabel = MakeText(panel.transform, "CampNote", "", 14f, new Color(1f, 0.6f, 0.5f, 1f), 28f);

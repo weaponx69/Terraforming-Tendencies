@@ -574,7 +574,7 @@ namespace GameDevTV.RTS.Diagnostics
             if (gained > 1) { playheadOk++; playheadGameMinutes += gained; holdFails = 0; }
             else if (++holdFails == 3) Finding("timeline", $"Three timeline holds in a row did not move the clock. Hint: {Short(hint, 100)}");
         }
-        string lastHoldSpeed = ""; bool jogStuckLogged, prologueDoneLogged; int shipBayClicks; bool shipFittingHydroponics; float hydroTriedUntil, powerFixCooldownUntil, podSalvageTriedUntil, researchTriedUntil; bool needSurveyBeforeBuild; readonly List<Vector2> refusedSpots = new(); float mapNextOpen, mapStayUntil; string stickyHint = ""; public static bool PreferContinue; float handPagesResetAt; bool needFuelPlant; int powerPageTries; bool powerPagingForward; int researchPageTries; bool researchPagingForward; int surveyPageTries; float surveyHoldUntil; int fuelPageTries; bool fuelPagingForward; int fuelCo2Built, fuelSabatierBuilt; float wasteRecyclerTriedUntil;
+        string lastHoldSpeed = ""; bool jogStuckLogged, prologueDoneLogged; int shipBayClicks; bool shipFittingHydroponics; float hydroTriedUntil, powerFixCooldownUntil, podSalvageTriedUntil, researchTriedUntil; bool needSurveyBeforeBuild; readonly List<Vector2> refusedSpots = new(); float mapNextOpen, mapStayUntil; string stickyHint = ""; public static bool PreferContinue; float handPagesResetAt; bool needFuelPlant; int powerPageTries; bool powerPagingForward; int researchPageTries; bool researchPagingForward; int surveyPageTries; float surveyHoldUntil; int fuelPageTries; bool fuelPagingForward; int fuelCo2Built, fuelSabatierBuilt; bool needIronChain; int ironPageTries; bool ironPagingForward; int regolithBuilt, ironRefineryBuilt; float wasteRecyclerTriedUntil;
         float timeSkipNextAt;
         bool victoryLogged;
         float habitatTriedUntil;
@@ -1436,6 +1436,16 @@ namespace GameDevTV.RTS.Diagnostics
                                 {
                                     if (fuelCo2Built == 0 || fuelSabatierBuilt == 0) needFuelPlant = true;
                                 }
+                                if (!polarCol.HasRover && (Regex.IsMatch(allText, @"Iron\s+0/|Iron\s+\d+/\d+", RegexOptions.IgnoreCase) || polarCol.GetStock(MainGameResourceId.Iron) < 12))
+                                {
+                                    if (regolithBuilt == 0 || ironRefineryBuilt == 0) needIronChain = true;
+                                    var closeNeed = buttons.FirstOrDefault(b => LabelIs(b.Label, "Close map"));
+                                    if (closeNeed.Sel != null && (needIronChain || needFuelPlant))
+                                    {
+                                        mapNextOpen = Time.realtimeSinceStartup + 35f;
+                                        return ClickButton(closeNeed, "planet map: need Iron/fuel production before building Pressurized Rover");
+                                    }
+                                }
                                 var foundM = buttons.FirstOrDefault(b => b.Label.IndexOf("Found camp here", StringComparison.OrdinalIgnoreCase) >= 0);
                                 if (foundM.Sel != null)
                                 {
@@ -1842,6 +1852,30 @@ namespace GameDevTV.RTS.Diagnostics
                 powerPagingForward = false;
                 // No affordable generator found on any hand page: wait longer so paging does not keep dropping the clock to 1x.
                 powerFixCooldownUntil = Time.realtimeSinceStartup + 120f;
+            }
+            if (needIronChain)
+            {
+                string wantPatternI = regolithBuilt == 0 ? @"Regolith\s+Extractor|Regolith\s+Scoop" : @"Iron\s+Refinery|Smelter";
+                string wantNameI = regolithBuilt == 0 ? "Regolith Extractor" : "Iron Refinery";
+                var ironCard = buttons.FirstOrDefault(b => !IsControl(b) && b.Pos.y < Screen.height * 0.35f && b.Label.Contains("|")
+                    && Regex.IsMatch(b.Label, wantPatternI, RegexOptions.IgnoreCase) && !CoolingDown(b));
+                if (ironCard.Sel != null)
+                {
+                    if (regolithBuilt == 0) regolithBuilt++;
+                    else { ironRefineryBuilt++; needIronChain = false; }
+                    ironPageTries = 0;
+                    ironPagingForward = false;
+                    return PlayCard(ironCard, $"need Iron for Pressurized Rover: build {wantNameI}");
+                }
+                else
+                {
+                    var backI = buttons.FirstOrDefault(b => Regex.IsMatch(b.Label, @"back", RegexOptions.IgnoreCase) && b.Pos.y < Screen.height * 0.35f);
+                    var moreI = buttons.FirstOrDefault(b => Regex.IsMatch(b.Label, @"more\s*>>", RegexOptions.IgnoreCase));
+                    if (!ironPagingForward && backI.Sel != null && ironPageTries < 20) { ironPageTries++; return ClickButton(backI, $"page back looking for {wantNameI}"); }
+                    ironPagingForward = true;
+                    if (moreI.Sel != null && ironPageTries < 40) { ironPageTries++; return ClickButton(moreI, $"page forward looking for {wantNameI}"); }
+                    ironPageTries = 0; ironPagingForward = false; needIronChain = false;
+                }
             }
             if (needFuelPlant)
             {

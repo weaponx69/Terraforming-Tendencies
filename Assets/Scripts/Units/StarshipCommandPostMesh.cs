@@ -1273,15 +1273,24 @@ namespace GameDevTV.RTS.Units
                 Tri(edge[i], outer[i], outer[j], want);
                 Tri(edge[i], outer[j], edge[j], want);
             }
-            for (int i = 0; i < v.Count; i++) { v[i] = Turn(v[i]) * MeterToLocal; n[i] = Turn(n[i]); }
+            var uvs = new List<Vector2>(v.Count);
+            for (int i = 0; i < v.Count; i++)
+            {
+                uvs.Add(new Vector2(v[i].x * 0.14f, v[i].z * 0.14f));
+                v[i] = Turn(v[i]) * MeterToLocal;
+                n[i] = Turn(n[i]);
+            }
             var mesh = new Mesh { name = "StarshipLandingPad" };
-            mesh.SetVertices(v); mesh.SetNormals(n); mesh.SetTriangles(t, 0); mesh.RecalculateBounds();
+            mesh.SetVertices(v); mesh.SetNormals(n); mesh.SetUVs(0, uvs); mesh.SetTriangles(t, 0);
+            mesh.RecalculateBounds(); mesh.RecalculateTangents();
             var go = new GameObject(LandingPadName);
             go.layer = site.gameObject.layer;
             go.transform.SetParent(site, false);
             go.AddComponent<MeshFilter>().sharedMesh = mesh;
             var mr = go.AddComponent<MeshRenderer>();
-            if (padMat == null) padMat = Lit("StarshipPadRegolith", new Color(0.50f, 0.33f, 0.22f), 0f, 0.05f, Color.black);
+            var regMat = ColonyBuildingFmvVisuals.GetSharedRegolithMaterial();
+            if (regMat != null) padMat = regMat;
+            else if (padMat == null) padMat = Lit("StarshipPadRegolith", new Color(0.50f, 0.33f, 0.22f), 0f, 0.05f, Color.black);
             mr.sharedMaterial = padMat;
             mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             pads.Add(new PadInfo
