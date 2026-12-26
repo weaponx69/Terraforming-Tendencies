@@ -82,6 +82,7 @@ namespace GameDevTV.RTS.UI
             // M78: live "Camps x/6" count in the camp bar (shown once Keep Playing starts the terraform chapter).
             campsCountLabel = MakeText(panel.transform, "CampsCount", "CAMPS 1/6", 15f, new Color(0.62f, 0.95f, 0.70f, 1f), 28f);
             campsCountLabel.fontStyle = FontStyles.Bold;
+            FitWidth(campsCountLabel, 8f);
             // M78: one-line discoverability hint above the camp bar until the first outpost is founded.
             expandHint = new GameObject("ExpandHint", typeof(RectTransform), typeof(Image));
             expandHint.transform.SetParent(transform, false);

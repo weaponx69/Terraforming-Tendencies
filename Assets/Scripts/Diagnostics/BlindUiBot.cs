@@ -1436,14 +1436,19 @@ namespace GameDevTV.RTS.Diagnostics
                                 {
                                     if (fuelCo2Built == 0 || fuelSabatierBuilt == 0) needFuelPlant = true;
                                 }
-                                if (!polarCol.HasRover && (Regex.IsMatch(allText, @"Iron\s+0/|Iron\s+\d+/\d+", RegexOptions.IgnoreCase) || polarCol.GetStock(MainGameResourceId.Iron) < 12))
+                                if (!polarCol.HasRover && polarCol.Research != null && polarCol.Research.IsUnlocked(MainGameResearchId.PressurizedRover))
                                 {
-                                    if (regolithBuilt == 0 || ironRefineryBuilt == 0) needIronChain = true;
-                                    var closeNeed = buttons.FirstOrDefault(b => LabelIs(b.Label, "Close map"));
-                                    if (closeNeed.Sel != null && (needIronChain || needFuelPlant))
+                                    if (polarCol.CountFinished(MainGameBuildingId.RegolithProcessor) == 0 && regolithBuilt == 0) needIronChain = true;
+                                    if (polarCol.CountFinished(MainGameBuildingId.Co2Collector) == 0) { fuelCo2Built = 0; needFuelPlant = true; }
+                                    else if (polarCol.CountFinished(MainGameBuildingId.SabatierPlant) == 0) { fuelCo2Built = 1; fuelSabatierBuilt = 0; needFuelPlant = true; }
+                                    if (needIronChain || needFuelPlant || polarCol.GetStock(MainGameResourceId.Iron) < 12 || polarCol.GetStock(MainGameResourceId.Minerals) < 18)
                                     {
-                                        mapNextOpen = Time.realtimeSinceStartup + 35f;
-                                        return ClickButton(closeNeed, "planet map: need Iron/fuel production before building Pressurized Rover");
+                                        var closeNeed = buttons.FirstOrDefault(b => LabelIs(b.Label, "Close map"));
+                                        if (closeNeed.Sel != null)
+                                        {
+                                            mapNextOpen = Time.realtimeSinceStartup + 35f;
+                                            return ClickButton(closeNeed, "planet map: need Iron/Mats/fuel before building Pressurized Rover");
+                                        }
                                     }
                                 }
                                 var foundM = buttons.FirstOrDefault(b => b.Label.IndexOf("Found camp here", StringComparison.OrdinalIgnoreCase) >= 0);
@@ -1855,14 +1860,13 @@ namespace GameDevTV.RTS.Diagnostics
             }
             if (needIronChain)
             {
-                string wantPatternI = regolithBuilt == 0 ? @"Regolith\s+Extractor|Regolith\s+Scoop" : @"Iron\s+Refinery|Smelter";
-                string wantNameI = regolithBuilt == 0 ? "Regolith Extractor" : "Iron Refinery";
+                string wantPatternI = @"Regolith\s+Processor";
+                string wantNameI = "Regolith Processor";
                 var ironCard = buttons.FirstOrDefault(b => !IsControl(b) && b.Pos.y < Screen.height * 0.35f && b.Label.Contains("|")
                     && Regex.IsMatch(b.Label, wantPatternI, RegexOptions.IgnoreCase) && !CoolingDown(b));
                 if (ironCard.Sel != null)
                 {
-                    if (regolithBuilt == 0) regolithBuilt++;
-                    else { ironRefineryBuilt++; needIronChain = false; }
+                    regolithBuilt++; needIronChain = false;
                     ironPageTries = 0;
                     ironPagingForward = false;
                     return PlayCard(ironCard, $"need Iron for Pressurized Rover: build {wantNameI}");
@@ -2022,7 +2026,8 @@ namespace GameDevTV.RTS.Diagnostics
                     || tsCol.Built(MainGamePlanetProject.SoilTreatment) > 0
                     || tsCol.Built(MainGamePlanetProject.PermafrostDistribution) > 0
                     || tsCol.MicrobesSeeded || tsCol.LichenSeeded || tsCol.PlantsSeeded
-                    || (tsCol.Research != null && tsCol.Research.Active != MainGameResearchId.None && tsCol.StaffedScientists() > 0);
+                    || (tsCol.Research != null && tsCol.Research.Active != MainGameResearchId.None && tsCol.StaffedScientists() > 0)
+                    || (!tsCol.HasRover && tsCol.Research != null && tsCol.Research.IsUnlocked(MainGameResearchId.PressurizedRover) && tsCol.CountFinished(MainGameBuildingId.RegolithProcessor) > 0 && (tsCol.GetStock(MainGameResourceId.Iron) < 15 || tsCol.GetStock(MainGameResourceId.Minerals) < 25));
                 if (hasPlanetProgress)
                 {
                     var skipBtn = buttons.FirstOrDefault(b =>

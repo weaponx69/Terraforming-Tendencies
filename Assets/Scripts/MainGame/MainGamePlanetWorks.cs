@@ -2263,6 +2263,52 @@ namespace GameDevTV.RTS.MainGame
         /// colony ships, and mining output in 0.25-year sub-steps, stopping early on any milestone, crisis,
         /// Hellas flood warning/event, or (when <paramref name="stopOnProject"/> is true) project completion.
         /// </summary>
+        /// <summary>Settles powered Regolith Processors, CO2 Collectors, and Sabatier Plants across a multi-year Time Skip at exact continuous-time rates.</summary>
+        void SettleTimeSkipIndustry(float equivWeeks)
+        {
+            if (equivWeeks <= 0f || PopulationTotal <= 0 || Board == null) return;
+            double matsF = 0, ironF = 0, co2F = 0;
+            int ironBonus = Research != null && Research.IsUnlocked(MainGameResearchId.IronFromRegolith) ? MainGameTechData.IronFromRegolithBonusPerWeek : 0;
+            int co2Each = Co2PerCollector(MainGameCampFlavor.Current);
+            foreach (var t in Board.Tiles)
+            {
+                if (t.Broken || !IsPowered(t.Index)) continue;
+                float factor = BypassOutputFactor(t) * equivWeeks;
+                if (t.Building == MainGameBuildingId.RegolithProcessor)
+                {
+                    matsF += MainGameData.RegolithProcessorMaterialsPerWeek * factor;
+                    ironF += (MainGameData.RegolithProcessorIronPerWeek + ironBonus) * factor;
+                }
+                else if (t.Building == MainGameBuildingId.Co2Collector)
+                {
+                    co2F += co2Each * factor;
+                }
+            }
+            if (ProcessingMode == MainGameProcessingMode.IronFocus) { ironF *= 1.5; matsF *= 0.75; }
+            else if (ProcessingMode == MainGameProcessingMode.WaterFromSulfate) matsF *= 0.75;
+            int addMats = (int)Math.Floor(matsF);
+            int addIron = (int)Math.Floor(ironF);
+            int addCo2 = (int)Math.Floor(co2F);
+            if (addMats > 0) AddStock(MainGameResourceId.Minerals, addMats);
+            if (addIron > 0) AddStock(MainGameResourceId.Iron, addIron);
+            if (addCo2 > 0) AddStock(MainGameResourceId.Co2, addCo2);
+            // Sabatier fuel conversion: only uses surplus Ice above Air safety reserve.
+            foreach (var t in Board.Tiles)
+            {
+                if (t.Building != MainGameBuildingId.SabatierPlant || t.Broken || !IsPowered(t.Index)) continue;
+                int maxBatches = Math.Max(0, (int)Math.Floor(equivWeeks * BypassOutputFactor(t)));
+                if (maxBatches <= 0) continue;
+                int availCo2 = MainGameData.SabatierCo2PerWeek > 0 ? GetStock(MainGameResourceId.Co2) / MainGameData.SabatierCo2PerWeek : maxBatches;
+                int availIce = MainGameData.SabatierIcePerWeek > 0 ? Math.Max(0, IceStock - IceReservedForAir()) / MainGameData.SabatierIcePerWeek : maxBatches;
+                int batches = Math.Min(maxBatches, Math.Min(availCo2, availIce));
+                if (batches <= 0) continue;
+                TrySpendStock(MainGameResourceId.Co2, batches * MainGameData.SabatierCo2PerWeek);
+                IceStock -= batches * MainGameData.SabatierIcePerWeek;
+                AddStock(MainGameResourceId.Methane, batches * MainGameData.SabatierMethanePerWeek);
+                AddStock(MainGameResourceId.Oxidizer, batches * MainGameData.SabatierOxidizerPerWeek);
+            }
+        }
+
         public bool TryAdvanceTimeSkip(float requestedYears, out string summary, bool stopOnProject = false)
         {
             if (!CanTimeSkip(out string why))
@@ -2302,6 +2348,8 @@ namespace GameDevTV.RTS.MainGame
                 simulated += step;
 
                 var doneNow = AdvancePlanetWorksYears(step, log);
+                float workWeeks = step * (MainGameWorksData.HoursPerYear / (float)HoursPerOldWeek) * (WorkHoursPerBuildWeek / (float)HoursPerOldWeek);
+                SettleTimeSkipIndustry(workWeeks);
                 if (doneNow != null) finishedProjects.AddRange(doneNow);
 
                 // Advance Science Lab research proportionally with skipped years (no scope compression; 1/3 of hours are work hours).

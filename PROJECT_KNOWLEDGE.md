@@ -2681,3 +2681,8 @@ Display only: awards, goal order, unlocks and research locks unchanged. Slice 2 
 - **Starship & Slope Berm PBR Material (`StarshipCommandPostMesh`, `BuildingSlopeBerm`, `ColonyBuildingFmvVisuals`)**: Added world-space planar UVs + tangents and shared HDRP/Lit textured Martian regolith PBR material (albedo + normal map, matte) to `StarshipLandingPad` and `BuildingSlopeBerm` instead of flat untextured solid-color material.
 - **Camp bar AUTO button (`MainGameCampSwitcherUI`)**: Widened `autoButton` `LayoutElement` to `108/114px` so `AUTO: OFF` never clips to `AUTO: O...`.
 - **Age I Iron chain bot flow (`BlindUiBot`)**: When Pressurized Rover needs Iron, bot now builds Regolith Extractor + Iron Refinery before returning to Planet Map.
+
+### 2026-12-26 Playtest-to-End Fixes (Batch 4)
+- **Time Skip steady-state industry (`MainGamePlanetWorks.SettleTimeSkipIndustry`)**: Powered `RegolithProcessor`, `Co2Collector`, and `SabatierPlant` buildings now settle their exact continuous-time production (Materials, Iron, CO2, Methane, Oxidizer; respecting Air Ice reserve) during multi-year Time Skips instead of yielding 0 over skipped years.
+- **Camp bar count width (`MainGameCampSwitcherUI`)**: Re-fitted `campsCountLabel` width after setting Bold style so `CAMPS 1/6` no longer clips to `CAMPS ...`.
+- **Age I Rover production bot flow (`BlindUiBot`)**: Fixed card name to `Regolith Processor`, triggers free Ship-cargo CO2 Collector + Sabatier Plant builds, and allows Time Skip to accumulate Rover Iron/Materials.
