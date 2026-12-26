@@ -1498,10 +1498,42 @@ namespace GameDevTV.RTS.Diagnostics
                             foreach (var pName in projOrder)
                             {
                                 if (pName == "Comet / ammonia import" && polarCol.PlanetAtmosphere >= 1.05f) continue;
-                                var pBtn = buttons.FirstOrDefault(b => b.Label.TrimStart().StartsWith(pName, StringComparison.OrdinalIgnoreCase));
-                                if (pBtn.Sel == null) continue;
                                 string pKey = "map:proj:" + pName;
                                 if (cardCooldownReal.TryGetValue(pKey, out float uP) && Time.realtimeSinceStartup < uP) continue;
+                                var pBtn = buttons.FirstOrDefault(b => b.Label.TrimStart().StartsWith(pName, StringComparison.OrdinalIgnoreCase));
+                                if (pBtn.Sel == null)
+                                {
+                                    // Project may be startable but scrolled below the Planet Map Projects Viewport: scroll it into view.
+                                    Selectable offscreen = null;
+                                    foreach (var s in Selectable.allSelectablesArray)
+                                    {
+                                        if (s == null || !s.isActiveAndEnabled || !s.IsInteractable()) continue;
+                                        if (s.transform.parent == null || s.transform.parent.name != "Projects Content") continue;
+                                        var lbl = s.GetComponentInChildren<TMP_Text>();
+                                        if (lbl == null) continue;
+                                        string txt = lbl.GetParsedText().TrimStart();
+                                        if (txt.StartsWith(pName, StringComparison.OrdinalIgnoreCase)) { offscreen = s; break; }
+                                    }
+                                    if (offscreen != null)
+                                    {
+                                        var sr = offscreen.GetComponentInParent<ScrollRect>();
+                                        var childRt = offscreen.transform as RectTransform;
+                                        if (sr != null && sr.content != null && childRt != null)
+                                        {
+                                            float contentH = sr.content.rect.height;
+                                            float vpH = (sr.viewport != null ? sr.viewport.rect.height : ((RectTransform)sr.transform).rect.height);
+                                            float maxScroll = Mathf.Max(1f, contentH - vpH);
+                                            float childCenterY = -childRt.anchoredPosition.y + childRt.rect.height * 0.5f;
+                                            float targetTop = Mathf.Clamp(childCenterY - vpH * 0.5f, 0f, maxScroll);
+                                            sr.verticalNormalizedPosition = Mathf.Clamp01(1f - (targetTop / maxScroll));
+                                            Canvas.ForceUpdateCanvases();
+                                            mapStayUntil = Time.realtimeSinceStartup + 6f;
+                                            Log($"  planet map (terraform): scrolling to [{pName}] (norm={sr.verticalNormalizedPosition:0.00})");
+                                            return McpWait(0.15f);
+                                        }
+                                    }
+                                    continue;
+                                }
                                 cardCooldownReal[pKey] = Time.realtimeSinceStartup + 25f;
                                 mapStayUntil = Time.realtimeSinceStartup + 6f;
                                 Log($"  planet map (terraform): starting [{pName}]");
