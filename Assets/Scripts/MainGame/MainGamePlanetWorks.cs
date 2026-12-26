@@ -1586,7 +1586,7 @@ namespace GameDevTV.RTS.MainGame
                         return "Advance to Age II first: research Pressurized Rover in the Science Lab, then open Planet Map to scout and found a 2nd camp.";
                     if (FoundedSiteCount() < 2)
                         return "Advance to Age II first: open Planet Map, scout an unclaimed sector with your Pressurized Rover, and found a 2nd camp.";
-                    return $"Advance to Age II first (need {MainGameEraData.EraMinPopulation(MarsEra.IndustrialOutposts)}+ population and 2+ founded camps).";
+                    return $"Advance to Age II first: build Habitat Domes for {MainGameEraData.EraMinPopulation(MarsEra.IndustrialOutposts)}+ population (now {PlanetaryPopulation:N0}) and use Time Skip as colony ships arrive.";
                 }
                 return $"Advance to {MainGameTechAge.AgeTitle(need)} first to research {name}.";
             }

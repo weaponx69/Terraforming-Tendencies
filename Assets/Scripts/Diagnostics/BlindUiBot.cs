@@ -1858,6 +1858,24 @@ namespace GameDevTV.RTS.Diagnostics
                 // No affordable generator found on any hand page: wait longer so paging does not keep dropping the clock to 1x.
                 powerFixCooldownUntil = Time.realtimeSinceStartup + 120f;
             }
+            var eraCol = MainGameController.Instance != null ? MainGameController.Instance.Colony : null;
+            if (eraCol != null && eraCol.TerraformChapterActive && eraCol.HasNextEra && eraCol.CurrentEra < MarsEra.IndustrialOutposts
+                && eraCol.PlanetSectors.Count(s => s.Founded) >= 2 && eraCol.PlanetaryPopulation < MainGameEraData.EraMinPopulation(MarsEra.IndustrialOutposts)
+                && eraCol.TotalBeds() < 56 && eraCol.FreeBeds < 16)
+            {
+                var habCard = buttons.FirstOrDefault(b => !IsControl(b) && b.Pos.y < Screen.height * 0.35f && b.Label.Contains("|")
+                    && Regex.IsMatch(b.Label, @"Modular\s+Habitat\s+Dome|Habitat\s+Dome", RegexOptions.IgnoreCase)
+                    && b.Label.IndexOf("Need ", StringComparison.OrdinalIgnoreCase) < 0 && !CoolingDown(b));
+                if (habCard.Sel != null)
+                {
+                    return PlayCard(habCard, "Age II requires 50+ pop: build Modular Habitat Dome for more beds");
+                }
+                var backH = buttons.FirstOrDefault(b => Regex.IsMatch(b.Label, @"back", RegexOptions.IgnoreCase) && b.Pos.y < Screen.height * 0.35f);
+                var moreH = buttons.FirstOrDefault(b => Regex.IsMatch(b.Label, @"more\s*>>", RegexOptions.IgnoreCase));
+                if (moreH.Sel != null && fuelPageTries < 16) { fuelPageTries++; return ClickButton(moreH, "page hand for Modular Habitat Dome"); }
+                if (backH.Sel != null && fuelPageTries < 32) { fuelPageTries++; return ClickButton(backH, "page back for Modular Habitat Dome"); }
+                fuelPageTries = 0;
+            }
             if (needIronChain)
             {
                 string wantPatternI = @"Regolith\s+Processor";
@@ -2027,7 +2045,8 @@ namespace GameDevTV.RTS.Diagnostics
                     || tsCol.Built(MainGamePlanetProject.PermafrostDistribution) > 0
                     || tsCol.MicrobesSeeded || tsCol.LichenSeeded || tsCol.PlantsSeeded
                     || (tsCol.Research != null && tsCol.Research.Active != MainGameResearchId.None && tsCol.StaffedScientists() > 0)
-                    || (!tsCol.HasRover && tsCol.Research != null && tsCol.Research.IsUnlocked(MainGameResearchId.PressurizedRover) && tsCol.CountFinished(MainGameBuildingId.RegolithProcessor) > 0 && (tsCol.GetStock(MainGameResourceId.Iron) < 15 || tsCol.GetStock(MainGameResourceId.Minerals) < 25));
+                    || (!tsCol.HasRover && tsCol.Research != null && tsCol.Research.IsUnlocked(MainGameResearchId.PressurizedRover) && tsCol.CountFinished(MainGameBuildingId.RegolithProcessor) > 0 && (tsCol.GetStock(MainGameResourceId.Iron) < 15 || tsCol.GetStock(MainGameResourceId.Minerals) < 25))
+                    || (tsCol.HasNextEra && tsCol.PlanetaryPopulation < MainGameEraData.EraMinPopulation(tsCol.NextEra) && (tsCol.FreeBeds > 0 || tsCol.CurrentEra >= MarsEra.IndustrialOutposts));
                 if (hasPlanetProgress)
                 {
                     var skipBtn = buttons.FirstOrDefault(b =>

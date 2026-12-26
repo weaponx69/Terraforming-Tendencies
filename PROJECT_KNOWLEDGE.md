@@ -2686,3 +2686,7 @@ Display only: awards, goal order, unlocks and research locks unchanged. Slice 2 
 - **Time Skip steady-state industry (`MainGamePlanetWorks.SettleTimeSkipIndustry`)**: Powered `RegolithProcessor`, `Co2Collector`, and `SabatierPlant` buildings now settle their exact continuous-time production (Materials, Iron, CO2, Methane, Oxidizer; respecting Air Ice reserve) during multi-year Time Skips instead of yielding 0 over skipped years.
 - **Camp bar count width (`MainGameCampSwitcherUI`)**: Re-fitted `campsCountLabel` width after setting Bold style so `CAMPS 1/6` no longer clips to `CAMPS ...`.
 - **Age I Rover production bot flow (`BlindUiBot`)**: Fixed card name to `Regolith Processor`, triggers free Ship-cargo CO2 Collector + Sabatier Plant builds, and allows Time Skip to accumulate Rover Iron/Materials.
+
+### 2026-12-26 Playtest-to-End Fixes (Batch 5)
+- **Age II population guidance (`MainGamePlanetWorks`)**: When 2+ camps are founded and population is under 50, the objective explicitly directs the player to build Habitat Domes and use Time Skip as colony ships arrive.
+- **Era population growth bot flow (`BlindUiBot`)**: Builds Modular Habitat Domes to reach 56+ beds for the Age II 50+ population gate and allows Time Skip to grow population across Era thresholds.
