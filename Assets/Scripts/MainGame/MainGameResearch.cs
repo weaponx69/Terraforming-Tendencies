@@ -270,6 +270,84 @@ namespace GameDevTV.RTS.MainGame
         }
     }
 
+    /// <summary>
+    /// Science Lab tech tiers by Mars Age (Brian 2026-12-25: "Yes, add science lab tech tiers.").
+    /// Each node needs CurrentEra >= RequiredAge. Audited against the hard Age gates (MainGameCivilization.EraGateMet):
+    /// Age II needs a 2nd founded camp, which needs Sabatier Fuel + the Pressurized Rover, so those stay Age I.
+    /// Age IV needs outdoor plants (Seed Plants = Outdoor Crops, after Microbe Seeding), so both stay Age III or earlier.
+    /// Every prerequisite is in the same Age or an earlier one (AnyOf: at least the earliest option).
+    /// Planned nodes (not researchable yet) carry an Age only for display.
+    /// </summary>
+    public static class MainGameTechAge
+    {
+        public static MarsEra RequiredAge(MainGameResearchId id) => id switch
+        {
+            // Age II · Industrial Outposts
+            MainGameResearchId.Hopper => MarsEra.IndustrialOutposts,
+            MainGameResearchId.SinteredRoads => MarsEra.IndustrialOutposts,
+            MainGameResearchId.ColonyReactor => MarsEra.IndustrialOutposts,
+            MainGameResearchId.PrintedParts => MarsEra.IndustrialOutposts,
+            MainGameResearchId.GreenhouseGasFactories => MarsEra.IndustrialOutposts,
+            MainGameResearchId.GroundSurvey => MarsEra.IndustrialOutposts,
+            MainGameResearchId.WaterRecycling => MarsEra.IndustrialOutposts,
+            // Age III · Atmospheric Dawn
+            MainGameResearchId.MarsRail => MarsEra.AtmosphericDawn,
+            MainGameResearchId.NanorodAerosols => MarsEra.AtmosphericDawn,
+            MainGameResearchId.OrbitalEngineering => MarsEra.AtmosphericDawn,
+            MainGameResearchId.SoilTreatment => MarsEra.AtmosphericDawn,
+            MainGameResearchId.MicrobeSeeding => MarsEra.AtmosphericDawn,
+            MainGameResearchId.OutdoorCrops => MarsEra.AtmosphericDawn,
+            MainGameResearchId.LocalElectronics => MarsEra.AtmosphericDawn,
+            MainGameResearchId.LocalMedicine => MarsEra.AtmosphericDawn,
+            MainGameResearchId.PiledFoundations => MarsEra.AtmosphericDawn,
+            MainGameResearchId.SteelAndGlass => MarsEra.AtmosphericDawn,
+            MainGameResearchId.AlgaeFood => MarsEra.AtmosphericDawn,
+            MainGameResearchId.MachineShop => MarsEra.AtmosphericDawn,
+            MainGameResearchId.Levees => MarsEra.AtmosphericDawn,
+            MainGameResearchId.MedicalBay => MarsEra.AtmosphericDawn,
+            // Age IV · Green Frontier
+            MainGameResearchId.AtmosphericProcessor88 => MarsEra.GreenFrontier,
+            MainGameResearchId.TrackedVehicles => MarsEra.GreenFrontier,
+            MainGameResearchId.HabitatRelocation => MarsEra.GreenFrontier,
+            MainGameResearchId.LocalSolarPanels => MarsEra.GreenFrontier,
+            MainGameResearchId.MarsBornTraining => MarsEra.GreenFrontier,
+            // Age V · Living World
+            MainGameResearchId.SelfSustainingPopulation => MarsEra.LivingWorld,
+            // Age I · Frontier Landing: Science Lab, Faster Build, Longer Power Reach, Extra Scan Type, Extended Survey,
+            // Orbital Scan, Regolith Processing, Sabatier Fuel, Iron from Regolith, Autonomous Flatbed, Small Nuclear Reactor,
+            // Pressurized Rover.
+            _ => MarsEra.FrontierLanding
+        };
+
+        public static string Badge(MarsEra era) => "AGE " + MainGameEraData.EraRoman(era).Substring(4);
+
+        public static string AgeTitle(MarsEra era) => era switch
+        {
+            MarsEra.IndustrialOutposts => "Age II · Industrial Outposts",
+            MarsEra.AtmosphericDawn => "Age III · Atmospheric Dawn",
+            MarsEra.GreenFrontier => "Age IV · Green Frontier",
+            MarsEra.LivingWorld => "Age V · Living World",
+            _ => "Age I · Frontier Landing"
+        };
+
+        public static string RequiresText(MarsEra era) => "Requires " + AgeTitle(era);
+
+        /// <summary>Lowest and highest RequiredAge among a branch's nodes, for the branch header.</summary>
+        public static string TierAgeBadge(MainGameTechTier tier)
+        {
+            int lo = 9, hi = -1;
+            foreach (var n in MainGameTechTree.Nodes)
+            {
+                if (n.Tier != tier) continue;
+                int a = (int)RequiredAge(n.Id);
+                if (a < lo) lo = a;
+                if (a > hi) hi = a;
+            }
+            if (hi < 0) return "";
+            return lo == hi ? Badge((MarsEra)lo) : Badge((MarsEra)lo) + "–" + Badge((MarsEra)hi);
+        }
+    }
+
     public class MainGameResearch
     {
         readonly HashSet<MainGameResearchId> unlocked = new();
@@ -281,6 +359,17 @@ namespace GameDevTV.RTS.MainGame
         /// <summary>Brian 2026-12-16 (t690u): true when a finished Science Lab exists. A built lab satisfies AnyOf ScienceLab
         /// even when the (now research-free) Science Lab node was never researched.</summary>
         public System.Func<bool> LabBuilt;
+        /// <summary>Current Mars Age (wired by the colony). Null = Age I.</summary>
+        public System.Func<MarsEra> CurrentAge;
+        public MarsEra AgeNow => CurrentAge != null ? CurrentAge() : MarsEra.FrontierLanding;
+
+        /// <summary>Age lock reason for <paramref name="id"/>, or null when the colony's Age allows it. Never applies to finished research.</summary>
+        public string AgeLockReason(MainGameResearchId id)
+        {
+            if (unlocked.Contains(id)) return null;
+            var need = MainGameTechAge.RequiredAge(id);
+            return AgeNow >= need ? null : MainGameTechAge.RequiresText(need);
+        }
         bool PrereqDone(MainGameResearchId p) =>
             unlocked.Contains(p) || (p == MainGameResearchId.ScienceLab && LabBuilt != null && LabBuilt());
         readonly List<MainGameResearchId> justCompleted = new();
@@ -307,6 +396,8 @@ namespace GameDevTV.RTS.MainGame
             if (node == null) return "No project";
             if (unlocked.Contains(id)) return "Already unlocked";
             if (node.IsPlanned) return "Not in the game yet";
+            string ageLock = AgeLockReason(id);
+            if (ageLock != null) return ageLock;
             if (!ignoreActive && Active != MainGameResearchId.None) return "Research already underway";
             if (node.AnyOf.Length > 0)
             {
@@ -352,6 +443,7 @@ namespace GameDevTV.RTS.MainGame
             var n = MainGameTechTree.Get(id);
             string name = DisplayName(id);
             int pts = PointsFor(id);
+            string badge = $"<color=#8FC4FF>[{MainGameTechAge.Badge(MainGameTechAge.RequiredAge(id))}]</color> ";
             string unlocks = "";
             if (n != null && n.Unlocks.Length > 0)
             {
@@ -360,31 +452,37 @@ namespace GameDevTV.RTS.MainGame
                 unlocks = "  >  " + string.Join(" + ", names);
             }
             else if (n != null) unlocks = "  >  " + n.What;
-            if (unlocked.Contains(id) || (id == MainGameResearchId.ScienceLab && PrereqDone(id))) { state = 0; return $"DONE  {name}{unlocks}"; }
+            if (unlocked.Contains(id) || (id == MainGameResearchId.ScienceLab && PrereqDone(id))) { state = 0; return badge + $"DONE  {name}{unlocks}"; }
             if (id == MainGameResearchId.ScienceLab)
             {
                 // Brian 2026-12-16 (t690u): the lab is built from the hand, never researched.
                 state = 3;
-                return $"NO RESEARCH NEEDED  {name}{unlocks} · {Gate?.Invoke(id) ?? "build it from your hand"}";
+                return badge + $"NO RESEARCH NEEDED  {name}{unlocks} · {Gate?.Invoke(id) ?? "build it from your hand"}";
             }
             if (n != null && n.IsPlanned)
             {
                 state = 4;
-                return $"PLANNED  {name} — {pts} pts · after {PrereqText(n)}  >  {n.What} (not in the game yet)";
+                return badge + $"PLANNED  {name} — {pts} pts · after {PrereqText(n)}  >  {n.What} (not in the game yet)";
             }
             if (Active == id)
             {
                 state = 1;
-                return $"RUNNING  {name} — {pts - WeeksRemaining}/{pts} pts{unlocks}";
+                return badge + $"RUNNING  {name} — {pts - WeeksRemaining}/{pts} pts{unlocks}";
+            }
+            string ageWhy = AgeLockReason(id);
+            if (ageWhy != null)
+            {
+                state = 5;
+                return badge + $"AGE LOCKED  {name} — {pts} pts · {ageWhy}{unlocks}";
             }
             string why = WhyCannotBegin(id, ignoreActive: true);
             if (why == null)
             {
                 state = Active == MainGameResearchId.None ? 2 : 3;
-                return $"{name} — {pts} pts{unlocks}";
+                return badge + $"{name} — {pts} pts{unlocks}";
             }
             state = 3;
-            return $"LOCKED  {name} — {pts} pts · {why}{unlocks}";
+            return badge + $"LOCKED  {name} — {pts} pts · {why}{unlocks}";
         }
 
         public static int PointsFor(MainGameResearchId id) => MainGameTechTree.Get(id)?.Points ?? MainGameData.ResearchWeeks(id);

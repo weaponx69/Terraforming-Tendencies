@@ -424,6 +424,7 @@ namespace GameDevTV.RTS.MainGame
 
             Research ??= new MainGameResearch();
             Research.RestoreFrom(s);
+            WireResearchGate();
             MigrateResearchTree(hadRegolithCard, hadCo2Card);
             // Brian 2026-12-08: the Atmosphere Processor unlocks when ice is found (step 1+). Saves made
             // under the old gate (after the finished aquifer) get the card on load.

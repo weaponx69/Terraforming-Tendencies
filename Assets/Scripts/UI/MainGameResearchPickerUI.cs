@@ -93,7 +93,8 @@ namespace GameDevTV.RTS.UI
             foreach (MainGameTechTier tier in System.Enum.GetValues(typeof(MainGameTechTier)))
             {
                 var col = tier <= MainGameTechTier.Industry ? left : right;
-                var th = MakeLabel(col, MainGameTechTree.TierName(tier), 18f, FontStyles.Bold);
+                string tierAges = MainGameTechAge.TierAgeBadge(tier);
+                var th = MakeLabel(col, MainGameTechTree.TierName(tier) + (tierAges.Length > 0 ? $"   <color=#8FC4FF>[{tierAges}]</color>" : ""), 18f, FontStyles.Bold);
                 th.color = new Color(0.55f, 0.78f, 1f, 1f);
                 if (tier == MainGameTechTier.Survival) AddRow(col, MainGameResearchId.None, tier1: true);
                 foreach (var node in MainGameTechTree.Nodes)
@@ -156,6 +157,11 @@ namespace GameDevTV.RTS.UI
             var label = MakeLabel(row.transform, "", 15f, FontStyles.Normal);
             Stretch(label.rectTransform, 10f, 2f);
 
+            // Age badges (2026-12-25): shrink the row text a little before it would be cut off with "...".
+            label.enableAutoSizing = true;
+            label.fontSizeMax = 15f;
+            label.fontSizeMin = 10f;
+
             rowIds.Add(id);
             rowButtons.Add(btn);
             rowLabels.Add(label);
@@ -207,7 +213,7 @@ namespace GameDevTV.RTS.UI
 
             float evaHours = research.EvaSuitHours();
             if (headerLabel != null)
-                headerLabel.text = $"Research tree  (Survey Team EVA limit: {evaHours:0.#} suit-hours)";
+                headerLabel.text = $"Research tree  ·  {MainGameTechAge.AgeTitle(research.AgeNow)}  (Survey Team EVA limit: {evaHours:0.#} suit-hours)";
 
             for (int i = 0; i < rowIds.Count; i++)
             {
@@ -225,12 +231,17 @@ namespace GameDevTV.RTS.UI
                 }
 
                 label.text = research.NodeLine(id, out int state);
+                // Age badges (2026-12-25): drop the trailing "  >  what it unlocks" detail so the Age badge and lock reason
+                // stay at full size instead of shrinking or being cut off.
+                int detail = label.text.IndexOf("  >  ", System.StringComparison.Ordinal);
+                if (detail > 0) label.text = label.text.Substring(0, detail);
                 label.color = state switch
                 {
                     0 => new Color(0.55f, 0.95f, 0.65f, 1f),
                     1 => new Color(0.95f, 0.85f, 0.4f, 1f),
                     2 => new Color(0.92f, 0.95f, 1f, 1f),
                     4 => new Color(0.45f, 0.5f, 0.58f, 1f),
+                    5 => new Color(0.95f, 0.62f, 0.32f, 1f),
                     _ => new Color(0.6f, 0.64f, 0.72f, 1f)
                 };
                 label.fontStyle = state == 4 ? FontStyles.Italic : FontStyles.Normal;

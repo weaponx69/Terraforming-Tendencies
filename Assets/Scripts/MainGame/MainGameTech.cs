@@ -30,6 +30,7 @@ namespace GameDevTV.RTS.MainGame
             Research ??= new MainGameResearch();
             Research.Gate = ResearchGate;
             Research.LabBuilt = () => ScienceLabCount > 0;
+            Research.CurrentAge = () => CurrentEra;
         }
 
         /// <summary>Brian 2026-12-16 (t690u): a finished lab marks the Science Lab node done (AnyOf ScienceLab, DONE line).</summary>
