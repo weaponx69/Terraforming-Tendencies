@@ -1689,7 +1689,7 @@ namespace GameDevTV.RTS.UI
                     l2 = "IGNORE THE UNREST";
                     c2 = "Work slowdowns continue (-8 Satisfaction).";
                     artImage.texture = LoadArt("event_art_hunger");
-                    statusText.text = MainGameUiText.SanitizeForTmp("Materials: " + mats);
+                    statusText.text = MainGameUiText.SanitizeForTmp("Food at " + camp + ": " + (col != null ? col.RationsAvailableForSite(entry.siteIndex) : 0) + "  ·  Materials: " + mats);
                     break;
                 default:
                     kicker = "LIFE SUPPORT & DUST EMERGENCY";
@@ -1715,7 +1715,7 @@ namespace GameDevTV.RTS.UI
             choices.Add(new ChoiceSpec
             {
                 Label = l0, Caption = c0, IsPrimary = true,
-                Interactable = isPreviewMode || col == null || ((MainGameEventCardKind)entry.kind == MainGameEventCardKind.OutpostUnrest ? col.AvailableRations >= strongFood : mats >= strongMat),
+                Interactable = isPreviewMode || col == null || ((MainGameEventCardKind)entry.kind == MainGameEventCardKind.OutpostUnrest ? col.RationsAvailableForSite(entry.siteIndex) >= strongFood : mats >= strongMat),
                 OnClick = () => ResolveOutpostCrisisChoice(col, 0)
             });
             choices.Add(new ChoiceSpec

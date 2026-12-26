@@ -244,6 +244,7 @@ namespace GameDevTV.RTS.MainGame
         }
 
         int SiteRations(int site) => site == ActiveCampIndex ? Rations : (site >= 0 && site < PlanetSectors.Count ? PlanetSectors[site].Rations : 0);
+        public int RationsAvailableForSite(int site) => SiteRations(site);
 
         /// <summary>Spend Materials from the camp in view first, then from the affected camp's stored stock.</summary>
         bool TrySpendMaterialsForSite(int site, int amount)
