@@ -645,14 +645,21 @@ namespace GameDevTV.RTS.UI.Components
         public void ApplyMainGameRisk(string shortRisk)
         {
             if (string.IsNullOrEmpty(shortRisk) || !isActive) return;
-            // Stacked risk (a raised chance, marked with an up arrow) is hotter and bold so it reads at a glance.
-            string line = shortRisk.Contains("↑")
-                ? $"\n<size=72%><color=#FF6A4A><b>{shortRisk}</b></color></size>"
-                : $"\n<size=72%><color=#FFB07A>{shortRisk}</color></size>";
+            // Keep card face clean (no overlap over Ship cargo / Materials cost); full risk stays in hover tooltip.
             if (costLabel != null && costLabel.gameObject.activeSelf && !costLabel.text.Contains("risk "))
-                costLabel.text += line;
-            else if (goalBadge != null && goalBadge.gameObject.activeSelf && !goalBadge.text.Contains("risk "))
-                goalBadge.text += line;
+            {
+                int lines = 1;
+                for (int i = 0; i < costLabel.text.Length; i++) if (costLabel.text[i] == '\n') lines++;
+                if (lines <= 2)
+                {
+                    var rm = System.Text.RegularExpressions.Regex.Match(shortRisk, @"risk\s+\d+(?:\.\d+)?%");
+                    string compact = rm.Success ? rm.Value : shortRisk;
+                    string line = shortRisk.Contains("↑")
+                        ? $"\n<size=68%><color=#FF6A4A><b>{compact} ↑</b></color></size>"
+                        : $"\n<size=68%><color=#FFB07A>{compact}</color></size>";
+                    costLabel.text += line;
+                }
+            }
         }
 
         /// <summary>MainGame: minerals OK but placement rules block the card (e.g. second ice pad).</summary>

@@ -98,6 +98,7 @@ namespace GameDevTV.RTS.UI
             expandHint.SetActive(false);
             autoButton = MakeButton(panel.transform, "AutoCampButton", "AUTO: OFF", ToggleAuto, out autoLabel);
             autoBg = autoButton.GetComponent<Image>();
+            FitButton(autoButton, autoLabel);
             var ale = autoButton.GetComponent<LayoutElement>();
             if (ale != null) { ale.minWidth = 86f; ale.preferredWidth = 92f; }
             homeButton = MakeButton(panel.transform, "HomeCampButton", "Home: Landing Basin", GoHome, out homeLabel);

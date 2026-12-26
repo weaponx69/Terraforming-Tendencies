@@ -1418,6 +1418,24 @@ namespace GameDevTV.RTS.Diagnostics
                             }
                             if (tharsisSelected)
                             {
+                                var roverStepM = buttons.FirstOrDefault(b => Regex.IsMatch(b.Label, @"BUILD [A-Z ]*(ROVER|HOPPER)|Build [A-Za-z ]*(Rover|Hopper)|Scout this sector|Send scout", RegexOptions.IgnoreCase)
+                                    && b.Label.IndexOf("in progress", StringComparison.OrdinalIgnoreCase) < 0
+                                    && b.Label.IndexOf("Flatbed", StringComparison.OrdinalIgnoreCase) < 0);
+                                if (roverStepM.Sel != null)
+                                {
+                                    string keyR = "map:mining_step:" + Short(roverStepM.Label, 30);
+                                    if (!cardCooldownReal.TryGetValue(keyR, out float uR) || Time.realtimeSinceStartup >= uR)
+                                    {
+                                        cardCooldownReal[keyR] = Time.realtimeSinceStartup + 20f;
+                                        mapStayUntil = Time.realtimeSinceStartup + 8f;
+                                        Log($"  planet map: Age I 2nd-camp prerequisite -> [{Short(roverStepM.Label, 70)}]");
+                                        return ClickButton(roverStepM, "planet map: build rover / scout for 2nd camp");
+                                    }
+                                }
+                                if (Regex.IsMatch(allText, @"Needs \d+ methane|Need more trip fuel", RegexOptions.IgnoreCase))
+                                {
+                                    if (fuelCo2Built == 0 || fuelSabatierBuilt == 0) needFuelPlant = true;
+                                }
                                 var foundM = buttons.FirstOrDefault(b => b.Label.IndexOf("Found camp here", StringComparison.OrdinalIgnoreCase) >= 0);
                                 if (foundM.Sel != null)
                                 {

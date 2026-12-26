@@ -2672,3 +2672,7 @@ Display only: awards, goal order, unlocks and research locks unchanged. Slice 2 
 - **Time Skip research sync**: TryAdvanceTimeSkip advances active Science Lab research proportionally with skipped years (stopping when research finishes); BlindUiBot no longer skips years solely for FreeBeds > 0.
 - **Breakdown popup cap & BUILDINGS OFFLINE UI**: Queues at most one Breakdown popup at a time per site; BUILDINGS OFFLINE wrapped in a bounded 250px ScrollRect at sortingOrder 65 so it never overlaps bottom-right controls or draws beneath colonist nametags.
 - **Continuous real-time & UI polish**: Reactor caution ring note uses daily rate instead of 7-day wording; card risk text no longer overlaps cargo/cost lines; AUTO: ON/OFF auto-fits width; 100,000x speed button widened.
+
+### 2026-12-26 Playtest-to-End Fixes (Batch 2)
+- **Card risk overlap & Camp bar auto-fit (`UIActionButton`, `MainGameCampSwitcherUI`)**: Removed multi-line risk text overlap on cargo/cost hand cards (full risk stays in hover tooltip) and fitted AUTO: ON/OFF button width on initial Build().
+- **Age I 2nd-camp bot flow (`BlindUiBot`)**: Planet Map mining-camp branch now clicks Build Pressurized Rover / Scout and triggers Sabatier/CO2 fuel plant build when trip fuel is needed.
