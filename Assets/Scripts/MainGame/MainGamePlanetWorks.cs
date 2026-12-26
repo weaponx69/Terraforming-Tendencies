@@ -2316,18 +2316,43 @@ namespace GameDevTV.RTS.MainGame
             var home = planetSectors[0];
             if (home == null || !home.Founded) return;
             int activeIdx = ActiveCampIndex;
-            int homeSurplusMats = activeIdx == 0 ? Math.Max(0, GetStock(MainGameResourceId.Minerals) - 50) : Math.Max(0, (int)Math.Floor(home.BgMaterials * equivWeeks));
-            int homeSurplusFood = activeIdx == 0 ? Math.Max(0, AvailableRations - 30) : Math.Max(0, (int)Math.Floor(home.BgRations * equivWeeks));
+            var homeSnap = activeIdx == 0 ? null : StoredCampSnapshot(home);
+            int homeMineralsIdx = -1;
+            if (homeSnap?.colony?.stocks != null)
+            {
+                for (int k = 0; k < homeSnap.colony.stocks.Count; k++)
+                    if (homeSnap.colony.stocks[k] != null && homeSnap.colony.stocks[k].key == (int)MainGameResourceId.Minerals) { homeMineralsIdx = k; break; }
+            }
+            bool homeSnapDirty = false;
+            int bgMats = activeIdx == 0 ? 0 : Math.Max(0, (int)Math.Floor(home.BgMaterials * equivWeeks));
+            int storedMats = activeIdx == 0
+                ? Math.Max(0, GetStock(MainGameResourceId.Minerals) - 50)
+                : (homeMineralsIdx >= 0 ? Math.Max(0, homeSnap.colony.stocks[homeMineralsIdx].value - 50) : 0);
+            int homeSurplusMats = bgMats + storedMats;
+            int bgFood = activeIdx == 0 ? 0 : Math.Max(0, (int)Math.Floor(home.BgRations * equivWeeks));
+            int storedFood = activeIdx == 0 ? Math.Max(0, AvailableRations - 30) : Math.Max(0, home.Rations - 30);
+            int homeSurplusFood = bgFood + storedFood;
             for (int i = 1; i < planetSectors.Count; i++)
             {
                 var s = planetSectors[i];
                 if (s == null || !s.Founded) continue;
                 int curMats = i == activeIdx ? GetStock(MainGameResourceId.Minerals) : s.InboxMaterials;
-                if (curMats < 30 && homeSurplusMats > 0)
+                if (curMats < 60 && homeSurplusMats > 0)
                 {
-                    int send = Math.Min(30 - curMats, homeSurplusMats);
+                    int send = Math.Min(60 - curMats, homeSurplusMats);
                     homeSurplusMats -= send;
                     if (activeIdx == 0) TrySpendStock(MainGameResourceId.Minerals, send);
+                    else
+                    {
+                        int fromBg = Math.Min(send, bgMats);
+                        bgMats -= fromBg;
+                        int fromStored = send - fromBg;
+                        if (fromStored > 0 && homeMineralsIdx >= 0)
+                        {
+                            homeSnap.colony.stocks[homeMineralsIdx].value = Math.Max(0, homeSnap.colony.stocks[homeMineralsIdx].value - fromStored);
+                            homeSnapDirty = true;
+                        }
+                    }
                     if (i == activeIdx) AddStock(MainGameResourceId.Minerals, send); else s.InboxMaterials += send;
                 }
                 int curFood = i == activeIdx ? AvailableRations : s.Rations;
@@ -2336,9 +2361,17 @@ namespace GameDevTV.RTS.MainGame
                     int sendF = Math.Min(24 - curFood, homeSurplusFood);
                     homeSurplusFood -= sendF;
                     if (activeIdx == 0) Rations = Math.Max(0, Rations - sendF);
+                    else
+                    {
+                        int fromBgF = Math.Min(sendF, bgFood);
+                        bgFood -= fromBgF;
+                        int fromStoredF = sendF - fromBgF;
+                        if (fromStoredF > 0) home.Rations = Math.Max(0, home.Rations - fromStoredF);
+                    }
                     if (i == activeIdx) Rations += sendF; else s.Rations += sendF;
                 }
             }
+            if (homeSnapDirty && homeSnap != null) StoreCampSnapshot(home, homeSnap);
         }
 
         public bool TryAdvanceTimeSkip(float requestedYears, out string summary, bool stopOnProject = false)
