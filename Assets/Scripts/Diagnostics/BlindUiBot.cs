@@ -1485,7 +1485,8 @@ namespace GameDevTV.RTS.Diagnostics
                         {
                             bool savingForShield = !polarCol.MagneticShieldOnline
                                 && polarCol.Queued(MainGamePlanetProject.MagneticShield) == 0
-                                && polarCol.TerraformMilestone >= MainGameWorksData.GoalIndex("polar") + 1;
+                                && polarCol.TerraformMilestone >= MainGameWorksData.GoalIndex("polar") + 1
+                                && string.IsNullOrEmpty(polarCol.ProjectResearchLockReason(MainGamePlanetProject.MagneticShield));
                             string[] projOrder = savingForShield
                                 ? new[] { "Magnetic shield (L1)" }
                                 : new[] {
