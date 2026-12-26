@@ -704,7 +704,7 @@ namespace GameDevTV.RTS.Diagnostics
         static bool HasWord(string label, string w) =>
             Regex.IsMatch(label, @"(^|[^a-z])" + Regex.Escape(w) + @"([^a-z]|$)", RegexOptions.IgnoreCase);
 
-        bool IsControl(Btn b) => ControlLabels.Any(c => LabelIs(b.Label, c)) || b.Label.StartsWith("Sector") || b.Label.StartsWith("Next camp", StringComparison.OrdinalIgnoreCase);
+        bool IsControl(Btn b) => ControlLabels.Any(c => LabelIs(b.Label, c)) || b.Label.StartsWith("Sector") || b.Label.StartsWith("Next camp", StringComparison.OrdinalIgnoreCase) || b.Label.StartsWith("Next:", StringComparison.OrdinalIgnoreCase) || LabelIs(b.Label, "Next >") || LabelIs(b.Label, "Home");
 
         // ── main loop ───────────────────────────────────────────────────────────
 
