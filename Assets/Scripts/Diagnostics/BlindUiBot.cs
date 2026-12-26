@@ -1264,7 +1264,7 @@ namespace GameDevTV.RTS.Diagnostics
             }
             if (inTerraform && !wantsPolarCamp && polarCol.ActiveCampIndex != 0 && !buttons.Any(b => LabelIs(b.Label, "Close map")))
             {
-                var homeBtn = buttons.FirstOrDefault(b => b.Label.TrimStart().StartsWith("Home:", StringComparison.OrdinalIgnoreCase));
+                var homeBtn = buttons.FirstOrDefault(b => LabelIs(b.Label, "Home") || b.Label.TrimStart().StartsWith("Home:", StringComparison.OrdinalIgnoreCase));
                 if (homeBtn.Sel != null) return ClickButton(homeBtn, "terraform: return to Home Base");
             }
             bool mapOpen = buttons.Any(b => LabelIs(b.Label, "Close map"));
