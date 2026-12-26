@@ -1004,6 +1004,10 @@ namespace GameDevTV.RTS.UI
                 case MainGameEventCardKind.StoryTurningPoint:
                     BuildStoryTurningPointContent(col, entry, siteName, choices);
                     break;
+                // HGW-357: radiation burial complaint
+                case MainGameEventCardKind.RegolithBurialComplaint:
+                    BuildRegolithBurialComplaintContent(col, entry, siteName, choices);
+                    break;
             }
 
             ApplyChoices(style, accent, choices);
@@ -1893,6 +1897,56 @@ namespace GameDevTV.RTS.UI
         }
 
         // HGW-344: branching multi-era storyline turning points & diverging follow-ups.
+        // HGW-357: Frostpunk 2-style complaint about skipping the radiation burial procedure.
+        void BuildRegolithBurialComplaintContent(MainGameColony col, MainGameDecisionWindowEntry entry, string siteName, List<ChoiceSpec> choices)
+        {
+            artImage.texture = LoadArt("event_art_colonists");
+            kickerText.text = "COLONIST COMPLAINT  ·  RADIATION SAFETY";
+            titleText.text = "BURY US UNDER THE REGOLITH";
+            siteText.text = MainGameUiText.SanitizeForTmp(siteName);
+            string what = col != null ? col.BurialComplaintSummary() : "the Starship and occupied buildings";
+            bodyText.text = MainGameUiText.SanitizeForTmp(
+                "Commander, the crew is angry. We keep putting off the strict radiation burial procedure: " + what
+                + " still stand exposed on the surface. Without a magnetic shield and a thick atmosphere, cosmic rays pass straight through the hulls and dome skins. "
+                + "People sleeping and working inside are soaking up the dose, and some are already feeling sick. Pile the Martian regolith over our shelters.");
+            int unburied = col != null ? col.UnburiedOccupiedTiles().Count : 0;
+            statusText.text = MainGameUiText.SanitizeForTmp(
+                $"Unburied occupied structures: {unburied}  ·  {(col != null ? col.RadiationShieldingLine() : "")}  ·  Cosmic-ray sickness cases: {(col != null ? col.CosmicSickTotal : 0)}  ·  Satisfaction: {(col != null ? col.Satisfaction : 0)}");
+            choices.Add(new ChoiceSpec
+            {
+                Label = "ORDER IMMEDIATE REGOLITH BURIAL",
+                Caption = "Burial crews start on the Starship first, then every unburied occupied building (Materials each). +2 Satisfaction.",
+                Interactable = true,
+                IsPrimary = true,
+                OnClick = () => ResolveBurialComplaintChoice(col, 0)
+            });
+            choices.Add(new ChoiceSpec
+            {
+                Label = "PROMISE BURIAL SOON",
+                Caption = $"Commit to burying them within about {(int)MainGameColony.BurialPromiseDays} days. -1 Satisfaction; they will ask again.",
+                Interactable = true,
+                IsPrimary = false,
+                OnClick = () => ResolveBurialComplaintChoice(col, 1)
+            });
+            choices.Add(new ChoiceSpec
+            {
+                Label = "DEFER THE PROCEDURE",
+                Caption = "Keep the crews on other work. -6 Satisfaction, and the exposure may make a colonist sick.",
+                Interactable = true,
+                IsDeferWarning = true,
+                OnClick = () => ResolveBurialComplaintChoice(col, 2)
+            });
+        }
+
+        void ResolveBurialComplaintChoice(MainGameColony col, int choice)
+        {
+            if (col == null) { CloseModal(releaseClock: true); return; }
+            if (col.ResolveBurialComplaint(choice, out string msg) && !string.IsNullOrEmpty(msg))
+                MainGameHUD.Instance?.PrependNote(msg);
+            col.CompleteOpenDecisionWindow(deferred: false);
+            CloseModal(releaseClock: true);
+        }
+
         void BuildStoryTurningPointContent(MainGameColony col, MainGameDecisionWindowEntry entry, string siteName, List<ChoiceSpec> choices)
         {
             var id = col != null ? col.PendingStoryEvent : MainGameStoryEventId.SovereigntyCharter;

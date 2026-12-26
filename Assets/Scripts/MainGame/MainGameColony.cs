@@ -766,6 +766,7 @@ namespace GameDevTV.RTS.MainGame
             cell.RepairApproved = false;
             cell.Bypassed = false;
             cell.BreakdownDecided = false;
+            ClearRegolithBurial(cell); // HGW-357
             OnReactorRemoved(id);
             MainGameCampLights.RemovePadLight(tile);
             StoryCheck(new List<string>());

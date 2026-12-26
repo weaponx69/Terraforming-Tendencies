@@ -35,6 +35,12 @@ namespace GameDevTV.RTS.MainGame
         public int BuiltEra;
         /// <summary>HGW-341: true once the 80% end-of-life warning has been logged.</summary>
         public bool EndOfLifeWarned;
+        /// <summary>HGW-357: buried under compacted Martian regolith (shielded from cosmic rays).</summary>
+        public bool RegolithBuried;
+        /// <summary>HGW-357: a burial crew is piling regolith on this structure.</summary>
+        public bool BurialOrdered;
+        /// <summary>HGW-357: crew-hours of regolith burial done so far.</summary>
+        public float BurialHoursDone;
     }
 
     public sealed class MainGameSite

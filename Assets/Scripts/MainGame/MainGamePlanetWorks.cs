@@ -2444,6 +2444,7 @@ namespace GameDevTV.RTS.MainGame
                 SimulatePlanetPhysicsYears(step, log, null, isTimeSkip: true);
                 AdvancePopulationYears(step, bits, log);
                 AdvanceCivilizationYears(step, bits, log, isTimeSkip: true);
+                AdvanceRegolithBurialYears(step, log); // HGW-357: burial crews and cosmic-ray exposure advance with skipped years
                 CheckWarmingDeadline(log);
                 CheckTerraformMilestones(log);
 

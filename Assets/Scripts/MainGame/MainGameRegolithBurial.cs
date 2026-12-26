@@ -1,0 +1,372 @@
+using System;
+using System.Collections.Generic;
+
+namespace GameDevTV.RTS.MainGame
+{
+    /// <summary>
+    /// HGW-357 (Brian approved 2026-12-26): bury the Starship and colonist-occupied buildings under Martian regolith
+    /// to shield colonists from cosmic rays / galactic radiation. Burial is a crew job that runs in continuous
+    /// real-time work hours (no shifts). Unburied occupied buildings stay exposed until the planetary magnetic
+    /// shield is online AND the atmosphere is thick enough, or Mars reaches Age V (Living World).
+    /// </summary>
+    public sealed partial class MainGameColony
+    {
+        /// <summary>Atmosphere (atm) that, together with the magnetic shield, cuts surface cosmic-ray dose enough.</summary>
+        public const float RadiationSafeAtmosphereAtm = 0.5f;
+        /// <summary>Burial crew: colonists assigned to the regolith burial detail (crew-hours per work hour).</summary>
+        public const float BurialCrewSize = 3f;
+        /// <summary>Exposed colony-days of dose before one more colonist falls sick with cosmic-ray exposure sickness.</summary>
+        public const float CosmicSickDoseDays = 30f;
+        /// <summary>Days of unburied exposure (after the terraform chapter starts) before colonists raise the burial complaint.</summary>
+        public const float BurialComplaintAfterDays = 12f;
+        public const float BurialPromiseDays = 20f;
+        public const float BurialDeferDays = 30f;
+
+        float cosmicDoseDays;
+        float burialExposedDays;
+        float burialComplaintDelayDays;
+        int burialComplaints;
+        int cosmicSickTotal;
+
+        public float CosmicDoseDays => cosmicDoseDays;
+        public int CosmicSickTotal => cosmicSickTotal;
+        public int BurialComplaints => burialComplaints;
+
+        /// <summary>Starship / Command Post and every building where colonists stay, sleep or work indoors.</summary>
+        public static bool IsColonistOccupiedBuilding(MainGameBuildingId id) =>
+            id == MainGameBuildingId.CommandPost || id == MainGameBuildingId.Habitat
+            || id == MainGameBuildingId.Greenhouse || id == MainGameBuildingId.Commons
+            || id == MainGameBuildingId.ScienceLab;
+
+        public static int BurialMaterialsCost(MainGameBuildingId id) => id switch
+        {
+            MainGameBuildingId.CommandPost => 8,
+            MainGameBuildingId.Habitat => 6,
+            _ => 4
+        };
+
+        /// <summary>Crew-hours to haul, pile and compact the regolith cover (3 crew: Starship ~12 work days, dome ~8).</summary>
+        public static float BurialCrewHoursTotal(MainGameBuildingId id) => id switch
+        {
+            MainGameBuildingId.CommandPost => 288f,
+            MainGameBuildingId.Habitat => 192f,
+            MainGameBuildingId.Commons => 168f,
+            _ => 144f
+        };
+
+        public bool RadiationShieldingEased =>
+            CurrentEra == MarsEra.LivingWorld || LivingPlanetWon
+            || (MagneticShieldOnline && PlanetAtmosphere + 1e-4f >= RadiationSafeAtmosphereAtm);
+
+        /// <summary>Cosmic rays are still hazardous for people living and working in unburied structures.</summary>
+        public bool CosmicRadiationHazardous => !RadiationShieldingEased;
+
+        public string RadiationShieldingLine()
+        {
+            if (CurrentEra == MarsEra.LivingWorld || LivingPlanetWon) return "Age V living world: open-sky living, burial no longer required";
+            if (MagneticShieldOnline && PlanetAtmosphere + 1e-4f >= RadiationSafeAtmosphereAtm)
+                return $"Magnetic shield online, air {PlanetAtmosphere:0.00} atm: cosmic-ray dose is low";
+            string shield = MagneticShieldOnline ? "magnetic shield online" : "no magnetic shield";
+            return $"Cosmic rays hazardous ({shield}, air {PlanetAtmosphere:0.000} atm)";
+        }
+
+        bool BurialTileValid(int tile, out MainGameTile t)
+        {
+            t = null;
+            if (tile < 0 || tile >= Board.Tiles.Count) return false;
+            t = Board.At(tile);
+            return t.Building != MainGameBuildingId.None && IsColonistOccupiedBuilding(t.Building);
+        }
+
+        public bool IsRegolithBuried(int tile) => BurialTileValid(tile, out var t) && t.RegolithBuried;
+
+        /// <summary>0..1 cover progress (1 when buried).</summary>
+        public float RegolithBurialProgress(int tile)
+        {
+            if (!BurialTileValid(tile, out var t)) return 0f;
+            if (t.RegolithBuried) return 1f;
+            if (!t.BurialOrdered) return 0f;
+            return Math.Clamp(t.BurialHoursDone / BurialCrewHoursTotal(t.Building), 0f, 1f);
+        }
+
+        public string BurialBuildingName(int tile)
+        {
+            if (tile < 0 || tile >= Board.Tiles.Count) return "";
+            var id = Board.At(tile).Building;
+            return id == MainGameBuildingId.CommandPost ? MainGameOutpostHub.HubName : MainGameData.Get(id).DisplayName;
+        }
+
+        public bool CanOrderRegolithBurial(int tile, out string why)
+        {
+            why = "";
+            if (!BurialTileValid(tile, out var t)) { why = "Only the Starship and buildings where colonists stay, sleep or work indoors can be buried."; return false; }
+            foreach (var s in Board.Sites) if (s.Tile == tile) { why = "Still under construction."; return false; }
+            if (t.RegolithBuried) { why = "Already buried under regolith."; return false; }
+            if (t.BurialOrdered) { why = "Burial crew already working."; return false; }
+            int cost = BurialMaterialsCost(t.Building);
+            int have = GetStock(MainGameResourceId.Minerals);
+            if (have < cost) { why = $"Needs {cost} Materials (have {have})."; return false; }
+            return true;
+        }
+
+        public bool TryOrderRegolithBurial(int tile, out string message)
+        {
+            if (!CanOrderRegolithBurial(tile, out message)) return false;
+            var t = Board.At(tile);
+            int cost = BurialMaterialsCost(t.Building);
+            TrySpendStock(MainGameResourceId.Minerals, cost);
+            t.BurialOrdered = true;
+            t.BurialHoursDone = 0f;
+            float days = BurialCrewHoursTotal(t.Building) / (BurialCrewSize * 8f);
+            message = $"Regolith burial crew ordered to {BurialBuildingName(tile)} (-{cost} Materials). About {Math.Ceiling(days)} work days to pile and compact the cover.";
+            return true;
+        }
+
+        public bool TryCancelRegolithBurial(int tile, out string message)
+        {
+            message = "";
+            if (!BurialTileValid(tile, out var t) || !t.BurialOrdered || t.RegolithBuried) { message = "No burial crew is working here."; return false; }
+            int refund = BurialMaterialsCost(t.Building);
+            AddStock(MainGameResourceId.Minerals, refund);
+            t.BurialOrdered = false;
+            t.BurialHoursDone = 0f;
+            message = $"Regolith burial of {BurialBuildingName(tile)} cancelled (+{refund} Materials).";
+            return true;
+        }
+
+        public string RegolithBurialStatusLine(int tile)
+        {
+            if (!BurialTileValid(tile, out var t)) return "";
+            string rad = RadiationShieldingLine();
+            if (t.RegolithBuried) return $"Buried under regolith: shielded from cosmic rays.\n<size=85%>{rad}</size>";
+            if (t.BurialOrdered)
+            {
+                float left = Math.Max(0f, BurialCrewHoursTotal(t.Building) - t.BurialHoursDone);
+                float days = left / (BurialCrewSize * 8f);
+                string wait = OutdoorWorkPaused ? " (crew sheltering)" : !ColonistsWorking ? " (crew stopped)" : "";
+                return $"Burial crew piling regolith: {Math.Round(RegolithBurialProgress(tile) * 100f)}% covered, about {Math.Max(1, Math.Ceiling(days))} work days left{wait}.\n<size=85%>{rad}</size>";
+            }
+            return (CosmicRadiationHazardous ? "Unburied: colonists inside are exposed to cosmic rays." : "Unburied (shielding no longer required).")
+                + $"\n<size=85%>{rad}</size>";
+        }
+
+        /// <summary>Tiles of finished occupied buildings that are not buried (this camp).</summary>
+        public List<int> UnburiedOccupiedTiles()
+        {
+            var list = new List<int>();
+            foreach (var t in Board.Tiles)
+            {
+                if (t.Building == MainGameBuildingId.None || !IsColonistOccupiedBuilding(t.Building) || t.RegolithBuried) continue;
+                bool site = false;
+                foreach (var s in Board.Sites) if (s.Tile == t.Index) { site = true; break; }
+                if (!site) list.Add(t.Index);
+            }
+            return list;
+        }
+
+        int BuriedOccupiedCount()
+        {
+            int n = 0;
+            foreach (var t in Board.Tiles)
+                if (t.Building != MainGameBuildingId.None && IsColonistOccupiedBuilding(t.Building) && t.RegolithBuried) n++;
+            return n;
+        }
+
+        /// <summary>Every work hour: burial crews pile regolith on each ordered building (continuous real time).</summary>
+        public void TickRegolithBurialWorkHour(List<string> log)
+        {
+            if (OutdoorWorkPaused || !ColonistsWorking) return;
+            float rate = BurialCrewSize * OutdoorStormBuildMult;
+            foreach (var t in Board.Tiles)
+            {
+                if (!t.BurialOrdered || t.RegolithBuried) continue;
+                if (t.Building == MainGameBuildingId.None || !IsColonistOccupiedBuilding(t.Building)) { t.BurialOrdered = false; t.BurialHoursDone = 0f; continue; }
+                t.BurialHoursDone += rate;
+                if (t.BurialHoursDone + 1e-3f < BurialCrewHoursTotal(t.Building)) continue;
+                CompleteBurial(t, log);
+            }
+        }
+
+        void CompleteBurial(MainGameTile t, List<string> log)
+        {
+            t.RegolithBuried = true;
+            t.BurialOrdered = false;
+            t.BurialHoursDone = BurialCrewHoursTotal(t.Building);
+            log?.Add($"{BurialBuildingName(t.Index)} is buried under compacted Martian regolith — shielded from cosmic rays.");
+        }
+
+        /// <summary>Every midnight: cosmic-ray dose for colonists in unburied occupied buildings, and the complaint clock.</summary>
+        public void TickRegolithBurialDay(List<string> log)
+        {
+            if (!TerraformChapterActive || ContractCancelled) return;
+            var unburied = UnburiedOccupiedTiles();
+            int buried = BuriedOccupiedCount();
+            int total = unburied.Count + buried;
+            if (!CosmicRadiationHazardous || total == 0 || unburied.Count == 0)
+            {
+                burialExposedDays = 0f;
+                cosmicDoseDays = Math.Max(0f, cosmicDoseDays - 0.5f);
+                return;
+            }
+            float frac = unburied.Count / (float)total;
+            burialExposedDays += 1f;
+            cosmicDoseDays += frac;
+            while (cosmicDoseDays >= CosmicSickDoseDays)
+            {
+                cosmicDoseDays -= CosmicSickDoseDays;
+                var pick = PickCosmicSickColonist();
+                if (pick == null) break;
+                if (pick.TrySetState(ColonistState.Sick, Week))
+                {
+                    pick.SickWeeksLeft = Math.Max(pick.SickWeeksLeft, CycleCount(1) * 2);
+                    cosmicSickTotal++;
+                    Satisfaction = Math.Clamp(Satisfaction - 2, 0, 100);
+                    log?.Add($"{pick.FirstName} has cosmic-ray exposure sickness — living and working in unburied structures ({unburied.Count} still unburied). Bury them under regolith.");
+                }
+            }
+        }
+
+        MainGameColonist PickCosmicSickColonist()
+        {
+            MainGameColonist pick = null;
+            foreach (var c in Roster)
+            {
+                if (c.State == ColonistState.Sick || c.State == ColonistState.Surveying) continue;
+                if (pick == null || c.Morale + c.PendingMorale < pick.Morale + pick.PendingMorale) pick = c;
+            }
+            return pick;
+        }
+
+        /// <summary>Multi-year Time Skip: real elapsed work hours for burial crews and real elapsed days of exposure.</summary>
+        public void AdvanceRegolithBurialYears(float years, List<string> log)
+        {
+            if (years <= 0f) return;
+            float workHours = years * MainGameWorksData.HoursPerYear * (8f / 24f);
+            int steps = Math.Max(1, (int)Math.Ceiling(workHours / 8f));
+            float per = workHours / steps;
+            for (int i = 0; i < steps; i++)
+            {
+                if (OutdoorWorkPaused || !ColonistsWorking) break;
+                foreach (var t in Board.Tiles)
+                {
+                    if (!t.BurialOrdered || t.RegolithBuried || !IsColonistOccupiedBuilding(t.Building)) continue;
+                    t.BurialHoursDone += BurialCrewSize * per;
+                    if (t.BurialHoursDone + 1e-3f >= BurialCrewHoursTotal(t.Building)) CompleteBurial(t, log);
+                }
+            }
+            int days = (int)Math.Floor(years * MainGameWorksData.HoursPerYear / 24f);
+            for (int d = 0; d < days; d++) TickRegolithBurialDay(log);
+            burialComplaintDelayDays = Math.Max(0f, burialComplaintDelayDays - days);
+        }
+
+        // ── Frostpunk 2-style burial complaint situation card ──
+
+        public bool BurialComplaintDue()
+        {
+            if (!TerraformChapterActive || ContractCancelled || !CosmicRadiationHazardous) return false;
+            if (burialComplaintDelayDays > 0f) return false;
+            if (burialExposedDays < BurialComplaintAfterDays) return false;
+            foreach (int tile in UnburiedOccupiedTiles())
+                if (!Board.At(tile).BurialOrdered) return true;
+            return false;
+        }
+
+        public string BurialComplaintSummary()
+        {
+            var un = UnburiedOccupiedTiles();
+            bool ship = false;
+            foreach (int t in un) if (Board.At(t).Building == MainGameBuildingId.CommandPost) ship = true;
+            string list = ship ? "the Starship" : "";
+            int others = un.Count - (ship ? 1 : 0);
+            if (others > 0) list += (list.Length > 0 ? " and " : "") + $"{others} occupied building{(others == 1 ? "" : "s")}";
+            return list.Length > 0 ? list : "no buildings";
+        }
+
+        /// <summary>0 = order immediate burial crews, 1 = promise burial soon, 2 = defer (satisfaction / sickness cost).</summary>
+        public bool ResolveBurialComplaint(int choice, out string outcome)
+        {
+            outcome = "";
+            burialComplaints++;
+            burialExposedDays = 0f;
+            if (choice == 0)
+            {
+                int started = 0, cost = 0;
+                var un = UnburiedOccupiedTiles();
+                un.Sort((a, b) => (Board.At(a).Building == MainGameBuildingId.CommandPost ? 0 : 1) - (Board.At(b).Building == MainGameBuildingId.CommandPost ? 0 : 1));
+                foreach (int tile in un)
+                {
+                    if (Board.At(tile).BurialOrdered) continue;
+                    if (!TryOrderRegolithBurial(tile, out _)) break;
+                    started++;
+                    cost += BurialMaterialsCost(Board.At(tile).Building);
+                }
+                burialComplaintDelayDays = BurialPromiseDays;
+                Satisfaction = Math.Clamp(Satisfaction + (started > 0 ? 2 : -2), 0, 100);
+                outcome = started > 0
+                    ? $"Burial crews ordered to {started} structure{(started == 1 ? "" : "s")} (-{cost} Materials). The colonists see the regolith crews at work (+2 Satisfaction)."
+                    : "No burial crew could start — not enough Materials. The colonists are unconvinced (-2 Satisfaction).";
+                return true;
+            }
+            if (choice == 1)
+            {
+                burialComplaintDelayDays = BurialPromiseDays;
+                Satisfaction = Math.Clamp(Satisfaction - 1, 0, 100);
+                outcome = $"You promised to bury the shelters soon (-1 Satisfaction). The colonists will hold you to it in about {(int)BurialPromiseDays} days.";
+                return true;
+            }
+            burialComplaintDelayDays = BurialDeferDays;
+            Satisfaction = Math.Clamp(Satisfaction - 6, 0, 100);
+            cosmicDoseDays += CosmicSickDoseDays * 0.5f;
+            var sick = PickCosmicSickColonist();
+            string sickText = "";
+            if (sick != null && sick.TrySetState(ColonistState.Sick, Week))
+            {
+                sick.SickWeeksLeft = Math.Max(sick.SickWeeksLeft, CycleCount(1) * 2);
+                cosmicSickTotal++;
+                sickText = $" {sick.FirstName} reports radiation sickness.";
+            }
+            outcome = $"You deferred the regolith burial procedure. Colonists feel ignored (-6 Satisfaction).{sickText}";
+            return true;
+        }
+
+        internal void CaptureRegolithBurial(MainGameColonySnapshot s)
+        {
+            s.cosmicDoseDays = cosmicDoseDays;
+            s.burialExposedDays = burialExposedDays;
+            s.burialComplaintDelayDays = burialComplaintDelayDays;
+            s.burialComplaints = burialComplaints;
+            s.cosmicSickTotal = cosmicSickTotal;
+        }
+
+        internal void RestoreRegolithBurial(MainGameColonySnapshot s)
+        {
+            cosmicDoseDays = Math.Max(0f, s.cosmicDoseDays);
+            burialExposedDays = Math.Max(0f, s.burialExposedDays);
+            burialComplaintDelayDays = Math.Max(0f, s.burialComplaintDelayDays);
+            burialComplaints = Math.Max(0, s.burialComplaints);
+            cosmicSickTotal = Math.Max(0, s.cosmicSickTotal);
+        }
+
+        /// <summary>Demolish: a new building on this tile starts unburied.</summary>
+        internal static void ClearRegolithBurial(MainGameTile t)
+        {
+            if (t == null) return;
+            t.RegolithBuried = false;
+            t.BurialOrdered = false;
+            t.BurialHoursDone = 0f;
+        }
+
+        // ── Verification driver (inert unless TT_HGW357_VERIFY_DIR is set; never used in normal play) ──
+        public void DebugFinishAllBurials()
+        {
+            foreach (var t in Board.Tiles)
+                if (t.BurialOrdered && !t.RegolithBuried) CompleteBurial(t, null);
+        }
+
+        public void DebugForceBurialComplaint()
+        {
+            burialExposedDays = BurialComplaintAfterDays + 1f;
+            burialComplaintDelayDays = 0f;
+        }
+    }
+}

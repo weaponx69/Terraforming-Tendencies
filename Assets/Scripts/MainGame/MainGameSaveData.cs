@@ -39,6 +39,10 @@ namespace GameDevTV.RTS.MainGame
         public float ageYears;
         public int builtEra;
         public bool endOfLifeWarned;
+        // HGW-357: regolith burial (cosmic-ray shielding). Older saves default to false / 0.
+        public bool regolithBuried;
+        public bool burialOrdered;
+        public float burialHoursDone;
     }
 
     [Serializable]
@@ -491,6 +495,12 @@ namespace GameDevTV.RTS.MainGame
         public MainGameChronicleSave chronicle;
         // HGW-338: bitmask of milestone FMV situation cards already shown. 0 in older saves = auto-seeded on restore.
         public int seenCutsceneFlags;
+        // HGW-357: cosmic-ray exposure dose and burial complaint clock. 0 in older saves.
+        public float cosmicDoseDays;
+        public float burialExposedDays;
+        public float burialComplaintDelayDays;
+        public int burialComplaints;
+        public int cosmicSickTotal;
     }
 
     /// <summary>One world building, so the map shows what the colony owns after a load.</summary>

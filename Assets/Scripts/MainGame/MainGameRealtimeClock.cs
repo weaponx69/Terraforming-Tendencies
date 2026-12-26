@@ -176,6 +176,7 @@ namespace GameDevTV.RTS.MainGame
                     else NoteShipFitWaiting(rtLog);
                     TickRepairsHour(rtLog);
                     TickResearchHour(rtLog);
+                    TickRegolithBurialWorkHour(rtLog); // HGW-357: regolith burial crews, continuous work hours
                     CreditRoleExperienceHour(rtLog); // Brian 2026-12-20: substitutes learn the role they cover
                 }
                 else if (HydroJobActive && TickShipFitsHour(rtLog)) finished = true; // HGW-233: hydro fit is a food build
@@ -190,7 +191,7 @@ namespace GameDevTV.RTS.MainGame
             }
             // PK item 44: the old weekly lump now runs continuously (hourly production, the colonist side at midnight).
             SettleProductionHour();
-            if (hourEnded == 23) SettleDay();
+            if (hourEnded == 23) { SettleDay(); TickRegolithBurialDay(rtLog); } // HGW-357: daily cosmic-ray dose
             return finished;
         }
 

@@ -269,6 +269,27 @@ namespace GameDevTV.RTS.UI
                     }, BuildingPicture(t.Building));
             }
 
+            // HGW-357: regolith burial of the Starship and colonist-occupied buildings (cosmic-ray shielding).
+            foreach (var t in colony.Board.Tiles)
+            {
+                if (t.Building == MainGameBuildingId.None || !MainGameColony.IsColonistOccupiedBuilding(t.Building)) continue;
+                int tileIdx = t.Index;
+                string bName = colony.BurialBuildingName(tileIdx);
+                string state = t.RegolithBuried ? "Buried under regolith"
+                    : t.BurialOrdered ? $"Burial crew working · {Mathf.RoundToInt(colony.RegolithBurialProgress(tileIdx) * 100f)}%"
+                    : colony.CosmicRadiationHazardous ? "Unburied · exposed to cosmic rays" : "Unburied";
+                int cost = MainGameColony.BurialMaterialsCost(t.Building);
+                bool can = colony.CanOrderRegolithBurial(tileIdx, out _);
+                string btnText = t.RegolithBuried ? "Buried" : t.BurialOrdered ? "In progress" : $"Bury under Regolith ({cost} Mat)";
+                MakeRow(buildingList, $"{bName} · {state}", !t.RegolithBuried && colony.CosmicRadiationHazardous, BuildingPicture(t.Building),
+                    new RowButton(btnText, can, 250f, () =>
+                    {
+                        if (colony.TryOrderRegolithBurial(tileIdx, out string note))
+                            MainGameHUD.Instance?.PrependNote(note);
+                        Rebuild(colony);
+                    }));
+            }
+
             // HGW-341: Era refurbishment & lifespan replacement for aging, worn-out, or older-era structures.
             foreach (var t in colony.Board.Tiles)
             {

@@ -134,7 +134,10 @@ namespace GameDevTV.RTS.MainGame
                     breakdownDecided = t.BreakdownDecided,
                     ageYears = t.AgeYears,
                     builtEra = t.BuiltEra,
-                    endOfLifeWarned = t.EndOfLifeWarned
+                    endOfLifeWarned = t.EndOfLifeWarned,
+                    regolithBuried = t.RegolithBuried,
+                    burialOrdered = t.BurialOrdered,
+                    burialHoursDone = t.BurialHoursDone
                 });
             }
             foreach (var site in Board.Sites)
@@ -201,6 +204,7 @@ namespace GameDevTV.RTS.MainGame
             CaptureReactorsInto(s);
             CaptureConnectPowerInto(s);
             CaptureRoundVoteInto(s);
+            CaptureRegolithBurial(s); // HGW-357
             CapturePrologueCargoInto(s);
             CaptureShipBattery(s);
             CaptureStormPower(s);
@@ -247,6 +251,9 @@ namespace GameDevTV.RTS.MainGame
                 t.AgeYears = Math.Max(0f, ts.ageYears);
                 t.BuiltEra = Math.Clamp(ts.builtEra, 0, (int)MarsEra.LivingWorld);
                 t.EndOfLifeWarned = ts.endOfLifeWarned;
+                t.RegolithBuried = ts.regolithBuried && t.Building != MainGameBuildingId.None;
+                t.BurialOrdered = ts.burialOrdered && !t.RegolithBuried && t.Building != MainGameBuildingId.None;
+                t.BurialHoursDone = t.BurialOrdered ? Math.Max(0f, ts.burialHoursDone) : 0f;
                 if (ts.trail) surveyTrailTiles.Add(index);
                 map[ts.index] = index;
             }
@@ -435,6 +442,7 @@ namespace GameDevTV.RTS.MainGame
                 Unlocked.Add(MainGameBuildingId.WasteRecycler);
             RestoreHydroFrom(s);
             RestoreCrewQuartersFrom(s);
+            RestoreRegolithBurial(s); // HGW-357
             RestoreReactorsFrom(s);
             RestoreConnectPowerFrom(s, Map);
             RestorePrologueCargoFrom(s);

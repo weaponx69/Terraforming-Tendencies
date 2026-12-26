@@ -31,7 +31,8 @@ namespace GameDevTV.RTS.MainGame
         RivalIntroduction = 19,  // first contact: who the rival is and why they clash
         MartianRebellion = 20,   // [SITE] Martian Autonomy Rebellion
         // HGW-344: branching multi-era storyline turning points & diverging follow-ups.
-        StoryTurningPoint = 21   // Martian Chronicle branching story card
+        StoryTurningPoint = 21,  // Martian Chronicle branching story card
+        RegolithBurialComplaint = 22 // HGW-357: colonists complain about skipped radiation burial procedure
     }
 
     /// <summary>HGW-313: early-warning situation cards (power / oxygen / water).</summary>
@@ -341,6 +342,7 @@ namespace GameDevTV.RTS.MainGame
             EvaluateExterminateSliceTriggers(); // M90/M91/M92
             EvaluateRivalArcTriggers(); // HGW-337: rival first contact + Martian Autonomy rebellion
             EvaluateStorylineTriggers(); // HGW-344: branching multi-era storylines
+            EvaluateRegolithBurialTrigger(); // HGW-357: radiation burial complaint
             PruneResolvedWindows();
         }
 
@@ -730,6 +732,24 @@ namespace GameDevTV.RTS.MainGame
             });
         }
 
+        /// <summary>HGW-357: colonists complain when the Starship / occupied buildings stay unburied while cosmic rays are hazardous.</summary>
+        void EvaluateRegolithBurialTrigger()
+        {
+            if (!BurialComplaintDue()) return;
+            int site = ActiveCampIndex;
+            if (HasWindowOfKindAnywhere(MainGameEventCardKind.RegolithBurialComplaint)) return;
+            if (openDecisionWindow != null && openDecisionWindow.Kind == MainGameEventCardKind.RegolithBurialComplaint) return;
+            EnqueueEventWindow(new MainGameDecisionWindowEntry
+            {
+                kind = (int)MainGameEventCardKind.RegolithBurialComplaint,
+                siteIndex = site,
+                siteName = SiteDisplayName(site),
+                hasDeadline = false,
+                priority = 2,
+                createdWeek = Week
+            });
+        }
+
         void EnqueueEventWindow(MainGameDecisionWindowEntry entry)
         {
             if (entry == null) return;
@@ -769,6 +789,7 @@ namespace GameDevTV.RTS.MainGame
             if (IsOutpostCrisis(e.Kind)) return OutpostCrisisStillValid(e);
             if (e.Kind == MainGameEventCardKind.RivalIntroduction || e.Kind == MainGameEventCardKind.MartianRebellion) return RivalArcWindowValid(e);
             if (e.Kind == MainGameEventCardKind.StoryTurningPoint) return StoryTurningPointWindowValid(e);
+            if (e.Kind == MainGameEventCardKind.RegolithBurialComplaint) return BurialComplaintDue();
             if (e.Kind == MainGameEventCardKind.Breakdown) return BreakdownStillPending(e);
             // HGW-313 early warnings live at the camp in view only; they close on their own once the problem is fixed.
             if (MainGameEarlyWarnings.IsEarlyWarning(e.Kind))
@@ -1023,6 +1044,7 @@ namespace GameDevTV.RTS.MainGame
             MainGameEventCardKind.RivalIntroduction => "Helios Extraction Combine first contact",
             MainGameEventCardKind.MartianRebellion => "Martian Autonomy Rebellion",
             MainGameEventCardKind.StoryTurningPoint => "Martian Chronicle turning point",
+            MainGameEventCardKind.RegolithBurialComplaint => "radiation burial complaint",
             MainGameEventCardKind.ColonistPetition => "colonist petition",
             MainGameEventCardKind.OutpostRaid => "rival sabotage attempt",
             MainGameEventCardKind.OutpostUnrest => "labor unrest",

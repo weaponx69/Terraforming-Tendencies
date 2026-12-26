@@ -84,6 +84,7 @@ namespace GameDevTV.RTS.UI.Containers
         private void Update()
         {
             PulseRepairSignoffButton();
+            TickRegolithBurialMenu(); // HGW-357
             if (!built || panelRt == null || !panelRt.gameObject.activeSelf) return;
 
             if (Keyboard.current != null && Keyboard.current.escapeKey.wasPressedThisFrame)
@@ -420,6 +421,7 @@ namespace GameDevTV.RTS.UI.Containers
             RefreshPowerRows(); // item 46
             RefreshThaw();
             RefreshRepairSignoff(); // repair sign-off
+            RefreshRegolithBurial(); // HGW-357
             RefreshCommandCenterRow(); // outpost Command Center
             RefreshProcessingRow(); // M83 Processing Selector
             RefreshCorporateCatalogRow(); // M87 Corporate Catalog
@@ -477,6 +479,7 @@ namespace GameDevTV.RTS.UI.Containers
             GameDevTV.RTS.UI.MainGameHUD.Instance?.PrependNote(message);
             RefreshThaw();
             RefreshRepairSignoff(); // repair sign-off
+            RefreshRegolithBurial(); // HGW-357
             RefreshCommandCenterRow(); // outpost Command Center
             RefreshProcessingRow(); // M83 Processing Selector
             RefreshCorporateCatalogRow(); // M87 Corporate Catalog
@@ -814,6 +817,7 @@ namespace GameDevTV.RTS.UI.Containers
 
             BuildPowerRows(panelGo.transform, font); // item 46: link, source picker, switch, priority, disconnect, panel
             BuildRepairSignoffRows(panelGo.transform, font); // repair sign-off
+            BuildRegolithBurialRows(panelGo.transform, font); // HGW-357 regolith burial
             BuildCommandCenterRow(panelGo.transform, font); // outpost Command Center
             BuildProcessingRow(panelGo.transform, font); // M83 Processing Selector
             BuildCorporateCatalogRow(panelGo.transform, font); // M87 Corporate Catalog
