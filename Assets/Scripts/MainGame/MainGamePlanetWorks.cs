@@ -2449,7 +2449,7 @@ namespace GameDevTV.RTS.MainGame
 
                 // HGW-342: outpost crises (raids, unrest, life-support emergencies), round events, petitions and rival
                 // contests advance with the skipped years; stop early so the player can intercede.
-                AdvanceOutpostCrisisHours(step * MainGameWorksData.HoursPerYear);
+                AdvanceOutpostCrisisHours(step * MainGameWorksData.HoursPerYear * 0.035f); // ~1 review per 2.5-3 yrs during multi-year skips so +5 Yr does not break every 0.25 yr
                 EvaluateAllSiteEventTriggers();
                 if (AnyCampCrisisPending(out string campCrisis))
                 {
