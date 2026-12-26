@@ -1856,6 +1856,13 @@ namespace GameDevTV.RTS.MainGame
             Debug.Log($"[MainGameController] {Colony.ActiveCamp.Def.Name}: laid {laid} extra ice pads.");
         }
 
+        /// <summary>HGW-358: board tile already registered for a cell (never mints a new tile).</summary>
+        public bool TryGetExistingTileAtCell(Vector2Int cell, out int index) => cellToIndex.TryGetValue(cell, out index);
+
+        /// <summary>HGW-358: board tile under a world point, only if that cell is already on the board.</summary>
+        public bool TryGetExistingTileIndex(Vector3 world, out int index) =>
+            cellToIndex.TryGetValue(ColonyTileGrid.WorldToCell(world), out index);
+
         public bool TryGetCell(int index, out Vector2Int cell)
         {
             if (index < 0 || index >= indexToCell.Count)

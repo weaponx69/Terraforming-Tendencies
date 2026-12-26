@@ -2704,3 +2704,11 @@ Display only: awards, goal order, unlocks and research locks unchanged. Slice 2 
 - **Situation card.** If burial keeps being put off, colonists raise **BURY US UNDER THE REGOLITH**: order immediate regolith burial, promise burial soon, or defer at a satisfaction and sickness cost.
 - **Visual.** A finished burial is a textured Martian regolith mound that caps over the Starship hull and occupied buildings, with a U-shaped entrance cut only on the outer exit side and a reinforced airlock portal at the cutout mouth.
 
+
+### Buildable camp / colony paths (HGW-358, approved 2026-12-26)
+- **Player action.** The **CAMP PATHS** button (right side of the screen) starts path placement mode. Left-click or drag across camp tiles to order graded, compacted regolith / sintered-stone paths that link the Starship, colony buildings and the buried airlock tunnel mouths. Right-click a path tile to cancel or pull it up (Materials refunded). Esc, right-click on empty ground, or the button again leaves the mode. Costs 1 Material per tile.
+- **Construction.** A 2-person path crew grades ordered tiles in the order they were laid, 6 crew-hours per tile, over continuous real work hours (never 7-day shifts). Time Skip advances the crew through the skipped years as a real time skip.
+- **Visual.** Terrain-conforming HDRP paving: a compacted pad on each tile, arms that meet neighbouring path tiles at the shared edge, and spurs into building doorways and the buried airlock tunnel mouths.
+- **Colonists.** Colonists prefer routes along built camp paths when the detour is no more than 45% longer, and walk 30% faster on built paths. Builder walks along paths are shortened the same way.
+- **Save.** Each tile stores `campPath`, `campPathOrdered`, `campPathHoursDone` and `campPathOrder` in the colony snapshot (old saves read as no paths).
+- **Buried airlock tunnels (HGW-357 follow-up, Brian 2026-12-26: "How do you get out of the starship when it's burried?").** The steel airlock tunnel now runs about 1.6–1.9 m past the outer regolith toe as a bunker-style entrance with side retaining walls, a roof slab, mouth posts and a hazard-ochre lintel, so the exit is clearly visible from the default camera and meets a camp path. The burial mound uses world-space box-projected UVs at terrain scale so the regolith texture no longer stretches or stripes on the slopes.

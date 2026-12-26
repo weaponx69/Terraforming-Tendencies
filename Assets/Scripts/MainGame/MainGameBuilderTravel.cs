@@ -23,7 +23,7 @@ namespace GameDevTV.RTS.MainGame
             if (!BuilderTravelEnabled || c == null) return 0f;
             int home = DotHomeTile(c);
             if (home < 0 || home == tile) return 0f;
-            return MainGameWalk.SecondsForTiles(Dist(home, tile));
+            return CampPathAdjustedWalkSeconds(home, tile, MainGameWalk.SecondsForTiles(Dist(home, tile))); // HGW-358: faster along built camp paths
         }
 
         void StampBuilderArrival(MainGameColonist c, int tile)

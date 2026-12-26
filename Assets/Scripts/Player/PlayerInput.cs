@@ -2937,6 +2937,8 @@ namespace GameDevTV.RTS.Player
                 return;
             }
 
+            // HGW-358: the Camp Paths tool owns world clicks while it is active.
+            if (GameDevTV.RTS.MainGame.MainGameCampPathToolUI.ModeActive) return;
             if (Mouse.current.leftButton.wasPressedThisFrame)
             {
                 HandleMouseDown();
@@ -3177,6 +3179,8 @@ namespace GameDevTV.RTS.Player
 
         private void HandleRightClick()
         {
+            // HGW-358: right-click removes paths / leaves path mode (handled by the Camp Paths tool).
+            if (GameDevTV.RTS.MainGame.MainGameCampPathToolUI.ModeActive) return;
             // PK item 28: right mouse is mouselook while riding along (no building menu / move order on release).
             // A tap that cancels placement is handled in MainGameSpectate (drag vs click).
             if (GameDevTV.RTS.MainGame.MainGameSpectate.IsActive || GameDevTV.RTS.UI.BuildingInteriorView.DirectInteriorCameraActive || GameDevTV.RTS.UI.MainGameShipView3D.DirectInteriorCameraActive) return;

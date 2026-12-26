@@ -14,6 +14,8 @@ namespace GameDevTV.RTS.MainGame
     public sealed class MainGameRegolithBurialVisuals : MonoBehaviour
     {
         public const string MoundName = "Regolith Burial Mound";
+        /// <summary>HGW-358: marker at the outer mouth of the protruding airlock tunnel (camp paths connect here).</summary>
+        public const string TunnelMouthName = "Airlock Tunnel Mouth";
         const float CheckSeconds = 0.5f;
         float nextCheck;
         readonly Dictionary<int, GameObject> mounds = new();
@@ -200,7 +202,8 @@ namespace GameDevTV.RTS.MainGame
                     float ca = Mathf.Cos(a), sa = Mathf.Sin(a);
                     float rx = (hx * 0.92f + skirt) * radial[j];
                     float rz = (hz * 0.92f + skirt) * radial[j];
-                    float lump = 1f + 0.07f * Mathf.Sin(a * 5f + 1.3f) + 0.045f * Mathf.Sin(a * 11f + 0.4f) + 0.03f * Mathf.Cos(a * 17f);
+                    // Gentle angular variation only: strong per-angle height scaling made radial ridges (stripes) from the apex.
+                    float lump = 1f + 0.02f * Mathf.Sin(a * 5f + 1.3f) + 0.012f * Mathf.Sin(a * 11f + 0.4f);
                     float y = groundLocalY + coverTop * rise[j] * lump - 0.03f;
                     float x = lc.x + along.x * (ca * rx) + perp.x * (sa * rz);
                     float z = lc.z + along.z * (ca * rx) + perp.z * (sa * rz);
@@ -246,6 +249,7 @@ namespace GameDevTV.RTS.MainGame
             mesh.RecalculateNormals();
             mesh.RecalculateBounds();
             mesh.RecalculateTangents();
+            ApplyWorldPlanarUvs(mesh, root);
             var go = new GameObject(MoundName);
             go.layer = root.gameObject.layer;
             go.transform.SetParent(root, false);
@@ -285,7 +289,7 @@ namespace GameDevTV.RTS.MainGame
             if (steelMat != null) return steelMat;
             steelMat = GameDevTV.RTS.Utilities.TTShader.CreateLit("RegolithBurialAirlockSteel");
             if (steelMat == null) return null;
-            var col = new Color(0.42f, 0.44f, 0.47f, 1f);
+            var col = new Color(0.66f, 0.67f, 0.68f, 1f);
             if (steelMat.HasProperty("_BaseColor")) steelMat.SetColor("_BaseColor", col);
             if (steelMat.HasProperty("_Color")) steelMat.SetColor("_Color", col);
             if (steelMat.HasProperty("_Metallic")) steelMat.SetFloat("_Metallic", 0.85f);
@@ -322,8 +326,11 @@ namespace GameDevTV.RTS.MainGame
             float c = Vector3.Dot(dir, along), sn = Vector3.Dot(dir, perp);
             float wallR = 1f / Mathf.Sqrt((c * c) / Mathf.Max(0.01f, hx * hx) + (sn * sn) / Mathf.Max(0.01f, hz * hz));
             float toeR = wallR * 0.92f + skirt;
-            // Seat the portal at the outer cutout mouth, not deep against the hull.
-            float endR = toeR + 0.25f / scaleXZ;
+            // Brian 2026-12-26 ("How do you get out of the starship when it's burried?"): the steel airlock tunnel
+            // runs out past the outer regolith toe as a bunker-style entrance (~1.8 m proud of the slope) so the
+            // exit is unmistakable from the default camera and meets a camp path cleanly.
+            float protrude = (ship ? 2.0f : 1.7f) * StarshipCommandPostMesh.WorldPerMeter / scaleXZ;
+            float endR = toeR + protrude;
             float startR = Mathf.Max(wallR * 0.72f, endR - (ship ? 3.4f : 2.2f) / scaleXZ);
             float length = Mathf.Max(0.5f, endR - startR);
             float midR = (startR + endR) * 0.5f;
@@ -359,11 +366,70 @@ namespace GameDevTV.RTS.MainGame
                 if (bm.HasProperty("_Metallic")) bm.SetFloat("_Metallic", 0.3f);
                 bmr.sharedMaterial = bm;
             }
-            // Threshold plate at ground level through the cutout.
+            // Threshold plate at ground level through the cutout and out to the tunnel mouth.
             Vector3 tp = lc + dir * midR;
             tp.y = groundY + 0.03f;
             SteelBox(mound, "Airlock Threshold", tp, rot, new Vector3(doorHalfWidth * 2f, 0.06f / scaleXZ, length));
+            // Roof slab over the protruding tunnel section (bunker roof), sitting on the retaining walls.
+            float roofT = 0.22f / scaleXZ;
+            float roofLen = Mathf.Min(length, (endR - toeR) + 1.2f / scaleXZ);
+            Vector3 rp = lc + dir * (endR - roofLen * 0.5f);
+            rp.y = groundY + wallH + roofT * 0.5f - 0.05f;
+            SteelBox(mound, "Airlock Tunnel Roof", rp, rot, new Vector3((doorHalfWidth + wallT) * 2f + wallT * 1.2f, roofT, roofLen));
+            // Outer portal frame at the tunnel mouth: side posts already formed by the walls, plus a lintel with the hazard band.
+            Vector3 op = lc + dir * (endR + 0.05f / scaleXZ);
+            op.y = groundY + wallH + lintelH * 0.5f - 0.05f;
+            SteelBox(mound, "Airlock Tunnel Mouth Lintel", op, rot, new Vector3((doorHalfWidth + wallT) * 2f + wallT * 1.6f, lintelH * 1.3f, 0.45f / scaleXZ));
+            var ob = SteelBox(mound, "Airlock Tunnel Mouth Band", op + Vector3.up * (lintelH * 0.75f), rot,
+                new Vector3((doorHalfWidth + wallT) * 2f + wallT * 1.7f, lintelH * 0.3f, 0.48f / scaleXZ));
+            if (bm != null) ob.GetComponent<MeshRenderer>().sharedMaterial = bm;
+            for (int s = -1; s <= 1; s += 2)
+            {
+                Vector3 pp = lc + dir * (endR + 0.05f / scaleXZ) + side * (s * (doorHalfWidth + wallT * 0.5f));
+                pp.y = groundY + (wallH + lintelH) * 0.5f - 0.05f;
+                SteelBox(mound, s < 0 ? "Airlock Mouth Post L" : "Airlock Mouth Post R", pp, rot, new Vector3(wallT * 1.4f, wallH + lintelH, 0.45f / scaleXZ));
+            }
+            var mouth = new GameObject(TunnelMouthName);
+            mouth.transform.SetParent(mound, false);
+            Vector3 mp = lc + dir * (endR + 0.3f / scaleXZ);
+            mp.y = groundY;
+            mouth.transform.localPosition = mp;
         }
-}
 
+        /// <summary>
+        /// World-space planar / box-projected UVs at terrain-like scale, split per triangle by dominant face axis, so the
+        /// regolith texture keeps an even grain on the slopes instead of stretching or striping radially.
+        /// </summary>
+        static void ApplyWorldPlanarUvs(Mesh mesh, Transform root)
+        {
+            const float tile = 0.35f; // texture repeats about every 2.9 m, matching the terrain grain
+            var v = mesh.vertices;
+            var tris = mesh.triangles;
+            var nv = new Vector3[tris.Length];
+            var nuv = new Vector2[tris.Length];
+            var nt = new int[tris.Length];
+            for (int i = 0; i < tris.Length; i += 3)
+            {
+                Vector3 a = root.TransformPoint(v[tris[i]]), b = root.TransformPoint(v[tris[i + 1]]), c = root.TransformPoint(v[tris[i + 2]]);
+                Vector3 n = Vector3.Cross(b - a, c - a);
+                float ax = Mathf.Abs(n.x), ay = Mathf.Abs(n.y), az = Mathf.Abs(n.z);
+                for (int k = 0; k < 3; k++)
+                {
+                    Vector3 w = k == 0 ? a : k == 1 ? b : c;
+                    nv[i + k] = v[tris[i + k]];
+                    Vector2 uv = ay >= ax && ay >= az ? new Vector2(w.x, w.z)
+                        : ax >= az ? new Vector2(w.z, w.y) : new Vector2(w.x, w.y);
+                    nuv[i + k] = uv * tile;
+                    nt[i + k] = i + k;
+                }
+            }
+            mesh.Clear();
+            mesh.vertices = nv;
+            mesh.uv = nuv;
+            mesh.triangles = nt;
+            mesh.RecalculateNormals();
+            mesh.RecalculateBounds();
+            mesh.RecalculateTangents();
+        }
+    }
 }

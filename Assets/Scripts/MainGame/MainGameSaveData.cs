@@ -43,6 +43,11 @@ namespace GameDevTV.RTS.MainGame
         public bool regolithBuried;
         public bool burialOrdered;
         public float burialHoursDone;
+        // HGW-358: buildable camp paths (old saves read false / 0).
+        public bool campPath;
+        public bool campPathOrdered;
+        public float campPathHoursDone;
+        public int campPathOrder;
     }
 
     [Serializable]

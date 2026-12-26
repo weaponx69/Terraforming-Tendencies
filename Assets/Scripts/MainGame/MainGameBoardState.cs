@@ -41,6 +41,14 @@ namespace GameDevTV.RTS.MainGame
         public bool BurialOrdered;
         /// <summary>HGW-357: crew-hours of regolith burial done so far.</summary>
         public float BurialHoursDone;
+        /// <summary>HGW-358: finished compacted camp path on this tile.</summary>
+        public bool CampPath;
+        /// <summary>HGW-358: the path crew is grading this tile.</summary>
+        public bool CampPathOrdered;
+        /// <summary>HGW-358: crew-hours of grading done so far.</summary>
+        public float CampPathHoursDone;
+        /// <summary>HGW-358: placement order stamp (path crew works tiles in the order laid).</summary>
+        public int CampPathOrder;
     }
 
     public sealed class MainGameSite

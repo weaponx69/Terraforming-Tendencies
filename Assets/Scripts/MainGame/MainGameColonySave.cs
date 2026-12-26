@@ -137,7 +137,11 @@ namespace GameDevTV.RTS.MainGame
                     endOfLifeWarned = t.EndOfLifeWarned,
                     regolithBuried = t.RegolithBuried,
                     burialOrdered = t.BurialOrdered,
-                    burialHoursDone = t.BurialHoursDone
+                    burialHoursDone = t.BurialHoursDone,
+                    campPath = t.CampPath,
+                    campPathOrdered = t.CampPathOrdered,
+                    campPathHoursDone = t.CampPathHoursDone,
+                    campPathOrder = t.CampPathOrder
                 });
             }
             foreach (var site in Board.Sites)
@@ -224,6 +228,7 @@ namespace GameDevTV.RTS.MainGame
             OutpostCommandCenterBuilt = s.outpostCommandCenterBuilt;
             var map = new Dictionary<int, int>();
             surveyTrailTiles.Clear();
+            campPathOrderCounter = 0; // HGW-358
             foreach (var ts in s.tiles)
             {
                 int index = tileFor != null ? tileFor(ts) : ts.index;
@@ -254,6 +259,11 @@ namespace GameDevTV.RTS.MainGame
                 t.RegolithBuried = ts.regolithBuried && t.Building != MainGameBuildingId.None;
                 t.BurialOrdered = ts.burialOrdered && !t.RegolithBuried && t.Building != MainGameBuildingId.None;
                 t.BurialHoursDone = t.BurialOrdered ? Math.Max(0f, ts.burialHoursDone) : 0f;
+                t.CampPath = ts.campPath;
+                t.CampPathOrdered = ts.campPathOrdered && !ts.campPath;
+                t.CampPathHoursDone = t.CampPathOrdered ? Math.Max(0f, ts.campPathHoursDone) : (t.CampPath ? CampPathCrewHoursPerTile : 0f);
+                t.CampPathOrder = ts.campPathOrder;
+                if (t.CampPathOrder > campPathOrderCounter) campPathOrderCounter = t.CampPathOrder;
                 if (ts.trail) surveyTrailTiles.Add(index);
                 map[ts.index] = index;
             }

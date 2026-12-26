@@ -440,7 +440,7 @@ namespace GameDevTV.RTS.MainGame
                 if (d.Progress >= 1f || d.LiftWay >= 0) continue;
                 if (!SteerWalk(d, dt, out Vector3 p))
                 {
-                    d.Progress = Mathf.Min(1f, d.Progress + dt / d.Duration);
+                    d.Progress = Mathf.Min(1f, d.Progress + dt / d.Duration * MainGameCampPathVisuals.SpeedMultiplierAt(d.T.position)); // HGW-358
                     p = Vector3.Lerp(d.From, d.To, d.Progress);
                 }
                 d.T.position = p;
@@ -1155,10 +1155,75 @@ namespace GameDevTV.RTS.MainGame
                 GameDevTV.RTS.Units.StarshipCommandPostMesh.RouteAroundHull(steerCp, from, d.To, d.Via,
                     GameDevTV.RTS.Units.StarshipCommandPostMesh.RouteClearWorld, visualFootprint: true);
             RouteAroundBuildings(from, d.To, d.Via); // PK 56: detour round building footprints too, not just the hull
+            if (PreferCampPaths(from, d.To, d.Via)) RouteAroundBuildings(from, d.To, d.Via); // HGW-358: colonists prefer built camp paths
             // Walk time matches the detour (PK 41/42B), not the straight chord — otherwise SteerGiveUp cuts through the ship.
             float pace = d.PendingEnter ? Mathf.Clamp(d.BrainPace, 0.5f, 1f) : 1f;
             float remain = RouteFlatLength(from, d.Via, d.To) / (VisualWalkSpeed * pace);
             d.Duration = Mathf.Max(0.4f, d.SteerT + remain);
+        }
+
+        /// <summary>
+        /// HGW-358: path preference. If built camp paths near the start and the goal are joined by a path chain, and
+        /// walking start → path → goal is no more than 45% longer than the planned route, route along the paths.
+        /// </summary>
+        bool PreferCampPaths(Vector3 from, Vector3 to, List<Vector3> via)
+        {
+            var ctrl = MainGameController.Instance;
+            var col = ctrl != null ? ctrl.Colony : null;
+            if (col == null || col.BuiltCampPathCount() == 0) return false;
+            if (!ctrl.TryGetExistingTileIndex(from, out int a) || !ctrl.TryGetExistingTileIndex(to, out int b) || a == b) return false;
+            int entry = NearestPathTile(ctrl, col, a, 2);
+            int exit = NearestPathTile(ctrl, col, b, 2);
+            if (entry < 0 || exit < 0) return false;
+            var chain = PathChain(col, entry, exit);
+            if (chain == null || chain.Count == 0) return false;
+            var cand = new List<Vector3>();
+            foreach (int t in chain)
+                if (MainGameCampPathVisuals.TryTileCenter(ctrl, t, out Vector3 c)) { c.y = from.y; cand.Add(c); }
+            if (cand.Count == 0) return false;
+            float planned = RouteFlatLength(from, via, to);
+            float routed = RouteFlatLength(from, cand, to);
+            if (routed > planned * 1.45f + 0.5f) return false;
+            via.Clear();
+            via.AddRange(cand);
+            return true;
+        }
+
+        static int NearestPathTile(MainGameController ctrl, MainGameColony col, int tile, int maxDist)
+        {
+            int best = -1, bestD = int.MaxValue;
+            foreach (var t in col.Board.Tiles)
+            {
+                if (!t.CampPath) continue;
+                int dd = col.Dist(tile, t.Index);
+                if (dd <= maxDist && dd < bestD) { bestD = dd; best = t.Index; }
+            }
+            return best;
+        }
+
+        static List<int> PathChain(MainGameColony col, int start, int goal)
+        {
+            var prev = new Dictionary<int, int> { [start] = -1 };
+            var q = new Queue<int>();
+            q.Enqueue(start);
+            var nb = new List<int>();
+            while (q.Count > 0)
+            {
+                int u = q.Dequeue();
+                if (u == goal) break;
+                col.CampPathNeighbors(u, nb);
+                foreach (int v in nb)
+                {
+                    if (!col.HasCampPath(v) || prev.ContainsKey(v)) continue;
+                    prev[v] = u;
+                    q.Enqueue(v);
+                }
+            }
+            if (!prev.ContainsKey(goal)) return null;
+            var chain = new List<int>();
+            for (int c = goal; c >= 0; c = prev[c]) chain.Add(c);
+            chain.Reverse();
+            return chain;
         }
 
         const float BuildingClearUnits = MainGameWalkSteering.BodyRadiusUnits + 0.14f;
@@ -1391,6 +1456,7 @@ namespace GameDevTV.RTS.MainGame
             bool onVia = d.ViaAt < d.Via.Count;
             Vector3 target = onVia ? d.Via[d.ViaAt] : d.To;
             float step = VisualWalkSpeed * dt * (d.PendingEnter ? d.BrainPace : 1f); // PK 42C: own pace on their own walk aboard only
+            step *= MainGameCampPathVisuals.SpeedMultiplierAt(pos); // HGW-358: faster on built camp paths
             if (d.SteerGiveUp)
             {
                 // PK 56: hurrying still steers round the hull and building footprints (it used to cut straight through buildings).

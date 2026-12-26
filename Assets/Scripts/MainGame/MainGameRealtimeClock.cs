@@ -177,6 +177,7 @@ namespace GameDevTV.RTS.MainGame
                     TickRepairsHour(rtLog);
                     TickResearchHour(rtLog);
                     TickRegolithBurialWorkHour(rtLog); // HGW-357: regolith burial crews, continuous work hours
+                    TickCampPathWorkHour(rtLog); // HGW-358: camp path crew grades ordered tiles, continuous work hours
                     CreditRoleExperienceHour(rtLog); // Brian 2026-12-20: substitutes learn the role they cover
                 }
                 else if (HydroJobActive && TickShipFitsHour(rtLog)) finished = true; // HGW-233: hydro fit is a food build

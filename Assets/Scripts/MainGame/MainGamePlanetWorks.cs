@@ -2445,6 +2445,7 @@ namespace GameDevTV.RTS.MainGame
                 AdvancePopulationYears(step, bits, log);
                 AdvanceCivilizationYears(step, bits, log, isTimeSkip: true);
                 AdvanceRegolithBurialYears(step, log); // HGW-357: burial crews and cosmic-ray exposure advance with skipped years
+                AdvanceCampPathYears(step, log); // HGW-358: camp path crews keep grading through skipped years
                 CheckWarmingDeadline(log);
                 CheckTerraformMilestones(log);
 
