@@ -766,6 +766,45 @@ namespace GameDevTV.RTS.MainGame
         }
 
         /// <summary>Part C: one work hour of repairs (real-time clock).</summary>
+
+        /// <summary>
+        /// A crew repair restores storm/hazard damage. A worn-out building (AgeYears past its lifespan)
+        /// comes back only if it is refurbished, which resets structural age. Ordinary repair left AgeYears
+        /// past the lifespan, so the next lifespan tick broke it again and late-game GHG factories and
+        /// power cables stayed offline.
+        /// </summary>
+        void CompleteCrewRepair(MainGameTile t, List<MainGameColonist> crew, bool wasBypassed, List<string> log)
+        {
+            string bname = MainGameData.Get(t.Building).DisplayName;
+            bool wornOut = t.Building != MainGameBuildingId.CommandPost
+                && t.AgeYears + 0.0001f >= EffectiveLifespanYears(t);
+            if (wornOut)
+            {
+                if (TryRefurbishBuilding(t.Index, out string refurbMsg))
+                {
+                    t.RepairApproved = false;
+                    t.BreakdownDecided = false;
+                    log?.Add($"{NameList(crew)} refurbished the worn-out {bname}. {refurbMsg}");
+                }
+                else
+                {
+                    t.Broken = true;
+                    t.RepairLeft = 0;
+                    t.RepairApproved = false;
+                    log?.Add($"The {bname} is worn out and needs refurbishment before it can stay online. {refurbMsg}");
+                }
+                return;
+            }
+            t.Broken = false;
+            t.BrokenBy = 0;
+            t.RepairApproved = false;
+            t.Bypassed = false;
+            t.BreakdownDecided = false;
+            log?.Add(wasBypassed
+                ? $"{NameList(crew)} fully repaired the jury-rigged {bname}. It is back to full output."
+                : $"{NameList(crew)} repaired the {bname}. It is back online.");
+        }
+
         void TickRepairsHour(List<string> log)
         {
             if (OutdoorWorkPaused) return;
@@ -779,14 +818,7 @@ namespace GameDevTV.RTS.MainGame
                 t.RepairLeft = Math.Max(0, t.RepairLeft - rate);
                 if (t.RepairLeft > 0) continue;
                 bool wasBypassed = t.Bypassed;
-                t.Broken = false;
-                t.BrokenBy = 0;
-                t.RepairApproved = false;
-                t.Bypassed = false;
-                t.BreakdownDecided = false;
-                log?.Add(wasBypassed
-                    ? $"{NameList(crew)} fully repaired the jury-rigged {MainGameData.Get(t.Building).DisplayName}. It is back to full output."
-                    : $"{NameList(crew)} repaired the {MainGameData.Get(t.Building).DisplayName}. It is back online.");
+                CompleteCrewRepair(t, crew, wasBypassed, log);
             }
         }
 
@@ -818,12 +850,7 @@ namespace GameDevTV.RTS.MainGame
                 t.RepairLeft = Math.Max(0, t.RepairLeft - rate * MainGameData.QuickRepairCrewHours);
                 if (t.RepairLeft == 0)
                 {
-                    t.Broken = false;
-                    t.BrokenBy = 0;
-                    t.RepairApproved = false;
-                    t.Bypassed = false;
-                    t.BreakdownDecided = false;
-                    log?.Add($"{NameList(crew)} repaired the {bname}. It is back online.");
+                    CompleteCrewRepair(t, crew, t.Bypassed, log);
                 }
                 else
                     log?.Add($"{NameList(crew)} repairing the {bname} — {t.RepairLeft} crew-hours left.");
