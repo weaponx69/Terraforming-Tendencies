@@ -1188,6 +1188,8 @@ namespace GameDevTV.RTS.Diagnostics
             }
             bool needMoreTerraformTech = polarCol != null && polarCol.Research != null && (
                 !polarCol.Research.IsUnlocked(MainGameResearchId.OrbitalEngineering)
+                || !polarCol.Research.IsUnlocked(MainGameResearchId.NanorodAerosols)
+                || !polarCol.Research.IsUnlocked(MainGameResearchId.MicrobeSeeding)
                 || !polarCol.Research.IsUnlocked(MainGameResearchId.SoilTreatment)
                 || !polarCol.Research.IsUnlocked(MainGameResearchId.OutdoorCrops)
                 || !polarCol.Research.IsUnlocked(MainGameResearchId.AutonomousFlatbed)
@@ -1208,11 +1210,22 @@ namespace GameDevTV.RTS.Diagnostics
                 }
                 // Sweep all the way back to page 1 first, then forward, so a 15+ card hand never stalls mid-way.
                 var moreR = buttons.FirstOrDefault(b => Regex.IsMatch(b.Label, @"more\s*>>", RegexOptions.IgnoreCase));
-                var backR = buttons.FirstOrDefault(b => Regex.IsMatch(b.Label, @"back", RegexOptions.IgnoreCase) && b.Pos.y < Screen.height * 0.35f);
-                if (!researchPagingForward && backR.Sel != null && researchPageTries < 20)
-                { researchPageTries++; return ClickButton(backR, "page the hand looking for the Research card"); }
+                var backR = buttons.FirstOrDefault(b => Regex.IsMatch(b.Label, @"<<|back", RegexOptions.IgnoreCase) && b.Pos.y < Screen.height * 0.45f);
+                if (!researchPagingForward && researchPageTries < 24)
+                {
+                    if (backR.Sel != null)
+                    { researchPageTries++; return ClickButton(backR, "page the hand looking for the Research card"); }
+                    // If HandMoreLeft is active but momentarily covered by the waking timeline bar, nudge it directly so we reach page 1.
+                    var leftSel = Selectable.allSelectablesArray.FirstOrDefault(s => s != null && s.isActiveAndEnabled && s.IsInteractable() && s.gameObject.name == "HandMoreLeft");
+                    if (leftSel is Button leftBtn)
+                    {
+                        researchPageTries++;
+                        leftBtn.onClick.Invoke();
+                        return McpWait(0.15f);
+                    }
+                }
                 researchPagingForward = true;
-                if (moreR.Sel != null && researchPageTries < 36)
+                if (moreR.Sel != null && researchPageTries < 44)
                 { researchPageTries++; return ClickButton(moreR, "page the hand looking for the Research card"); }
                 researchPageTries = 0;
                 researchPagingForward = false;
