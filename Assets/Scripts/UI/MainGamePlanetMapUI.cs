@@ -52,6 +52,13 @@ namespace GameDevTV.RTS.UI
         TextMeshProUGUI railLabel;
         Transform mapOverlayRoot;
         readonly List<GameObject> mapOverlayObjects = new();
+        // Visual city lights & urban glow around founded sectors on the Planet Map.
+        Transform cityLightsBackRoot;
+        Transform cityLightsFrontRoot;
+        readonly List<GameObject> cityLightObjects = new();
+        int cityLightsSignature = int.MinValue;
+        static Sprite cityGlowSprite;
+        static Sprite cityNodeSprite;
         // PR B continuous time: convoy dots glide every frame along their route.
         readonly List<(RectTransform dot, MainGameSupplyConvoy convoy, Vector2 from, Vector2 to)> convoyDots = new();
         int overlayConvoyCount = -1;
@@ -460,6 +467,7 @@ namespace GameDevTV.RTS.UI
             metersText.text = MainGameUiText.SanitizeForTmp(
                 $"Year {c.Year} · Air {c.PlanetAtmosphere:0.000} atm · O2 {c.PlanetOxygen:0.00}% ({(c.Breathable ? "breathable" : "not breathable")}) · Temp {c.PlanetTemperature:0.0}°C · Water {c.PlanetWater:0.0}% · Soil {c.SoilCleaned:0.0}% · Plants {c.PlantCover:0.0}% · Shield {(c.MagneticShieldOnline ? "ON" : "OFF")}");
             RefreshLook(c);
+            RefreshCityLights(c);
             int foundedCamps = c.FoundedCampCount;
             if (mapTitle != null)
             {
@@ -493,7 +501,10 @@ namespace GameDevTV.RTS.UI
                     : c.WhyCannotFoundCamp(i).StartsWith("Too far") ? "Unexplored · too far"
                     : !c.HasVehicle(MainGameColony.VehicleFor(i)) ? $"Unclaimed · needs {MainGameColony.VehicleName(MainGameColony.VehicleFor(i))}"
                     : "Unclaimed · can found";
-                tiles[i].label.text = MainGameUiText.SanitizeForTmp($"<b>{def.Name}</b>\n{MainGamePlanetData.SpecialtyName(def.Specialty)}\n<size=80%>{claimTag}{status}</size>");
+                string urbanTag = s.Founded && (s.SettlementPopulation >= 100 || s.CivicDistricts > 0)
+                    ? $" · <color=#FFD67A>{MainGameEraData.FormatPopulation(s.SettlementPopulation)} pop{(s.CivicDistricts > 0 ? $" · {s.CivicDistricts} dist" : "")}</color>"
+                    : "";
+                tiles[i].label.text = MainGameUiText.SanitizeForTmp($"<b>{def.Name}</b>\n{MainGamePlanetData.SpecialtyName(def.Specialty)}\n<size=80%>{claimTag}{status}{urbanTag}</size>");
                 var baseCol = SpecialtyColor(def.Specialty);
                 // Green-end pass: land tiles go green with the planet's look; polar tiles stay icy.
                 if (def.Specialty != MainGameSectorSpecialty.PolarIce && def.Specialty != MainGameSectorSpecialty.HomeCamp)
@@ -1076,6 +1087,167 @@ namespace GameDevTV.RTS.UI
             mapOverlayObjects.Add(line);
         }
 
+
+        /// <summary>Warm golden-amber city-light halos &amp; satellite clusters on founded sectors, scaling with SettlementPopulation &amp; CivicDistricts.</summary>
+        void RefreshCityLights(MainGameColony c)
+        {
+            if (cityLightsBackRoot == null || c == null || c.PlanetSectors == null) return;
+
+            int sig = 23;
+            for (int i = 0; i < c.PlanetSectors.Count; i++)
+            {
+                var s = c.PlanetSectors[i];
+                long pop = s.Founded ? Math.Max(s.SettlementPopulation, c.CampCrewCount(i)) : 0;
+                int popBucket = pop >= 100_000 ? 6 : pop >= 25_000 ? 5 : pop >= 5_000 ? 4 : pop >= 1_000 ? 3 : pop >= 100 ? 2 : pop > 0 ? 1 : 0;
+                sig = sig * 31 + (s.Founded ? 1 : 0);
+                sig = sig * 31 + popBucket;
+                sig = sig * 31 + s.CivicDistricts;
+            }
+            if (sig == cityLightsSignature && cityLightObjects.Count > 0) return;
+            cityLightsSignature = sig;
+
+            for (int i = 0; i < cityLightObjects.Count; i++)
+                if (cityLightObjects[i] != null) Destroy(cityLightObjects[i]);
+            cityLightObjects.Clear();
+
+            EnsureCityLightSprites();
+
+            const float halfW = 544f;
+            const float halfH = 178f;
+
+            for (int i = 0; i < c.PlanetSectors.Count && i < MainGamePlanetData.Sectors.Length; i++)
+            {
+                var s = c.PlanetSectors[i];
+                if (!s.Founded) continue;
+
+                long pop = Math.Max(s.SettlementPopulation, c.CampCrewCount(i));
+                int districts = Math.Max(0, s.CivicDistricts);
+                Vector2 center = MainGamePlanetData.Sectors[i].MapPos;
+
+                // Determine visual scale: outpost (<100), town (100-5k), city/metropolis (5k-100k+ / multiple districts)
+                float tier01;
+                int nodeCount;
+                Vector2 haloSize;
+                float haloAlpha;
+                if (pop < 100 && districts == 0)
+                {
+                    tier01 = 0.12f;
+                    nodeCount = 4;
+                    haloSize = new Vector2(330f, 138f);
+                    haloAlpha = 0.34f;
+                }
+                else if (pop < 5_000 && districts < 6)
+                {
+                    float t = Mathf.Clamp01(Mathf.Log10(Mathf.Max(100f, pop) / 100f) / Mathf.Log10(50f));
+                    tier01 = Mathf.Lerp(0.28f, 0.58f, t);
+                    nodeCount = Mathf.RoundToInt(Mathf.Lerp(10f, 20f, t)) + Mathf.Min(6, districts);
+                    haloSize = new Vector2(Mathf.Lerp(355f, 410f, t), Mathf.Lerp(158f, 198f, t));
+                    haloAlpha = Mathf.Lerp(0.46f, 0.62f, t);
+                }
+                else
+                {
+                    float popLog = Mathf.Clamp01((Mathf.Log10(Mathf.Max(5_000f, pop)) - 3.7f) / 2.3f);
+                    float distFrac = Mathf.Clamp01(districts / 40f);
+                    float t = Mathf.Clamp01(Mathf.Max(popLog, distFrac));
+                    tier01 = Mathf.Lerp(0.65f, 1.0f, t);
+                    nodeCount = Mathf.RoundToInt(Mathf.Lerp(24f, 48f, t));
+                    haloSize = new Vector2(Mathf.Lerp(430f, 540f, t), Mathf.Lerp(210f, 275f, t));
+                    haloAlpha = Mathf.Lerp(0.66f, 0.84f, t);
+                }
+
+                // Soft wide outer amber urban glow behind the sector tile
+                SpawnCityGlow(cityLightsBackRoot, $"CityHaloOuter_{i}", center, haloSize,
+                    new Color(1.00f, 0.64f, 0.18f, haloAlpha * 0.68f), cityGlowSprite);
+                // Brighter warm golden inner core halo
+                SpawnCityGlow(cityLightsBackRoot, $"CityHaloInner_{i}", center, haloSize * 0.78f,
+                    new Color(1.00f, 0.82f, 0.36f, haloAlpha * 0.82f), cityGlowSprite);
+
+                // Deterministic radiating satellite city-light nodes around the sector perimeter and out across Mars
+                uint seed = (uint)(i * 2654435761u ^ 0x51A7F3u);
+                for (int n = 0; n < nodeCount; n++)
+                {
+                    float ang = NextCityFloat(ref seed) * Mathf.PI * 2f;
+                    float spread = Mathf.Lerp(0.15f, 1.0f, Mathf.Pow(NextCityFloat(ref seed), 0.75f));
+                    float rx = Mathf.Lerp(148f, haloSize.x * 0.50f, spread);
+                    float ry = Mathf.Lerp(55f, haloSize.y * 0.50f, spread);
+
+                    float clusterJitter = (NextCityFloat(ref seed) - 0.5f) * 18f * tier01;
+                    Vector2 pos = new Vector2(
+                        Mathf.Clamp(center.x + Mathf.Cos(ang) * rx + clusterJitter, -halfW, halfW),
+                        Mathf.Clamp(center.y + Mathf.Sin(ang) * ry + clusterJitter * 0.6f, -halfH, halfH));
+
+                    float sz = Mathf.Lerp(4.5f, 11.5f, (1f - spread * 0.55f) * tier01) * (0.75f + NextCityFloat(ref seed) * 0.55f);
+                    Color nodeCol = Color.Lerp(
+                        new Color(1.00f, 0.89f, 0.54f, 0.96f),
+                        new Color(1.00f, 0.66f, 0.22f, 0.84f),
+                        spread);
+
+                    Transform layer = (n % 4 == 0 && spread < 0.35f && cityLightsFrontRoot != null)
+                        ? cityLightsFrontRoot
+                        : cityLightsBackRoot;
+                    SpawnCityGlow(layer, $"CityNode_{i}_{n}", pos, new Vector2(sz, sz), nodeCol, cityNodeSprite);
+                }
+            }
+        }
+
+        void SpawnCityGlow(Transform parent, string name, Vector2 anchoredPos, Vector2 size, Color color, Sprite sprite)
+        {
+            var go = new GameObject(name, typeof(RectTransform), typeof(Image));
+            go.transform.SetParent(parent, false);
+            var rt = go.GetComponent<RectTransform>();
+            rt.anchorMin = rt.anchorMax = rt.pivot = new Vector2(0.5f, 0.5f);
+            rt.anchoredPosition = anchoredPos;
+            rt.sizeDelta = size;
+            var img = go.GetComponent<Image>();
+            img.sprite = sprite;
+            img.color = color;
+            img.raycastTarget = false;
+            cityLightObjects.Add(go);
+        }
+
+        static void EnsureCityLightSprites()
+        {
+            if (cityGlowSprite == null)
+                cityGlowSprite = CreateRadialSprite(64, power: 2.15f);
+            if (cityNodeSprite == null)
+                cityNodeSprite = CreateRadialSprite(16, power: 1.45f);
+        }
+
+        static Sprite CreateRadialSprite(int size, float power)
+        {
+            var tex = new Texture2D(size, size, TextureFormat.RGBA32, false)
+            {
+                name = $"CityLightRadial_{size}",
+                wrapMode = TextureWrapMode.Clamp,
+                filterMode = FilterMode.Bilinear
+            };
+            float half = (size - 1) * 0.5f;
+            var pixels = new Color32[size * size];
+            for (int y = 0; y < size; y++)
+            {
+                for (int x = 0; x < size; x++)
+                {
+                    float dx = (x - half) / half;
+                    float dy = (y - half) / half;
+                    float d = Mathf.Sqrt(dx * dx + dy * dy);
+                    float a = d >= 1f ? 0f : Mathf.Pow(1f - d, power);
+                    byte ab = (byte)Mathf.Clamp(Mathf.RoundToInt(a * 255f), 0, 255);
+                    pixels[y * size + x] = new Color32(255, 255, 255, ab);
+                }
+            }
+            tex.SetPixels32(pixels);
+            tex.Apply(false, true);
+            return Sprite.Create(tex, new Rect(0, 0, size, size), new Vector2(0.5f, 0.5f), 100f);
+        }
+
+        static float NextCityFloat(ref uint s)
+        {
+            s ^= s << 13;
+            s ^= s >> 17;
+            s ^= s << 5;
+            return (s & 0x00FFFFFFu) / 16777216f;
+        }
+
         /// <summary>Visible change (phase 6): the disc greens, the caps shrink as CO2 and ice go, and a sea fills the low south.</summary>
         void RefreshLook(MainGameColony c)
         {
@@ -1269,6 +1441,12 @@ namespace GameDevTV.RTS.UI
             ort.anchorMin = Vector2.zero; ort.anchorMax = Vector2.one; ort.offsetMin = ort.offsetMax = Vector2.zero;
             mapOverlayRoot = overlayGo.transform;
 
+            var cityBackGo = new GameObject("CityLightsBack", typeof(RectTransform));
+            cityBackGo.transform.SetParent(map.transform, false);
+            var cbrt = cityBackGo.GetComponent<RectTransform>();
+            cbrt.anchorMin = Vector2.zero; cbrt.anchorMax = Vector2.one; cbrt.offsetMin = cbrt.offsetMax = Vector2.zero;
+            cityLightsBackRoot = cityBackGo.transform;
+
             var c = Colony;
             for (int i = 0; i < MainGamePlanetData.Sectors.Length; i++)
             {
@@ -1319,6 +1497,12 @@ namespace GameDevTV.RTS.UI
                 barGo.SetActive(false);
                 rivalBars.Add((barGo, fillRt, fillImg, barLbl));
             }
+
+            var cityFrontGo = new GameObject("CityLightsFront", typeof(RectTransform));
+            cityFrontGo.transform.SetParent(map.transform, false);
+            var cfrt = cityFrontGo.GetComponent<RectTransform>();
+            cfrt.anchorMin = Vector2.zero; cfrt.anchorMax = Vector2.one; cfrt.offsetMin = cfrt.offsetMax = Vector2.zero;
+            cityLightsFrontRoot = cityFrontGo.transform;
 
             // Map bottom is -106, action buttons top is -295: use the whole gap so long sector text fits.
             detailText = Label(box.transform, "Detail", "", 18f, FontStyles.Normal, new Vector2(0f, -201f), new Vector2(1100f, 186f), TextAlignmentOptions.TopLeft);

@@ -120,6 +120,7 @@ namespace GameDevTV.RTS.MainGame
             ApplyAmbientAndSky(skyProgress, zenith, horizon, sunset, dayFactor, duskWarm, stormW);
             MainGameHdrpAtmosphere.Apply(skyProgress, zenith, horizon, sunset, dayFactor, duskWarm, stormW);
             MainGameCampLights.SetNightBrightness(1f - dayFactor);
+            MainGameOrganicDistrictVisuals.SetNightBrightness(1f - dayFactor);
         }
 
         /// <summary>Each frame while MainGame runs so 10x/100x/1000x still move the sun when climate is idle.</summary>

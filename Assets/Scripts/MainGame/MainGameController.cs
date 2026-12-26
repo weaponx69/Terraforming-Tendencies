@@ -233,6 +233,7 @@ namespace GameDevTV.RTS.MainGame
 
         void OnDestroy()
         {
+            MainGameOrganicDistrictVisuals.Clear();
             if (Instance == this) Instance = null;
         }
 
@@ -675,6 +676,7 @@ namespace GameDevTV.RTS.MainGame
 
             FrameCameraOnCommandPost();
             MainGameCampLights.RebuildFromBoard(this);
+            MainGameOrganicDistrictVisuals.RebuildNow();
             Debug.Log($"[MainGameController] Command Post seated on pad hex at {padPos}");
             var seatedMesh = commandPostVisual != null
                 ? commandPostVisual.GetComponentInChildren<MeshFilter>(true)
@@ -1776,6 +1778,7 @@ namespace GameDevTV.RTS.MainGame
             Colony.RestoreTerraformWorld();
             if (Colony.TakeFreshCampPending()) LayCampFlavorIce();
             MainGameCampLights.RebuildFromBoard(this);
+            MainGameOrganicDistrictVisuals.RebuildNow();
             hud?.Refresh(Colony);
             hud?.RefreshTimeControls();
             FrameCameraOnCommandPost();
@@ -2056,6 +2059,7 @@ namespace GameDevTV.RTS.MainGame
             MainGameDustStormVisuals.Tick();
             MainGamePowerCableVisuals.Tick(this);
             MainGamePressurizedCorridors.Tick();   // Item 50: right-angle connector tubes between pressurized buildings
+            MainGameOrganicDistrictVisuals.Tick(); // Visual perimeter organic residential & civic districts
             MainGamePlacementGridOverlay.Tick();   // Item 50: faint square grid while a building ghost is out
 
             // Stacking risk: a play or a quiet shift changed the strain, so hand cards show the new chance.
@@ -2099,6 +2103,7 @@ namespace GameDevTV.RTS.MainGame
             MainGameTimeLapse.Instance?.ResetForNewRun();
             MainGameUiPlaythrough.ResetSession();
             MainGameUiPlaythrough.BlindBoardOnly = false;
+            MainGameOrganicDistrictVisuals.Clear();
             MainGameIceMarkers.Instance?.ClearAllMarkers();
             MainGameWorldQuestionLabel.UpgradeAllSectorQuestionMarks();
             if (PlanetGenerator.Instance != null)
