@@ -2309,6 +2309,38 @@ namespace GameDevTV.RTS.MainGame
             }
         }
 
+        /// <summary>During multi-year Time Skips, transfers surplus Materials/Food from Home to founded outposts when transport is built.</summary>
+        void SettleTimeSkipAutoConvoys(float equivWeeks)
+        {
+            if (equivWeeks <= 0f || planetSectors == null || planetSectors.Count < 2 || (!HasFlatbed && !HasRover && !HasHopper)) return;
+            var home = planetSectors[0];
+            if (home == null || !home.Founded) return;
+            int activeIdx = ActiveCampIndex;
+            int homeSurplusMats = activeIdx == 0 ? Math.Max(0, GetStock(MainGameResourceId.Minerals) - 50) : Math.Max(0, (int)Math.Floor(home.BgMaterials * equivWeeks));
+            int homeSurplusFood = activeIdx == 0 ? Math.Max(0, AvailableRations - 30) : Math.Max(0, (int)Math.Floor(home.BgRations * equivWeeks));
+            for (int i = 1; i < planetSectors.Count; i++)
+            {
+                var s = planetSectors[i];
+                if (s == null || !s.Founded) continue;
+                int curMats = i == activeIdx ? GetStock(MainGameResourceId.Minerals) : s.InboxMaterials;
+                if (curMats < 30 && homeSurplusMats > 0)
+                {
+                    int send = Math.Min(30 - curMats, homeSurplusMats);
+                    homeSurplusMats -= send;
+                    if (activeIdx == 0) TrySpendStock(MainGameResourceId.Minerals, send);
+                    if (i == activeIdx) AddStock(MainGameResourceId.Minerals, send); else s.InboxMaterials += send;
+                }
+                int curFood = i == activeIdx ? AvailableRations : s.Rations;
+                if (curFood < 24 && homeSurplusFood > 0)
+                {
+                    int sendF = Math.Min(24 - curFood, homeSurplusFood);
+                    homeSurplusFood -= sendF;
+                    if (activeIdx == 0) Rations = Math.Max(0, Rations - sendF);
+                    if (i == activeIdx) Rations += sendF; else s.Rations += sendF;
+                }
+            }
+        }
+
         public bool TryAdvanceTimeSkip(float requestedYears, out string summary, bool stopOnProject = false)
         {
             if (!CanTimeSkip(out string why))
@@ -2350,6 +2382,7 @@ namespace GameDevTV.RTS.MainGame
                 var doneNow = AdvancePlanetWorksYears(step, log);
                 float workWeeks = step * (MainGameWorksData.HoursPerYear / (float)HoursPerOldWeek) * (WorkHoursPerBuildWeek / (float)HoursPerOldWeek);
                 SettleTimeSkipIndustry(workWeeks);
+                SettleTimeSkipAutoConvoys(workWeeks);
                 if (doneNow != null) finishedProjects.AddRange(doneNow);
 
                 // Advance Science Lab research proportionally with skipped years (no scope compression; 1/3 of hours are work hours).

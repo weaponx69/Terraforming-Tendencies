@@ -2690,3 +2690,8 @@ Display only: awards, goal order, unlocks and research locks unchanged. Slice 2 
 ### 2026-12-26 Playtest-to-End Fixes (Batch 5)
 - **Age II population guidance (`MainGamePlanetWorks`)**: When 2+ camps are founded and population is under 50, the objective explicitly directs the player to build Habitat Domes and use Time Skip as colony ships arrive.
 - **Era population growth bot flow (`BlindUiBot`)**: Builds Modular Habitat Domes to reach 56+ beds for the Age II 50+ population gate and allows Time Skip to grow population across Era thresholds.
+
+### 2026-12-26 Playtest-to-End Fixes (Batch 7)
+- **OutpostUnrest decision button interactability (`MainGameDecisionWindowUI`)**: Choice 0 (`MEET THEIR DEMANDS (-6 FOOD)`) now checks `AvailableRations >= strongFood` instead of `mats >= strongMat`, preventing an unclosable soft-lock when Materials are high but Food is under 6.
+- **Time Skip outpost resupply (`MainGamePlanetWorks.SettleTimeSkipAutoConvoys`)**: Multi-year Time Skips now transfer surplus Materials and Food from Home to founded outposts when transport (Flatbed/Rover/Hopper) is built, keeping outposts like North Polar Cap supplied for `Polar CO2 release`.
+- **Compact multi-camp switcher bar (`MainGameCampSwitcherUI`)**: Shortened camp bar prefixes so the 4-button bar no longer overlaps the hand `<< back` button at 1024px.

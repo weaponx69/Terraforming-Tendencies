@@ -1715,7 +1715,7 @@ namespace GameDevTV.RTS.UI
             choices.Add(new ChoiceSpec
             {
                 Label = l0, Caption = c0, IsPrimary = true,
-                Interactable = isPreviewMode || col == null || (mats >= strongMat),
+                Interactable = isPreviewMode || col == null || ((MainGameEventCardKind)entry.kind == MainGameEventCardKind.OutpostUnrest ? col.AvailableRations >= strongFood : mats >= strongMat),
                 OnClick = () => ResolveOutpostCrisisChoice(col, 0)
             });
             choices.Add(new ChoiceSpec

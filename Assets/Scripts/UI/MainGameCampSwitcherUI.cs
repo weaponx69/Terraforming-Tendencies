@@ -166,7 +166,7 @@ namespace GameDevTV.RTS.UI
             int active = c.ActiveCampIndex;
             string name = c.ActiveCamp.Def.Name;
             bool isAuto = c.IsCampAutoMode(active);
-            string want = "CAMP: " + name + (active == 0 ? " (Home)" : "");
+            string want = name + (active == 0 ? " (Home)" : "");
             if (campLabel.text != want) { campLabel.text = want; FitWidth(campLabel, 0f); }
             if (autoButton != null)
             {
