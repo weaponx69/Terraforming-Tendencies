@@ -28,7 +28,8 @@ namespace GameDevTV.RTS.MainGame
 
         public const int HellasSectorIndex = 4;
 
-        public bool WarmingGoalReached => PlanetTemperature + 0.0001f >= 0f;
+        public bool WarmingGoalReached => PlanetTemperature + 0.0001f >= 0f
+            || (TerraformChapterActive && TerraformMilestone > MainGameWorksData.GoalIndex("thaw"));
         public int WarmingYearsLeft => Math.Max(0, WarmingDeadlineYear - Year);
         public bool WarmingDeadlineMissed => TerraformChapterActive && !ContractCancelled && !LivingPlanetWon
             && Year >= WarmingDeadlineYear && !WarmingGoalReached;
