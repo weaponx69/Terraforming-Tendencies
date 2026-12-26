@@ -2953,6 +2953,9 @@ namespace GameDevTV.RTS.Player
             }
         }
 
+        /// <summary>HGW-363: pointer drift (px) still treated as a stationary click.</summary>
+        static float ClickSlopPx() => 8f * Mathf.Clamp(Screen.height / 1080f, 0.6f, 2.5f);
+
         private void HandleMouseUp()
         {
             if (BuildingSiteSelectionController.IsSelecting)
@@ -3201,7 +3204,7 @@ namespace GameDevTV.RTS.Player
                 // Draft / pause overlays use full-screen raycast blockers. Without this check,
                 // right-clicks pass through UI, issue Move while Time.timeScale==0, and units
                 // appear "stuck" (green status, zero deltaTime movement).
-                if (EventSystem.current != null && EventSystem.current.IsPointerOverGameObject())
+                if (UiPlaythroughUtil.PointerBlocksWorldInteraction())
                 {
                     return;
                 }
@@ -3218,17 +3221,21 @@ namespace GameDevTV.RTS.Player
                     return;
                 }
 
-                Ray vetoRay = playerCamera.ScreenPointToRay(Mouse.current.position.ReadValue());
-                if (Physics.Raycast(vetoRay, out RaycastHit vetoHit, float.MaxValue, ~0, QueryTriggerInteraction.Collide))
+                Vector2 rightScreen = Mouse.current.position.ReadValue();
+                Ray vetoRay = playerCamera.ScreenPointToRay(rightScreen);
+                // HGW-363: building under / nearest the cursor, ignoring invisible Power Cable boxes in front of it.
+                BaseBuilding pickedBuilding = WorldPointerPicker.PickBuilding(playerCamera, rightScreen);
+                bool vetoHasHit = Physics.Raycast(vetoRay, out RaycastHit vetoHit, float.MaxValue, ~0, QueryTriggerInteraction.Collide);
+                if (vetoHasHit || pickedBuilding != null)
                 {
                     // Right-clicking an active expansion (its pipeline segments or the ghost
                     // command post) cycles through Pause -> Resume -> Cancel.
                     EnergyPipelineManager pipelineMgr = null;
-                    if (vetoHit.collider.TryGetComponent<PipelineSegment>(out var seg))
+                    if (vetoHasHit && vetoHit.collider.TryGetComponent<PipelineSegment>(out var seg))
                     {
                         pipelineMgr = seg.Manager;
                     }
-                    if (pipelineMgr == null)
+                    if (vetoHasHit && pipelineMgr == null)
                     {
                         pipelineMgr = vetoHit.collider.GetComponentInParent<EnergyPipelineManager>();
                     }
@@ -3238,7 +3245,9 @@ namespace GameDevTV.RTS.Player
                         return;
                     }
 
-                    BaseBuilding clickedBuilding = vetoHit.collider.GetComponentInParent<BaseBuilding>();
+                    BaseBuilding clickedBuilding = pickedBuilding != null
+                        ? pickedBuilding
+                        : (vetoHasHit ? vetoHit.collider.GetComponentInParent<BaseBuilding>() : null);
                     if (clickedBuilding != null
                         && clickedBuilding.Owner == Owner.Player1)
                     {
@@ -3253,7 +3262,7 @@ namespace GameDevTV.RTS.Player
                         return;
                     }
 
-                    if (vetoHit.collider.TryGetComponent<GameDevTV.RTS.Environment.ExplorableNode>(out var explorableNode))
+                    if (vetoHasHit && vetoHit.collider.TryGetComponent<GameDevTV.RTS.Environment.ExplorableNode>(out var explorableNode))
                     {
                         explorableNode.TryExplore();
                         return;
@@ -3359,12 +3368,10 @@ namespace GameDevTV.RTS.Player
         bool TryOpenMainGameStarshipMenuFromCursor()
         {
             if (playerCamera == null || Mouse.current == null) return false;
-            if (EventSystem.current != null && EventSystem.current.IsPointerOverGameObject()) return false;
-            Ray ray = playerCamera.ScreenPointToRay(Mouse.current.position.ReadValue());
-            if (!Physics.Raycast(ray, out RaycastHit hit, float.MaxValue, ~0, QueryTriggerInteraction.Collide))
-                return false;
-            var building = hit.collider.GetComponentInParent<BaseBuilding>();
-            if (building == null || building.Owner != Owner.Player1) return false;
+            if (UiPlaythroughUtil.PointerBlocksWorldInteraction()) return false;
+            Vector2 cursor = Mouse.current.position.ReadValue();
+            var building = WorldPointerPicker.PickBuilding(playerCamera, cursor);
+            if (building == null) return false;
             if (!selectedUnits.Contains(building))
             {
                 DeselectAllUnits();
@@ -3383,11 +3390,8 @@ namespace GameDevTV.RTS.Player
         public bool TryOpenBuildingContextMenuAt(Vector2 screenPosition)
         {
             if (playerCamera == null) return false;
-            Ray ray = playerCamera.ScreenPointToRay(screenPosition);
-            if (!Physics.Raycast(ray, out RaycastHit hit, float.MaxValue, ~0, QueryTriggerInteraction.Collide))
-                return false;
-            var building = hit.collider.GetComponentInParent<BaseBuilding>();
-            if (building == null || building.Owner != Owner.Player1) return false;
+            var building = WorldPointerPicker.PickBuilding(playerCamera, screenPosition);
+            if (building == null) return false;
             if (GameDevTV.RTS.UI.Containers.BuildingContextMenuUI.Instance == null) return false;
             if (!selectedUnits.Contains(building))
             {
@@ -3403,7 +3407,11 @@ namespace GameDevTV.RTS.Player
             if (playerCamera == null) { return ; }
 
 
-            Ray cameraRay = playerCamera.ScreenPointToRay(Mouse.current.position.ReadValue());
+            // HGW-363: a click that drifts a few pixels uses the press point, so slight movement can't slide it off the target.
+            Vector2 clickScreen = Mouse.current.position.ReadValue();
+            if ((clickScreen - startingMousePosition).sqrMagnitude <= ClickSlopPx() * ClickSlopPx())
+                clickScreen = startingMousePosition;
+            Ray cameraRay = playerCamera.ScreenPointToRay(clickScreen);
 
             if (BuildingSiteSelectionController.IsSelecting)
             {
@@ -3430,30 +3438,9 @@ namespace GameDevTV.RTS.Player
 
             if (activeCommand == null)
             {
-                RaycastHit[] hits = Physics.RaycastAll(cameraRay, float.MaxValue, ~0, QueryTriggerInteraction.Ignore);
-                ISelectable best = null;
-                float bestScore = float.MaxValue;
-
-                foreach (RaycastHit hit in hits.OrderBy(h => h.distance))
-                {
-                    if (ShouldIgnoreSelectionHit(hit.collider)) continue;
-
-                    ISelectable selectable = hit.collider.GetComponentInParent<ISelectable>();
-                    if (selectable == null) continue;
-
-                    // Prefer real field units over the invisible Universal Command Center /
-                    // large building volumes when the ray grazes multiple selectables.
-                    float score = hit.distance;
-                    if (selectable is GlobalCommander) score += 1000f;
-                    else if (selectable is BaseBuilding) score += 50f;
-                    else if (selectable is AbstractUnit) score -= 10f;
-
-                    if (score < bestScore)
-                    {
-                        bestScore = score;
-                        best = selectable;
-                    }
-                }
+                // HGW-363: forgiving pick — prefers the visible building/unit under or nearest the cursor over
+                // invisible Power Cable boxes and neighbour colliders in front, and catches slightly off-center clicks.
+                ISelectable best = WorldPointerPicker.PickSelectable(playerCamera, clickScreen);
 
                 if (best != null)
                 {
@@ -4341,3 +4328,320 @@ namespace GameDevTV.RTS.Player
 #endif
     }
 }
+
+namespace GameDevTV.RTS.Player
+{
+    /// <summary>
+    /// HGW-363: forgiving 3D world picking. Exact rays miss slightly off-center clicks on undersized
+    /// building colliders, and invisible Power Cable boxes (legacy mesh hidden, 4 m box left in place)
+    /// or a neighbour's collider in front steal clicks meant for the building the player sees.
+    /// Picks the clickable whose visible shape is under / nearest the cursor on screen.
+    /// </summary>
+    public static class WorldPointerPicker
+    {
+        /// <summary>Screen pixels (at 1080p) a click may land outside a clickable's visible shape and still pick it.</summary>
+        public const float FallbackPixels = 14f;
+        const float CableFallbackPixels = 10f;
+
+        static readonly RaycastHit[] hitBuf = new RaycastHit[64];
+        static readonly List<Candidate> candidates = new(64);
+        static readonly List<BaseBuilding> buildingBuf = new(64);
+        static float nextBuildingScan;
+        static BaseBuilding[] buildingCache = System.Array.Empty<BaseBuilding>();
+
+        struct Candidate
+        {
+            public Collider Collider;
+            public Component Target;
+            public float ScreenDist;
+            public float CenterDist;
+            public float RayDist;
+            public bool Direct;
+            public bool Cable;
+            public int Priority; // lower wins: 0 unit, 1 building/marker, 3 invisible cable
+        }
+
+        public static bool IsInvisiblePowerCable(BaseBuilding b)
+        {
+            if (b == null) return false;
+            string n = b.name ?? "";
+            if (n.IndexOf("Power Cable", System.StringComparison.OrdinalIgnoreCase) < 0) return false;
+            foreach (var r in b.GetComponentsInChildren<Renderer>(false))
+            {
+                if (r == null || !r.enabled) continue;
+                string rn = r.gameObject.name ?? "";
+                if (rn.IndexOf("Selection", System.StringComparison.OrdinalIgnoreCase) >= 0) continue;
+                if (r is ParticleSystemRenderer) continue;
+                return false;
+            }
+            return true;
+        }
+
+        static bool Ignored(Collider c)
+        {
+            if (c == null) return true;
+            string n = c.gameObject.name;
+            if (n == "Selection Indicator" || n == "Camera Target") return true;
+            if (c.gameObject.layer == 12 || c.gameObject.layer == 2) return true;
+            if (c.GetComponentInParent<BuildingSiteMarker>() != null) return true;
+            if (n.Contains("GhostPreview", System.StringComparison.OrdinalIgnoreCase)) return true;
+            if (c.GetComponentInParent<GlobalCommander>() != null) return true;
+            var b = c.GetComponentInParent<BaseBuilding>();
+            if (b != null && (!b.enabled || !BuildingSiteSlot.IsValidOccupant(b))) return true;
+            return false;
+        }
+
+        static Component ClickableOf(Collider c, out int priority, out bool cable)
+        {
+            priority = 1; cable = false;
+            var unit = c.GetComponentInParent<AbstractUnit>();
+            if (unit != null) { priority = 0; return unit; }
+            var b = c.GetComponentInParent<BaseBuilding>();
+            if (b != null)
+            {
+                cable = IsInvisiblePowerCable(b);
+                priority = cable ? 3 : 1;
+                return b;
+            }
+            var sel = c.GetComponentInParent<ISelectable>() as Component;
+            if (sel != null) return sel;
+            if (c.GetComponentInParent<GameDevTV.RTS.MainGame.MainGameIceMarkerClick>() != null) return c.GetComponentInParent<GameDevTV.RTS.MainGame.MainGameIceMarkerClick>();
+            if (c.GetComponentInParent<GameDevTV.RTS.MainGame.MainGameDepositMark>() != null) return c.GetComponentInParent<GameDevTV.RTS.MainGame.MainGameDepositMark>();
+            if (c.GetComponentInParent<ExplorableNode>() != null) return c.GetComponentInParent<ExplorableNode>();
+            return null;
+        }
+
+        static float DpiScale => Mathf.Clamp(Screen.height / 1080f, 0.5f, 2.5f);
+
+        /// <summary>Screen-space distance from the cursor to the target's visible shape (0 = cursor is on it).</summary>
+        static float ScreenDistanceToShape(Camera cam, Component target, Collider col, Vector2 cursor)
+        {
+            bool any = false;
+            Rect rect = default;
+            var rends = target.GetComponentsInChildren<Renderer>(false);
+            foreach (var r in rends)
+            {
+                if (r == null || !r.enabled || r is ParticleSystemRenderer || r is TrailRenderer || r is LineRenderer) continue;
+                string rn = r.gameObject.name ?? "";
+                if (rn.IndexOf("Selection", System.StringComparison.OrdinalIgnoreCase) >= 0) continue;
+                if (r.GetComponentInParent<Canvas>() != null) continue;
+                EncapsulateBounds(cam, r.bounds, ref rect, ref any);
+            }
+            if (!any && col != null) EncapsulateBounds(cam, col.bounds, ref rect, ref any);
+            if (!any) return float.MaxValue;
+            float dx = Mathf.Max(rect.xMin - cursor.x, 0f, cursor.x - rect.xMax);
+            float dy = Mathf.Max(rect.yMin - cursor.y, 0f, cursor.y - rect.yMax);
+            return Mathf.Sqrt(dx * dx + dy * dy);
+        }
+
+        /// <summary>Screen distance from the cursor to the target's pivot (its tile position).</summary>
+        static float PivotScreenDistance(Camera cam, Component target, Vector2 cursor)
+        {
+            Vector3 sp = cam.WorldToScreenPoint(target.transform.position);
+            if (sp.z <= 0f) return float.MaxValue;
+            return Vector2.Distance(new Vector2(sp.x, sp.y), cursor);
+        }
+
+        static float ScreenCenterDistance(Camera cam, Component target, Collider col, Vector2 cursor)
+        {
+            Vector3 world = col != null ? col.bounds.center : target.transform.position;
+            var rends = target.GetComponentsInChildren<Renderer>(false);
+            bool any = false; Bounds rb = default;
+            foreach (var r in rends)
+            {
+                if (r == null || !r.enabled || r is ParticleSystemRenderer || r is TrailRenderer || r is LineRenderer) continue;
+                string rn = r.gameObject.name ?? "";
+                if (rn.IndexOf("Selection", System.StringComparison.OrdinalIgnoreCase) >= 0) continue;
+                if (r.GetComponentInParent<Canvas>() != null) continue;
+                if (!any) { rb = r.bounds; any = true; } else rb.Encapsulate(r.bounds);
+            }
+            if (any) world = rb.center;
+            Vector3 sp = cam.WorldToScreenPoint(world);
+            if (sp.z <= 0f) return float.MaxValue;
+            return Vector2.Distance(new Vector2(sp.x, sp.y), cursor);
+        }
+
+        /// <summary>
+        /// Screen distance from the cursor to the target's collider footprint, expanded by PickExpand so slightly
+        /// off-center clicks on undersized boxes still land. Renderer bounds are not used: they include tall
+        /// nameplates / FX and made the "shape" far bigger than the visible building.
+        /// </summary>
+        const float PickExpand = 1.35f;
+        static float ScreenDistanceToColliders(Camera cam, Component target, Collider col, Vector2 cursor)
+        {
+            bool any = false;
+            Rect rect = default;
+            foreach (var c in target.GetComponentsInChildren<Collider>(false))
+            {
+                if (c == null || !c.enabled || c.isTrigger) continue;
+                string n = c.gameObject.name ?? "";
+                if (n == "Selection Indicator" || n.IndexOf("Vision", System.StringComparison.OrdinalIgnoreCase) >= 0) continue;
+                Bounds b = c.bounds;
+                b.Expand(b.size * (PickExpand - 1f));
+                EncapsulateBounds(cam, b, ref rect, ref any);
+            }
+            if (!any && col != null)
+            {
+                Bounds b = col.bounds;
+                b.Expand(b.size * (PickExpand - 1f));
+                EncapsulateBounds(cam, b, ref rect, ref any);
+            }
+            if (!any) return float.MaxValue;
+            float dx = Mathf.Max(rect.xMin - cursor.x, 0f, cursor.x - rect.xMax);
+            float dy = Mathf.Max(rect.yMin - cursor.y, 0f, cursor.y - rect.yMax);
+            return Mathf.Sqrt(dx * dx + dy * dy);
+        }
+
+        static void EncapsulateBounds(Camera cam, Bounds b, ref Rect rect, ref bool any)
+        {
+            Vector3 c = b.center, e = b.extents;
+            for (int i = 0; i < 8; i++)
+            {
+                Vector3 p = c + new Vector3((i & 1) == 0 ? -e.x : e.x, (i & 2) == 0 ? -e.y : e.y, (i & 4) == 0 ? -e.z : e.z);
+                Vector3 s = cam.WorldToScreenPoint(p);
+                if (s.z <= 0f) continue;
+                if (!any) { rect = new Rect(s.x, s.y, 0f, 0f); any = true; }
+                else
+                {
+                    float xMin = Mathf.Min(rect.xMin, s.x), xMax = Mathf.Max(rect.xMax, s.x);
+                    float yMin = Mathf.Min(rect.yMin, s.y), yMax = Mathf.Max(rect.yMax, s.y);
+                    rect = Rect.MinMaxRect(xMin, yMin, xMax, yMax);
+                }
+            }
+        }
+
+        static void AddCandidate(Camera cam, Vector2 cursor, Collider col, float rayDist, bool direct)
+        {
+            if (Ignored(col)) return;
+            Component target = ClickableOf(col, out int prio, out bool cable);
+            if (target == null) return;
+            for (int i = 0; i < candidates.Count; i++)
+                if (candidates[i].Target == target) return;
+            float sd = ScreenDistanceToColliders(cam, target, col, cursor);
+            candidates.Add(new Candidate { Collider = col, Target = target, ScreenDist = sd, CenterDist = PivotScreenDistance(cam, target, cursor), RayDist = rayDist, Direct = direct, Cable = cable, Priority = prio });
+        }
+
+        static void Gather(Camera cam, Vector2 cursor)
+        {
+            candidates.Clear();
+            Ray ray = cam.ScreenPointToRay(cursor);
+            int n = Physics.RaycastNonAlloc(ray, hitBuf, 5000f, ~0, QueryTriggerInteraction.Collide);
+            System.Array.Sort(hitBuf, 0, n, HitComparer.Instance);
+            float firstDist = n > 0 ? hitBuf[0].distance : 0f;
+            for (int i = 0; i < n; i++) AddCandidate(cam, cursor, hitBuf[i].collider, hitBuf[i].distance, true);
+
+            // Sphere cast: catches thin / small colliders the exact ray slips past.
+            float depth = n > 0 ? hitBuf[n - 1].distance : 200f;
+            float worldPerPixel = WorldPerPixel(cam, depth > 1f ? Mathf.Min(depth, 80f) : 30f);
+            float radius = Mathf.Clamp(worldPerPixel * FallbackPixels * DpiScale, 0.15f, 2.5f);
+            int m = Physics.SphereCastNonAlloc(ray, radius, hitBuf, 5000f, ~0, QueryTriggerInteraction.Collide);
+            for (int i = 0; i < m; i++) AddCandidate(cam, cursor, hitBuf[i].collider, hitBuf[i].distance, false);
+
+            // Screen-space fallback: visible buildings whose shape is under / near the cursor even if no
+            // collider was touched (undersized colliders, e.g. Science Lab 3.3 x 2.1 x 1.7 m box).
+            if (Time.unscaledTime >= nextBuildingScan || buildingCache.Length == 0)
+            {
+                buildingCache = Object.FindObjectsByType<BaseBuilding>(FindObjectsInactive.Exclude, FindObjectsSortMode.None);
+                nextBuildingScan = Time.unscaledTime + 1f;
+            }
+            float limit = FallbackPixels * DpiScale;
+            foreach (var b in buildingCache)
+            {
+                if (b == null || !b.enabled || !b.gameObject.activeInHierarchy) continue;
+                bool known = false;
+                for (int i = 0; i < candidates.Count; i++) if (candidates[i].Target == b) { known = true; break; }
+                if (known) continue;
+                var col = b.GetComponentInChildren<Collider>();
+                if (col == null || Ignored(col)) continue;
+                if (!BuildingSiteSlot.IsValidOccupant(b)) continue;
+                bool cable = IsInvisiblePowerCable(b);
+                float sd = ScreenDistanceToColliders(cam, b, col, cursor);
+                if (sd > (cable ? CableFallbackPixels * DpiScale : limit)) continue;
+                Vector3 sp = cam.WorldToScreenPoint(b.transform.position);
+                if (sp.z <= 0f) continue;
+                candidates.Add(new Candidate { Collider = col, Target = b, ScreenDist = sd, CenterDist = PivotScreenDistance(cam, b, cursor), RayDist = sp.z, Direct = false, Cable = cable, Priority = cable ? 3 : 1 });
+            }
+        }
+
+        sealed class HitComparer : IComparer<RaycastHit>
+        {
+            public static readonly HitComparer Instance = new();
+            public int Compare(RaycastHit a, RaycastHit b) => a.distance.CompareTo(b.distance);
+        }
+
+        static float WorldPerPixel(Camera cam, float dist)
+        {
+            if (cam.orthographic) return cam.orthographicSize * 2f / Mathf.Max(1, Screen.height);
+            return 2f * dist * Mathf.Tan(cam.fieldOfView * 0.5f * Mathf.Deg2Rad) / Mathf.Max(1, Screen.height);
+        }
+
+        /// <summary>
+        /// Best clickable under the cursor. Direct hits on a visible shape win; otherwise the nearest visible
+        /// shape within the fallback radius. Invisible power-cable boxes only win when nothing visible is there.
+        /// </summary>
+        static bool Pick(Camera cam, Vector2 cursor, System.Func<Component, bool> accept, out Component target, out RaycastHit hit)
+        {
+            target = null; hit = default;
+            if (cam == null) return false;
+            Gather(cam, cursor);
+            float limit = FallbackPixels * DpiScale;
+            // Pass 1: clickables the exact ray actually hit (visible ones). Pass 2 (only if none): forgiving
+            // sphere-cast / screen-space candidates near the cursor. Within a pass the pivot nearest the cursor wins.
+            int best = -1;
+            for (int pass = 0; pass < 2 && best < 0; pass++)
+            {
+                for (int i = 0; i < candidates.Count; i++)
+                {
+                    var c = candidates[i];
+                    if (accept != null && !accept(c.Target)) continue;
+                    if (pass == 0 && !c.Direct) continue;
+                    float lim = c.Cable ? CableFallbackPixels * DpiScale : limit;
+                    bool onShape = c.ScreenDist <= lim || (c.Direct && !c.Cable);
+                    if (!onShape) continue;
+                    if (best < 0) { best = i; continue; }
+                    var b = candidates[best];
+                    if (c.Cable != b.Cable) { if (!c.Cable) best = i; continue; }
+                    if (c.Priority != b.Priority && (c.Priority == 0 || b.Priority == 0)) { if (c.Priority < b.Priority) best = i; continue; }
+                    if (c.CenterDist < b.CenterDist - 0.5f) { best = i; continue; }
+                    if (Mathf.Abs(c.CenterDist - b.CenterDist) <= 0.5f && c.RayDist < b.RayDist) best = i;
+                }
+            }
+            if (best < 0) return false;
+            target = candidates[best].Target;
+            var col = candidates[best].Collider;
+            Ray ray = cam.ScreenPointToRay(cursor);
+            if (col != null && col.Raycast(ray, out hit, 5000f)) return true;
+            hit = new RaycastHit { point = col != null ? col.bounds.center : target.transform.position, distance = candidates[best].RayDist };
+            return true;
+        }
+
+        /// <summary>Selectable (building / unit) under or nearest the cursor, or null.</summary>
+        public static ISelectable PickSelectable(Camera cam, Vector2 cursor)
+        {
+            if (!Pick(cam, cursor, t => t is ISelectable, out var target, out _)) return null;
+            return target as ISelectable;
+        }
+
+        /// <summary>Player building under or nearest the cursor (right-click context menu), or null.</summary>
+        public static BaseBuilding PickBuilding(Camera cam, Vector2 cursor)
+        {
+            if (!Pick(cam, cursor, t => t is BaseBuilding bb && bb.Owner == Owner.Player1, out var target, out _)) return null;
+            return target as BaseBuilding;
+        }
+
+        /// <summary>Collider of the picked clickable, for callers that inspect the hit (pipeline segments, nodes).</summary>
+        public static bool TryPickHit(Camera cam, Vector2 cursor, out RaycastHit hit)
+        {
+            hit = default;
+            if (cam == null) return false;
+            Ray ray = cam.ScreenPointToRay(cursor);
+            if (Pick(cam, cursor, null, out var target, out var picked))
+            {
+                hit = picked;
+                return true;
+            }
+            return Physics.Raycast(ray, out hit, 5000f, ~0, QueryTriggerInteraction.Collide);
+        }
+    }
+}
+
