@@ -272,7 +272,7 @@ namespace GameDevTV.RTS.MainGame
             {
                 int loss = ReactorCautionLossAt(tile, out var by);
                 if (loss > 0)
-                    return $"Inside the {MainGameData.Get(by).DisplayName} caution ring: −{loss} Satisfaction over 7 days for colonists living or working here.";
+                    return $"Inside the {MainGameData.Get(by).DisplayName} caution ring: −{loss / 7f:0.0} Satisfaction/day for colonists living or working here.";
             }
             return "";
         }

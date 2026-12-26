@@ -385,13 +385,15 @@ namespace GameDevTV.RTS.MainGame
                 });
             }
 
-            // 3. The Dust Storm Draws Near: warn well ahead of storm landfall (within 21 colony days, before it hits).
-            if (StormLandWeek >= 0 && !DustStormActive)
+            // 3. The Dust Storm Draws Near: warn at most once per scheduled storm (StormLandWeek), within 21 colony days before landfall.
+            if (StormLandWeek < 0) dustStormWarnedWeek = -1;
+            if (StormLandWeek >= 0 && !DustStormActive && dustStormWarnedWeek != StormLandWeek)
             {
                 float stormHours = (float)HoursUntilWeekMark(StormLandWeek);
                 if (stormHours > 0.5f && stormHours <= 21f * 24f
                     && !HasWindowFor(site, MainGameEventCardKind.DustStorm) && !IsOnCooldown(site, MainGameEventCardKind.DustStorm))
                 {
+                    dustStormWarnedWeek = StormLandWeek;
                     EnqueueEventWindow(new MainGameDecisionWindowEntry
                     {
                         kind = (int)MainGameEventCardKind.DustStorm,
@@ -1317,6 +1319,7 @@ namespace GameDevTV.RTS.MainGame
         }
 
         System.Func<int, UnityEngine.Vector2Int?> breakdownCellOf;
+        int dustStormWarnedWeek = -1;
         System.Func<UnityEngine.Vector2Int, int> breakdownTileOf;
 
         /// <summary>Set by the controller: board index to hex cell and back (board order can change when a camp loads).</summary>
@@ -1365,11 +1368,14 @@ namespace GameDevTV.RTS.MainGame
         void EvaluateBreakdownTriggers()
         {
             int active = ActiveCampIndex;
-            if (IsSiteInhabited(active))
+            if (IsSiteInhabited(active) && !HasWindowFor(active, MainGameEventCardKind.Breakdown))
             {
                 for (int i = 0; i < Board.Tiles.Count; i++)
                     if (BreakdownAwaitsDecision(i) && !HasBreakdownWindow(active, i))
+                    {
                         EnqueueBreakdownWindow(active, i, SiteDisplayName(active));
+                        break; // One breakdown popup at a time; others remain actionable in BUILDINGS OFFLINE.
+                    }
             }
             for (int s = 0; s < PlanetSectors.Count; s++)
             {

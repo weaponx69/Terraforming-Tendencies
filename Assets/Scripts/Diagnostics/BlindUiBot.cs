@@ -1130,7 +1130,8 @@ namespace GameDevTV.RTS.Diagnostics
                             string pickName = MainGameResearch.DisplayName(pickId);
                             var pickBtn = buttons.FirstOrDefault(b => b.Label.IndexOf(pickName, StringComparison.OrdinalIgnoreCase) >= 0
                                 && b.Label.IndexOf("pts", StringComparison.OrdinalIgnoreCase) >= 0
-                                && !Regex.IsMatch(b.Label.TrimStart(), @"^(DONE|LOCKED|PLANNED|RUNNING|NO RESEARCH)", RegexOptions.IgnoreCase));
+                                && b.Label.IndexOf("AGE LOCKED", StringComparison.OrdinalIgnoreCase) < 0
+                                && !Regex.IsMatch(b.Label.TrimStart(), @"^(\[AGE [IVX]+\]\s*)?(DONE|LOCKED|PLANNED|RUNNING|NO RESEARCH)", RegexOptions.IgnoreCase));
                             if (pickBtn.Sel != null)
                             {
                                 Log($"  research tree: resolved startable tech {pickName} for {proj}");
@@ -1969,7 +1970,7 @@ namespace GameDevTV.RTS.Diagnostics
                     || tsCol.Built(MainGamePlanetProject.SoilTreatment) > 0
                     || tsCol.Built(MainGamePlanetProject.PermafrostDistribution) > 0
                     || tsCol.MicrobesSeeded || tsCol.LichenSeeded || tsCol.PlantsSeeded
-                    || tsCol.FreeBeds > 0;
+                    || (tsCol.Research != null && tsCol.Research.Active != MainGameResearchId.None && tsCol.StaffedScientists() > 0);
                 if (hasPlanetProgress)
                 {
                     var skipBtn = buttons.FirstOrDefault(b =>

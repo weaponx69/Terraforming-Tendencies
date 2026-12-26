@@ -1573,9 +1573,24 @@ namespace GameDevTV.RTS.MainGame
             var req = RequiredResearchForProject(p);
             if (req == MainGameResearchId.None || (Research != null && Research.IsUnlocked(req))) return "";
             string name = MainGameResearch.DisplayName(req);
-            return ScienceLabCount == 0
-                ? $"Build a Science Lab and research {name} first."
-                : $"Research {name} in the Science Lab first.";
+            if (ScienceLabCount == 0)
+                return $"Build a Science Lab and research {name} first.";
+            WireResearchGate();
+            string ageLock = Research?.AgeLockReason(req);
+            if (ageLock != null)
+            {
+                var need = MainGameTechAge.RequiredAge(req);
+                if (need == MarsEra.IndustrialOutposts)
+                {
+                    if (Research != null && !Research.IsUnlocked(MainGameResearchId.PressurizedRover))
+                        return "Advance to Age II first: research Pressurized Rover in the Science Lab, then open Planet Map to scout and found a 2nd camp.";
+                    if (FoundedSiteCount() < 2)
+                        return "Advance to Age II first: open Planet Map, scout an unclaimed sector with your Pressurized Rover, and found a 2nd camp.";
+                    return $"Advance to Age II first (need {MainGameEraData.EraMinPopulation(MarsEra.IndustrialOutposts)}+ population and 2+ founded camps).";
+                }
+                return $"Advance to {MainGameTechAge.AgeTitle(need)} first to research {name}.";
+            }
+            return $"Research {name} in the Science Lab first.";
         }
 
         string WhyCannotStartProjectCore(MainGamePlanetProject p)
@@ -2288,6 +2303,29 @@ namespace GameDevTV.RTS.MainGame
 
                 var doneNow = AdvancePlanetWorksYears(step, log);
                 if (doneNow != null) finishedProjects.AddRange(doneNow);
+
+                // Advance Science Lab research proportionally with skipped years (no scope compression; 1/3 of hours are work hours).
+                if (Research != null && Research.Active != MainGameResearchId.None)
+                {
+                    WireResearchGate();
+                    SyncLabResearch();
+                    float rRate = StaffedResearchRate();
+                    if (rRate > 0f)
+                    {
+                        float labHours = step * MainGameWorksData.HoursPerYear * (WorkHoursPerBuildWeek / (float)HoursPerOldWeek) * rRate;
+                        int beforeRem = Research.WeeksRemaining;
+                        var activeId = Research.Active;
+                        Research.AddLabHours(labHours, log);
+                        ApplyResearchUnlocks(log);
+                        if (Research.Active == MainGameResearchId.None && beforeRem > 0)
+                        {
+                            string rName = MainGameResearch.DisplayName(activeId);
+                            finishedProjects.Add($"Research: {rName}");
+                            stopReason = $"Research completed: {rName}";
+                            break;
+                        }
+                    }
+                }
 
                 SimulatePlanetPhysicsYears(step, log, null, isTimeSkip: true);
                 AdvancePopulationYears(step, bits, log);

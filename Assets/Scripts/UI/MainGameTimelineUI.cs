@@ -232,7 +232,7 @@ namespace GameDevTV.RTS.UI
             WireScrubSurface(phGo);
         }
 
-        const float SpeedRowWidth = 446f; // 6 buttons (t281u added 10,000x / 100,000x)
+        const float SpeedRowWidth = 468f; // 6 buttons (t281u added 10,000x / 100,000x)
         float holdMessageUntil;
 
         static string IdleHint(string nearest) => nearest != null
@@ -288,7 +288,7 @@ namespace GameDevTV.RTS.UI
                 rt.anchorMax = new Vector2(0f, 1f);
                 rt.pivot = new Vector2(0f, 0.5f);
                 rt.anchoredPosition = new Vector2(x, 0f);
-                float bw = SpeedText(sp).Length > 5 ? 58f : 50f;
+                float bw = SpeedText(sp).Length > 6 ? 68f : SpeedText(sp).Length > 5 ? 60f : 50f;
                 rt.sizeDelta = new Vector2(bw, 0f);
                 x += bw + 4f;
 

@@ -88,7 +88,7 @@ namespace GameDevTV.RTS.MainGame
             if (colony == null || MainGameSpectate.IsInsideEnclosedInterior)
             {
                 HideAll();
-                if (alertPanel != null && alertPanel.gameObject.activeSelf) alertPanel.gameObject.SetActive(false);
+                if (alertPanel != null && alertPanel.parent != null && alertPanel.parent.gameObject.activeSelf) alertPanel.parent.gameObject.SetActive(false);
                 nextCheck = 0f;
                 return;
             }
@@ -218,11 +218,11 @@ namespace GameDevTV.RTS.MainGame
             var tiles = colony.OfflineBuildingTiles();
             if (tiles.Count == 0)
             {
-                if (alertPanel != null && alertPanel.gameObject.activeSelf) alertPanel.gameObject.SetActive(false);
+                if (alertPanel != null && alertPanel.parent != null && alertPanel.parent.gameObject.activeSelf) alertPanel.parent.gameObject.SetActive(false);
                 return;
             }
             EnsureAlertPanel();
-            if (!alertPanel.gameObject.activeSelf) alertPanel.gameObject.SetActive(true);
+            if (alertPanel.parent != null && !alertPanel.parent.gameObject.activeSelf) alertPanel.parent.gameObject.SetActive(true);
             var want = new HashSet<int>(tiles);
             remove.Clear();
             foreach (var kv in alertRows)
@@ -258,20 +258,30 @@ namespace GameDevTV.RTS.MainGame
             cgo.transform.SetParent(transform, false);
             alertCanvas = cgo.AddComponent<Canvas>();
             alertCanvas.renderMode = RenderMode.ScreenSpaceOverlay;
-            alertCanvas.sortingOrder = 45;
+            alertCanvas.sortingOrder = 65;
             var scaler = cgo.AddComponent<CanvasScaler>();
             scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
             scaler.referenceResolution = new Vector2(1920f, 1080f);
             cgo.AddComponent<GraphicRaycaster>();
 
-            var pgo = new GameObject("OfflineAlerts", typeof(RectTransform), typeof(Image), typeof(VerticalLayoutGroup), typeof(ContentSizeFitter));
-            pgo.transform.SetParent(cgo.transform, false);
+            // Scrollable bounded container so BUILDINGS OFFLINE never overflows over bottom-right Camp/Map/Plan buttons.
+            var frame = new GameObject("OfflineAlertsFrame", typeof(RectTransform), typeof(Image), typeof(ScrollRect), typeof(RectMask2D));
+            frame.transform.SetParent(cgo.transform, false);
+            var frt = (RectTransform)frame.transform;
+            frt.anchorMin = frt.anchorMax = new Vector2(1f, 1f);
+            frt.pivot = new Vector2(1f, 1f);
+            frt.anchoredPosition = new Vector2(-16f, -250f);
+            frt.sizeDelta = new Vector2(400f, 250f);
+            frame.GetComponent<Image>().color = new Color(0.03f, 0.06f, 0.11f, 0.9f);
+
+            var pgo = new GameObject("OfflineAlerts", typeof(RectTransform), typeof(VerticalLayoutGroup), typeof(ContentSizeFitter));
+            pgo.transform.SetParent(frame.transform, false);
             alertPanel = (RectTransform)pgo.transform;
-            alertPanel.anchorMin = alertPanel.anchorMax = new Vector2(1f, 1f);
-            alertPanel.pivot = new Vector2(1f, 1f);
-            alertPanel.anchoredPosition = new Vector2(-16f, -250f);
-            alertPanel.sizeDelta = new Vector2(400f, 0f);
-            pgo.GetComponent<Image>().color = new Color(0.03f, 0.06f, 0.11f, 0.9f);
+            alertPanel.anchorMin = new Vector2(0f, 1f);
+            alertPanel.anchorMax = new Vector2(1f, 1f);
+            alertPanel.pivot = new Vector2(0.5f, 1f);
+            alertPanel.anchoredPosition = Vector2.zero;
+            alertPanel.sizeDelta = new Vector2(0f, 0f);
             var vlg = pgo.GetComponent<VerticalLayoutGroup>();
             vlg.padding = new RectOffset(6, 6, 6, 6);
             vlg.spacing = 4f;
@@ -280,6 +290,13 @@ namespace GameDevTV.RTS.MainGame
             vlg.childForceExpandWidth = true;
             vlg.childForceExpandHeight = false;
             pgo.GetComponent<ContentSizeFitter>().verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+
+            var sr = frame.GetComponent<ScrollRect>();
+            sr.viewport = frt;
+            sr.content = alertPanel;
+            sr.horizontal = false;
+            sr.vertical = true;
+            sr.scrollSensitivity = 28f;
 
             var title = MakeText(alertPanel, "Title", "BUILDINGS OFFLINE", 17f, new Color(1f, 0.78f, 0.36f, 1f));
             title.alignment = TextAlignmentOptions.Center;

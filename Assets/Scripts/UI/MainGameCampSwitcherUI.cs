@@ -169,7 +169,7 @@ namespace GameDevTV.RTS.UI
             if (autoButton != null)
             {
                 string at = isAuto ? "AUTO: ON" : "AUTO: OFF";
-                if (autoLabel.text != at) { autoLabel.text = at; }
+                if (autoLabel.text != at) { autoLabel.text = at; FitButton(autoButton, autoLabel); }
                 if (autoBg != null) autoBg.color = isAuto ? AutoOnGreen : ButtonNavy;
             }
 
