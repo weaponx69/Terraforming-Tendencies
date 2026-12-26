@@ -1861,7 +1861,7 @@ namespace GameDevTV.RTS.Diagnostics
             var eraCol = MainGameController.Instance != null ? MainGameController.Instance.Colony : null;
             if (eraCol != null && eraCol.TerraformChapterActive && eraCol.HasNextEra && eraCol.CurrentEra < MarsEra.IndustrialOutposts
                 && eraCol.PlanetSectors.Count(s => s.Founded) >= 2 && eraCol.PlanetaryPopulation < MainGameEraData.EraMinPopulation(MarsEra.IndustrialOutposts)
-                && eraCol.TotalBeds() < 56 && eraCol.FreeBeds < 16)
+                && eraCol.TotalBeds() < 56 && eraCol.FreeBeds < 16 && Time.realtimeSinceStartup > wasteRecyclerTriedUntil)
             {
                 var habCard = buttons.FirstOrDefault(b => !IsControl(b) && b.Pos.y < Screen.height * 0.35f && b.Label.Contains("|")
                     && Regex.IsMatch(b.Label, @"Modular\s+Habitat\s+Dome|Habitat\s+Dome", RegexOptions.IgnoreCase)
@@ -1874,7 +1874,7 @@ namespace GameDevTV.RTS.Diagnostics
                 var moreH = buttons.FirstOrDefault(b => Regex.IsMatch(b.Label, @"more\s*>>", RegexOptions.IgnoreCase));
                 if (moreH.Sel != null && fuelPageTries < 16) { fuelPageTries++; return ClickButton(moreH, "page hand for Modular Habitat Dome"); }
                 if (backH.Sel != null && fuelPageTries < 32) { fuelPageTries++; return ClickButton(backH, "page back for Modular Habitat Dome"); }
-                fuelPageTries = 0;
+                fuelPageTries = 0; wasteRecyclerTriedUntil = Time.realtimeSinceStartup + 25f;
             }
             if (needIronChain)
             {
