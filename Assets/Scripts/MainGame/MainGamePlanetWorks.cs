@@ -1004,6 +1004,30 @@ namespace GameDevTV.RTS.MainGame
         /// <summary>Finished, unbroken Greenhouse-Gas Factories at the camp currently in view.</summary>
         public int GhgFactoryCountHere => CountFinished(MainGameBuildingId.GhgFactory);
 
+        /// <summary>All placed Greenhouse-Gas Factories at the camp currently in view (including broken ones awaiting repair).</summary>
+        public int GhgFactoryBuiltHere
+        {
+            get
+            {
+                int n = 0;
+                foreach (var t in Board.Tiles)
+                    if (t.Building == MainGameBuildingId.GhgFactory) n++;
+                return n;
+            }
+        }
+
+        /// <summary>Broken Greenhouse-Gas Factories at the camp currently in view.</summary>
+        public int GhgFactoryBrokenHere
+        {
+            get
+            {
+                int n = 0;
+                foreach (var t in Board.Tiles)
+                    if (t.Building == MainGameBuildingId.GhgFactory && t.Broken) n++;
+                return n;
+            }
+        }
+
         /// <summary>Finished, unbroken, powered Greenhouse-Gas Factories at the camp currently in view.</summary>
         public int GhgFactoryPoweredCountHere
         {
@@ -1028,8 +1052,20 @@ namespace GameDevTV.RTS.MainGame
             }
         }
 
-        /// <summary>Finished + under-construction GHG Factories at the camp currently in view (capped per camp).</summary>
-        public int GhgFactoryTotalHere => GhgFactoryCountHere + GhgFactorySitesCountHere;
+        /// <summary>Finished (including broken) + under-construction GHG Factories at the camp currently in view (capped per camp).</summary>
+        public int GhgFactoryTotalHere => GhgFactoryBuiltHere + GhgFactorySitesCountHere;
+
+        /// <summary>All built Greenhouse-Gas Factories across all founded camps (including broken ones awaiting repair).</summary>
+        public int GhgFactoryBuiltCount
+        {
+            get
+            {
+                int n = GhgFactoryBuiltHere;
+                foreach (var s in planetSectors)
+                    if (s.Founded && s.Index != ActiveCampIndex) n += s.BgGhgCount;
+                return n;
+            }
+        }
 
         /// <summary>Finished, unbroken Greenhouse-Gas Factories across all founded camps.</summary>
         public int GhgFactoryCount
@@ -1105,7 +1141,7 @@ namespace GameDevTV.RTS.MainGame
         {
             if (p == MainGamePlanetProject.GreenhouseFactory)
                 return Math.Min(MainGameWorksData.GreenhouseFactoryMax,
-                    projectsBuilt[(int)p] + GhgFactoryCount);
+                    projectsBuilt[(int)p] + GhgFactoryBuiltCount);
             return projectsBuilt[(int)p];
         }
 
@@ -2374,6 +2410,80 @@ namespace GameDevTV.RTS.MainGame
             if (homeSnapDirty && homeSnap != null) StoreCampSnapshot(home, homeSnap);
         }
 
+        float skipWeekFrac;
+
+        /// <summary>HGW-364: Advances approved repairs and active construction sites proportionally across a multi-year Time Skip.</summary>
+        void SettleTimeSkipRepairsAndSites(float equivWeeks, List<string> log)
+        {
+            if (equivWeeks <= 0f || PopulationTotal <= 0 || Board == null) return;
+
+            int repairHours = Math.Max(1, (int)Math.Round(equivWeeks * MainGameData.QuickRepairCrewHours));
+            int repairedCount = 0;
+            foreach (var t in Board.Tiles)
+            {
+                if (!t.Broken || !t.RepairApproved) continue;
+                if (t.RepairLeft <= 0) t.RepairLeft = 1;
+                t.RepairLeft = Math.Max(0, t.RepairLeft - repairHours);
+                if (t.RepairLeft > 0) continue;
+                t.Broken = false;
+                t.RepairApproved = false;
+                t.Bypassed = false;
+                t.BreakdownDecided = false;
+                t.BrokenBy = 0;
+                // Refurbish aging structures when repaired over a multi-year skip so they don't immediately re-break.
+                if (t.AgeYears >= EffectiveLifespanYears(t) * 0.8f)
+                {
+                    t.AgeYears = 0f;
+                    t.EndOfLifeWarned = false;
+                    t.BuiltEra = (int)CurrentEra;
+                }
+                repairedCount++;
+            }
+            if (repairedCount > 0)
+                log?.Add($"Crews completed {repairedCount} approved repair{(repairedCount == 1 ? "" : "s")} during the Time Skip.");
+
+            float buildHours = equivWeeks * WorkHoursPerBuildWeek;
+            if (Board.Sites.Count > 0 && buildHours > 0f)
+            {
+                var snapshotSites = new List<MainGameSite>(Board.Sites);
+                foreach (var s in snapshotSites)
+                {
+                    if (!Board.Sites.Contains(s)) continue;
+                    s.WorkHours += buildHours;
+                    float need = s.CrewHoursTotal > 0f ? s.CrewHoursTotal : Math.Max(8f, MainGameData.MineralCost(s.Id) * 2f + 8f);
+                    if (s.WorkHours >= need)
+                        CompleteSite(s, log);
+                }
+            }
+        }
+
+        /// <summary>HGW-364: Keeps HUD Week/Day and Earth supply drop schedule synced with multi-year Time Skips.</summary>
+        void AdvanceTimeSkipCalendarWeeks(float dtYears)
+        {
+            if (dtYears <= 0f) return;
+            skipWeekFrac += dtYears * (MainGameWorksData.DaysPerYear / (float)DaysPerOldWeek);
+            int addWeeks = (int)Math.Floor(skipWeekFrac);
+            if (addWeeks <= 0) return;
+            Week += addWeeks;
+            skipWeekFrac -= addWeeks;
+            if (!EarthDropsPhasedOut && NextSupplyDropWeek > 0 && Week >= NextSupplyDropWeek)
+            {
+                int drops = 1 + (Week - NextSupplyDropWeek) / Math.Max(1, MainGameSupplyDropData.IntervalWeeks);
+                SupplyDropsLanded += drops;
+                LastSupplyDropWeek = Week;
+                NextSupplyDropWeek = Week + MainGameSupplyDropData.IntervalWeeks;
+                for (int i = 0; i < earthCargo.Length; i++)
+                {
+                    var need = MainGameEarthDependence.AllNeeds[i];
+                    if (MainGameEarthDependence.StillNeedsEarth(this, need))
+                    {
+                        int cap = MainGameSupplyDropData.PerDrop(need) * MainGameSupplyDropData.StartingStockDrops;
+                        if (earthCargo[i] < cap) earthCargo[i] = cap;
+                    }
+                }
+            }
+        }
+
         public bool TryAdvanceTimeSkip(float requestedYears, out string summary, bool stopOnProject = false)
         {
             if (!CanTimeSkip(out string why))
@@ -2410,10 +2520,12 @@ namespace GameDevTV.RTS.MainGame
             {
                 float step = Math.Min(MaxStepYears, requestedYears - simulated);
                 AdvanceCalendarYears(step);
+                AdvanceTimeSkipCalendarWeeks(step);
                 simulated += step;
 
                 var doneNow = AdvancePlanetWorksYears(step, log);
                 float workWeeks = step * (MainGameWorksData.HoursPerYear / (float)HoursPerOldWeek) * (WorkHoursPerBuildWeek / (float)HoursPerOldWeek);
+                SettleTimeSkipRepairsAndSites(workWeeks, log);
                 SettleTimeSkipIndustry(workWeeks);
                 SettleTimeSkipAutoConvoys(workWeeks);
                 if (doneNow != null) finishedProjects.AddRange(doneNow);

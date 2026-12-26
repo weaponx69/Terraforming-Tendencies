@@ -219,7 +219,14 @@ namespace GameDevTV.RTS.UI.Containers
             {
                 var interiorLayout = pickingCrew ? null : GameDevTV.RTS.UI.BuildingInteriorView.LayoutFor(target);
                 enterBuildingButton.gameObject.SetActive(interiorLayout != null);
-                if (interiorLayout != null && enterBuildingLabel != null) enterBuildingLabel.text = "Enter " + interiorLayout.MenuName;
+                if (interiorLayout != null && enterBuildingLabel != null)
+                {
+                    // HGW-364: Match the building's actual name (e.g. Iron Ore Extractor) when sharing a generic interior layout.
+                    string bName = target != null && target.ResolvedBuildingSO != null && !string.IsNullOrEmpty(target.ResolvedBuildingSO.Name)
+                        ? target.ResolvedBuildingSO.Name
+                        : interiorLayout.MenuName;
+                    enterBuildingLabel.text = "Enter " + bName;
+                }
             }
             for (int i = 0; i < crewTypeButtons.Count; i++)
             {

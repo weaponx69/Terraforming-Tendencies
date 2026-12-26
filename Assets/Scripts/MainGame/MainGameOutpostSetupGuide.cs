@@ -46,6 +46,13 @@ namespace GameDevTV.RTS.MainGame
         public static int CurrentStep(MainGameColony c)
         {
             if (c == null || c.ActiveCampIndex == 0) return 0;
+            // HGW-364: Established / populated outposts (e.g. 2.9M-pop North Polar Cap in late Ages) have outgrown setup steps.
+            if (c.ActiveCampIndex > 0 && c.ActiveCampIndex < c.PlanetSectors.Count)
+            {
+                var sec = c.PlanetSectors[c.ActiveCampIndex];
+                if (sec != null && (sec.SettlementPopulation >= 100 || sec.CivicDistricts > 0 || (int)c.CurrentEra >= (int)MarsEra.AtmosphericDawn))
+                    return 0;
+            }
             if (!c.OutpostCommandCenterBuilt) return 1;
 
             bool generatorDone = false;

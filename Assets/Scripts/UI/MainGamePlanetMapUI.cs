@@ -498,9 +498,13 @@ namespace GameDevTV.RTS.UI
                         : def.Specialty == MainGameSectorSpecialty.LowlandBasin && c.Built(MainGamePlanetProject.HigherGround) > 0 ? $"OUTPOST · ON HIGHER GROUND{autoTag}{where}"
                         : s.Stalled && i != c.ActiveCampIndex ? $"OUTPOST · {s.Crew.Count} crew · OUT OF FOOD{autoTag}" : $"OUTPOST · {c.CampCrewCount(i)} crew{autoTag}{where}{crisisTag}")
                     : s.TravelShiftsLeft > 0 ? $"ON THE WAY · {(s.TravelShiftsLeft) * 7} day{((s.TravelShiftsLeft) * 7 == 1 ? "" : "s")}"
+                    : rivalClaimed ? "Locked by Helios · contest to claim"
+                    : rivalPct >= 1f ? (c.WhyCannotFoundCamp(i).StartsWith("Too far") ? "Too far"
+                        : !c.HasVehicle(MainGameColony.VehicleFor(i)) ? $"Needs {MainGameColony.VehicleName(MainGameColony.VehicleFor(i))}"
+                        : "Contest or found")
                     : c.WhyCannotFoundCamp(i).StartsWith("Too far") ? "Unexplored · too far"
-                    : !c.HasVehicle(MainGameColony.VehicleFor(i)) ? $"Unclaimed · needs {MainGameColony.VehicleName(MainGameColony.VehicleFor(i))}"
-                    : "Unclaimed · can found";
+                    : !c.HasVehicle(MainGameColony.VehicleFor(i)) ? $"Needs {MainGameColony.VehicleName(MainGameColony.VehicleFor(i))}"
+                    : "Can found";
                 string urbanTag = s.Founded && (s.SettlementPopulation >= 100 || s.CivicDistricts > 0)
                     ? $" · <color=#FFD67A>{MainGameEraData.FormatPopulation(s.SettlementPopulation)} pop{(s.CivicDistricts > 0 ? $" · {s.CivicDistricts} dist" : "")}</color>"
                     : "";
@@ -860,9 +864,11 @@ namespace GameDevTV.RTS.UI
                 int built = c.Built(p), queued = c.Queued(p);
                 if (p == MainGamePlanetProject.GreenhouseFactory)
                 {
+                    int brokenGhg = c.GhgFactoryBrokenHere;
                     int unpowered = Math.Max(0, c.GhgFactoryCount - c.GhgFactoryPoweredCount);
                     string countGhg = $" · {built}/{d.Max} built";
                     string buildingGhg = queued > 0 ? $" · {queued} building on colony map" : "";
+                    if (brokenGhg > 0) buildingGhg += $" · {brokenGhg} broken";
                     if (unpowered > 0) buildingGhg += $" · {unpowered} unpowered";
                     string lockReason = c.ProjectResearchLockReason(p);
                     bool canPlace = false;

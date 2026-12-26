@@ -528,20 +528,33 @@ namespace GameDevTV.RTS.MainGame
                 return;
             }
 
-            // Keyboard jog: hold Space / 1–4. Pointer jog is owned by the HUD buttons.
+            // HGW-364: Don't steal number keys while typing in an input field.
+            var es = UnityEngine.EventSystems.EventSystem.current;
+            if (es != null && es.currentSelectedGameObject != null
+                && es.currentSelectedGameObject.GetComponent<TMPro.TMP_InputField>() != null)
+            {
+                if (jogSource == JogSource.Keyboard) EndJog();
+                return;
+            }
+
+            // HGW-364: Direct speed hotkeys 1-4 (tap or hold sets persistent speed so fast-forward works reliably);
+            // 0 pauses; held Space still runs at the timeline's selected HOLD SPEED.
+            if (kb.digit4Key.wasPressedThisFrame || kb.numpad4Key.wasPressedThisFrame) { jogHeld = false; jogSource = JogSource.None; SetSpeed(Speed.Fastest); return; }
+            if (kb.digit3Key.wasPressedThisFrame || kb.numpad3Key.wasPressedThisFrame) { jogHeld = false; jogSource = JogSource.None; SetSpeed(Speed.Faster); return; }
+            if (kb.digit2Key.wasPressedThisFrame || kb.numpad2Key.wasPressedThisFrame) { jogHeld = false; jogSource = JogSource.None; SetSpeed(Speed.Fast); return; }
+            if (kb.digit1Key.wasPressedThisFrame || kb.numpad1Key.wasPressedThisFrame) { jogHeld = false; jogSource = JogSource.None; SetSpeed(Speed.Normal); return; }
+            if (kb.digit0Key.wasPressedThisFrame || kb.numpad0Key.wasPressedThisFrame) { ManualPause(); return; }
+
             Speed? keySpeed = null;
             bool spaceHold = false;
-            if (kb.digit4Key.isPressed || kb.numpad4Key.isPressed) keySpeed = Speed.Fastest;
-            else if (kb.digit3Key.isPressed || kb.numpad3Key.isPressed) keySpeed = Speed.Faster;
-            else if (kb.digit2Key.isPressed || kb.numpad2Key.isPressed) keySpeed = Speed.Fast;
-            else if (kb.digit1Key.isPressed || kb.numpad1Key.isPressed)
-                keySpeed = Speed.Normal;
-            else if (kb.spaceKey.isPressed)
+            if (kb.digit4Key.isPressed || kb.numpad4Key.isPressed) { if (CurrentSpeed != Speed.Fastest) SetSpeed(Speed.Fastest); return; }
+            if (kb.digit3Key.isPressed || kb.numpad3Key.isPressed) { if (CurrentSpeed != Speed.Faster) SetSpeed(Speed.Faster); return; }
+            if (kb.digit2Key.isPressed || kb.numpad2Key.isPressed) { if (CurrentSpeed != Speed.Fast) SetSpeed(Speed.Fast); return; }
+            if (kb.digit1Key.isPressed || kb.numpad1Key.isPressed) { if (CurrentSpeed != Speed.Normal) SetSpeed(Speed.Normal); return; }
+            if (kb.spaceKey.isPressed)
             {
                 // Brian t691u/t692u (2026-12-16: "The spacebar was supposed to make time pass at the selected time."):
-                // held Space runs time at the HOLD SPEED picked on the bottom timeline again (t411u). Item 38 (t481u) had
-                // made Space a pause / 1x toggle. Like the timeline bar, releasing Space gives the clock back to what it
-                // was: 1x, or the manual pause it was held from.
+                // held Space runs time at the HOLD SPEED picked on the bottom timeline again (t411u).
                 keySpeed = GameDevTV.RTS.UI.MainGameTimelineUI.RunSpeed;
                 spaceHold = true;
             }

@@ -282,14 +282,33 @@ namespace GameDevTV.RTS.UI.Components
 
         private void ShowTooltip()
         {
-            if (tooltip != null)
-            {
-                tooltip.Show();
-                tooltip.RectTransform.position = new Vector2(
-                    rectTransform.position.x + rectTransform.rect.width / 2f,
-                    rectTransform.position.y + rectTransform.rect.height / 2f
-                );
-            }
+            if (tooltip == null) return;
+            tooltip.Show();
+            var tipRt = tooltip.RectTransform;
+            if (tipRt == null || rectTransform == null) return;
+
+            // HGW-364: Position tooltip cleanly above the hovered card and strictly above the bottom timeline/Skip buttons.
+            Canvas canvas = tipRt.GetComponentInParent<Canvas>();
+            float scale = canvas != null && canvas.scaleFactor > 0.01f ? canvas.scaleFactor : 1f;
+            float cardW = rectTransform.rect.width * scale;
+            float cardH = rectTransform.rect.height * scale;
+            float tipW = tipRt.rect.width * scale;
+            float tipH = tipRt.rect.height * scale;
+
+            float x = rectTransform.position.x;
+            float y = rectTransform.position.y + cardH * 0.5f + tipH * 0.5f + 14f * scale;
+
+            float timelineClear = (Mathf.Max(MainGameTimelineUI.CurrentVisualHeight, MainGameUiLayout.TimelineStripHeight) + 20f) * scale;
+            float minY = timelineClear + tipH * tipRt.pivot.y;
+            float maxY = Screen.height - 16f * scale - tipH * (1f - tipRt.pivot.y);
+            float minX = 16f * scale + tipW * tipRt.pivot.x;
+            float maxX = Screen.width - 16f * scale - tipW * (1f - tipRt.pivot.x);
+
+            if (maxX >= minX) x = Mathf.Clamp(x, minX, maxX);
+            if (maxY >= minY) y = Mathf.Clamp(y, minY, maxY);
+            else y = Mathf.Max(y, minY);
+
+            tipRt.position = new Vector2(x, y);
         }
 
         /// <summary>

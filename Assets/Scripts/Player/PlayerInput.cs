@@ -629,6 +629,7 @@ namespace GameDevTV.RTS.Player
             Vector3 padLook = anchor + Vector3.up * (bootCampCenter ? 0.2f : 0.75f);
             Vector3 horizonLook = anchor + back * Mathf.Lerp(6f, 48f, zoomIn01) + Vector3.up * Mathf.Lerp(0.5f, 4f, zoomIn01);
             Vector3 lookAt = Vector3.Lerp(padLook, horizonLook, horizon);
+            GameDevTV.RTS.MainGame.MainGameOrganicDistrictVisuals.ClampCameraOutOfDistricts(ref camPos);
             Vector3 look = lookAt - camPos;
             if (look.sqrMagnitude < 0.0001f)
                 look = -back + Vector3.down * 0.12f;

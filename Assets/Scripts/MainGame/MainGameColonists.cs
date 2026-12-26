@@ -1791,8 +1791,19 @@ namespace GameDevTV.RTS.MainGame
                 if (s.Id == MainGameBuildingId.Greenhouse) { building = true; break; }
             if (building)
                 return "A Solar Greenhouse is still building — harvest comes when it finishes.";
+            bool anyBrokenGreenhouse = false;
+            foreach (var t in Board.Tiles)
+                if (t.Building == MainGameBuildingId.Greenhouse && t.Broken) { anyBrokenGreenhouse = true; break; }
+            if (anyBrokenGreenhouse)
+                return "The Solar Greenhouse is damaged — approve repair so crops resume growing.";
             if (Unlocked.Contains(MainGameBuildingId.Greenhouse))
-                return StarvingGreenhouseLine;
+            {
+                bool anyHungry = false;
+                foreach (var c in Roster) if (c.Hungry) { anyHungry = true; break; }
+                if (anyHungry || food < need)
+                    return StarvingGreenhouseLine;
+                return "Rations are stocked; build a Solar Greenhouse when ready to grow fresh food.";
+            }
             return "The Solar Greenhouse card unlocks when the beds goal is done.";
         }
 
@@ -1804,12 +1815,17 @@ namespace GameDevTV.RTS.MainGame
         public bool NeedsGreenhouseForFood()
         {
             if (!Unlocked.Contains(MainGameBuildingId.Greenhouse)) return false;
-            if (CountFinished(MainGameBuildingId.Greenhouse) > 0) return false;
+            foreach (var t in Board.Tiles)
+                if (t.Building == MainGameBuildingId.Greenhouse || t.Building == MainGameBuildingId.OutdoorFarm)
+                    return false;
             foreach (var s in Board.Sites)
-                if (s.Id == MainGameBuildingId.Greenhouse) return false;
-            int need = Roster.Count * MainGameData.RationsPerColonistPerDay * (int)MainGameColonyTime.DaysPerWeek;
+                if (s.Id == MainGameBuildingId.Greenhouse || s.Id == MainGameBuildingId.OutdoorFarm)
+                    return false;
+            int need = Math.Max(1, Roster.Count * MainGameData.RationsPerColonistPerDay * (int)MainGameColonyTime.DaysPerWeek);
             bool hungry = false;
             foreach (var c in Roster) if (c.Hungry) { hungry = true; break; }
+            // HGW-364: Don't claim the crew is starving when nobody is hungry and plenty of rations are stocked.
+            if (!hungry && AvailableRations >= need) return false;
             return hungry || ForecastFoodYield() < need;
         }
 

@@ -60,12 +60,20 @@ namespace GameDevTV.RTS.MainGame
             stackRt.anchorMin = new Vector2(0.5f, 0.5f);
             stackRt.anchorMax = new Vector2(0.5f, 0.5f);
             stackRt.pivot = new Vector2(0.5f, 0.5f);
-            stackRt.sizeDelta = new Vector2(720, 420);
+            stackRt.sizeDelta = new Vector2(860, 520);
 
             var layout = stack.AddComponent<VerticalLayoutGroup>();
             layout.childAlignment = TextAnchor.MiddleCenter;
-            layout.spacing = 18;
-            layout.padding = new RectOffset(24, 24, 24, 24);
+            layout.childControlWidth = false;
+            layout.childControlHeight = true;
+            layout.childForceExpandWidth = false;
+            layout.childForceExpandHeight = false;
+            layout.spacing = 24;
+            layout.padding = new RectOffset(36, 36, 32, 32);
+
+            var fitter = stack.AddComponent<ContentSizeFitter>();
+            fitter.horizontalFit = ContentSizeFitter.FitMode.Unconstrained;
+            fitter.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
 
             MakeTmp(stack.transform, "Headline", 52, FontStyles.Bold);
             MakeTmp(stack.transform, "Reason", 26, FontStyles.Normal);
@@ -86,8 +94,21 @@ namespace GameDevTV.RTS.MainGame
             tmp.color = Color.white;
             tmp.text = name == "Headline" ? "GAME OVER" : string.Empty;
             tmp.textWrappingMode = TextWrappingModes.Normal;
+            var rt = go.GetComponent<RectTransform>();
+            rt.sizeDelta = new Vector2(780f, size + 20f);
             var le = go.AddComponent<LayoutElement>();
-            le.preferredHeight = size + 12;
+            le.minWidth = 780f;
+            le.preferredWidth = 780f;
+            if (name == "Headline")
+            {
+                le.minHeight = size + 16;
+                le.preferredHeight = size + 20;
+            }
+            else
+            {
+                le.minHeight = 96f;
+                le.preferredHeight = -1f; // Let wrapped multi-line summary text size naturally without overlapping Headline
+            }
         }
 
         static void MakeButton(Transform parent, string name, string label)
@@ -98,8 +119,12 @@ namespace GameDevTV.RTS.MainGame
             img.color = new Color(0.2f, 0.45f, 0.75f, 1f);
             var btn = go.AddComponent<Button>();
             var le = go.AddComponent<LayoutElement>();
+            var btnRt = go.GetComponent<RectTransform>();
+            btnRt.sizeDelta = new Vector2(260f, 48f);
+            le.minHeight = 48;
             le.preferredHeight = 48;
-            le.preferredWidth = 240;
+            le.minWidth = 260;
+            le.preferredWidth = 260;
 
             var textGo = new GameObject("Label", typeof(RectTransform));
             textGo.transform.SetParent(go.transform, false);

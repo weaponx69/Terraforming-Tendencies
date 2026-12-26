@@ -68,6 +68,8 @@ namespace GameDevTV.RTS.UI
         public static float CurrentVisualHeight { get; private set; } = MainGameUiLayout.TimelineStripHeight;
         Image chromeImg;
         RectTransform speedRowRt;
+        RectTransform minimalSpeedRowRt;
+        readonly Dictionary<MainGameTimeLapse.Speed, Button> minimalSpeedButtons = new();
         RectTransform timeSkipRowRt;
         readonly List<Button> timeSkipButtons = new();
         const float TimeSkipRowWidth = 286f;
@@ -135,6 +137,7 @@ namespace GameDevTV.RTS.UI
             BuildTargetMarker();
             BuildSpeedRow();
             speedRowRt = root.Find("HoldSpeedRow") as RectTransform;
+            BuildMinimalSpeedRow();
             BuildTimeSkipRow();
             minimalMask = gameObject.AddComponent<RectMask2D>();
             minimalMask.enabled = false;
@@ -340,6 +343,83 @@ namespace GameDevTV.RTS.UI
                     img.color = on ? new Color(1f, 0.74f, 0.22f, 1f) : new Color(0.15f, 0.21f, 0.29f, 0.96f);
                 var t = kv.Value.GetComponentInChildren<TextMeshProUGUI>();
                 if (t != null) t.color = on ? new Color(0.05f, 0.04f, 0.01f, 1f) : new Color(0.96f, 0.98f, 1f, 1f);
+            }
+        }
+
+        /// <summary>HGW-364: Compact Pause / 1x / 10x / 100x / 1000x controls that stay accessible even in minimal timeline mode.</summary>
+        void BuildMinimalSpeedRow()
+        {
+            var row = new GameObject("MinimalSpeedRow");
+            row.transform.SetParent(root, false);
+            minimalSpeedRowRt = row.AddComponent<RectTransform>();
+            minimalSpeedRowRt.anchorMin = minimalSpeedRowRt.anchorMax = new Vector2(1f, 0.5f);
+            minimalSpeedRowRt.pivot = new Vector2(1f, 0.5f);
+            minimalSpeedRowRt.anchoredPosition = new Vector2(-10f, 0f);
+            minimalSpeedRowRt.sizeDelta = new Vector2(236f, 26f);
+
+            var specs = new (MainGameTimeLapse.Speed sp, string label, float w)[]
+            {
+                (MainGameTimeLapse.Speed.Pause, "II", 34f),
+                (MainGameTimeLapse.Speed.Normal, "1x", 38f),
+                (MainGameTimeLapse.Speed.Fast, "10x", 44f),
+                (MainGameTimeLapse.Speed.Faster, "100x", 50f),
+                (MainGameTimeLapse.Speed.Fastest, "1000x", 54f),
+            };
+            float x = 0f;
+            minimalSpeedButtons.Clear();
+            foreach (var item in specs)
+            {
+                var go = new GameObject("MinSpeed_" + item.label);
+                go.transform.SetParent(row.transform, false);
+                var img = go.AddComponent<Image>();
+                var btn = go.AddComponent<Button>();
+                var rt = img.rectTransform;
+                rt.anchorMin = new Vector2(0f, 0f);
+                rt.anchorMax = new Vector2(0f, 1f);
+                rt.pivot = new Vector2(0f, 0.5f);
+                rt.anchoredPosition = new Vector2(x, 0f);
+                rt.sizeDelta = new Vector2(item.w, 0f);
+                x += item.w + 4f;
+
+                var tGo = new GameObject("Label");
+                tGo.transform.SetParent(go.transform, false);
+                var t = tGo.AddComponent<TextMeshProUGUI>();
+                t.fontSize = 14f;
+                t.fontStyle = FontStyles.Bold;
+                t.alignment = TextAlignmentOptions.Center;
+                t.raycastTarget = false;
+                t.text = item.label;
+                var trt = t.rectTransform;
+                trt.anchorMin = Vector2.zero;
+                trt.anchorMax = Vector2.one;
+                trt.offsetMin = trt.offsetMax = Vector2.zero;
+
+                var captured = item.sp;
+                btn.onClick.AddListener(() =>
+                {
+                    var clk = MainGameTimeLapse.Instance;
+                    if (clk == null) return;
+                    if (captured == MainGameTimeLapse.Speed.Pause) clk.ManualPause();
+                    else clk.SetSpeed(captured);
+                    RefreshMinimalSpeedButtons();
+                });
+                minimalSpeedButtons[item.sp] = btn;
+            }
+            RefreshMinimalSpeedButtons();
+        }
+
+        void RefreshMinimalSpeedButtons()
+        {
+            var cur = MainGameTimeLapse.Instance != null ? MainGameTimeLapse.Instance.CurrentSpeed : MainGameTimeLapse.Speed.Normal;
+            foreach (var kv in minimalSpeedButtons)
+            {
+                if (kv.Value == null) continue;
+                bool on = kv.Key == cur;
+                var img = kv.Value.GetComponent<Image>();
+                if (img != null)
+                    img.color = on ? new Color(1f, 0.74f, 0.22f, 1f) : new Color(0.12f, 0.18f, 0.26f, 0.94f);
+                var t = kv.Value.GetComponentInChildren<TextMeshProUGUI>();
+                if (t != null) t.color = on ? new Color(0.05f, 0.04f, 0.01f, 1f) : new Color(0.95f, 0.98f, 1f, 1f);
             }
         }
 
@@ -980,7 +1060,7 @@ namespace GameDevTV.RTS.UI
                 minimalInit = true;
                 ApplyMinimal(wantMinimal);
             }
-            if (minimal) UpdateMinimalTicks();
+            if (minimal) { UpdateMinimalTicks(); RefreshMinimalSpeedButtons(); }
             AnimateVisualHeight();
         }
 
@@ -1019,6 +1099,11 @@ namespace GameDevTV.RTS.UI
             }
             if (jobLabel != null) jobLabel.gameObject.SetActive(!on);
             if (speedRowRt != null) speedRowRt.gameObject.SetActive(!on);
+            if (minimalSpeedRowRt != null)
+            {
+                minimalSpeedRowRt.gameObject.SetActive(on);
+                if (on) minimalSpeedRowRt.SetAsLastSibling();
+            }
             if (timeSkipRowRt != null && on) timeSkipRowRt.gameObject.SetActive(false);
             if (playheadLabel != null) playheadLabel.gameObject.SetActive(!on);
             if (playheadHead != null) playheadHead.gameObject.SetActive(!on);

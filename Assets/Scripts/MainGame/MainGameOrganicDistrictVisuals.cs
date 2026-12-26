@@ -22,7 +22,24 @@ namespace GameDevTV.RTS.MainGame
         const float CheckEvery = 0.75f;
         const float MinBuildingClearance = 13.5f;
         const float MinClusterSpacing = 13.0f;
-        const float BaseInnerRadius = 38.0f;
+        const float BaseInnerRadius = 56.0f;
+        struct DistrictFootprint { public Vector2 XZ; public float ClearRadius; public float TopY; }
+        static readonly List<DistrictFootprint> activeFootprints = new(32);
+
+        /// <summary>HGW-364: Keeps the main camera from clipping inside horizon arcology spires when zoomed/panned in late Ages.</summary>
+        public static void ClampCameraOutOfDistricts(ref Vector3 camPos)
+        {
+            if (activeFootprints.Count == 0) return;
+            for (int i = 0; i < activeFootprints.Count; i++)
+            {
+                var fp = activeFootprints[i];
+                float dx = camPos.x - fp.XZ.x;
+                float dz = camPos.z - fp.XZ.y;
+                float dSq = dx * dx + dz * dz;
+                if (dSq < fp.ClearRadius * fp.ClearRadius && camPos.y < fp.TopY)
+                    camPos.y = fp.TopY;
+            }
+        }
 
         static GameObject root;
         static int lastSignature = int.MinValue;
@@ -109,6 +126,7 @@ namespace GameDevTV.RTS.MainGame
             root = null;
             lastSignature = int.MinValue;
             ActiveClusterCount = 0;
+            activeFootprints.Clear();
         }
 
         /// <summary>Called from MainGameDayNight so perimeter windows and warm street glow respond to dusk/night.</summary>
@@ -176,6 +194,7 @@ namespace GameDevTV.RTS.MainGame
                 root = null;
             }
             ActiveClusterCount = 0;
+            activeFootprints.Clear();
 
             if (clusterCount <= 0) return;
 
@@ -204,7 +223,7 @@ namespace GameDevTV.RTS.MainGame
                     maxPlayerDist = d;
             }
 
-            float innerRadius = Mathf.Clamp(Mathf.Max(BaseInnerRadius, maxPlayerDist + 12f), 34f, maxPatchRadius - 24f);
+            float innerRadius = Mathf.Clamp(Mathf.Max(BaseInnerRadius, maxPlayerDist + 24f), 52f, maxPatchRadius - 18f);
             float ringSpan = Mathf.Max(14f, (maxPatchRadius - innerRadius) / 3f);
 
             root = new GameObject("MainGameOrganicDistricts");
@@ -248,6 +267,9 @@ namespace GameDevTV.RTS.MainGame
                 var clusterGo = new GameObject($"District_{sectorIndex}_{i}_Age{(int)era + 1}");
                 clusterGo.transform.SetParent(root.transform, false);
                 BuildCluster(clusterGo.transform, chosenXZ, yaw, era, densityTier, i, ref seed, addLight: ActiveClusterCount < 8);
+                float groundY = ColonyTileGrid.SampleTerrainY(new Vector3(chosenXZ.x, 0f, chosenXZ.y));
+                float maxH = era >= MarsEra.LivingWorld ? 20f : era >= MarsEra.GreenFrontier ? 16f : 12f;
+                activeFootprints.Add(new DistrictFootprint { XZ = chosenXZ, ClearRadius = 9.5f, TopY = groundY + maxH + 3f });
                 ActiveClusterCount++;
             }
         }
