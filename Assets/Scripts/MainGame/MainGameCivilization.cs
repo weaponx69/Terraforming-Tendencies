@@ -420,6 +420,8 @@ namespace GameDevTV.RTS.MainGame
             {
                 s.SettlementPopulation = s.IsHome ? Math.Max(Roster.Count, 6) : 0;
                 s.CivicDistricts = 0;
+                s.OpenedDistricts = 0; // HGW-359
+                s.DistrictPlotsSaved = false;
             }
         }
 
@@ -442,6 +444,7 @@ namespace GameDevTV.RTS.MainGame
             CheckEarthDropsPhaseOut(bits, log);
             CheckEraDeadlines(dtYears, bits, log, isTimeSkip);
             AdvanceOrganicCivicDistricts(dtYears, bits, log);
+            AdvanceDistrictCrowdingYears(dtYears, bits, log); // HGW-359: player-opened districts + overcrowding pressure
             AdvanceRivalArcYears(dtYears, bits, log); // HGW-337: multi-decade rival claims + rebellion arc
             AdvanceChronicleYears(dtYears); // HGW-344: branching storylines & Martian Chronicle
         }
@@ -1008,6 +1011,8 @@ namespace GameDevTV.RTS.MainGame
             foreach (var s in planetSectors)
             {
                 if (!s.Founded || s.SettlementPopulation < 500) continue;
+                // HGW-359: the camp in view expands only when the player opens districts; remote (AUTO) camps keep growing organically.
+                if (s.Index == ActiveCampIndex && DistrictExpansionUnlocked) continue;
                 int targetDistricts = Math.Min(50, (int)Math.Floor(Math.Log10(Math.Max(500, s.SettlementPopulation) / 250.0) * 8.0 * LawCivicDistrictMultiplier()));
                 if (s.CivicDistricts < targetDistricts)
                 {

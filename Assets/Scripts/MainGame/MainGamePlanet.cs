@@ -112,6 +112,10 @@ namespace GameDevTV.RTS.MainGame
         public long SettlementPopulation;
         /// <summary>HGW-341: organically grown residential & civic districts in mature settlements.</summary>
         public int CivicDistricts;
+        /// <summary>HGW-359: residential & civic districts opened on this camp's perimeter.</summary>
+        public int OpenedDistricts;
+        /// <summary>HGW-359: opened districts were initialized/saved (false in older saves, which are grandfathered on load).</summary>
+        public bool DistrictPlotsSaved;
 
         public MainGamePlanetData.SectorDef Def => MainGamePlanetData.Sectors[Index];
         public bool IsHome => Def.Specialty == MainGameSectorSpecialty.HomeCamp;
@@ -149,6 +153,8 @@ namespace GameDevTV.RTS.MainGame
         public bool autoMode;
         public long settlementPopulation;
         public int civicDistricts;
+        public int openedDistricts;
+        public bool districtPlotsSaved;
     }
 
     /// <summary>
@@ -464,7 +470,9 @@ namespace GameDevTV.RTS.MainGame
                     remoteRig = s.RemoteRig, remoteRigHoursLeft = s.RemoteRigHoursLeft,
                     autoMode = s.AutoMode,
                     settlementPopulation = s.SettlementPopulation,
-                    civicDistricts = s.CivicDistricts
+                    civicDistricts = s.CivicDistricts,
+                    openedDistricts = s.OpenedDistricts,
+                    districtPlotsSaved = s.DistrictPlotsSaved
                 };
                 save.crew.AddRange(s.Crew);
                 snap.planetSectors.Add(save);
@@ -509,6 +517,8 @@ namespace GameDevTV.RTS.MainGame
                 s.AutoMode = save.autoMode;
                 s.SettlementPopulation = save.settlementPopulation;
                 s.CivicDistricts = Math.Max(0, save.civicDistricts);
+                s.OpenedDistricts = Math.Max(0, save.openedDistricts);
+                s.DistrictPlotsSaved = save.districtPlotsSaved;
                 s.Crew.Clear();
                 if (save.crew != null) s.Crew.AddRange(save.crew);
             }

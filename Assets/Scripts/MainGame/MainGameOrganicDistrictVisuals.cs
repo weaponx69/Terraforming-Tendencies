@@ -79,6 +79,16 @@ namespace GameDevTV.RTS.MainGame
         public static int ComputeVisualDistrictCount(MainGamePlanetSector sector)
         {
             if (sector == null || !sector.Founded) return 0;
+            // HGW-359: once district plots are initialized, the perimeter shows exactly the districts opened for this camp.
+            if (sector.DistrictPlotsSaved)
+                return Mathf.Clamp(sector.OpenedDistricts, 0, MaxVisualClusters);
+            return LegacyVisualDistrictCount(sector);
+        }
+
+        /// <summary>Pre-HGW-359 passive visual count (population / CivicDistricts driven).</summary>
+        public static int LegacyVisualDistrictCount(MainGamePlanetSector sector)
+        {
+            if (sector == null || !sector.Founded) return 0;
             if (sector.CivicDistricts >= 1)
                 return Mathf.Clamp(sector.CivicDistricts, 1, MaxVisualClusters);
             if (sector.SettlementPopulation >= 300) return 2;
@@ -272,6 +282,70 @@ namespace GameDevTV.RTS.MainGame
                 activeFootprints.Add(new DistrictFootprint { XZ = chosenXZ, ClearRadius = 9.5f, TopY = groundY + maxH + 3f });
                 ActiveClusterCount++;
             }
+        }
+
+        /// <summary>
+        /// HGW-359: deterministic perimeter plot centers (slot i is where district cluster i is built), so openable
+        /// district plot markers line up with the era districts that appear once the player opens them.
+        /// </summary>
+        public static bool TryGetPlotLayout(MainGameColony colony, out List<Vector2> centers)
+        {
+            centers = new List<Vector2>(MaxVisualClusters);
+            var ctrl = MainGameController.Instance;
+            if (ctrl == null || colony == null || colony.PlanetSectors == null || colony.PlanetSectors.Count == 0) return false;
+            int sectorIndex = Mathf.Clamp(colony.ActiveCampIndex, 0, colony.PlanetSectors.Count - 1);
+            Vector3 homeWorld = ColonyTileGrid.CellToWorldOnGround(ctrl.ResolveHomeCell());
+
+            float maxPatchRadius = 105f;
+            var planet = PlanetGenerator.Instance;
+            if (planet != null && planet.TryGetPatchWorldSize(out float mapW, out float mapH))
+                maxPatchRadius = Mathf.Clamp(Mathf.Min(mapW, mapH) * 0.43f, 58f, 125f);
+
+            var buildingPositions = new List<Vector3>(32);
+            float maxPlayerDist = 18f;
+            foreach (var b in BaseBuilding.ActiveBuildings)
+            {
+                if (b == null) continue;
+                Vector3 bp = b.transform.position;
+                buildingPositions.Add(bp);
+                float d = Vector2.Distance(new Vector2(bp.x, bp.z), new Vector2(homeWorld.x, homeWorld.z));
+                if (d < maxPatchRadius - 24f && d > maxPlayerDist)
+                    maxPlayerDist = d;
+            }
+            float innerRadius = Mathf.Clamp(Mathf.Max(BaseInnerRadius, maxPlayerDist + 24f), 52f, maxPatchRadius - 18f);
+            float ringSpan = Mathf.Max(14f, (maxPatchRadius - innerRadius) / 3f);
+
+            for (int i = 0; i < MaxVisualClusters; i++)
+            {
+                int ring = i < 10 ? 0 : (i < 22 ? 1 : 2);
+                int slotInRing = ring == 0 ? i : (ring == 1 ? i - 10 : i - 22);
+                int ringCap = ring == 0 ? 10 : (ring == 1 ? 12 : 10);
+                uint seed = HashSeed(sectorIndex, i);
+                float baseAngle = (slotInRing / (float)ringCap) * Mathf.PI * 2f + ring * 0.31f + (sectorIndex * 0.47f);
+                float angleJitter = (NextFloat01(ref seed) - 0.5f) * (Mathf.PI * 2f / ringCap) * 0.48f;
+                float radiusBase = innerRadius + ring * ringSpan + NextFloat01(ref seed) * (ringSpan * 0.55f);
+                radiusBase = Mathf.Min(radiusBase, maxPatchRadius - 6f);
+
+                Vector2 chosen = Vector2.zero;
+                bool found = false;
+                for (int attempt = 0; attempt < 8; attempt++)
+                {
+                    float ang = baseAngle + angleJitter + attempt * 0.24f;
+                    float rad = Mathf.Min(maxPatchRadius - 5f, radiusBase + (attempt >= 4 ? 7f : 0f));
+                    Vector2 cand = new Vector2(homeWorld.x + Mathf.Cos(ang) * rad, homeWorld.z + Mathf.Sin(ang) * rad);
+                    if (!IsSpotClear(cand, homeWorld, buildingPositions, centers)) continue;
+                    chosen = cand;
+                    found = true;
+                    break;
+                }
+                if (!found)
+                {
+                    float ang = baseAngle + angleJitter;
+                    chosen = new Vector2(homeWorld.x + Mathf.Cos(ang) * radiusBase, homeWorld.z + Mathf.Sin(ang) * radiusBase);
+                }
+                centers.Add(chosen);
+            }
+            return true;
         }
 
         static bool IsSpotClear(Vector2 cand, Vector3 homeWorld, List<Vector3> buildings, List<Vector2> placed)
