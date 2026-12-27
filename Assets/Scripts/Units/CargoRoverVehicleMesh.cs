@@ -129,18 +129,22 @@ namespace GameDevTV.RTS.Units
             root.transform.localRotation = Quaternion.Euler(0f, yawDegrees, 0f);
             root.transform.localScale = Vector3.one * GameUnitsPerMetre;
 
-            var body = new GameObject("Body");
-            body.transform.SetParent(root.transform, false);
-            var mf = body.AddComponent<MeshFilter>();
-            mf.sharedMesh = SharedMesh;
-            var mr = body.AddComponent<MeshRenderer>();
-            mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
-            mr.sharedMaterials = SharedMaterials;
+            var custom = MarsCustomVehicleLibrary.SpawnVehicle(root.transform, "veh_cargo_flatbed", Vector3.zero, 0f, 2.2f, "Body");
+            if (custom == null)
+            {
+                var body = new GameObject("Body");
+                body.transform.SetParent(root.transform, false);
+                var mf = body.AddComponent<MeshFilter>();
+                mf.sharedMesh = SharedMesh;
+                var mr = body.AddComponent<MeshRenderer>();
+                mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
+                mr.sharedMaterials = SharedMaterials;
 
-            var lidar = new GameObject("LidarPuck");
-            lidar.transform.SetParent(root.transform, false);
-            lidar.transform.localPosition = new Vector3(0f, 1.425f, 2.02f);
-            lidar.AddComponent<CargoRoverLidarSpin>();
+                var lidar = new GameObject("LidarPuck");
+                lidar.transform.SetParent(root.transform, false);
+                lidar.transform.localPosition = new Vector3(0f, 1.425f, 2.02f);
+                lidar.AddComponent<CargoRoverLidarSpin>();
+            }
 
             if (snapToGround) SnapToGround(root.transform, SharedMesh);
             return root;

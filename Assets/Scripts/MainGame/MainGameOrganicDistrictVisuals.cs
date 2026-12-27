@@ -448,10 +448,13 @@ namespace GameDevTV.RTS.MainGame
             // HGW-373: Custom photorealistic .fbx models for Ages I & II organic districts (zero procedural structure meshes)
             if (!age2)
             {
-                MarsCustomBuildingLibrary.SpawnModel(parent, "age1_habitat_outpost", new Vector3(-1.8f, 0.08f, -0.6f), 14f, 0.72f);
+                MarsCustomBuildingLibrary.SpawnModel(parent, (seed & 1) == 0 ? "age1_habitat_outpost" : "infra_crew_quarters", new Vector3(-1.8f, 0.08f, -0.6f), 14f, 0.72f);
                 MarsCustomBuildingLibrary.SpawnModel(parent, "age1_quonset_storage", new Vector3(2.2f, 0.08f, 1.4f), -35f, 0.70f);
                 if (densityTier >= 1)
+                {
                     MarsCustomBuildingLibrary.SpawnModel(parent, "age1_isru_extractor", new Vector3(1.9f, 0.08f, -2.1f), 20f, 0.64f);
+                    MarsCustomVehicleLibrary.SpawnVehicle(parent, "veh_drill_rig_truck", new Vector3(0.1f, 0.08f, -2.6f), 55f, 1.15f, "DistrictDrillRig");
+                }
                 if (densityTier >= 2)
                     MarsCustomBuildingLibrary.SpawnModel(parent, "age1_solar_array", new Vector3(-2.6f, 0.08f, 2.2f), 45f, 0.68f);
             }
@@ -459,6 +462,7 @@ namespace GameDevTV.RTS.MainGame
             {
                 MarsCustomBuildingLibrary.SpawnModel(parent, "age2_habitat_printed", new Vector3(-1.8f, 0.08f, -0.8f), 15f, 0.80f);
                 MarsCustomBuildingLibrary.SpawnModel(parent, "age2_industrial_refinery", new Vector3(2.0f, 0.08f, 1.6f), -18f, 0.66f);
+                MarsCustomVehicleLibrary.SpawnVehicle(parent, "veh_regolith_bulldozer", new Vector3(0.2f, 0.08f, 2.8f), -30f, 1.15f, "DistrictBulldozer");
                 if (densityTier >= 1)
                     MarsCustomBuildingLibrary.SpawnModel(parent, "age2_greenhouse_industrial", new Vector3(-2.0f, 0.08f, 2.2f), 10f, 0.66f);
                 if (densityTier >= 2)
@@ -492,15 +496,15 @@ namespace GameDevTV.RTS.MainGame
 
         static void BuildAge5Cluster(Transform parent, int densityTier, ref uint seed)
         {
-            // HGW-373: Age V Living World Open-Air Metropolis — lush promenades, curbed sidewalks, tall terraced arcologies & botanical parks
+            // Age V Living World Open-Air Metropolis — dedicated Age V landmarks & lush promenades
             MarsCustomBuildingLibrary.SpawnModel(parent, "age4_sidewalk_plaza_block", new Vector3(0f, 0.06f, 0f), 0f, 0.92f);
             MarsCustomBuildingLibrary.SpawnModel(parent, "age4_sidewalk_promenade", new Vector3(0f, 0.06f, 4.65f), 0f, 0.95f);
             MarsCustomBuildingLibrary.SpawnModel(parent, "age4_sidewalk_promenade", new Vector3(0f, 0.06f, -4.65f), 180f, 0.95f);
-            MarsCustomBuildingLibrary.SpawnModel(parent, "age4_terraced_tower_hab", new Vector3(3.3f, 0.06f, -1.4f), 10f, densityTier >= 2 ? 0.98f : 0.86f);
-            MarsCustomBuildingLibrary.SpawnModel(parent, "age4_cylindrical_arcology", new Vector3(-3.3f, 0.06f, -1.7f), -16f, densityTier >= 2 ? 0.96f : 0.84f);
-            MarsCustomBuildingLibrary.SpawnModel(parent, "age4_civic_science_pavilion", new Vector3(-2.9f, 0.06f, 2.4f), 15f, 0.82f);
+            MarsCustomBuildingLibrary.SpawnModel(parent, "age5_grand_arcology", new Vector3(3.3f, 0.06f, -1.4f), 10f, densityTier >= 2 ? 0.94f : 0.82f);
+            MarsCustomBuildingLibrary.SpawnModel(parent, "age5_sky_spire", new Vector3(-3.3f, 0.06f, -1.7f), -16f, densityTier >= 2 ? 0.94f : 0.82f);
+            MarsCustomBuildingLibrary.SpawnModel(parent, (seed & 1) == 0 ? "age5_university_campus" : "age5_civic_plaza", new Vector3(-2.9f, 0.06f, 2.4f), 15f, 0.82f);
             if (densityTier >= 1)
-                MarsCustomBuildingLibrary.SpawnModel(parent, "age4_openair_hydroponic_park", new Vector3(3.2f, 0.06f, 2.5f), -12f, 0.82f);
+                MarsCustomBuildingLibrary.SpawnModel(parent, "age5_cathedral_garden", new Vector3(3.2f, 0.06f, 2.5f), -12f, 0.82f);
         }
 
         static void AddResidentialTower(Transform parent, Vector3 localPos, float width, float height, float depth, float yawDeg)

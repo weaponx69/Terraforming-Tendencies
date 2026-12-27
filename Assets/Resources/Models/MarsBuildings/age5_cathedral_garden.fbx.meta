@@ -1,0 +1,620 @@
+fileFormatVersion: 2
+guid: 4d7c2654135c00622a5f5ae3b1c03a8b
+ModelImporter:
+  serializedVersion: 24200
+  internalIDToNameTable: []
+  externalObjects:
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Mat_AerospaceHullWhite
+    second: {fileID: 2100000, guid: 4a3e786c4f362d72f8dd6057ddc03b85, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Mat_ArchitecturalGlass
+    second: {fileID: 2100000, guid: 9a78e048a0fc88deebed46441442552e, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Mat_BronzeCivicCladding
+    second: {fileID: 2100000, guid: 8acdc290d04096408abb97226ad935d1, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Mat_BrushedTitanium
+    second: {fileID: 2100000, guid: 4617f85329758c1d3851d5cb3975f26f, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Mat_CivicGoldBeacon
+    second: {fileID: 2100000, guid: eb7f1a72d793637f3a9b9d22b6d88026, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Mat_CoolBeaconGlow
+    second: {fileID: 2100000, guid: a8251e24ea09d0659a0be5e6415fb98d, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Mat_DomeGlass
+    second: {fileID: 2100000, guid: 1ec62487147116ea588d6934bc1863ab, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Mat_HazardAccent
+    second: {fileID: 2100000, guid: 5818beb1c961ecd13bbe62952fe8245d, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Mat_IndustrialSteel
+    second: {fileID: 2100000, guid: cd009a681e90e19f19d33530719c90a0, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Mat_MartianFoliage
+    second: {fileID: 2100000, guid: 30a99f1d9492b2c8fa3c7c0564f1f3de, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Mat_PlanterSoil
+    second: {fileID: 2100000, guid: 2e5f39c28cf1b9802ba0181dd2d6875c, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Mat_SidewalkPavers
+    second: {fileID: 2100000, guid: 4263763d1f3dde5948a7e25d5079554e, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Mat_SinteredRegolith
+    second: {fileID: 2100000, guid: db7330a1bf054aa198f2fa2a00c99a67, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Mat_SolarPhotovoltaic
+    second: {fileID: 2100000, guid: 10a87f82ecb113a1686feb51a91f3176, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Mat_TreeBark
+    second: {fileID: 2100000, guid: cf2bdb187c9757579a09fbe8a1b44bae, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Mat_UrbanStoneTerrazzo
+    second: {fileID: 2100000, guid: c24f689826959660f9ac5fa314f1538c, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Mat_WarmTerraceWood
+    second: {fileID: 2100000, guid: 697f6f4b35fc1991aacac56f944d4543, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: Mat_WarmWindowGlow
+    second: {fileID: 2100000, guid: 4829e75160e33b235923a21c640db5ef, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: age5_cathedral_garden_bark
+    second: {fileID: 2100000, guid: 3401f8d18f1b43b82a1758f9a728cd60, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: age5_cathedral_garden_concrete
+    second: {fileID: 2100000, guid: d56f4c4d80048fcba9540884c5a3da66, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: age5_cathedral_garden_cyan_glow
+    second: {fileID: 2100000, guid: 14512be1ef71db741a0e66a73f469d19, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: age5_cathedral_garden_cypress
+    second: {fileID: 2100000, guid: 4f0e064ebd73b50a4a24d17538059655, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: age5_cathedral_garden_darkmetal
+    second: {fileID: 2100000, guid: 9e2b78678d2cd613fbdebdf736657011, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: age5_cathedral_garden_domeglass
+    second: {fileID: 2100000, guid: 086982801a4edf027a1d40b3ecd85ea6, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: age5_cathedral_garden_emerald
+    second: {fileID: 2100000, guid: ee280234d34d00079abfbeaf1dd29caf, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: age5_cathedral_garden_floodlight
+    second: {fileID: 2100000, guid: 361ea128c17d208f0ac6ea26f4c0b146, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: age5_cathedral_garden_glass
+    second: {fileID: 2100000, guid: 7bfbf3a1561b396fdabac7aab66275a2, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: age5_cathedral_garden_gold
+    second: {fileID: 2100000, guid: 3e884a9958e08787299d88c9c5218ef5, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: age5_cathedral_garden_gunmetal
+    second: {fileID: 2100000, guid: afe10348975ff1ec1a200a83fb886578, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: age5_cathedral_garden_hazard
+    second: {fileID: 2100000, guid: ee148f075b399fe0cae95b82d5dfb212, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: age5_cathedral_garden_kevlar
+    second: {fileID: 2100000, guid: b47ac9225afdd7b3a9ff4b42037cc531, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: age5_cathedral_garden_leaf
+    second: {fileID: 2100000, guid: ce69ac9fea932989280b7c2388ba679a, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: age5_cathedral_garden_leafcard
+    second: {fileID: 2100000, guid: c36e67aa22aa606709943b3042b42911, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: age5_cathedral_garden_leafdark
+    second: {fileID: 2100000, guid: d6525c24e260eb61ab78ccf7e46dfb67, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: age5_cathedral_garden_leaflight
+    second: {fileID: 2100000, guid: 310c8593719cb8d859defdb22710de20, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: age5_cathedral_garden_lushgreen
+    second: {fileID: 2100000, guid: c3ce9ec73784463889c5e06e59abe174, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: age5_cathedral_garden_mars_rock
+    second: {fileID: 2100000, guid: d4659f2b58164923a961cfb6f83e20bd, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: age5_cathedral_garden_moss_lichen
+    second: {fileID: 2100000, guid: 5222fcaf4102bc0b88b725ac0146df56, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: age5_cathedral_garden_paving
+    second: {fileID: 2100000, guid: 4b5ff077d5dd23a7ea64ec219f128b39, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: age5_cathedral_garden_pearl
+    second: {fileID: 2100000, guid: a635803b27eee384a99dc499c663b1e8, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: age5_cathedral_garden_poly
+    second: {fileID: 2100000, guid: 6a231b269a63e7ccaa7581f62d4ca6cf, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: age5_cathedral_garden_poolwater
+    second: {fileID: 2100000, guid: ccc728f99d529a09c93047bb3637d802, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: age5_cathedral_garden_porthole
+    second: {fileID: 2100000, guid: 53ba530198ba52acfb54cca426258e29, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: age5_cathedral_garden_radiator
+    second: {fileID: 2100000, guid: 6070a2903aa3157838059230906b72e8, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: age5_cathedral_garden_radwhite
+    second: {fileID: 2100000, guid: a496884cf2007cb9a80b07a7af065bef, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: age5_cathedral_garden_regolith3d
+    second: {fileID: 2100000, guid: 4c0b37587b29b55a4aca1db2347a561d, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: age5_cathedral_garden_ruststeel
+    second: {fileID: 2100000, guid: ac3c937607af0e2e396e8bd5027d2986, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: age5_cathedral_garden_soil
+    second: {fileID: 2100000, guid: b6154d8bee729d7028cc18cdd5112909, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: age5_cathedral_garden_solar
+    second: {fileID: 2100000, guid: 6b862b0b7659e8c9f95a7ff530d0a900, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: age5_cathedral_garden_solar_dark
+    second: {fileID: 2100000, guid: ad0e8d3e585710a27a4cb09672839ec5, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: age5_cathedral_garden_spireglass
+    second: {fileID: 2100000, guid: f6f5a9335da4b6d74af896d07f9fa61e, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: age5_cathedral_garden_steel
+    second: {fileID: 2100000, guid: 2597df9a74d94257ebe0553e0396ca1f, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: age5_cathedral_garden_strap
+    second: {fileID: 2100000, guid: b41b4d0f391f3d9cd864a6ced475bb99, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: age5_cathedral_garden_timber
+    second: {fileID: 2100000, guid: 71dce9e209750d08e848b4ba08ffd1e7, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: age5_cathedral_garden_titanium
+    second: {fileID: 2100000, guid: 076174abb1b7643ef9e887bef4771e2a, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: age5_cathedral_garden_travertine
+    second: {fileID: 2100000, guid: 4c578eb787811a91eab0491d401ea4ec, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: age5_cathedral_garden_warmwin
+    second: {fileID: 2100000, guid: 7c0f61ba8ed3523bd8b407035f42c479, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: age5_cathedral_garden_water
+    second: {fileID: 2100000, guid: 8104d1f9b51cc052caa1ea13aa5c3345, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: age5_cathedral_garden_white
+    second: {fileID: 2100000, guid: 94ce363a5f5926762a43165a443027b4, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: age5_cathedral_garden_wood
+    second: {fileID: 2100000, guid: d89184ee4ac38b2379794267f01e6e27, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: bark
+    second: {fileID: 2100000, guid: 3401f8d18f1b43b82a1758f9a728cd60, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: concrete
+    second: {fileID: 2100000, guid: d56f4c4d80048fcba9540884c5a3da66, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: cyan_glow
+    second: {fileID: 2100000, guid: 14512be1ef71db741a0e66a73f469d19, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: cypress
+    second: {fileID: 2100000, guid: 4f0e064ebd73b50a4a24d17538059655, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: darkmetal
+    second: {fileID: 2100000, guid: 9e2b78678d2cd613fbdebdf736657011, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: domeglass
+    second: {fileID: 2100000, guid: 086982801a4edf027a1d40b3ecd85ea6, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: emerald
+    second: {fileID: 2100000, guid: ee280234d34d00079abfbeaf1dd29caf, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: floodlight
+    second: {fileID: 2100000, guid: 361ea128c17d208f0ac6ea26f4c0b146, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: glass
+    second: {fileID: 2100000, guid: 7bfbf3a1561b396fdabac7aab66275a2, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: gold
+    second: {fileID: 2100000, guid: 3e884a9958e08787299d88c9c5218ef5, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: gunmetal
+    second: {fileID: 2100000, guid: afe10348975ff1ec1a200a83fb886578, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: hazard
+    second: {fileID: 2100000, guid: ee148f075b399fe0cae95b82d5dfb212, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: kevlar
+    second: {fileID: 2100000, guid: b47ac9225afdd7b3a9ff4b42037cc531, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: leaf
+    second: {fileID: 2100000, guid: ce69ac9fea932989280b7c2388ba679a, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: leafcard
+    second: {fileID: 2100000, guid: c36e67aa22aa606709943b3042b42911, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: leafdark
+    second: {fileID: 2100000, guid: d6525c24e260eb61ab78ccf7e46dfb67, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: leaflight
+    second: {fileID: 2100000, guid: 310c8593719cb8d859defdb22710de20, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: lushgreen
+    second: {fileID: 2100000, guid: c3ce9ec73784463889c5e06e59abe174, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: mars_rock
+    second: {fileID: 2100000, guid: d4659f2b58164923a961cfb6f83e20bd, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: moss_lichen
+    second: {fileID: 2100000, guid: 5222fcaf4102bc0b88b725ac0146df56, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: paving
+    second: {fileID: 2100000, guid: 4b5ff077d5dd23a7ea64ec219f128b39, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: pearl
+    second: {fileID: 2100000, guid: a635803b27eee384a99dc499c663b1e8, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: poly
+    second: {fileID: 2100000, guid: 6a231b269a63e7ccaa7581f62d4ca6cf, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: poolwater
+    second: {fileID: 2100000, guid: ccc728f99d529a09c93047bb3637d802, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: porthole
+    second: {fileID: 2100000, guid: 53ba530198ba52acfb54cca426258e29, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: radiator
+    second: {fileID: 2100000, guid: 6070a2903aa3157838059230906b72e8, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: radwhite
+    second: {fileID: 2100000, guid: a496884cf2007cb9a80b07a7af065bef, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: regolith3d
+    second: {fileID: 2100000, guid: 4c0b37587b29b55a4aca1db2347a561d, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: ruststeel
+    second: {fileID: 2100000, guid: ac3c937607af0e2e396e8bd5027d2986, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: soil
+    second: {fileID: 2100000, guid: b6154d8bee729d7028cc18cdd5112909, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: solar
+    second: {fileID: 2100000, guid: 6b862b0b7659e8c9f95a7ff530d0a900, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: solar_dark
+    second: {fileID: 2100000, guid: ad0e8d3e585710a27a4cb09672839ec5, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: spireglass
+    second: {fileID: 2100000, guid: f6f5a9335da4b6d74af896d07f9fa61e, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: steel
+    second: {fileID: 2100000, guid: 2597df9a74d94257ebe0553e0396ca1f, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: strap
+    second: {fileID: 2100000, guid: b41b4d0f391f3d9cd864a6ced475bb99, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: timber
+    second: {fileID: 2100000, guid: 71dce9e209750d08e848b4ba08ffd1e7, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: titanium
+    second: {fileID: 2100000, guid: 076174abb1b7643ef9e887bef4771e2a, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: travertine
+    second: {fileID: 2100000, guid: 4c578eb787811a91eab0491d401ea4ec, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: warmwin
+    second: {fileID: 2100000, guid: 7c0f61ba8ed3523bd8b407035f42c479, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: water
+    second: {fileID: 2100000, guid: 8104d1f9b51cc052caa1ea13aa5c3345, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: white
+    second: {fileID: 2100000, guid: 94ce363a5f5926762a43165a443027b4, type: 2}
+  - first:
+      type: UnityEngine:Material
+      assembly: UnityEngine.CoreModule
+      name: wood
+    second: {fileID: 2100000, guid: d89184ee4ac38b2379794267f01e6e27, type: 2}
+  materials:
+    materialImportMode: 1
+    materialName: 0
+    materialSearch: 1
+    materialLocation: 0
+  animations:
+    legacyGenerateAnimations: 4
+    bakeSimulation: 0
+    resampleCurves: 1
+    optimizeGameObjects: 0
+    removeConstantScaleCurves: 0
+    motionNodeName: 
+    animationImportErrors: 
+    animationImportWarnings: 
+    animationRetargetingWarnings: 
+    animationDoRetargetingWarnings: 0
+    importAnimatedCustomProperties: 0
+    importConstraints: 0
+    animationCompression: 1
+    animationRotationError: 0.5
+    animationPositionError: 0.5
+    animationScaleError: 0.5
+    animationWrapMode: 0
+    extraExposedTransformPaths: []
+    extraUserProperties: []
+    clipAnimations: []
+    isReadable: 1
+  meshes:
+    lODScreenPercentages: []
+    globalScale: 4.2
+    meshCompression: 0
+    addColliders: 0
+    useSRGBMaterialColor: 1
+    sortHierarchyByName: 1
+    importPhysicalCameras: 1
+    importVisibility: 1
+    importBlendShapes: 1
+    importCameras: 0
+    importLights: 0
+    nodeNameCollisionStrategy: 1
+    fileIdsGeneration: 2
+    swapUVChannels: 0
+    generateSecondaryUV: 0
+    useFileUnits: 1
+    keepQuads: 0
+    weldVertices: 1
+    bakeAxisConversion: 0
+    preserveHierarchy: 0
+    skinWeightsMode: 0
+    maxBonesPerVertex: 4
+    minBoneWeight: 0.001
+    optimizeBones: 1
+    generateMeshLods: 0
+    meshLodGenerationFlags: 0
+    maximumMeshLod: -1
+    meshOptimizationFlags: -1
+    indexFormat: 0
+    secondaryUVAngleDistortion: 8
+    secondaryUVAreaDistortion: 15.000001
+    secondaryUVHardAngle: 88
+    secondaryUVMarginMethod: 1
+    secondaryUVMinLightmapResolution: 40
+    secondaryUVMinObjectScale: 1
+    secondaryUVPackMargin: 4
+    useFileScale: 1
+    strictVertexDataChecks: 0
+  tangentSpace:
+    normalSmoothAngle: 60
+    normalImportMode: 0
+    tangentImportMode: 3
+    normalCalculationMode: 4
+    legacyComputeAllNormalsFromSmoothingGroupsWhenMeshHasBlendShapes: 0
+    blendShapeNormalImportMode: 1
+    normalSmoothingSource: 0
+  referencedClips: []
+  importAnimation: 1
+  humanDescription:
+    serializedVersion: 3
+    human: []
+    skeleton: []
+    armTwist: 0.5
+    foreArmTwist: 0.5
+    upperLegTwist: 0.5
+    legTwist: 0.5
+    armStretch: 0.05
+    legStretch: 0.05
+    feetSpacing: 0
+    globalScale: 4.2
+    rootMotionBoneName: 
+    hasTranslationDoF: 0
+    hasExtraRoot: 0
+    skeletonHasParents: 1
+  lastHumanDescriptionAvatarSource: {instanceID: 0}
+  autoGenerateAvatarMappingIfUnspecified: 1
+  animationType: 2
+  humanoidOversampling: 1
+  avatarSetup: 0
+  addHumanoidExtraRootOnlyWhenUsingAvatar: 1
+  importBlendShapeDeformPercent: 1
+  remapMaterialsIfMaterialImportModeIsNone: 0
+  additionalBone: 0
+  userData: 
+  assetBundleName: 
+  assetBundleVariant: 

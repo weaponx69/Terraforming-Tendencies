@@ -6,8 +6,8 @@ using UnityEngine;
 namespace GameDevTV.RTS.Units
 {
     /// <summary>
-    /// HGW-373: Central runtime loader &amp; instantiator for all 35 custom photorealistic Mars building .fbx models
-    /// with baked Unity HDRP/Lit PBR textures. Replaces all procedural C# structure geometry across Ages I-V.
+    /// Central runtime loader & instantiator for all 39 custom hard-surface Mars building .fbx models (+ 3 helpers)
+    /// with baked Unity HDRP/Lit PBR textures. Replaces procedural C# structure geometry across Ages I-V.
     /// </summary>
     public static class MarsCustomBuildingLibrary
     {
@@ -25,7 +25,7 @@ namespace GameDevTV.RTS.Units
                 return cached;
             var loaded = Resources.Load<GameObject>(ModelResPrefix + modelName);
             if (loaded != null) PrefabCache[modelName] = loaded;
-            else Debug.LogWarning($"[HGW-373] Missing custom building model in Resources: {ModelResPrefix}{modelName}");
+            else Debug.LogWarning($"[HGW] Missing custom building model in Resources: {ModelResPrefix}{modelName}");
             return loaded;
         }
 
@@ -36,6 +36,16 @@ namespace GameDevTV.RTS.Units
             if (MatCache.TryGetValue(clean, out var cached) && cached != null)
                 return cached;
             var loaded = Resources.Load<Material>(MatResPrefix + clean);
+            if (loaded == null)
+            {
+                // Try Mat_HS_<suffix> for <building>_<suffix> names
+                int lastUnder = clean.LastIndexOf('_');
+                if (lastUnder >= 0 && lastUnder + 1 < clean.Length)
+                {
+                    string suf = clean.Substring(lastUnder + 1);
+                    loaded = Resources.Load<Material>(MatResPrefix + "Mat_HS_" + suf);
+                }
+            }
             if (loaded != null) MatCache[clean] = loaded;
             return loaded;
         }
@@ -58,8 +68,8 @@ namespace GameDevTV.RTS.Units
                     var cur = mats[m];
                     if (cur == null || cur.shader == null || cur.shader.name != "HDRP/Lit")
                     {
-                        string key = cur != null ? cur.name : "Mat_AerospaceHullWhite";
-                        var rep = LoadMaterial(key) ?? LoadMaterial("Mat_AerospaceHullWhite");
+                        string key = cur != null ? cur.name : "Mat_HS_white";
+                        var rep = LoadMaterial(key) ?? LoadMaterial("Mat_HS_white") ?? LoadMaterial("Mat_AerospaceHullWhite");
                         if (rep != null)
                         {
                             mats[m] = rep;
@@ -87,18 +97,18 @@ namespace GameDevTV.RTS.Units
 
         /// <summary>
         /// Spawn the custom Wind Turbine tower + separated 3-blade spinning rotor mounted on "Wind Rotor"
-        /// so WindTurbineRotor spins smoothly around local Z across all Ages.
+        /// so WindTurbineRotor rotates the blades smoothly in Play mode.
         /// </summary>
-        public static GameObject SpawnWindTurbine(Transform parent, Vector3 localPos, float yawDeg, float scale = 1.0f)
+        public static GameObject SpawnWindTurbine(Transform parent, Vector3 localPos, float yawDeg, float scale)
         {
-            var root = new GameObject("WindTurbineCustom");
-            root.transform.SetParent(parent, false);
+            var root = new GameObject("CustomWindTurbine");
+            if (parent != null) root.transform.SetParent(parent, false);
             root.transform.localPosition = localPos;
             root.transform.localRotation = Quaternion.Euler(0f, yawDeg, 0f);
             root.transform.localScale = Vector3.one * scale;
 
             var tower = SpawnModel(root.transform, "shared_wind_turbine_tower", Vector3.zero, 0f, 1.0f, "TurbineTower");
-            Vector3 hubPos = new Vector3(0f, 8.575f, 0.90f);
+            Vector3 hubPos = new Vector3(0f, 8.20f, 0.72f);
             if (tower != null)
             {
                 var collar = tower.transform.Find("ShaftCollar");
@@ -134,10 +144,15 @@ namespace GameDevTV.RTS.Units
                 model = "age3_command_hq";
                 scale = 1.08f;
             }
-            else
+            else if (era == (int)MarsEra.GreenFrontier)
             {
                 model = "age4_command_hq";
-                scale = era >= (int)MarsEra.LivingWorld ? 1.14f : 1.05f;
+                scale = 1.06f;
+            }
+            else
+            {
+                model = "age5_command_hq";
+                scale = 1.14f;
             }
 
             var root = new GameObject(MainGameStarshipRetirement.HqName);
@@ -164,7 +179,8 @@ namespace GameDevTV.RTS.Units
             if (Has("Bio-Dome") || Has("Greenery Dome") || Has("Biosphere")) { modelName = "age3_biodome_farm"; scale = 0.82f; return true; }
             if (Has("Lichen") || Has("Algae") || Has("Microbe")) { modelName = "shared_lichen_algae_spreader"; scale = 0.84f; return true; }
             if (Has("Subterranean") || Has("Lava Tube")) { modelName = "shared_subterranean_apartments"; scale = 0.82f; return true; }
-            if (Has("Habitat") || Has("Quarter") || Has("Housing")) { modelName = "age1_habitat_outpost"; scale = 0.86f; return true; }
+            if (Has("Crew Quarter") || Has("Quarter") || Has("Barracks") || Has("Dorm")) { modelName = "infra_crew_quarters"; scale = 0.86f; return true; }
+            if (Has("Habitat") || Has("Housing")) { modelName = "age1_habitat_outpost"; scale = 0.86f; return true; }
             if (Has("Colony Reactor")) { modelName = "age2_reactor_colony"; scale = 0.80f; return true; }
             if (Has("Kilopower") || Has("Small Nuclear") || Has("Nuclear Reactor")) { modelName = "age1_kilopower_reactor"; scale = 0.92f; return true; }
             if (Has("Magnetic Shield")) { modelName = "shared_magnetic_shield_gen"; scale = 0.82f; return true; }
@@ -213,38 +229,46 @@ namespace GameDevTV.RTS.Units
             }
             if (Has("Solar") && !Has("Greenhouse"))
             {
-                string m = era >= (int)MarsEra.AtmosphericDawn ? "shared_solar_farm_modern" : "age1_solar_array";
-                SpawnModel(root.transform, m, Vector3.zero, yaw, 0.92f);
+                SpawnModel(root.transform, "shared_solar_farm_modern", Vector3.zero, yaw, era >= (int)MarsEra.GreenFrontier ? 0.96f : 0.88f);
                 return root;
             }
-            if (Has("Magnetic Shield")) { SpawnModel(root.transform, "shared_magnetic_shield_gen", Vector3.zero, yaw, 0.88f); return root; }
-            if (Has("Geothermal")) { SpawnModel(root.transform, "shared_geothermal_generator", Vector3.zero, yaw, 0.88f); return root; }
-            if (Has("Colony Reactor") || Has("Nuclear") || Has("Kilopower") || Has("Reactor"))
+            if (Has("Nuclear") || Has("Reactor") || Has("Kilopower"))
             {
-                string m = (era >= (int)MarsEra.IndustrialOutposts || Has("Colony Reactor")) ? "age2_reactor_colony" : "age1_kilopower_reactor";
-                SpawnModel(root.transform, m, Vector3.zero, yaw, 0.86f);
+                SpawnModel(root.transform, era <= (int)MarsEra.FrontierLanding ? "age1_kilopower_reactor" : "age2_reactor_colony", Vector3.zero, yaw, 0.92f);
                 return root;
             }
-            if (Has("Deep-Core") || Has("Strip-Mine") || Has("Iron Ore") || Has("Mine")) { SpawnModel(root.transform, "shared_mining_extractor", Vector3.zero, yaw, 0.88f); return root; }
-            if (Has("Water") || Has("Subglacial") || Has("Condenser") || Has("Aquifer")) { SpawnModel(root.transform, "shared_water_pump_extractor", Vector3.zero, yaw, 0.90f); return root; }
-            if (Has("Atmosphere") || Has("Oxygen") || Has("CO2") || Has("Carbon Dioxide")) { SpawnModel(root.transform, "shared_atmosphere_o2_co2", Vector3.zero, yaw, 0.88f); return root; }
-            if (Has("Heater") || Has("Waste Recycler")) { SpawnModel(root.transform, "shared_heater_waste_recycler", Vector3.zero, yaw, 0.88f); return root; }
-            if (Has("Lichen") || Has("Algae") || Has("Microbe")) { SpawnModel(root.transform, "shared_lichen_algae_spreader", Vector3.zero, yaw, 0.88f); return root; }
-            if (Has("Subterranean") || Has("Lava Tube")) { SpawnModel(root.transform, "shared_subterranean_apartments", Vector3.zero, yaw, 0.86f); return root; }
+            if (Has("Geothermal")) { SpawnModel(root.transform, "shared_geothermal_generator", Vector3.zero, yaw, 0.90f); return root; }
+            if (Has("Magnetic"))   { SpawnModel(root.transform, "shared_magnetic_shield_gen", Vector3.zero, yaw, 0.90f); return root; }
+            if (Has("Mine") || Has("Ore"))
+            {
+                SpawnModel(root.transform, "shared_mining_extractor", Vector3.zero, yaw, 0.90f);
+                MarsCustomVehicleLibrary.SpawnVehicle(root.transform, "veh_drill_rig_truck", new Vector3(3.2f, 0f, 1.4f), yaw + 35f, 1.35f, "ParkedDrillRig");
+                return root;
+            }
+            if (Has("Water") || Has("Subglacial") || Has("Aquifer")) { SpawnModel(root.transform, "shared_water_pump_extractor", Vector3.zero, yaw, 0.90f); return root; }
+            if (Has("Atmosphere") || Has("Oxygen") || Has("CO2")) { SpawnModel(root.transform, "shared_atmosphere_o2_co2", Vector3.zero, yaw, 0.90f); return root; }
+            if (Has("Lichen") || Has("Algae")) { SpawnModel(root.transform, "shared_lichen_algae_spreader", Vector3.zero, yaw, 0.90f); return root; }
+            if (Has("Subterranean")) { SpawnModel(root.transform, "shared_subterranean_apartments", Vector3.zero, yaw, 0.90f); return root; }
+            if (Has("Heater") || Has("Recycler")) { SpawnModel(root.transform, "shared_heater_waste_recycler", Vector3.zero, yaw, 0.90f); return root; }
+            if (Has("Launch") || Has("Landing") || Has("Sector Command")) { SpawnModel(root.transform, "shared_launchpad_airlock_hub", Vector3.zero, yaw, 0.85f); return root; }
 
-            bool greenhouse = Has("Greenhouse") || Has("Farm") || Has("Urban Green");
-            bool dome = Has("Dome") || Has("Biosphere");
             bool habitat = Has("Habitat") || Has("Quarter") || Has("Housing");
-            bool isru = Has("Sabatier") || Has("Gas") || Has("Processor") || Has("GHG") || Has("Refinery") || Has("Factory");
-            bool civic = Has("Lab") || Has("Science") || Has("Research") || Has("School") || Has("Hospital") || Has("Med") || Has("Culture");
+            bool greenhouse = Has("Greenhouse") || Has("Farm") || Has("Food") || Has("Hydroponic");
+            bool dome = Has("Dome") || Has("Biosphere");
+            bool isru = Has("Refinery") || Has("Factory") || Has("Processor") || Has("Sabatier") || Has("Gas") || Has("GHG");
+            bool civic = Has("Science") || Has("Lab") || Has("Research") || Has("School") || Has("University") || Has("Hospital") || Has("Civic");
 
             if (era <= (int)MarsEra.IndustrialOutposts)
             {
-                // Age II — Industrial Expansion
-                if (habitat || dome) SpawnModel(root.transform, "age2_habitat_printed", Vector3.zero, yaw, 0.96f);
-                else if (greenhouse) SpawnModel(root.transform, "age2_greenhouse_industrial", Vector3.zero, yaw, 0.88f);
-                else if (isru) SpawnModel(root.transform, "age2_industrial_refinery", Vector3.zero, yaw, 0.86f);
-                else SpawnModel(root.transform, "age1_quonset_storage", Vector3.zero, yaw, 0.96f);
+                // Age II — Sintered Regolith Outposts
+                if (habitat) SpawnModel(root.transform, "age2_habitat_printed", Vector3.zero, yaw, 0.95f);
+                else if (greenhouse || dome) SpawnModel(root.transform, "age2_greenhouse_industrial", Vector3.zero, yaw, 0.92f);
+                else if (isru)
+                {
+                    SpawnModel(root.transform, "age2_industrial_refinery", Vector3.zero, yaw, 0.90f);
+                    MarsCustomVehicleLibrary.SpawnVehicle(root.transform, "veh_regolith_bulldozer", new Vector3(-3.1f, 0f, 1.8f), yaw - 25f, 1.30f, "ParkedBulldozer");
+                }
+                else SpawnModel(root.transform, "age2_habitat_printed", Vector3.zero, yaw, 0.88f);
             }
             else if (era == (int)MarsEra.AtmosphericDawn)
             {
@@ -254,15 +278,14 @@ namespace GameDevTV.RTS.Units
                 else if (isru) SpawnModel(root.transform, "age2_industrial_refinery", Vector3.zero, yaw, 0.90f);
                 else SpawnModel(root.transform, "age3_dome_cluster_civic", Vector3.zero, yaw, 0.88f);
             }
-            else
+            else if (era == (int)MarsEra.GreenFrontier)
             {
-                // Age IV & V — Open-Air Martian Metropolis (terraces, balconies, planters, curbed sidewalks!)
-                bool age5 = era >= (int)MarsEra.LivingWorld;
-                float s = age5 ? 0.92f : 0.84f;
+                // Age IV — Open-Air Martian Metropolis
+                float s = 0.88f;
                 if (habitat)
                     SpawnModel(root.transform, (seed & 1) == 0 ? "age4_cylindrical_arcology" : "age4_terraced_tower_hab", Vector3.zero, yaw, s);
                 else if (dome)
-                    SpawnModel(root.transform, "age3_geodesic_dome_hab", Vector3.zero, yaw, age5 ? 1.02f : 0.95f);
+                    SpawnModel(root.transform, "age3_geodesic_dome_hab", Vector3.zero, yaw, 0.95f);
                 else if (greenhouse)
                     SpawnModel(root.transform, "age4_openair_hydroponic_park", Vector3.zero, yaw, s);
                 else if (isru)
@@ -271,6 +294,21 @@ namespace GameDevTV.RTS.Units
                     SpawnModel(root.transform, "age4_civic_science_pavilion", Vector3.zero, yaw, s);
                 else
                     SpawnModel(root.transform, (seed % 3) == 0 ? "age4_civic_science_pavilion" : ((seed & 1) == 0 ? "age4_terraced_tower_hab" : "age4_cylindrical_arcology"), Vector3.zero, yaw, s);
+            }
+            else
+            {
+                // Age V — Living World Metropolis (all 6 dedicated Age V landmark buildings!)
+                float s = 0.94f;
+                if (habitat)
+                    SpawnModel(root.transform, (seed & 1) == 0 ? "age5_grand_arcology" : "age5_sky_spire", Vector3.zero, yaw, s);
+                else if (dome || greenhouse)
+                    SpawnModel(root.transform, "age5_cathedral_garden", Vector3.zero, yaw, s);
+                else if (isru)
+                    SpawnModel(root.transform, "age2_industrial_refinery", Vector3.zero, yaw, 0.92f);
+                else if (civic)
+                    SpawnModel(root.transform, (seed & 1) == 0 ? "age5_university_campus" : "age5_civic_plaza", Vector3.zero, yaw, s);
+                else
+                    SpawnModel(root.transform, (seed % 3) == 0 ? "age5_civic_plaza" : ((seed & 1) == 0 ? "age5_grand_arcology" : "age5_sky_spire"), Vector3.zero, yaw, s);
             }
 
             return root;

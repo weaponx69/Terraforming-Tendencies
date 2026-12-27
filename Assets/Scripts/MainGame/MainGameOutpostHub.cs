@@ -643,12 +643,16 @@ namespace GameDevTV.RTS.MainGame
         /// <summary>Creates a parked pressurized rover (scale 1, pivot at wheel contact). Null if the model is missing.</summary>
         public static GameObject Spawn(Transform parent, string name)
         {
-            var m = Mesh;
-            if (m == null) return null;
             var go = new GameObject(name);
             if (parent != null) go.transform.SetParent(parent, false);
-            go.AddComponent<MeshFilter>().sharedMesh = m;
-            go.AddComponent<MeshRenderer>().sharedMaterials = Materials;
+            var custom = MarsCustomVehicleLibrary.SpawnVehicle(go.transform, "veh_age1_cargo_rover_b", Vector3.zero, 0f, 1.75f, "RoverBody");
+            if (custom == null)
+            {
+                var m = Mesh;
+                if (m == null) { UnityEngine.Object.Destroy(go); return null; }
+                go.AddComponent<MeshFilter>().sharedMesh = m;
+                go.AddComponent<MeshRenderer>().sharedMaterials = Materials;
+            }
             return go;
         }
 

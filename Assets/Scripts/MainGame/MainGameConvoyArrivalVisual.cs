@@ -380,11 +380,28 @@ namespace GameDevTV.RTS.MainGame
                 body = new GameObject(pressurized ? "ArrivalPressurizedRover" : "ArrivalCargoFlatbed").transform;
                 body.SetParent(root.transform, false);
                 Mesh mesh = null;
-                if (pressurized) mesh = LoadPressurizedRoverMesh();
-                if (mesh != null)
+                if (pressurized)
                 {
-                    body.gameObject.AddComponent<MeshFilter>().sharedMesh = mesh;
-                    body.gameObject.AddComponent<MeshRenderer>().sharedMaterials = roverMats;
+                    var customRover = MarsCustomVehicleLibrary.SpawnVehicle(body, "veh_age1_cargo_rover_b", Vector3.zero, 0f, 1.75f, "RoverBody");
+                    if (customRover != null)
+                    {
+                        roverMinY = 0f;
+                        roverHalfL = 1.4f;
+                        roverHalfW = 0.75f;
+                    }
+                    else
+                    {
+                        mesh = LoadPressurizedRoverMesh();
+                        if (mesh != null)
+                        {
+                            body.gameObject.AddComponent<MeshFilter>().sharedMesh = mesh;
+                            body.gameObject.AddComponent<MeshRenderer>().sharedMaterials = roverMats;
+                        }
+                    }
+                }
+                if (pressurized && body.childCount > 0)
+                {
+                    // Custom veh_age1_cargo_rover_b already attached
                 }
                 else
                 {
@@ -489,6 +506,7 @@ namespace GameDevTV.RTS.MainGame
                 light.color = new Color(0.3f, 0.9f, 1f);
                 light.range = 8f;
                 light.intensity = 2.5f;
+                MarsCustomVehicleLibrary.SpawnVehicle(root.transform, "veh_mars_maglev", edge + new Vector3(0f, 0.08f, 0f), 90f, 2.6f, "MarsMaglevTrain");
             }
 
             bool TickRail(float dt)
