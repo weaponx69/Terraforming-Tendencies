@@ -280,6 +280,22 @@ namespace GameDevTV.RTS.EditorTools
                 ctrl.BeginNewMainGameRunForPlaytest();
                 return "ok started new playtest run";
             }
+            if (arg == "dismiss")
+            {
+                int clicked = 0;
+                foreach (var btn in UnityEngine.Object.FindObjectsByType<UnityEngine.UI.Button>(FindObjectsInactive.Exclude, FindObjectsSortMode.None))
+                {
+                    if (btn == null || !btn.interactable) continue;
+                    var label = btn.GetComponentInChildren<TMPro.TMP_Text>();
+                    string txt = label != null ? label.text : btn.name;
+                    if (txt != null && (txt.IndexOf("Continue", StringComparison.OrdinalIgnoreCase) >= 0 || txt.IndexOf("Skip", StringComparison.OrdinalIgnoreCase) >= 0))
+                    {
+                        btn.onClick.Invoke();
+                        clicked++;
+                    }
+                }
+                return $"ok dismissed={clicked}";
+            }
             if (arg == "midday")
             {
                 GameDevTV.RTS.MainGame.MainGameDayNight.DebugHourOverride = 12.2f;
@@ -304,6 +320,48 @@ namespace GameDevTV.RTS.EditorTools
                 existing.transform.position = campPos;
                 GameDevTV.RTS.MainGame.MainGameFlora.Sync(existing.transform, 0.80f, 0.72f);
                 return $"ok flora synced at {campPos} pieces={GameDevTV.RTS.MainGame.MainGameFlora.PieceCount} ponds={GameDevTV.RTS.MainGame.MainGameFlora.PondCount}";
+            }
+            if (arg == "living")
+            {
+                GameDevTV.RTS.MainGame.MainGameDayNight.DebugHourOverride = 12.2f;
+                ctrl?.Colony?.DebugForceStorm(false);
+                GameDevTV.RTS.MainGame.MainGameDayNight.Tick();
+                GameDevTV.RTS.Environment.HDRPTerrainSurface.UpdateTerraformingBlend(1f, 0.95f, 0.92f);
+                var existing = GameObject.Find("VisualQcFloraRoot") ?? new GameObject("VisualQcFloraRoot");
+                Vector3 campPos = ctrl != null ? ctrl.CampCameraWorld() : Vector3.zero;
+                campPos.y = GameDevTV.RTS.Player.ColonyTileGrid.SampleGroundY(campPos);
+                existing.transform.position = campPos;
+                GameDevTV.RTS.MainGame.MainGameFlora.Sync(existing.transform, 0.85f, 0.78f);
+                int active = 0, submerged = 0;
+                for (int i = 0; i < existing.transform.childCount; i++)
+                {
+                    var ch = existing.transform.GetChild(i);
+                    if (ch != null && ch.gameObject.activeSelf && !ch.name.Contains("Pond"))
+                    {
+                        active++;
+                        if (GameDevTV.RTS.MainGame.MainGameFlora.IsSubmerged(ch.position, GameDevTV.RTS.Player.ColonyTileGrid.SampleGroundY(ch.position)))
+                            submerged++;
+                    }
+                }
+                return $"ok living active={active} submerged={submerged} ponds={GameDevTV.RTS.MainGame.MainGameFlora.PondCount}";
+            }
+            if (arg.StartsWith("cam "))
+            {
+                var parts = arg.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
+                float zoom = parts.Length > 1 && float.TryParse(parts[1], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float z) ? z : 48f;
+                float elev = parts.Length > 2 && float.TryParse(parts[2], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float e) ? e : 28f;
+                float yaw = parts.Length > 3 && float.TryParse(parts[3], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float y) ? y : 35f;
+                float dx = parts.Length > 4 && float.TryParse(parts[4], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float ox) ? ox : 0f;
+                float dz = parts.Length > 5 && float.TryParse(parts[5], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float oz) ? oz : 0f;
+                var pi = GameDevTV.RTS.Player.PlayerInput.Instance;
+                if (pi == null) return "error: no PlayerInput.Instance";
+                Vector3 camp = ctrl != null ? ctrl.CampCameraWorld() : Vector3.zero;
+                Vector3 focus = camp + new Vector3(dx, 0f, dz);
+                focus.y = GameDevTV.RTS.Player.ColonyTileGrid.SampleGroundY(focus);
+                float rad = yaw * Mathf.Deg2Rad;
+                var heading = new Vector3(Mathf.Sin(rad), 0f, Mathf.Cos(rad));
+                pi.FrameMainGameShipView(focus, zoom, elev, heading, false);
+                return $"ok cam focus={focus} zoom={zoom:0.#} elev={elev:0.#} yaw={yaw:0.#}";
             }
             return "error: unknown visualqc arg " + arg;
         }

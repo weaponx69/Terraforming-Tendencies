@@ -11,11 +11,11 @@ namespace GameDevTV.RTS.Environment
         public const string ChildName = "PlanetTerrain";
 
         /// <summary>Unsharp on DEM — stronger ridge crests without raising locked <see cref="PlanetConfig.HeightAmplitude"/>.</summary>
-        public const float MarsRidgeSharpen = 0.58f;
+        public const float MarsRidgeSharpen = 0.76f;
 
         /// <summary>Layered/terraced cliff read on steep DEM gradients (0..1 blend).</summary>
-        public const float MarsTerraceBlend = 0.28f;
-        public const int MarsTerraceSteps = 16;
+        public const float MarsTerraceBlend = 0.36f;
+        public const int MarsTerraceSteps = 18;
 
         public struct HeightParams
         {
@@ -85,14 +85,26 @@ namespace GameDevTV.RTS.Environment
                 y = h * 0.85f;
             }
 
-            float dx = wx - p.LandingLocal.x;
-            float dz = wz - p.LandingLocal.z;
-            float dist = Mathf.Sqrt(dx * dx + dz * dz);
-            if (dist < p.FlatRadius)
+            if (p.FlatRadius > 0.01f)
             {
-                float t = dist / Mathf.Max(0.001f, p.FlatRadius);
-                float w = t * t * (3f - 2f * t);
-                y = Mathf.Lerp(0f, y, w);
+                float dx = wx - p.LandingLocal.x;
+                float dz = wz - p.LandingLocal.z;
+                float dist = Mathf.Sqrt(dx * dx + dz * dz);
+                // HGW-366: Keep the immediate buildable camp core (0..0.72*FlatRadius) dead-level at y=0
+                // so the Starship, buildings, paths, and vehicles never tilt or float, then grade smoothly
+                // over 0.72..1.65*FlatRadius into the surrounding Martian mesas, ridges, and canyons.
+                float innerFlat = p.FlatRadius * 0.72f;
+                float outerBlend = p.FlatRadius * 1.65f;
+                if (dist <= innerFlat)
+                {
+                    y = 0f;
+                }
+                else if (dist < outerBlend)
+                {
+                    float t = (dist - innerFlat) / Mathf.Max(0.001f, outerBlend - innerFlat);
+                    float w = t * t * (3f - 2f * t);
+                    y = Mathf.Lerp(0f, y, w);
+                }
             }
             return y;
         }

@@ -14,7 +14,7 @@ namespace GameDevTV.RTS.Environment
     public static class HDRPTerrainSurface
     {
         const string ResRoot = "TT/HDRP_Terrain/";
-        const int MaskResolution = 256;
+        const int MaskResolution = 512;
 
         struct TexSet
         {
@@ -140,8 +140,9 @@ namespace GameDevTV.RTS.Environment
             float tSoil = Mathf.Clamp(patchScale * 0.85f, 42f, 120f);
             float tGrass = Mathf.Clamp(patchScale * 0.95f, 48f, 132f);
 
-            ConfigureLayer(mat, 0, dust, new Color(0.96f, 0.86f, 0.78f, 1f), tDust, normalScale: 1.25f, smoothMax: 0.14f, aoMin: 0.22f);
-            ConfigureLayer(mat, 1, cliff, new Color(0.90f, 0.80f, 0.74f, 1f), tCliff, normalScale: 1.55f, smoothMax: 0.18f, aoMin: 0.18f);
+            // HGW-366: High-contrast cutscene Mars palette — warm dusty terracotta regolith vs dark striated basalt cliffs
+            ConfigureLayer(mat, 0, dust, new Color(0.92f, 0.72f, 0.58f, 1f), tDust, normalScale: 1.40f, smoothMax: 0.12f, aoMin: 0.20f);
+            ConfigureLayer(mat, 1, cliff, new Color(0.48f, 0.37f, 0.32f, 1f), tCliff, normalScale: 1.90f, smoothMax: 0.20f, aoMin: 0.14f);
             ConfigureLayer(mat, 2, damp, new Color(0.88f, 0.84f, 0.80f, 1f), tSoil, normalScale: 1.20f, smoothMax: 0.30f, aoMin: 0.20f);
             ConfigureLayer(mat, 3, grass, new Color(0.86f, 0.94f, 0.80f, 1f), tGrass, normalScale: 1.10f, smoothMax: 0.14f, aoMin: 0.24f);
 
@@ -301,8 +302,8 @@ namespace GameDevTV.RTS.Environment
                     float dx = (rawY[z * MaskResolution + xp] - rawY[z * MaskResolution + xm]) / (2f * sampleStep);
                     float dz = (rawY[zp * MaskResolution + x] - rawY[zm * MaskResolution + x]) / (2f * sampleStep);
                     float slope = Mathf.Sqrt(dx * dx + dz * dz);
-                    // Normalize slope so cliff faces (>= ~18 deg) approach 1.0
-                    cachedSlope01[idx] = Mathf.Clamp01(slope / 0.34f);
+                    // HGW-366: Normalize slope so Martian escarpments & crater rims (>= ~14.5 deg) expose dark basalt bedrock
+                    cachedSlope01[idx] = Mathf.Clamp01(slope / 0.26f);
                 }
             }
         }
@@ -331,8 +332,9 @@ namespace GameDevTV.RTS.Environment
                 float h = cachedHeight01[i];
                 float n = cachedNoise01[i];
 
-                // R = Layer 1 (Stratified Cliff Bedrock): strong on steep slopes, ridge crests, and rocky outcrops
-                float cliffWeight = Mathf.SmoothStep(0.18f, 0.68f, slope + (h - 0.55f) * 0.35f + (n - 0.5f) * 0.24f);
+                // R = Layer 1 (Stratified Cliff Bedrock): strong dark basalt striations on mesa walls, crater rims, ridges & outcrops
+                float strataBand = Mathf.Sin(h * 46f + n * 4.5f) * 0.10f;
+                float cliffWeight = Mathf.SmoothStep(0.14f, 0.58f, slope * 1.12f + Mathf.Max(0f, h - 0.52f) * 0.38f + (n - 0.48f) * 0.28f + strataBand);
 
                 // G = Layer 2 (Damp Soil -> Pioneer Lichen/Moss): grows in valleys, mid-slopes, and around rocky edges
                 float dampMask = Mathf.SmoothStep(0.15f, 0.85f, (1f - h * 0.55f) + (n - 0.48f) * 0.55f);

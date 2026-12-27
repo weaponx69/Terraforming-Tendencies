@@ -15,26 +15,64 @@ namespace GameDevTV.RTS.Environment
     public static class MartianSurfaceRockScatter
     {
         public const string RootName = "Mars Surface Rocks";
-        const int MaxCombinesPerMesh = 420;
-        const int PebbleTarget = 3200;
-        const int MediumTarget = 720;
-        const int BoulderTarget = 110;
+        const int MaxCombinesPerMesh = 600;
+        const int PebbleTarget = 9000;
+        const int MediumTarget = 2200;
+        const int BoulderTarget = 420;
         const float WrapMargin = 24f;
+        const float SpatialCellSize = 4f;
 
-        static readonly Color BasaltSunlit = new(0.38f, 0.32f, 0.30f);
-        static readonly Color RegolithDust = new(0.58f, 0.36f, 0.26f);
-        static readonly Color OchrePebble = new(0.52f, 0.34f, 0.24f);
+        // HGW-366: Dark weathered Martian basalt & iron-oxide stone palette matching the cutscenes
+        static readonly Color BasaltSunlit = new(0.24f, 0.19f, 0.18f);
+        static readonly Color RegolithDust = new(0.33f, 0.24f, 0.20f);
+        static readonly Color OchrePebble = new(0.40f, 0.28f, 0.22f);
 
         sealed class PlacementContext
         {
             public PlanetGenerator Planet;
             public Vector3 Landing;
+            public float PadClear;
             public float FlatClear;
             public float MapW;
             public float MapH;
-            public readonly List<Vector2> OccupiedXz = new(4096);
+            public readonly Dictionary<long, List<Vector2>> OccupiedGrid = new(4096);
             public readonly List<Vector2> BuildingXz = new(64);
             public readonly List<Vector2> SupplyXz = new(128);
+
+            public bool HasNearby(Vector2 xz, float minDist)
+            {
+                float minSq = minDist * minDist;
+                int cx = Mathf.FloorToInt(xz.x / SpatialCellSize);
+                int cz = Mathf.FloorToInt(xz.y / SpatialCellSize);
+                int rad = Mathf.Max(1, Mathf.CeilToInt(minDist / SpatialCellSize));
+                for (int dz = -rad; dz <= rad; dz++)
+                {
+                    for (int dx = -rad; dx <= rad; dx++)
+                    {
+                        long key = ((long)(cx + dx) << 32) ^ (uint)(cz + dz);
+                        if (!OccupiedGrid.TryGetValue(key, out var bucket)) continue;
+                        for (int i = 0; i < bucket.Count; i++)
+                        {
+                            Vector2 d = bucket[i] - xz;
+                            if (d.x * d.x + d.y * d.y < minSq) return true;
+                        }
+                    }
+                }
+                return false;
+            }
+
+            public void AddOccupied(Vector2 xz)
+            {
+                int cx = Mathf.FloorToInt(xz.x / SpatialCellSize);
+                int cz = Mathf.FloorToInt(xz.y / SpatialCellSize);
+                long key = ((long)cx << 32) ^ (uint)cz;
+                if (!OccupiedGrid.TryGetValue(key, out var bucket))
+                {
+                    bucket = new List<Vector2>(8);
+                    OccupiedGrid[key] = bucket;
+                }
+                bucket.Add(xz);
+            }
         }
 
         public static void Rebuild(PlanetGenerator planet)
@@ -149,13 +187,13 @@ namespace GameDevTV.RTS.Environment
                 }
             }
 
-            // HGW-361: Camp-vicinity dense rocky basalt scatter (16m..150m around landing) so the RTS view has
-            // rich geological rock clusters & boulders while strictly honoring building-pad & landing clearance.
+            // HGW-366: Dense cutscene-matched Martian cobble, angular rock & basalt boulder fields around the
+            // Landing Basin (13m..195m) — honors landing pad, building pads, and resource sites strictly.
             int localPebbles = 0, localMedium = 0, localBoulders = 0;
-            for (int i = 0; i < 4200 && (localPebbles < 480 || localMedium < 150 || localBoulders < 42); i++)
+            for (int i = 0; i < 16000 && (localPebbles < 2600 || localMedium < 720 || localBoulders < 180); i++)
             {
                 float ang = (float)rng.NextDouble() * Mathf.PI * 2f;
-                float dist = 16f + Mathf.Sqrt((float)rng.NextDouble()) * 134f;
+                float dist = 13f + Mathf.Sqrt((float)rng.NextDouble()) * 182f;
                 var world = new Vector3(
                     ctx.Landing.x + Mathf.Cos(ang) * dist,
                     0f,
@@ -165,37 +203,73 @@ namespace GameDevTV.RTS.Environment
                     continue;
 
                 var local = planet.transform.InverseTransformPoint(world);
-                float slope = SampleLocalSlope(planet, world, 1.5f);
+                float slope = SampleLocalSlope(planet, world, 1.8f);
                 int tierRoll = rng.Next(100);
 
-                if (localBoulders < 42 && (tierRoll < 12 || (slope > 0.25f && tierRoll < 26)) && dist > 26f)
+                if (localBoulders < 180 && dist > 32f && (tierRoll < 10 || (slope > 0.22f && tierRoll < 38)))
                 {
-                    TryAddRock(ctx, boulderCombines, boulderProto, local, rng, 0.85f, 1.95f, Mathf.Max(minSpacing, 3.2f), ref localBoulders, world);
+                    float bMax = dist > 68f ? 2.95f : 1.85f;
+                    TryAddRock(ctx, boulderCombines, boulderProto, local, rng, 0.95f, bMax, Mathf.Max(minSpacing, 2.4f), ref localBoulders, world);
+                    // Add rocky scree/talus skirt stones around each boulder
+                    int scree = rng.Next(2, 5);
+                    for (int s = 0; s < scree && localPebbles < 2600; s++)
+                    {
+                        float sa = (float)rng.NextDouble() * Mathf.PI * 2f;
+                        float sr = 1.1f + (float)rng.NextDouble() * 2.2f;
+                        var sw = world + new Vector3(Mathf.Cos(sa) * sr, 0f, Mathf.Sin(sa) * sr);
+                        sw.y = planet.SampleGroundY(sw);
+                        if (!IsPlacementAllowed(ctx, sw, out float ss)) continue;
+                        var sl = planet.transform.InverseTransformPoint(sw);
+                        TryAddRock(ctx, pebbleCombines, pebbleProto, sl, rng, 0.18f, 0.52f, Mathf.Min(minSpacing, ss) * 0.35f, ref localPebbles, sw);
+                    }
                     FlushIfFull(root.transform, boulderCombines, boulderMat, "Boulders");
+                    FlushIfFull(root.transform, pebbleCombines, pebbleMat, "Pebbles");
                 }
-                else if (localMedium < 150 && tierRoll < 42)
+                else if (localMedium < 720 && (tierRoll < 38 || (slope > 0.18f && tierRoll < 58)))
                 {
-                    TryAddRock(ctx, mediumCombines, mediumProto, local, rng, 0.42f, 1.05f, Mathf.Max(minSpacing, 1.6f), ref localMedium, world);
+                    float mMax = dist < 38f ? 0.82f : 1.25f;
+                    TryAddRock(ctx, mediumCombines, mediumProto, local, rng, 0.36f, mMax, Mathf.Max(minSpacing, 1.15f), ref localMedium, world);
                     FlushIfFull(root.transform, mediumCombines, mediumMat, "Rocks");
                 }
-                else if (localPebbles < 480)
+                else if (localPebbles < 2600)
                 {
-                    int cluster = rng.Next(2, 5);
-                    for (int c = 0; c < cluster && localPebbles < 480; c++)
+                    int cluster = rng.Next(3, 8);
+                    for (int c = 0; c < cluster && localPebbles < 2600; c++)
                     {
-                        var offset = new Vector3(((float)rng.NextDouble() - 0.5f) * 1.8f, 0f, ((float)rng.NextDouble() - 0.5f) * 1.8f);
+                        var offset = new Vector3(((float)rng.NextDouble() - 0.5f) * 2.6f, 0f, ((float)rng.NextDouble() - 0.5f) * 2.6f);
                         var cw = world + offset;
                         cw.y = planet.SampleGroundY(cw);
                         if (!IsPlacementAllowed(ctx, cw, out float cs)) continue;
                         var cl = planet.transform.InverseTransformPoint(cw);
-                        TryAddRock(ctx, pebbleCombines, pebbleProto, cl, rng, 0.16f, 0.44f, Mathf.Min(minSpacing, cs) * 0.4f, ref localPebbles, cw);
+                        TryAddRock(ctx, pebbleCombines, pebbleProto, cl, rng, 0.15f, 0.48f, Mathf.Min(minSpacing, cs) * 0.32f, ref localPebbles, cw);
                     }
                     FlushIfFull(root.transform, pebbleCombines, pebbleMat, "Pebbles");
                 }
             }
+
+            // HGW-366: Ridge & Mesa Outcrop pass (55m..440m) — large craggy basalt rock outcrops on steep escarpments & talus slopes
+            int ridgeOutcrops = 0;
+            for (int i = 0; i < 6000 && ridgeOutcrops < 240; i++)
+            {
+                float ang = (float)rng.NextDouble() * Mathf.PI * 2f;
+                float dist = 55f + Mathf.Sqrt((float)rng.NextDouble()) * 385f;
+                var world = new Vector3(
+                    ctx.Landing.x + Mathf.Cos(ang) * dist,
+                    0f,
+                    ctx.Landing.z + Mathf.Sin(ang) * dist);
+                world.y = planet.SampleGroundY(world);
+                float slope = SampleLocalSlope(planet, world, 2.5f);
+                if (slope < 0.30f) continue;
+                if (!IsPlacementAllowed(ctx, world, out float minSpacing)) continue;
+
+                var local = planet.transform.InverseTransformPoint(world);
+                TryAddRock(ctx, boulderCombines, boulderProto, local, rng, 2.1f, 4.8f, Mathf.Max(minSpacing, 4.0f), ref ridgeOutcrops, world);
+                FlushIfFull(root.transform, boulderCombines, boulderMat, "Boulders");
+            }
+
             placedPebbles += localPebbles;
             placedMedium += localMedium;
-            placedBoulders += localBoulders;
+            placedBoulders += localBoulders + ridgeOutcrops;
 
             FlushChunk(root.transform, pebbleCombines, pebbleMat, "Pebbles");
             FlushChunk(root.transform, mediumCombines, mediumMat, "Rocks");
@@ -212,7 +286,8 @@ namespace GameDevTV.RTS.Environment
             {
                 Planet = planet,
                 Landing = planet.StartingAreaCenter,
-                FlatClear = Mathf.Max(planet.Config.LandingFlatRadius + 16f, 42f),
+                PadClear = 12.5f,
+                FlatClear = Mathf.Max(planet.Config.LandingFlatRadius, 36f),
                 MapW = mapW,
                 MapH = mapH
             };
@@ -234,33 +309,30 @@ namespace GameDevTV.RTS.Environment
 
         static bool IsPlacementAllowed(PlacementContext ctx, Vector3 world, out float minSpacing)
         {
-            minSpacing = 0.55f;
+            minSpacing = 0.50f;
             float xzDist = XzDistance(world, ctx.Landing);
-            if (xzDist < ctx.FlatClear) return false;
+            if (xzDist < ctx.PadClear) return false;
 
-            if (StarshipCommandPostMesh.LandingPadHeightAt(world, out _) && xzDist < ctx.FlatClear * 0.85f)
+            if (StarshipCommandPostMesh.LandingPadHeightAt(world, out _))
                 return false;
 
             var cell = ColonyTileGrid.WorldToCell(world);
             if (IsBlockedGameplayCell(cell)) return false;
 
-            float buildingPad = ColonyTileGrid.TileSize * 1.15f;
-            foreach (var b in ctx.BuildingXz)
-            {
-                if (Vector2.Distance(new Vector2(world.x, world.z), b) < buildingPad) return false;
-            }
-
-            foreach (var s in ctx.SupplyXz)
-            {
-                if (Vector2.Distance(new Vector2(world.x, world.z), s) < 2.2f) return false;
-            }
-
-            minSpacing = xzDist < ctx.FlatClear * 1.8f ? 1.2f : 0.55f;
+            float buildingPad = ColonyTileGrid.TileSize * 1.25f;
             var xz = new Vector2(world.x, world.z);
-            foreach (var p in ctx.OccupiedXz)
+            for (int i = 0; i < ctx.BuildingXz.Count; i++)
             {
-                if (Vector2.Distance(p, xz) < minSpacing) return false;
+                if (Vector2.Distance(xz, ctx.BuildingXz[i]) < buildingPad) return false;
             }
+
+            for (int i = 0; i < ctx.SupplyXz.Count; i++)
+            {
+                if (Vector2.Distance(xz, ctx.SupplyXz[i]) < 2.4f) return false;
+            }
+
+            minSpacing = xzDist < ctx.FlatClear ? 0.72f : 0.48f;
+            if (ctx.HasNearby(xz, minSpacing)) return false;
 
             return true;
         }
@@ -309,10 +381,7 @@ namespace GameDevTV.RTS.Environment
             System.Random rng, float scaleMin, float scaleMax, float minSpacing, ref int placed, Vector3 world)
         {
             var xz = new Vector2(world.x, world.z);
-            foreach (var p in ctx.OccupiedXz)
-            {
-                if (Vector2.Distance(p, xz) < minSpacing) return;
-            }
+            if (ctx.HasNearby(xz, minSpacing)) return;
 
             float s = scaleMin + (float)rng.NextDouble() * (scaleMax - scaleMin);
             float yaw = (float)rng.NextDouble() * 360f;
@@ -325,7 +394,7 @@ namespace GameDevTV.RTS.Environment
                 mesh = proto,
                 transform = Matrix4x4.TRS(localPos, rot, scale)
             });
-            ctx.OccupiedXz.Add(xz);
+            ctx.AddOccupied(xz);
             placed++;
         }
 

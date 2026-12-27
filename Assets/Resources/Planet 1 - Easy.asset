@@ -19,7 +19,7 @@ MonoBehaviour:
   TerrainSeed: 1042
   LandingFlatRadius: 36
   Heightmap: {fileID: 2800000, guid: 5f6e3f7f7ef71362aabb69450cd6d204, type: 3}
-  HeightAmplitude: 54
+  HeightAmplitude: 108
   AlbedoMap: {fileID: 2800000, guid: 66699c6387450b35e95e9fdbb8b23fd8, type: 3}
   NormalMap: {fileID: 2800000, guid: a1b2c3d4e5f64789a0b1c2d3e4f50601, type: 3}
   OcclusionMap: {fileID: 0}
