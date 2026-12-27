@@ -383,6 +383,47 @@ namespace GameDevTV.RTS.EditorTools
                 pi.FrameMainGameShipView(focus, zoom, elev, heading, false);
                 return $"ok cam focus={focus} zoom={zoom:0.#} elev={elev:0.#} yaw={yaw:0.#}";
             }
+            if (arg == "hubaudit")
+            {
+                var cp = GameDevTV.RTS.Units.StarshipCommandPostMesh.FindCommandPost();
+                if (cp == null) return "error: no Command Post found";
+                var col = ctrl != null ? ctrl.Colony : null;
+                var sb = new System.Text.StringBuilder();
+                sb.Append($"ok camp={col?.ActiveCampIndex} era={col?.CurrentEra} year={col?.Year} outpost={GameDevTV.RTS.MainGame.MainGameOutpostHub.IsOutpost} ccBuilt={GameDevTV.RTS.MainGame.MainGameOutpostHub.CommandCenterBuilt} retired={GameDevTV.RTS.MainGame.MainGameStarshipRetirement.StarshipRetired} hasShip={GameDevTV.RTS.Units.StarshipCommandPostMesh.HasSeatedShip(cp)}");
+                sb.Append(" children=[");
+                for (int i = 0; i < cp.childCount; i++)
+                {
+                    var ch = cp.GetChild(i);
+                    if (i > 0) sb.Append(", ");
+                    sb.Append($"{ch.name}(act={ch.gameObject.activeSelf})");
+                }
+                sb.Append("] colliders=[");
+                var cols = cp.GetComponentsInChildren<Collider>(true);
+                int ci = 0;
+                foreach (var c in cols)
+                {
+                    if (ci++ > 0) sb.Append(", ");
+                    sb.Append($"{c.gameObject.name}:{c.GetType().Name}(en={c.enabled},act={c.gameObject.activeInHierarchy})");
+                }
+                sb.Append("]");
+                return sb.ToString();
+            }
+            if (arg.StartsWith("switchcamp "))
+            {
+                if (ctrl == null || ctrl.Colony == null) return "error: no colony";
+                if (!int.TryParse(arg.Substring(11).Trim(), out int campIdx)) return "error: bad camp index";
+                typeof(GameDevTV.RTS.MainGame.MainGameColony).GetProperty("ActiveCampIndex")?.SetValue(ctrl.Colony, campIdx);
+                GameDevTV.RTS.MainGame.MainGameOutpostHubVisual.Refresh();
+                return $"ok switchcamp={campIdx}";
+            }
+            if (arg == "testshipview")
+            {
+                bool opened = GameDevTV.RTS.UI.MainGameShipView3D.TryOpen();
+                bool isOpen = GameDevTV.RTS.UI.MainGameShipView3D.IsOpen;
+                bool intOpen = GameDevTV.RTS.MainGame.MainGameStarshipInterior.IsOpen;
+                GameDevTV.RTS.UI.MainGameShipView3D.Close();
+                return $"ok opened={opened} isOpen={isOpen} interiorOpen={intOpen} afterClose={GameDevTV.RTS.UI.MainGameShipView3D.IsOpen}";
+            }
             return "error: unknown visualqc arg " + arg;
         }
 

@@ -96,11 +96,75 @@ namespace GameDevTV.RTS.Units
         static Transform Frame(Transform cp)
         {
             if (cp == null) return null;
-            if (frames.TryGetValue(cp, out var f) && f != null) return f;
+            if (frames.TryGetValue(cp, out var f) && f != null && f.gameObject.activeInHierarchy) return f;
             if (mesh != null)
-                foreach (var mf in cp.GetComponentsInChildren<MeshFilter>(true))
+                foreach (var mf in cp.GetComponentsInChildren<MeshFilter>(false))
                     if (mf != null && mf.sharedMesh == mesh) { frames[cp] = mf.transform; return mf.transform; }
             return cp;
+        }
+
+        /// <summary>
+        /// Destroy all Starship visual and collider children under the shared Command Post root (Site Mesh,
+        /// Starship Hull Collider, Starship Landing Pad, CrewLiftCage, StarshipInterior3D, and any burial mound/tunnel),
+        /// while keeping the logical Command Post root, Selection Indicator, BuildingInterior3D, and other hubs intact.
+        /// </summary>
+        public static bool DestroyStarship(Transform cp)
+        {
+            if (cp == null) return false;
+            bool removed = false;
+            frames.Remove(cp);
+            for (int i = cp.childCount - 1; i >= 0; i--)
+            {
+                var child = cp.GetChild(i);
+                if (child == null) continue;
+                string n = child.name;
+                bool isShipChild = n == "Site Mesh"
+                    || n == "Starship Hull Collider"
+                    || n == LandingPadName
+                    || n == CrewLiftCageName
+                    || n == "Regolith Burial Mound"
+                    || n == "Airlock Tunnel Mouth";
+                if (!isShipChild)
+                {
+                    var mf = child.GetComponent<MeshFilter>();
+                    if (mf != null && mesh != null && mf.sharedMesh == mesh) isShipChild = true;
+                }
+                if (!isShipChild) continue;
+                RemovePad(child);
+                child.gameObject.SetActive(false);
+                if (Application.isPlaying) Object.Destroy(child.gameObject);
+                else Object.DestroyImmediate(child.gameObject);
+                removed = true;
+            }
+            for (int i = pads.Count - 1; i >= 0; i--)
+                if (pads[i].Site == null || !pads[i].Site.gameObject.activeInHierarchy) pads.RemoveAt(i);
+            return removed;
+        }
+
+        /// <summary>
+        /// Freshly build and seat the Starship Site Mesh (plus landing pad, hull collider, and crew lift cage)
+        /// under the shared Command Post root. Idempotent if an active seated Starship already exists.
+        /// </summary>
+        public static Transform RebuildStarship(Transform cp)
+        {
+            if (cp == null || !UseStarship) return null;
+            if (HasSeatedShip(cp)) return Frame(cp);
+            DestroyStarship(cp);
+
+            var go = new GameObject("Site Mesh");
+            go.layer = cp.gameObject.layer;
+            go.transform.SetParent(cp, false);
+            go.transform.localPosition = Vector3.zero;
+            go.transform.localRotation = Quaternion.identity;
+            go.transform.localScale = Vector3.one;
+            var mf = go.AddComponent<MeshFilter>();
+            var mr = go.AddComponent<MeshRenderer>();
+            mf.sharedMesh = Mesh;
+            mr.sharedMaterials = Materials;
+            frames[cp] = go.transform;
+            Seat(go.transform);
+            EnsureCrewLiftCageOn(go.transform);
+            return go.transform;
         }
 
         // The colony camera looks toward -Z, so the finished mesh is turned 180 degrees about Y: the crew side

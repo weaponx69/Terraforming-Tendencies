@@ -457,6 +457,9 @@ namespace GameDevTV.RTS.MainGame
         /// <summary>PK 42D v4: parent for upper-deck props (lifts away with the upper deck).</summary>
         public Transform UpperRoot => upperGeo != null ? upperGeo.transform : LowerRoot;
 
+        /// <summary>Clear the ensure cooldown after rebuilding the Starship so Tab / Enter Ship works immediately.</summary>
+        public static void ResetEnsureCooldown() => nextEnsure = 0f;
+
         public static MainGameStarshipInterior Ensure()
         {
             if (Current != null && Current.cp != null) return Current;

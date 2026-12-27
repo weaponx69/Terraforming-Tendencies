@@ -117,8 +117,7 @@ namespace GameDevTV.RTS.MainGame
         bool shownRover;
         bool shownPressurized;
         float nextLook;
-        readonly Dictionary<Collider, bool> hiddenColliders = new();
-        readonly Dictionary<Renderer, bool> hiddenRenderers = new();
+        // Previous hub visuals/colliders are destroyed and rebuilt on swap rather than hidden.
         static Material padMat, navyMat, amberMat, steelMat, glassMat, hullMat;
         static Material infHullMat, infSteelMat, infPitMat, infGlassMat, infTrimMat;
 
@@ -136,13 +135,13 @@ namespace GameDevTV.RTS.MainGame
             if (instance != null) { instance.nextLook = 0f; instance.Tick(); }
         }
 
-        void OnDisable() => RestoreHidden();
+        void OnDisable() => DestroyHub(cp);
 
         void LateUpdate() => Tick();
 
         void Tick()
         {
-            if (!MainGameController.IsActive) { RestoreHidden(); cp = null; hub = null; shownState = -1; return; }
+            if (!MainGameController.IsActive) { DestroyHub(cp); cp = null; return; }
             if (cp == null)
             {
                 if (Time.unscaledTime < nextLook) return;
@@ -152,15 +151,34 @@ namespace GameDevTV.RTS.MainGame
                 hub = null;
                 shownState = -1;
             }
-            if (!MainGameOutpostHub.IsOutpost) { RestoreHidden(); return; } // Home Camp: Starship untouched.
+            var colony = MainGameController.Instance != null ? MainGameController.Instance.Colony : null;
+            if (!MainGameOutpostHub.IsOutpost)
+            {
+                // Home Camp: destroy any outpost hub and ensure the Starship is built (unless retired to Era HQ).
+                if (hub != null || cp.Find(HubChildName) != null)
+                    DestroyHub(cp);
+                if (!MainGameStarshipRetirement.ShouldRetireStarship(colony) && !StarshipCommandPostMesh.HasSeatedShip(cp))
+                {
+                    DestroyNamedChild(cp, MainGameStarshipRetirement.HqName);
+                    StarshipCommandPostMesh.RebuildStarship(cp);
+                    MainGameStarshipInterior.ResetEnsureCooldown();
+                    MainGameRegolithBurialVisuals.RequestRefresh();
+                }
+                return;
+            }
 
-            HideStarshipParts(cp);
+            // Outpost Camp: destroy Starship (and any retired Home HQ) before placing the active outpost hub.
+            if (UI.MainGameShipView3D.IsOpen) UI.MainGameShipView3D.Close();
+            StarshipCommandPostMesh.DestroyStarship(cp);
+            DestroyNamedChild(cp, MainGameStarshipRetirement.HqName);
+
             int want = MainGameOutpostHub.CommandCenterBuilt ? 1 : 0;
-            int wantEra = MainGameStarshipRetirement.ComputeVisualEra(MainGameController.Instance != null ? MainGameController.Instance.Colony : null);
+            int wantEra = MainGameStarshipRetirement.ComputeVisualEra(colony);
             bool wantRover = CampHasFlatbed();
             bool wantPressurized = CampHasPressurizedRover();
             if (hub != null && (wantRover != shownRover || wantPressurized != shownPressurized || (want == 1 && wantEra != shownEra)))
             {
+                hub.SetActive(false);
                 Destroy(hub);
                 hub = null;
                 shownState = -1;
@@ -168,16 +186,18 @@ namespace GameDevTV.RTS.MainGame
             if (hub == null)
             {
                 var existing = cp.Find(HubChildName);
-                if (existing != null) hub = existing.gameObject;
+                if (existing != null && existing.gameObject.activeSelf) hub = existing.gameObject;
             }
             if (hub == null || shownState != want)
             {
-                if (hub != null) Destroy(hub);
+                if (hub != null) { hub.SetActive(false); Destroy(hub); }
                 hub = want == 1 ? BuildCommandCenter(cp, wantEra) : BuildLandingPad(cp);
                 shownState = want;
                 shownEra = wantEra;
                 shownRover = wantRover;
                 shownPressurized = wantPressurized;
+                seatedTop = float.NaN;
+                seatedBottom = float.NaN;
             }
             if (hub != null && !hub.activeSelf) hub.SetActive(true);
             SeatHubOnTerrain(hub, want == 1);
@@ -284,64 +304,33 @@ namespace GameDevTV.RTS.MainGame
             if (bc != null) { bc.center = new Vector3(0f, h * 0.5f + 0.05f, 0f); bc.size = new Vector3(w, h, w); }
         }
 
-        /// <summary>Hide the Starship hull, landing pad berm, crew lift cage, colliders and interior geometry on outposts; keep only OutpostHubVisual and Selection Indicator.</summary>
-        void HideStarshipParts(Transform root)
+        void DestroyHub(Transform root)
         {
-            foreach (var mr in root.GetComponentsInChildren<MeshRenderer>(true))
+            if (hub != null)
             {
-                if (mr == null) continue;
-                // 2026-12-20: the outpost Command Center's enclosed interior room (BuildingInterior3D) hangs off the Command Post
-                // too; it is not Starship geometry. Disabling it here left the room with no walls, floor or dome when Tab opened it.
-                // If an earlier pass already disabled them, put them back;
-                // the room shows and hides itself by activating or deactivating its objects.
-                if (mr.GetComponentInParent<BuildingInterior3D>(true) != null)
+                hub.SetActive(false);
+                Destroy(hub);
+                hub = null;
+            }
+            DestroyNamedChild(root, HubChildName);
+            shownState = -1;
+            shownEra = -1;
+            seatedTop = float.NaN;
+            seatedBottom = float.NaN;
+        }
+
+        static void DestroyNamedChild(Transform root, string childName)
+        {
+            if (root == null) return;
+            for (int i = root.childCount - 1; i >= 0; i--)
+            {
+                var c = root.GetChild(i);
+                if (c != null && c.name == childName)
                 {
-                    if (!mr.enabled) mr.enabled = true;
-                    continue;
+                    c.gameObject.SetActive(false);
+                    Destroy(c.gameObject);
                 }
-                if (!mr.enabled) continue;
-                if (IsHubChild(mr.transform)) continue;
-                if (mr.gameObject.name.IndexOf("Selection", System.StringComparison.OrdinalIgnoreCase) >= 0) continue;
-                if (!hiddenRenderers.ContainsKey(mr)) hiddenRenderers[mr] = true;
-                mr.enabled = false;
             }
-
-            // Disable hidden Starship colliders (especially the large horizontal Starship Hull Collider capsule)
-            // so world raycasts over empty ground/air around the Outpost Landing Pad don't hit an invisible Starship.
-            foreach (var c in root.GetComponentsInChildren<Collider>(true))
-            {
-                if (c == null || !c.enabled) continue;
-                if (c.transform == root) continue;
-                if (IsHubChild(c.transform)) continue;
-                if (c.GetComponentInParent<BuildingInterior3D>(true) != null) continue;
-                string n = c.gameObject.name;
-                if (n.IndexOf("Selection", System.StringComparison.OrdinalIgnoreCase) >= 0) continue;
-                bool shipPart = n == "Starship Hull Collider" || n == StarshipCommandPostMesh.LandingPadName
-                    || n == StarshipCommandPostMesh.CrewLiftCageName || n == MainGameRegolithBurialVisuals.MoundName
-                    || n == MainGameRegolithBurialVisuals.TunnelMouthName || c is CapsuleCollider;
-                if (!shipPart) continue;
-                if (!hiddenColliders.ContainsKey(c)) hiddenColliders[c] = true;
-                c.enabled = false;
-            }
-        }
-
-        void RestoreHidden()
-        {
-            foreach (var kv in hiddenRenderers) if (kv.Key != null) kv.Key.enabled = kv.Value;
-            hiddenRenderers.Clear();
-            foreach (var kv in hiddenColliders) if (kv.Key != null) kv.Key.enabled = kv.Value;
-            hiddenColliders.Clear();
-        }
-
-        static bool IsHubChild(Transform t)
-        {
-            while (t != null)
-            {
-                if (t.name == HubChildName) return true;
-                if (t.name == MainGameHopperCampVisual.VisualChild) return true;
-                t = t.parent;
-            }
-            return false;
         }
 
         static Material Lit(string name, Color c, float smooth = 0.3f, float metallic = 0f, Color? emission = null)

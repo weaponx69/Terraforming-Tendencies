@@ -214,7 +214,7 @@ namespace GameDevTV.RTS.UI.Containers
             if (requestButton != null)
                 requestButton.gameObject.SetActive(cp && !pickingCrew);
             if (enterShipButton != null)
-                enterShipButton.gameObject.SetActive(cp && !pickingCrew && StarshipCommandPostMesh.UseStarship && !MainGameOutpostHub.IsOutpost);
+                enterShipButton.gameObject.SetActive(cp && !pickingCrew && StarshipCommandPostMesh.UseStarship && !MainGameOutpostHub.IsOutpost && !MainGameStarshipRetirement.StarshipRetired);
             if (enterBuildingButton != null)
             {
                 var interiorLayout = pickingCrew ? null : GameDevTV.RTS.UI.BuildingInteriorView.LayoutFor(target);

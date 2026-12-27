@@ -28,8 +28,7 @@ namespace GameDevTV.RTS.MainGame
         float nextCheck;
         bool announced;
 
-        readonly Dictionary<Renderer, bool> hiddenRenderers = new();
-        readonly Dictionary<Collider, bool> hiddenColliders = new();
+        // Retired Starship visuals/colliders are destroyed and rebuilt on swap rather than hidden.
         readonly Dictionary<int, GameObject> shells = new();
         readonly Dictionary<int, int> shellEra = new();
         GameObject hq;
@@ -100,15 +99,22 @@ namespace GameDevTV.RTS.MainGame
             var cp = ctrl.CommandPostObject;
             if (retire && cp != null)
             {
-                HideStarship(cp.transform);
+                if (UI.MainGameShipView3D.IsOpen) UI.MainGameShipView3D.Close();
+                StarshipCommandPostMesh.DestroyStarship(cp.transform);
+                DestroyNamedChild(cp.transform, MainGameOutpostHubName);
                 EnsureHq(cp.transform, era);
                 retiredNow = true;
             }
-            else if (retiredNow)
+            else if (retiredNow || hq != null || (cp != null && cp.transform.Find(HqName) != null))
             {
-                RemoveHq();
-                RestoreHidden();
+                RemoveHq(cp != null ? cp.transform : null);
                 retiredNow = false;
+                if (home && cp != null)
+                {
+                    StarshipCommandPostMesh.RebuildStarship(cp.transform);
+                    MainGameStarshipInterior.ResetEnsureCooldown();
+                    MainGameRegolithBurialVisuals.RequestRefresh();
+                }
             }
 
             if (modern) ModernizeBuildings(ctrl, colony, era, cp);
@@ -153,59 +159,26 @@ namespace GameDevTV.RTS.MainGame
         }
 
         const string MainGameOutpostHubName = "OutpostHubVisual";
+        const string HqClickName = "HqClickCollider";
 
-        void HideStarship(Transform cp)
+        static void DestroyNamedChild(Transform root, string childName)
         {
-            foreach (var r in cp.GetComponentsInChildren<Renderer>(true))
+            if (root == null) return;
+            for (int i = root.childCount - 1; i >= 0; i--)
             {
-                if (r == null || r is ParticleSystemRenderer) continue;
-                if (IsKeptChild(r.transform, cp)) continue;
-                if (r.enabled)
+                var c = root.GetChild(i);
+                if (c != null && c.name == childName)
                 {
-                    if (!hiddenRenderers.ContainsKey(r)) hiddenRenderers[r] = true;
-                    r.enabled = false;
+                    c.gameObject.SetActive(false);
+                    Destroy(c.gameObject);
                 }
             }
-            foreach (var c in cp.GetComponentsInChildren<Collider>(true))
-            {
-                if (c == null) continue;
-                if (IsKeptChild(c.transform, cp)) continue;
-                // Only the fitted hull capsule and pad colliders stick out where the hull was; keep the root building box.
-                if (c.transform == cp) continue;
-                string n = c.gameObject.name;
-                bool shipPart = n == "Starship Hull Collider" || n == StarshipCommandPostMesh.LandingPadName
-                    || n == StarshipCommandPostMesh.CrewLiftCageName || n == MainGameRegolithBurialVisuals.MoundName
-                    || n == MainGameRegolithBurialVisuals.TunnelMouthName || c is CapsuleCollider;
-                if (!shipPart) continue;
-                if (c.enabled)
-                {
-                    if (!hiddenColliders.ContainsKey(c)) hiddenColliders[c] = true;
-                    c.enabled = false;
-                }
-            }
-            // Burial mound / tunnel objects may be re-created by the burial visuals; deactivate ship-shaped ones outright.
-            foreach (var t in cp.GetComponentsInChildren<Transform>(true))
-            {
-                if (t == null || t == cp) continue;
-                if (t.name == MainGameRegolithBurialVisuals.MoundName || t.name == MainGameRegolithBurialVisuals.TunnelMouthName)
-                {
-                    foreach (var r in t.GetComponentsInChildren<Renderer>(true)) if (r != null && r.enabled) r.enabled = false;
-                }
-            }
-        }
-
-        void RestoreHidden()
-        {
-            foreach (var kv in hiddenRenderers) if (kv.Key != null) kv.Key.enabled = kv.Value;
-            hiddenRenderers.Clear();
-            foreach (var kv in hiddenColliders) if (kv.Key != null) kv.Key.enabled = kv.Value;
-            hiddenColliders.Clear();
         }
 
         void EnsureHq(Transform cp, int era)
         {
-            if (hq != null && hqEra == era && hqParent == cp) return;
-            RemoveHq();
+            if (hq != null && hq.activeInHierarchy && hqEra == era && hqParent == cp) return;
+            RemoveHq(cp);
             hq = BuildHq(era);
             hqParent = cp;
             hqEra = era;
@@ -216,11 +189,25 @@ namespace GameDevTV.RTS.MainGame
             // Cancel the Command Post's 1.42 root scale so the HQ is built in world units.
             Vector3 ls = cp.lossyScale;
             hq.transform.localScale = new Vector3(1f / Mathf.Max(0.01f, ls.x), 1f / Mathf.Max(0.01f, ls.y), 1f / Mathf.Max(0.01f, ls.z));
+            if (hq.GetComponentInChildren<Collider>(true) == null)
+            {
+                var clickGo = new GameObject(HqClickName);
+                clickGo.layer = cp.gameObject.layer;
+                clickGo.transform.SetParent(hq.transform, false);
+                var bc = clickGo.AddComponent<BoxCollider>();
+                bc.center = new Vector3(0f, 2.75f, 0f);
+                bc.size = new Vector3(9.0f, 5.5f, 9.0f);
+            }
         }
 
-        void RemoveHq()
+        void RemoveHq(Transform cp)
         {
-            if (hq != null) Destroy(hq);
+            if (hq != null)
+            {
+                hq.SetActive(false);
+                Destroy(hq);
+            }
+            DestroyNamedChild(cp, HqName);
             hq = null;
             hqParent = null;
             hqEra = -1;
@@ -302,8 +289,7 @@ namespace GameDevTV.RTS.MainGame
 
         void RestoreAll()
         {
-            RemoveHq();
-            RestoreHidden();
+            RemoveHq(hqParent);
             RemoveShells();
             retiredNow = false;
             StarshipRetired = false;

@@ -17,18 +17,25 @@ namespace GameDevTV.RTS.MainGame
         /// <summary>HGW-358: marker at the outer mouth of the protruding airlock tunnel (camp paths connect here).</summary>
         public const string TunnelMouthName = "Airlock Tunnel Mouth";
         const float CheckSeconds = 0.5f;
+        static MainGameRegolithBurialVisuals instance;
         float nextCheck;
         readonly Dictionary<int, GameObject> mounds = new();
         readonly Dictionary<int, float> shown = new();
+
+        public static void RequestRefresh()
+        {
+            if (instance != null) instance.nextCheck = 0f;
+        }
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         static void Ensure()
         {
             if (GameDevTV.RTS.Utilities.TTFastBoot.InBootScene) return;
-            if (FindAnyObjectByType<MainGameRegolithBurialVisuals>() != null) return;
+            var existing = FindAnyObjectByType<MainGameRegolithBurialVisuals>();
+            if (existing != null) { instance = existing; return; }
             var go = new GameObject("MainGameRegolithBurialVisuals");
             DontDestroyOnLoad(go);
-            go.AddComponent<MainGameRegolithBurialVisuals>();
+            instance = go.AddComponent<MainGameRegolithBurialVisuals>();
         }
 
         void Update()
@@ -51,6 +58,9 @@ namespace GameDevTV.RTS.MainGame
             foreach (var t in col.Board.Tiles)
             {
                 if (t.Building == MainGameBuildingId.None || !MainGameColony.IsColonistOccupiedBuilding(t.Building)) continue;
+                if (t.Building == MainGameBuildingId.CommandPost
+                    && (MainGameOutpostHub.IsOutpost || MainGameStarshipRetirement.ShouldRetireStarship(col)))
+                    continue;
                 float p = col.RegolithBurialProgress(t.Index);
                 if (p <= 0.001f) continue;
                 var b = FindBuilding(ctrl, t.Index, t.Building);

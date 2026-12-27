@@ -127,6 +127,7 @@ namespace GameDevTV.RTS.UI
             if (!TestBypass)
             {
                 if (!MainGameController.IsActive || !StarshipCommandPostMesh.UseStarship) return false;
+                if (MainGameOutpostHub.IsOutpost || MainGameStarshipRetirement.StarshipRetired) return false;
                 if (BuildingInteriorView.IsOpen) BuildingInteriorView.Close(restoreCamera: true); // HGW-168: one interior at a time
                 if (MainGameSpectate.IsActive) MainGameSpectate.Exit(restoreCamera: true);
                 if (!MainGameStarshipInterior.OpenCutaway(false)) return false;
@@ -433,7 +434,7 @@ namespace GameDevTV.RTS.UI
         {
             if (!IsOpen || TestBypass) return;
             if (!MainGameController.IsActive || MainMenuUI.IsOpen) { Close(); return; }
-            if (MainGameOutpostHub.IsOutpost) { Close(); return; } // Fix #3: outpost camps have no Starship
+            if (MainGameOutpostHub.IsOutpost || MainGameStarshipRetirement.StarshipRetired) { Close(); return; } // Outpost or retired HQ: no Starship
             if (!MainGameStarshipInterior.IsOpen) MainGameStarshipInterior.OpenCutaway(false);
             if (!MainGameSpectate.IsActive) MainGameStarshipInterior.ShowUpperDeck(View == DeckView.AllDecks);
             ShipHudDeclutter.Enforce();
