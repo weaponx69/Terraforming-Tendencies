@@ -453,7 +453,6 @@ namespace GameDevTV.RTS.MainGame
                 if (densityTier >= 1)
                 {
                     MarsCustomBuildingLibrary.SpawnModel(parent, "age1_isru_extractor", new Vector3(1.9f, 0.08f, -2.1f), 20f, 0.64f);
-                    MarsCustomVehicleLibrary.SpawnVehicle(parent, "veh_drill_rig_truck", new Vector3(0.1f, 0.08f, -2.6f), 55f, 1.15f, "DistrictDrillRig");
                 }
                 if (densityTier >= 2)
                     MarsCustomBuildingLibrary.SpawnModel(parent, "age1_solar_array", new Vector3(-2.6f, 0.08f, 2.2f), 45f, 0.68f);
@@ -462,7 +461,6 @@ namespace GameDevTV.RTS.MainGame
             {
                 MarsCustomBuildingLibrary.SpawnModel(parent, "age2_habitat_printed", new Vector3(-1.8f, 0.08f, -0.8f), 15f, 0.80f);
                 MarsCustomBuildingLibrary.SpawnModel(parent, "age2_industrial_refinery", new Vector3(2.0f, 0.08f, 1.6f), -18f, 0.66f);
-                MarsCustomVehicleLibrary.SpawnVehicle(parent, "veh_regolith_bulldozer", new Vector3(0.2f, 0.08f, 2.8f), -30f, 1.15f, "DistrictBulldozer");
                 if (densityTier >= 1)
                     MarsCustomBuildingLibrary.SpawnModel(parent, "age2_greenhouse_industrial", new Vector3(-2.0f, 0.08f, 2.2f), 10f, 0.66f);
                 if (densityTier >= 2)

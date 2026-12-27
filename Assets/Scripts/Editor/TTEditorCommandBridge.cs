@@ -206,6 +206,15 @@ namespace GameDevTV.RTS.EditorTools
                     if (EditorApplication.isCompiling) return "busy: compiling";
                     EditorApplication.isPlaying = true;
                     return "ok play requested";
+                case "playcontinue":
+                {
+                    if (EditorApplication.isCompiling) return "busy: compiling";
+                    if (!int.TryParse(arg, out int slot1) || slot1 < 1) return "error: bad slot " + arg;
+                    if (!GameDevTV.RTS.MainGame.MainGameSaveSlots.BeginContinue(slot1 - 1)) return "error: BeginContinue failed for slot " + slot1;
+                    PlayFromMainMenu.SuppressForAutomatedPlay();
+                    EditorApplication.isPlaying = true;
+                    return $"ok playcontinue slot={slot1}";
+                }
                 case "playdirect":
                     if (EditorApplication.isCompiling) return "busy: compiling";
                     PlayFromMainMenu.SuppressForAutomatedPlay();
@@ -280,6 +289,17 @@ namespace GameDevTV.RTS.EditorTools
                 ctrl.BeginNewMainGameRunForPlaytest();
                 return "ok started new playtest run";
             }
+            if (arg.StartsWith("loadslot "))
+            {
+                if (!int.TryParse(arg.Substring(9).Trim(), out int slot1) || slot1 < 1) return "error: bad slot";
+                if (!GameDevTV.RTS.MainGame.MainGameSaveSlots.BeginContinue(slot1 - 1)) return "error: BeginContinue failed";
+                GameDevTV.RTS.MainGame.MainGameSaveSlots.ActiveSlot = -1;
+                var pending = GameDevTV.RTS.MainGame.MainGameSaveSlots.PendingLoad;
+                if (pending != null && pending.depositSeed != 0)
+                    GameDevTV.RTS.MainGame.MainGameDepositSeed.PendingSeed = pending.depositSeed;
+                GameDevTV.RTS.UI.MainMenuUI.ReloadForCampSwitch();
+                return $"ok loadslot {slot1}";
+            }
             if (arg == "dismiss")
             {
                 int clicked = 0;
@@ -288,7 +308,7 @@ namespace GameDevTV.RTS.EditorTools
                     if (btn == null || !btn.interactable) continue;
                     var label = btn.GetComponentInChildren<TMPro.TMP_Text>();
                     string txt = label != null ? label.text : btn.name;
-                    if (txt != null && (txt.IndexOf("Continue", StringComparison.OrdinalIgnoreCase) >= 0 || txt.IndexOf("Skip", StringComparison.OrdinalIgnoreCase) >= 0))
+                    if (txt != null && (txt.IndexOf("Continue", StringComparison.OrdinalIgnoreCase) >= 0 || txt.IndexOf("Skip", StringComparison.OrdinalIgnoreCase) >= 0 || txt.IndexOf("Close", StringComparison.OrdinalIgnoreCase) >= 0 || txt.IndexOf("Hold Shuttle", StringComparison.OrdinalIgnoreCase) >= 0 || txt.IndexOf("Address This", StringComparison.OrdinalIgnoreCase) >= 0 || txt.IndexOf("Grant Safe Passage", StringComparison.OrdinalIgnoreCase) >= 0))
                     {
                         btn.onClick.Invoke();
                         clicked++;

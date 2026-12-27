@@ -117,7 +117,7 @@ namespace GameDevTV.RTS.Editor
         public static void SetupAll()
         {
             if (!Directory.Exists(MatDir)) Directory.CreateDirectory(MatDir);
-            if (!Directory.Exists(VehMatDir)) Directory.CreateDirectory(VehMatDir);
+            // MarsVehicles removed (warped MV3D vehicles & space shuttle removed)
 
             // 1. Configure all building & vehicle textures for HDRP
             ConfigureTextureFolder(TexDir, 1024, TextureWrapMode.Repeat);
@@ -347,7 +347,7 @@ namespace GameDevTV.RTS.Editor
                 "veh_regolith_bulldozer", "veh_age1_cargo_rover_b", "veh_cargo_flatbed"
             };
             var vehMatMap = new Dictionary<string, Material>(StringComparer.OrdinalIgnoreCase);
-            foreach (string v in vehicles)
+            if (Directory.Exists(VehRootDir)) foreach (string v in vehicles)
             {
                 vehMatMap[v] = MakePbr(
                     VehMatDir, VehTexDir, $"Mat_{v}", v,
@@ -368,12 +368,16 @@ namespace GameDevTV.RTS.Editor
                 if (mi == null) continue;
 
                 mi.materialImportMode = ModelImporterMaterialImportMode.ImportStandard;
-                mi.materialLocation = ModelImporterMaterialLocation.External;
+                mi.materialLocation = ModelImporterMaterialLocation.InPrefab;
                 mi.importCameras = false;
                 mi.importLights = false;
                 mi.isReadable = true;
                 mi.globalScale = BuildingGlobalScale(modelName);
                 mi.useFileScale = true;
+                bool isLegacyHelper = modelName == "age4_sidewalk_plaza_block"
+                    || modelName == "age4_sidewalk_promenade"
+                    || modelName == "shared_wind_turbine_rotor";
+                mi.bakeAxisConversion = !isLegacyHelper;
 
                 // Remap <modelName>_<suffix> -> Mat_HS_<suffix>
                 foreach (var kv in hsMatMap)
@@ -391,7 +395,7 @@ namespace GameDevTV.RTS.Editor
             }
 
             // 4. Remap every vehicle FBX in Assets/Resources/Models/MarsVehicles
-            string[] vFbxFiles = Directory.GetFiles(VehRootDir, "*.fbx", SearchOption.TopDirectoryOnly);
+            string[] vFbxFiles = Directory.Exists(VehRootDir) ? Directory.GetFiles(VehRootDir, "*.fbx", SearchOption.TopDirectoryOnly) : Array.Empty<string>();
             int remappedVehicles = 0;
             foreach (string fullPath in vFbxFiles)
             {
@@ -401,15 +405,17 @@ namespace GameDevTV.RTS.Editor
                 if (mi == null) continue;
 
                 mi.materialImportMode = ModelImporterMaterialImportMode.ImportStandard;
-                mi.materialLocation = ModelImporterMaterialLocation.External;
+                mi.materialLocation = ModelImporterMaterialLocation.InPrefab;
                 mi.importCameras = false;
                 mi.importLights = false;
                 mi.isReadable = true;
                 mi.globalScale = 1.0f;
                 mi.useFileScale = true;
+                mi.bakeAxisConversion = true;
 
                 if (vehMatMap.TryGetValue(vehName, out Material vmat))
                 {
+                    mi.AddRemap(new AssetImporter.SourceAssetIdentifier(typeof(Material), $"{vehName}_albedo"), vmat);
                     mi.AddRemap(new AssetImporter.SourceAssetIdentifier(typeof(Material), $"{vehName}_mat"), vmat);
                     mi.AddRemap(new AssetImporter.SourceAssetIdentifier(typeof(Material), vehName), vmat);
                 }
@@ -434,7 +440,8 @@ namespace GameDevTV.RTS.Editor
                     {
                         foreach (var m in r.sharedMaterials)
                         {
-                            if (m == null || m.shader == null || m.shader.name != "HDRP/Lit")
+                            bool hasColor = m != null && ((m.HasProperty("_BaseColorMap") && m.GetTexture("_BaseColorMap") != null) || (m.HasProperty("_EmissiveIntensity") && m.GetFloat("_EmissiveIntensity") > 0.1f));
+                            if (m == null || m.shader == null || m.shader.name != "HDRP/Lit" || !hasColor)
                             {
                                 Debug.LogError($"[HGW] Non-HDRP/missing material on {assetPath} ({r.name}): {(m != null ? m.name + " / " + (m.shader != null ? m.shader.name : "null") : "NULL")}");
                                 badMaterials++;
@@ -444,9 +451,79 @@ namespace GameDevTV.RTS.Editor
                 }
             }
             VerifyFolder(RootDir);
-            VerifyFolder(VehRootDir);
+            if (Directory.Exists(VehRootDir)) VerifyFolder(VehRootDir);
 
             Debug.Log($"[HGW] SetupAll COMPLETE: {hsMatMap.Count} building PBR mats + {legacyMap.Count} helper mats + {vehMatMap.Count} vehicle PBR mats | {remappedBuildings} building FBXs + {remappedVehicles} vehicle FBXs remapped | verified={verifiedModels}, badMaterials={badMaterials}");
+        }
+
+        [MenuItem("HGW/Audit Mars Models Orientation & Bounds")]
+        public static void AuditAllModels()
+        {
+            var sb = new System.Text.StringBuilder();
+            void InspectFolder(string folder)
+            {
+                sb.AppendLine("=== " + folder + " ===");
+                string[] files = Directory.GetFiles(folder, "*.fbx", SearchOption.TopDirectoryOnly);
+                Array.Sort(files, StringComparer.OrdinalIgnoreCase);
+                foreach (string fullPath in files)
+                {
+                    string assetPath = fullPath.Replace((char)92, '/');
+                    string name = Path.GetFileNameWithoutExtension(assetPath);
+                    var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(assetPath);
+                    if (prefab == null) { sb.AppendLine($"{name}: NULL"); continue; }
+                    var mi = AssetImporter.GetAtPath(assetPath) as ModelImporter;
+                    var rootRot = prefab.transform.localRotation.eulerAngles;
+                    var rootScale = prefab.transform.localScale;
+                    int childCount = prefab.transform.childCount;
+                    string childRotStr = childCount > 0 ? prefab.transform.GetChild(0).localRotation.eulerAngles.ToString("F0") : "none";
+
+                    // Measure bounds WITH prefab root rotation preserved
+                    var goKeep = UnityEngine.Object.Instantiate(prefab);
+                    goKeep.transform.position = Vector3.zero;
+                    Bounds bKeep = new Bounds();
+                    bool hasKeep = false;
+                    foreach (var r in goKeep.GetComponentsInChildren<Renderer>(true))
+                    {
+                        if (!hasKeep) { bKeep = r.bounds; hasKeep = true; }
+                        else bKeep.Encapsulate(r.bounds);
+                    }
+                    UnityEngine.Object.DestroyImmediate(goKeep);
+
+                    // Measure bounds WITH localRotation overwritten to identity (current SpawnModel behavior)
+                    var goId = UnityEngine.Object.Instantiate(prefab);
+                    goId.transform.position = Vector3.zero;
+                    goId.transform.rotation = Quaternion.identity;
+                    Bounds bId = new Bounds();
+                    bool hasId = false;
+                    foreach (var r in goId.GetComponentsInChildren<Renderer>(true))
+                    {
+                        if (!hasId) { bId = r.bounds; hasId = true; }
+                        else bId.Encapsulate(r.bounds);
+                    }
+                    UnityEngine.Object.DestroyImmediate(goId);
+
+                    sb.AppendLine($"{name,-34} gs={mi?.globalScale:F2} bake={mi?.bakeAxisConversion} rootRot=({rootRot.x:F0},{rootRot.y:F0},{rootRot.z:F0}) ch={childCount} ch0Rot={childRotStr} | KEEP minY={bKeep.min.y:F2} sz=({bKeep.size.x:F1},{bKeep.size.y:F1},{bKeep.size.z:F1}) | ID minY={bId.min.y:F2} sz=({bId.size.x:F1},{bId.size.y:F1},{bId.size.z:F1})");
+
+                    var matList = new List<string>();
+                    foreach (var r in prefab.GetComponentsInChildren<Renderer>(true))
+                    {
+                        foreach (var m in r.sharedMaterials)
+                        {
+                            if (m == null) { matList.Add("NULL"); continue; }
+                            string mp = AssetDatabase.GetAssetPath(m);
+                            bool hasTex = m.HasProperty("_BaseColorMap") && m.GetTexture("_BaseColorMap") != null;
+                            matList.Add($"{m.name}[{(mp.EndsWith(".mat") ? "MAT" : "EMBED")}:{(hasTex ? "TEX" : "NOTEX")}]");
+                        }
+                    }
+                    sb.AppendLine($"  MAT_AUDIT {name}: {string.Join(", ", matList)}");
+                }
+            }
+            InspectFolder(RootDir);
+            if (Directory.Exists(VehRootDir)) InspectFolder(VehRootDir);
+            string outPath = "/home/brian/hgw-suite/tmp/mars_model_audit.txt";
+            Directory.CreateDirectory(Path.GetDirectoryName(outPath));
+            File.WriteAllText(outPath, sb.ToString());
+            Debug.Log("[HGW] Model audit written to " + outPath);
         }
     }
 }

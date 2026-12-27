@@ -89,7 +89,7 @@ namespace GameDevTV.RTS.Units
             var go = UnityEngine.Object.Instantiate(prefab, parent, false);
             go.name = string.IsNullOrEmpty(instanceName) ? modelName : instanceName;
             go.transform.localPosition = localPos;
-            go.transform.localRotation = Quaternion.Euler(0f, yawDeg, 0f);
+            go.transform.localRotation = Quaternion.Euler(0f, yawDeg, 0f) * prefab.transform.localRotation;
             go.transform.localScale = Vector3.one * uniformScale;
             EnsureHdrpMaterials(go);
             return go;
@@ -107,20 +107,7 @@ namespace GameDevTV.RTS.Units
             root.transform.localRotation = Quaternion.Euler(0f, yawDeg, 0f);
             root.transform.localScale = Vector3.one * scale;
 
-            var tower = SpawnModel(root.transform, "shared_wind_turbine_tower", Vector3.zero, 0f, 1.0f, "TurbineTower");
-            Vector3 hubPos = new Vector3(0f, 8.20f, 0.72f);
-            if (tower != null)
-            {
-                var collar = tower.transform.Find("ShaftCollar");
-                if (collar != null) hubPos = collar.localPosition + new Vector3(0f, 0f, 0.12f);
-            }
-
-            var hub = new GameObject("Wind Rotor");
-            hub.transform.SetParent(root.transform, false);
-            hub.transform.localPosition = hubPos;
-            hub.transform.localRotation = Quaternion.identity;
-            hub.AddComponent<WindTurbineRotor>();
-            SpawnModel(hub.transform, "shared_wind_turbine_rotor", Vector3.zero, 0f, 1.0f, "TurbineBlades");
+            SpawnModel(root.transform, "shared_wind_turbine_tower", Vector3.zero, 0f, 1.0f, "TurbineTower");
             return root;
         }
 
@@ -242,7 +229,6 @@ namespace GameDevTV.RTS.Units
             if (Has("Mine") || Has("Ore"))
             {
                 SpawnModel(root.transform, "shared_mining_extractor", Vector3.zero, yaw, 0.90f);
-                MarsCustomVehicleLibrary.SpawnVehicle(root.transform, "veh_drill_rig_truck", new Vector3(3.2f, 0f, 1.4f), yaw + 35f, 1.35f, "ParkedDrillRig");
                 return root;
             }
             if (Has("Water") || Has("Subglacial") || Has("Aquifer")) { SpawnModel(root.transform, "shared_water_pump_extractor", Vector3.zero, yaw, 0.90f); return root; }
@@ -266,7 +252,6 @@ namespace GameDevTV.RTS.Units
                 else if (isru)
                 {
                     SpawnModel(root.transform, "age2_industrial_refinery", Vector3.zero, yaw, 0.90f);
-                    MarsCustomVehicleLibrary.SpawnVehicle(root.transform, "veh_regolith_bulldozer", new Vector3(-3.1f, 0f, 1.8f), yaw - 25f, 1.30f, "ParkedBulldozer");
                 }
                 else SpawnModel(root.transform, "age2_habitat_printed", Vector3.zero, yaw, 0.88f);
             }

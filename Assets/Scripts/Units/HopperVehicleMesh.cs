@@ -78,13 +78,9 @@ namespace GameDevTV.RTS.Units
             go.transform.localPosition = localPos;
             go.transform.localRotation = Quaternion.Euler(0f, yawDegrees, 0f);
             go.transform.localScale = Vector3.one * WorldPerMeter;
-            var custom = MarsCustomVehicleLibrary.SpawnVehicle(go.transform, "veh_crew_shuttle", Vector3.zero, 0f, 2.8f, "ShuttleBody");
-            if (custom == null)
-            {
-                var mf = go.AddComponent<MeshFilter>();
-                mf.sharedMesh = Mesh;
-                go.AddComponent<MeshRenderer>().sharedMaterials = Materials;
-            }
+            var mf = go.AddComponent<MeshFilter>();
+            mf.sharedMesh = Mesh;
+            go.AddComponent<MeshRenderer>().sharedMaterials = Materials;
             if (underRepair) AttachRepairCue(go.transform);
             return go;
         }

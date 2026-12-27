@@ -80,7 +80,7 @@ namespace GameDevTV.RTS.Units
             var go = UnityEngine.Object.Instantiate(prefab, parent, false);
             go.name = string.IsNullOrEmpty(instanceName) ? CustomVisualName : instanceName;
             go.transform.localPosition = localPos;
-            go.transform.localRotation = Quaternion.Euler(0f, yawDeg, 0f);
+            go.transform.localRotation = Quaternion.Euler(0f, yawDeg, 0f) * prefab.transform.localRotation;
             go.transform.localScale = Vector3.one * uniformScale;
             EnsureHdrpMaterials(go, vehicleName);
             return go;

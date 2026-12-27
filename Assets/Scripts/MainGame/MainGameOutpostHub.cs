@@ -113,6 +113,7 @@ namespace GameDevTV.RTS.MainGame
         Transform cp;
         GameObject hub;
         int shownState = -1; // 0 pad, 1 command center
+        int shownEra = -1;
         bool shownRover;
         bool shownPressurized;
         float nextLook;
@@ -151,9 +152,10 @@ namespace GameDevTV.RTS.MainGame
 
             HideStarshipParts(cp);
             int want = MainGameOutpostHub.CommandCenterBuilt ? 1 : 0;
+            int wantEra = MainGameStarshipRetirement.ComputeVisualEra(MainGameController.Instance != null ? MainGameController.Instance.Colony : null);
             bool wantRover = CampHasFlatbed();
             bool wantPressurized = CampHasPressurizedRover();
-            if (hub != null && (wantRover != shownRover || wantPressurized != shownPressurized))
+            if (hub != null && (wantRover != shownRover || wantPressurized != shownPressurized || (want == 1 && wantEra != shownEra)))
             {
                 Destroy(hub);
                 hub = null;
@@ -167,8 +169,9 @@ namespace GameDevTV.RTS.MainGame
             if (hub == null || shownState != want)
             {
                 if (hub != null) Destroy(hub);
-                hub = want == 1 ? BuildCommandCenter(cp) : BuildLandingPad(cp);
+                hub = want == 1 ? BuildCommandCenter(cp, wantEra) : BuildLandingPad(cp);
                 shownState = want;
+                shownEra = wantEra;
                 shownRover = wantRover;
                 shownPressurized = wantPressurized;
             }
@@ -391,10 +394,8 @@ namespace GameDevTV.RTS.MainGame
         static void AddParkedPressurizedRover(Transform parent, bool landingPad)
         {
             if (!CampHasPressurizedRover()) return;
-            var mesh = MainGamePressurizedRoverMesh.Mesh;
-            if (mesh == null) return;
-            var go = new GameObject(MainGamePressurizedRoverMesh.ParkedName);
-            go.transform.SetParent(parent, false);
+            var go = MainGamePressurizedRoverMesh.Spawn(parent, MainGamePressurizedRoverMesh.ParkedName);
+            if (go == null) return;
             if (landingPad)
             {
                 go.transform.localPosition = MainGamePressurizedRoverMesh.LandingPadAlone;
@@ -405,8 +406,6 @@ namespace GameDevTV.RTS.MainGame
                 go.transform.localPosition = MainGamePressurizedRoverMesh.BesideCommandCenter;
                 go.transform.localRotation = Quaternion.Euler(0f, 90f, 0f);
             }
-            go.AddComponent<MeshFilter>().sharedMesh = mesh;
-            go.AddComponent<MeshRenderer>().sharedMaterials = MainGamePressurizedRoverMesh.Materials;
         }
 
         static GameObject Prim(PrimitiveType type, Transform parent, string name, Vector3 pos, Vector3 scale, Material mat, Quaternion? rot = null)
@@ -432,38 +431,30 @@ namespace GameDevTV.RTS.MainGame
             Prim(PrimitiveType.Cylinder, t, "Pad", new Vector3(0f, 0.12f, 0f), new Vector3(7.2f, 0.12f, 7.2f), padMat);
             Prim(PrimitiveType.Cylinder, t, "PadRing", new Vector3(0f, 0.25f, 0f), new Vector3(5.6f, 0.02f, 5.6f), navyMat);
             Prim(PrimitiveType.Cylinder, t, "PadMark", new Vector3(0f, 0.28f, 0f), new Vector3(1.4f, 0.02f, 1.4f), amberMat);
-            // Pressurized expedition shelter / supply module
-            Prim(PrimitiveType.Cube, t, "SupplyModule", new Vector3(-1.6f, 1.05f, 0.9f), new Vector3(2.6f, 1.5f, 1.8f), hullMat);
-            Prim(PrimitiveType.Cube, t, "SupplyStripe", new Vector3(-1.6f, 1.35f, 0.9f), new Vector3(2.66f, 0.22f, 1.86f), navyMat);
-            Prim(PrimitiveType.Cube, t, "CrateA", new Vector3(1.9f, 0.65f, 1.4f), new Vector3(1.0f, 0.8f, 1.0f), amberMat);
-            Prim(PrimitiveType.Cube, t, "CrateB", new Vector3(2.3f, 0.55f, 0.2f), new Vector3(0.8f, 0.6f, 0.8f), steelMat);
+            // Custom HDRP PBR Launchpad & Airlock Hub (replaces legacy primitive supply cubes & beacon)
+            var airlock = MarsCustomBuildingLibrary.SpawnModel(t, "shared_launchpad_airlock_hub", new Vector3(-1.35f, 0.25f, 0.85f), 25f, 0.44f, "LaunchpadAirlockHub");
+            if (airlock == null)
+            {
+                Prim(PrimitiveType.Cube, t, "SupplyModule", new Vector3(-1.6f, 1.05f, 0.9f), new Vector3(2.6f, 1.5f, 1.8f), hullMat);
+            }
             AddParkedCargoRover(t, RoverOnLandingPad, 90f, snapToGround: false);
             AddParkedPressurizedRover(t, landingPad: true);
-            // Beacon mast
-            Prim(PrimitiveType.Cylinder, t, "BeaconMast", new Vector3(-2.6f, 2.2f, -1.8f), new Vector3(0.14f, 2.0f, 0.14f), steelMat);
-            Prim(PrimitiveType.Sphere, t, "BeaconLamp", new Vector3(-2.6f, 4.3f, -1.8f), Vector3.one * 0.45f, amberMat);
             return root;
         }
 
         /// <summary>Orbital-drop Inflatable Mars Command Center (Blender model matching Habitat/ScienceLab softgoods aesthetic).</summary>
-        static GameObject BuildCommandCenter(Transform cp)
+        static GameObject BuildCommandCenter(Transform cp, int era)
         {
             var root = NewHubRoot(cp);
             var t = root.transform;
 
-            Mesh mesh = InflatableBuildingMeshes.TryBuild("Command Center");
-            if (mesh != null)
+            // Era-appropriate custom HDRP PBR Command HQ (age1..age5_command_hq)
+            var hq = MarsCustomBuildingLibrary.SpawnHq(era, t);
+            if (hq != null)
             {
-                var modelGo = new GameObject("InflatableCommandCenter");
-                modelGo.transform.SetParent(t, false);
-                modelGo.transform.localPosition = Vector3.zero;
-                modelGo.transform.localRotation = Quaternion.identity;
-                // Slightly larger than a Habitat Dome (~5.8m wide x 3.8m tall in game units) so it reads as the outpost hub.
-                modelGo.transform.localScale = Vector3.one * 1.25f;
-                var mf = modelGo.AddComponent<MeshFilter>();
-                mf.sharedMesh = mesh;
-                var mr = modelGo.AddComponent<MeshRenderer>();
-                mr.sharedMaterials = new[] { infHullMat, infSteelMat, infPitMat, infGlassMat, infTrimMat };
+                hq.transform.localPosition = Vector3.zero;
+                hq.transform.localRotation = Quaternion.identity;
+                hq.transform.localScale = Vector3.one * 0.80f;
                 AddParkedCargoRover(t, RoverBesideCommandCenter, 90f, snapToGround: true);
                 AddParkedPressurizedRover(t, landingPad: false);
                 return root;
@@ -645,14 +636,10 @@ namespace GameDevTV.RTS.MainGame
         {
             var go = new GameObject(name);
             if (parent != null) go.transform.SetParent(parent, false);
-            var custom = MarsCustomVehicleLibrary.SpawnVehicle(go.transform, "veh_age1_cargo_rover_b", Vector3.zero, 0f, 1.75f, "RoverBody");
-            if (custom == null)
-            {
-                var m = Mesh;
-                if (m == null) { UnityEngine.Object.Destroy(go); return null; }
-                go.AddComponent<MeshFilter>().sharedMesh = m;
-                go.AddComponent<MeshRenderer>().sharedMaterials = Materials;
-            }
+            var m = Mesh;
+            if (m == null) { UnityEngine.Object.Destroy(go); return null; }
+            go.AddComponent<MeshFilter>().sharedMesh = m;
+            go.AddComponent<MeshRenderer>().sharedMaterials = Materials;
             return go;
         }
 
