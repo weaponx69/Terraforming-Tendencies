@@ -453,12 +453,19 @@ namespace GameDevTV.RTS.MainGame
                 Prim(PrimitiveType.Cylinder, t, "Turbine Base", new Vector3(0f, 0.15f, 0f), new Vector3(1.6f, 0.15f, 1.6f), padMat);
                 Prim(PrimitiveType.Cylinder, t, "Turbine Mast", new Vector3(0f, h * 0.5f, 0f), new Vector3(0.42f, h * 0.5f, 0.42f), late ? stoneMat : hullMat);
                 Prim(PrimitiveType.Cube, t, "Nacelle", new Vector3(0f, h, -0.35f), new Vector3(0.5f, 0.5f, 1.2f), hullMat);
+                // HGW-371: the era shell hides the original spinning rotor, so the modern blades sat frozen.
+                // Put them on their own hub pivot with the same rotor spinner (spins about local Z).
+                var hub = new GameObject("Wind Rotor");
+                hub.transform.SetParent(t, false);
+                hub.transform.localPosition = new Vector3(0f, h, -1.2f);
+                hub.transform.localRotation = Quaternion.identity;
+                hub.AddComponent<WindTurbineRotor>();
                 for (int i = 0; i < 3; i++)
                 {
                     float a = 90f + i * 120f;
-                    var blade = Prim(PrimitiveType.Cube, t, "Blade " + i, Vector3.zero, new Vector3(0.2f, 2.6f, 0.06f), hullMat);
+                    var blade = Prim(PrimitiveType.Cube, hub.transform, "Blade " + i, Vector3.zero, new Vector3(0.2f, 2.6f, 0.06f), hullMat);
                     blade.transform.localRotation = Quaternion.Euler(0f, 0f, a);
-                    blade.transform.localPosition = new Vector3(0f, h, -1.2f) + blade.transform.localRotation * new Vector3(0f, 1.9f, 0f);
+                    blade.transform.localPosition = blade.transform.localRotation * new Vector3(0f, 1.9f, 0f);
                 }
                 return root;
             }
