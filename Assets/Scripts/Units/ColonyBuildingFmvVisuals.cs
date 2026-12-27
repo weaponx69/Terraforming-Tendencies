@@ -82,23 +82,10 @@ namespace GameDevTV.RTS.Units
                 return;
             }
 
-            if (rawName.IndexOf("Aquifer", StringComparison.OrdinalIgnoreCase) >= 0)
+            // HGW-373: Every placed structure uses a custom photorealistic .fbx model with baked HDRP/Lit PBR textures (zero procedural structure meshes)
+            if (MarsCustomBuildingLibrary.ResolveAge1Building(rawName, out string customModel, out float customScale, out bool isWind))
             {
-                UpgradeAquiferMaterials(root);
-                ApplyFoundationAndCampDressing(root, rawName, isStarship: false);
-                AttachSteamVentIfNeeded(root, rawName);
-                return;
-            }
-
-            string canonical = ResolveCanonicalMeshName(rawName);
-            if (!string.IsNullOrEmpty(canonical))
-            {
-                Mesh mesh = GetOrBuildMesh(canonical);
-                if (mesh != null)
-                {
-                    bool isSolar = canonical == "Solar Array";
-                    ApplyMeshAndMaterials(root, mesh, isSolar, canonical == "Windmill");
-                }
+                ApplyCustomFbxModel(root, customModel, customScale, isWind);
             }
 
             ApplyFoundationAndCampDressing(root, rawName, isStarship: false);
@@ -149,6 +136,65 @@ namespace GameDevTV.RTS.Units
             if (m != null)
                 CachedMeshes[canonical] = m;
             return m;
+        }
+
+        static void ApplyCustomFbxModel(Transform root, string modelName, float uniformScale, bool isWindmill)
+        {
+            if (root == null || string.IsNullOrEmpty(modelName)) return;
+
+            // If era modernization shell is already active on this building, skip spawning an Age I visual underneath it
+            if (root.Find(MainGameStarshipRetirement.ShellName) != null) return;
+
+            var existing = root.Find(MarsCustomBuildingLibrary.CustomVisualName);
+            if (existing != null)
+            {
+                if (Application.isPlaying) UnityEngine.Object.Destroy(existing.gameObject);
+                else UnityEngine.Object.DestroyImmediate(existing.gameObject);
+            }
+
+            // Hide legacy procedural / placeholder renderers while keeping interior, dressing, berm, selection & era shells intact
+            var renderers = root.GetComponentsInChildren<Renderer>(true);
+            for (int i = 0; i < renderers.Length; i++)
+            {
+                var r = renderers[i];
+                if (r == null || r is ParticleSystemRenderer) continue;
+                Transform tr = r.transform;
+                if (IsDressing(tr) || BuildingSlopeBerm.IsBerm(tr)) continue;
+                if (tr.GetComponentInParent<Canvas>() != null) continue;
+                bool keep = false;
+                for (var p = tr; p != null && p != root; p = p.parent)
+                {
+                    string pn = p.name;
+                    if (pn == MainGameStarshipRetirement.ShellName
+                        || pn == MainGameStarshipRetirement.HqName
+                        || pn.StartsWith("BuildingInterior3D", StringComparison.Ordinal)
+                        || pn.IndexOf("Selection", StringComparison.OrdinalIgnoreCase) >= 0
+                        || pn == "Slope Leveling Berm"
+                        || pn == MainGameRegolithBurialVisuals.MoundName
+                        || pn == MainGameRegolithBurialVisuals.TunnelMouthName)
+                    {
+                        keep = true;
+                        break;
+                    }
+                }
+                if (!keep) r.enabled = false;
+            }
+
+            var holder = new GameObject(MarsCustomBuildingLibrary.CustomVisualName);
+            holder.layer = root.gameObject.layer;
+            holder.transform.SetParent(root, false);
+            holder.transform.localPosition = Vector3.zero;
+            holder.transform.localRotation = Quaternion.identity;
+            Vector3 ps = root.lossyScale;
+            holder.transform.localScale = new Vector3(
+                1f / Mathf.Max(0.01f, ps.x),
+                1f / Mathf.Max(0.01f, ps.y),
+                1f / Mathf.Max(0.01f, ps.z));
+
+            if (isWindmill)
+                MarsCustomBuildingLibrary.SpawnWindTurbine(holder.transform, Vector3.zero, 0f, uniformScale);
+            else
+                MarsCustomBuildingLibrary.SpawnModel(holder.transform, modelName, Vector3.zero, 0f, uniformScale);
         }
 
         static void ApplyMeshAndMaterials(Transform root, Mesh mesh, bool isSolar, bool isWindmill)

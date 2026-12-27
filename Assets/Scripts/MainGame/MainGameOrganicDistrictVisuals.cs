@@ -445,81 +445,62 @@ namespace GameDevTV.RTS.MainGame
 
         static void BuildAge1And2Cluster(Transform parent, bool age2, int densityTier, ref uint seed)
         {
-            MarsArchitectureMeshKit.EnsureReady();
-            AddPart(parent, "Pad", cylMesh, padMat, Vector3.zero, Quaternion.identity, new Vector3(11.6f, 0.16f, 11.6f));
-
+            // HGW-373: Custom photorealistic .fbx models for Ages I & II organic districts (zero procedural structure meshes)
             if (!age2)
             {
-                // Age I Early Outpost: regolith-mounded ribbed white cylindrical hab + NASA Ice Home + corrugated Quonset hut + silver ISRU tank cluster
-                MarsArchitectureMeshKit.AddEarlyOutpostHab(parent, new Vector3(-1.4f, 0.14f, -0.5f), 12f, true, 0.96f);
-                MarsArchitectureMeshKit.AddQuonsetHut(parent, new Vector3(2.4f, 0.14f, 1.5f), -35f, 0.88f);
+                MarsCustomBuildingLibrary.SpawnModel(parent, "age1_habitat_outpost", new Vector3(-1.8f, 0.08f, -0.6f), 14f, 0.72f);
+                MarsCustomBuildingLibrary.SpawnModel(parent, "age1_quonset_storage", new Vector3(2.2f, 0.08f, 1.4f), -35f, 0.70f);
                 if (densityTier >= 1)
-                    MarsArchitectureMeshKit.AddIsruTankCluster(parent, new Vector3(2.1f, 0.14f, -2.2f), 20f, 0.82f);
+                    MarsCustomBuildingLibrary.SpawnModel(parent, "age1_isru_extractor", new Vector3(1.9f, 0.08f, -2.1f), 20f, 0.64f);
                 if (densityTier >= 2)
-                    MarsArchitectureMeshKit.AddSolarArrayWithUmbrella(parent, new Vector3(-3.0f, 0.14f, 2.4f), 45f, 0.78f);
+                    MarsCustomBuildingLibrary.SpawnModel(parent, "age1_solar_array", new Vector3(-2.6f, 0.08f, 2.2f), 45f, 0.68f);
             }
             else
             {
-                // Age II Industrial Expansion: 3D-printed ribbed tan egg/bullet pods with glowing 3-floor green hydroponic windows + weathered vertical tanks + O2 plant
-                MarsArchitectureMeshKit.AddPrintedEggPod(parent, new Vector3(-1.8f, 0.14f, -0.8f), 15f, 1.08f, true);
-                MarsArchitectureMeshKit.AddPrintedEggPod(parent, new Vector3(1.1f, 0.14f, -0.4f), -25f, 0.96f, false);
-                MarsArchitectureMeshKit.AddPropellantAndO2Plant(parent, new Vector3(1.6f, 0.14f, 2.4f), -12f, 0.78f);
+                MarsCustomBuildingLibrary.SpawnModel(parent, "age2_habitat_printed", new Vector3(-1.8f, 0.08f, -0.8f), 15f, 0.80f);
+                MarsCustomBuildingLibrary.SpawnModel(parent, "age2_industrial_refinery", new Vector3(2.0f, 0.08f, 1.6f), -18f, 0.66f);
                 if (densityTier >= 1)
-                    MarsArchitectureMeshKit.AddHydroponicGreenhouse(parent, new Vector3(-2.1f, 0.14f, 2.4f), 8f, 0.82f);
+                    MarsCustomBuildingLibrary.SpawnModel(parent, "age2_greenhouse_industrial", new Vector3(-2.0f, 0.08f, 2.2f), 10f, 0.66f);
                 if (densityTier >= 2)
-                    MarsArchitectureMeshKit.AddKilopowerTower(parent, new Vector3(3.4f, 0.14f, -2.1f), 0f, 0.72f, false);
+                    MarsCustomBuildingLibrary.SpawnModel(parent, "age1_kilopower_reactor", new Vector3(2.8f, 0.08f, -2.0f), 0f, 0.76f);
             }
         }
 
         static void BuildAge3Cluster(Transform parent, int densityTier, ref uint seed)
         {
-            MarsArchitectureMeshKit.EnsureReady();
-            // Age III Domed Settlements & Agriculture: dark-framed glass geodesic dome with lush green interior + interconnected smooth white pressurized domes + arched greenhouse rows
-            AddPart(parent, "Pad", cylMesh, padMat, Vector3.zero, Quaternion.identity, new Vector3(12.8f, 0.18f, 12.8f));
-            MarsArchitectureMeshKit.AddGeodesicHabitatDome(parent, new Vector3(-1.1f, 0.16f, -0.4f), 20f, densityTier >= 2 ? 2.65f : 2.35f);
-            MarsArchitectureMeshKit.AddInterconnectedWhiteDomes(parent, new Vector3(2.8f, 0.16f, 1.3f), -32f, 0.82f);
+            // HGW-373: Custom photorealistic Age III Geodesic Domes, Civic Clusters & Bio-Domes
+            MarsCustomBuildingLibrary.SpawnModel(parent, "age3_geodesic_dome_hab", new Vector3(-1.4f, 0.08f, -0.5f), 20f, densityTier >= 2 ? 0.88f : 0.80f);
+            MarsCustomBuildingLibrary.SpawnModel(parent, "age3_dome_cluster_civic", new Vector3(2.5f, 0.08f, 1.3f), -32f, 0.72f);
             if (densityTier >= 1)
-                MarsArchitectureMeshKit.AddHydroponicGreenhouse(parent, new Vector3(-1.9f, 0.16f, 3.1f), 10f, 0.86f);
+                MarsCustomBuildingLibrary.SpawnModel(parent, "age3_biodome_farm", new Vector3(-1.8f, 0.08f, 2.8f), 10f, 0.72f);
             if (densityTier >= 2)
-                MarsArchitectureMeshKit.AddKilopowerTower(parent, new Vector3(3.1f, 0.16f, -2.7f), 18f, 0.74f, false);
+                MarsCustomBuildingLibrary.SpawnModel(parent, "shared_solar_farm_modern", new Vector3(2.9f, 0.08f, -2.5f), 18f, 0.74f);
         }
 
         static void BuildAge4Cluster(Transform parent, int densityTier, ref uint seed)
         {
-            MarsArchitectureMeshKit.EnsureReady();
-            // Age IV Martian Metropolis: metallic bronze/gold pointed seed pods linked by elevated white tubular walkways + dark cylindrical & stepped skyscrapers with glowing window bands
-            AddPart(parent, "CivicPlaza", cylMesh, MarsArchitectureMeshKit.MatConcretePad, Vector3.zero, Quaternion.identity, new Vector3(13.6f, 0.22f, 13.6f));
-            MarsArchitectureMeshKit.AddBronzeCivicPod(parent, new Vector3(-2.1f, 0.20f, 1.4f), 22f, 0.96f, true);
-            float hMain = densityTier >= 2 ? 8.6f : (densityTier >= 1 ? 6.8f : 5.4f);
-            MarsArchitectureMeshKit.AddMetropolisSkyscraper(parent, new Vector3(2.0f, 0.20f, -1.2f), 14f, 2.55f, hMain, false);
-            MarsArchitectureMeshKit.AddMetropolisSkyscraper(parent, new Vector3(-2.3f, 0.20f, -2.1f), -20f, 2.15f, hMain * 0.76f, true);
+            // HGW-373: Age IV Open-Air Martian Metropolis — curbed sidewalks, outdoor pergola plaza, planters, trees & open-air terraced towers
+            MarsCustomBuildingLibrary.SpawnModel(parent, "age4_sidewalk_plaza_block", new Vector3(0f, 0.06f, 0f), 0f, 0.85f);
+            MarsCustomBuildingLibrary.SpawnModel(parent, "age4_sidewalk_promenade", new Vector3(0f, 0.06f, 4.35f), 0f, 0.88f);
+            MarsCustomBuildingLibrary.SpawnModel(parent, "age4_terraced_tower_hab", new Vector3(3.1f, 0.06f, -1.6f), 12f, densityTier >= 2 ? 0.84f : 0.74f);
+            MarsCustomBuildingLibrary.SpawnModel(parent, "age4_cylindrical_arcology", new Vector3(-3.1f, 0.06f, -1.8f), -18f, densityTier >= 2 ? 0.82f : 0.72f);
             if (densityTier >= 1)
-                MarsArchitectureMeshKit.AddGeodesicHabitatDome(parent, new Vector3(2.5f, 0.20f, 2.4f), -10f, 1.65f);
-            for (int t = 0; t < 5; t++)
-            {
-                float th = t * (Mathf.PI * 2f / 5f) + 0.35f;
-                MarsArchitectureMeshKit.AddTree(parent, new Vector3(Mathf.Cos(th) * 4.8f, 0.18f, Mathf.Sin(th) * 4.8f), 0.95f + NextFloat01(ref seed) * 0.35f);
-            }
+                MarsCustomBuildingLibrary.SpawnModel(parent, "age4_civic_science_pavilion", new Vector3(-2.8f, 0.06f, 2.2f), 22f, 0.72f);
+            if (densityTier >= 2)
+                MarsCustomBuildingLibrary.SpawnModel(parent, "age4_openair_hydroponic_park", new Vector3(3.0f, 0.06f, 2.3f), -10f, 0.72f);
         }
 
         static void BuildAge5Cluster(Transform parent, int densityTier, ref uint seed)
         {
-            MarsArchitectureMeshKit.EnsureReady();
-            // Age V Living World Metropolis: towering dark glass cylindrical & stepped skyscrapers + grand bronze civic seed pods + elevated white tubular transit walkways + lush open-sky park
-            AddPart(parent, "CivicPlaza", cylMesh, MarsArchitectureMeshKit.MatConcretePad, Vector3.zero, Quaternion.identity, new Vector3(14.6f, 0.24f, 14.6f));
-            MarsArchitectureMeshKit.Part(parent, "TransitRing", MarsArchitectureMeshKit.UnitCyl, MarsArchitectureMeshKit.MatWalkwayWhite, new Vector3(0f, 0.24f, 0f), Quaternion.identity, new Vector3(12.2f, 0.06f, 12.2f));
-            MarsArchitectureMeshKit.AddBronzeCivicPod(parent, new Vector3(-1.9f, 0.22f, 1.5f), 15f, 1.12f, true);
-            float mainH = densityTier >= 2 ? 12.2f : (densityTier >= 1 ? 9.8f : 7.8f);
-            MarsArchitectureMeshKit.AddMetropolisSkyscraper(parent, new Vector3(2.3f, 0.22f, -1.2f), 12f, 2.85f, mainH, false);
-            MarsArchitectureMeshKit.AddMetropolisSkyscraper(parent, new Vector3(-2.6f, 0.22f, -2.3f), -18f, 2.45f, mainH * 0.74f, true);
+            // HGW-373: Age V Living World Open-Air Metropolis — lush promenades, curbed sidewalks, tall terraced arcologies & botanical parks
+            MarsCustomBuildingLibrary.SpawnModel(parent, "age4_sidewalk_plaza_block", new Vector3(0f, 0.06f, 0f), 0f, 0.92f);
+            MarsCustomBuildingLibrary.SpawnModel(parent, "age4_sidewalk_promenade", new Vector3(0f, 0.06f, 4.65f), 0f, 0.95f);
+            MarsCustomBuildingLibrary.SpawnModel(parent, "age4_sidewalk_promenade", new Vector3(0f, 0.06f, -4.65f), 180f, 0.95f);
+            MarsCustomBuildingLibrary.SpawnModel(parent, "age4_terraced_tower_hab", new Vector3(3.3f, 0.06f, -1.4f), 10f, densityTier >= 2 ? 0.98f : 0.86f);
+            MarsCustomBuildingLibrary.SpawnModel(parent, "age4_cylindrical_arcology", new Vector3(-3.3f, 0.06f, -1.7f), -16f, densityTier >= 2 ? 0.96f : 0.84f);
+            MarsCustomBuildingLibrary.SpawnModel(parent, "age4_civic_science_pavilion", new Vector3(-2.9f, 0.06f, 2.4f), 15f, 0.82f);
             if (densityTier >= 1)
-                MarsArchitectureMeshKit.AddMetropolisSkyscraper(parent, new Vector3(2.7f, 0.22f, 2.6f), 36f, 2.10f, mainH * 0.58f, true);
-            for (int t = 0; t < 7; t++)
-            {
-                float th = t * (Mathf.PI * 2f / 7f) + 0.25f;
-                float r = 5.1f + (t % 2) * 0.7f;
-                MarsArchitectureMeshKit.AddTree(parent, new Vector3(Mathf.Cos(th) * r, 0.20f, Mathf.Sin(th) * r), 1.15f + NextFloat01(ref seed) * 0.55f);
-            }
+                MarsCustomBuildingLibrary.SpawnModel(parent, "age4_openair_hydroponic_park", new Vector3(3.2f, 0.06f, 2.5f), -12f, 0.82f);
         }
 
         static void AddResidentialTower(Transform parent, Vector3 localPos, float width, float height, float depth, float yawDeg)
