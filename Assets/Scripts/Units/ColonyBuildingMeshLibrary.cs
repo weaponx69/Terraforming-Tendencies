@@ -660,6 +660,17 @@ namespace GameDevTV.RTS.Units
             d.Box(new Vector3(1.56f, 0.38f, -0.56f), new Vector3(0.38f, 0.62f, 0.52f), Hull);
             d.Box(new Vector3(1.56f, 0.66f, -0.56f), new Vector3(0.40f, 0.06f, 0.54f), Trim);
             d.Box(new Vector3(1.52f, 0.10f, 0f), new Vector3(0.10f, 0.08f, 2.35f), Steel);
+            // HGW-370: Tall open-lattice "flower/umbrella" circular solar collector tower beside the ground array
+            var twr = new Vector3(-1.38f, 0.06f, -1.25f);
+            for (int leg = 0; leg < 4; leg++)
+            {
+                float a = leg * Mathf.PI * 0.5f + Mathf.PI * 0.25f;
+                d.Beam(twr + new Vector3(Mathf.Cos(a) * 0.22f, 0f, Mathf.Sin(a) * 0.22f),
+                       twr + new Vector3(Mathf.Cos(a) * 0.10f, 2.55f, Mathf.Sin(a) * 0.10f), 0.042f, Steel);
+            }
+            d.Cylinder(twr + new Vector3(0f, 2.62f, 0f), 0.20f, 0.18f, 10, Vector3.up, Hull);
+            d.Disc(twr + new Vector3(0f, 2.74f, 0f), 1.05f, 0.10f, 12, Glass);
+            d.Ring(twr.y + 2.72f, 0.98f, 1.08f, 12, Steel);
         }
 
         static void SectorCommand(Draft d)
@@ -717,23 +728,33 @@ namespace GameDevTV.RTS.Units
         // PK 32 (b): Kilopower Unit — a small fission core buried behind a regolith berm, with its cone radiator on top.
         static void Kilopower(Draft d)
         {
+            // HGW-370: Mushroom-shaped Kilopower nuclear fission tower — tall dark central pillar flaring into
+            // a wide flat circular radiator canopy with warm glowing underside + metal lattice transmission frame.
             d.SquarePad(FoundationHalf(1.82f), 0.06f, 0.025f, Pit);
-            d.Box(new Vector3(0f, 0.12f, 0f), new Vector3(2.9f, 0.12f, 2.6f), Steel);
-            // Armored reactor core pedestal + radiator umbrella cone
-            d.Cylinder(new Vector3(-0.35f, 0.58f, 0f), 0.48f, 0.82f, 10, Vector3.up, Hull);
-            d.Cylinder(new Vector3(-0.35f, 1.12f, 0f), 0.26f, 0.45f, 10, Vector3.up, Steel);
-            d.Slope(2.15f, 0.14f, 1.25f, 0.96f, 12, Hull);
-            d.Slope(1.25f, 0.96f, 1.18f, 0.99f, 12, Trim);
-            // Boxy power-conditioning / heat-exchanger enclosure + piping
-            d.Box(new Vector3(0.88f, 0.54f, 0.35f), new Vector3(0.88f, 0.72f, 1.10f), Hull);
-            d.Box(new Vector3(0.88f, 0.88f, 0.35f), new Vector3(0.92f, 0.07f, 1.14f), Trim);
-            d.Box(new Vector3(0.88f, 0.48f, -0.68f), new Vector3(0.75f, 0.60f, 0.55f), Steel);
-            d.Beam(new Vector3(0.05f, 0.68f, 0.20f), new Vector3(0.55f, 0.68f, 0.35f), 0.08f, Steel);
-            d.Beam(new Vector3(0.05f, 0.46f, -0.20f), new Vector3(0.58f, 0.46f, -0.62f), 0.08f, Steel);
-            // Perimeter safety framing posts
-            for (int sx = -1; sx <= 1; sx += 2)
-                for (int sz = -1; sz <= 1; sz += 2)
-                    d.Cylinder(new Vector3(sx * 1.35f, 0.44f, sz * 1.20f), 0.032f, 0.52f, 6, Vector3.up, Trim);
+            d.Box(new Vector3(0f, 0.12f, 0f), new Vector3(3.1f, 0.12f, 2.8f), Steel);
+            // Armored dark reactor pedestal & tall central pillar
+            var core = new Vector3(-0.32f, 0f, 0f);
+            d.Cylinder(core + new Vector3(0f, 0.48f, 0f), 0.56f, 0.68f, 12, Vector3.up, Pit);
+            d.Cylinder(core + new Vector3(0f, 1.65f, 0f), 0.24f, 1.85f, 12, Vector3.up, Pit);
+            d.Cylinder(core + new Vector3(0f, 2.48f, 0f), 0.48f, 0.26f, 12, Vector3.up, Hull);
+            // Wide flat circular mushroom radiator canopy (dark top + glowing warm underside rim)
+            d.Disc(core + new Vector3(0f, 2.66f, 0f), 1.48f, 0.12f, 18, Steel);
+            d.Disc(core + new Vector3(0f, 2.58f, 0f), 1.38f, 0.04f, 18, Trim);
+            d.Ring(2.60f, 1.36f, 1.48f, 18, Pit);
+            // Metal lattice transmission frame beside tower
+            var lp = new Vector3(1.18f, 0.16f, -0.55f);
+            for (int c = 0; c < 4; c++)
+            {
+                float a = c * Mathf.PI * 0.5f + Mathf.PI * 0.25f;
+                d.Beam(lp + new Vector3(Mathf.Cos(a) * 0.20f, 0f, Mathf.Sin(a) * 0.20f),
+                       lp + new Vector3(Mathf.Cos(a) * 0.12f, 2.10f, Mathf.Sin(a) * 0.12f), 0.04f, Steel);
+            }
+            d.Box(lp + new Vector3(0f, 1.95f, 0f), new Vector3(1.05f, 0.08f, 0.12f), Steel);
+            d.Cylinder(lp + new Vector3(-0.42f, 2.05f, 0f), 0.07f, 0.16f, 8, Vector3.up, Trim);
+            d.Cylinder(lp + new Vector3(0.42f, 2.05f, 0f), 0.07f, 0.16f, 8, Vector3.up, Trim);
+            // Power-conditioning box & coolant conduit
+            d.Box(new Vector3(0.95f, 0.48f, 0.65f), new Vector3(0.88f, 0.62f, 0.85f), Hull);
+            d.Beam(core + new Vector3(0.28f, 0.52f, 0.20f), new Vector3(0.55f, 0.52f, 0.65f), 0.09f, Steel);
         }
 
         // PK 32 (b): Colony Reactor — containment dome, turbine hall and a radiator wing.
@@ -804,69 +825,36 @@ namespace GameDevTV.RTS.Units
 
         static void HabitatDomes(Draft d)
         {
-            // HGW-346: Polygonal/octagonal segmented habitat module with raised bolted structural ribs,
-            // inset dark thermal/viewport panels, bolted airlock vestibule, and connecting corridor stub.
+            // HGW-370: Age I Early Outpost — regolith-mounded ribbed white cylindrical habitat with yellow-trimmed
+            // arched airlock door, side ISRU tanks, and an adjacent NASA Langley Mars Ice Home translucent dome.
             d.SquarePad(FoundationHalf(1.82f), 0.06f, 0.025f, Pit);
-            var main = new Vector3(-0.18f, 0f, 0f);
-            const float rBase = 1.24f;
-            const float rWall = 1.18f;
-            const float rCrown = 0.52f;
-            const float yBase = 0.12f;
-            const float yEave = 1.05f;
-            const float yRoof = 1.56f;
 
-            // Octagonal concrete/steel foundation plinth & lower armored skirt
-            d.Cylinder(main + new Vector3(0f, yBase * 0.5f, 0f), rBase, yBase, 8, Vector3.up, Steel);
-            // Main 8-sided octagonal segmented hull walls
-            d.Cylinder(main + new Vector3(0f, (yBase + yEave) * 0.5f, 0f), rWall, yEave - yBase, 8, Vector3.up, Hull);
-            // Faceted octagonal roof slope & cupola cap
-            d.Slope(yRoof, rCrown, yEave, rWall, 8, Hull);
-            d.Cylinder(main + new Vector3(0f, yRoof + 0.04f, 0f), rCrown * 0.96f, 0.09f, 8, Vector3.up, Steel);
+            // Ribbed white cylindrical hab module along X
+            var habCenter = new Vector3(-0.22f, 0.72f, -0.45f);
+            d.Cylinder(habCenter, 0.66f, 2.25f, 16, Vector3.right, Hull);
+            for (int i = 0; i < 4; i++)
+                d.Cylinder(new Vector3(-1.08f + i * 0.58f, 0.72f, -0.45f), 0.70f, 0.08f, 16, Vector3.right, Steel);
+            // Yellow-trimmed arched airlock vestibule on +X
+            d.Box(new Vector3(1.18f, 0.52f, -0.45f), new Vector3(0.56f, 0.86f, 0.84f), Hull);
+            d.Box(new Vector3(1.47f, 0.54f, -0.45f), new Vector3(0.08f, 0.88f, 0.76f), Trim);
+            d.Box(new Vector3(1.52f, 0.48f, -0.45f), new Vector3(0.05f, 0.68f, 0.48f), Pit);
+            // Warm glowing side viewport
+            d.Box(new Vector3(-0.22f, 0.76f, -1.12f), new Vector3(0.75f, 0.28f, 0.06f), Glass);
+            // Side propellant/water tanks
+            d.Cylinder(new Vector3(-0.78f, 0.56f, -1.32f), 0.22f, 0.92f, 12, Vector3.up, Steel);
+            d.Cylinder(new Vector3(-0.26f, 0.56f, -1.32f), 0.22f, 0.92f, 12, Vector3.up, Steel);
 
-            // 8 raised bolted structural ribs radiating from the roof crown down every octagonal corner
-            for (int i = 0; i < 8; i++)
-            {
-                float a = (i + 0.5f) * (Mathf.PI * 2f / 8f);
-                float ca = Mathf.Cos(a);
-                float sa = Mathf.Sin(a);
-                Vector3 pFoot = main + new Vector3(ca * (rWall + 0.04f), yBase, sa * (rWall + 0.04f));
-                Vector3 pEave = main + new Vector3(ca * (rWall + 0.05f), yEave + 0.02f, sa * (rWall + 0.05f));
-                Vector3 pCrown = main + new Vector3(ca * (rCrown + 0.03f), yRoof + 0.05f, sa * (rCrown + 0.03f));
-                d.Beam(pFoot, pEave, 0.095f, Steel);
-                d.Beam(pEave, pCrown, 0.085f, Steel);
-                // Anchor foot bracket
-                d.Box(main + new Vector3(ca * (rBase + 0.04f), 0.16f, sa * (rBase + 0.04f)), new Vector3(0.16f, 0.22f, 0.16f), Steel, a);
-            }
-            // Horizontal structural belly-band & eave ring
-            d.Ring(yEave, rWall - 0.02f, rWall + 0.06f, 8, Steel);
+            // Pressurized tunnel to NASA Langley Mars Ice Home (puffy translucent-ice dome with warm sunlit glow)
+            d.Cylinder(new Vector3(-0.20f, 0.44f, 0.35f), 0.28f, 0.68f, 10, Vector3.forward, Steel);
+            var ice = new Vector3(-0.20f, 0.10f, 1.05f);
+            d.Cylinder(ice, 0.86f, 0.16f, 16, Vector3.up, Steel);
+            d.Sphere(ice + new Vector3(0f, 0.48f, 0f), 0.78f, 16, 10, Glass);
+            d.Ring(ice.y + 0.35f, 0.76f, 0.82f, 16, Hull);
+            d.Ring(ice.y + 0.68f, 0.66f, 0.72f, 16, Hull);
 
-            // Inset dark thermal/viewport panels on 4 non-door octagonal faces
-            int[] winFaces = { 1, 2, 5, 6 };
-            for (int w = 0; w < winFaces.Length; w++)
-            {
-                float a = winFaces[w] * (Mathf.PI * 2f / 8f);
-                Vector3 dir = new Vector3(Mathf.Cos(a), 0f, Mathf.Sin(a));
-                float yaw = Mathf.Atan2(dir.x, dir.z);
-                Vector3 center = main + dir * (rWall * 0.93f) + new Vector3(0f, 0.64f, 0f);
-                d.Box(center, new Vector3(0.58f, 0.36f, 0.09f), Steel, yaw);
-                d.Box(center + dir * 0.03f, new Vector3(0.46f, 0.24f, 0.06f), Glass, yaw);
-            }
-
-            // Bolted Airlock Vestibule on +X with double bulkhead frame & steps
-            d.Box(main + new Vector3(1.42f, 0.56f, 0f), new Vector3(0.68f, 0.88f, 0.86f), Hull);
-            d.Box(main + new Vector3(1.42f, 0.98f, 0f), new Vector3(0.72f, 0.08f, 0.90f), Trim);
-            d.Box(main + new Vector3(1.77f, 0.52f, 0f), new Vector3(0.06f, 0.72f, 0.52f), Pit);
-            d.Box(main + new Vector3(1.88f, 0.10f, 0f), new Vector3(0.32f, 0.12f, 0.72f), Steel);
-
-            // Short connecting pressurized corridor stub on -X + external HVAC utility pack on -Z
-            d.Cylinder(main + new Vector3(-1.32f, 0.50f, 0f), 0.34f, 0.52f, 10, Vector3.right, Steel);
-            d.Cylinder(main + new Vector3(-1.58f, 0.50f, 0f), 0.38f, 0.08f, 10, Vector3.right, Trim);
-            d.Box(main + new Vector3(0.15f, 0.44f, -1.26f), new Vector3(0.68f, 0.62f, 0.42f), Steel);
-            d.Cylinder(main + new Vector3(0.32f, 0.82f, -1.26f), 0.07f, 0.58f, 8, Vector3.up, Steel);
-
-            // Roof comms mast & solar sensor beacon
-            d.Cylinder(main + new Vector3(0f, yRoof + 0.36f, 0f), 0.032f, 0.62f, 6, Vector3.up, Steel);
-            d.Box(main + new Vector3(0.10f, yRoof + 0.56f, 0f), new Vector3(0.24f, 0.06f, 0.14f), Trim);
+            // Roof comms mast
+            d.Cylinder(new Vector3(-0.22f, 1.62f, -0.45f), 0.032f, 0.58f, 6, Vector3.up, Steel);
+            d.Box(new Vector3(-0.12f, 1.82f, -0.45f), new Vector3(0.24f, 0.06f, 0.14f), Trim);
         }
 
         static void OxygenProcessor(Draft d)

@@ -343,6 +343,11 @@ namespace GameDevTV.RTS.Units
                 bool isIndustrial = IsIndustrialBuilding(buildingName);
                 BuildCampGroundDressing(holder.transform, root, centerW, hx, hz, topY, isIndustrial, rng);
             }
+            else
+            {
+                // HGW-370: HESCO gabion-bordered Starship landing pad + tall industrial stadium floodlight poles
+                MarsArchitectureMeshKit.AddHescoPadAndFloodlights(holder.transform, Mathf.Max(hx, hz) + 0.45f);
+            }
         }
 
         static void BuildRegolithBerm(Transform parent, Transform root, Vector3 centerW, float hx, float hz, float topY, bool isStarship)
@@ -663,6 +668,7 @@ namespace GameDevTV.RTS.Units
                 panelFreqY: 8,
                 out var glassAlb, out var glassNorm, out var glassMask);
             matGlass = CreatePbr("FMV_MatGlass", glassAlb, glassNorm, glassMask, 0.15f, 0.48f, 0.6f);
+            if (matGlass.HasProperty("_EmissiveColor")) { matGlass.SetColor("_EmissiveColor", new Color(0.55f, 0.42f, 0.22f)); matGlass.EnableKeyword("_EMISSIVE_COLOR_MAP"); }
 
             // 5. Deep dark navy-blue photovoltaic solar panel grid
             BuildSolarPvTextures(out var pvAlb, out var pvNorm, out var pvMask);

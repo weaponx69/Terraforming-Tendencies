@@ -148,6 +148,7 @@ namespace GameDevTV.RTS.MainGame
 
         static void ApplyNightGlow()
         {
+            MarsArchitectureMeshKit.SetNightEmissiveScale(night01);
             if (windowMat != null && windowMat.HasProperty("_EmissiveColor"))
             {
                 float mul = Mathf.Lerp(1.35f, 3.60f, night01);
@@ -444,148 +445,80 @@ namespace GameDevTV.RTS.MainGame
 
         static void BuildAge1And2Cluster(Transform parent, bool age2, int densityTier, ref uint seed)
         {
-            // Central airlock junction hub
-            AddPart(parent, "HubCore", cylMesh, steelMat, Vector3.zero, Quaternion.identity, new Vector3(1.8f, 1.55f, 1.8f));
-            AddPart(parent, "HubCap", domeMesh, hullMat, new Vector3(0f, 1.5f, 0f), Quaternion.identity, new Vector3(0.88f, 0.45f, 0.88f));
+            MarsArchitectureMeshKit.EnsureReady();
+            AddPart(parent, "Pad", cylMesh, padMat, Vector3.zero, Quaternion.identity, new Vector3(11.6f, 0.16f, 11.6f));
 
-            // Primary pressurized cylindrical hab modules
-            AddHabBarrel(parent, new Vector3(-2.1f, 0f, 0.5f), 0f, 3.4f, 1.45f);
-            AddHabBarrel(parent, new Vector3(1.9f, 0f, -0.7f), 90f, 3.1f, 1.38f);
-            // Connector tunnels
-            AddPart(parent, "AirlockA", boxMesh, steelMat, new Vector3(-1.0f, 0f, 0.25f), Quaternion.identity, new Vector3(1.4f, 0.95f, 0.75f));
-            AddPart(parent, "AirlockB", boxMesh, steelMat, new Vector3(0.95f, 0f, -0.35f), Quaternion.identity, new Vector3(1.3f, 0.95f, 0.75f));
-
-            if (age2 || densityTier >= 1)
+            if (!age2)
             {
-                AddHabBarrel(parent, new Vector3(0.2f, 0f, 2.3f), 90f, 2.8f, 1.30f);
-                // Industrial storage tank / regolith hopper
-                AddPart(parent, "Silo", cylMesh, copperMat, new Vector3(-2.2f, 0f, -2.1f), Quaternion.identity, new Vector3(1.1f, 2.4f, 1.1f));
-                AddPart(parent, "SiloCap", domeMesh, steelMat, new Vector3(-2.2f, 2.35f, -2.1f), Quaternion.identity, new Vector3(0.55f, 0.35f, 0.55f));
+                // Age I Early Outpost: regolith-mounded ribbed white cylindrical hab + NASA Ice Home + corrugated Quonset hut + silver ISRU tank cluster
+                MarsArchitectureMeshKit.AddEarlyOutpostHab(parent, new Vector3(-1.4f, 0.14f, -0.5f), 12f, true, 0.96f);
+                MarsArchitectureMeshKit.AddQuonsetHut(parent, new Vector3(2.4f, 0.14f, 1.5f), -35f, 0.88f);
+                if (densityTier >= 1)
+                    MarsArchitectureMeshKit.AddIsruTankCluster(parent, new Vector3(2.1f, 0.14f, -2.2f), 20f, 0.82f);
+                if (densityTier >= 2)
+                    MarsArchitectureMeshKit.AddSolarArrayWithUmbrella(parent, new Vector3(-3.0f, 0.14f, 2.4f), 45f, 0.78f);
             }
-
-            // Comms mast + warm beacon tip
-            AddPart(parent, "CommsMast", cylMesh, steelMat, new Vector3(2.4f, 0f, 2.1f), Quaternion.identity, new Vector3(0.14f, 3.8f, 0.14f));
-            AddPart(parent, "BeaconTip", boxMesh, windowMat, new Vector3(2.4f, 3.8f, 2.1f), Quaternion.identity, new Vector3(0.24f, 0.24f, 0.24f));
-        }
-
-        static void AddHabBarrel(Transform parent, Vector3 localPos, float yawDeg, float length, float diameter)
-        {
-            var g = new GameObject("HabBarrel");
-            g.transform.SetParent(parent, false);
-            g.transform.localPosition = localPos;
-            g.transform.localRotation = Quaternion.Euler(0f, yawDeg, 0f);
-
-            // Hull barrel
-            AddPart(g.transform, "Hull", horizBarrelMesh, hullMat, Vector3.zero, Quaternion.identity, new Vector3(diameter, diameter, length));
-            // Structural gunmetal ribs
-            AddPart(g.transform, "RibA", horizBarrelMesh, steelMat, new Vector3(0f, 0f, -length * 0.32f), Quaternion.identity, new Vector3(diameter * 1.07f, diameter * 1.06f, 0.22f));
-            AddPart(g.transform, "RibB", horizBarrelMesh, steelMat, new Vector3(0f, 0f, length * 0.32f), Quaternion.identity, new Vector3(diameter * 1.07f, diameter * 1.06f, 0.22f));
-            // Copper thermal endcaps
-            AddPart(g.transform, "CapF", boxMesh, copperMat, new Vector3(0f, 0.06f, length * 0.50f), Quaternion.identity, new Vector3(diameter * 0.68f, diameter * 0.68f, 0.16f));
-            AddPart(g.transform, "CapB", boxMesh, copperMat, new Vector3(0f, 0.06f, -length * 0.50f), Quaternion.identity, new Vector3(diameter * 0.68f, diameter * 0.68f, 0.16f));
-            // Warm amber porthole window strips on both sides
-            AddPart(g.transform, "WinL", boxMesh, windowMat, new Vector3(-diameter * 0.49f, diameter * 0.44f, 0f), Quaternion.identity, new Vector3(0.08f, 0.22f, length * 0.58f));
-            AddPart(g.transform, "WinR", boxMesh, windowMat, new Vector3(diameter * 0.49f, diameter * 0.44f, 0f), Quaternion.identity, new Vector3(0.08f, 0.22f, length * 0.58f));
+            else
+            {
+                // Age II Industrial Expansion: 3D-printed ribbed tan egg/bullet pods with glowing 3-floor green hydroponic windows + weathered vertical tanks + O2 plant
+                MarsArchitectureMeshKit.AddPrintedEggPod(parent, new Vector3(-1.8f, 0.14f, -0.8f), 15f, 1.08f, true);
+                MarsArchitectureMeshKit.AddPrintedEggPod(parent, new Vector3(1.1f, 0.14f, -0.4f), -25f, 0.96f, false);
+                MarsArchitectureMeshKit.AddPropellantAndO2Plant(parent, new Vector3(1.6f, 0.14f, 2.4f), -12f, 0.78f);
+                if (densityTier >= 1)
+                    MarsArchitectureMeshKit.AddHydroponicGreenhouse(parent, new Vector3(-2.1f, 0.14f, 2.4f), 8f, 0.82f);
+                if (densityTier >= 2)
+                    MarsArchitectureMeshKit.AddKilopowerTower(parent, new Vector3(3.4f, 0.14f, -2.1f), 0f, 0.72f, false);
+            }
         }
 
         static void BuildAge3Cluster(Transform parent, int densityTier, ref uint seed)
         {
-            // Central composite geodesic residential dome
-            float domeR = 2.95f + (densityTier >= 1 ? 0.35f : 0f);
-            AddPart(parent, "DomeBaseRing", cylMesh, steelMat, Vector3.zero, Quaternion.identity, new Vector3(domeR * 2.08f, 0.55f, domeR * 2.08f));
-            AddPart(parent, "DomeGlowRing", cylMesh, windowMat, new Vector3(0f, 0.52f, 0f), Quaternion.identity, new Vector3(domeR * 1.98f, 0.34f, domeR * 1.98f));
-            AddPart(parent, "DomeShell", domeMesh, hullMat, new Vector3(0f, 0.80f, 0f), Quaternion.identity, new Vector3(domeR, domeR * 0.82f, domeR));
-            AddPart(parent, "DomeCrownGlass", domeMesh, glassMat, new Vector3(0f, 0.80f + domeR * 0.48f, 0f), Quaternion.identity, new Vector3(domeR * 0.66f, domeR * 0.44f, domeR * 0.66f));
-
-            // Curved geodesic meridian rib cage hugging the dome surface
-            AddPart(parent, "DomeRibs", domeRibsMesh, steelMat, new Vector3(0f, 0.80f, 0f),
-                Quaternion.identity, new Vector3(domeR, domeR * 0.82f, domeR));
-
-            // Flanking pressurized modules + airlock corridors
-            AddHabBarrel(parent, new Vector3(domeR + 1.55f, 0f, 0.3f), 90f, 2.9f, 1.35f);
-            AddPart(parent, "CorridorE", boxMesh, steelMat, new Vector3(domeR + 0.15f, 0f, 0.3f), Quaternion.identity, new Vector3(1.5f, 0.95f, 0.85f));
-
+            MarsArchitectureMeshKit.EnsureReady();
+            // Age III Domed Settlements & Agriculture: dark-framed glass geodesic dome with lush green interior + interconnected smooth white pressurized domes + arched greenhouse rows
+            AddPart(parent, "Pad", cylMesh, padMat, Vector3.zero, Quaternion.identity, new Vector3(12.8f, 0.18f, 12.8f));
+            MarsArchitectureMeshKit.AddGeodesicHabitatDome(parent, new Vector3(-1.1f, 0.16f, -0.4f), 20f, densityTier >= 2 ? 2.65f : 2.35f);
+            MarsArchitectureMeshKit.AddInterconnectedWhiteDomes(parent, new Vector3(2.8f, 0.16f, 1.3f), -32f, 0.82f);
             if (densityTier >= 1)
-            {
-                // Secondary residential dome + connector
-                float subR = 1.95f;
-                Vector3 subPos = new Vector3(-domeR - 1.1f, 0f, -1.2f);
-                AddPart(parent, "SubBase", cylMesh, steelMat, subPos, Quaternion.identity, new Vector3(subR * 2.04f, 0.45f, subR * 2.04f));
-                AddPart(parent, "SubGlow", cylMesh, windowMat, subPos + new Vector3(0f, 0.42f, 0f), Quaternion.identity, new Vector3(subR * 1.92f, 0.28f, subR * 1.92f));
-                AddPart(parent, "SubDome", domeMesh, hullMat, subPos + new Vector3(0f, 0.66f, 0f), Quaternion.identity, new Vector3(subR, subR * 0.80f, subR));
-                AddPart(parent, "CorridorW", boxMesh, steelMat, subPos * 0.52f, Quaternion.Euler(0f, 35f, 0f), new Vector3(1.8f, 0.90f, 0.80f));
-            }
-
-            // Warm perimeter plaza bollards
-            for (int b = 0; b < 4; b++)
-            {
-                float th = b * Mathf.PI * 0.5f + 0.4f;
-                Vector3 bp = new Vector3(Mathf.Cos(th) * (domeR + 1.6f), 0f, Mathf.Sin(th) * (domeR + 1.6f));
-                AddPart(parent, $"Bollard_{b}", cylMesh, windowMat, bp, Quaternion.identity, new Vector3(0.22f, 0.95f, 0.22f));
-            }
+                MarsArchitectureMeshKit.AddHydroponicGreenhouse(parent, new Vector3(-1.9f, 0.16f, 3.1f), 10f, 0.86f);
+            if (densityTier >= 2)
+                MarsArchitectureMeshKit.AddKilopowerTower(parent, new Vector3(3.1f, 0.16f, -2.7f), 18f, 0.74f, false);
         }
 
         static void BuildAge4Cluster(Transform parent, int densityTier, ref uint seed)
         {
-            // Sunlit bio-composite terrace + interior green park bio-dome
-            float domeR = 3.35f;
-            AddPart(parent, "BioBase", cylMesh, civicStoneMat, new Vector3(-0.8f, 0f, 0.3f), Quaternion.identity, new Vector3(domeR * 2.06f, 0.50f, domeR * 2.06f));
-            AddPart(parent, "BioParkFloor", cylMesh, parkGrassMat, new Vector3(-0.8f, 0.48f, 0.3f), Quaternion.identity, new Vector3(domeR * 1.88f, 0.14f, domeR * 1.88f));
-            AddPart(parent, "BioGlowRing", cylMesh, windowMat, new Vector3(-0.8f, 0.50f, 0.3f), Quaternion.identity, new Vector3(domeR * 2.00f, 0.26f, domeR * 2.00f));
-            AddPart(parent, "BioGlassDome", domeMesh, glassMat, new Vector3(-0.8f, 0.72f, 0.3f), Quaternion.identity, new Vector3(domeR, domeR * 0.85f, domeR));
-
-            // Curved steel geodesic ribs hugging the glass bio-dome
-            AddPart(parent, "BioDomeRibs", domeRibsMesh, steelMat, new Vector3(-0.8f, 0.72f, 0.3f),
-                Quaternion.identity, new Vector3(domeR, domeR * 0.85f, domeR));
-
-            // Mid-rise bio-composite residential wing with warm illuminated window bands
-            float wingH = densityTier >= 2 ? 6.8f : (densityTier >= 1 ? 5.2f : 3.8f);
-            AddResidentialTower(parent, new Vector3(3.2f, 0f, -1.1f), 2.8f, wingH, 2.4f, 0f);
-
-            // Exterior green planters & young trees
-            AddPart(parent, "PlanterA", boxMesh, parkGrassMat, new Vector3(1.6f, 0f, 3.0f), Quaternion.identity, new Vector3(2.8f, 0.32f, 1.4f));
-            AddTree(parent, new Vector3(1.1f, 0.30f, 3.0f), 1.15f);
-            AddTree(parent, new Vector3(2.2f, 0.30f, 3.0f), 0.95f);
-
+            MarsArchitectureMeshKit.EnsureReady();
+            // Age IV Martian Metropolis: metallic bronze/gold pointed seed pods linked by elevated white tubular walkways + dark cylindrical & stepped skyscrapers with glowing window bands
+            AddPart(parent, "CivicPlaza", cylMesh, MarsArchitectureMeshKit.MatConcretePad, Vector3.zero, Quaternion.identity, new Vector3(13.6f, 0.22f, 13.6f));
+            MarsArchitectureMeshKit.AddBronzeCivicPod(parent, new Vector3(-2.1f, 0.20f, 1.4f), 22f, 0.96f, true);
+            float hMain = densityTier >= 2 ? 8.6f : (densityTier >= 1 ? 6.8f : 5.4f);
+            MarsArchitectureMeshKit.AddMetropolisSkyscraper(parent, new Vector3(2.0f, 0.20f, -1.2f), 14f, 2.55f, hMain, false);
+            MarsArchitectureMeshKit.AddMetropolisSkyscraper(parent, new Vector3(-2.3f, 0.20f, -2.1f), -20f, 2.15f, hMain * 0.76f, true);
             if (densityTier >= 1)
+                MarsArchitectureMeshKit.AddGeodesicHabitatDome(parent, new Vector3(2.5f, 0.20f, 2.4f), -10f, 1.65f);
+            for (int t = 0; t < 5; t++)
             {
-                AddResidentialTower(parent, new Vector3(-3.3f, 0f, -2.6f), 2.2f, 4.4f, 2.1f, 25f);
+                float th = t * (Mathf.PI * 2f / 5f) + 0.35f;
+                MarsArchitectureMeshKit.AddTree(parent, new Vector3(Mathf.Cos(th) * 4.8f, 0.18f, Mathf.Sin(th) * 4.8f), 0.95f + NextFloat01(ref seed) * 0.35f);
             }
         }
 
         static void BuildAge5Cluster(Transform parent, int densityTier, ref uint seed)
         {
-            // Expansive open-sky Martian civic park terrace
-            AddPart(parent, "OpenSkyLawn", cylMesh, parkGrassMat, Vector3.zero, Quaternion.identity, new Vector3(12.2f, 0.16f, 12.2f));
-            AddPart(parent, "CivicPlaza", cylMesh, civicStoneMat, Vector3.zero, Quaternion.identity, new Vector3(7.6f, 0.28f, 7.6f));
-
-            // Open-sky glass civic pavilion dome
-            AddPart(parent, "PavilionGlow", cylMesh, windowMat, new Vector3(-1.4f, 0.26f, 1.2f), Quaternion.identity, new Vector3(3.9f, 0.30f, 3.9f));
-            AddPart(parent, "PavilionDome", domeMesh, glassMat, new Vector3(-1.4f, 0.52f, 1.2f), Quaternion.identity, new Vector3(2.15f, 1.85f, 2.15f));
-
-            // Primary sunlit civic spire / terraced tower
-            float mainH = densityTier >= 2 ? 11.8f : (densityTier >= 1 ? 9.4f : 7.4f);
-            AddResidentialTower(parent, new Vector3(2.2f, 0.25f, -1.2f), 3.1f, mainH, 2.9f, 12f);
-            // Crown terrace & glass spire
-            AddPart(parent, "SpireCrown", cylMesh, glassMat, new Vector3(2.2f, 0.25f + mainH, -1.2f), Quaternion.identity, new Vector3(1.6f, 1.4f, 1.6f));
-            AddPart(parent, "SpireBeacon", cylMesh, windowMat, new Vector3(2.2f, 0.25f + mainH + 1.4f, -1.2f), Quaternion.identity, new Vector3(0.32f, 1.1f, 0.32f));
-
-            // Secondary residential tower
-            float secH = densityTier >= 2 ? 8.2f : 5.8f;
-            AddResidentialTower(parent, new Vector3(-2.6f, 0.25f, -2.2f), 2.5f, secH, 2.4f, -18f);
-
+            MarsArchitectureMeshKit.EnsureReady();
+            // Age V Living World Metropolis: towering dark glass cylindrical & stepped skyscrapers + grand bronze civic seed pods + elevated white tubular transit walkways + lush open-sky park
+            AddPart(parent, "CivicPlaza", cylMesh, MarsArchitectureMeshKit.MatConcretePad, Vector3.zero, Quaternion.identity, new Vector3(14.6f, 0.24f, 14.6f));
+            MarsArchitectureMeshKit.Part(parent, "TransitRing", MarsArchitectureMeshKit.UnitCyl, MarsArchitectureMeshKit.MatWalkwayWhite, new Vector3(0f, 0.24f, 0f), Quaternion.identity, new Vector3(12.2f, 0.06f, 12.2f));
+            MarsArchitectureMeshKit.AddBronzeCivicPod(parent, new Vector3(-1.9f, 0.22f, 1.5f), 15f, 1.12f, true);
+            float mainH = densityTier >= 2 ? 12.2f : (densityTier >= 1 ? 9.8f : 7.8f);
+            MarsArchitectureMeshKit.AddMetropolisSkyscraper(parent, new Vector3(2.3f, 0.22f, -1.2f), 12f, 2.85f, mainH, false);
+            MarsArchitectureMeshKit.AddMetropolisSkyscraper(parent, new Vector3(-2.6f, 0.22f, -2.3f), -18f, 2.45f, mainH * 0.74f, true);
             if (densityTier >= 1)
-            {
-                AddResidentialTower(parent, new Vector3(2.8f, 0.25f, 2.5f), 2.2f, 6.2f, 2.2f, 38f);
-            }
-
-            // Lush open-sky park trees encircling the civic plaza
+                MarsArchitectureMeshKit.AddMetropolisSkyscraper(parent, new Vector3(2.7f, 0.22f, 2.6f), 36f, 2.10f, mainH * 0.58f, true);
             for (int t = 0; t < 7; t++)
             {
                 float th = t * (Mathf.PI * 2f / 7f) + 0.25f;
-                float r = 4.9f + (t % 2) * 0.7f;
-                float scale = 1.15f + NextFloat01(ref seed) * 0.55f;
-                AddTree(parent, new Vector3(Mathf.Cos(th) * r, 0.14f, Mathf.Sin(th) * r), scale);
+                float r = 5.1f + (t % 2) * 0.7f;
+                MarsArchitectureMeshKit.AddTree(parent, new Vector3(Mathf.Cos(th) * r, 0.20f, Mathf.Sin(th) * r), 1.15f + NextFloat01(ref seed) * 0.55f);
             }
         }
 

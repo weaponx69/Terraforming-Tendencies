@@ -91,7 +91,7 @@ namespace GameDevTV.RTS.MainGame
             var colony = ctrl.Colony;
             bool home = colony.ActiveCampIndex == 0;
             bool retire = home && ShouldRetireStarship(colony);
-            bool modern = home && ShouldModernizeCamp(colony);
+            bool modern = ShouldModernizeCamp(colony);
             int era = ComputeVisualEra(colony);
             StarshipRetired = retire;
             CampModernized = modern;
@@ -310,207 +310,178 @@ namespace GameDevTV.RTS.MainGame
             CampModernized = false;
         }
 
-        // ── Procedural era architecture ──────────────────────────────────
+        // ── Procedural era architecture (HGW-370: realistic SpaceX Mars city progression) ──
 
-        static Material hullMat, steelMat, navyMat, glassMat, windowMat, stoneMat, padMat, greenMat, copperMat;
-
-        static Material Lit(string name, Color c, float smooth, float metal, Color? emissive = null)
-        {
-            var m = TTShader.CreateLit(name);
-            if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", c);
-            if (m.HasProperty("_Color")) m.SetColor("_Color", c);
-            if (m.HasProperty("_Smoothness")) m.SetFloat("_Smoothness", smooth);
-            if (m.HasProperty("_Metallic")) m.SetFloat("_Metallic", metal);
-            if (emissive.HasValue && m.HasProperty("_EmissiveColor"))
-            {
-                m.SetColor("_EmissiveColor", emissive.Value);
-                m.EnableKeyword("_EMISSIVE_COLOR_MAP");
-            }
-            return m;
-        }
-
-        static void EnsureMaterials()
-        {
-            if (hullMat != null) return;
-            hullMat = Lit("EraArch_Hull", new Color(0.80f, 0.82f, 0.84f), 0.48f, 0.30f);
-            steelMat = Lit("EraArch_Steel", new Color(0.26f, 0.28f, 0.32f), 0.62f, 0.80f);
-            navyMat = Lit("EraArch_Navy", new Color(0.08f, 0.13f, 0.26f), 0.50f, 0.35f);
-            glassMat = Lit("EraArch_Glass", new Color(0.30f, 0.56f, 0.68f), 0.92f, 0.15f);
-            windowMat = Lit("EraArch_Window", new Color(1.00f, 0.80f, 0.44f), 0.42f, 0.05f, new Color(2.2f, 1.5f, 0.55f));
-            stoneMat = Lit("EraArch_Stone", new Color(0.84f, 0.80f, 0.73f), 0.32f, 0.05f);
-            padMat = Lit("EraArch_Pad", new Color(0.36f, 0.33f, 0.31f), 0.18f, 0.05f);
-            greenMat = Lit("EraArch_Green", new Color(0.20f, 0.46f, 0.24f), 0.14f, 0f);
-            copperMat = Lit("EraArch_Copper", new Color(0.72f, 0.42f, 0.19f), 0.50f, 0.55f);
-        }
-
-        static GameObject Prim(PrimitiveType type, Transform parent, string name, Vector3 pos, Vector3 scale, Material mat, Quaternion? rot = null)
-        {
-            var go = GameObject.CreatePrimitive(type);
-            go.name = name;
-            var col = go.GetComponent<Collider>();
-            if (col != null) Destroy(col);
-            go.transform.SetParent(parent, false);
-            go.transform.localPosition = pos;
-            go.transform.localRotation = rot ?? Quaternion.identity;
-            go.transform.localScale = scale;
-            var mr = go.GetComponent<MeshRenderer>();
-            mr.sharedMaterial = mat;
-            mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
-            return go;
-        }
-
-        /// <summary>Permanent Colony Command Center that replaces the retired Starship. Grows more civic with each Age.</summary>
+        /// <summary>Permanent Colony Command Center that replaces the retired Starship. Evolves across Ages II-V.</summary>
         static GameObject BuildHq(int era)
         {
-            EnsureMaterials();
+            MarsArchitectureMeshKit.EnsureReady();
             var root = new GameObject(HqName);
             var t = root.transform;
-            bool late = era >= (int)MarsEra.GreenFrontier;
-            Material body = late ? stoneMat : hullMat;
-            Material band = late ? glassMat : navyMat;
 
-            Prim(PrimitiveType.Cylinder, t, "HQ Plaza", new Vector3(0f, 0.10f, 0f), new Vector3(late ? 15f : 13f, 0.10f, late ? 15f : 13f), late ? stoneMat : padMat);
-            Prim(PrimitiveType.Cylinder, t, "HQ Plaza Ring", new Vector3(0f, 0.21f, 0f), new Vector3(11.6f, 0.03f, 11.6f), navyMat);
-            Prim(PrimitiveType.Cylinder, t, "HQ Plaza Deck", new Vector3(0f, 0.25f, 0f), new Vector3(11.0f, 0.03f, 11.0f), late ? stoneMat : steelMat);
-
-            // Central command hall
-            Prim(PrimitiveType.Cube, t, "HQ Hall", new Vector3(0f, 1.75f, 0f), new Vector3(6.4f, 3.0f, 5.0f), body);
-            Prim(PrimitiveType.Cube, t, "HQ Hall Band", new Vector3(0f, 2.55f, 0f), new Vector3(6.55f, 0.75f, 5.15f), band);
-            Prim(PrimitiveType.Cube, t, "HQ Upper", new Vector3(0f, 3.75f, 0f), new Vector3(5.2f, 1.1f, 4.0f), body);
-            Prim(PrimitiveType.Cube, t, "HQ Roof", new Vector3(0f, 4.38f, 0f), new Vector3(5.5f, 0.18f, 4.3f), navyMat);
-            Prim(PrimitiveType.Cube, t, "HQ Visor Front", new Vector3(0f, 2.55f, -2.60f), new Vector3(5.2f, 0.55f, 0.08f), windowMat);
-
-            // Side wings
-            Prim(PrimitiveType.Cube, t, "HQ Wing L", new Vector3(-4.6f, 1.35f, 0.4f), new Vector3(2.8f, 2.2f, 3.6f), body);
-            Prim(PrimitiveType.Cube, t, "HQ Wing L Band", new Vector3(-4.6f, 1.95f, 0.4f), new Vector3(2.9f, 0.5f, 3.7f), band);
-            Prim(PrimitiveType.Cube, t, "HQ Wing R", new Vector3(4.6f, 1.35f, 0.4f), new Vector3(2.8f, 2.2f, 3.6f), body);
-            Prim(PrimitiveType.Cube, t, "HQ Wing R Band", new Vector3(4.6f, 1.95f, 0.4f), new Vector3(2.9f, 0.5f, 3.7f), band);
-
-            // Front airlock
-            Prim(PrimitiveType.Cube, t, "HQ Airlock", new Vector3(0f, 1.15f, -3.1f), new Vector3(2.0f, 1.8f, 1.4f), steelMat);
-            Prim(PrimitiveType.Cube, t, "HQ Airlock Door", new Vector3(0f, 1.0f, -3.82f), new Vector3(1.1f, 1.4f, 0.06f), copperMat);
-
-            if (era <= (int)MarsEra.AtmosphericDawn)
+            if (era <= (int)MarsEra.IndustrialOutposts)
             {
-                // Comms mast and dish
-                Prim(PrimitiveType.Cylinder, t, "HQ Mast", new Vector3(2.0f, 6.2f, 1.2f), new Vector3(0.18f, 1.8f, 0.18f), steelMat);
-                Prim(PrimitiveType.Cylinder, t, "HQ Dish", new Vector3(2.0f, 8.0f, 1.2f), new Vector3(1.5f, 0.12f, 1.5f), hullMat, Quaternion.Euler(30f, -25f, 0f));
+                // Age II Industrial Command Complex: HESCO-bordered landing plaza + floodlights + central 3D-printed command rotunda + twin Quonset ops wings
+                MarsArchitectureMeshKit.Part(t, "HQPlaza", MarsArchitectureMeshKit.UnitCyl, MarsArchitectureMeshKit.MatConcretePad, Vector3.zero, Quaternion.identity, new Vector3(13.5f, 0.22f, 13.5f));
+                MarsArchitectureMeshKit.AddHescoPadAndFloodlights(t, 6.2f);
+                MarsArchitectureMeshKit.AddPrintedEggPod(t, new Vector3(0f, 0.18f, 0f), 0f, 1.85f, false);
+                MarsArchitectureMeshKit.AddQuonsetHut(t, new Vector3(-3.8f, 0.18f, 0.4f), 90f, 1.05f);
+                MarsArchitectureMeshKit.AddQuonsetHut(t, new Vector3(3.8f, 0.18f, 0.4f), -90f, 1.05f);
+                // Comms mast
+                MarsArchitectureMeshKit.Part(t, "CommsMast", MarsArchitectureMeshKit.UnitCyl, MarsArchitectureMeshKit.MatDarkSteel, new Vector3(2.8f, 0.2f, -3.2f), Quaternion.identity, new Vector3(0.20f, 6.2f, 0.20f));
+                MarsArchitectureMeshKit.Part(t, "CommsBeacon", MarsArchitectureMeshKit.UnitCyl, MarsArchitectureMeshKit.MatWarmWindow, new Vector3(2.8f, 6.35f, -3.2f), Quaternion.identity, new Vector3(0.32f, 0.28f, 0.32f));
+            }
+            else if (era == (int)MarsEra.AtmosphericDawn)
+            {
+                // Age III Domed Settlement Command Center: Grand Geodesic Command Dome + interconnected stark-white pressurized domes via segmented tunnels
+                MarsArchitectureMeshKit.Part(t, "HQPlaza", MarsArchitectureMeshKit.UnitCyl, MarsArchitectureMeshKit.MatConcretePad, Vector3.zero, Quaternion.identity, new Vector3(14.5f, 0.22f, 14.5f));
+                MarsArchitectureMeshKit.AddGeodesicHabitatDome(t, new Vector3(0f, 0.16f, 0f), 15f, 3.65f);
+                MarsArchitectureMeshKit.AddInterconnectedWhiteDomes(t, new Vector3(-4.2f, 0.16f, -1.8f), 25f, 0.85f);
+                MarsArchitectureMeshKit.AddInterconnectedWhiteDomes(t, new Vector3(4.2f, 0.16f, -1.4f), -35f, 0.82f);
+                MarsArchitectureMeshKit.Part(t, "CivicSpire", MarsArchitectureMeshKit.UnitCyl, MarsArchitectureMeshKit.MatDarkSteel, new Vector3(0f, 3.85f, 0f), Quaternion.identity, new Vector3(0.24f, 3.2f, 0.24f));
+                MarsArchitectureMeshKit.Part(t, "SpireLamp", MarsArchitectureMeshKit.UnitCyl, MarsArchitectureMeshKit.MatCoolWindow, new Vector3(0f, 7.0f, 0f), Quaternion.identity, new Vector3(0.38f, 0.30f, 0.38f));
             }
             else
             {
-                // Age IV/V: civic tower with glass crown rising from the command hall
-                float h = era >= (int)MarsEra.LivingWorld ? 9.5f : 7.5f;
-                Prim(PrimitiveType.Cube, t, "HQ Tower", new Vector3(0f, 4.45f + h * 0.5f, 0.3f), new Vector3(3.2f, h, 3.0f), stoneMat);
-                for (int i = 0; i < 4; i++)
-                    Prim(PrimitiveType.Cube, t, "HQ Tower Glass " + i, new Vector3(0f, 5.3f + i * (h / 4.2f), 0.3f), new Vector3(3.3f, 0.55f, 3.1f), glassMat);
-                Prim(PrimitiveType.Cylinder, t, "HQ Crown", new Vector3(0f, 4.45f + h + 0.5f, 0.3f), new Vector3(2.0f, 0.5f, 2.0f), glassMat);
-                Prim(PrimitiveType.Sphere, t, "HQ Beacon", new Vector3(0f, 4.45f + h + 1.3f, 0.3f), Vector3.one * 0.4f, windowMat);
-                // Park lawn ring
-                Prim(PrimitiveType.Cylinder, t, "HQ Lawn", new Vector3(0f, 0.22f, 0f), new Vector3(14.6f, 0.02f, 14.6f), greenMat);
-                Prim(PrimitiveType.Cylinder, t, "HQ Plaza Deck 2", new Vector3(0f, 0.26f, 0f), new Vector3(11.0f, 0.03f, 11.0f), stoneMat);
+                // Age IV-V Martian Metropolis Civic Citadel: central bronze pointed seed pod flanked by dark stepped glass skyscrapers & elevated white tubular walkways
+                bool age5 = era >= (int)MarsEra.LivingWorld;
+                MarsArchitectureMeshKit.Part(t, "CivicPlaza", MarsArchitectureMeshKit.UnitCyl, MarsArchitectureMeshKit.MatConcretePad, Vector3.zero, Quaternion.identity, new Vector3(15.5f, 0.24f, 15.5f));
+                MarsArchitectureMeshKit.Part(t, "TransitRing", MarsArchitectureMeshKit.UnitCyl, MarsArchitectureMeshKit.MatWalkwayWhite, new Vector3(0f, 0.25f, 0f), Quaternion.identity, new Vector3(13.2f, 0.06f, 13.2f));
+                MarsArchitectureMeshKit.AddBronzeCivicPod(t, new Vector3(0f, 0.24f, 0.4f), 0f, age5 ? 1.55f : 1.35f, true);
+                MarsArchitectureMeshKit.AddMetropolisSkyscraper(t, new Vector3(-4.6f, 0.24f, -1.4f), 18f, 2.4f, age5 ? 9.8f : 7.6f, false);
+                MarsArchitectureMeshKit.AddMetropolisSkyscraper(t, new Vector3(4.6f, 0.24f, -1.4f), -18f, 2.3f, age5 ? 9.2f : 7.2f, true);
+                // Elevated white tubular walkways connecting citadel to flanking towers
+                MarsArchitectureMeshKit.Part(t, "SkyWalkL", MarsArchitectureMeshKit.UnitCyl, MarsArchitectureMeshKit.MatWalkwayWhite, new Vector3(-4.2f, 2.15f, -0.5f), Quaternion.Euler(0f, 16f, -90f), new Vector3(0.62f, 4.2f, 0.62f));
+                MarsArchitectureMeshKit.Part(t, "SkyWalkR", MarsArchitectureMeshKit.UnitCyl, MarsArchitectureMeshKit.MatWalkwayWhite, new Vector3(0.4f, 2.15f, -0.5f), Quaternion.Euler(0f, -16f, -90f), new Vector3(0.62f, 4.2f, 0.62f));
+                // Radial park trees
+                for (int i = 0; i < 6; i++)
+                {
+                    float a = i * (Mathf.PI * 2f / 6f) + 0.35f;
+                    MarsArchitectureMeshKit.AddTree(t, new Vector3(Mathf.Cos(a) * 5.8f, 0.22f, Mathf.Sin(a) * 5.8f), age5 ? 1.35f : 1.05f);
+                }
             }
-
-            // Click volume so the HQ selects the Command Post like the old hull did.
-            var click = new GameObject("Colony Command Center Click");
-            click.transform.SetParent(t, false);
-            click.layer = root.layer;
-            var box = click.AddComponent<BoxCollider>();
-            box.center = new Vector3(0f, 2.6f, 0f);
-            box.size = new Vector3(12f, 5.2f, 8f);
             return root;
         }
 
-        /// <summary>Era-appropriate replacement shell for a starter-era camp building.</summary>
-        static GameObject BuildShell(string buildingName, int era, Transform building)
+        static GameObject BuildShell(string buildingName, int era, Transform parent)
         {
-            EnsureMaterials();
+            MarsArchitectureMeshKit.EnsureReady();
             var root = new GameObject(ShellName);
-            root.transform.SetParent(building, false);
+            root.transform.SetParent(parent, false);
             root.transform.localPosition = Vector3.zero;
             root.transform.localRotation = Quaternion.identity;
-            Vector3 ls = building.lossyScale;
-            root.transform.localScale = new Vector3(1f / Mathf.Max(0.01f, ls.x), 1f / Mathf.Max(0.01f, ls.y), 1f / Mathf.Max(0.01f, ls.z));
-            // Sit on the ground under the building pivot.
-            Vector3 wp = building.position;
-            float gy = ColonyTileGrid.SampleGroundY(wp);
-            root.transform.position = new Vector3(wp.x, Mathf.Min(wp.y, gy + 0.02f), wp.z);
+            Vector3 ps = parent.lossyScale;
+            root.transform.localScale = new Vector3(1f / Mathf.Max(0.01f, ps.x), 1f / Mathf.Max(0.01f, ps.y), 1f / Mathf.Max(0.01f, ps.z));
             var t = root.transform;
 
             string n = buildingName ?? "";
+            bool solar = n.IndexOf("Solar", StringComparison.OrdinalIgnoreCase) >= 0 && n.IndexOf("Greenhouse", StringComparison.OrdinalIgnoreCase) < 0;
             bool wind = n.IndexOf("Wind", StringComparison.OrdinalIgnoreCase) >= 0;
-            bool habitat = n.IndexOf("Habitat", StringComparison.OrdinalIgnoreCase) >= 0 || n.IndexOf("Greenhouse", StringComparison.OrdinalIgnoreCase) >= 0
-                || n.IndexOf("Commons", StringComparison.OrdinalIgnoreCase) >= 0 || n.IndexOf("Farm", StringComparison.OrdinalIgnoreCase) >= 0;
-            bool power = n.IndexOf("Reactor", StringComparison.OrdinalIgnoreCase) >= 0 || n.IndexOf("Kilopower", StringComparison.OrdinalIgnoreCase) >= 0
-                || n.IndexOf("Solar", StringComparison.OrdinalIgnoreCase) >= 0 && !habitat || n.IndexOf("Geothermal", StringComparison.OrdinalIgnoreCase) >= 0;
-            bool late = era >= (int)MarsEra.GreenFrontier;
-            Material body = late ? stoneMat : hullMat;
-            Material band = era == (int)MarsEra.IndustrialOutposts ? copperMat : (late ? glassMat : navyMat);
+            bool greenhouse = n.IndexOf("Greenhouse", StringComparison.OrdinalIgnoreCase) >= 0 || n.IndexOf("Farm", StringComparison.OrdinalIgnoreCase) >= 0 || n.IndexOf("Algae", StringComparison.OrdinalIgnoreCase) >= 0 || n.IndexOf("Nursery", StringComparison.OrdinalIgnoreCase) >= 0;
+            bool dome = n.IndexOf("Dome", StringComparison.OrdinalIgnoreCase) >= 0 || n.IndexOf("Biosphere", StringComparison.OrdinalIgnoreCase) >= 0;
+            bool habitat = n.IndexOf("Habitat", StringComparison.OrdinalIgnoreCase) >= 0 || n.IndexOf("Quarter", StringComparison.OrdinalIgnoreCase) >= 0 || n.IndexOf("Housing", StringComparison.OrdinalIgnoreCase) >= 0;
+            bool nuclear = n.IndexOf("Reactor", StringComparison.OrdinalIgnoreCase) >= 0 || n.IndexOf("Kilopower", StringComparison.OrdinalIgnoreCase) >= 0 || n.IndexOf("Nuclear", StringComparison.OrdinalIgnoreCase) >= 0 || n.IndexOf("Magnetic Shield", StringComparison.OrdinalIgnoreCase) >= 0;
+            bool isru = n.IndexOf("Water", StringComparison.OrdinalIgnoreCase) >= 0 || n.IndexOf("Aquifer", StringComparison.OrdinalIgnoreCase) >= 0 || n.IndexOf("Oxygen", StringComparison.OrdinalIgnoreCase) >= 0 || n.IndexOf("Atmosphere", StringComparison.OrdinalIgnoreCase) >= 0 || n.IndexOf("Gas", StringComparison.OrdinalIgnoreCase) >= 0 || n.IndexOf("Extractor", StringComparison.OrdinalIgnoreCase) >= 0 || n.IndexOf("Mine", StringComparison.OrdinalIgnoreCase) >= 0 || n.IndexOf("Processor", StringComparison.OrdinalIgnoreCase) >= 0 || n.IndexOf("GHG", StringComparison.OrdinalIgnoreCase) >= 0 || n.IndexOf("Heater", StringComparison.OrdinalIgnoreCase) >= 0;
+            bool civic = n.IndexOf("Lab", StringComparison.OrdinalIgnoreCase) >= 0 || n.IndexOf("Science", StringComparison.OrdinalIgnoreCase) >= 0 || n.IndexOf("Research", StringComparison.OrdinalIgnoreCase) >= 0 || n.IndexOf("School", StringComparison.OrdinalIgnoreCase) >= 0 || n.IndexOf("Hospital", StringComparison.OrdinalIgnoreCase) >= 0 || n.IndexOf("Med", StringComparison.OrdinalIgnoreCase) >= 0 || n.IndexOf("Culture", StringComparison.OrdinalIgnoreCase) >= 0;
 
+            int seed = Mathf.Abs((parent.name.GetHashCode() * 31) ^ Mathf.RoundToInt(parent.position.x * 13f + parent.position.z * 29f));
+            float yaw = (seed % 8) * 45f;
+
+            // Role-specific power structures (preserved across Ages II-V with realistic upgrades)
             if (wind)
             {
-                // Modern turbine: tapered mast, nacelle, three blades.
-                float h = late ? 7.2f : 6.4f;
-                Prim(PrimitiveType.Cylinder, t, "Turbine Base", new Vector3(0f, 0.15f, 0f), new Vector3(1.6f, 0.15f, 1.6f), padMat);
-                Prim(PrimitiveType.Cylinder, t, "Turbine Mast", new Vector3(0f, h * 0.5f, 0f), new Vector3(0.42f, h * 0.5f, 0.42f), late ? stoneMat : hullMat);
-                Prim(PrimitiveType.Cube, t, "Nacelle", new Vector3(0f, h, -0.35f), new Vector3(0.5f, 0.5f, 1.2f), hullMat);
-                // HGW-371: the era shell hides the original spinning rotor, so the modern blades sat frozen.
-                // Put them on their own hub pivot with the same rotor spinner (spins about local Z).
-                var hub = new GameObject("Wind Rotor");
-                hub.transform.SetParent(t, false);
-                hub.transform.localPosition = new Vector3(0f, h, -1.2f);
-                hub.transform.localRotation = Quaternion.identity;
-                hub.AddComponent<WindTurbineRotor>();
-                for (int i = 0; i < 3; i++)
-                {
-                    float a = 90f + i * 120f;
-                    var blade = Prim(PrimitiveType.Cube, hub.transform, "Blade " + i, Vector3.zero, new Vector3(0.2f, 2.6f, 0.06f), hullMat);
-                    blade.transform.localRotation = Quaternion.Euler(0f, 0f, a);
-                    blade.transform.localPosition = blade.transform.localRotation * new Vector3(0f, 1.9f, 0f);
-                }
+                float h = era >= (int)MarsEra.GreenFrontier ? 7.8f : (era >= (int)MarsEra.AtmosphericDawn ? 6.8f : 5.8f);
+                MarsArchitectureMeshKit.AddWindTurbine(t, Vector3.zero, h, 1.0f);
+                return root;
+            }
+            if (solar)
+            {
+                MarsArchitectureMeshKit.AddSolarArrayWithUmbrella(t, Vector3.zero, yaw, era >= (int)MarsEra.GreenFrontier ? 1.15f : 1.0f);
+                return root;
+            }
+            if (nuclear)
+            {
+                bool twin = era >= (int)MarsEra.AtmosphericDawn || n.IndexOf("Colony Reactor", StringComparison.OrdinalIgnoreCase) >= 0;
+                MarsArchitectureMeshKit.AddKilopowerTower(t, Vector3.zero, yaw, twin ? 1.12f : 1.0f, twin);
                 return root;
             }
 
-            Prim(PrimitiveType.Cylinder, t, "Pad", new Vector3(0f, 0.08f, 0f), new Vector3(5.2f, 0.08f, 5.2f), late ? stoneMat : padMat);
-
-            if (era == (int)MarsEra.IndustrialOutposts)
+            // Age-progressed colony buildings
+            if (era <= (int)MarsEra.IndustrialOutposts)
             {
-                // Reinforced industrial pressure hull: horizontal barrel modules with steel ribs.
-                Prim(PrimitiveType.Cube, t, "Industrial Hall", new Vector3(0f, 1.25f, 0f), new Vector3(4.2f, 2.2f, 3.0f), hullMat);
-                Prim(PrimitiveType.Cylinder, t, "Industrial Barrel", new Vector3(0f, 2.35f, 0f), new Vector3(1.5f, 2.0f, 1.5f), hullMat, Quaternion.Euler(0f, 0f, 90f));
-                for (int i = -1; i <= 1; i++)
-                    Prim(PrimitiveType.Cube, t, "Rib " + i, new Vector3(i * 1.3f, 1.3f, 0f), new Vector3(0.18f, 2.35f, 3.12f), steelMat);
-                Prim(PrimitiveType.Cube, t, "Band", new Vector3(0f, 1.1f, -1.53f), new Vector3(3.6f, 0.4f, 0.06f), band);
-                Prim(PrimitiveType.Cylinder, t, "Stack", new Vector3(1.6f, 3.2f, 1.0f), new Vector3(0.45f, 1.0f, 0.45f), steelMat);
+                // Age II — Industrial Expansion
+                if (habitat || dome)
+                {
+                    MarsArchitectureMeshKit.AddPrintedEggPod(t, new Vector3(-0.75f, 0f, 0f), yaw, 1.02f, true);
+                    MarsArchitectureMeshKit.AddPrintedEggPod(t, new Vector3(1.15f, 0f, 0.25f), yaw + 90f, 0.84f, false);
+                }
+                else if (greenhouse)
+                {
+                    MarsArchitectureMeshKit.AddHydroponicGreenhouse(t, Vector3.zero, yaw, 0.96f);
+                }
+                else if (isru)
+                {
+                    MarsArchitectureMeshKit.AddPropellantAndO2Plant(t, Vector3.zero, yaw, 0.95f);
+                }
+                else
+                {
+                    MarsArchitectureMeshKit.AddQuonsetHut(t, Vector3.zero, yaw, 1.12f);
+                }
             }
-            else if (era == (int)MarsEra.AtmosphericDawn || habitat && !late)
+            else if (era == (int)MarsEra.AtmosphericDawn)
             {
-                // Composite pressurized dome on a terraced drum.
-                Prim(PrimitiveType.Cylinder, t, "Drum", new Vector3(0f, 0.75f, 0f), new Vector3(4.2f, 0.6f, 4.2f), hullMat);
-                Prim(PrimitiveType.Cylinder, t, "Drum Band", new Vector3(0f, 1.2f, 0f), new Vector3(4.3f, 0.12f, 4.3f), band);
-                Prim(PrimitiveType.Sphere, t, "Dome", new Vector3(0f, 1.3f, 0f), new Vector3(3.8f, 2.6f, 3.8f), habitat ? glassMat : hullMat);
-                Prim(PrimitiveType.Cube, t, "Airlock", new Vector3(0f, 0.7f, -2.3f), new Vector3(1.2f, 1.1f, 0.9f), steelMat);
-            }
-            else if (!late)
-            {
-                Prim(PrimitiveType.Cylinder, t, "Drum", new Vector3(0f, 0.75f, 0f), new Vector3(4.2f, 0.6f, 4.2f), hullMat);
-                Prim(PrimitiveType.Sphere, t, "Dome", new Vector3(0f, 1.3f, 0f), new Vector3(3.8f, 2.6f, 3.8f), hullMat);
+                // Age III — Domed Settlements & Agriculture
+                if (habitat || dome)
+                {
+                    MarsArchitectureMeshKit.AddGeodesicHabitatDome(t, Vector3.zero, yaw, 2.25f);
+                }
+                else if (greenhouse)
+                {
+                    MarsArchitectureMeshKit.AddHydroponicGreenhouse(t, Vector3.zero, yaw, 1.08f);
+                }
+                else if (isru)
+                {
+                    MarsArchitectureMeshKit.AddPropellantAndO2Plant(t, Vector3.zero, yaw, 1.02f);
+                }
+                else
+                {
+                    MarsArchitectureMeshKit.AddInterconnectedWhiteDomes(t, Vector3.zero, yaw, 0.96f);
+                }
             }
             else
             {
-                // Age IV/V: glass & bio-composite arcology block / civic tower.
-                float h = era >= (int)MarsEra.LivingWorld ? (habitat ? 6.4f : 5.2f) : 4.4f;
-                Prim(PrimitiveType.Cube, t, "Arcology Base", new Vector3(0f, 0.6f, 0f), new Vector3(4.4f, 1.0f, 3.8f), stoneMat);
-                Prim(PrimitiveType.Cube, t, "Arcology Tower", new Vector3(0f, 1.1f + h * 0.5f, 0f), new Vector3(3.4f, h, 3.0f), habitat ? glassMat : stoneMat);
-                int floors = Mathf.Max(2, Mathf.RoundToInt(h / 1.3f));
-                for (int i = 0; i < floors; i++)
+                // Age IV-V — Martian Metropolis & Living World
+                bool age5 = era >= (int)MarsEra.LivingWorld;
+                if (habitat)
                 {
-                    float y = 1.5f + i * (h / floors);
-                    Prim(PrimitiveType.Cube, t, "Floor Glass " + i, new Vector3(0f, y, 0f), new Vector3(3.5f, 0.42f, 3.1f), i % 2 == 0 ? glassMat : windowMat);
-                    Prim(PrimitiveType.Cube, t, "Terrace " + i, new Vector3(0f, y + 0.28f, 0f), new Vector3(3.9f - i * 0.15f, 0.10f, 3.5f - i * 0.15f), greenMat);
+                    bool cyl = (seed & 1) == 0;
+                    float h = age5 ? (cyl ? 7.8f : 7.2f) : (cyl ? 5.8f : 5.4f);
+                    MarsArchitectureMeshKit.AddMetropolisSkyscraper(t, Vector3.zero, yaw, 2.35f, h, cyl);
                 }
-                Prim(PrimitiveType.Cube, t, "Roof Garden", new Vector3(0f, 1.15f + h, 0f), new Vector3(3.2f, 0.16f, 2.8f), greenMat);
-                if (power)
-                    Prim(PrimitiveType.Cylinder, t, "Power Crown", new Vector3(0f, 1.6f + h, 0f), new Vector3(1.6f, 0.35f, 1.6f), steelMat);
+                else if (dome)
+                {
+                    MarsArchitectureMeshKit.AddGeodesicHabitatDome(t, Vector3.zero, yaw, age5 ? 2.55f : 2.35f);
+                }
+                else if (greenhouse)
+                {
+                    MarsArchitectureMeshKit.AddHydroponicGreenhouse(t, Vector3.zero, yaw, 1.12f);
+                }
+                else if (isru)
+                {
+                    MarsArchitectureMeshKit.AddPropellantAndO2Plant(t, Vector3.zero, yaw, 1.05f);
+                }
+                else if (civic)
+                {
+                    MarsArchitectureMeshKit.AddBronzeCivicPod(t, Vector3.zero, yaw, age5 ? 1.12f : 1.0f, true);
+                }
+                else
+                {
+                    // Mix of bronze civic seed pods and dark metropolis towers for other modernized buildings
+                    if ((seed % 3) == 0)
+                        MarsArchitectureMeshKit.AddBronzeCivicPod(t, Vector3.zero, yaw, 0.98f, true);
+                    else
+                        MarsArchitectureMeshKit.AddMetropolisSkyscraper(t, Vector3.zero, yaw, 2.15f, age5 ? 6.6f : 5.0f, (seed & 1) == 0);
+                }
             }
             return root;
         }
