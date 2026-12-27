@@ -33,13 +33,46 @@ namespace GameDevTV.RTS.Environment
         int drawnWidth;
         int drawnHeight;
 
+        // HGW-367: resolving the landing height can call SampleGroundY, whose fallback reads
+        // StartingAreaCenter again. While that is in flight, hand back the landing XZ (y = 0) instead of
+        // re-entering, so the two can never recurse into each other.
+        bool resolvingStartingAreaCenter;
+        bool hasResolvingLandingXZ;
+        Vector3 resolvingLandingXZ;
+
         public Vector3 StartingAreaCenter
         {
             get
             {
-                if (Application.isPlaying
-                    && GameDevTV.RTS.MainGame.LandingSiteResourceLayout.TryGetActiveLandingWorld(out Vector3 landing))
-                    return landing;
+                if (resolvingStartingAreaCenter)
+                    return hasResolvingLandingXZ ? resolvingLandingXZ : FallbackStartingAreaCenter();
+
+                resolvingStartingAreaCenter = true;
+                hasResolvingLandingXZ = false;
+                try
+                {
+                    if (Application.isPlaying
+                        && GameDevTV.RTS.MainGame.LandingSiteResourceLayout.TryGetActiveLandingXZ(out Vector3 landing))
+                    {
+                        resolvingLandingXZ = landing;
+                        hasResolvingLandingXZ = true;
+                        // Same height TryGetActiveLandingWorld reports, without the cycle.
+                        landing.y = GameDevTV.RTS.Player.ColonyTileGrid.SampleGroundY(landing);
+                        return landing;
+                    }
+
+                    return FallbackStartingAreaCenter();
+                }
+                finally
+                {
+                    resolvingStartingAreaCenter = false;
+                    hasResolvingLandingXZ = false;
+                }
+            }
+        }
+
+        Vector3 FallbackStartingAreaCenter()
+        {
 
                 if (SectorManager.Instance != null && SectorManager.Instance.Sectors.Count > 0)
                     return SectorManager.Instance.Sectors[0].Center;
@@ -47,7 +80,6 @@ namespace GameDevTV.RTS.Environment
                 return Config == null
                     ? Vector3.zero
                     : new Vector3(Config.MapWidth * CellSize / 2f, 0f, Config.MapHeight * CellSize / 2f);
-            }
         }
 
         [Header("Air Unit Settings")]

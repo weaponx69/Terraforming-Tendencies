@@ -27,11 +27,22 @@ namespace GameDevTV.RTS.MainGame
 
         public static Vector2Int ActiveLandingCell { get; private set; }
 
-        public static bool TryGetActiveLandingWorld(out Vector3 world)
+        /// <summary>
+        /// Horizontal landing position only (y = 0). Never samples ground height, so callers that are
+        /// themselves part of ground sampling (PlanetGenerator.StartingAreaCenter) cannot recurse (HGW-367).
+        /// </summary>
+        public static bool TryGetActiveLandingXZ(out Vector3 world)
         {
             world = default;
             if (ActiveLandingCell == default) return false;
-            world = ColonyTileGrid.CellToWorldOnGround(ActiveLandingCell);
+            world = ColonyTileGrid.CellToWorld(ActiveLandingCell, 0f);
+            world.y = 0f;
+            return true;
+        }
+
+        public static bool TryGetActiveLandingWorld(out Vector3 world)
+        {
+            if (!TryGetActiveLandingXZ(out world)) return false;
             world.y = ColonyTileGrid.SampleGroundY(world);
             return true;
         }
