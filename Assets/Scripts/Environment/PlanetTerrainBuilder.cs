@@ -11,11 +11,11 @@ namespace GameDevTV.RTS.Environment
         public const string ChildName = "PlanetTerrain";
 
         /// <summary>Unsharp on DEM — stronger ridge crests without raising locked <see cref="PlanetConfig.HeightAmplitude"/>.</summary>
-        public const float MarsRidgeSharpen = 0.48f;
+        public const float MarsRidgeSharpen = 0.58f;
 
         /// <summary>Layered/terraced cliff read on steep DEM gradients (0..1 blend).</summary>
-        public const float MarsTerraceBlend = 0.22f;
-        public const int MarsTerraceSteps = 14;
+        public const float MarsTerraceBlend = 0.28f;
+        public const int MarsTerraceSteps = 16;
 
         public struct HeightParams
         {
@@ -270,6 +270,37 @@ namespace GameDevTV.RTS.Environment
         static void ApplyStarterLayers(TerrainData data)
         {
             data.alphamapResolution = 64;
+            TerrainLayer[] pbrLayers = HDRPTerrainSurface.BuildPbrTerrainLayers();
+            if (pbrLayers != null && pbrLayers.Length == 5)
+            {
+                data.terrainLayers = pbrLayers;
+                int aRes = data.alphamapResolution;
+                float[,,] map = new float[aRes, aRes, 5];
+                int hm = data.heightmapResolution;
+                for (int y = 0; y < aRes; y++)
+                {
+                    for (int x = 0; x < aRes; x++)
+                    {
+                        float nx = x / (float)(aRes - 1);
+                        float nz = y / (float)(aRes - 1);
+                        float steepness = data.GetSteepness(nx, nz) / 90f;
+                        int hx = Mathf.RoundToInt(nx * (hm - 1));
+                        int hz = Mathf.RoundToInt(nz * (hm - 1));
+                        float nh = data.GetHeights(hx, hz, 1, 1)[0, 0];
+                        float cliffW = Mathf.Clamp01(steepness * 2.4f + Mathf.InverseLerp(0.62f, 0.95f, nh) * 0.45f);
+                        float dustW = Mathf.Max(0.05f, 1f - cliffW);
+                        float sum = dustW + cliffW;
+                        map[y, x, 0] = dustW / sum;
+                        map[y, x, 1] = cliffW / sum;
+                        map[y, x, 2] = 0f;
+                        map[y, x, 3] = 0f;
+                        map[y, x, 4] = 0f;
+                    }
+                }
+                data.SetAlphamaps(0, 0, map);
+                return;
+            }
+
             var rock = new TerrainLayer
             {
                 diffuseTexture = MakeColorTex(new Color(0.45f, 0.38f, 0.32f)),
@@ -287,26 +318,26 @@ namespace GameDevTV.RTS.Environment
             };
             data.terrainLayers = new[] { dust, rock, ash };
 
-            int aRes = data.alphamapResolution;
-            float[,,] map = new float[aRes, aRes, 3];
-            int hm = data.heightmapResolution;
-            for (int y = 0; y < aRes; y++)
+            int aResFallback = data.alphamapResolution;
+            float[,,] mapFallback = new float[aResFallback, aResFallback, 3];
+            int hmFallback = data.heightmapResolution;
+            for (int y = 0; y < aResFallback; y++)
             {
-                for (int x = 0; x < aRes; x++)
+                for (int x = 0; x < aResFallback; x++)
                 {
-                    int hx = Mathf.RoundToInt(x / (float)(aRes - 1) * (hm - 1));
-                    int hz = Mathf.RoundToInt(y / (float)(aRes - 1) * (hm - 1));
+                    int hx = Mathf.RoundToInt(x / (float)(aResFallback - 1) * (hmFallback - 1));
+                    int hz = Mathf.RoundToInt(y / (float)(aResFallback - 1) * (hmFallback - 1));
                     float nh = data.GetHeights(hx, hz, 1, 1)[0, 0];
                     float low = 1f - nh;
                     float mid = 1f - Mathf.Abs(nh - 0.45f) * 2f;
                     float peak = Mathf.InverseLerp(0.55f, 0.95f, nh);
                     float sum = low + Mathf.Max(0f, mid) + peak + 0.001f;
-                    map[y, x, 0] = low / sum;
-                    map[y, x, 1] = Mathf.Max(0f, mid) / sum;
-                    map[y, x, 2] = peak / sum;
+                    mapFallback[y, x, 0] = low / sum;
+                    mapFallback[y, x, 1] = Mathf.Max(0f, mid) / sum;
+                    mapFallback[y, x, 2] = peak / sum;
                 }
             }
-            data.SetAlphamaps(0, 0, map);
+            data.SetAlphamaps(0, 0, mapFallback);
         }
 
         static Texture2D MakeColorTex(Color c)

@@ -7,7 +7,7 @@ namespace GameDevTV.RTS.Environment
     /// </summary>
     public static class PlanetSurfaceMeshEnhancement
     {
-        const float CreaseCos = 0.42f; // ~65° — cliff faces read harder against the butterscotch sky
+        const float CreaseCos = 0.52f; // ~58° — crisp rocky Martian ridges & stratified cliffs in HDRP
 
         /// <summary>Re-sample vertex Y from the authoritative height field (DEM + Mars enhance + landing flatten).</summary>
         public static void ResyncMeshHeights(Mesh mesh, int gridWidth, int gridHeight, float cellSize,

@@ -149,6 +149,54 @@ namespace GameDevTV.RTS.Environment
                 }
             }
 
+            // HGW-361: Camp-vicinity dense rocky basalt scatter (16m..150m around landing) so the RTS view has
+            // rich geological rock clusters & boulders while strictly honoring building-pad & landing clearance.
+            int localPebbles = 0, localMedium = 0, localBoulders = 0;
+            for (int i = 0; i < 4200 && (localPebbles < 480 || localMedium < 150 || localBoulders < 42); i++)
+            {
+                float ang = (float)rng.NextDouble() * Mathf.PI * 2f;
+                float dist = 16f + Mathf.Sqrt((float)rng.NextDouble()) * 134f;
+                var world = new Vector3(
+                    ctx.Landing.x + Mathf.Cos(ang) * dist,
+                    0f,
+                    ctx.Landing.z + Mathf.Sin(ang) * dist);
+                world.y = planet.SampleGroundY(world);
+                if (!IsPlacementAllowed(ctx, world, out float minSpacing))
+                    continue;
+
+                var local = planet.transform.InverseTransformPoint(world);
+                float slope = SampleLocalSlope(planet, world, 1.5f);
+                int tierRoll = rng.Next(100);
+
+                if (localBoulders < 42 && (tierRoll < 12 || (slope > 0.25f && tierRoll < 26)) && dist > 26f)
+                {
+                    TryAddRock(ctx, boulderCombines, boulderProto, local, rng, 0.85f, 1.95f, Mathf.Max(minSpacing, 3.2f), ref localBoulders, world);
+                    FlushIfFull(root.transform, boulderCombines, boulderMat, "Boulders");
+                }
+                else if (localMedium < 150 && tierRoll < 42)
+                {
+                    TryAddRock(ctx, mediumCombines, mediumProto, local, rng, 0.42f, 1.05f, Mathf.Max(minSpacing, 1.6f), ref localMedium, world);
+                    FlushIfFull(root.transform, mediumCombines, mediumMat, "Rocks");
+                }
+                else if (localPebbles < 480)
+                {
+                    int cluster = rng.Next(2, 5);
+                    for (int c = 0; c < cluster && localPebbles < 480; c++)
+                    {
+                        var offset = new Vector3(((float)rng.NextDouble() - 0.5f) * 1.8f, 0f, ((float)rng.NextDouble() - 0.5f) * 1.8f);
+                        var cw = world + offset;
+                        cw.y = planet.SampleGroundY(cw);
+                        if (!IsPlacementAllowed(ctx, cw, out float cs)) continue;
+                        var cl = planet.transform.InverseTransformPoint(cw);
+                        TryAddRock(ctx, pebbleCombines, pebbleProto, cl, rng, 0.16f, 0.44f, Mathf.Min(minSpacing, cs) * 0.4f, ref localPebbles, cw);
+                    }
+                    FlushIfFull(root.transform, pebbleCombines, pebbleMat, "Pebbles");
+                }
+            }
+            placedPebbles += localPebbles;
+            placedMedium += localMedium;
+            placedBoulders += localBoulders;
+
             FlushChunk(root.transform, pebbleCombines, pebbleMat, "Pebbles");
             FlushChunk(root.transform, mediumCombines, mediumMat, "Rocks");
             FlushChunk(root.transform, boulderCombines, boulderMat, "Boulders");
@@ -396,26 +444,117 @@ namespace GameDevTV.RTS.Environment
 
         static void BuildPrototypeMeshes(int seed, out Mesh pebble, out Mesh medium, out Mesh boulder)
         {
-            pebble = MakeRockMesh(seed ^ 0x11, subdiv: 2, radius: 0.35f, noise: 0.22f);
-            medium = MakeRockMesh(seed ^ 0x22, subdiv: 3, radius: 0.55f, noise: 0.38f);
-            boulder = MakeRockMesh(seed ^ 0x33, subdiv: 3, radius: 0.9f, noise: 0.55f);
+            pebble = MakeRockMesh(seed ^ 0x11, subdiv: 2, radius: 0.36f, noise: 0.28f, angularity: 0.38f);
+            medium = MakeRockMesh(seed ^ 0x22, subdiv: 3, radius: 0.58f, noise: 0.42f, angularity: 0.50f);
+            boulder = MakeRockMesh(seed ^ 0x33, subdiv: 3, radius: 0.95f, noise: 0.56f, angularity: 0.62f);
         }
 
-        static Mesh MakeRockMesh(int seed, int subdiv, float radius, float noise)
+        /// <summary>
+        /// Angular, stratified Martian basalt rock mesh with planar cleavage cuts, ridged fracture noise,
+        /// embedded base, box-projected PBR UVs, and sharp craggy normals (no smooth spheres).
+        /// </summary>
+        static Mesh MakeRockMesh(int seed, int subdiv, float radius, float noise, float angularity)
         {
             Mesh m = ProceduralMeshUtils.GenerateIcoSphere(subdiv, radius);
-            ProceduralMeshUtils.ApplyNoise(m, 2.8f, noise, seed, flattenBottom: true);
+            var rng = new System.Random(seed);
+            var planes = new Vector3[5];
+            var cuts = new float[5];
+            for (int i = 0; i < planes.Length; i++)
+            {
+                planes[i] = new Vector3(
+                    (float)rng.NextDouble() * 2f - 1f,
+                    (float)rng.NextDouble() * 1.4f - 0.3f,
+                    (float)rng.NextDouble() * 2f - 1f).normalized;
+                cuts[i] = radius * (0.64f + (float)rng.NextDouble() * 0.30f);
+            }
+
+            Vector3[] verts = m.vertices;
+            Vector2[] uvs = new Vector2[verts.Length];
+            float ox = (seed & 0xFF) * 0.17f;
+            float oz = ((seed >> 8) & 0xFF) * 0.23f;
+
+            for (int i = 0; i < verts.Length; i++)
+            {
+                Vector3 v = verts[i];
+                float n1 = Mathf.PerlinNoise(v.x * 2.4f + ox, v.z * 2.4f + oz);
+                float n2 = Mathf.PerlinNoise(v.y * 4.8f - ox, (v.x + v.z) * 3.8f + oz);
+                float ridge = 1f - Mathf.Abs(n1 * 2f - 1f);
+                float disp = 1f + (ridge - 0.45f) * noise + (n2 - 0.5f) * (noise * 0.45f);
+                v *= disp;
+
+                v.x *= 1.14f;
+                v.z *= 0.94f;
+                v.y *= 0.78f;
+
+                for (int p = 0; p < planes.Length; p++)
+                {
+                    float d = Vector3.Dot(v, planes[p]);
+                    if (d > cuts[p])
+                        v -= planes[p] * ((d - cuts[p]) * angularity);
+                }
+
+                if (v.y < -radius * 0.24f)
+                    v.y = Mathf.Lerp(v.y, -radius * 0.24f, 0.78f);
+
+                verts[i] = v;
+
+                Vector3 av = new Vector3(Mathf.Abs(v.x), Mathf.Abs(v.y), Mathf.Abs(v.z));
+                float inv = 1f / Mathf.Max(0.25f, radius * 1.4f);
+                if (av.y >= av.x && av.y >= av.z)
+                    uvs[i] = new Vector2(v.x * inv, v.z * inv);
+                else if (av.x >= av.z)
+                    uvs[i] = new Vector2(v.z * inv, v.y * inv);
+                else
+                    uvs[i] = new Vector2(v.x * inv, v.y * inv);
+            }
+
+            m.vertices = verts;
+            m.uv = uvs;
+            m.RecalculateNormals();
+            m.RecalculateTangents();
+            m.RecalculateBounds();
             return m;
         }
 
         static Material MakeRockMaterial(string name, Color baseColor, float smoothness)
         {
             var mat = TTShader.CreateLit(name);
-            if (mat.HasProperty("_UnlitColor")) mat.SetColor("_UnlitColor", baseColor);
-            else if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", baseColor);
-            else if (mat.HasProperty("_Color")) mat.SetColor("_Color", baseColor);
+            var alb = Resources.Load<Texture2D>("TT/HDRP_Terrain/MarsCliff_Albedo");
+            var nor = Resources.Load<Texture2D>("TT/HDRP_Terrain/MarsCliff_Normal");
+            var mask = Resources.Load<Texture2D>("TT/HDRP_Terrain/MarsCliff_MaskMap");
+
+            Color tint = alb != null ? Color.Lerp(Color.white, baseColor * 1.45f, 0.45f) : baseColor;
+            tint.a = 1f;
+
+            if (mat.HasProperty("_UnlitColor")) mat.SetColor("_UnlitColor", tint);
+            else if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", tint);
+            else if (mat.HasProperty("_Color")) mat.SetColor("_Color", tint);
+
+            if (alb != null && mat.HasProperty("_BaseColorMap"))
+            {
+                alb.wrapMode = TextureWrapMode.Repeat;
+                mat.SetTexture("_BaseColorMap", alb);
+            }
+            if (nor != null && mat.HasProperty("_NormalMap"))
+            {
+                nor.wrapMode = TextureWrapMode.Repeat;
+                mat.SetTexture("_NormalMap", nor);
+                if (mat.HasProperty("_NormalScale")) mat.SetFloat("_NormalScale", 1.45f);
+                mat.EnableKeyword("_NORMALMAP");
+                mat.EnableKeyword("_NORMALMAP_TANGENT_SPACE");
+            }
+            if (mask != null && mat.HasProperty("_MaskMap"))
+            {
+                mask.wrapMode = TextureWrapMode.Repeat;
+                mat.SetTexture("_MaskMap", mask);
+                if (mat.HasProperty("_SmoothnessRemapMin")) mat.SetFloat("_SmoothnessRemapMin", 0.02f);
+                if (mat.HasProperty("_SmoothnessRemapMax")) mat.SetFloat("_SmoothnessRemapMax", Mathf.Clamp(smoothness + 0.08f, 0.08f, 0.22f));
+                mat.EnableKeyword("_MASKMAP");
+            }
             if (mat.HasProperty("_Smoothness")) mat.SetFloat("_Smoothness", smoothness);
             if (mat.HasProperty("_Metallic")) mat.SetFloat("_Metallic", 0f);
+            mat.enableInstancing = true;
+            UnityEngine.Rendering.HighDefinition.HDMaterial.ValidateMaterial(mat);
             return mat;
         }
 

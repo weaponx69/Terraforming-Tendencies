@@ -943,9 +943,27 @@ namespace GameDevTV.RTS.Environment
                 && (GameDevTV.RTS.MainGame.MainGameController.IsActive
                     || GameDevTV.RTS.MainGame.MainGameController.IsMainGamePlayScene());
 
-            // MainGame: stay on URP Lit — Unlit often reads as a white void with our volume/ambient stack.
-            Shader shader = Shader.Find("HDRP/Lit")
-                            ?? Shader.Find("HDRP/Lit");
+            // HGW-361: Prefer 4-layer height-blended HDRP/LayeredLit PBR terrain surface (Dust/Cliff/Damp+Moss/Grass).
+            Material layeredMat = HDRPTerrainSurface.TryBuildLayeredPlanetMaterial(this, mainGameSurface);
+            if (layeredMat != null)
+            {
+                renderer.sharedMaterial = layeredMat;
+                for (int i = 0; i < transform.childCount; i++)
+                {
+                    Transform child = transform.GetChild(i);
+                    if (child == null || !child.name.StartsWith("Terrain Ghost", System.StringComparison.Ordinal))
+                        continue;
+                    if (child.TryGetComponent<MeshRenderer>(out var gmr))
+                        gmr.sharedMaterial = layeredMat;
+                }
+                if (Application.isPlaying && GameDevTV.RTS.MainGame.MainGameController.IsActive)
+                    GameDevTV.RTS.MainGame.MainGameGroundVisualTuning.SharpenPlanetTextures();
+                Debug.Log("[PlanetGenerator] Surface material = HDRP/LayeredLit 4-layer height-blended PBR");
+                return;
+            }
+
+            // Fallback: HDRP/Lit single-layer authored or gradient surface.
+            Shader shader = Shader.Find("HDRP/Lit");
             if (shader == null) return;
 
             Material mat = new Material(shader);

@@ -360,6 +360,8 @@ namespace GameDevTV.RTS.MainGame
                     if (r == null || r.sharedMaterial == null) continue;
                     var b = r.bounds.size;
                     if (b.x < 500f || b.z < 500f) continue;
+                    // HGW-361: HDRP/LayeredLit handles real multi-layer PBR terraforming blending via _LayerMaskMap.
+                    if (r.sharedMaterial.shader != null && r.sharedMaterial.shader.name == "HDRP/LayeredLit") continue;
                     if (!r.sharedMaterial.HasProperty("_BaseColor")) continue;
                     farGround.Add((r, r.sharedMaterial.GetColor("_BaseColor")));
                 }
@@ -445,6 +447,12 @@ namespace GameDevTV.RTS.MainGame
             if (sun != null) sun.color = Color.Lerp(sun0, new Color(0.85f, 0.95f, 1f), Mathf.Clamp01(air) * 0.8f);
         }
 
+        /// <summary>HGW-361: Drive 4-layer HDRP/LayeredLit splat mask across Dust, Cliff, Damp/Lichen, and Lush Grass.</summary>
+        public static void UpdateTerraformingSurface(float damp01, float moss01, float grass01)
+        {
+            GameDevTV.RTS.Environment.HDRPTerrainSurface.UpdateTerraformingBlend(damp01, moss01, grass01);
+        }
+
         /// <summary>A new scene load: capture the scene's own colors again.</summary>
         public static void Reset() { captured = false; sun = null; terrain = null; layerRemap0 = null; layerRemapMin0 = null; farGround.Clear(); }
     }
@@ -460,7 +468,7 @@ namespace GameDevTV.RTS.MainGame
         public const int MaxPonds = 12;
         public const float DefaultShorelineMargin = 0.25f;
 
-        enum Kind { Tuft, Bush, Tree }
+        enum Kind { Tuft, Bush, PineTree, BroadleafTree }
 
         struct PondRecord
         {
@@ -472,12 +480,12 @@ namespace GameDevTV.RTS.MainGame
         }
 
         static Transform floraRoot, pondRoot;
+        static GameDevTV.RTS.Environment.HDRPFoliageWindSway windSway;
         static readonly List<(Transform t, Kind kind, float h)> pieces = new();
         static readonly List<(Transform t, Mesh mesh, Vector2 anchor, bool placed)> ponds = new();
         static readonly List<PondRecord> activePonds = new();
-        static Mesh tuftMesh, bushMesh, treeMesh;
-        static Material[] greens;
-        static Material woodMat, pondMat;
+        static GameDevTV.RTS.Environment.HDRPFoliageBuilder.FoliageAssetPack foliagePack;
+        static Material pondMat;
 
         public static int PieceCount => pieces.Count;
         public static int PondCount => ponds.Count;
@@ -487,6 +495,9 @@ namespace GameDevTV.RTS.MainGame
         {
             floraRoot = null;
             pondRoot = null;
+            windSway = null;
+            foliagePack = default;
+            pondMat = null;
             pieces.Clear();
             ponds.Clear();
             activePonds.Clear();
@@ -531,13 +542,16 @@ namespace GameDevTV.RTS.MainGame
             if (!Application.isPlaying || root == null) return;
             cover01 = Mathf.Clamp01(cover01);
             EnsureAssets();
-            if (greens == null || greens.Length == 0 || tuftMesh == null || woodMat == null) return;
+            if (!foliagePack.Valid) return;
 
             if (floraRoot != root)
             {
                 for (int i = root.childCount - 1; i >= 0; i--) UnityEngine.Object.Destroy(root.GetChild(i).gameObject);
                 pieces.Clear();
                 floraRoot = root;
+                windSway = root.GetComponent<GameDevTV.RTS.Environment.HDRPFoliageWindSway>();
+                if (windSway == null) windSway = root.gameObject.AddComponent<GameDevTV.RTS.Environment.HDRPFoliageWindSway>();
+                windSway.ClearEntries();
             }
 
             Vector3 home = root.position;
@@ -546,26 +560,41 @@ namespace GameDevTV.RTS.MainGame
             SyncPonds(home, water01);
 
             int want = TargetPieces(cover01);
-            float size = Mathf.Lerp(0.55f, 1.25f, cover01);
+            float treeMaturity = Mathf.Lerp(0.55f, 1.28f, cover01);
             for (int n = pieces.Count; n < want; n++)
             {
                 float t = Hash(n, 1);
                 Kind kind = Kind.Tuft;
-                float treeP = Mathf.Clamp01((cover01 - 0.25f) / 0.6f) * 0.24f;
-                if (n < 14 || t < 0.40f) kind = Kind.Bush;
-                if (n >= 16 && t >= 0.40f && t < 0.40f + treeP * 0.9f) kind = Kind.Tree;
-                if (n >= 14 && t >= 0.40f + treeP * 0.9f) kind = Kind.Tuft;
+                float treeP = Mathf.Clamp01((cover01 - 0.18f) / 0.55f) * 0.34f;
+                if (n < 10 || t < 0.34f) kind = Kind.Bush;
+                if (n >= 12 && t >= 0.34f && t < 0.34f + treeP)
+                    kind = Hash(n, 11) < 0.58f ? Kind.PineTree : Kind.BroadleafTree;
+                else if (n >= 10 && t >= 0.34f + treeP)
+                    kind = Kind.Tuft;
 
                 var go = new GameObject("Outdoor Plant");
                 go.transform.SetParent(root, false);
                 var mf = go.AddComponent<MeshFilter>();
                 var mr = go.AddComponent<MeshRenderer>();
-                int shade = Mathf.Clamp(Mathf.FloorToInt(Hash(n, 3) * greens.Length), 0, greens.Length - 1);
+                int shade = Mathf.Clamp(Mathf.FloorToInt(Mathf.Clamp01(Hash(n, 3)) * 2.999f), 0, 2);
                 switch (kind)
                 {
-                    case Kind.Tree: mf.sharedMesh = treeMesh; mr.sharedMaterials = new[] { woodMat, greens[shade] }; break;
-                    case Kind.Bush: mf.sharedMesh = bushMesh; mr.sharedMaterials = new[] { woodMat, greens[shade] }; break;
-                    default: mf.sharedMesh = tuftMesh; mr.sharedMaterials = new[] { greens[shade] }; break;
+                    case Kind.PineTree:
+                        mf.sharedMesh = foliagePack.PineTreeMesh;
+                        mr.sharedMaterials = new[] { foliagePack.BarkMat, foliagePack.PineMats[shade % foliagePack.PineMats.Length] };
+                        break;
+                    case Kind.BroadleafTree:
+                        mf.sharedMesh = foliagePack.BroadleafTreeMesh;
+                        mr.sharedMaterials = new[] { foliagePack.BarkMat, foliagePack.BroadleafMats[shade % foliagePack.BroadleafMats.Length] };
+                        break;
+                    case Kind.Bush:
+                        mf.sharedMesh = foliagePack.WoodyShrubMesh;
+                        mr.sharedMaterials = new[] { foliagePack.BarkMat, foliagePack.BroadleafMats[shade % foliagePack.BroadleafMats.Length] };
+                        break;
+                    default:
+                        mf.sharedMesh = foliagePack.SedgeTuftMesh;
+                        mr.sharedMaterials = new[] { foliagePack.SedgeMats[shade % foliagePack.SedgeMats.Length] };
+                        break;
                 }
                 mr.shadowCastingMode = kind == Kind.Tuft
                     ? UnityEngine.Rendering.ShadowCastingMode.Off
@@ -573,9 +602,12 @@ namespace GameDevTV.RTS.MainGame
                 mr.receiveShadows = true;
 
                 float a = n * 2.39996f + Hash(n, 4) * 0.6f;
-                float r = 4.6f + 1.62f * Mathf.Sqrt(n + 1f) * (0.8f + 0.4f * Hash(n, 5));
+                float rBase = (kind == Kind.PineTree || kind == Kind.BroadleafTree) ? 9.5f : 5.2f;
+                float r = rBase + 1.85f * Mathf.Sqrt(n + 1f) * (0.82f + 0.38f * Hash(n, 5));
                 go.transform.localPosition = new Vector3(Mathf.Cos(a) * r, 0f, Mathf.Sin(a) * r);
-                go.transform.localRotation = Quaternion.Euler(0f, Hash(n, 6) * 360f, 0f);
+                go.transform.localRotation = Quaternion.Euler((Hash(n, 12) - 0.5f) * 5f, Hash(n, 6) * 360f, (Hash(n, 13) - 0.5f) * 5f);
+                if (windSway != null && kind != Kind.Tuft)
+                    windSway.Register(go.transform, kind == Kind.Bush ? 1.4f : 1.1f, Hash(n, 14) * 6.283f);
                 pieces.Add((go.transform, kind, Hash(n, 2)));
             }
 
@@ -591,21 +623,22 @@ namespace GameDevTV.RTS.MainGame
 
                 var wp = tr.position;
                 float groundY = GroundY(wp, home.y);
-                // Strictly cull any plant submerged by a pond or camp flood water.
-                if (IsSubmerged(wp, groundY, DefaultShorelineMargin))
+                // Strictly cull any plant submerged by a pond or camp flood water, or sitting on a building pad.
+                if (IsSubmerged(wp, groundY, DefaultShorelineMargin) || IsOnBuildingPad(wp))
                 {
                     tr.gameObject.SetActive(false);
                     continue;
                 }
 
                 tr.gameObject.SetActive(true);
-                float k = kind == Kind.Tree ? 0.85f + 0.5f * h : kind == Kind.Bush ? 0.72f + 0.68f * h : 0.8f + 0.85f * h;
+                bool isTree = kind == Kind.PineTree || kind == Kind.BroadleafTree;
+                float k = isTree ? 0.85f + 0.55f * h : kind == Kind.Bush ? 0.78f + 0.62f * h : 0.85f + 0.85f * h;
                 float baseScale = kind == Kind.Tuft
-                    ? Mathf.Lerp(0.85f, 1.75f, cover01)
-                    : kind == Kind.Bush ? Mathf.Lerp(0.8f, 1.45f, cover01) : size * 0.85f;
+                    ? Mathf.Lerp(0.95f, 1.80f, cover01)
+                    : kind == Kind.Bush ? Mathf.Lerp(0.85f, 1.55f, cover01) : treeMaturity;
                 tr.localScale = Vector3.one * baseScale * k;
-                // Embed roots slightly (-0.04m) so trunks and tufts never float on tilted Martian regolith.
-                tr.position = new Vector3(wp.x, groundY - 0.04f, wp.z);
+                // Embed roots slightly (-0.06m) so trunks and tufts never float on tilted Martian regolith.
+                tr.position = new Vector3(wp.x, groundY - 0.06f, wp.z);
             }
         }
 
@@ -805,132 +838,45 @@ namespace GameDevTV.RTS.MainGame
             return t.SampleHeight(world) + t.GetPosition().y;
         }
 
+        static bool IsOnBuildingPad(Vector3 world)
+        {
+            var ctrl = MainGameController.Instance;
+            if (ctrl == null || ctrl.Colony == null || ctrl.Colony.Board == null) return false;
+            var tiles = ctrl.Colony.Board.Tiles;
+            for (int i = 0; i < tiles.Count; i++)
+            {
+                if (tiles[i].Building == MainGameBuildingId.None) continue;
+                if (!ctrl.TryGetCell(i, out Vector2Int cell)) continue;
+                Vector3 tw = GameDevTV.RTS.Player.ColonyTileGrid.CellToWorldOnGround(cell);
+                float dx = world.x - tw.x;
+                float dz = world.z - tw.z;
+                if (dx * dx + dz * dz < 11.5f) return true;
+            }
+            return false;
+        }
+
         static void EnsureAssets()
         {
-            if (greens != null && greens[0] != null && tuftMesh != null && woodMat != null && pondMat != null) return;
-            var probe = GameObject.CreatePrimitive(PrimitiveType.Sphere);
-            probe.SetActive(false);
-            var template = probe.GetComponent<MeshRenderer>().sharedMaterial;
-            if (template == null)
-                template = GameDevTV.RTS.Utilities.TTShader.CreateLit("FloraTemplate");
-            if (template == null)
+            if (foliagePack.Valid && pondMat != null) return;
+            foliagePack = GameDevTV.RTS.Environment.HDRPFoliageBuilder.GetOrBuildPack();
+
+            if (pondMat == null)
             {
-                UnityEngine.Object.Destroy(probe);
-                return;
+                // Translucent reflective HDRP basin water material.
+                var waterShader = Shader.Find("HDRP/Lit") ?? Shader.Find("Standard");
+                pondMat = new Material(waterShader) { name = "Flora Pond", hideFlags = HideFlags.HideAndDontSave };
+                if (pondMat.HasProperty("_SurfaceType")) pondMat.SetFloat("_SurfaceType", 1f);
+                if (pondMat.HasProperty("_BlendMode")) pondMat.SetFloat("_BlendMode", 0f);
+                if (pondMat.HasProperty("_ZWrite")) pondMat.SetFloat("_ZWrite", 0f);
+                pondMat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+                pondMat.renderQueue = 3000;
+                var waterCol = new Color(0.10f, 0.38f, 0.56f, 0.78f);
+                if (pondMat.HasProperty("_BaseColor")) pondMat.SetColor("_BaseColor", waterCol);
+                else pondMat.color = waterCol;
+                if (pondMat.HasProperty("_Smoothness")) pondMat.SetFloat("_Smoothness", 0.94f);
+                if (pondMat.HasProperty("_Metallic")) pondMat.SetFloat("_Metallic", 0.05f);
+                UnityEngine.Rendering.HighDefinition.HDMaterial.ValidateMaterial(pondMat);
             }
-            var sphere = probe.GetComponent<MeshFilter>().sharedMesh;
-            var cyl = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
-            cyl.SetActive(false);
-            var cylMesh = cyl.GetComponent<MeshFilter>().sharedMesh;
-            UnityEngine.Object.Destroy(probe); UnityEngine.Object.Destroy(cyl);
-
-            Material Mat(string n, Color c, float smooth)
-            {
-                var m = new Material(template) { name = n, enableInstancing = true, hideFlags = HideFlags.HideAndDontSave };
-                if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", c);
-                else m.color = c;
-                if (m.HasProperty("_Smoothness")) m.SetFloat("_Smoothness", smooth);
-                if (m.HasProperty("_Metallic")) m.SetFloat("_Metallic", 0f);
-                return m;
-            }
-
-            // Hardy Martian terraformed flora palette (matte PBR, grounded natural greens rather than neon).
-            greens = new[]
-            {
-                Mat("Flora Pine", new Color(0.11f, 0.30f, 0.13f, 1f), 0.07f),
-                Mat("Flora Sage", new Color(0.19f, 0.38f, 0.18f, 1f), 0.08f),
-                Mat("Flora Moss", new Color(0.24f, 0.44f, 0.16f, 1f), 0.08f),
-                Mat("Flora Highland", new Color(0.32f, 0.48f, 0.19f, 1f), 0.07f),
-                Mat("Flora Spruce", new Color(0.13f, 0.35f, 0.22f, 1f), 0.08f),
-            };
-            woodMat = Mat("Flora Bark", new Color(0.28f, 0.19f, 0.12f, 1f), 0.04f);
-
-            // Translucent reflective HDRP basin water material.
-            pondMat = new Material(template) { name = "Pond Water", hideFlags = HideFlags.HideAndDontSave };
-            Color waterCol = new Color(0.09f, 0.28f, 0.42f, 0.86f);
-            if (pondMat.HasProperty("_SurfaceType")) pondMat.SetFloat("_SurfaceType", 1f);
-            if (pondMat.HasProperty("_BlendMode")) pondMat.SetFloat("_BlendMode", 0f);
-            if (pondMat.HasProperty("_SrcBlend")) pondMat.SetFloat("_SrcBlend", (float)UnityEngine.Rendering.BlendMode.SrcAlpha);
-            if (pondMat.HasProperty("_DstBlend")) pondMat.SetFloat("_DstBlend", (float)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
-            if (pondMat.HasProperty("_ZWrite")) pondMat.SetFloat("_ZWrite", 0f);
-            pondMat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
-            pondMat.SetOverrideTag("RenderType", "Transparent");
-            pondMat.renderQueue = (int)UnityEngine.Rendering.RenderQueue.Transparent;
-            if (pondMat.HasProperty("_BaseColor")) pondMat.SetColor("_BaseColor", waterCol);
-            else pondMat.color = waterCol;
-            if (pondMat.HasProperty("_Smoothness")) pondMat.SetFloat("_Smoothness", 0.94f);
-            if (pondMat.HasProperty("_Metallic")) pondMat.SetFloat("_Metallic", 0.05f);
-
-            CombineInstance P(Mesh m, Vector3 pos, Vector3 scale, Vector3 euler) =>
-                new CombineInstance { mesh = m, transform = Matrix4x4.TRS(pos, Quaternion.Euler(euler), scale) };
-            Mesh Merge(params CombineInstance[] parts)
-            {
-                var m = new Mesh();
-                m.CombineMeshes(parts, true, true);
-                m.RecalculateNormals();
-                return m;
-            }
-            Mesh Two(CombineInstance[] wood, CombineInstance[] leaf)
-            {
-                var w = Merge(wood); var l = Merge(leaf);
-                var m = new Mesh { name = "Flora" };
-                m.CombineMeshes(new[]
-                {
-                    new CombineInstance { mesh = w, transform = Matrix4x4.identity },
-                    new CombineInstance { mesh = l, transform = Matrix4x4.identity }
-                }, false, false);
-                m.RecalculateBounds();
-                return m;
-            }
-
-            // Upgraded multi-branch tree with layered organic foliage canopy clusters.
-            treeMesh = Two(
-                new[]
-                {
-                    P(cylMesh, new Vector3(0f, 0.72f, 0f), new Vector3(0.24f, 0.75f, 0.24f), new Vector3(2f, 0f, -2f)),
-                    P(cylMesh, new Vector3(0.05f, 1.55f, 0.03f), new Vector3(0.16f, 0.65f, 0.16f), new Vector3(-3f, 0f, 4f)),
-                    P(cylMesh, new Vector3(0.32f, 1.78f, 0.14f), new Vector3(0.09f, 0.48f, 0.09f), new Vector3(12f, 0f, -34f)),
-                    P(cylMesh, new Vector3(-0.30f, 1.66f, -0.16f), new Vector3(0.09f, 0.46f, 0.09f), new Vector3(-16f, 0f, 36f)),
-                    P(cylMesh, new Vector3(0.04f, 1.85f, -0.28f), new Vector3(0.08f, 0.42f, 0.08f), new Vector3(-32f, 0f, -8f)),
-                },
-                new[]
-                {
-                    P(sphere, new Vector3(0.02f, 2.38f, 0.02f), new Vector3(1.55f, 1.05f, 1.48f), new Vector3(5f, 15f, -4f)),
-                    P(sphere, new Vector3(0.62f, 2.18f, 0.28f), new Vector3(1.12f, 0.82f, 1.05f), new Vector3(-8f, 35f, 10f)),
-                    P(sphere, new Vector3(-0.58f, 2.08f, -0.24f), new Vector3(1.08f, 0.78f, 1.12f), new Vector3(6f, -25f, -8f)),
-                    P(sphere, new Vector3(0.08f, 2.22f, -0.56f), new Vector3(0.98f, 0.74f, 0.96f), new Vector3(-10f, 60f, 6f)),
-                    P(sphere, new Vector3(0.18f, 2.96f, 0.08f), new Vector3(1.10f, 0.84f, 1.02f), new Vector3(4f, 45f, -6f)),
-                });
-
-            // Upgraded low Martian shrub with branching woody base and 5 irregular foliage clusters.
-            bushMesh = Two(
-                new[]
-                {
-                    P(cylMesh, new Vector3(0f, 0.10f, 0f), new Vector3(0.11f, 0.12f, 0.11f), Vector3.zero),
-                    P(cylMesh, new Vector3(0.16f, 0.12f, 0.08f), new Vector3(0.07f, 0.14f, 0.07f), new Vector3(12f, 0f, -28f)),
-                    P(cylMesh, new Vector3(-0.15f, 0.11f, -0.07f), new Vector3(0.07f, 0.13f, 0.07f), new Vector3(-14f, 0f, 26f)),
-                },
-                new[]
-                {
-                    P(sphere, new Vector3(0f, 0.34f, 0f), new Vector3(0.92f, 0.62f, 0.88f), new Vector3(4f, 20f, -5f)),
-                    P(sphere, new Vector3(0.46f, 0.24f, 0.18f), new Vector3(0.68f, 0.48f, 0.64f), new Vector3(-6f, 50f, 8f)),
-                    P(sphere, new Vector3(-0.42f, 0.22f, -0.14f), new Vector3(0.64f, 0.46f, 0.68f), new Vector3(8f, -35f, -6f)),
-                    P(sphere, new Vector3(0.12f, 0.21f, -0.38f), new Vector3(0.56f, 0.42f, 0.54f), new Vector3(-5f, 15f, 4f)),
-                    P(sphere, new Vector3(-0.14f, 0.23f, 0.36f), new Vector3(0.54f, 0.40f, 0.58f), new Vector3(6f, 70f, -4f)),
-                });
-
-            // Upgraded grass tuft: 9 varied leaning blades radiating naturally from the soil.
-            tuftMesh = Merge(
-                P(cylMesh, new Vector3(0.00f, 0.24f, 0.00f), new Vector3(0.045f, 0.26f, 0.045f), new Vector3(3f, 0f, -2f)),
-                P(cylMesh, new Vector3(0.08f, 0.21f, 0.02f), new Vector3(0.040f, 0.23f, 0.040f), new Vector3(4f, 0f, -22f)),
-                P(cylMesh, new Vector3(-0.08f, 0.21f, 0.03f), new Vector3(0.040f, 0.22f, 0.040f), new Vector3(-5f, 0f, 24f)),
-                P(cylMesh, new Vector3(0.02f, 0.20f, 0.08f), new Vector3(0.038f, 0.21f, 0.038f), new Vector3(22f, 0f, -4f)),
-                P(cylMesh, new Vector3(-0.02f, 0.19f, -0.08f), new Vector3(0.038f, 0.20f, 0.038f), new Vector3(-24f, 0f, 5f)),
-                P(cylMesh, new Vector3(0.11f, 0.15f, -0.07f), new Vector3(0.034f, 0.17f, 0.034f), new Vector3(-18f, 0f, -32f)),
-                P(cylMesh, new Vector3(-0.11f, 0.16f, 0.07f), new Vector3(0.034f, 0.18f, 0.034f), new Vector3(18f, 0f, 30f)),
-                P(cylMesh, new Vector3(0.06f, 0.14f, 0.10f), new Vector3(0.032f, 0.16f, 0.032f), new Vector3(28f, 0f, -18f)),
-                P(cylMesh, new Vector3(-0.06f, 0.14f, -0.10f), new Vector3(0.032f, 0.15f, 0.032f), new Vector3(-28f, 0f, 16f)));
-            tuftMesh.name = "Flora Tuft";
         }
     }
 
@@ -2714,8 +2660,21 @@ namespace GameDevTV.RTS.MainGame
             if (!Application.isPlaying) return;
             GameDevTV.RTS.Environment.ClimateVisualStages.Instance?.RecalculateTarget();
             MainGamePlanetLookFx.Apply(TerraformChapterActive ? PlanetLook : 0f, Mathf.Clamp01(PlanetAtmosphere));
-            if (TerraformChapterActive) MainGamePlanetLookFx.TintGround(GroundTint(), LushGround, GroundGreen());
-            else MainGamePlanetLookFx.TintGround(Color.white);
+            if (TerraformChapterActive)
+            {
+                float damp01 = Mathf.Clamp01(Mathf.Max(
+                    LiquidWaterPossible ? PlanetWater / 15f : 0f,
+                    SoilCleaned / 100f * 0.75f));
+                float moss01 = Mathf.Clamp01((MicrobesSeeded ? 0.30f : 0f) + (LichenSeeded ? 0.55f : 0f));
+                float grass01 = GroundGreen();
+                MainGamePlanetLookFx.UpdateTerraformingSurface(damp01, moss01, grass01);
+                MainGamePlanetLookFx.TintGround(GroundTint(), LushGround, grass01);
+            }
+            else
+            {
+                MainGamePlanetLookFx.UpdateTerraformingSurface(0f, 0f, 0f);
+                MainGamePlanetLookFx.TintGround(Color.white);
+            }
             if (HasOutdoorPlants) SyncOutdoorPlants();
         }
 
