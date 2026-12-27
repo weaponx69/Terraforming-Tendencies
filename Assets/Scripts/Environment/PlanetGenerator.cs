@@ -1516,7 +1516,12 @@ namespace GameDevTV.RTS.Environment
                     // Spawn visual markers (colored discs + labels)
                     SpawnNodeVisuals();
 
-                    if (prologueRun)
+                    // HGW-369: nodes can be placed from PlanetGenerator.Start before MainGameController spawns, when
+                    // IsMainGamePlacementRun() is still false. RefreshDiscoveredResourceNodes() would then mass-reveal
+                    // every pad of a known type (e.g. Minerals/Gas marked known by an earlier survey), so also trust the scene.
+                    bool mainGameReveal = prologueRun
+                        || (Application.isPlaying && GameDevTV.RTS.MainGame.MainGameController.IsMainGamePlayScene());
+                    if (mainGameReveal)
                     {
                         // MainGame: leave every deposit as "?" — MainGameResourceFog owns reveal.
                         Debug.Log("[PlanetGenerator] MainGame active — skipping auto-discover / first-node explore.");
@@ -2147,7 +2152,8 @@ namespace GameDevTV.RTS.Environment
                 /// </summary>
                 private void UpdateAllNodeVisibility()
                 {
-                    bool prologueRun = IsMainGamePlacementRun();
+                    bool prologueRun = IsMainGamePlacementRun()
+                        || (Application.isPlaying && GameDevTV.RTS.MainGame.MainGameController.IsMainGamePlayScene()); // HGW-369
                     foreach (var sector in SectorManager.Instance.Sectors)
                     {
                         foreach (var node in sector.Nodes)

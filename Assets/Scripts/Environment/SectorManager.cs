@@ -250,8 +250,12 @@ namespace GameDevTV.RTS.Environment
                 BeginTerraformingOn(Sectors[0]);
 
                 // MainGame: deposits stay "?" until Survey Team uncovers them.
+                // HGW-369: on MainGame load (new game or Continue) PlanetGenerator reinitializes sectors before
+                // MainGameController spawns, so the controller checks alone said "not MainGame" and mass-revealed
+                // every Minerals/Gas pad. The scene name is already MainGame at that point.
                 bool prologueRun = UnityEngine.Object.FindAnyObjectByType<GameDevTV.RTS.MainGame.MainGameController>() != null
-                                   || GameDevTV.RTS.MainGame.MainGameController.IsActive;
+                                   || GameDevTV.RTS.MainGame.MainGameController.IsActive
+                                   || GameDevTV.RTS.MainGame.MainGameController.IsMainGamePlayScene();
                 if (!prologueRun)
                 {
                     // Force-discover Minerals and Gas types so the player can bootstrap (Acts).
@@ -434,7 +438,8 @@ namespace GameDevTV.RTS.Environment
             {
                 hasDoneStartingDiscovery = true;
                 bool prologueRun = UnityEngine.Object.FindAnyObjectByType<GameDevTV.RTS.MainGame.MainGameController>() != null
-                                   || GameDevTV.RTS.MainGame.MainGameController.IsActive;
+                                   || GameDevTV.RTS.MainGame.MainGameController.IsActive
+                                   || GameDevTV.RTS.MainGame.MainGameController.IsMainGamePlayScene();
                 if (!prologueRun)
                 {
                     DiscoverResourcesInUnlockedSectors();
