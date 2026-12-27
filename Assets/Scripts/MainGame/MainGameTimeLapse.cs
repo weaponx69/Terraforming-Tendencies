@@ -325,6 +325,26 @@ namespace GameDevTV.RTS.MainGame
             GameDevTV.RTS.UI.MainGameHUD.Instance?.RefreshTimeControls();
         }
 
+        /// <summary>HGW-372: daylight window for a Continue load-in (local Mars hours).</summary>
+        public const float LoadInDaylightFromHour = 7f;
+        public const float LoadInDaylightUntilHour = 17.5f;
+        public const float LoadInMorningHour = 9.5f;
+
+        /// <summary>
+        /// HGW-372: if the restored clock is before 07:00 or at/after 17:30, set it to 09:30 of the same colony day.
+        /// Only the hour within the day changes; the day of the week, week, date and year stay as saved.
+        /// </summary>
+        internal bool MoveLoadedNightToMorning()
+        {
+            float hour = HourOfDay;
+            if (hour >= LoadInDaylightFromHour && hour < LoadInDaylightUntilHour) return false;
+            double dayStart = System.Math.Floor(weekAccum / SecondsPerDay) * SecondsPerDay;
+            weekAccum = dayStart + LoadInMorningHour * SecondsPerHour;
+            WeekProgress01 = Mathf.Clamp01((float)(weekAccum / SecondsPerWeekNormal));
+            Debug.Log($"[MainGameTimeLapse] Continue loaded at {hour:0.00} h (night); clock set to {LoadInMorningHour:0.0} h of the same colony day.");
+            return true;
+        }
+
         /// <summary>New run in the same Play session: clear the ended-run lock.</summary>
         public void ResetForNewRun()
         {

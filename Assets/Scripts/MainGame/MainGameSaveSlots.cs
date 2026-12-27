@@ -45,6 +45,12 @@ namespace GameDevTV.RTS.MainGame
         public static bool ApplyingSnapshot;
 
         /// <summary>
+        /// HGW-372: true from a menu Continue until that save is restored. Camp switches reload through the same path but
+        /// are not a fresh load-in, so they leave this false (night play and running situations carry on unchanged).
+        /// </summary>
+        public static bool ContinueLoadIn;
+
+        /// <summary>
         /// True from the moment a reload of the game scene is asked for until the new scene has loaded. The old scene still
         /// runs one more frame: it must not apply a pending Continue (the reloaded scene would then start fresh) or save.
         /// </summary>
@@ -202,9 +208,11 @@ namespace GameDevTV.RTS.MainGame
             var info = Read(slot);
             if (info == null) return false;
             ActiveSlot = slot;
+            ContinueLoadIn = false;
             if (info.hasSnapshot && info.snapshot != null && info.snapshot.colony != null)
             {
                 PendingLoad = info.snapshot;
+                ContinueLoadIn = true; // HGW-372: daylight load-in + situation pacing apply to this restore only
                 RunOwnsSlot = false;
                 // A slot saved at an outpost reloads that outpost's map flavor (PK item 18).
                 MainGameCampFlavor.Current = MainGameCampFlavor.FromSnapshot(info.snapshot);

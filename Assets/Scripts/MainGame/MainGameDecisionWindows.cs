@@ -136,6 +136,20 @@ namespace GameDevTV.RTS.MainGame
 
         float eventEvalAccumHours;
         const float EventEvalIntervalHours = 0.5f;
+
+        // HGW-372 (Brian 2026-12-27: "I was hit with a whole lot of situations all at once."): after a menu Continue,
+        // situation cards are paced. The first card may show right away; each later NEW card waits until
+        // LoadPacingGapHours of colony time have passed since the previous card closed. Cards already open or queued in
+        // the save are never held. Pacing ends LoadPacingWindowHours after the load. Nothing is dropped or disabled.
+        public const float LoadPacingGapHours = 6f;
+        public const float LoadPacingWindowHours = 72f;
+        bool loadPacingActive;
+        float loadPacingHoursSinceLoad;
+        float loadPacingHoursSinceClose = float.MaxValue;
+        int loadPacingShown;
+        readonly HashSet<MainGameDecisionWindowEntry> loadPacingSavedEntries = new();
+        public bool LoadPacingActive => loadPacingActive;
+        public int LoadPacingShown => loadPacingShown;
         const float DeferCooldownHours = 96f;     // 4 colony days before a deferred unresolved crisis re-surfaces
         const float ExpireCooldownHours = 48f;    // 2 colony days after an expired crisis penalty
         const float ActionCooldownHours = 24f;    // 1 colony day grace after player takes a constructive choice
@@ -191,6 +205,8 @@ namespace GameDevTV.RTS.MainGame
             if (deltaHours <= 0.0 || ContractCancelled) return;
             float dh = (float)deltaHours;
 
+            TickLoadPacing(dh);
+
             // 1. Tick cooldowns continuously across all sites.
             if (siteEventCooldownHours.Count > 0)
             {
@@ -228,6 +244,7 @@ namespace GameDevTV.RTS.MainGame
                 {
                     var expired = openDecisionWindow;
                     openDecisionWindow = null;
+                    NoteLoadPacingClosed(); // HGW-372
                     OnDecisionWindowExpired(expired);
                 }
             }
@@ -852,6 +869,40 @@ namespace GameDevTV.RTS.MainGame
             }
         }
 
+        void TickLoadPacing(float dh)
+        {
+            if (!loadPacingActive) return;
+            loadPacingHoursSinceLoad += dh;
+            if (loadPacingHoursSinceClose < float.MaxValue) loadPacingHoursSinceClose += dh;
+            if (loadPacingHoursSinceLoad >= LoadPacingWindowHours)
+            {
+                loadPacingActive = false;
+                loadPacingSavedEntries.Clear();
+            }
+        }
+
+        void BeginLoadPacing()
+        {
+            loadPacingActive = true;
+            loadPacingHoursSinceLoad = 0f;
+            loadPacingHoursSinceClose = float.MaxValue;
+            loadPacingShown = 0;
+            loadPacingSavedEntries.Clear();
+            if (openDecisionWindow != null) loadPacingSavedEntries.Add(openDecisionWindow);
+            foreach (var kv in siteEventQueues)
+                foreach (var e in kv.Value)
+                    if (e != null) loadPacingSavedEntries.Add(e);
+        }
+
+        /// <summary>HGW-372: true while a newly raised card must wait its turn after a Continue.</summary>
+        bool LoadPacingHoldsNewCards =>
+            loadPacingActive && loadPacingShown >= 1 && loadPacingHoursSinceClose < LoadPacingGapHours;
+
+        void NoteLoadPacingClosed()
+        {
+            if (loadPacingActive) loadPacingHoursSinceClose = 0f;
+        }
+
         /// <summary>
         /// Pop the next highest-priority valid decision window across ALL founded camps, if none is open
         /// (Brian 2026-12-20: "All events should go off no matter where the player is focusing their attention.").
@@ -864,6 +915,7 @@ namespace GameDevTV.RTS.MainGame
                 // An open window whose problem was fixed (or whose camp emptied) closes on its own.
                 if (IsConditionStillValid(openDecisionWindow)) return openDecisionWindow;
                 openDecisionWindow = null;
+                NoteLoadPacingClosed(); // HGW-372: closed on its own (problem fixed)
             }
             PruneResolvedWindows();
             int active = ActiveCampIndex;
@@ -882,8 +934,11 @@ namespace GameDevTV.RTS.MainGame
                 }
             }
             if (best == null) return null;
+            bool savedEntry = loadPacingSavedEntries.Contains(best);
+            if (!savedEntry && LoadPacingHoldsNewCards) return null; // HGW-372: stays queued until its turn
             bestQ.RemoveAt(bestIdx);
             openDecisionWindow = best;
+            if (loadPacingActive) loadPacingShown++;
             return openDecisionWindow;
         }
 
@@ -906,6 +961,7 @@ namespace GameDevTV.RTS.MainGame
             if (openDecisionWindow == null) return;
             var e = openDecisionWindow;
             openDecisionWindow = null;
+            NoteLoadPacingClosed(); // HGW-372
             // Breakdowns are tracked per building (BreakdownDecided), so no per-kind cooldown that would hide the next breakdown.
             if (e.Kind != MainGameEventCardKind.ScientificDiscovery && e.Kind != MainGameEventCardKind.Breakdown)
             {
@@ -1258,6 +1314,8 @@ namespace GameDevTV.RTS.MainGame
             siteEventCooldownHours.Clear();
             openDecisionWindow = null;
             dismissedRemoteCrisisKeys.Clear();
+            loadPacingActive = false;
+            loadPacingSavedEntries.Clear();
             if (s.decisionWindows != null)
             {
                 for (int i = 0; i < s.decisionWindows.Count; i++)
@@ -1276,6 +1334,8 @@ namespace GameDevTV.RTS.MainGame
                     siteEventCooldownHours[CooldownKey(cd.siteIndex, (MainGameEventCardKind)cd.kind)] = cd.hoursLeft;
                 }
             }
+            // HGW-372: pace newly raised situation cards after a menu Continue (not after a camp switch).
+            if (MainGameSaveSlots.ContinueLoadIn) BeginLoadPacing();
         }
 
         static void ShareDecisionWindowsAcrossCamps(MainGameColonySnapshot from, MainGameColonySnapshot to)
@@ -1830,7 +1890,10 @@ namespace GameDevTV.RTS.MainGame
         void CloseSicknessWindowForSite(int siteIndex)
         {
             if (openDecisionWindow != null && openDecisionWindow.siteIndex == siteIndex && openDecisionWindow.Kind == MainGameEventCardKind.Sickness)
+            {
                 openDecisionWindow = null;
+                NoteLoadPacingClosed(); // HGW-372
+            }
             if (siteEventQueues.TryGetValue(siteIndex, out var q))
                 for (int i = q.Count - 1; i >= 0; i--)
                     if (q[i].Kind == MainGameEventCardKind.Sickness) q.RemoveAt(i);

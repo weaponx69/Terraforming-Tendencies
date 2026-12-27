@@ -1764,6 +1764,13 @@ namespace GameDevTV.RTS.MainGame
             hud?.DismissBriefingForLoad();
             GameDevTV.RTS.UI.MainGamePlanetMapUI.Instance?.HideForLoad();
             MainGameTimeLapse.Instance?.RestoreFromSave(snap.playsLeft, snap.weekAccum, Colony.ContractCancelled);
+            // HGW-372 (Brian 2026-12-27: "It also started at night."): a Continue that lands in the dark (the Age starter
+            // saves sit at 00:00, 04:03 and 18:05) moves the clock to mid-morning of the same colony day, so the colony is
+            // visible. Same day = no date, week or year change, and the hours are not simulated.
+            bool continueLoadIn = MainGameSaveSlots.ContinueLoadIn;
+            MainGameSaveSlots.ContinueLoadIn = false;
+            if (continueLoadIn && !Colony.ContractCancelled)
+                MainGameTimeLapse.Instance?.MoveLoadedNightToMorning();
 
             MainGameConstruction.ReconcileActiveJobs();
             MainGameBuildingRegistry.Invalidate();
@@ -1811,6 +1818,7 @@ namespace GameDevTV.RTS.MainGame
             MainGameCampFlavor.Current = MainGamePlanetData.Sectors[index].Specialty;
             MainGameDepositSeed.PendingSeed = seed;
             MainGameSaveSlots.PendingLoad = next;
+            MainGameSaveSlots.ContinueLoadIn = false; // HGW-372: a camp switch is not a fresh load-in
             MainGameSaveSlots.PendingNotice = $"You are at the {name} camp. The clock runs at 1x (Space pauses); the other camps keep working on their own.";
             Debug.Log($"[MainGameController] Camp switch to {name} (seed {seed}, fresh {next.colony.freshCampPending}).");
             // Fix #3: leave no Starship cutaway / ride-along state behind from the camp being left.
