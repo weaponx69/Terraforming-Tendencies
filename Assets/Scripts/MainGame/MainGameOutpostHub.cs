@@ -117,6 +117,8 @@ namespace GameDevTV.RTS.MainGame
         bool shownRover;
         bool shownPressurized;
         float nextLook;
+        readonly Dictionary<Collider, bool> hiddenColliders = new();
+        readonly Dictionary<Renderer, bool> hiddenRenderers = new();
         static Material padMat, navyMat, amberMat, steelMat, glassMat, hullMat;
         static Material infHullMat, infSteelMat, infPitMat, infGlassMat, infTrimMat;
 
@@ -134,11 +136,13 @@ namespace GameDevTV.RTS.MainGame
             if (instance != null) { instance.nextLook = 0f; instance.Tick(); }
         }
 
+        void OnDisable() => RestoreHidden();
+
         void LateUpdate() => Tick();
 
         void Tick()
         {
-            if (!MainGameController.IsActive) { cp = null; hub = null; shownState = -1; return; }
+            if (!MainGameController.IsActive) { RestoreHidden(); cp = null; hub = null; shownState = -1; return; }
             if (cp == null)
             {
                 if (Time.unscaledTime < nextLook) return;
@@ -148,7 +152,7 @@ namespace GameDevTV.RTS.MainGame
                 hub = null;
                 shownState = -1;
             }
-            if (!MainGameOutpostHub.IsOutpost) return; // Home Camp: Starship untouched.
+            if (!MainGameOutpostHub.IsOutpost) { RestoreHidden(); return; } // Home Camp: Starship untouched.
 
             HideStarshipParts(cp);
             int want = MainGameOutpostHub.CommandCenterBuilt ? 1 : 0;
@@ -280,8 +284,8 @@ namespace GameDevTV.RTS.MainGame
             if (bc != null) { bc.center = new Vector3(0f, h * 0.5f + 0.05f, 0f); bc.size = new Vector3(w, h, w); }
         }
 
-        /// <summary>Hide the Starship hull, landing pad berm, crew lift cage and all interior geometry on outposts; keep only OutpostHubVisual and Selection Indicator.</summary>
-        static void HideStarshipParts(Transform root)
+        /// <summary>Hide the Starship hull, landing pad berm, crew lift cage, colliders and interior geometry on outposts; keep only OutpostHubVisual and Selection Indicator.</summary>
+        void HideStarshipParts(Transform root)
         {
             foreach (var mr in root.GetComponentsInChildren<MeshRenderer>(true))
             {
@@ -298,8 +302,35 @@ namespace GameDevTV.RTS.MainGame
                 if (!mr.enabled) continue;
                 if (IsHubChild(mr.transform)) continue;
                 if (mr.gameObject.name.IndexOf("Selection", System.StringComparison.OrdinalIgnoreCase) >= 0) continue;
+                if (!hiddenRenderers.ContainsKey(mr)) hiddenRenderers[mr] = true;
                 mr.enabled = false;
             }
+
+            // Disable hidden Starship colliders (especially the large horizontal Starship Hull Collider capsule)
+            // so world raycasts over empty ground/air around the Outpost Landing Pad don't hit an invisible Starship.
+            foreach (var c in root.GetComponentsInChildren<Collider>(true))
+            {
+                if (c == null || !c.enabled) continue;
+                if (c.transform == root) continue;
+                if (IsHubChild(c.transform)) continue;
+                if (c.GetComponentInParent<BuildingInterior3D>(true) != null) continue;
+                string n = c.gameObject.name;
+                if (n.IndexOf("Selection", System.StringComparison.OrdinalIgnoreCase) >= 0) continue;
+                bool shipPart = n == "Starship Hull Collider" || n == StarshipCommandPostMesh.LandingPadName
+                    || n == StarshipCommandPostMesh.CrewLiftCageName || n == MainGameRegolithBurialVisuals.MoundName
+                    || n == MainGameRegolithBurialVisuals.TunnelMouthName || c is CapsuleCollider;
+                if (!shipPart) continue;
+                if (!hiddenColliders.ContainsKey(c)) hiddenColliders[c] = true;
+                c.enabled = false;
+            }
+        }
+
+        void RestoreHidden()
+        {
+            foreach (var kv in hiddenRenderers) if (kv.Key != null) kv.Key.enabled = kv.Value;
+            hiddenRenderers.Clear();
+            foreach (var kv in hiddenColliders) if (kv.Key != null) kv.Key.enabled = kv.Value;
+            hiddenColliders.Clear();
         }
 
         static bool IsHubChild(Transform t)

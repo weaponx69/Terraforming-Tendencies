@@ -636,30 +636,34 @@ namespace GameDevTV.RTS.UI.Containers
         private bool IsPointerOverHand()
         {
             if (containerRt == null || Mouse.current == null) return false;
+            if (!containerRt.gameObject.activeInHierarchy) return false;
 
             Vector2 screen = Mouse.current.position.ReadValue();
-
-            // Prefer UI raycasts so hovering any card button counts (rect math alone
-            // can miss depending on canvas scaler / Game view letterboxing).
-            if (EventSystem.current != null)
-            {
-                var ped = new PointerEventData(EventSystem.current) { position = screen };
-                UiRaycastHits.Clear();
-                EventSystem.current.RaycastAll(ped, UiRaycastHits);
-                for (int i = 0; i < UiRaycastHits.Count; i++)
-                {
-                    Transform hit = UiRaycastHits[i].gameObject.transform;
-                    if (hit == containerRt || hit.IsChildOf(containerRt) || hit == transform || hit.IsChildOf(transform))
-                        return true;
-                }
-            }
 
             Camera eventCam = null;
             var canvas = containerRt.GetComponentInParent<Canvas>();
             if (canvas != null && canvas.renderMode != RenderMode.ScreenSpaceOverlay)
                 eventCam = canvas.worldCamera;
-            return RectTransformUtility.RectangleContainsScreenPoint(containerRt, screen, eventCam)
-                || (cardsRt != null && RectTransformUtility.RectangleContainsScreenPoint(cardsRt, screen, eventCam));
+
+            // Only the visible clipped dock viewport (containerRt) owns the pointer and wheel.
+            // Testing the unclipped content strip (cardsRt) matched empty ground across the bottom of the
+            // screen whenever more than 5 cards were in hand, stealing scroll-wheel zoom from the camera.
+            if (!RectTransformUtility.RectangleContainsScreenPoint(containerRt, screen, eventCam))
+                return false;
+
+            if (EventSystem.current != null)
+            {
+                var ped = new PointerEventData(EventSystem.current) { position = screen };
+                UiRaycastHits.Clear();
+                EventSystem.current.RaycastAll(ped, UiRaycastHits);
+                if (UiRaycastHits.Count > 0)
+                {
+                    Transform top = UiRaycastHits[0].gameObject.transform;
+                    return top == containerRt || top.IsChildOf(containerRt) || top == transform || top.IsChildOf(transform);
+                }
+            }
+
+            return true;
         }
 
         private void HandleRefresh(UnitSelectedEvent evt) { RefreshBar(); }

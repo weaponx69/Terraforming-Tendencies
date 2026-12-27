@@ -3457,21 +3457,22 @@ namespace GameDevTV.RTS.Player
                         && Mouse.current != null
                         && (Mouse.current.position.ReadValue() - startingMousePosition).sqrMagnitude <= 16f * 16f)
                     {
-                        // PK 42D v4 (Brian t550u): left-click on the Starship goes straight inside (3D cutaway). Right-click
-                        // still opens the ship menu (Connect Power, Request crew, Enter Ship).
-                        // HGW-168: a finished Habitat (any building with a cutaway layout) also goes straight inside.
-                        // Fix #3: an outpost hub (Outpost Landing Pad / Command Center) is not the Starship. Left-click opens
-                        // its outpost menu, never the Starship 3D cutaway or the building-interior cutaway.
-                        // Built Outpost Command Center: left-click goes straight inside its enclosed interior, like other buildings.
-                        // Right-click still opens the outpost hub menu. An unbuilt Outpost Landing Pad keeps the hub menu.
-                        if (IsMainGameStarship(starship) && GameDevTV.RTS.MainGame.MainGameOutpostHub.IsOutpost
-                            && GameDevTV.RTS.UI.BuildingInteriorView.CanEnter(starship))
+                        // PK 42D v4 (Brian t550u): left-click enters enterable buildings (Starship 3D cutaway or
+                        // enclosed building interiors). Right-click (HandleRightClick) owns BuildingContextMenuUI;
+                        // left-click must never pop open the right-click context menu.
+                        if (IsMainGameStarship(starship) && GameDevTV.RTS.MainGame.MainGameOutpostHub.IsOutpost)
+                        {
+                            if (GameDevTV.RTS.UI.BuildingInteriorView.CanEnter(starship))
+                                GameDevTV.RTS.UI.BuildingInteriorView.TryOpen(starship);
+                        }
+                        else if (!IsMainGameStarship(starship))
+                        {
                             GameDevTV.RTS.UI.BuildingInteriorView.TryOpen(starship);
-                        else if (IsMainGameStarship(starship) && GameDevTV.RTS.MainGame.MainGameOutpostHub.IsOutpost)
-                            TryOpenMainGameStarshipMenu(starship, Mouse.current.position.ReadValue());
-                        else if (!IsMainGameStarship(starship) && GameDevTV.RTS.UI.BuildingInteriorView.TryOpen(starship)) { }
-                        else if (!(IsMainGameStarship(starship) && GameDevTV.RTS.UI.MainGameShipView3D.TryOpen()))
-                            TryOpenMainGameStarshipMenu(starship, Mouse.current.position.ReadValue());
+                        }
+                        else
+                        {
+                            GameDevTV.RTS.UI.MainGameShipView3D.TryOpen();
+                        }
                     }
                 }
             }
