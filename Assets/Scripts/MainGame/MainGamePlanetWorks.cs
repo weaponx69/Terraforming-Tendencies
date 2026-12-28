@@ -2245,17 +2245,21 @@ namespace GameDevTV.RTS.MainGame
         /// colony ships, and mining output in 0.25-year sub-steps, stopping early on any milestone, crisis,
         /// Hellas flood warning/event, or (when <paramref name="stopOnProject"/> is true) project completion.
         /// </summary>
-        /// <summary>Settles powered Regolith Processors, CO2 Collectors, and Sabatier Plants across a multi-year Time Skip at exact continuous-time rates.</summary>
-        void SettleTimeSkipIndustry(float equivWeeks)
+        double industryMatsFrac, industryIronFrac, industryCo2Frac, industrySabatierFrac;
+
+        /// <summary>HGW-401: Settles Deep-Core Mining Laser, powered Regolith Processors, CO2 Collectors, and Sabatier Plants
+        /// across Geoscape / Time Skip steps at exact uncompressed continuous-time calendar-week rates, carrying fractional
+        /// remainders across frames so per-frame Geoscape ticks never lose production.</summary>
+        void SettleTimeSkipIndustry(float calWeeks)
         {
-            if (equivWeeks <= 0f || PopulationTotal <= 0 || Board == null) return;
-            double matsF = 0, ironF = 0, co2F = 0;
+            if (calWeeks <= 0f || PopulationTotal <= 0 || Board == null || !ColonistsWorking) return;
+            double matsF = 0, ironF = 0, co2F = 0, sabFactorSum = 0;
             int ironBonus = Research != null && Research.IsUnlocked(MainGameResearchId.IronFromRegolith) ? MainGameTechData.IronFromRegolithBonusPerWeek : 0;
             int co2Each = Co2PerCollector(MainGameCampFlavor.Current);
             foreach (var t in Board.Tiles)
             {
                 if (t.Broken || !IsPowered(t.Index)) continue;
-                float factor = BypassOutputFactor(t) * equivWeeks;
+                float factor = BypassOutputFactor(t) * calWeeks;
                 if (t.Building == MainGameBuildingId.RegolithProcessor)
                 {
                     matsF += MainGameData.RegolithProcessorMaterialsPerWeek * factor;
@@ -2265,49 +2269,45 @@ namespace GameDevTV.RTS.MainGame
                 {
                     co2F += co2Each * factor;
                 }
+                else if (t.Building == MainGameBuildingId.SabatierPlant)
+                {
+                    sabFactorSum += factor;
+                }
             }
             if (ProcessingMode == MainGameProcessingMode.IronFocus) { ironF *= 1.5; matsF *= 0.75; }
             else if (ProcessingMode == MainGameProcessingMode.WaterFromSulfate) matsF *= 0.75;
-            int addMats = (int)Math.Floor(matsF);
-            int addIron = (int)Math.Floor(ironF);
-            int addCo2 = (int)Math.Floor(co2F);
             if (HasFinishedMaterialsMine())
-                matsF += MainGameData.MineHarvestPerWeek * equivWeeks;
-            addMats = (int)Math.Floor(matsF);
-            if (addMats > 0) AddStock(MainGameResourceId.Minerals, addMats);
-            if (addIron > 0) AddStock(MainGameResourceId.Iron, addIron);
-            if (addCo2 > 0) AddStock(MainGameResourceId.Co2, addCo2);
-            // Advance active research during multi-year Time Skips at the real staffed lab rate (no compression).
-            if (Research != null && Research.Active != MainGameResearchId.None && ScienceLabCount > 0)
+                matsF += MineHarvestFor() * (double)calWeeks;
+
+            industryMatsFrac += matsF;
+            industryIronFrac += ironF;
+            industryCo2Frac += co2F;
+            int addMats = (int)Math.Floor(industryMatsFrac + 1e-9);
+            int addIron = (int)Math.Floor(industryIronFrac + 1e-9);
+            int addCo2 = (int)Math.Floor(industryCo2Frac + 1e-9);
+            if (addMats > 0) { industryMatsFrac = Math.Max(0.0, industryMatsFrac - addMats); AddStock(MainGameResourceId.Minerals, addMats); }
+            if (addIron > 0) { industryIronFrac = Math.Max(0.0, industryIronFrac - addIron); AddStock(MainGameResourceId.Iron, addIron); }
+            if (addCo2 > 0) { industryCo2Frac = Math.Max(0.0, industryCo2Frac - addCo2); AddStock(MainGameResourceId.Co2, addCo2); }
+
+            // Sabatier fuel conversion: only uses surplus Ice above Air safety reserve (accumulates fractional batches).
+            if (sabFactorSum > 0.0)
             {
-                WireResearchGate();
-                SyncLabResearch();
-                float labRate = StaffedResearchRate();
-                if (labRate <= 0f)
+                industrySabatierFrac += sabFactorSum;
+                int maxBatches = (int)Math.Floor(industrySabatierFrac + 1e-9);
+                if (maxBatches > 0)
                 {
-                    AssignJobs(null);
-                    labRate = StaffedResearchRate();
+                    industrySabatierFrac = Math.Max(0.0, industrySabatierFrac - maxBatches);
+                    int availCo2 = MainGameData.SabatierCo2PerWeek > 0 ? GetStock(MainGameResourceId.Co2) / MainGameData.SabatierCo2PerWeek : maxBatches;
+                    int availIce = MainGameData.SabatierIcePerWeek > 0 ? Math.Max(0, IceStock - IceReservedForAir()) / MainGameData.SabatierIcePerWeek : maxBatches;
+                    int batches = Math.Min(maxBatches, Math.Min(availCo2, availIce));
+                    if (batches > 0)
+                    {
+                        TrySpendStock(MainGameResourceId.Co2, batches * MainGameData.SabatierCo2PerWeek);
+                        IceStock -= batches * MainGameData.SabatierIcePerWeek;
+                        AddStock(MainGameResourceId.Methane, batches * MainGameData.SabatierMethanePerWeek);
+                        AddStock(MainGameResourceId.Oxidizer, batches * MainGameData.SabatierOxidizerPerWeek);
+                    }
                 }
-                if (labRate > 0f)
-                {
-                    Research.AddLabHours(labRate * equivWeeks * WorkHoursPerBuildWeek, null);
-                    ApplyResearchUnlocks(null);
-                }
-            }
-            // Sabatier fuel conversion: only uses surplus Ice above Air safety reserve.
-            foreach (var t in Board.Tiles)
-            {
-                if (t.Building != MainGameBuildingId.SabatierPlant || t.Broken || !IsPowered(t.Index)) continue;
-                int maxBatches = Math.Max(0, (int)Math.Floor(equivWeeks * BypassOutputFactor(t)));
-                if (maxBatches <= 0) continue;
-                int availCo2 = MainGameData.SabatierCo2PerWeek > 0 ? GetStock(MainGameResourceId.Co2) / MainGameData.SabatierCo2PerWeek : maxBatches;
-                int availIce = MainGameData.SabatierIcePerWeek > 0 ? Math.Max(0, IceStock - IceReservedForAir()) / MainGameData.SabatierIcePerWeek : maxBatches;
-                int batches = Math.Min(maxBatches, Math.Min(availCo2, availIce));
-                if (batches <= 0) continue;
-                TrySpendStock(MainGameResourceId.Co2, batches * MainGameData.SabatierCo2PerWeek);
-                IceStock -= batches * MainGameData.SabatierIcePerWeek;
-                AddStock(MainGameResourceId.Methane, batches * MainGameData.SabatierMethanePerWeek);
-                AddStock(MainGameResourceId.Oxidizer, batches * MainGameData.SabatierOxidizerPerWeek);
             }
         }
 
@@ -2379,7 +2379,7 @@ namespace GameDevTV.RTS.MainGame
         float skipWeekFrac;
 
         /// <summary>HGW-364: Advances approved repairs and active construction sites proportionally across a multi-year Time Skip.</summary>
-        void SettleTimeSkipRepairsAndSites(float equivWeeks, List<string> log)
+        void SettleTimeSkipRepairsAndSites(float equivWeeks, List<string> log, List<string> completedBuildings = null)
         {
             if (equivWeeks <= 0f || PopulationTotal <= 0 || Board == null) return;
 
@@ -2420,7 +2420,9 @@ namespace GameDevTV.RTS.MainGame
                     float need = s.CrewHoursTotal > 0f ? s.CrewHoursTotal : Math.Max(8f, MainGameData.MineralCost(s.Id) * 2f + 8f);
                     if (s.WorkHours >= need)
                     {
+                        string doneName = MainGameData.Get(s.Id).DisplayName;
                         CompleteSite(s, log);
+                        completedBuildings?.Add(doneName);
                         anyCompleted = true;
                     }
                 }
@@ -2448,15 +2450,23 @@ namespace GameDevTV.RTS.MainGame
             }
         }
 
-        /// <summary>HGW-364: Keeps HUD Week/Day and Earth supply drop schedule synced with multi-year Time Skips.</summary>
-        void AdvanceTimeSkipCalendarWeeks(float dtYears)
+        /// <summary>HGW-364 / HGW-401: Keeps HUD Week/Day, Earth supply drops, and Earth Dependence contract synced with Geoscape & Time Skips.</summary>
+        void AdvanceTimeSkipCalendarWeeks(float dtYears, List<string> log = null)
         {
             if (dtYears <= 0f) return;
             skipWeekFrac += dtYears * (MainGameWorksData.DaysPerYear / (float)DaysPerOldWeek);
             int addWeeks = (int)Math.Floor(skipWeekFrac);
             if (addWeeks <= 0) return;
-            Week += addWeeks;
             skipWeekFrac -= addWeeks;
+            for (int w = 0; w < addWeeks; w++)
+            {
+                Week++;
+                if (DependenceTermPending && Week >= DependenceDeadlineWeek)
+                {
+                    RunDependenceContract(log);
+                    if (ContractCancelled) break;
+                }
+            }
             if (!EarthDropsPhasedOut && NextSupplyDropWeek > 0 && Week >= NextSupplyDropWeek)
             {
                 int drops = 1 + (Week - NextSupplyDropWeek) / Math.Max(1, MainGameSupplyDropData.IntervalWeeks);
@@ -2511,13 +2521,14 @@ namespace GameDevTV.RTS.MainGame
             {
                 float step = Math.Min(MaxStepYears, requestedYears - simulated);
                 AdvanceCalendarYears(step);
-                AdvanceTimeSkipCalendarWeeks(step);
+                AdvanceTimeSkipCalendarWeeks(step, log);
                 simulated += step;
 
                 var doneNow = AdvancePlanetWorksYears(step, log);
-                float workWeeks = step * (MainGameWorksData.HoursPerYear / (float)HoursPerOldWeek) * (WorkHoursPerBuildWeek / (float)HoursPerOldWeek);
+                float calWeeks = step * (MainGameWorksData.HoursPerYear / (float)HoursPerOldWeek);
+                float workWeeks = calWeeks * (WorkHoursPerBuildWeek / (float)HoursPerOldWeek);
                 SettleTimeSkipRepairsAndSites(workWeeks, log);
-                SettleTimeSkipIndustry(workWeeks);
+                SettleTimeSkipIndustry(calWeeks);
                 SettleTimeSkipAutoConvoys(workWeeks);
                 if (doneNow != null) finishedProjects.AddRange(doneNow);
 

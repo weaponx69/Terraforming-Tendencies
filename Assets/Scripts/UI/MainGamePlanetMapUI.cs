@@ -130,6 +130,7 @@ namespace GameDevTV.RTS.UI
         Image geoscapeScanBtnImg;
         TextMeshProUGUI geoscapeScanBtnLabel;
         TextMeshProUGUI geoscapeClockText;
+        Button closeMapBtn;
         readonly Button[] geoscapeSpeedBtns = new Button[3];
         readonly Image[] geoscapeSpeedImgs = new Image[3];
 
@@ -558,6 +559,7 @@ namespace GameDevTV.RTS.UI
                 $"Year {c.Year} · Air {c.PlanetAtmosphere:0.000} atm · O2 {c.PlanetOxygen:0.00}% ({(c.Breathable ? "breathable" : "not breathable")}) · Temp {c.PlanetTemperature:0.0}°C · Water {c.PlanetWater:0.0}% · Soil {c.SoilCleaned:0.0}% · Plants {c.PlantCover:0.0}% · Shield {(c.MagneticShieldOnline ? "ON" : "OFF")}");
             RefreshLook(c);
             RefreshCityLights(c);
+            RefreshGeoscapeUi(c);
             int foundedCamps = c.FoundedCampCount;
             if (mapTitle != null)
             {
@@ -1685,7 +1687,7 @@ namespace GameDevTV.RTS.UI
             vehicleButton.gameObject.SetActive(false);
             MakeButton(box.transform, "Chronicle Button", "Chronicle", new Vector2(0.5f, 0.5f), new Vector2(290f, 395f),
                 new Vector2(170f, 44f), new Color(0.22f, 0.3f, 0.46f, 1f), ToggleChronicle, 18f, out chronicleToggleLabel);
-            MakeButton(box.transform, "Back To Camp Button", "Close map", new Vector2(0.5f, 0.5f), new Vector2(480f, 395f),
+            closeMapBtn = MakeButton(box.transform, "Back To Camp Button", "Close map", new Vector2(0.5f, 0.5f), new Vector2(480f, 395f),
                 new Vector2(180f, 44f), new Color(0.3f, 0.3f, 0.34f, 1f), Close, 18f, out _);
             BuildNextStepStrip(box.transform);
 
@@ -2036,6 +2038,8 @@ namespace GameDevTV.RTS.UI
     
         // ── HGW-388 guide spotlight targets (read-only) ──
         public RectTransform GuideOpenButton => openButton != null && openButton.activeInHierarchy ? (RectTransform)openButton.transform : null;
+        /// <summary>HGW-401: Close map / Return to Colony button for walkthrough handoff once Materials are ready.</summary>
+        public RectTransform GuideCloseButton => closeMapBtn != null && closeMapBtn.gameObject.activeInHierarchy ? (RectTransform)closeMapBtn.transform : null;
         public RectTransform GuideBuildRoverButton =>
             stepActionButton != null && stepAction == 3 && stepBuildVehicle == MainGameVehicle.PressurizedRover
             && stepActionButton.gameObject.activeInHierarchy ? (RectTransform)stepActionButton.transform : null;
@@ -2346,7 +2350,7 @@ namespace GameDevTV.RTS.UI
             {
                 geoscapeScanBtnLabel.text = "SCANNING — PAUSE";
                 geoscapeScanBtnImg.color = new Color(0.76f, 0.46f, 0.12f, 1f);
-                geoscapeClockText.text = MainGameUiText.SanitizeForTmp($"Year {c.Year} · SCANNING ({GeoscapeSpeedLabels[geoscapeSpeedIdx]})");
+                geoscapeClockText.text = MainGameUiText.SanitizeForTmp($"Year {c.Year} · Mat {c.GetStock(MainGameResourceId.Minerals)} · SCAN ({GeoscapeSpeedLabels[geoscapeSpeedIdx]})");
                 geoscapeClockText.color = new Color(0.36f, 0.96f, 0.72f, 1f);
             }
             else
@@ -2358,7 +2362,7 @@ namespace GameDevTV.RTS.UI
                 geoscapeScanBtnImg.color = hasUnscannedSel && selA.isTimedOpportunity
                     ? new Color(0.66f, 0.18f, 0.28f, 1f)
                     : new Color(0.14f, 0.46f, 0.68f, 1f);
-                geoscapeClockText.text = MainGameUiText.SanitizeForTmp($"Year {c.Year} · PAUSED");
+                geoscapeClockText.text = MainGameUiText.SanitizeForTmp($"Year {c.Year} · Mat {c.GetStock(MainGameResourceId.Minerals)} · PAUSED");
                 geoscapeClockText.color = new Color(0.84f, 0.94f, 1f, 1f);
             }
 

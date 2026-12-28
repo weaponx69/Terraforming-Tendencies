@@ -345,6 +345,24 @@ namespace GameDevTV.RTS.MainGame
             if (!TerraformChapterActive || ContractCancelled || days <= 0f) return false;
             EnsureGlobeAnomalies();
 
+            // HGW-401: Sub-step in <= 1 day chunks so 20x speed or frame spikes never overshoot any crisis, deadline, or scan.
+            const float MaxChunkDays = 1f;
+            float remaining = days;
+            while (remaining > 1e-5f)
+            {
+                float chunk = Mathf.Min(MaxChunkDays, remaining);
+                remaining -= chunk;
+                bool ok = AdvanceGeoscapeDaysChunk(chunk, out pauseEvent);
+                if (!ok || pauseEvent.HasEvent || ContractCancelled) return ok;
+            }
+            return true;
+        }
+
+        bool AdvanceGeoscapeDaysChunk(float days, out MainGameGeoscapeEvent pauseEvent)
+        {
+            pauseEvent = default;
+            if (!TerraformChapterActive || ContractCancelled || days <= 0f) return false;
+
             // Do not advance if a camp crisis is already waiting.
             EvaluateAllSiteEventTriggers();
             if (AnyCampCrisisPending(out string pending0))
@@ -366,18 +384,22 @@ namespace GameDevTV.RTS.MainGame
             bool floodWarn0 = FloodWarned, flooded0 = Flooded;
             int eraAlert0 = EraDeadlineAlertSerial;
             int problemCount0 = CountActiveSiteAgeProblems();
+            bool depRisk0 = DependenceContractAtRisk;
+            int sick0 = CountState(ColonistState.Sick);
 
             var log = new List<string>();
             var bits = new List<string>();
+            var completedSites = new List<string>();
 
             // Advance real calendar & parallel planetary/colony systems at exact uncompressed rates.
             AdvanceCalendarYears(stepYears);
-            AdvanceTimeSkipCalendarWeeks(stepYears);
+            AdvanceTimeSkipCalendarWeeks(stepYears, log);
 
             var doneProjects = AdvancePlanetWorksYears(stepYears, log);
+            float calWeeks = days / (float)DaysPerOldWeek;
             float workWeeks = stepYears * (MainGameWorksData.HoursPerYear / (float)HoursPerOldWeek) * (WorkHoursPerBuildWeek / (float)HoursPerOldWeek);
-            SettleTimeSkipRepairsAndSites(workWeeks, log);
-            SettleTimeSkipIndustry(workWeeks);
+            SettleTimeSkipRepairsAndSites(workWeeks, log, completedSites);
+            SettleTimeSkipIndustry(calWeeks);
             SettleTimeSkipAutoConvoys(workWeeks);
             AdvanceSupplyConvoys();
 
@@ -537,6 +559,21 @@ namespace GameDevTV.RTS.MainGame
                 return true;
             }
 
+            if (completedSites.Count > 0)
+            {
+                string joinedSites = string.Join(", ", completedSites);
+                pauseEvent = new MainGameGeoscapeEvent
+                {
+                    Kind = MainGameGeoscapeEventKind.ProjectComplete,
+                    Header = "CONSTRUCTION COMPLETE",
+                    Title = joinedSites,
+                    Detail = $"Crews finished building {joinedSites} at the active colony.",
+                    SectorIndex = ActiveCampIndex,
+                    ActionLabel = "Drop into Colony"
+                };
+                return true;
+            }
+
             if (!string.IsNullOrEmpty(finishedResearch))
             {
                 pauseEvent = new MainGameGeoscapeEvent
@@ -634,6 +671,34 @@ namespace GameDevTV.RTS.MainGame
                     Detail = "Prepare levees or relocate low-elevation infrastructure in Hellas.",
                     SectorIndex = 1,
                     ActionLabel = "Inspect Hellas"
+                };
+                return true;
+            }
+
+            if (!depRisk0 && DependenceContractAtRisk)
+            {
+                pauseEvent = new MainGameGeoscapeEvent
+                {
+                    Kind = MainGameGeoscapeEventKind.ColonyCrisis,
+                    Header = "CONTRACT AT RISK",
+                    Title = "Earth Dependence Too High",
+                    Detail = DependenceWarning(),
+                    SectorIndex = ActiveCampIndex,
+                    ActionLabel = "Drop into Colony"
+                };
+                return true;
+            }
+
+            if (CountState(ColonistState.Sick) > sick0)
+            {
+                pauseEvent = new MainGameGeoscapeEvent
+                {
+                    Kind = MainGameGeoscapeEventKind.ColonyCrisis,
+                    Header = "MEDICAL ALERT",
+                    Title = "Colonist Fell Sick",
+                    Detail = "Drop into the colony to treat illness before it spreads.",
+                    SectorIndex = ActiveCampIndex,
+                    ActionLabel = "Drop into Colony"
                 };
                 return true;
             }

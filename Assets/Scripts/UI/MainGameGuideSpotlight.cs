@@ -540,9 +540,12 @@ namespace GameDevTV.RTS.UI
             {
                 var pm = MainGamePlanetMapUI.Instance;
                 bool scanning = pm != null && pm.IsGeoscapeScanning;
-                string cue = scanning
-                    ? $"Need {need} more Materials — keep time running to produce Materials"
-                    : $"Need {need} more Materials — Advance Time or Scan to produce Materials";
+                bool noMine = !producer && !c.MaterialsMineUnderConstruction;
+                string cue = noMine
+                    ? $"Need {need} Materials (no Mine) — pick a ! Supply Pod / Salvage & Scan"
+                    : (scanning
+                        ? $"Need {need} more Materials — keep time running to produce Materials"
+                        : $"Need {need} more Materials — Advance Time or Scan to produce Materials");
                 return new Target { Kind = Kind.GeoscapeAction, CustomCue = cue, CardKey = goalName };
             }
 
@@ -671,6 +674,8 @@ namespace GameDevTV.RTS.UI
         static string CueFor(Target t, string label)
         {
             bool arrow = label != null && label.StartsWith("arrow");
+            if (label != null && label.StartsWith("close map for "))
+                return t.Kind == Kind.ResearchCard ? "Close map (M) to open Research" : $"Materials ready! Close map (M) to build {t.CardKey}";
             if (!arrow && !string.IsNullOrEmpty(t.CustomCue)) return t.CustomCue;
             switch (t.Kind)
             {
@@ -700,8 +705,14 @@ namespace GameDevTV.RTS.UI
                 case Kind.HandCard:
                 case Kind.ResearchCard:
                 {
-                    // While a full-screen panel is open the hand is covered: point inside the panel instead.
-                    if (MainGamePlanetMapUI.IsShowing) return null;
+                    // While the 3D Mars Globe is open and the player can now build/research on-site, point at Close map.
+                    if (MainGamePlanetMapUI.IsShowing)
+                    {
+                        var closeRt = MainGamePlanetMapUI.Instance?.GuideCloseButton;
+                        if (closeRt == null) return null;
+                        CurrentTargetLabel = "close map for " + t.CardKey;
+                        return closeRt;
+                    }
                     if (MainGameResearchPickerUI.IsOpen) return null;
                     var bar = BottomBarActionsUI.GuideInstance;
                     if (bar == null || !bar.GuideHandVisible) return null;
