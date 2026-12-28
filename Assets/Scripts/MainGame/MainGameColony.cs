@@ -1268,7 +1268,7 @@ namespace GameDevTV.RTS.MainGame
             return false;
         }
 
-        bool SecondAquiferConstructionOnNewIce()
+        public bool SecondAquiferConstructionOnNewIce()
         {
             foreach (var s in Board.Sites)
             {
@@ -2467,7 +2467,7 @@ namespace GameDevTV.RTS.MainGame
 
         /// <summary>Step 2 DO THIS when a finished Atmosphere Processor is already hooked to the Starship but the ship
         /// battery is empty (and no generator feeds the ship grid). Null when that is not the case.</summary>
-        string AtmosphereProcessorCabledBatteryEmptyHint()
+        public string AtmosphereProcessorCabledBatteryEmptyHint()
         {
             if (ShipBatteryOnline || ShipOnGeneratorPower()) return null;
             bool cabled = false;

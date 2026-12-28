@@ -1081,6 +1081,8 @@ namespace GameDevTV.RTS.UI
             return s.Replace("", "<color=#5B7899>   |   </color>");
         }
 
+        public RectTransform GuideTimelineRect => timelineUi != null ? timelineUi.GuideRect : null;
+
         public bool BriefingBlocksClicks =>
             (briefing != null && briefing.IsBlocking)
             || (upgradePanel != null && upgradePanel.IsOpen)

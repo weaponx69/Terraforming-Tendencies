@@ -18,7 +18,7 @@ namespace GameDevTV.RTS.UI
     /// </summary>
     public sealed class MainGameGuideSpotlight : MonoBehaviour
     {
-        enum Kind { None, HandCard, ResearchCard, ResearchNode, PlanetMapButton, MapBuildRover, MapSector, MapFound, ZonedPad, RemoteSickCamp, RemoteSiteAgeProblem }
+        enum Kind { None, HandCard, ResearchCard, ResearchNode, PlanetMapButton, MapBuildRover, MapSector, MapFound, ZonedPad, RemoteSickCamp, RemoteSiteAgeProblem, TimeBar, SurveyMark, SurveyConfirm, WorldBuilding, ShipInteriorAction }
 
         struct Target
         {
@@ -26,6 +26,8 @@ namespace GameDevTV.RTS.UI
             public string CardKey;
             public MainGameResearchId Node;
             public int Sector;
+            public MainGameBuildingId Building;
+            public string CustomCue;
         }
 
         static MainGameGuideSpotlight instance;
@@ -201,14 +203,17 @@ namespace GameDevTV.RTS.UI
             cue = "";
             MainGameZonedPlacementPads.GuidePulseRecommended = false;
             var colony = MainGameController.IsActive ? MainGameController.Instance?.Colony : null;
-            if (colony != null && colony.TerraformChapterActive && !colony.ContractCancelled
-                && !MainGameSpectate.IsActive && !PauseMenuUI.IsOpen
+            bool inPrologue = colony != null && !colony.TerraformChapterActive && colony.MainGameStep < MainGameData.MainGameSteps;
+            bool inTerraform = colony != null && colony.TerraformChapterActive;
+            if (colony != null && (inPrologue || inTerraform) && !colony.ContractCancelled
+                && !MainGameSpectate.IsActive && !PauseMenuUI.IsOpen && !MainMenuUI.IsOpen && !MainGameMilestoneCutsceneUI.IsOpen
                 && !(MainGameHUD.Instance != null && MainGameHUD.Instance.BriefingBlocksClicks && !MainGamePlanetMapUI.IsShowing)
                 && !GameOverUI.AnyVisible)
             {
-                var t = Choose(colony);
+                var t = inPrologue ? ChoosePrologue(colony) : Choose(colony);
                 shown = t;
-                if (t.Kind == Kind.ZonedPad || t.Kind == Kind.RemoteSickCamp || t.Kind == Kind.RemoteSiteAgeProblem)
+                if (t.Kind == Kind.ZonedPad || t.Kind == Kind.RemoteSickCamp || t.Kind == Kind.RemoteSiteAgeProblem
+                    || t.Kind == Kind.SurveyMark || t.Kind == Kind.SurveyConfirm || t.Kind == Kind.WorldBuilding)
                 {
                     ResolveWorldOrRemote(colony, t);
                 }
@@ -218,7 +223,11 @@ namespace GameDevTV.RTS.UI
                     cue = CueFor(t, CurrentTargetLabel);
                 }
             }
-            shownKey = shown.Kind + "|" + shown.CardKey + "|" + shown.Node + "|" + shown.Sector;
+            else
+            {
+                shown = default;
+            }
+            shownKey = shown.Kind + "|" + shown.CardKey + "|" + shown.Node + "|" + shown.Sector + "|" + shown.Building + "|" + shown.CustomCue;
             bool muted = mutedKey == shownKey && mutedKey != "";
             if (mutedKey != "" && mutedKey != shownKey) mutedKey = "";
 
@@ -244,7 +253,172 @@ namespace GameDevTV.RTS.UI
 
         static bool BuiltOrQueued(MainGameColony c, MainGameBuildingId id) => c.CountFinished(id) > 0 || HasSite(c, id);
 
-        static Target Card(string key) => new Target { Kind = Kind.HandCard, CardKey = key };
+        static Target Card(string key, string customCue = null) => new Target { Kind = Kind.HandCard, CardKey = key, CustomCue = customCue };
+        static Target TimeBar(string customCue) => new Target { Kind = Kind.TimeBar, CustomCue = customCue };
+        static Target WorldBldg(MainGameBuildingId id, string customCue) => new Target { Kind = Kind.WorldBuilding, Building = id, CustomCue = customCue };
+
+        static bool IsTimePaused()
+        {
+            var clock = MainGameTimeLapse.Instance;
+            return clock != null && clock.IsPaused;
+        }
+
+        static bool HasReadyCrewQuarters(MainGameColony c)
+        {
+            for (int q = 0; q < MainGameColony.CrewQuartersCount; q++)
+                if (c.CrewQuartersStateOf(q) == MainGameHydroRackState.ReadyToFit) return true;
+            return false;
+        }
+
+        static Target ChoosePrologue(MainGameColony c)
+        {
+            // Inside the 3D Starship interior: spotlight the Fit Crew Quarters button on Step 3, otherwise stay clear.
+            if (MainGameShipView3D.IsOpen || MainGameStarshipInteriorUI.IsOpen)
+            {
+                if (c.MainGameStep == 3 && MainGameShipView3D.GuideActionRect != null)
+                    return new Target { Kind = Kind.ShipInteriorAction, CustomCue = "Fit Crew Quarters" };
+                return default;
+            }
+
+            // A guided building card is armed: point at the recommended lit zoned pad.
+            if (PlayerInput.PlacementGhostActive && !MainGamePlanetMapUI.IsShowing)
+            {
+                if (PlayerInput.TryGetActivePlacementCard(out var armed) && armed != null
+                    && MainGameZonedPlacementPads.IsOverlayVisible
+                    && MainGameZonedPlacementPads.IsZonedCard(armed, out _, out _)
+                    && MainGameZonedPlacementPads.TryGetRecommendedPadWorld(out _))
+                {
+                    return new Target { Kind = Kind.ZonedPad, CardKey = armed.Name ?? armed.name ?? "" };
+                }
+                return default;
+            }
+
+            // Active Survey Team paint mode: point at the yellow ? marker or the world checkmark to launch.
+            var scan = MainGameDroneScan.Instance;
+            if (scan != null && (scan.ScanMode || scan.AwaitingMarkPick))
+            {
+                if (scan.ScanMode && scan.HasPaint && scan.PaintCount >= MainGameDroneScan.MinConfirmTiles)
+                    return new Target { Kind = Kind.SurveyConfirm, CustomCue = "Click OK to launch survey" };
+                return new Target { Kind = Kind.SurveyMark, CustomCue = "Click yellow ? to survey" };
+            }
+
+            // Survey Team is currently walking out: nudge to hold the time bar if paused.
+            if (MainGameSurveyMission.Instance != null && MainGameSurveyMission.Instance.IsSearching)
+                return IsTimePaused() ? TimeBar("Hold bar to run time") : default;
+
+            switch (c.MainGameStep)
+            {
+                case 0:
+                    return Card("Survey Team", "Play Survey Team");
+
+                case 1:
+                    if (HasSite(c, MainGameBuildingId.Aquifer))
+                        return IsTimePaused() ? TimeBar("Hold bar to build Aquifer") : default;
+                    return Card("Water Ice Aquifer", "Build Ice Aquifer");
+
+                case 2:
+                    if (!BuiltOrQueued(c, MainGameBuildingId.Oxygen))
+                        return Card("Atmosphere Processor", "Build Atmosphere Processor");
+                    if (HasSite(c, MainGameBuildingId.Oxygen) && c.CountFinished(MainGameBuildingId.Oxygen) == 0)
+                        return IsTimePaused() ? TimeBar("Hold bar to build Processor") : default;
+                    if (!c.AnyPoweredOxygen())
+                    {
+                        if (!string.IsNullOrEmpty(c.AtmosphereProcessorCabledBatteryEmptyHint()))
+                        {
+                            if (!BuiltOrQueued(c, MainGameBuildingId.Kilopower) && c.KilopowerInCargo)
+                                return Card("Kilopower", "Deploy Kilopower Unit");
+                            if (HasSite(c, MainGameBuildingId.Kilopower))
+                                return IsTimePaused() ? TimeBar("Hold bar for Kilopower") : default;
+                            return WorldBldg(MainGameBuildingId.CommandPost, "Right-click Ship: Connect Power");
+                        }
+                        return WorldBldg(MainGameBuildingId.Oxygen, "Right-click: Connect Power");
+                    }
+                    if (!c.HasFinishedMaterialsMine())
+                    {
+                        if (c.MaterialsMineUnderConstruction)
+                            return IsTimePaused() ? TimeBar("Hold bar to build Mine") : default;
+                        if (!c.HasSurveyedMineralsDeposit())
+                            return Card("Survey Team", "Survey for Minerals");
+                        return Card("Deep-Core Mining Laser", "Build Mining Laser");
+                    }
+                    return IsTimePaused() ? TimeBar("Hold bar to advance") : default;
+
+                case 3:
+                    if (c.ShipJobActive || HasSite(c, MainGameBuildingId.Habitat))
+                        return IsTimePaused() ? TimeBar("Hold bar to finish beds") : default;
+                    if (HasReadyCrewQuarters(c))
+                        return WorldBldg(MainGameBuildingId.CommandPost, "Click Ship: Enter & fit beds");
+                    return Card("Habitat", "Build Habitat Dome");
+
+                case 4:
+                    if (!c.SecondIceObjectiveFound)
+                        return Card("Survey Team", "Survey for 2nd ice");
+                    if (c.SecondAquiferConstructionOnNewIce())
+                        return IsTimePaused() ? TimeBar("Hold bar to build 2nd Aquifer") : default;
+                    if (!c.SecondIceDrill())
+                        return Card("Water Ice Aquifer", "Build 2nd Ice Aquifer");
+                    if (!c.PowerBesideOxygen())
+                        return PrologueStormPowerTarget(c);
+                    return IsTimePaused() ? TimeBar("Hold bar to start storm") : default;
+
+                case 5:
+                    if (!c.PowerBesideOxygen())
+                        return PrologueStormPowerTarget(c);
+                    return IsTimePaused() ? TimeBar("Hold bar to ride out storm") : default;
+            }
+            return default;
+        }
+
+        static Target PrologueStormPowerTarget(MainGameColony c)
+        {
+            if (HasSite(c, MainGameBuildingId.WindTurbine) || HasSite(c, MainGameBuildingId.Kilopower))
+                return IsTimePaused() ? TimeBar("Hold bar for storm power") : default;
+            if (c.CountFinished(MainGameBuildingId.WindTurbine) > 0 || c.CountFinished(MainGameBuildingId.Kilopower) > 0)
+                return WorldBldg(MainGameBuildingId.Oxygen, "Right-click: Connect Power");
+            if (c.KilopowerInCargo)
+                return Card("Kilopower", "Deploy Kilopower Unit");
+            return Card("Windmill", "Build Windmill (storm power)");
+        }
+
+        static bool TryGetBuildingWorld(MainGameColony c, MainGameBuildingId id, out Vector3 world)
+        {
+            world = default;
+            var ctrl = MainGameController.Instance;
+            if (ctrl == null || c == null) return false;
+            if (id == MainGameBuildingId.CommandPost)
+            {
+                world = ctrl.CampCameraWorld() + Vector3.up * 5f;
+                return true;
+            }
+            foreach (var t in c.Board.Tiles)
+            {
+                if (t.Building != id || t.Broken) continue;
+                if (ctrl.TryGetCell(t.Index, out var cell))
+                {
+                    world = ColonyTileGrid.CellToWorldOnGround(cell) + Vector3.up * 3.5f;
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        static bool ProjectWorldToSafeScreen(Vector3 world, out Vector2 screen)
+        {
+            screen = default;
+            var cam = Camera.main;
+            if (cam == null) return false;
+            Vector3 sp = cam.WorldToScreenPoint(world);
+            float sw = Screen.width, sh = Screen.height;
+            if (sp.z <= 0f)
+            {
+                sp.x = sw - sp.x;
+                sp.y = 150f;
+            }
+            screen = new Vector2(
+                Mathf.Clamp(sp.x, 64f, sw - 64f),
+                Mathf.Clamp(sp.y, 150f, sh - 90f));
+            return true;
+        }
 
         static Target Choose(MainGameColony c)
         {
@@ -385,6 +559,41 @@ namespace GameDevTV.RTS.UI
                 CurrentTargetLabel = "zoned pad for " + t.CardKey;
                 return;
             }
+            if (t.Kind == Kind.SurveyMark)
+            {
+                if (MainGameIceMarkers.Instance == null
+                    || !MainGameIceMarkers.Instance.TryGetNearestSurveyBoardTile(out _, out Vector3 w)) return;
+                if (!ProjectWorldToSafeScreen(w + Vector3.up * 4.5f, out var sp)) return;
+                worldTarget = true;
+                worldTargetScreen = sp;
+                cue = string.IsNullOrEmpty(t.CustomCue) ? "Click yellow ? to survey" : t.CustomCue;
+                CurrentTargetLabel = "survey mark";
+                return;
+            }
+            if (t.Kind == Kind.SurveyConfirm)
+            {
+                var scan = MainGameDroneScan.Instance;
+                var ctrl = MainGameController.Instance;
+                if (scan == null || ctrl == null || scan.LastPaintedTileIndex < 0) return;
+                if (!ctrl.TryGetCell(scan.LastPaintedTileIndex, out var cell)) return;
+                Vector3 w = ColonyTileGrid.CellToWorldOnGround(cell) + Vector3.up * 4.85f;
+                if (!ProjectWorldToSafeScreen(w, out var sp)) return;
+                worldTarget = true;
+                worldTargetScreen = sp;
+                cue = string.IsNullOrEmpty(t.CustomCue) ? "Click OK to launch survey" : t.CustomCue;
+                CurrentTargetLabel = "survey confirm";
+                return;
+            }
+            if (t.Kind == Kind.WorldBuilding)
+            {
+                if (!TryGetBuildingWorld(c, t.Building, out Vector3 w)) return;
+                if (!ProjectWorldToSafeScreen(w, out var sp)) return;
+                worldTarget = true;
+                worldTargetScreen = sp;
+                cue = string.IsNullOrEmpty(t.CustomCue) ? "Click " + t.Building : t.CustomCue;
+                CurrentTargetLabel = "world building " + t.Building;
+                return;
+            }
             if (t.Kind == Kind.RemoteSiteAgeProblem)
             {
                 // HGW-387: on the Planet Map pulse that site's "Go to [Site]" jump; otherwise pulse the Planet Map button.
@@ -419,6 +628,7 @@ namespace GameDevTV.RTS.UI
         static string CueFor(Target t, string label)
         {
             bool arrow = label != null && label.StartsWith("arrow");
+            if (!arrow && !string.IsNullOrEmpty(t.CustomCue)) return t.CustomCue;
             switch (t.Kind)
             {
                 case Kind.HandCard:
@@ -495,6 +705,18 @@ namespace GameDevTV.RTS.UI
                     CurrentTargetLabel = rt != null ? "sector " + t.Sector : "";
                     return rt;
                 }
+                case Kind.TimeBar:
+                {
+                    var rt = MainGameHUD.Instance?.GuideTimelineRect;
+                    CurrentTargetLabel = rt != null ? "timeline bar" : "";
+                    return rt;
+                }
+                case Kind.ShipInteriorAction:
+                {
+                    var rt = MainGameShipView3D.GuideActionRect;
+                    CurrentTargetLabel = rt != null ? "ship interior action" : "";
+                    return rt;
+                }
             }
             return null;
         }
@@ -538,6 +760,30 @@ namespace GameDevTV.RTS.UI
                     // HGW-387: closed map -> open it on that site; open map -> jump straight to the site.
                     if (!MainGamePlanetMapUI.IsShowing) MainGamePlanetMapUI.OpenAt(t.Sector);
                     else MainGameSiteAgeProblemUI.JumpToSite(t.Sector);
+                    break;
+                case Kind.SurveyMark:
+                    MainGameIceMarkers.Instance?.FlyCameraToNearestSurveyTarget(pulseMarker: true);
+                    break;
+                case Kind.SurveyConfirm:
+                {
+                    var scan = MainGameDroneScan.Instance;
+                    var ctrl = MainGameController.Instance;
+                    if (scan != null && ctrl != null && scan.LastPaintedTileIndex >= 0
+                        && ctrl.TryGetCell(scan.LastPaintedTileIndex, out var cell))
+                        PlayerInput.FocusCameraOnWorldPosition(ColonyTileGrid.CellToWorldOnGround(cell) + Vector3.up * 4.85f);
+                    break;
+                }
+                case Kind.WorldBuilding:
+                    if (t.Building == MainGameBuildingId.CommandPost && colony.MainGameStep == 3)
+                        MainGameStarshipInteriorUI.Open();
+                    else if (TryGetBuildingWorld(colony, t.Building, out Vector3 bw))
+                        PlayerInput.FocusCameraOnWorldPosition(bw);
+                    break;
+                case Kind.TimeBar:
+                    MainGameHUD.Instance?.ShowNote(new System.Collections.Generic.List<string>
+                    {
+                        "Hold the bottom timeline bar (or hold Space) to run time."
+                    });
                     break;
             }
         }
@@ -641,6 +887,13 @@ namespace GameDevTV.RTS.UI
                 side = 4;
                 pos = new Vector2(frameTr.x - w * 0.5f - 14f, c.y);
             }
+            else if (shown.Kind == Kind.TimeBar && !worldTarget)
+            {
+                // Sit above the left side of the timeline bar so it never overlaps the centered DO THIS bar or card hand.
+                side = 0;
+                float tx = Mathf.Clamp(sw * 0.16f, w * 0.5f + 16f, Mathf.Max(w * 0.5f + 16f, sw * 0.28f));
+                pos = new Vector2(tx, frameTr.y + gap + h * 0.5f);
+            }
             else if (handTarget)
             {
                 // Always above the hand so the pill never covers cards or the DO THIS bar.
@@ -672,7 +925,7 @@ namespace GameDevTV.RTS.UI
             Vector2 pp;
             switch (side)
             {
-                case 0: pp = new Vector2(Mathf.Clamp(c.x, pos.x - w * 0.5f + 12f, pos.x + w * 0.5f - 12f), pos.y - h * 0.5f); break;
+                case 0: pp = new Vector2(shown.Kind == Kind.TimeBar ? pos.x : Mathf.Clamp(c.x, pos.x - w * 0.5f + 12f, pos.x + w * 0.5f - 12f), pos.y - h * 0.5f); break;
                 case 1: pp = new Vector2(Mathf.Clamp(c.x, pos.x - w * 0.5f + 12f, pos.x + w * 0.5f - 12f), pos.y + h * 0.5f); break;
                 case 2: pp = new Vector2(pos.x - w * 0.5f, pos.y); break;
                 case 4: pp = pos; break; // inside the research row: no pointer needed

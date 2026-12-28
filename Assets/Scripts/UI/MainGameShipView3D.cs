@@ -118,6 +118,7 @@ namespace GameDevTV.RTS.UI
         /// <summary>t559u: colony camera before entering; Exit / Esc puts it back instead of staying zoomed on the hull.</summary>
         static PlayerInput.MainGameCameraPose savedColonyCamera;
         public static bool HasSavedColonyCamera => savedColonyCamera.Valid;
+        public static RectTransform GuideActionRect => Instance != null && IsOpen && Instance.actionBtn != null && Instance.actionBtn.gameObject.activeInHierarchy && Instance.actionBtn.interactable ? (RectTransform)Instance.actionBtn.transform : null;
 
         static MainGameColony Colony => MainGameController.Instance != null ? MainGameController.Instance.Colony : TestColony;
 

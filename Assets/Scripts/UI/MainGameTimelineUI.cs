@@ -97,6 +97,7 @@ namespace GameDevTV.RTS.UI
         };
         public bool Holding => holding;
         public double HoldTargetAbsolute => holdTargetAbs;
+        public RectTransform GuideRect => root;
 
         public static MainGameTimelineUI Build(Transform hudRoot)
         {
