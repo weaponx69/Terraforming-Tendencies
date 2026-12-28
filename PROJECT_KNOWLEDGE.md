@@ -2806,3 +2806,15 @@ Display only: awards, goal order, unlocks and research locks unchanged. Slice 2 
 - Verified 0 compile errors (hgw compile) and isolated Play mode on copies of slot_13 (Age I), slot_15 (Age III), and slot_16 (Age IV): 0 console errors, 0 pink shaders, active rotor spin confirmed, real saves untouched.
 
 - **Age I → Age II Terraforming Gate (APPROVED, Brian 2026-12-28):** `EraGateMet(MarsEra.IndustrialOutposts)` in `MainGameCivilization.cs` requires Population ≥ 50, Founded Sites ≥ 2, at least one Greenhouse Gas Factory or Remote Warming Rig online (`HasWarmingFacilityOnline()`), Planet Temperature ≥ −50°C, and Planet Atmosphere ≥ 0.015 atm (zero overlap with Age II → III's −25°C / 0.062 atm Armstrong gate).
+
+### FP2-Style Predetermined Zoned Placement Pads (Approved, Brian 2026-12-28)
+- **Goal:** Replace chaotic free tile placement with Frostpunk 2-style predetermined, well-organized zoned placement pads around each colony site / Command Post so playing a building card lights up organized spots for that zone and clicking a lit pad builds cleanly with zero crowding or clipping.
+- **Zoned Layout (`Assets/Scripts/MainGame/MainGameZonedPlacementPads.cs`):**
+  - **Living & Civic Zone (Green/Teal, NW quadrant):** Habitats, Modular Habitat Domes, Solar Greenhouses, Urban Green Commons, Science Labs, Waste Recyclers, Outdoor Farms.
+  - **Power & Wind Zone (Gold/Amber, NE quadrant):** Solar Arrays and Wind Turbines with wide 2-cell (7.5 m × 8.66 m) clearance so rotors never clip neighbors.
+  - **Industry & Terraforming Zone (Blue-Steel, SW quadrant):** Atmosphere Processors, Regolith Processors, CO₂ Collectors, Sabatier Plants, GHG Factories, Moderate Heaters, Water Pumps.
+  - **Reactor Safety Zone (Orange-Red, SE quadrant):** Kilopower Units, Small Nuclear Reactors, and Colony Reactors placed outside exclusion/caution radii clear of Living Quarters and the Starship.
+  - **Resource Deposit Pads (Cyan):** Water Ice Aquifers snap to valid surveyed ice-adjacent deposit pads; Mine buildings snap to discovered deposit pads.
+  - **Power Cables & Infrastructure:** Stay free on valid corridor/connecting tiles without breaking power-grid rules.
+  - **Expandable Rings & Backward Compatibility:** Rings expand automatically as zones fill across Ages I–V and across every founded colony site; existing buildings in loaded saves remain intact and mark overlapping/adjacent pads occupied.
+- **Interaction:** Selecting a building card lights up only valid unoccupied pads for its zone with pulsing corner-bracket frames; hovering a lit pad snaps and orients the preview ghost neatly toward the camp plaza; clicking off-pad shows a zone prompt instead of placing randomly on raw ground.

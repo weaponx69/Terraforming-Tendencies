@@ -77,6 +77,12 @@ namespace GameDevTV.RTS.Player
             if (BuildingSiteRegistry.IsMineBuilding(building))
                 return TryGetMainGameMinePlacementTile(building, out tileIndex);
 
+            if (MainGameZonedPlacementPads.TryGetBestPad(building, out ZonedPad zonedPad))
+            {
+                tileIndex = zonedPad.TileIndex;
+                return true;
+            }
+
             if (!MainGameCardMap.TryGetMainGameId(building, out var id)
                 || id == MainGameBuildingId.None
                 || id == MainGameBuildingId.CommandPost)
@@ -139,6 +145,12 @@ namespace GameDevTV.RTS.Player
             var ctrl = MainGameController.Instance;
             var colony = ctrl?.Colony;
             if (colony == null) return false;
+
+            if (MainGameZonedPlacementPads.TryGetBestPad(building, out ZonedPad bestZonedPad))
+            {
+                world = bestZonedPad.WorldPos;
+                return true;
+            }
 
             if (BuildingSiteRegistry.IsMineBuilding(building)
                 && DiscoverySystem.TryGetAutoMinePlacement(building, out world, out _))

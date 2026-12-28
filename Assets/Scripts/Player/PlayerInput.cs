@@ -207,12 +207,36 @@ namespace GameDevTV.RTS.Player
         /// <summary>True while a building card ghost is on the map. Escape cancels it instead of opening pause.</summary>
         public static bool PlacementGhostActive { get; private set; }
 
+        private Vector2Int? hoveredZonedPadCell;
+
         /// <summary>Item 50: world position of the building placement ghost (drives the square grid overlay).</summary>
         public static bool TryGetPlacementGhostPosition(out Vector3 position)
         {
             position = default;
             if (!PlacementGhostActive || Instance == null || Instance.ghostInstance == null) return false;
             position = Instance.ghostInstance.transform.position;
+            return true;
+        }
+
+        /// <summary>Building card currently armed for placement in the player hand.</summary>
+        public static bool TryGetActivePlacementCard(out BuildingSO building)
+        {
+            building = null;
+            if (!PlacementGhostActive || Instance == null) return false;
+            if (Instance.activeCommand is BuildBuildingCommand bbc && bbc.HandIndex >= 0 && bbc.Building != null)
+            {
+                building = bbc.Building;
+                return true;
+            }
+            return false;
+        }
+
+        /// <summary>Predetermined zoned pad cell currently hovered by the placement ghost.</summary>
+        public static bool TryGetHoveredZonedPad(out Vector2Int cell)
+        {
+            cell = default;
+            if (!PlacementGhostActive || Instance == null || !Instance.hoveredZonedPadCell.HasValue) return false;
+            cell = Instance.hoveredZonedPadCell.Value;
             return true;
         }
 
@@ -1849,7 +1873,42 @@ namespace GameDevTV.RTS.Player
             }
 
             Vector3 snapTarget = ColonyTileGrid.ApplyGroundY(hitPos.Value);
+            bool zonedCardActive = false;
+            bool onLitZonedPad = false;
+            PlacementZone activeZonedPadZone = PlacementZone.None;
+            float zonedFacingYaw = 0f;
+            BuildBuildingCommand zonedBbc = activeCommand as BuildBuildingCommand;
             if (MainGameController.IsActive
+                && cardTilePlace
+                && zonedBbc != null
+                && zonedBbc.Building != null
+                && MainGameZonedPlacementPads.IsZonedCard(zonedBbc.Building, out activeZonedPadZone, out _))
+            {
+                zonedCardActive = true;
+                if (MainGameZonedPlacementPads.TryFindHoveredPad(
+                        zonedBbc.Building, hitPos.Value, stickyAtFrameStart, out ZonedPad hoveredPad))
+                {
+                    onLitZonedPad = true;
+                    hoveredZonedPadCell = hoveredPad.Cell;
+                    tileGhostStickyCell = hoveredPad.Cell;
+                    snapTarget = hoveredPad.WorldPos;
+                    zonedFacingYaw = hoveredPad.FacingYaw;
+                    joinCount = ColonyTileGrid.CountOrthogonalNeighbors(hoveredPad.Cell, Owner.Player1);
+                }
+                else
+                {
+                    hoveredZonedPadCell = null;
+                    tileGhostStickyCell = null;
+                    snapTarget = ColonyTileGrid.ApplyGroundY(hitPos.Value);
+                }
+            }
+            else
+            {
+                hoveredZonedPadCell = null;
+            }
+
+            if (!zonedCardActive
+                && MainGameController.IsActive
                 && cardTilePlace
                 && activeCommand is BuildBuildingCommand prologueSnapBbc
                 && prologueSnapBbc.Building != null
@@ -1885,7 +1944,8 @@ namespace GameDevTV.RTS.Player
                 }
             }
 
-            if (MainGameController.IsActive
+            if (!zonedCardActive
+                && MainGameController.IsActive
                 && cardTilePlace
                 && activeCommand is BuildBuildingCommand aquiferBbc
                 && aquiferBbc.Building != null
@@ -1943,6 +2003,8 @@ namespace GameDevTV.RTS.Player
 
             // Hard snap to the cell — lerp made occupancy thrash look like a strobing animation.
             ghostInstance.transform.position = snapTarget;
+            if (zonedCardActive && onLitZonedPad)
+                ghostInstance.transform.rotation = Quaternion.Euler(0f, zonedFacingYaw, 0f);
             GameDevTV.RTS.Utilities.ReservedSiteBuildUtility.SeatVisualsOnGround(ghostInstance, 0.04f);
             UpdateTileFootprint(snapTarget, cardTilePlace, joinCount);
 
@@ -2042,6 +2104,22 @@ namespace GameDevTV.RTS.Player
                     string ringNote = colony.ReactorPlacementNote(noteTile, noteId);
                     if (!string.IsNullOrEmpty(ringNote))
                         placementCaption = string.IsNullOrEmpty(placementCaption) ? ringNote : placementCaption + "\n" + ringNote;
+                }
+                if (zonedCardActive)
+                {
+                    string zoneLabel = MainGameZonedPlacementPads.ZoneDisplayName(activeZonedPadZone);
+                    if (!onLitZonedPad)
+                    {
+                        allRestrictionsPass = false;
+                        placementCaption = $"Click a lit {zoneLabel} pad to build.";
+                    }
+                    else if (allRestrictionsPass)
+                    {
+                        string padHint = $"{zoneLabel} pad";
+                        placementCaption = string.IsNullOrEmpty(placementCaption)
+                            ? padHint
+                            : $"{padHint} · {placementCaption}";
+                    }
                 }
                 if (allRestrictionsPass)
                 {
@@ -2946,6 +3024,7 @@ namespace GameDevTV.RTS.Player
             HideReactorRings();
             ClearComboHalo();
             tileGhostStickyCell = null;
+            hoveredZonedPadCell = null;
             placementCaption = null;
             lastJoinCount = -1;
             restrictionAgreeFrames = 0;

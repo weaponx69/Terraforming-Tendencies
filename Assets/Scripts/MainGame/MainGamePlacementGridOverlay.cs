@@ -33,7 +33,12 @@ namespace GameDevTV.RTS.MainGame
 
         public static void Tick()
         {
-            if (!MainGameController.IsActive || !PlayerInput.TryGetPlacementGhostPosition(out Vector3 ghost))
+            if (!MainGameController.IsActive || MainGameZonedPlacementPads.IsOverlayVisible)
+            {
+                Hide();
+                return;
+            }
+            if (!PlayerInput.TryGetPlacementGhostPosition(out Vector3 ghost))
             {
                 Hide();
                 return;

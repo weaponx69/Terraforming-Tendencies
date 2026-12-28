@@ -2075,6 +2075,7 @@ namespace GameDevTV.RTS.MainGame
             MainGamePowerCableVisuals.Tick(this);
             MainGamePressurizedCorridors.Tick();   // Item 50: right-angle connector tubes between pressurized buildings
             MainGameOrganicDistrictVisuals.Tick(); // Visual perimeter organic residential & civic districts
+            MainGameZonedPlacementPads.Tick();     // FP2-style predetermined zoned placement pads
             MainGamePlacementGridOverlay.Tick();   // Item 50: faint square grid while a building ghost is out
 
             // Stacking risk: a play or a quiet shift changed the strain, so hand cards show the new chance.

@@ -311,7 +311,10 @@ namespace GameDevTV.RTS.Commands
                         return;
                     }
 
-                    GameObject cardInstance = Instantiate(Building.Prefab, targetPos, Quaternion.identity);
+                    Quaternion cardRot = prologue && !isCommandPost
+                        ? Quaternion.Euler(0f, GameDevTV.RTS.MainGame.MainGameZonedPlacementPads.GetPadFacingYaw(targetPos), 0f)
+                        : Quaternion.identity;
+                    GameObject cardInstance = Instantiate(Building.Prefab, targetPos, cardRot);
                     if (cardInstance.TryGetComponent(out BaseBuilding cardBuilding))
                     {
                         if (prologue && !isCommandPost)
