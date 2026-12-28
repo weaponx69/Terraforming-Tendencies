@@ -2552,6 +2552,25 @@ namespace GameDevTV.RTS.MainGame
                 CheckWarmingDeadline(log);
                 CheckTerraformMilestones(log);
 
+                // HGW-399: camp trouble pops up and its contract deadline counts down through skipped years too.
+                ClearSiteTroubleEvent();
+                AdvanceSiteTroubleDays(step * MainGameWorksData.DaysPerYear);
+                var troubleNow = LastSiteTroubleEvent;
+                if (ContractCancelled)
+                {
+                    stopReason = ContractMessage;
+                    break;
+                }
+                if (troubleNow.Kind == 1 || troubleNow.Kind == 2)
+                {
+                    string tCamp = troubleNow.Site >= 0 && troubleNow.Site < PlanetSectors.Count ? PlanetSectors[troubleNow.Site].Def.Name : "a camp";
+                    stopReason = troubleNow.Kind == 2
+                        ? $"{tCamp} trouble deadline critical - {Mathf.CeilToInt(troubleNow.DaysLeft)} days left before contract cancelled"
+                        : $"Camp trouble at {tCamp}: {SiteAgeProblemTitle(troubleNow.ProblemId)} - {Mathf.CeilToInt(troubleNow.DaysLeft)} days left before contract cancelled";
+                    ClearSiteTroubleEvent();
+                    break;
+                }
+
                 // HGW-342: outpost crises (raids, unrest, life-support emergencies), round events, petitions and rival
                 // contests advance with the skipped years; stop early so the player can intercede.
                 AdvanceOutpostCrisisHours(step * MainGameWorksData.HoursPerYear * 0.035f); // ~1 review per 2.5-3 yrs during multi-year skips so +5 Yr does not break every 0.25 yr

@@ -408,6 +408,8 @@ namespace GameDevTV.RTS.MainGame
             CheckWarmingDeadline(log);
             CheckTerraformMilestones(log);
             EnsureSiteAgeProblems();
+            ClearSiteTroubleEvent();
+            AdvanceSiteTroubleDays(days); // HGW-399: random camp trouble popups + contract deadline countdowns
             AdvanceOutpostCrisisHours(stepYears * MainGameWorksData.HoursPerYear * 0.035f);
             EvaluateAllSiteEventTriggers();
 
@@ -546,6 +548,29 @@ namespace GameDevTV.RTS.MainGame
                     SectorIndex = ActiveCampIndex,
                     ActionLabel = "Drop into Colony"
                 };
+                return true;
+            }
+
+            var troubleEvt = LastSiteTroubleEvent;
+            if (troubleEvt.Kind == 1 || troubleEvt.Kind == 2)
+            {
+                string camp = troubleEvt.Site >= 0 && troubleEvt.Site < planetSectors.Count ? planetSectors[troubleEvt.Site].Def.Name : "Colony";
+                string trouble = SiteAgeProblemTitle(troubleEvt.ProblemId);
+                int left = Mathf.Max(0, Mathf.CeilToInt(troubleEvt.DaysLeft));
+                bool critical = troubleEvt.Kind == 2;
+                string more = troubleEvt.Count > 1 ? $" (+{troubleEvt.Count - 1} more camp{(troubleEvt.Count > 2 ? "s" : "")})" : "";
+                pauseEvent = new MainGameGeoscapeEvent
+                {
+                    Kind = MainGameGeoscapeEventKind.SiteAgeProblem,
+                    Header = critical ? "TROUBLE DEADLINE CRITICAL" : "CAMP TROUBLE",
+                    Title = $"{camp}: {trouble}{more}",
+                    Detail = critical
+                        ? $"Only {left} days left before the contract is cancelled. Drop into {camp} and resolve it on site."
+                        : $"New trouble at {camp}. {left} days left before the contract is cancelled. Drop into {camp} and resolve it on site.",
+                    SectorIndex = troubleEvt.Site,
+                    ActionLabel = $"Drop into {camp}"
+                };
+                ClearSiteTroubleEvent();
                 return true;
             }
 

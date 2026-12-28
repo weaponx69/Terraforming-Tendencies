@@ -307,7 +307,9 @@ namespace GameDevTV.RTS.UI
                 if (!show) continue;
                 badges[i].transform.SetAsLastSibling();
                 jumpButtons[i].transform.SetAsLastSibling();
-                badgeTexts[i].text = MainGameUiText.SanitizeForTmp($"! AGE {MainGameColony.AgeRoman(p.age)}: {MainGameColony.SiteAgeProblemTitle(p.problemId).ToUpperInvariant()}");
+                int dLeft = c.SiteTroubleDaysLeft(p);
+                badgeTexts[i].text = MainGameUiText.SanitizeForTmp($"TROUBLE · {dLeft}d · {MainGameColony.SiteAgeProblemTitle(p.problemId).ToUpperInvariant()}");
+                badgeTexts[i].color = c.SiteTroubleIsCritical(p) ? new Color(1f, 1f, 1f, 1f) : new Color(1f, 0.93f, 0.78f, 1f);
                 string here = i == c.ActiveCampIndex ? " (you are here)" : "";
                 jumpLabels[i].text = MainGameUiText.SanitizeForTmp($"Go to {c.SiteDisplayName(i)}{here}");
                 jumpButtons[i].GetComponent<Image>().color = Color.Lerp(GoGreen, new Color(0.25f, 0.8f, 0.45f, 1f), pulse);
@@ -339,7 +341,18 @@ namespace GameDevTV.RTS.UI
             float pulse = 0.7f + 0.3f * Mathf.Sin(Time.unscaledTime * 5f);
             foreach (var b in badges)
                 if (b != null && b.gameObject.activeSelf)
-                    b.GetComponent<Image>().color = new Color(AlertRed.r, AlertRed.g * pulse + 0.05f, AlertRed.b * pulse + 0.05f, 1f);
+                {
+                    // HGW-399: under 15 days left the badge turns urgent bright red and pulses faster.
+                    int idx = badges.IndexOf(b);
+                    var cc = Colony;
+                    var bp = cc != null && idx >= 0 && idx < cc.PlanetSectors.Count ? cc.ActiveSiteAgeProblem(idx) : null;
+                    if (cc != null && cc.SiteTroubleIsCritical(bp))
+                    {
+                        float fast = 0.6f + 0.4f * Mathf.Sin(Time.unscaledTime * 9f);
+                        b.GetComponent<Image>().color = new Color(1f, 0.08f + 0.12f * fast, 0.06f, 1f);
+                    }
+                    else b.GetComponent<Image>().color = new Color(AlertRed.r, AlertRed.g * pulse + 0.05f, AlertRed.b * pulse + 0.05f, 1f);
+                }
         }
 
         public void Refresh()
@@ -364,8 +377,11 @@ namespace GameDevTV.RTS.UI
                 c.TryGetRemoteSiteAgeProblem(out rs, out rp);
                 bannerSite = rs;
                 string name = c.SiteDisplayName(rs);
+                int rLeft = c.SiteTroubleDaysLeft(rp);
+                bool rCrit = c.SiteTroubleIsCritical(rp);
                 bannerTitle.text = MainGameUiText.SanitizeForTmp($"SITE PROBLEM AT {name.ToUpperInvariant()} — {MainGameColony.SiteAgeProblemTitle(rp.problemId).ToUpperInvariant()}");
-                bannerSub.text = MainGameUiText.SanitizeForTmp($"Age {MainGameColony.AgeRoman(rp.age)} problem · open the Planet Map or go there and resolve it on site");
+                bannerSub.text = MainGameUiText.SanitizeForTmp($"Age {MainGameColony.AgeRoman(rp.age)} problem · {rLeft} days left before contract cancelled · go there and resolve it on site");
+                bannerSub.color = rCrit ? new Color(1f, 0.28f, 0.22f, 1f) : new Color(0.9f, 0.93f, 1f, 1f);
                 bannerGoLabel.text = MainGameUiText.SanitizeForTmp("GO TO " + name.ToUpperInvariant());
                 // Sit below the Cross-Site Crisis Alert Banner when that one is showing.
                 bool crisisBanner = false;
@@ -389,7 +405,9 @@ namespace GameDevTV.RTS.UI
                 onsiteSite = c.ActiveCampIndex;
                 string name = c.SiteDisplayName(c.ActiveCampIndex);
                 onsiteTitle.text = MainGameUiText.SanitizeForTmp($"SITE PROBLEM — {name.ToUpperInvariant()}\nAGE {MainGameColony.AgeRoman(here.age)}: {MainGameColony.SiteAgeProblemTitle(here.problemId).ToUpperInvariant()}");
-                onsiteBody.text = MainGameUiText.SanitizeForTmp($"{c.SiteAgeProblemDetail(here)}\n<color=#FFD67A>On-site fix:</color> {c.SiteAgeProblemFix(here)}");
+                int hLeft = c.SiteTroubleDaysLeft(here);
+                string hCol = c.SiteTroubleIsCritical(here) ? "#FF3B30" : "#FFB347";
+                onsiteBody.text = MainGameUiText.SanitizeForTmp($"<color={hCol}><b>{hLeft} days left before contract cancelled</b></color>\n{c.SiteAgeProblemDetail(here)}\n<color=#FFD67A>On-site fix:</color> {c.SiteAgeProblemFix(here)}");
             }
             if (onsite.gameObject.activeSelf != showOnsite) onsite.gameObject.SetActive(showOnsite);
 

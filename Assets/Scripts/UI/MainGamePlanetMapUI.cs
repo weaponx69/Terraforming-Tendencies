@@ -1096,6 +1096,7 @@ namespace GameDevTV.RTS.UI
             if (c == null) return;
             bool ok = nextEvent ? c.TrySkipToNextEvent(out string summary) : c.TryAdvanceTimeSkip(years, out summary);
             MainGameHUD.Instance?.ShowNote(new List<string> { summary });
+            if (c.ContractCancelled) MainGameController.Instance?.TryTriggerMainGameContractGameOver();
             if (ok) MainGameTimeLapse.RecordPlay();
             Refresh();
         }
@@ -2291,6 +2292,9 @@ namespace GameDevTV.RTS.UI
                     activeGeoscapeEvent = evt;
                     ShowGeoscapeEventBanner(evt);
                 }
+                // HGW-399: an expired camp trouble deadline runs the real Contract Cancelled end-of-run flow.
+                if (c.ContractCancelled)
+                    MainGameController.Instance?.TryTriggerMainGameContractGameOver();
                 Refresh();
                 RefreshGeoscapeUi(c);
                 return;

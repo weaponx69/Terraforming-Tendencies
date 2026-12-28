@@ -19,6 +19,29 @@ namespace GameDevTV.RTS.MainGame
         public bool resolved;
         public int raisedYear;
         public int resolvedYear;
+        // HGW-399: timed camp trouble. pending = scheduled but not yet popped on the globe (spawnInDays counts down
+        // with Geoscape time). Active (popped, unresolved) trouble counts remainingDays down to its contract deadline.
+        public bool pending;
+        public float spawnInDays;
+        public float remainingDays;
+        public float totalDays;
+        /// <summary>False on older saves: an active problem without a saved deadline gets a fresh full deadline.</summary>
+        public bool deadlineSet;
+        public bool criticalWarned;
+        /// <summary>Recurrence index at this site (0 = the Age's first problem).</summary>
+        public int wave;
+    }
+
+    /// <summary>HGW-399: a camp trouble clock event raised while Geoscape / skipped time advances.</summary>
+    public struct MainGameSiteTroubleEvent
+    {
+        /// <summary>0 none, 1 trouble popped up, 2 crossed the critical threshold, 3 deadline expired (contract cancelled).</summary>
+        public int Kind;
+        public int Site;
+        public int ProblemId;
+        public int Age;
+        public float DaysLeft;
+        public int Count;
     }
 
     /// <summary>
@@ -131,17 +154,23 @@ namespace GameDevTV.RTS.MainGame
                 int from = any ? lastAge + 1 : era;
                 for (int a = from; a <= era; a++)
                 {
+                    // HGW-399: new Age problems are scheduled and pop up at a random Geoscape time with a deadline.
+                    int wave = SiteTroubleWaveCount(i);
+                    float delay = wave == 0 ? TroubleRand(i, a, 15f, 70f) : TroubleRand(i, a + 3, 20f, 90f);
                     siteAgeProblems.Add(new MainGameSiteAgeProblemSave
                     {
                         siteIndex = i,
                         age = a,
                         problemId = SiteAgeProblemGroup(i) * 5 + a,
                         resolved = false,
-                        raisedYear = Year
+                        raisedYear = Year,
+                        pending = true,
+                        spawnInDays = delay,
+                        wave = wave
                     });
-                    Note($"[{SiteDisplayName(i)}] Age {AgeRoman(a)} site problem: {SiteAgeProblemTitle(SiteAgeProblemGroup(i) * 5 + a)}. Go to {SiteDisplayName(i)} to resolve it.");
                 }
             }
+            EnsureSiteTroubleSchedule();
         }
 
         /// <summary>Oldest unresolved Age problem at a founded site, or null.</summary>
@@ -152,7 +181,7 @@ namespace GameDevTV.RTS.MainGame
             for (int k = 0; k < siteAgeProblems.Count; k++)
             {
                 var p = siteAgeProblems[k];
-                if (p.siteIndex != site || p.resolved) continue;
+                if (p.siteIndex != site || p.resolved || p.pending) continue;
                 if (best == null || p.age < best.age) best = p;
             }
             return best;
@@ -196,8 +225,211 @@ namespace GameDevTV.RTS.MainGame
             }
             p.resolved = true;
             p.resolvedYear = Year;
+            p.remainingDays = 0f; // HGW-399: resolving clears the contract deadline timer.
             message = $"[{SiteDisplayName(site)}] {SiteAgeProblemTitle(p.problemId)} resolved (Age {AgeRoman(p.age)}).";
             Note(message);
+            EnsureSiteTroubleSchedule(); // HGW-399: schedule the next random trouble at this camp after a cooldown.
+            return true;
+        }
+
+        // ── HGW-399: random multi-camp trouble with contract-cancellation deadlines ──
+        // Brian 2026-12-28: "trouble markers pop up at every camp at random times on the map so you can see everything
+        // at once and give it a time limit to take care of it before the contract is cancelled."
+        // Deadlines are fair real-day windows (no scope compression): 90 Mars days in Age I down to 50 in Age V.
+        public const float SiteTroubleCriticalDays = 14f;
+
+        public static float SiteTroubleDeadlineDays(int age) => Mathf.Clamp(age, 0, 4) switch
+        {
+            0 => 90f,
+            1 => 80f,
+            2 => 70f,
+            3 => 60f,
+            _ => 50f
+        };
+
+        MainGameSiteTroubleEvent siteTroubleEvent;
+        int siteTroubleScheduleSerial;
+        /// <summary>Last camp trouble clock event (popup / critical / expired) raised by the latest time advance.</summary>
+        public MainGameSiteTroubleEvent LastSiteTroubleEvent => siteTroubleEvent;
+        public void ClearSiteTroubleEvent() => siteTroubleEvent = default;
+
+        static float TroubleRand(int site, int salt, float min, float max)
+        {
+            // Stable per (site, salt) spread plus runtime jitter so camps pop at different, unpredictable times.
+            float h = Mathf.Abs(Mathf.Sin((site + 1) * 12.9898f + (salt + 1) * 78.233f) * 43758.5453f) % 1f;
+            float j = UnityEngine.Random.value;
+            return Mathf.Lerp(min, max, Mathf.Clamp01(0.55f * h + 0.45f * j));
+        }
+
+        bool SiteHasPendingTrouble(int site)
+        {
+            for (int k = 0; k < siteAgeProblems.Count; k++)
+                if (siteAgeProblems[k].siteIndex == site && siteAgeProblems[k].pending && !siteAgeProblems[k].resolved) return true;
+            return false;
+        }
+
+        int SiteTroubleWaveCount(int site)
+        {
+            int n = 0;
+            for (int k = 0; k < siteAgeProblems.Count; k++)
+                if (siteAgeProblems[k].siteIndex == site) n++;
+            return n;
+        }
+
+        void ArmSiteTroubleDeadline(MainGameSiteAgeProblemSave p)
+        {
+            p.totalDays = SiteTroubleDeadlineDays(p.age);
+            p.remainingDays = p.totalDays;
+            p.deadlineSet = true;
+            p.criticalWarned = false;
+        }
+
+        void ScheduleSiteTrouble(int site, int age, float delayDays)
+        {
+            int wave = SiteTroubleWaveCount(site);
+            int group = SiteAgeProblemGroup(site);
+            // Recurrences rotate through the site's biome catalog so the same camp doesn't always repeat one fault.
+            int problemId = group * 5 + ((Mathf.Clamp(age, 0, 4) + wave) % 5);
+            siteAgeProblems.Add(new MainGameSiteAgeProblemSave
+            {
+                siteIndex = site,
+                age = age,
+                problemId = problemId,
+                resolved = false,
+                raisedYear = Year,
+                pending = true,
+                spawnInDays = Mathf.Max(1f, delayDays),
+                wave = wave
+            });
+            siteTroubleScheduleSerial++;
+        }
+
+        /// <summary>
+        /// HGW-399: every founded camp keeps a scheduled (pending) trouble whenever it has no active one, so trouble
+        /// pops up at random Geoscape times at every camp, and recurs after a cooldown once resolved.
+        /// Older saves' already-active problems stay active and get a fresh full deadline.
+        /// </summary>
+        public void EnsureSiteTroubleSchedule()
+        {
+            if (!TerraformChapterActive || ContractCancelled || PlanetSectors == null) return;
+            int era = Mathf.Clamp((int)CurrentEra, 0, 4);
+            for (int k = 0; k < siteAgeProblems.Count; k++)
+            {
+                var p = siteAgeProblems[k];
+                if (p.resolved || p.pending) continue;
+                if (!p.deadlineSet || p.totalDays <= 0f) ArmSiteTroubleDeadline(p);
+            }
+            for (int i = 0; i < PlanetSectors.Count && i < MainGamePlanetData.Sectors.Length; i++)
+            {
+                if (!PlanetSectors[i].Founded) continue;
+                if (ActiveSiteAgeProblem(i) != null || SiteHasPendingTrouble(i)) continue;
+                int wave = SiteTroubleWaveCount(i);
+                // First trouble at a camp: random within the next ~15-70 Mars days. After a fix: cooldown + random gap.
+                float delay = wave == 0
+                    ? TroubleRand(i, era, 15f, 70f)
+                    : 120f + TroubleRand(i, wave * 7 + era, 30f, 150f);
+                ScheduleSiteTrouble(i, era, delay);
+            }
+        }
+
+        void PopSiteTrouble(MainGameSiteAgeProblemSave p)
+        {
+            p.pending = false;
+            p.spawnInDays = 0f;
+            p.raisedYear = Year;
+            ArmSiteTroubleDeadline(p);
+            Note($"[{SiteDisplayName(p.siteIndex)}] Camp trouble: {SiteAgeProblemTitle(p.problemId)}. Resolve it on site within {Mathf.CeilToInt(p.totalDays)} days or the contract is cancelled.");
+        }
+
+        void RaiseSiteTroubleEvent(int kind, MainGameSiteAgeProblemSave p)
+        {
+            if (kind < siteTroubleEvent.Kind) { siteTroubleEvent.Count++; return; }
+            int count = siteTroubleEvent.Kind == kind ? siteTroubleEvent.Count + 1 : 1;
+            siteTroubleEvent = new MainGameSiteTroubleEvent
+            {
+                Kind = kind, Site = p.siteIndex, ProblemId = p.problemId, Age = p.age,
+                DaysLeft = Mathf.Max(0f, p.remainingDays), Count = count
+            };
+        }
+
+        /// <summary>
+        /// Advance camp trouble clocks by real days (Geoscape scanning or a Time Skip). Pops scheduled trouble,
+        /// counts active deadlines down, flags the critical threshold once, and cancels the contract if any
+        /// camp's deadline expires unresolved. Processed in small slices so ordering stays correct on long steps.
+        /// </summary>
+        public void AdvanceSiteTroubleDays(float days)
+        {
+            if (days <= 0f || !TerraformChapterActive || ContractCancelled) return;
+            EnsureSiteAgeProblems();
+            EnsureSiteTroubleSchedule();
+            float left = days;
+            int guard = 0;
+            while (left > 1e-4f && !ContractCancelled && guard++ < 200000)
+            {
+                float step = Mathf.Min(1f, left);
+                left -= step;
+                for (int k = 0; k < siteAgeProblems.Count; k++)
+                {
+                    var p = siteAgeProblems[k];
+                    if (p.resolved) continue;
+                    if (p.siteIndex < 0 || p.siteIndex >= PlanetSectors.Count || !PlanetSectors[p.siteIndex].Founded) continue;
+                    if (p.pending)
+                    {
+                        p.spawnInDays -= step;
+                        if (p.spawnInDays <= 0f)
+                        {
+                            PopSiteTrouble(p);
+                            RaiseSiteTroubleEvent(1, p);
+                        }
+                        continue;
+                    }
+                    if (!p.deadlineSet) ArmSiteTroubleDeadline(p);
+                    float before = p.remainingDays;
+                    p.remainingDays = Mathf.Max(0f, p.remainingDays - step);
+                    if (p.remainingDays <= 0f)
+                    {
+                        RaiseSiteTroubleEvent(3, p);
+                        string camp = SiteDisplayName(p.siteIndex);
+                        CancelContract($"The corporation cancelled the contract. {camp} left '{SiteAgeProblemTitle(p.problemId)}' unresolved past its {Mathf.CeilToInt(p.totalDays)}-day deadline.");
+                        Note(ContractMessage);
+                        break;
+                    }
+                    if (!p.criticalWarned && before > SiteTroubleCriticalDays && p.remainingDays <= SiteTroubleCriticalDays)
+                    {
+                        p.criticalWarned = true;
+                        RaiseSiteTroubleEvent(2, p);
+                    }
+                }
+            }
+        }
+
+        /// <summary>Whole days left before this active trouble cancels the contract.</summary>
+        public int SiteTroubleDaysLeft(MainGameSiteAgeProblemSave p) => p == null ? 0 : Mathf.Max(0, Mathf.CeilToInt(p.remainingDays));
+
+        public bool SiteTroubleIsCritical(MainGameSiteAgeProblemSave p) => p != null && !p.pending && !p.resolved && p.remainingDays < 15f;
+
+        /// <summary>Debug/verification: pop a scheduled trouble at a site right now (or schedule and pop one).</summary>
+        public bool DebugPopSiteTrouble(int site)
+        {
+            if (site < 0 || site >= PlanetSectors.Count || !PlanetSectors[site].Founded) return false;
+            if (ActiveSiteAgeProblem(site) != null) return true;
+            EnsureSiteTroubleSchedule();
+            for (int k = 0; k < siteAgeProblems.Count; k++)
+            {
+                var p = siteAgeProblems[k];
+                if (p.siteIndex == site && p.pending && !p.resolved) { PopSiteTrouble(p); return true; }
+            }
+            return false;
+        }
+
+        /// <summary>Debug/verification: set an active trouble's remaining days.</summary>
+        public bool DebugSetSiteTroubleDaysLeft(int site, float days)
+        {
+            var p = ActiveSiteAgeProblem(site);
+            if (p == null) return false;
+            if (!p.deadlineSet) ArmSiteTroubleDeadline(p);
+            p.remainingDays = Mathf.Clamp(days, 0f, p.totalDays);
+            p.criticalWarned = p.remainingDays <= SiteTroubleCriticalDays;
             return true;
         }
 
@@ -211,7 +443,9 @@ namespace GameDevTV.RTS.MainGame
                 s.siteAgeProblems.Add(new MainGameSiteAgeProblemSave
                 {
                     siteIndex = p.siteIndex, age = p.age, problemId = p.problemId,
-                    resolved = p.resolved, raisedYear = p.raisedYear, resolvedYear = p.resolvedYear
+                    resolved = p.resolved, raisedYear = p.raisedYear, resolvedYear = p.resolvedYear,
+                    pending = p.pending, spawnInDays = p.spawnInDays, remainingDays = p.remainingDays,
+                    totalDays = p.totalDays, deadlineSet = p.deadlineSet, criticalWarned = p.criticalWarned, wave = p.wave
                 });
         }
 
