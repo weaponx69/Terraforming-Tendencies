@@ -1998,7 +1998,8 @@ namespace GameDevTV.RTS.UI
             {
                 string a = haveIron >= iron ? "#8CFFA0" : "#FF9A7A";
                 string b = haveMats >= mats ? "#8CFFA0" : "#FF9A7A";
-                SetAction(3, $"Build {name}\n<size=80%>Iron <color={a}>{haveIron}/{iron}</color>  -  Mats <color={b}>{haveMats}/{mats}</color></size>", ActionAmber, false);
+                // HGW-404 (Brian t2059u): stay clickable when Iron/Materials are short so the click shows why instead of doing nothing.
+                SetAction(3, $"Build {name}\n<size=80%>Iron <color={a}>{haveIron}/{iron}</color>  -  Mats <color={b}>{haveMats}/{mats}</color></size>", ActionAmber, true);
             }
         }
 
@@ -2057,6 +2058,12 @@ namespace GameDevTV.RTS.UI
         public RectTransform GuideOpenButton => openButton != null && openButton.activeInHierarchy ? (RectTransform)openButton.transform : null;
         /// <summary>HGW-401: Close map / Return to Colony button for walkthrough handoff once Materials are ready.</summary>
         public RectTransform GuideCloseButton => closeMapBtn != null && closeMapBtn.gameObject.activeInHierarchy ? (RectTransform)closeMapBtn.transform : null;
+        /// <summary>HGW-404 (Brian t2059u): guide callout "Build Pressurized Rover" runs the same build (or shows why it cannot) as the step button.</summary>
+        public void GuidePressBuildRover()
+        {
+            if (stepAction == 3 && stepBuildVehicle != MainGameVehicle.None) OnStepAction();
+        }
+
         public RectTransform GuideBuildRoverButton =>
             stepActionButton != null && stepAction == 3 && stepBuildVehicle == MainGameVehicle.PressurizedRover
             && stepActionButton.gameObject.activeInHierarchy ? (RectTransform)stepActionButton.transform : null;

@@ -832,8 +832,11 @@ namespace GameDevTV.RTS.UI
                     if (!MainGameResearchPickerUI.IsOpen) MainGameResearchPickerUI.Instance?.Open();
                     break;
                 case Kind.PlanetMapButton:
+                    if (!MainGamePlanetMapUI.IsShowing) MainGamePlanetMapUI.Open();
+                    break;
                 case Kind.MapBuildRover:
                     if (!MainGamePlanetMapUI.IsShowing) MainGamePlanetMapUI.Open();
+                    else MainGamePlanetMapUI.Instance?.GuidePressBuildRover();
                     break;
                 case Kind.MapSector:
                 case Kind.MapFound:
