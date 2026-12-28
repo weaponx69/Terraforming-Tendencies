@@ -2432,6 +2432,16 @@ namespace GameDevTV.RTS.UI
             var c = Colony;
             if (c == null) return;
             c.EnsureGlobeAnomalies();
+            if (MainGameObjectiveBoxUI.NeedsIronForRover(c))
+            {
+                var ironAnomaly = MainGameObjectiveBoxUI.FindIronAnomaly(c);
+                if (ironAnomaly != null)
+                {
+                    SelectAnomaly(ironAnomaly.id);
+                    RefreshGeoscapeUi(c);
+                    return;
+                }
+            }
             MainGameGlobeAnomalySave best = null;
             foreach (var a in c.GlobeAnomalies)
             {

@@ -516,7 +516,23 @@ namespace GameDevTV.RTS.UI
                     return AffordOrMaterialsGuide(c, Card("Regolith Processor"), MainGameBuildingId.RegolithProcessor, "Regolith Processor");
 
                 if (r.IsUnlocked(MainGameResearchId.PressurizedRover) && c.FoundedCampCount < 2)
+                {
+                    if (!c.HasRover)
+                    {
+                        if (c.GetStock(MainGameResourceId.Iron) < MainGameMobilityData.RoverIronCost)
+                        {
+                            int need = MainGameMobilityData.RoverIronCost - c.GetStock(MainGameResourceId.Iron);
+                            if (MainGamePlanetMapUI.IsShowing)
+                                return new Target { Kind = Kind.GeoscapeAction, CustomCue = MainGameObjectiveBoxUI.IronGuideText(c), CardKey = "Pressurized Rover" };
+                            if (MainGameObjectiveBoxUI.CanGuideIronExtractor(c))
+                                return Card(MainGameObjectiveBoxUI.IronCardKey, $"Build Iron Ore Extractor — need {need} more Iron for Pressurized Rover");
+                            return new Target { Kind = Kind.AdvanceGlobe, CustomCue = MainGameObjectiveBoxUI.IronGuideText(c), CardKey = "Pressurized Rover" };
+                        }
+                        if (c.GetStock(MainGameResourceId.Minerals) < MainGameMobilityData.RoverMaterialsCost)
+                            return MaterialsGuide(c, "Pressurized Rover", MainGameMobilityData.RoverMaterialsCost);
+                    }
                     return PlanetMapTarget(c);
+                }
 
                 if (r.IsUnlocked(MainGameResearchId.GreenhouseGasFactories)
                     && c.ActiveGhgFactoryCount == 0 && c.GhgFactorySitesCount == 0 && c.GhgFactoryBuiltCount == 0)

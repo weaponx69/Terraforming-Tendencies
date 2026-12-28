@@ -329,8 +329,35 @@ namespace GameDevTV.RTS.UI
         public int BannerSite => banner != null && banner.gameObject.activeSelf ? bannerSite : -1;
         public bool OnsitePanelVisible => onsite != null && onsite.gameObject.activeSelf;
 
+        const float OnsiteDefaultTop = -150f;
+        const float OnsiteObjectiveGap = 12f;
+
+        // Keep the on-site trouble card just below the Objective Box; restore its original spot when that box is hidden.
+        void LayoutOnsite()
+        {
+            if (onsite == null) return;
+            float top = OnsiteDefaultTop;
+            if (MainGameObjectiveBoxUI.TryGetVisibleBounds(out Vector3 bl, out Vector3 tr))
+            {
+                var parent = onsite.parent as RectTransform;
+                if (parent != null)
+                {
+                    float bottom = parent.InverseTransformPoint(bl).y;
+                    float scale = canvas != null ? Mathf.Max(0.01f, canvas.scaleFactor) : 1f;
+                    float objectiveScale = MainGameObjectiveBoxUI.Instance.CanvasScale;
+                    // Account for both panels' outlines (1.5 px and 2.5 px).
+                    float gap = OnsiteObjectiveGap + 2.5f + 1.5f * objectiveScale / scale;
+                    float below = bottom - parent.rect.yMax - gap;
+                    top = Mathf.Min(OnsiteDefaultTop, below);
+                }
+            }
+            if (Mathf.Abs(onsite.anchoredPosition.y - top) > 0.01f)
+                onsite.anchoredPosition = new Vector2(onsite.anchoredPosition.x, top);
+        }
+
         void LateUpdate()
         {
+            LayoutOnsite();
             if (Time.unscaledTime < nextTick) { PulseBadges(); return; }
             nextTick = Time.unscaledTime + 0.25f;
             Refresh();
@@ -410,6 +437,7 @@ namespace GameDevTV.RTS.UI
                 onsiteBody.text = MainGameUiText.SanitizeForTmp($"<color={hCol}><b>{hLeft} days left before contract cancelled</b></color>\n{c.SiteAgeProblemDetail(here)}\n<color=#FFD67A>On-site fix:</color> {c.SiteAgeProblemFix(here)}");
             }
             if (onsite.gameObject.activeSelf != showOnsite) onsite.gameObject.SetActive(showOnsite);
+            LayoutOnsite();
 
             RefreshMap(c);
             PulseBadges();

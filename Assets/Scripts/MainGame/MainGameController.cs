@@ -483,6 +483,7 @@ namespace GameDevTV.RTS.MainGame
             if (Colony == null) return;
             Colony.HullBlocked = null;
             if (!GameDevTV.RTS.Units.StarshipCommandPostMesh.UseStarship) return;
+            Colony.StarshipBuildingClearanceBlocked = IsStarshipBuildingClearanceBlocked;
             var cp = GameDevTV.RTS.Units.StarshipCommandPostMesh.FindCommandPost();
             if (cp == null) return;
             GameDevTV.RTS.Units.StarshipCommandPostMesh.CollectHullCells(cp, hullCells);
@@ -502,13 +503,59 @@ namespace GameDevTV.RTS.MainGame
             return starshipClearanceCells.Contains(indexToCell[tile]);
         }
 
+        Transform clearanceCommandPost;
+
+        public bool IsTooCloseToStarshipForPowerDistrict(Vector3 world)
+        {
+            if (!GameDevTV.RTS.Units.StarshipCommandPostMesh.UseStarship || Colony == null) return false;
+            Transform cp = CurrentClearanceCommandPost();
+            return cp != null && GameDevTV.RTS.Units.StarshipCommandPostMesh.PowerDistrictTooClose(cp, world);
+        }
+
+        Transform CurrentClearanceCommandPost()
+        {
+            Transform cp = commandPostVisual != null ? commandPostVisual.transform : clearanceCommandPost;
+            if (cp == null || !GameDevTV.RTS.Units.StarshipCommandPostMesh.HasSeatedShip(cp))
+            {
+                if (clearanceCommandPost != null && GameDevTV.RTS.Units.StarshipCommandPostMesh.HasSeatedShip(clearanceCommandPost))
+                    return clearanceCommandPost;
+                return null;
+            }
+            return cp;
+        }
+
+        /// <summary>Live Starship clearance for a world position; follows the ship if it is rebuilt or reseated.</summary>
+        public bool IsTooCloseToStarship(Vector3 world, bool windTurbine)
+        {
+            if (!GameDevTV.RTS.Units.StarshipCommandPostMesh.UseStarship || Colony == null) return false;
+            Transform cp = commandPostVisual != null ? commandPostVisual.transform : clearanceCommandPost;
+            if (cp == null || !GameDevTV.RTS.Units.StarshipCommandPostMesh.HasSeatedShip(cp))
+            {
+                if (clearanceCommandPost != null && GameDevTV.RTS.Units.StarshipCommandPostMesh.HasSeatedShip(clearanceCommandPost))
+                    cp = clearanceCommandPost;
+                else return false;
+            }
+            return GameDevTV.RTS.Units.StarshipCommandPostMesh.FullFootprintOverlapsShip(cp, world, windTurbine);
+        }
+
+        bool IsStarshipBuildingClearanceBlocked(int tile, MainGameBuildingId id)
+        {
+            if (tile <= 0 || tile >= indexToCell.Count || Colony == null) return false;
+            if (id == MainGameBuildingId.PowerCable || id == MainGameBuildingId.CommandPost) return false;
+            Vector3 world = ColonyTileGrid.CellToWorld(indexToCell[tile], 0f);
+            return IsTooCloseToStarship(world, id == MainGameBuildingId.WindTurbine);
+        }
+
         void RefreshStarshipClearanceTiles()
         {
             starshipClearanceCells.Clear();
             if (Colony == null) return;
             Colony.StarshipClearanceBlocked = null;
+            Colony.StarshipBuildingClearanceBlocked = null;
             if (!GameDevTV.RTS.Units.StarshipCommandPostMesh.UseStarship) return;
+            Colony.StarshipBuildingClearanceBlocked = IsStarshipBuildingClearanceBlocked;
             var cp = GameDevTV.RTS.Units.StarshipCommandPostMesh.FindCommandPost();
+            clearanceCommandPost = cp;
             if (cp == null) return;
             GameDevTV.RTS.Units.StarshipCommandPostMesh.CollectBuildClearanceCells(cp, starshipClearanceCells);
             if (starshipClearanceCells.Count > 0) Colony.StarshipClearanceBlocked = IsStarshipClearanceBlocked;

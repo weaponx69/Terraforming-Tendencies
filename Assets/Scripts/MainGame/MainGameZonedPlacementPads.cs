@@ -43,6 +43,7 @@ namespace GameDevTV.RTS.MainGame
     /// </summary>
     public static class MainGameZonedPlacementPads
     {
+        const int PowerDistrictStart = 4;
         public const float PadSnapRadius = 3.25f;
         public const float PadHoldRadius = 4.35f;
         const int MaxVisiblePads = 14;
@@ -286,12 +287,13 @@ namespace GameDevTV.RTS.MainGame
             CollectOccupiedCells(ctrl, colony);
 
             if (zone == PlacementZone.ResourceDeposit)
-            {
                 CollectDepositPads(ctrl, colony, building, id, homeCell);
-                return cachedPads;
-            }
+            else
+                CollectQuadrantPads(ctrl, colony, id, zone, homeCell, homeTile);
 
-            CollectQuadrantPads(ctrl, colony, id, zone, homeCell, homeTile);
+            bool wind = id == MainGameBuildingId.WindTurbine || WindTurbineMeshBuilder.IsWindBuilding(building);
+            cachedPads.RemoveAll(p => ctrl.IsTooCloseToStarship(ColonyTileGrid.CellToWorld(p.Cell, 0f), wind)
+                || ctrl.IsTooCloseToStarship(p.WorldPos, wind));
             return cachedPads;
         }
 
@@ -382,7 +384,8 @@ namespace GameDevTV.RTS.MainGame
                     signC = -1; signR = +1; minC = 2; minR = 2;
                     break;
                 case PlacementZone.PowerWind:
-                    signC = +1; signR = +1; minC = 2; minR = 2;
+                    // Brian t2068u: dedicated Power & Wind district, farther out from the Starship.
+                    signC = +1; signR = +1; minC = PowerDistrictStart; minR = PowerDistrictStart;
                     break;
                 case PlacementZone.IndustryTerraforming:
                     signC = -1; signR = -1; minC = 2; minR = 2;
@@ -442,6 +445,9 @@ namespace GameDevTV.RTS.MainGame
 
             Vector3 world = ColonyTileGrid.CellToWorldOnHighestGround(cell);
             if (!ctrl.TryGetTileIndex(world, out int tileIndex)) return;
+            if (ctrl.IsTooCloseToStarship(ColonyTileGrid.CellToWorld(cell, 0f), id == MainGameBuildingId.WindTurbine)) return;
+            if (zone == PlacementZone.PowerWind
+                && ctrl.IsTooCloseToStarshipForPowerDistrict(ColonyTileGrid.CellToWorld(cell, 0f))) return;
 
             var tile = colony.Board.At(tileIndex);
             if (tile.Feature == MainGameFeature.Ice || tile.Feature == MainGameFeature.Glacier)

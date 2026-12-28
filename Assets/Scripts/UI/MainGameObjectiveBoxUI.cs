@@ -258,6 +258,7 @@ namespace GameDevTV.RTS.UI
             public bool NeedsMaterials;
             public bool Research;
             public bool GlobeGoal;
+            public bool IronGuide;
             public string Plain;
         }
 
@@ -274,6 +275,38 @@ namespace GameDevTV.RTS.UI
             {
                 case MarsEra.FrontierLanding: t = AgeOne(c, m); break;
                 default: t = LaterAge(c, m); break;
+            }
+            if (RoverPending(c))
+            {
+                bool earlier = !BuiltOrQueued(c, MainGameBuildingId.WasteRecycler)
+                    || !(c.ScienceLabCount > 0 || BuiltOrQueued(c, MainGameBuildingId.ScienceLab))
+                    || (!BuiltOrQueued(c, MainGameBuildingId.RegolithProcessor) && ResearchDone(c, MainGameResearchId.RegolithProcessing));
+                if (!earlier)
+                {
+                    int iron = c.GetStock(MainGameResourceId.Iron);
+                    if (NeedsIronForRover(c))
+                    {
+                        string ironText = IronGuideText(c);
+                        if (!globe && CanGuideIronExtractor(c))
+                        {
+                            int need = MainGameMobilityData.RoverIronCost - iron;
+                            t = new Task { Phase = 2, Name = "Build Iron Ore Extractor", CardKey = IronCardKey,
+                                Plain = $"Need {need} more Iron for Pressurized Rover — Build Iron Ore Extractor on a surveyed Iron deposit" };
+                        }
+                        else t = new Task { Phase = 2, Name = ironText, Plain = ironText, GlobeGoal = true, IronGuide = true };
+                    }
+                    else if (iron >= MainGameMobilityData.RoverIronCost
+                        && c.GetStock(MainGameResourceId.Minerals) >= MainGameMobilityData.RoverMaterialsCost)
+                    {
+                        t = new Task { Phase = 2, Name = "Build Pressurized Rover", Plain = "Build Pressurized Rover (10 Iron + 20 Mat ready)", GlobeGoal = true };
+                    }
+                    else if (iron >= MainGameMobilityData.RoverIronCost)
+                    {
+                        int need = MainGameMobilityData.RoverMaterialsCost - c.GetStock(MainGameResourceId.Minerals);
+                        string text = $"Need {need} more Materials for Pressurized Rover — Advance Time on Globe";
+                        t = new Task { Phase = 2, Name = text, Plain = text, GlobeGoal = true };
+                    }
+                }
             }
             _ = era;
             m.ActivePhase = Mathf.Clamp(t.Phase, 0, 2);
@@ -315,6 +348,19 @@ namespace GameDevTV.RTS.UI
                 return m;
             }
 
+            if (globe && t.IronGuide)
+            {
+                if (scanning) { m.Act = Action.None; m.Button = ""; }
+                else if (scan != null) { m.Act = Action.ContinueScan; m.Button = "Continue Scan"; }
+                else if (FindIronAnomaly(c) != null) { m.Act = Action.ScanAnomaly; m.Button = "Scan ? Anomaly"; }
+                else if (CanGuideIronExtractor(c))
+                {
+                    m.Act = Action.ReturnToCamp; m.Button = "Return to Camp"; m.CardKey = IronCardKey;
+                }
+                else { m.Act = Action.None; m.Button = ""; }
+                return m;
+            }
+
             if (globe)
             {
                 if (t.NeedsMaterials && !shortMats)
@@ -344,6 +390,11 @@ namespace GameDevTV.RTS.UI
                 return m;
             }
 
+            if (t.CardKey == IronCardKey && !t.NeedsMaterials)
+            {
+                m.Act = Action.BuildCard; m.Button = "Build " + IronCardKey; m.CardKey = IronCardKey;
+                return m;
+            }
             if (t.Research) { m.Act = Action.OpenResearch; m.Button = "Open Research"; }
             else if (shortMats) { m.Act = Action.GoToGlobe; m.Button = "Go to Globe"; }
             else if (t.NeedsMaterials) { m.Act = Action.BuildCard; m.Button = "Build " + t.CardKey; m.CardKey = t.CardKey; }
@@ -443,6 +494,86 @@ namespace GameDevTV.RTS.UI
             return new Task { Phase = phase, Name = goal, Plain = goal, GlobeGoal = true };
         }
 
+        // ── Iron before the Pressurized Rover (display + navigation only) ──
+        public const string IronCardKey = "Iron Ore Extractor";
+
+        public static bool RoverPending(MainGameColony c) =>
+            c != null && c.TerraformChapterActive && c.CurrentEra == MarsEra.FrontierLanding
+            && ResearchDone(c, MainGameResearchId.PressurizedRover)
+            && !c.HasRover && c.FoundedCampCount < 2;
+
+        public static bool NeedsIronForRover(MainGameColony c)
+        {
+            if (!RoverPending(c) || c.GetStock(MainGameResourceId.Iron) >= MainGameMobilityData.RoverIronCost) return false;
+            // The Regolith Processor still comes first when it is unlocked and not built or queued.
+            if (ResearchDone(c, MainGameResearchId.RegolithProcessing)
+                && !BuiltOrQueued(c, MainGameBuildingId.RegolithProcessor)) return false;
+            return true;
+        }
+
+        static float ironCheckAt = -1f;
+        static MainGameColony ironCheckColony;
+        static int ironCheckCamp = -1;
+        static bool ironCheckResult;
+
+        public static bool CanGuideIronExtractor(MainGameColony c)
+        {
+            if (c == null || c.GetStock(MainGameResourceId.Minerals) < MainGameData.MineMineralCost) return false;
+            if (ironCheckColony == c && ironCheckCamp == c.ActiveCampIndex
+                && Time.unscaledTime >= ironCheckAt && Time.unscaledTime < ironCheckAt + 0.25f)
+                return ironCheckResult;
+            ironCheckColony = c;
+            ironCheckCamp = c.ActiveCampIndex;
+            ironCheckAt = Time.unscaledTime;
+            ironCheckResult = false;
+            var deck = GameDevTV.RTS.Player.CardDeckController.Instance;
+            if (deck == null) return false;
+            foreach (var card in deck.Hand)
+            {
+                if (card is GameDevTV.RTS.Player.UnlockBuildingCardSO u && u.cardName == IronCardKey && u.buildingToUnlock != null)
+                {
+                    ironCheckResult = MainGameZonedPlacementPads.GetValidPads(u.buildingToUnlock).Count > 0;
+                    break;
+                }
+            }
+            return ironCheckResult;
+        }
+
+        // Only the timed Orbital Salvage opportunity grants Iron directly; regular Ore Veins reveal a deposit.
+        public static bool AnomalyGivesIron(MainGameGlobeAnomalySave a) =>
+            a != null && a.isTimedOpportunity && a.id != null && a.id.StartsWith("opp_salvage", StringComparison.Ordinal);
+
+        public static MainGameGlobeAnomalySave FindIronAnomaly(MainGameColony c)
+        {
+            if (c == null) return null;
+            MainGameGlobeAnomalySave best = null;
+            int bestRank = int.MaxValue;
+            foreach (var a in c.GlobeAnomalies)
+            {
+                if (a == null || a.completed || a.expired) continue;
+                int rank;
+                if (AnomalyGivesIron(a)) rank = 0;
+                else if (!a.isTimedOpportunity && a.AnomalyType == MainGameGlobeAnomalyType.OreVein) rank = 2;
+                else continue;
+                if (a.sectorIndex != c.ActiveCampIndex) rank++;
+                if (rank < bestRank) { best = a; bestRank = rank; }
+            }
+            return best;
+        }
+
+        public static string IronGuideText(MainGameColony c)
+        {
+            int need = Mathf.Max(0, MainGameMobilityData.RoverIronCost - c.GetStock(MainGameResourceId.Iron));
+            string prefix = $"Need {need} more Iron for Pressurized Rover — ";
+            if (AnomalyGivesIron(FindIronAnomaly(c)))
+                return prefix + "Scan Orbital Salvage ! (+40 Iron) or Advance Time";
+            if (c.CountFinished(MainGameBuildingId.RegolithProcessor) > 0)
+                return prefix + "Advance Time on Globe for Regolith Processor Iron";
+            if (BuiltOrQueued(c, MainGameBuildingId.RegolithProcessor))
+                return prefix + "Advance Time on Globe to finish and run Regolith Processor";
+            return prefix + "Advance Time on Globe or build an Iron Ore Extractor";
+        }
+
         // ── Actions ─────────────────────────────────────────────────────────────
 
         void OnAction()
@@ -497,6 +628,21 @@ namespace GameDevTV.RTS.UI
             }
             if (MainGamePlanetMapUI.IsShowing) MainGamePlanetMapUI.Instance.Close();
         }
+
+        /// <summary>World-space bottom of the visible Objective Box (overlay canvas), for panels stacked below it.</summary>
+        public static bool TryGetVisibleBounds(out Vector3 bottomLeft, out Vector3 topRight)
+        {
+            bottomLeft = topRight = Vector3.zero;
+            var i = Instance;
+            if (i == null || i.box == null || !i.box.activeInHierarchy || i.boxRt == null) return false;
+            var corners = new Vector3[4];
+            i.boxRt.GetWorldCorners(corners);
+            bottomLeft = corners[0];
+            topRight = corners[2];
+            return true;
+        }
+
+        public float CanvasScale => canvas != null ? canvas.scaleFactor : 1f;
 
         /// <summary>Verification: current rendered text.</summary>
         public string DebugSummary => box == null ? "nobox" : $"shown={box.activeSelf} pos={boxRt.anchoredPosition} line='{(lineText != null ? lineText.text : "")}' btn='{(actionBtn != null && actionBtn.gameObject.activeSelf ? actionLabel.text : "")}' phases='{pillText[0]?.text}|{pillText[1]?.text}|{pillText[2]?.text}'";

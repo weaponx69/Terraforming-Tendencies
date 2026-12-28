@@ -50,6 +50,22 @@ namespace GameDevTV.RTS.Commands
             return point;
         }
 
+        string StarshipPlacementBlock(Vector3 world)
+        {
+            if (!GameDevTV.RTS.MainGame.MainGameController.IsActive || Building == null) return null;
+            if (BuildingSiteRegistry.IsCommandPostBuilding(Building)) return null;
+            var ctrl = GameDevTV.RTS.MainGame.MainGameController.Instance;
+            if (ctrl == null) return null;
+            bool mapped = GameDevTV.RTS.MainGame.MainGameCardMap.TryGetMainGameId(Building, out var id);
+            if (mapped && id == GameDevTV.RTS.MainGame.MainGameBuildingId.PowerCable) return null;
+            bool wind = (mapped && id == GameDevTV.RTS.MainGame.MainGameBuildingId.WindTurbine)
+                || WindTurbineMeshBuilder.IsWindBuilding(Building);
+            Vector3 center = ColonyTileGrid.CellToWorld(ColonyTileGrid.WorldToCell(world), 0f);
+            if (!ctrl.IsTooCloseToStarship(center, wind) && !ctrl.IsTooCloseToStarship(world, wind)) return null;
+            return wind ? GameDevTV.RTS.MainGame.MainGameColony.StarshipWindClearanceReason
+                        : GameDevTV.RTS.MainGame.MainGameColony.StarshipClearanceReason;
+        }
+
         public override bool CanHandle(CommandContext context)
         {
             // If the commandable itself is a builder and is already building, abort
@@ -113,6 +129,7 @@ namespace GameDevTV.RTS.Commands
                     && !BuildingSiteRegistry.IsCommandPostBuilding(Building)
                     && GameDevTV.RTS.Utilities.SectorColonization.IsReservedCommandPostTile(targetPos))
                     return false;
+                if (StarshipPlacementBlock(targetPos) != null) return false;
                 // MainGame uses ice-range / deposit rules, not Acts sector-feature geology.
                 if (!prologue
                     && DiscoverySystem.TryGetRequiredSectorFeature(Building, out _)
@@ -308,6 +325,13 @@ namespace GameDevTV.RTS.Commands
                         ExplorationManager.NotifyPlacementFailed(
                             $"Need {need} Materials to place {Building.Name}.",
                             targetPos);
+                        return;
+                    }
+
+                    string starshipBlock = StarshipPlacementBlock(targetPos);
+                    if (starshipBlock != null)
+                    {
+                        ExplorationManager.NotifyPlacementFailed(starshipBlock, targetPos);
                         return;
                     }
 
@@ -587,6 +611,8 @@ namespace GameDevTV.RTS.Commands
         public string ExplainCardPlacementFailure(Vector3 point, Owner owner)
         {
             if (Building == null) return "No building on this card.";
+            string starshipBlock = StarshipPlacementBlock(ColonyTileGrid.SnapForPlacement(point, owner, out _));
+            if (starshipBlock != null) return starshipBlock;
 
             bool prologue = GameDevTV.RTS.MainGame.MainGameController.IsActive;
             bool colonyActs = ColonyActManager.Instance != null;

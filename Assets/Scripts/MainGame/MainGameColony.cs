@@ -522,6 +522,9 @@ namespace GameDevTV.RTS.MainGame
         /// ship (never saved). Only gates new placement; buildings already standing or under construction are untouched.
         /// </summary>
         public Func<int, bool> StarshipClearanceBlocked;
+        /// <summary>Live, building-specific Starship clearance (Wind Turbines need room for their full rotor sweep).</summary>
+        public Func<int, MainGameBuildingId, bool> StarshipBuildingClearanceBlocked;
+        public const string StarshipWindClearanceReason = "Too close to the Starship — leave room for the Wind Turbine tower and blades.";
         public const string StarshipClearanceReason = "Too close to the Starship — leave room for the scaffolding.";
 
         public bool Preview(int tile, MainGameBuildingId id, out string reason) =>
@@ -559,6 +562,11 @@ namespace GameDevTV.RTS.MainGame
             if (StarshipClearanceBlocked != null && StarshipClearanceBlocked(tile))
             {
                 reason = StarshipClearanceReason;
+                return false;
+            }
+            if (StarshipBuildingClearanceBlocked != null && StarshipBuildingClearanceBlocked(tile, id))
+            {
+                reason = id == MainGameBuildingId.WindTurbine ? StarshipWindClearanceReason : StarshipClearanceReason;
                 return false;
             }
             if (id == MainGameBuildingId.Kilopower && !KilopowerInCargo && !assumeKilopowerPacked)

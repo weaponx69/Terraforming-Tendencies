@@ -647,6 +647,45 @@ namespace GameDevTV.RTS.Units
                 }
         }
 
+        /// <summary>Full elongated Starship envelope, including the nose, engines, flaps and crew lift (ship metres).</summary>
+        public const float FullEnvelopeHalfWidthMeters = 8.7f;
+        /// <summary>Main hull half-width, including its outer chines (ship metres).</summary>
+        public const float FullHullHalfWidthMeters = 4.85f;
+        /// <summary>Largest Wind Turbine rotor sweep plus hub offset (Age V scale 1.05); also covers the tower base.</summary>
+        public const float WindTurbineSweepWorld = 3.5f;
+        public const float WindTurbineClearanceWorld = WindTurbineSweepWorld + BuildClearanceMarginWorld;
+
+        /// <summary>
+        /// Live check against the currently seated Starship. The whole length of the hull is treated as one rectangle,
+        /// so neither a building base nor a Wind Turbine's rotating blades can overlap any part of it.
+        /// </summary>
+        public static bool FullFootprintOverlapsShip(Transform cp, Vector3 buildingWorld, bool windTurbine)
+        {
+            var f = Frame(cp);
+            if (cp == null || f == null || f == cp) return false;
+            Vector3 m = ToShip(f, buildingWorld);
+            float scale = WorldPerShipMeter(f);
+            float halfWidth = windTurbine ? FullEnvelopeHalfWidthMeters : FullHullHalfWidthMeters;
+            float radius = windTurbine ? WindTurbineClearanceWorld : BuildHalfExtentWorld;
+            float dx = Mathf.Max(AftX - 1.8f - m.x, 0f, m.x - (TipX + 0.8f));
+            float dz = Mathf.Max(Mathf.Abs(m.z) - halfWidth, 0f);
+            return (dx * dx + dz * dz) * scale * scale <= radius * radius;
+        }
+
+        /// <summary>Extra separation for the dedicated Power & Wind district: 10 world units (25 m) from the full envelope.</summary>
+        public const float PowerDistrictClearanceWorld = 10f;
+
+        public static bool PowerDistrictTooClose(Transform cp, Vector3 world)
+        {
+            var f = Frame(cp);
+            if (cp == null || f == null || f == cp) return false;
+            Vector3 m = ToShip(f, world);
+            float scale = WorldPerShipMeter(f);
+            float dx = Mathf.Max(AftX - 1.8f - m.x, 0f, m.x - (TipX + 0.8f));
+            float dz = Mathf.Max(Mathf.Abs(m.z) - FullEnvelopeHalfWidthMeters, 0f);
+            return (dx * dx + dz * dz) * scale * scale < PowerDistrictClearanceWorld * PowerDistrictClearanceWorld;
+        }
+
         /// <summary>A cell is "under the hull" when its centre is within this many world units of the hull footprint.</summary>
         public const float HullBlockMarginWorld = 0.3f;
 
