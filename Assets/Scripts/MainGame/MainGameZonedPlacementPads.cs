@@ -389,10 +389,13 @@ namespace GameDevTV.RTS.MainGame
                     break;
                 case PlacementZone.ReactorSafety:
                     signC = +1; signR = -1;
-                    int ex = MainGameColony.ReactorExclusionTiles(id);
-                    // Start well outside the exclusion ring so reactors never endanger Living Quarters or Starship.
-                    minC = Math.Max(4, ex);
-                    minR = Math.Max(4, ex - 2);
+                    // Brian 2026-12-28: every reactor pad must sit strictly outside BOTH the red exclusion halo
+                    // and the yellow caution halo of the Starship and of Living & Civic pads. Start past the
+                    // yellow caution radius (Kilopower 6, Small Reactor 8, Colony Reactor 10).
+                    int cautionStart = MainGameColony.ReactorCautionTiles(id);
+                    if ((cautionStart & 1) != 0) cautionStart++;
+                    minC = Math.Max(6, cautionStart);
+                    minR = minC;
                     break;
                 default:
                     return;
@@ -447,32 +450,94 @@ namespace GameDevTV.RTS.MainGame
             if (!colony.Preview(tileIndex, id, out _))
                 return;
 
-            // Extra reactor safety check: prefer pads with zero caution penalty to existing homes/workers.
-            bool hasCautionPenalty = false;
-            if (zone == PlacementZone.ReactorSafety)
-            {
-                int caution = MainGameColony.ReactorCautionTiles(id);
-                if (homeTile >= 0 && colony.Dist(tileIndex, homeTile) < MainGameColony.ReactorExclusionTiles(id))
-                    return;
-                for (int i = 0; i < colony.Board.Tiles.Count; i++)
-                {
-                    var t = colony.Board.Tiles[i];
-                    if (t.Building == MainGameBuildingId.Habitat || t.Building == MainGameBuildingId.Commons)
-                    {
-                        if (colony.Dist(tileIndex, i) <= caution)
-                        {
-                            hasCautionPenalty = true;
-                            break;
-                        }
-                    }
-                }
-            }
+            // Brian 2026-12-28: never light a reactor pad inside the red or yellow halo of the Starship,
+            // any resident building, or any predetermined Living & Civic pad. Never light a Living & Civic
+            // pad inside an already-placed reactor's red or yellow halo. These are hard rejects, not fallbacks.
+            if (zone == PlacementZone.ReactorSafety
+                && !ReactorPadClearOfResidentHalos(ctrl, colony, id, cell, homeCell, homeTile))
+                return;
+            if (zone == PlacementZone.LivingCivic
+                && !LivingPadClearOfExistingReactorHalos(ctrl, colony, cell))
+                return;
 
             var pad = new ZonedPad(cell, tileIndex, world, zone, ComputeFacingYaw(cell, homeCell));
-            if (hasCautionPenalty || HasAdjacentBuilding(cell))
+            if (HasAdjacentBuilding(cell))
                 fallbackPads.Add(pad);
             else
                 cachedPads.Add(pad);
+        }
+
+        static bool IsResidentBuilding(MainGameBuildingId id) =>
+            id == MainGameBuildingId.CommandPost || GetZone(id) == PlacementZone.LivingCivic;
+
+        /// <summary>Yellow caution halo covers every cell whose hex distance is &lt;= the caution radius.</summary>
+        static bool InsideHalo(Vector2Int a, Vector2Int b, int cautionTiles) =>
+            ColonyTileGrid.HexDistance(a, b) <= cautionTiles;
+
+        static bool ReactorPadClearOfResidentHalos(
+            MainGameController ctrl,
+            MainGameColony colony,
+            MainGameBuildingId reactorId,
+            Vector2Int cell,
+            Vector2Int homeCell,
+            int homeTile)
+        {
+            int caution = MainGameColony.ReactorCautionTiles(reactorId);
+            if (InsideHalo(cell, homeCell, caution))
+                return false;
+            if (homeTile >= 0 && ctrl.TryGetCell(homeTile, out Vector2Int homeRegistered)
+                && InsideHalo(cell, homeRegistered, caution))
+                return false;
+
+            for (int i = 0; i < colony.Board.Tiles.Count; i++)
+            {
+                if (!IsResidentBuilding(colony.Board.Tiles[i].Building)) continue;
+                if (!ctrl.TryGetCell(i, out Vector2Int resident)) continue;
+                if (InsideHalo(cell, resident, caution)) return false;
+            }
+            for (int i = 0; i < colony.Board.Sites.Count; i++)
+            {
+                var s = colony.Board.Sites[i];
+                if (!IsResidentBuilding(s.Id)) continue;
+                if (!ctrl.TryGetCell(s.Tile, out Vector2Int resident)) continue;
+                if (InsideHalo(cell, resident, caution)) return false;
+            }
+
+            int c0 = homeCell.x;
+            int r0 = ColonyTileGrid.AlignedRow(homeCell);
+            for (int ring = 0; ring <= MaxRingExtent; ring += 2)
+            {
+                for (int ac = 2; ac <= 2 + ring; ac += 2)
+                {
+                    int ar = 2 + ring - (ac - 2);
+                    if (ar < 2) continue;
+                    Vector2Int living = FromAligned(c0 - ac, r0 + ar);
+                    if (InsideHalo(cell, living, caution)) return false;
+                }
+            }
+            return true;
+        }
+
+        static bool LivingPadClearOfExistingReactorHalos(
+            MainGameController ctrl,
+            MainGameColony colony,
+            Vector2Int cell)
+        {
+            for (int i = 0; i < colony.Board.Tiles.Count; i++)
+            {
+                var b = colony.Board.Tiles[i].Building;
+                if (!MainGameColony.IsReactor(b)) continue;
+                if (!ctrl.TryGetCell(i, out Vector2Int reactor)) continue;
+                if (InsideHalo(cell, reactor, MainGameColony.ReactorCautionTiles(b))) return false;
+            }
+            for (int i = 0; i < colony.Board.Sites.Count; i++)
+            {
+                var s = colony.Board.Sites[i];
+                if (!MainGameColony.IsReactor(s.Id)) continue;
+                if (!ctrl.TryGetCell(s.Tile, out Vector2Int reactor)) continue;
+                if (InsideHalo(cell, reactor, MainGameColony.ReactorCautionTiles(s.Id))) return false;
+            }
+            return true;
         }
 
         static void SortPadsByDistance(List<ZonedPad> list, Vector2Int anchor)
