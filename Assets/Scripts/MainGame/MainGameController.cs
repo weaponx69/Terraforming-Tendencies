@@ -1709,6 +1709,10 @@ namespace GameDevTV.RTS.MainGame
             finally
             {
                 MainGameSaveSlots.ApplyingSnapshot = false;
+                // HGW-403: if the load failed before the rock rebuild, still make sure the deferred scatter exists.
+                if (PlanetGenerator.Instance != null
+                    && PlanetGenerator.Instance.transform.Find(MartianSurfaceRockScatter.RootName) == null)
+                    PlanetGenerator.Instance.ApplyMainGameRockScatterAfterCampReady();
             }
         }
 

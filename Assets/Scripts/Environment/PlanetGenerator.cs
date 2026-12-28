@@ -340,7 +340,14 @@ namespace GameDevTV.RTS.Environment
                     && !GameDevTV.RTS.MainGame.MainGameController.IsMainGamePlayScene())
                     return;
 
-                MartianSurfaceRockScatter.EnsureBuilt(this);
+                // HGW-403: a pending save load rebuilds the scatter around the loaded camp, so don't build all
+                // 15,360 rocks now only to tear them down and rebuild them a moment later.
+                if (GameDevTV.RTS.MainGame.MainGameSaveSlots.PendingLoad != null
+                    && GameDevTV.RTS.MainGame.MainGameSaveSlots.LoadMayApplyNow
+                    && transform.Find(MartianSurfaceRockScatter.RootName) == null)
+                    Debug.Log("[MartianSurfaceRockScatter] Deferred until the pending save load places the camp.");
+                else
+                    MartianSurfaceRockScatter.EnsureBuilt(this);
                 GroundExistingWorldObjects();
                 if (Application.isPlaying)
                     EnsureWrapStreaming();
@@ -730,6 +737,8 @@ namespace GameDevTV.RTS.Environment
                 public void GeneratePlanet()
                 {
                 if (Config == null) return;
+                var genSw = System.Diagnostics.Stopwatch.StartNew();
+                int surfaceApplied0 = SurfaceApplyCount, surfaceSkipped0 = SurfaceSkipCount;
                 ApplyPatchScaleFromConfig();
 
                 Mesh mesh = new Mesh();
@@ -948,6 +957,8 @@ namespace GameDevTV.RTS.Environment
                 ApplyAuthoredOrGradientSurface();
                 if (ShouldReassertPhotoSurfaceAfterGenerate())
                     StartCoroutine(CoReassertPhotoSurface());
+                genSw.Stop();
+                Debug.Log($"[PlanetGenerator] GeneratePlanet elapsed {genSw.Elapsed.TotalMilliseconds:F0} ms (surface applied {SurfaceApplyCount - surfaceApplied0}x, redundant re-applies skipped {SurfaceSkipCount - surfaceSkipped0}x).");
                 }
 
             static bool ShouldReassertPhotoSurfaceAfterGenerate()
@@ -964,6 +975,30 @@ namespace GameDevTV.RTS.Environment
             ApplyAuthoredOrGradientSurface();
         }
 
+        // HGW-403: one planet generation used to rebuild the HDRP/LayeredLit surface 3x on the main thread.
+        Material appliedLayeredSurface;
+        bool appliedLayeredMainGame;
+        Mesh appliedLayeredMesh;
+        public static int SurfaceApplyCount { get; private set; }
+        public static int SurfaceSkipCount { get; private set; }
+
+        /// <summary>True when the layered PBR surface built earlier is still on the terrain and nothing it depends on changed.</summary>
+        bool LayeredSurfaceStillCurrent(MeshRenderer renderer, bool mainGameSurface)
+        {
+            if (appliedLayeredSurface == null || renderer.sharedMaterial != appliedLayeredSurface) return false;
+            if (appliedLayeredMainGame != mainGameSurface) return false;
+            if (!TryGetComponent<MeshFilter>(out var mf) || mf.sharedMesh != appliedLayeredMesh) return false;
+            for (int i = 0; i < transform.childCount; i++)
+            {
+                Transform child = transform.GetChild(i);
+                if (child == null || !child.name.StartsWith("Terrain Ghost", System.StringComparison.Ordinal))
+                    continue;
+                if (child.TryGetComponent<MeshRenderer>(out var gmr) && gmr.sharedMaterial != appliedLayeredSurface)
+                    return false;
+            }
+            return true;
+        }
+
         /// <summary>URP Lit with AlbedoMap when authored; otherwise height-band gradient.</summary>
         public void ApplyAuthoredOrGradientSurface()
         {
@@ -975,10 +1010,23 @@ namespace GameDevTV.RTS.Environment
                 && (GameDevTV.RTS.MainGame.MainGameController.IsActive
                     || GameDevTV.RTS.MainGame.MainGameController.IsMainGamePlayScene());
 
+            // HGW-403: skip redundant rebuilds while the same layered surface is still installed (same mesh, same mode).
+            if (LayeredSurfaceStillCurrent(renderer, mainGameSurface))
+            {
+                SurfaceSkipCount++;
+                if (Application.isPlaying && GameDevTV.RTS.MainGame.MainGameController.IsActive)
+                    GameDevTV.RTS.MainGame.MainGameGroundVisualTuning.SharpenPlanetTextures();
+                return;
+            }
+
             // HGW-361: Prefer 4-layer height-blended HDRP/LayeredLit PBR terrain surface (Dust/Cliff/Damp+Moss/Grass).
             Material layeredMat = HDRPTerrainSurface.TryBuildLayeredPlanetMaterial(this, mainGameSurface);
             if (layeredMat != null)
             {
+                SurfaceApplyCount++;
+                appliedLayeredSurface = layeredMat;
+                appliedLayeredMainGame = mainGameSurface;
+                appliedLayeredMesh = TryGetComponent<MeshFilter>(out var layeredMf) ? layeredMf.sharedMesh : null;
                 renderer.sharedMaterial = layeredMat;
                 for (int i = 0; i < transform.childCount; i++)
                 {

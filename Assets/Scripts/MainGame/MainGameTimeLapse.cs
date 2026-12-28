@@ -55,7 +55,8 @@ namespace GameDevTV.RTS.MainGame
 
         public Speed CurrentSpeed { get; private set; } = DefaultSpeed;
 
-        /// <summary>HGW-398: Outside the Prologue (Ages I-V), local Colony view is a calm paused Build Mode; time advances on the 3D Mars Globe.</summary>
+        /// <summary>Ages I-V (outside the Prologue): the local Colony view runs at 1x real time with a simple Pause / 1x bar;
+        /// fast-forwarding days and weeks happens on the 3D Mars Globe (HGW-403).</summary>
         public static bool IsGeoscapeBuildModePaused
         {
             get
@@ -416,28 +417,15 @@ namespace GameDevTV.RTS.MainGame
                 ApplyTimeScale();
             }
 
-            // HGW-398: Ages I-V local Colony view stays calmly paused (XCOM 2 Avenger Build Mode).
-            // Time passes on the 3D Mars Globe instead; Prologue keeps its existing local clock.
-            if (IsGeoscapeBuildModePaused)
+            // HGW-403 (Brian t2052u: "Don't pause it. Keep the timeline running."): Ages I-V local Colony view runs
+            // at regular 1x real time alongside the 3D Mars Globe timeline. Fast-forward lives on the Globe, so the
+            // colony clock only ever sits at Pause or 1x here.
+            if (IsGeoscapeBuildModePaused && !jogHeld && !dayStepActive && !jumpActive
+                && CurrentSpeed != Speed.Pause && MultiplierFor(CurrentSpeed) > 1f)
             {
-                GameDelta = 0f;
-                jogHeld = false;
-                jogSource = JogSource.None;
-                jogStopAbs = -1;
-                dayStepPending = false;
-                dayStepActive = false;
-                if (CurrentSpeed != Speed.Pause)
-                {
-                    CurrentSpeed = Speed.Pause;
-                    ApplyTimeScale();
-                    GameDevTV.RTS.UI.MainGameHUD.Instance?.RefreshTimeControls();
-                }
-                else if (Time.timeScale != 0f)
-                {
-                    Time.timeScale = 0f;
-                }
-                WeekProgress01 = Mathf.Clamp01((float)(weekAccum / SecondsPerWeekNormal));
-                return;
+                CurrentSpeed = Speed.Normal;
+                ApplyTimeScale();
+                GameDevTV.RTS.UI.MainGameHUD.Instance?.RefreshTimeControls();
             }
 
             // Week report dismissed but latch stuck — otherwise 1x/2x and the week bar never move.
@@ -681,8 +669,9 @@ namespace GameDevTV.RTS.MainGame
         public void SetSpeed(Speed speed)
         {
             if (runEnded) return;
-            if (IsGeoscapeBuildModePaused && speed != Speed.Pause)
-                speed = Speed.Pause;
+            // HGW-403: Ages I-V colony clock is Pause / 1x only; faster speeds belong to the 3D Mars Globe.
+            if (IsGeoscapeBuildModePaused && speed != Speed.Pause && MultiplierFor(speed) > 1f)
+                speed = Speed.Normal;
             if (dayStepActive)
             {
                 // The player took the clock back (Space / speed button) before the day finished.

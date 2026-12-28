@@ -72,10 +72,13 @@ namespace GameDevTV.RTS.UI
         readonly Dictionary<MainGameTimeLapse.Speed, Button> minimalSpeedButtons = new();
         RectTransform timeSkipRowRt;
         readonly List<Button> timeSkipButtons = new();
-        // HGW-398: Calm Build Mode overlay for Ages I-V (replaces ticking local timeline with Geoscape button).
+        // HGW-403: Simple Ages I-V colony bar: Pause / 1x (colony runs at 1x real time) + OPEN GLOBE (M).
         GameObject buildModeBar;
         TextMeshProUGUI buildModeStatusText;
         TextMeshProUGUI buildModeGlobeBtnLabel;
+        // HGW-403: simple Pause / 1x toggle for the Ages I-V colony clock.
+        Image buildModePauseImg, buildModeRunImg;
+        TextMeshProUGUI buildModePauseLabel, buildModeRunLabel;
         const float TimeSkipRowWidth = 286f;
         RectTransform hoverZone;
         RectMask2D minimalMask;
@@ -103,7 +106,7 @@ namespace GameDevTV.RTS.UI
         public double HoldTargetAbsolute => holdTargetAbs;
         public RectTransform GuideRect => root;
 
-        /// <summary>HGW-400: the Build Mode "ADVANCE TIME ON GLOBE (M)" button, or null when Build Mode is hidden.</summary>
+        /// <summary>HGW-400/403: the Ages I-V "OPEN GLOBE (M)" button, or null when the simple colony bar is hidden.</summary>
         public RectTransform GuideAdvanceTimeOnGlobeRect =>
             buildModeGlobeBtnLabel != null && buildModeGlobeBtnLabel.gameObject.activeInHierarchy
                 ? buildModeGlobeBtnLabel.transform.parent as RectTransform
@@ -543,25 +546,18 @@ namespace GameDevTV.RTS.UI
             art.sizeDelta = new Vector2(0f, 2f);
             accent.GetComponent<Image>().color = new Color(0.28f, 0.68f, 0.96f, 0.85f);
 
-            var pill = new GameObject("Build Mode Pill", typeof(RectTransform), typeof(Image));
-            pill.transform.SetParent(buildModeBar.transform, false);
-            var prt = pill.GetComponent<RectTransform>();
-            prt.anchorMin = new Vector2(0f, 0.5f); prt.anchorMax = new Vector2(0f, 0.5f);
-            prt.pivot = new Vector2(0f, 0.5f);
-            prt.anchoredPosition = new Vector2(18f, 0f);
-            prt.sizeDelta = new Vector2(276f, 34f);
-            pill.GetComponent<Image>().color = new Color(0.11f, 0.21f, 0.34f, 1f);
-            var pillTextGo = new GameObject("Label", typeof(RectTransform));
-            pillTextGo.transform.SetParent(pill.transform, false);
-            var pillTmp = pillTextGo.AddComponent<TextMeshProUGUI>();
-            pillTmp.text = "TIME PAUSED — BUILD MODE";
-            pillTmp.fontSize = 15f;
-            pillTmp.fontStyle = FontStyles.Bold;
-            pillTmp.alignment = TextAlignmentOptions.Center;
-            pillTmp.color = new Color(0.58f, 0.88f, 1f, 1f);
-            var ptrt = pillTmp.rectTransform;
-            ptrt.anchorMin = Vector2.zero; ptrt.anchorMax = Vector2.one;
-            ptrt.offsetMin = Vector2.zero; ptrt.offsetMax = Vector2.zero;
+            // HGW-403 (Brian t2052u): the colony clock runs at regular 1x real time; the bar is just Pause / 1x + OPEN GLOBE (M).
+            buildModePauseImg = MakeColonyClockButton("Colony Pause Button", "II  PAUSE", 18f, 118f, () =>
+            {
+                MainGameTimeLapse.Instance?.ManualPause();
+                RefreshColonyClockButtons();
+            }, out buildModePauseLabel);
+            buildModeRunImg = MakeColonyClockButton("Colony 1x Button", "\u25B6  1x", 142f, 96f, () =>
+            {
+                var clk = MainGameTimeLapse.Instance;
+                if (clk != null && clk.IsPaused) clk.SetSpeed(MainGameTimeLapse.Speed.Normal);
+                RefreshColonyClockButtons();
+            }, out buildModeRunLabel);
 
             var statusGo = new GameObject("Build Mode Status", typeof(RectTransform));
             statusGo.transform.SetParent(buildModeBar.transform, false);
@@ -576,16 +572,16 @@ namespace GameDevTV.RTS.UI
             buildModeStatusText.fontSizeMax = 16f;
             var srt = buildModeStatusText.rectTransform;
             srt.anchorMin = new Vector2(0f, 0f); srt.anchorMax = new Vector2(1f, 1f);
-            srt.offsetMin = new Vector2(310f, 4f);
-            srt.offsetMax = new Vector2(-370f, -4f);
+            srt.offsetMin = new Vector2(256f, 4f);
+            srt.offsetMax = new Vector2(-290f, -4f);
 
-            var btnGo = new GameObject("Advance Time On Globe Button", typeof(RectTransform), typeof(Image), typeof(Button));
+            var btnGo = new GameObject("Open Globe Button", typeof(RectTransform), typeof(Image), typeof(Button));
             btnGo.transform.SetParent(buildModeBar.transform, false);
             var brt = btnGo.GetComponent<RectTransform>();
             brt.anchorMin = new Vector2(1f, 0.5f); brt.anchorMax = new Vector2(1f, 0.5f);
             brt.pivot = new Vector2(1f, 0.5f);
             brt.anchoredPosition = new Vector2(-18f, 0f);
-            brt.sizeDelta = new Vector2(336f, 42f);
+            brt.sizeDelta = new Vector2(256f, 42f);
             var bImg = btnGo.GetComponent<Image>();
             bImg.color = new Color(0.14f, 0.44f, 0.68f, 1f);
             var btn = btnGo.GetComponent<Button>();
@@ -595,7 +591,7 @@ namespace GameDevTV.RTS.UI
             var lblGo = new GameObject("Label", typeof(RectTransform));
             lblGo.transform.SetParent(btnGo.transform, false);
             buildModeGlobeBtnLabel = lblGo.AddComponent<TextMeshProUGUI>();
-            buildModeGlobeBtnLabel.text = "ADVANCE TIME ON GLOBE (M)";
+            buildModeGlobeBtnLabel.text = "OPEN GLOBE (M)";
             buildModeGlobeBtnLabel.fontSize = 17f;
             buildModeGlobeBtnLabel.fontStyle = FontStyles.Bold;
             buildModeGlobeBtnLabel.alignment = TextAlignmentOptions.Center;
@@ -605,6 +601,48 @@ namespace GameDevTV.RTS.UI
             lrt.offsetMin = Vector2.zero; lrt.offsetMax = Vector2.zero;
 
             buildModeBar.SetActive(false);
+        }
+
+        Image MakeColonyClockButton(string name, string label, float x, float w, UnityEngine.Events.UnityAction onClick, out TextMeshProUGUI tmp)
+        {
+            var go = new GameObject(name, typeof(RectTransform), typeof(Image), typeof(Button));
+            go.transform.SetParent(buildModeBar.transform, false);
+            var rt = go.GetComponent<RectTransform>();
+            rt.anchorMin = new Vector2(0f, 0.5f); rt.anchorMax = new Vector2(0f, 0.5f);
+            rt.pivot = new Vector2(0f, 0.5f);
+            rt.anchoredPosition = new Vector2(x, 0f);
+            rt.sizeDelta = new Vector2(w, 36f);
+            var img = go.GetComponent<Image>();
+            img.color = new Color(0.12f, 0.18f, 0.26f, 1f);
+            var btn = go.GetComponent<Button>();
+            btn.targetGraphic = img;
+            btn.onClick.AddListener(onClick);
+            var lgo = new GameObject("Label", typeof(RectTransform));
+            lgo.transform.SetParent(go.transform, false);
+            tmp = lgo.AddComponent<TextMeshProUGUI>();
+            tmp.text = label;
+            tmp.fontSize = 16f;
+            tmp.fontStyle = FontStyles.Bold;
+            tmp.alignment = TextAlignmentOptions.Center;
+            tmp.raycastTarget = false;
+            tmp.color = Color.white;
+            var lrt = tmp.rectTransform;
+            lrt.anchorMin = Vector2.zero; lrt.anchorMax = Vector2.one;
+            lrt.offsetMin = Vector2.zero; lrt.offsetMax = Vector2.zero;
+            return img;
+        }
+
+        void RefreshColonyClockButtons()
+        {
+            var clk = MainGameTimeLapse.Instance;
+            bool paused = clk == null || clk.IsPaused || Time.timeScale <= 0.001f;
+            var on = new Color(1f, 0.74f, 0.22f, 1f);
+            var off = new Color(0.12f, 0.18f, 0.26f, 1f);
+            var onText = new Color(0.05f, 0.04f, 0.01f, 1f);
+            if (buildModePauseImg != null) buildModePauseImg.color = paused ? on : off;
+            if (buildModeRunImg != null) buildModeRunImg.color = paused ? off : on;
+            if (buildModePauseLabel != null) buildModePauseLabel.color = paused ? onText : Color.white;
+            if (buildModeRunLabel != null) buildModeRunLabel.color = paused ? Color.white : onText;
         }
 
         void RefreshTimeSkipRow(MainGameColony col)
@@ -618,6 +656,10 @@ namespace GameDevTV.RTS.UI
                 if (geoscapeBuild)
                 {
                     buildModeBar.transform.SetAsLastSibling();
+                    // The compact multi-speed row must not sit on top of the simple Ages I-V bar.
+                    if (minimalSpeedRowRt != null && minimalSpeedRowRt.gameObject.activeSelf)
+                        minimalSpeedRowRt.gameObject.SetActive(false);
+                    RefreshColonyClockButtons();
                     if (buildModeStatusText != null)
                     {
                         col.EnsureGlobeAnomalies();
@@ -1180,6 +1222,15 @@ namespace GameDevTV.RTS.UI
                 ApplyMinimal(wantMinimal);
             }
             if (minimal) { UpdateMinimalTicks(); RefreshMinimalSpeedButtons(); }
+            // HGW-403: Ages I-V simple bar owns the bottom strip; keep the multi-speed minimal row hidden under it.
+            if (buildModeBar != null && buildModeBar.activeSelf)
+            {
+                if (minimalSpeedRowRt != null && minimalSpeedRowRt.gameObject.activeSelf)
+                    minimalSpeedRowRt.gameObject.SetActive(false);
+                if (buildModeBar.transform.GetSiblingIndex() != root.childCount - 1)
+                    buildModeBar.transform.SetAsLastSibling();
+                RefreshColonyClockButtons();
+            }
             AnimateVisualHeight();
         }
 
