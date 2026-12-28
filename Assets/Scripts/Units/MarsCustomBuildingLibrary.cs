@@ -91,6 +91,13 @@ namespace GameDevTV.RTS.Units
             go.transform.localPosition = localPos;
             go.transform.localRotation = Quaternion.Euler(0f, yawDeg, 0f) * prefab.transform.localRotation;
             go.transform.localScale = Vector3.one * uniformScale;
+            // HGW-394: the imported FBX root is pitched 90 deg, so its local Z is world up; stretch height only.
+            if (string.Equals(modelName, "age3_dome_cluster_civic", StringComparison.OrdinalIgnoreCase))
+            {
+                var ls = go.transform.localScale;
+                ls.z *= DomeClusterHeightStretch;
+                go.transform.localScale = ls;
+            }
             EnsureHdrpMaterials(go);
             return go;
         }
@@ -144,6 +151,15 @@ namespace GameDevTV.RTS.Units
         }
 
 
+        /// <summary>HGW-394: Colony HQ footprint 9.6 u * 0.7083 = 6.80 u = 17.0 m (was ~25.4-27.6 m).</summary>
+        public const float HqScale = 0.7083f;
+
+        /// <summary>HGW-394: Age I Kilopower 4.925 u tall * 0.406 = 2.00 u = 5.0 m (was 11.33 m).</summary>
+        public const float KilopowerScale = 0.406f;
+
+        /// <summary>HGW-394: vertical stretch so the flat dome-cluster model reads as a real building, not a pancake.</summary>
+        public const float DomeClusterHeightStretch = 1.55f;
+
         /// <summary>Resolve monumental Command Post / Government HQ model for the given visual era (0=Age I .. 4=Age V).</summary>
         public static GameObject SpawnHq(int era, Transform parent = null)
         {
@@ -152,27 +168,27 @@ namespace GameDevTV.RTS.Units
             if (era <= (int)MarsEra.FrontierLanding)
             {
                 model = "age1_command_hq";
-                scale = 1.15f;
+                scale = HqScale; // HGW-394: ~17.0 m footprint, inside the hub pad
             }
             else if (era <= (int)MarsEra.IndustrialOutposts)
             {
                 model = "age2_command_hq";
-                scale = 1.12f;
+                scale = HqScale; // HGW-394: ~17.0 m footprint, inside the hub pad
             }
             else if (era == (int)MarsEra.AtmosphericDawn)
             {
                 model = "age3_command_hq";
-                scale = 1.08f;
+                scale = HqScale; // HGW-394: ~17.0 m footprint, inside the hub pad
             }
             else if (era == (int)MarsEra.GreenFrontier)
             {
                 model = "age4_command_hq";
-                scale = 1.06f;
+                scale = HqScale; // HGW-394: ~17.0 m footprint, inside the hub pad
             }
             else
             {
                 model = "age5_command_hq";
-                scale = 1.14f;
+                scale = HqScale; // HGW-394: ~17.0 m footprint, inside the hub pad
             }
 
             var root = new GameObject(MainGameStarshipRetirement.HqName);
@@ -202,16 +218,21 @@ namespace GameDevTV.RTS.Units
             if (Has("Crew Quarter") || Has("Quarter") || Has("Barracks") || Has("Dorm")) { modelName = "infra_crew_quarters"; scale = 0.86f; return true; }
             if (Has("Habitat") || Has("Housing")) { modelName = "age1_habitat_outpost"; scale = 0.86f; return true; }
             if (Has("Colony Reactor")) { modelName = "age2_reactor_colony"; scale = 0.80f; return true; }
-            if (Has("Kilopower") || Has("Small Nuclear") || Has("Nuclear Reactor")) { modelName = "age1_kilopower_reactor"; scale = 0.92f; return true; }
+            if (Has("Kilopower")) { modelName = "age1_kilopower_reactor"; scale = KilopowerScale; return true; }
+            if (Has("Small Nuclear") || Has("Nuclear Reactor")) { modelName = "age1_kilopower_reactor"; scale = 0.92f; return true; }
             if (Has("Magnetic Shield")) { modelName = "shared_magnetic_shield_gen"; scale = 0.82f; return true; }
             if (Has("Geothermal")) { modelName = "shared_geothermal_generator"; scale = 0.84f; return true; }
             if (Has("Deep-Core") || Has("Strip-Mine") || Has("Iron Ore") || Has("Mine")) { modelName = "shared_mining_extractor"; scale = 0.84f; return true; }
+            // HGW-394: "Atmospheric Condenser" contains "Condenser" but is an atmosphere plant, not a water pump.
+            if (Has("Atmospheric Condenser")) { modelName = "shared_atmosphere_o2_co2"; scale = 0.84f; return true; }
             if (Has("Water") || Has("Subglacial") || Has("Condenser") || Has("Aquifer")) { modelName = "shared_water_pump_extractor"; scale = 0.86f; return true; }
             if (Has("Atmosphere") || Has("Oxygen") || Has("CO2") || Has("Carbon Dioxide")) { modelName = "shared_atmosphere_o2_co2"; scale = 0.84f; return true; }
             if (Has("Sabatier") || Has("Gas Well")) { modelName = "age1_isru_extractor"; scale = 0.86f; return true; }
             if (Has("GHG") || Has("Regolith Processor") || Has("Refinery") || Has("Factory")) { modelName = "age2_industrial_refinery"; scale = 0.80f; return true; }
             if (Has("Heater") || Has("Waste Recycler") || Has("Recycler")) { modelName = "shared_heater_waste_recycler"; scale = 0.86f; return true; }
             if (Has("Science Lab") || Has("Research") || Has("Lab")) { modelName = "age3_dome_cluster_civic"; scale = 0.78f; return true; }
+            // HGW-394: Spaceport used to fall through to the generic quonset fallback.
+            if (Has("Spaceport")) { modelName = "shared_launchpad_airlock_hub"; scale = 0.76f; return true; }
             if (Has("Sector Command") || Has("Launch") || Has("Landing")) { modelName = "shared_launchpad_airlock_hub"; scale = 0.76f; return true; }
             if (Has("Storage") || Has("Warehouse") || Has("Depot") || Has("Quonset")) { modelName = "age1_quonset_storage"; scale = 0.88f; return true; }
 
@@ -254,7 +275,7 @@ namespace GameDevTV.RTS.Units
             }
             if (Has("Nuclear") || Has("Reactor") || Has("Kilopower"))
             {
-                SpawnModel(root.transform, era <= (int)MarsEra.FrontierLanding ? "age1_kilopower_reactor" : "age2_reactor_colony", Vector3.zero, yaw, 0.92f);
+                SpawnModel(root.transform, era <= (int)MarsEra.FrontierLanding ? "age1_kilopower_reactor" : "age2_reactor_colony", Vector3.zero, yaw, (era <= (int)MarsEra.FrontierLanding && n.IndexOf("Kilopower", StringComparison.OrdinalIgnoreCase) >= 0) ? KilopowerScale : 0.92f);
                 return root;
             }
             if (Has("Geothermal")) { SpawnModel(root.transform, "shared_geothermal_generator", Vector3.zero, yaw, 0.90f); return root; }
@@ -265,14 +286,19 @@ namespace GameDevTV.RTS.Units
                 return root;
             }
             if (Has("Water") || Has("Subglacial") || Has("Aquifer")) { SpawnModel(root.transform, "shared_water_pump_extractor", Vector3.zero, yaw, 0.90f); return root; }
-            if (Has("Atmosphere") || Has("Oxygen") || Has("CO2")) { SpawnModel(root.transform, "shared_atmosphere_o2_co2", Vector3.zero, yaw, 0.90f); return root; }
-            if (Has("Lichen") || Has("Algae")) { SpawnModel(root.transform, "shared_lichen_algae_spreader", Vector3.zero, yaw, 0.90f); return root; }
-            if (Has("Subterranean")) { SpawnModel(root.transform, "shared_subterranean_apartments", Vector3.zero, yaw, 0.90f); return root; }
+            // HGW-394: "Atmospheric Condenser" / "Carbon Dioxide Import Laser" never matched "Atmosphere" / "CO2".
+            if (Has("Atmosphere") || Has("Atmospheric") || Has("Oxygen") || Has("CO2") || Has("Carbon Dioxide")) { SpawnModel(root.transform, "shared_atmosphere_o2_co2", Vector3.zero, yaw, 0.90f); return root; }
+            // HGW-394: "Methanogenic Microbe Spreader" never matched "Lichen" / "Algae".
+            if (Has("Lichen") || Has("Algae") || Has("Microbe")) { SpawnModel(root.transform, "shared_lichen_algae_spreader", Vector3.zero, yaw, 0.90f); return root; }
+            // HGW-394: "Lava Tube Outpost" never matched "Subterranean".
+            if (Has("Subterranean") || Has("Lava Tube")) { SpawnModel(root.transform, "shared_subterranean_apartments", Vector3.zero, yaw, 0.90f); return root; }
             if (Has("Heater") || Has("Recycler")) { SpawnModel(root.transform, "shared_heater_waste_recycler", Vector3.zero, yaw, 0.90f); return root; }
-            if (Has("Launch") || Has("Landing") || Has("Sector Command")) { SpawnModel(root.transform, "shared_launchpad_airlock_hub", Vector3.zero, yaw, 0.85f); return root; }
+            // HGW-394: Spaceport shares the launch pad / airlock hub model.
+            if (Has("Launch") || Has("Landing") || Has("Sector Command") || Has("Spaceport")) { SpawnModel(root.transform, "shared_launchpad_airlock_hub", Vector3.zero, yaw, 0.85f); return root; }
 
-            bool habitat = Has("Habitat") || Has("Quarter") || Has("Housing");
-            bool greenhouse = Has("Greenhouse") || Has("Farm") || Has("Food") || Has("Hydroponic");
+            // HGW-394: Barracks follows the era habitat models; Urban Green Commons follows the era greenhouse / garden models.
+            bool habitat = Has("Habitat") || Has("Quarter") || Has("Housing") || Has("Barracks") || Has("Dorm");
+            bool greenhouse = Has("Greenhouse") || Has("Farm") || Has("Food") || Has("Hydroponic") || Has("Urban Green Commons");
             bool dome = Has("Dome") || Has("Biosphere");
             bool isru = Has("Refinery") || Has("Factory") || Has("Processor") || Has("Sabatier") || Has("Gas") || Has("GHG");
             bool civic = Has("Science") || Has("Lab") || Has("Research") || Has("School") || Has("University") || Has("Hospital") || Has("Civic");
@@ -299,34 +325,50 @@ namespace GameDevTV.RTS.Units
             else if (era == (int)MarsEra.GreenFrontier)
             {
                 // Age IV — Open-Air Martian Metropolis
+                // HGW-394: ~13.0 m footprints so even a 45 deg yaw stays inside the 18.75 m pad spacing.
                 float s = 0.88f;
                 if (habitat)
-                    SpawnModel(root.transform, (seed & 1) == 0 ? "age4_cylindrical_arcology" : "age4_terraced_tower_hab", Vector3.zero, yaw, s);
+                {
+                    bool cyl = (seed & 1) == 0;
+                    SpawnModel(root.transform, cyl ? "age4_cylindrical_arcology" : "age4_terraced_tower_hab", Vector3.zero, yaw, cyl ? 0.6662f : 0.6589f);
+                }
                 else if (dome)
-                    SpawnModel(root.transform, "age3_geodesic_dome_hab", Vector3.zero, yaw, 0.95f);
+                    SpawnModel(root.transform, "age3_geodesic_dome_hab", Vector3.zero, yaw, 0.7222f);
                 else if (greenhouse)
-                    SpawnModel(root.transform, "age4_openair_hydroponic_park", Vector3.zero, yaw, s);
+                    SpawnModel(root.transform, "age4_openair_hydroponic_park", Vector3.zero, yaw, 0.65f);
                 else if (isru)
                     SpawnModel(root.transform, "age2_industrial_refinery", Vector3.zero, yaw, 0.92f);
                 else if (civic)
-                    SpawnModel(root.transform, "age4_civic_science_pavilion", Vector3.zero, yaw, s);
+                    SpawnModel(root.transform, "age4_civic_science_pavilion", Vector3.zero, yaw, 0.65f);
                 else
-                    SpawnModel(root.transform, (seed % 3) == 0 ? "age4_civic_science_pavilion" : ((seed & 1) == 0 ? "age4_terraced_tower_hab" : "age4_cylindrical_arcology"), Vector3.zero, yaw, s);
+                {
+                    bool pav = (seed % 3) == 0;
+                    bool terr = (seed & 1) == 0;
+                    SpawnModel(root.transform, pav ? "age4_civic_science_pavilion" : (terr ? "age4_terraced_tower_hab" : "age4_cylindrical_arcology"), Vector3.zero, yaw, pav ? 0.65f : (terr ? 0.6589f : 0.6662f));
+                }
             }
             else
             {
                 // Age V — Living World Metropolis (all 6 dedicated Age V landmark buildings!)
+                // HGW-394: ~13.2 m footprints (45 deg yaw stays inside the 18.75 m pad spacing); height stays landmark-scale.
                 float s = 0.94f;
                 if (habitat)
-                    SpawnModel(root.transform, (seed & 1) == 0 ? "age5_grand_arcology" : "age5_sky_spire", Vector3.zero, yaw, s);
+                {
+                    bool grand = (seed & 1) == 0;
+                    SpawnModel(root.transform, grand ? "age5_grand_arcology" : "age5_sky_spire", Vector3.zero, yaw, grand ? 0.55f : 0.6123f);
+                }
                 else if (dome || greenhouse)
-                    SpawnModel(root.transform, "age5_cathedral_garden", Vector3.zero, yaw, s);
+                    SpawnModel(root.transform, "age5_cathedral_garden", Vector3.zero, yaw, 0.6286f);
                 else if (isru)
                     SpawnModel(root.transform, "age2_industrial_refinery", Vector3.zero, yaw, 0.92f);
                 else if (civic)
-                    SpawnModel(root.transform, (seed & 1) == 0 ? "age5_university_campus" : "age5_civic_plaza", Vector3.zero, yaw, s);
+                    SpawnModel(root.transform, (seed & 1) == 0 ? "age5_university_campus" : "age5_civic_plaza", Vector3.zero, yaw, 0.6286f);
                 else
-                    SpawnModel(root.transform, (seed % 3) == 0 ? "age5_civic_plaza" : ((seed & 1) == 0 ? "age5_grand_arcology" : "age5_sky_spire"), Vector3.zero, yaw, s);
+                {
+                    bool plaza = (seed % 3) == 0;
+                    bool grand = (seed & 1) == 0;
+                    SpawnModel(root.transform, plaza ? "age5_civic_plaza" : (grand ? "age5_grand_arcology" : "age5_sky_spire"), Vector3.zero, yaw, plaza ? 0.6286f : (grand ? 0.55f : 0.6123f));
+                }
             }
 
             return root;
