@@ -17,6 +17,11 @@ namespace GameDevTV.RTS.Environment
         public const float MarsTerraceBlend = 0.36f;
         public const int MarsTerraceSteps = 18;
 
+        /// <summary>Camp basin kept level around the Command Post, as a multiple of <see cref="PlanetConfig.LandingFlatRadius"/>.</summary>
+        public const float CampFlatInnerMul = 2.4f;
+        /// <summary>Distance where the camp basin has fully blended back into the natural terrain.</summary>
+        public const float CampFlatOuterMul = 5.5f;
+
         public struct HeightParams
         {
             public float TerrainSize;
@@ -90,11 +95,14 @@ namespace GameDevTV.RTS.Environment
                 float dx = wx - p.LandingLocal.x;
                 float dz = wz - p.LandingLocal.z;
                 float dist = Mathf.Sqrt(dx * dx + dz * dz);
-                // HGW-366: Keep the immediate buildable camp core (0..0.72*FlatRadius) dead-level at y=0
+                // HGW-366: Keep the immediate buildable camp core dead-level at y=0
                 // so the Starship, buildings, paths, and vehicles never tilt or float, then grade smoothly
-                // over 0.72..1.65*FlatRadius into the surrounding Martian mesas, ridges, and canyons.
-                float innerFlat = p.FlatRadius * 0.72f;
-                float outerBlend = p.FlatRadius * 1.65f;
+                // into the surrounding Martian mesas, ridges, and canyons.
+                // HGW-385 (Brian 2026-12-27): the whole area around the Command Post should be mostly flat.
+                // Level out to 2.4*FlatRadius (~86 m at the 36 m landing radius: camp, supply-drop ring and the
+                // inner district ring), then ease into the natural terrain by 5.5*FlatRadius (~198 m).
+                float innerFlat = p.FlatRadius * CampFlatInnerMul;
+                float outerBlend = p.FlatRadius * CampFlatOuterMul;
                 if (dist <= innerFlat)
                 {
                     y = 0f;

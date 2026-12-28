@@ -466,18 +466,29 @@ namespace GameDevTV.RTS.Player
             float maxY = PlaytestMaxZoom;
             float dist = Mathf.Clamp(slantRange, minY, maxY);
             float zoomIn01 = 1f - Mathf.InverseLerp(minY, maxY, dist);
+            // Brian 2026-12-27: take out the curve in the zoom. The tilt used to swing with zoom (48 deg from nadir
+            // zoomed out to 16 deg zoomed in, plus a close-up pull toward eye height), so scrolling swooped the camera
+            // along an arc. Keep the old slant distance so zoom range and steps feel the same, but hold one fixed
+            // elevation: the angle the default opening zoom already had. Hold-right mouse tilt still adjusts pitch.
             const float tiltFarDeg = 48f;
             const float tiltNearDeg = 16f;
-            tiltFromNadirDeg = Mathf.Lerp(tiltFarDeg, tiltNearDeg, zoomIn01);
-            float rad = tiltFromNadirDeg * Mathf.Deg2Rad;
+            float legacyTilt = Mathf.Lerp(tiltFarDeg, tiltNearDeg, zoomIn01) * Mathf.Deg2Rad;
             float closeMul = Mathf.Lerp(1f, 0.38f, zoomIn01);
-            float liftSlant = dist * Mathf.Cos(rad) * closeMul;
-            pullBack = dist * Mathf.Sin(rad) * closeMul;
+            float liftSlant = dist * Mathf.Cos(legacyTilt) * closeMul;
+            float pullSlant = dist * Mathf.Sin(legacyTilt) * closeMul;
             float eyeBlend = Mathf.SmoothStep(0f, 1f, (zoomIn01 - 0.08f) / 0.92f);
-            lift = Mathf.Lerp(liftSlant, MainGameMinEyeHeightMeters, eyeBlend);
+            float legacyLift = Mathf.Lerp(liftSlant, MainGameMinEyeHeightMeters, eyeBlend);
             if (eyeBlend > 0.92f)
-                pullBack = Mathf.Lerp(pullBack, 0.35f, (eyeBlend - 0.92f) / 0.08f);
+                pullSlant = Mathf.Lerp(pullSlant, 0.35f, (eyeBlend - 0.92f) / 0.08f);
+            float radius = Mathf.Sqrt(legacyLift * legacyLift + pullSlant * pullSlant);
+            tiltFromNadirDeg = 90f - MainGameFixedZoomElevationDeg;
+            float rad = MainGameFixedZoomElevationDeg * Mathf.Deg2Rad;
+            lift = radius * Mathf.Sin(rad);
+            pullBack = radius * Mathf.Cos(rad);
         }
+
+        /// <summary>Fixed camera elevation above the horizon while scroll-zooming (the opening zoom's old angle).</summary>
+        const float MainGameFixedZoomElevationDeg = 26.7f;
 
         void MainGameOrbitBasis(out float lift, out float pullBack, out float tiltFromNadirDeg) =>
             MainGameOrbitBasis(smoothedZoomDistance, out lift, out pullBack, out tiltFromNadirDeg);
@@ -584,7 +595,6 @@ namespace GameDevTV.RTS.Player
             if (playerCamera == null || cameraTarget == null) return;
 
             MainGameOrbitBasis(out float lift, out float pull, out _);
-            float zoomIn01 = MainGameZoomIn01();
 
             Vector3 back = mainGameOrbitBack;
             back.y = 0f;
@@ -595,25 +605,17 @@ namespace GameDevTV.RTS.Player
 
             // Zoom in: raise look target and camera so the horizon stays above the colony pad.
             Vector3 anchor = cameraTarget.position;
-            bool bootCampCenter = mainGameBootCampFrameUntil > Time.unscaledTime;
-            bool handCardCenter = !GameDevTV.RTS.MainGame.MainGameSpectate.IsActive
-                                    && (mainGameHandCardFrameUntil > Time.unscaledTime
-                                    || (PlacementGhostActive && MainGameController.IsActive));
-            bool centerOnPad = bootCampCenter || handCardCenter;
             // Free camera keeps the same pad-centered framing as the opening / placement view
             // until the player zooms right in; only then does it ease toward the horizon look.
             // Before, the pose snapped to the horizon look the moment the boot window or a
             // placement ended, so the board slid off the bottom of the screen (Brian t607u).
-            float horizon = centerOnPad
-                ? 0f
-                : Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(MainGameHorizonLookFromZoomIn01, 1f, zoomIn01));
-            float eyeLift = Mathf.Lerp(0f, 22f, zoomIn01) * Mathf.Clamp01(1f - zoomIn01) * horizon;
-            Vector3 camPos = anchor + Vector3.up * (lift + eyeLift) - back * pull;
+            // Brian 2026-12-27: no curve in the zoom — zooming right in no longer swings the look toward the horizon.
+            Vector3 camPos = anchor + Vector3.up * lift - back * pull;
             // Hold-right mouse look pitch (Brian 2026-12-09): tilt the camera up/down around the anchor,
             // keeping the slant distance, within the spectate elevation limits (4-80 deg).
             if (!Mathf.Approximately(rightLookPitchOffsetDeg, 0f))
             {
-                float vert = lift + eyeLift;
+                float vert = lift;
                 float radius = Mathf.Sqrt(vert * vert + pull * pull);
                 if (radius > 0.01f)
                 {
@@ -626,9 +628,10 @@ namespace GameDevTV.RTS.Player
                     if (camPos.y < floor) camPos.y = floor;
                 }
             }
-            Vector3 padLook = anchor + Vector3.up * (bootCampCenter ? 0.2f : 0.75f);
-            Vector3 horizonLook = anchor + back * Mathf.Lerp(6f, 48f, zoomIn01) + Vector3.up * Mathf.Lerp(0.5f, 4f, zoomIn01);
-            Vector3 lookAt = Vector3.Lerp(padLook, horizonLook, horizon);
+            // Look straight at the anchor so the view angle stays equal to the fixed elevation at every zoom
+            // (aiming 0.75 m above it tipped the view upward once the camera got close).
+            Vector3 padLook = anchor;
+            Vector3 lookAt = padLook;
             GameDevTV.RTS.MainGame.MainGameOrganicDistrictVisuals.ClampCameraOutOfDistricts(ref camPos);
             Vector3 look = lookAt - camPos;
             if (look.sqrMagnitude < 0.0001f)
@@ -657,8 +660,6 @@ namespace GameDevTV.RTS.Player
             }
         }
 
-        /// <summary>Zoom-in fraction where the free MainGame camera starts easing toward the horizon look.</summary>
-        const float MainGameHorizonLookFromZoomIn01 = 0.9f;
 
         /// <summary>Opening tactical zoom (same as <see cref="FrameMainGameStartOnCamp"/>).</summary>
         float MainGameOpeningZoom()
