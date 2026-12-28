@@ -104,7 +104,11 @@ namespace GameDevTV.RTS.MainGame
                 fallPending = false;
                 if (pod != null) pod.SetActive(false);
             }
-            if (pod != null && pod.activeSelf && fallT < 0f && !fallPending) SyncCrates(col);
+            if (pod != null && pod.activeSelf && fallT < 0f && !fallPending)
+            {
+                SyncCrates(col);
+                if (c.CommandPostObject != null) SeatLandedPod(col, c.CommandPostObject);
+            }
             if (col.SupplyPodVersion == shownVersion) return;
             bool firstSight = shownVersion == int.MinValue;
             shownVersion = col.SupplyPodVersion;
@@ -128,6 +132,8 @@ namespace GameDevTV.RTS.MainGame
                     landAt = PickLandingSpot(c.CommandPostObject, out dropFrom);
                     ReportSpot(col, c.CommandPostObject);
                 }
+                // A saved spot keeps the height it landed at; if the terrain under it changed since, seat the pod on the ground you see.
+                SeatLandedPod(col, c.CommandPostObject);
                 pod.SetActive(true);
                 chute.SetActive(false);
                 SetLinesVisible(false);
@@ -135,6 +141,16 @@ namespace GameDevTV.RTS.MainGame
                 pod.transform.position = landAt;
                 SyncCrates(col);
             }
+        }
+
+        /// <summary>Keep a landed pod's base flush with the Mars ground (terrain or the Starship pad) under its saved spot.</summary>
+        void SeatLandedPod(MainGameColony col, GameObject cp)
+        {
+            float gy = ColonyTileGrid.SampleGroundY(landAt);
+            if (float.IsNaN(gy) || Mathf.Abs(gy - landAt.y) < 0.05f) return;
+            landAt.y = gy;
+            if (pod != null) pod.transform.position = landAt;
+            ReportSpot(col, cp);
         }
 
         /// <summary>PK item 49: tell the colony where the pod is and how far the walk from the Starship door is.</summary>
@@ -203,6 +219,7 @@ namespace GameDevTV.RTS.MainGame
                 pod.transform.position = landAt + Vector3.up * h + new Vector3(Mathf.Sin(fallT * 1.3f), 0f, 0f) * 0.4f * (1f - k);
                 return;
             }
+            landAt.y = ColonyTileGrid.SampleGroundY(landAt);
             pod.transform.position = landAt;
             float fold = Mathf.Clamp01((fallT - FallSeconds) / 1.2f);
             // Settles straight down onto the top of the pod and shrinks away.

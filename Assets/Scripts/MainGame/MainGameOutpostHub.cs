@@ -157,6 +157,7 @@ namespace GameDevTV.RTS.MainGame
                 // Home Camp: destroy any outpost hub and ensure the Starship is built (unless retired to Era HQ).
                 if (hub != null || cp.Find(HubChildName) != null)
                     DestroyHub(cp);
+                RestoreHomeDressing(cp);
                 if (!MainGameStarshipRetirement.ShouldRetireStarship(colony) && !StarshipCommandPostMesh.HasSeatedShip(cp))
                 {
                     DestroyNamedChild(cp, MainGameStarshipRetirement.HqName);
@@ -171,6 +172,8 @@ namespace GameDevTV.RTS.MainGame
             if (UI.MainGameShipView3D.IsOpen) UI.MainGameShipView3D.Close();
             StarshipCommandPostMesh.DestroyStarship(cp);
             DestroyNamedChild(cp, MainGameStarshipRetirement.HqName);
+            // The Starship's HESCO gabion ring and floodlight poles are its own pad dressing; remove them with the ship.
+            DestroyNamedChild(cp, ColonyBuildingFmvVisuals.DressingName);
 
             int want = MainGameOutpostHub.CommandCenterBuilt ? 1 : 0;
             int wantEra = MainGameStarshipRetirement.ComputeVisualEra(colony);
@@ -319,6 +322,15 @@ namespace GameDevTV.RTS.MainGame
             seatedBottom = float.NaN;
         }
 
+        /// <summary>Home Camp: put back the Starship pad dressing (HESCO ring, floodlight poles) if an outpost visit removed it.</summary>
+        static void RestoreHomeDressing(Transform cp)
+        {
+            if (cp == null) return;
+            var d = cp.Find(ColonyBuildingFmvVisuals.DressingName);
+            if (d != null && d.gameObject.activeSelf) return;
+            ColonyBuildingFmvVisuals.ApplyToStarship(cp);
+        }
+
         static void DestroyNamedChild(Transform root, string childName)
         {
             if (root == null) return;
@@ -448,13 +460,14 @@ namespace GameDevTV.RTS.MainGame
         {
             var root = NewHubRoot(cp);
             var t = root.transform;
-            Prim(PrimitiveType.Cylinder, t, "Pad", new Vector3(0f, 0.12f, 0f), new Vector3(7.2f, 0.12f, 7.2f), padMat);
-            Prim(PrimitiveType.Cylinder, t, "PadRing", new Vector3(0f, 0.25f, 0f), new Vector3(5.6f, 0.02f, 5.6f), navyMat);
-            Prim(PrimitiveType.Cylinder, t, "PadMark", new Vector3(0f, 0.28f, 0f), new Vector3(1.4f, 0.02f, 1.4f), amberMat);
-            // Custom HDRP PBR Launchpad & Airlock Hub (replaces legacy primitive supply cubes & beacon)
-            var airlock = MarsCustomBuildingLibrary.SpawnModel(t, "shared_launchpad_airlock_hub", new Vector3(-1.35f, 0.25f, 0.85f), 25f, 0.44f, "LaunchpadAirlockHub");
+            // The custom PBR launchpad hub is the whole outpost pad. It used to be spawned at 0.44 on top of a
+            // primitive cylinder pad, which read as a miniature pad stacked inside a big concrete disc.
+            var airlock = MarsCustomBuildingLibrary.SpawnModel(t, "shared_launchpad_airlock_hub", Vector3.zero, 25f, 1.0f, "LaunchpadAirlockHub");
             if (airlock == null)
             {
+                Prim(PrimitiveType.Cylinder, t, "Pad", new Vector3(0f, 0.12f, 0f), new Vector3(7.2f, 0.12f, 7.2f), padMat);
+                Prim(PrimitiveType.Cylinder, t, "PadRing", new Vector3(0f, 0.25f, 0f), new Vector3(5.6f, 0.02f, 5.6f), navyMat);
+                Prim(PrimitiveType.Cylinder, t, "PadMark", new Vector3(0f, 0.28f, 0f), new Vector3(1.4f, 0.02f, 1.4f), amberMat);
                 Prim(PrimitiveType.Cube, t, "SupplyModule", new Vector3(-1.6f, 1.05f, 0.9f), new Vector3(2.6f, 1.5f, 1.8f), hullMat);
             }
             AddParkedCargoRover(t, RoverOnLandingPad, 90f, snapToGround: false);

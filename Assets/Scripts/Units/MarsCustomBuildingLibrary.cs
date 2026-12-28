@@ -96,8 +96,9 @@ namespace GameDevTV.RTS.Units
         }
 
         /// <summary>
-        /// Spawn the custom Wind Turbine tower + separated 3-blade spinning rotor mounted on "Wind Rotor"
-        /// so WindTurbineRotor rotates the blades smoothly in Play mode.
+        /// Spawn the custom Wind Turbine tower (exported from Blender without its blades) plus the three blades
+        /// as shared_wind_turbine_rotor, centered on the hub, on a "Wind Rotor" pivot whose local Z is the shaft.
+        /// WindTurbineRotor spins that pivot in Play mode. One rotor, no baked blades, no runtime mesh splitting.
         /// </summary>
         public static GameObject SpawnWindTurbine(Transform parent, Vector3 localPos, float yawDeg, float scale)
         {
@@ -107,9 +108,40 @@ namespace GameDevTV.RTS.Units
             root.transform.localRotation = Quaternion.Euler(0f, yawDeg, 0f);
             root.transform.localScale = Vector3.one * scale;
 
-            SpawnModel(root.transform, "shared_wind_turbine_tower", Vector3.zero, 0f, 1.0f, "TurbineTower");
+            var tower = SpawnModel(root.transform, "shared_wind_turbine_tower", Vector3.zero, 0f, 1.0f, "TurbineTower");
+            Transform towerT = tower != null ? tower.transform : root.transform;
+            // Hub of the baked blades, in the tower model's own space (Blender (0, -0.1565, 1.6866) as imported).
+            Vector3 hub = TowerPointToLocal(towerT, TowerBladeHub);
+
+            var rotor = new GameObject("Wind Rotor");
+            rotor.transform.SetParent(towerT, false);
+            rotor.transform.localPosition = hub;
+            // Shaft runs along the model's Y (the blades are thin in Y).
+            rotor.transform.localRotation = Quaternion.FromToRotation(Vector3.forward, Vector3.up);
+            rotor.transform.localScale = Vector3.one;
+            rotor.AddComponent<WindTurbineRotor>();
+
+            var blades = SpawnModel(rotor.transform, "shared_wind_turbine_rotor", Vector3.zero, 0f, 1.0f, "TurbineBlades");
+            if (blades != null)
+            {
+                // Undo the pivot's axis rotation (and keep the prefab's import rotation) so the blades sit exactly where they were baked.
+                blades.transform.localRotation = Quaternion.Inverse(rotor.transform.localRotation) * blades.transform.localRotation;
+                blades.transform.localPosition = Vector3.zero;
+            }
             return root;
         }
+
+        /// <summary>Blade hub in the tower FBX's imported mesh space.</summary>
+        static readonly Vector3 TowerBladeHub = new Vector3(0f, -0.672f, -7.252f);
+
+        /// <summary>Convert a point in the tower mesh's local space into <paramref name="towerT"/> local space.</summary>
+        static Vector3 TowerPointToLocal(Transform towerT, Vector3 meshPoint)
+        {
+            var mf = towerT.GetComponentInChildren<MeshFilter>();
+            if (mf == null) return meshPoint;
+            return towerT.InverseTransformPoint(mf.transform.TransformPoint(meshPoint));
+        }
+
 
         /// <summary>Resolve monumental Command Post / Government HQ model for the given visual era (0=Age I .. 4=Age V).</summary>
         public static GameObject SpawnHq(int era, Transform parent = null)
