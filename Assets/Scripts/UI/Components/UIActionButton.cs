@@ -611,8 +611,9 @@ namespace GameDevTV.RTS.UI.Components
             if (!string.IsNullOrEmpty(cargoText) && isActive && costLabel != null && cost <= 0)
             {
                 costLabel.gameObject.SetActive(true);
-                // HGW-195: break "Ship cargo (N left)" so the cost lines stay left of the +POWER badge.
-                costLabel.text = cargoText.Replace(" · ", "\n").Replace("Ship cargo (", "Ship cargo\n(");
+                // HGW-195 / HGW-386: keep Ship cargo label to 2 compact lines so it never collides with the card artwork.
+                string compact = cargoText.Replace(" · 0 Materials", "").Replace(" · 0 materials", "");
+                costLabel.text = compact.Replace(" · ", "\n").Replace("Ship cargo (", "Ship cargo\n(");
                 costLabel.color = new Color(0.62f, 0.9f, 1f, 1f);
                 return;
             }

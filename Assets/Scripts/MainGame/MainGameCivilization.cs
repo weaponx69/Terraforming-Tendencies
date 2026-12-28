@@ -693,13 +693,20 @@ namespace GameDevTV.RTS.MainGame
         bool HasInstitution(MartianInstitutionFlags f) => (UnlockedInstitutions & f) != 0;
 
         /// <summary>Hard AND gate: every requirement for entering <paramref name="era"/> must be met. Eras never regress.</summary>
+        /// <summary>True when at least one Greenhouse Gas Factory or Remote Warming Rig is built and online across any camp.</summary>
+        public bool HasWarmingFacilityOnline() => ActiveGhgFactoryCount > 0 || OnlineRemoteRigCount > 0;
+
         public bool EraGateMet(MarsEra era)
         {
             if (!TerraformChapterActive) return false;
             switch (era)
             {
                 case MarsEra.IndustrialOutposts:
-                    return PlanetaryPopulation >= MainGameEraData.EraMinPopulation(era) && FoundedSiteCount() >= 2;
+                    return PlanetaryPopulation >= MainGameEraData.EraMinPopulation(era)
+                        && FoundedSiteCount() >= 2
+                        && HasWarmingFacilityOnline()
+                        && PlanetTemperature >= -50f
+                        && PlanetAtmosphere >= 0.015f;
                 case MarsEra.AtmosphericDawn:
                     return PlanetaryPopulation >= MainGameEraData.EraMinPopulation(era)
                         && (PlanetAtmosphere >= MainGameWorksData.ArmstrongAtm || PlanetTemperature >= -25f)
@@ -776,7 +783,11 @@ namespace GameDevTV.RTS.MainGame
             {
                 case MarsEra.IndustrialOutposts:
                     int founded = FoundedSiteCount();
+                    bool warmFacility = HasWarmingFacilityOnline();
                     sb.Append($" · Founded sites {founded}/2 ({Mark(founded >= 2)})");
+                    sb.Append($" · Warming facility ({Mark(warmFacility)})");
+                    sb.Append($" · Temp {PlanetTemperature:0.0}/-50.0C ({Mark(PlanetTemperature >= -50f)})");
+                    sb.Append($" · Air {PlanetAtmosphere:0.000}/0.015 atm ({Mark(PlanetAtmosphere >= 0.015f)})");
                     break;
                 case MarsEra.AtmosphericDawn:
                     sb.Append($" · Air >= {MainGameWorksData.ArmstrongAtm:0.000} atm or Temp >= -25C ({Mark(PlanetAtmosphere >= MainGameWorksData.ArmstrongAtm || PlanetTemperature >= -25f)})");

@@ -78,7 +78,7 @@ namespace GameDevTV.RTS.MainGame
 
         // Step (d) take control (Brian t59u).
         /// <summary>Walking pace while controlled (map units per real second). A calm walk, a bit quicker than the AI glide so the 45-unit leash stays playable.</summary>
-        const float ControlWalkSpeed = 0.7f;
+        const float ControlWalkSpeed = 2.2f;
         /// <summary>A controlled colonist can wander this far (flat) from where control started.</summary>
         const float ControlRange = 45f;
         const float CpHullRadiusLocal = 0.95f;
@@ -161,6 +161,9 @@ namespace GameDevTV.RTS.MainGame
         readonly List<Renderer> fpScratch = new(16);
         static readonly List<Transform> fpScratchT = new(64);
         TextMeshProUGUI fpButtonText;
+        TextMeshProUGUI ctlButtonText;
+        const string CtlButtonTake = "[F] Take Control";
+        const string CtlButtonDrop = "[F] Let Go";
 
         // Nameplate.
         GameObject plateRoot;
@@ -507,6 +510,32 @@ namespace GameDevTV.RTS.MainGame
             if (lookEngaged) ApplyLook(pi, cam);
             KeepIndoorCameraOnOpenSide(cam);
             KeepThirdPersonCameraInsideEnclosedShip(cam);
+            KeepThirdPersonCameraInsideEnclosedBuilding(cam);
+        }
+
+        /// <summary>HGW-386: 3rd-person ride-along inside an enclosed building keeps the camera inside the room walls.</summary>
+        void KeepThirdPersonCameraInsideEnclosedBuilding(Camera cam)
+        {
+            if (cam == null || FirstPersonEngaged || !RoomOpenForFollowed() || !BuildingInteriorView.OpenEnclosed) return;
+            var interior = BuildingInterior3D.Open;
+            if (interior == null) return;
+            Vector3 targetW = dot != null ? dot.position : PlayerInput.GetCameraFocusPosition();
+            Vector3 localDot = interior.ToLocal(targetW);
+            Vector3 horiz = new Vector3(-localDot.x, 0f, -localDot.z);
+            if (horiz.sqrMagnitude < 0.04f) horiz = new Vector3(0f, 0f, -1f);
+            horiz.Normalize();
+            Vector3 desiredLocal = localDot + horiz * 1.85f + Vector3.up * 0.95f;
+            Vector3 desiredW = interior.ToWorld(desiredLocal);
+            Vector3 clampedW = interior.ClampDotWorld(desiredW, 0.95f);
+            Vector3 lookTarget = targetW + Vector3.up * 0.45f;
+            Vector3 look = lookTarget - clampedW;
+            if (look.sqrMagnitude < 0.01f)
+            {
+                clampedW = interior.ClampDotWorld(interior.ToWorld(Vector3.up * 1.35f), 1.25f);
+                look = lookTarget - clampedW;
+            }
+            if (look.sqrMagnitude >= 0.0001f)
+                cam.transform.SetPositionAndRotation(clampedW, Quaternion.LookRotation(look, Vector3.up));
         }
 
         /// <summary>HGW-329: 3rd-person ride-along aboard the now always-enclosed Starship keeps the camera inside the cabin.</summary>
@@ -654,10 +683,17 @@ namespace GameDevTV.RTS.MainGame
                 !Changed ? Entry : UserPaused ? MainGameTimeLapse.Speed.Pause : Chosen;
         }
 
+        public void ToggleControl()
+        {
+            if (!IsActive) return;
+            if (IsControlling) ReleaseControl(true); else BeginControl();
+        }
+
         void BeginControl()
         {
             var dots = MainGameColonistDots.Instance;
             var clock = MainGameTimeLapse.Instance;
+            if (dot == null && IsActive) ResolveDot();
             if (!IsActive || IsControlling || dots == null || dot == null || followed == null
                 || clock == null || clock.RunEnded || SurveyArmed()) return;
             // PK 42D: someone aboard stays aboard: the cutaway opens and they walk the deck where they stand.
@@ -805,7 +841,18 @@ namespace GameDevTV.RTS.MainGame
                 np = new Vector3(ctlOrigin.x + off.x, np.y, ctlOrigin.z + off.z);
             }
             np.y = GroundY(np, dot.position.y - DotGroundLift) + DotGroundLift;
-            dots.MoveControlled(controlledId, np, !InsideBuildingAt(np)); // item 27: walking into a building hides them; door cam follows
+            if (InsideBuildingAt(np) && !InsideBuildingAt(dot.position))
+            {
+                // Slide along building exterior instead of hiding the colonist and snapping the camera into the foundation.
+                Vector3 tryX = new Vector3(np.x, dot.position.y, dot.position.z);
+                tryX.y = GroundY(tryX, dot.position.y - DotGroundLift) + DotGroundLift;
+                Vector3 tryZ = new Vector3(dot.position.x, dot.position.y, np.z);
+                tryZ.y = GroundY(tryZ, dot.position.y - DotGroundLift) + DotGroundLift;
+                if (!InsideBuildingAt(tryX)) np = tryX;
+                else if (!InsideBuildingAt(tryZ)) np = tryZ;
+                else np = dot.position;
+            }
+            dots.MoveControlled(controlledId, np, true);
             return true;
         }
 
@@ -1529,6 +1576,8 @@ namespace GameDevTV.RTS.MainGame
                 cam.fieldOfView = fpSavedFov;
             }
             SetCursorLock(false);
+            if (IsActive && !FirstPersonWanted && PlayerInput.Instance != null)
+                PlayerInput.Instance.PlaytestSetZoomDistance(Mathf.Max(FollowZoom, 7.5f));
         }
 
         /// <summary>Hold right mouse to look around (clamped pitch); double right-click looks straight ahead again.</summary>
@@ -1729,11 +1778,12 @@ namespace GameDevTV.RTS.MainGame
         {
             UpdatePlatePosition();
             if (fpButtonText != null) fpButtonText.text = FirstPersonWanted ? FpButtonTo3rd : FpButtonTo1st;
+            if (ctlButtonText != null) ctlButtonText.text = IsControlling ? CtlButtonDrop : CtlButtonTake;
             if (plateText == null || followed == null) return;
             int st = (int)followed.State, job = followed.JobTile;
             if (!force && st == shownState && job == shownJob && inside == shownInside && ColonistId == shownId && IsControlling == shownControl && placeFramed == shownPlacing) return;
             shownState = st; shownJob = job; shownInside = inside; shownId = ColonistId; shownControl = IsControlling; shownPlacing = placeFramed;
-            if (inside && indoorBuilding != null && !RoomOpenForFollowed())
+            if (!IsControlling && inside && indoorBuilding != null && !RoomOpenForFollowed())
             {
                 // HGW-182: name the building a hidden indoor colonist is in.
                 string bn = BuildingLabel(indoorBuilding);
@@ -1779,7 +1829,7 @@ namespace GameDevTV.RTS.MainGame
             trt.anchorMin = Vector2.zero;
             trt.anchorMax = Vector2.one;
             trt.offsetMin = new Vector2(12f, 4f);
-            trt.offsetMax = new Vector2(-170f, -4f);
+            trt.offsetMax = new Vector2(-334f, -4f);
             // HGW-183: compact first / third person switch on the follow bar (V does the same).
             plateRoot.AddComponent<GraphicRaycaster>();
             var btnGo = new GameObject("Btn_FirstPerson", typeof(RectTransform), typeof(Image), typeof(Button));
@@ -1808,6 +1858,33 @@ namespace GameDevTV.RTS.MainGame
             blrt.offsetMin = Vector2.zero;
             blrt.offsetMax = Vector2.zero;
             fpButtonText.text = FirstPersonWanted ? FpButtonTo3rd : FpButtonTo1st;
+
+            var ctlGo = new GameObject("Btn_TakeControl", typeof(RectTransform), typeof(Image), typeof(Button));
+            ctlGo.transform.SetParent(panel.transform, false);
+            var crt = (RectTransform)ctlGo.transform;
+            crt.anchorMin = crt.anchorMax = new Vector2(1f, 0.5f);
+            crt.pivot = new Vector2(1f, 0.5f);
+            crt.anchoredPosition = new Vector2(-166f, 0f);
+            crt.sizeDelta = new Vector2(158f, 36f);
+            var cimg = ctlGo.GetComponent<Image>();
+            cimg.color = new Color(0.11f, 0.24f, 0.44f, 1f);
+            var cbtn = ctlGo.GetComponent<Button>();
+            cbtn.targetGraphic = cimg;
+            cbtn.onClick.AddListener(ToggleControl);
+            var clGo = new GameObject("Label", typeof(RectTransform));
+            clGo.transform.SetParent(ctlGo.transform, false);
+            ctlButtonText = clGo.AddComponent<TextMeshProUGUI>();
+            ctlButtonText.fontSize = 15f;
+            ctlButtonText.fontStyle = FontStyles.Bold;
+            ctlButtonText.alignment = TextAlignmentOptions.Center;
+            ctlButtonText.color = new Color(1f, 0.84f, 0.36f, 1f);
+            ctlButtonText.raycastTarget = false;
+            var clrt = ctlButtonText.rectTransform;
+            clrt.anchorMin = Vector2.zero;
+            clrt.anchorMax = Vector2.one;
+            clrt.offsetMin = Vector2.zero;
+            clrt.offsetMax = Vector2.zero;
+            ctlButtonText.text = IsControlling ? CtlButtonDrop : CtlButtonTake;
             plateRoot.SetActive(false);
         }
     }

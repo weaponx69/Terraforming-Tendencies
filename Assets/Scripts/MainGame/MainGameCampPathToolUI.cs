@@ -55,7 +55,7 @@ namespace GameDevTV.RTS.MainGame
             var rt = bgo.GetComponent<RectTransform>();
             rt.anchorMin = rt.anchorMax = new Vector2(1f, 0.5f);
             rt.pivot = new Vector2(1f, 0.5f);
-            rt.anchoredPosition = new Vector2(-14f, 120f);
+            rt.anchoredPosition = new Vector2(-14f, -40f);
             rt.sizeDelta = new Vector2(150f, 44f);
             buttonImg = bgo.GetComponent<Image>();
             buttonImg.color = new Color(0.10f, 0.16f, 0.30f, 0.94f);

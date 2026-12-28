@@ -196,6 +196,12 @@ namespace GameDevTV.RTS.UI.Containers
         private void LateUpdate()
         {
             EnsureUi();
+            bool hideForInterior = GameDevTV.RTS.MainGame.MainGameSpectate.IsActive
+                || GameDevTV.RTS.MainGame.MainGameStarshipInterior.IsOpen
+                || GameDevTV.RTS.UI.BuildingInteriorView.IsOpen;
+            if (overlayCanvas != null && overlayCanvas.enabled == hideForInterior)
+                overlayCanvas.enabled = !hideForInterior;
+            if (hideForInterior) return;
             if (cam == null) cam = Camera.main;
             LayoutTopSectorChrome();
             UpdateNavVisibility();

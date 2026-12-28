@@ -1030,6 +1030,48 @@ namespace GameDevTV.RTS.Units
             }
         }
 
+        public static void AddHescoPadAndFloodlights(Transform parent, Transform starshipRoot, Vector3 localCenter, float localHx, float localHz)
+        {
+            EnsureReady();
+            // Elongated perimeter around the horizontal Starship: blocks along the two long sides (leave front lift & aft open)
+            int perSide = 5;
+            for (int side = -1; side <= 1; side += 2)
+            {
+                float z = localCenter.z + side * (localHz + 0.35f);
+                for (int i = 0; i < perSide; i++)
+                {
+                    if (side > 0 && i == 2) continue; // keep crew lift / boarding path open
+                    float t = (i / (float)(perSide - 1)) * 2f - 1f;
+                    float x = localCenter.x + t * (localHx * 0.78f);
+                    Vector3 bp = new Vector3(x, 0.0f, z);
+                    Vector3 wp = parent.TransformPoint(bp);
+                    if (starshipRoot != null && StarshipCommandPostMesh.InsideHullOrLift(starshipRoot, wp, 0.55f)) continue;
+                    Part(parent, $"Hesco_{side}_{i}", UnitBox, MatHescoGabion, bp, Quaternion.identity, new Vector3(1.45f, 0.68f, 0.60f));
+                }
+            }
+            // 4 corner floodlight poles just outside the hull corners, angled inward
+            float px = localHx * 0.86f;
+            float pz = localHz + 0.50f;
+            Vector3[] corners =
+            {
+                new Vector3(localCenter.x - px, 0f, localCenter.z - pz),
+                new Vector3(localCenter.x + px, 0f, localCenter.z - pz),
+                new Vector3(localCenter.x - px, 0f, localCenter.z + pz),
+                new Vector3(localCenter.x + px, 0f, localCenter.z + pz),
+            };
+            for (int i = 0; i < corners.Length; i++)
+            {
+                Vector3 fp = corners[i];
+                Vector3 wp = parent.TransformPoint(fp);
+                if (starshipRoot != null && StarshipCommandPostMesh.InsideHullOrLift(starshipRoot, wp, 0.55f)) continue;
+                Vector3 inward = localCenter - fp; inward.y = 0f;
+                Quaternion rot = inward.sqrMagnitude > 0.001f ? Quaternion.LookRotation(inward.normalized, Vector3.up) : Quaternion.identity;
+                Part(parent, "FloodPole_" + i, UnitCyl, MatDarkSteel, fp, Quaternion.identity, new Vector3(0.13f, 4.2f, 0.13f));
+                Part(parent, "FloodHead_" + i, UnitBox, MatDarkSteel, fp + new Vector3(0f, 4.05f, 0f), rot, new Vector3(0.80f, 0.30f, 0.22f));
+                Part(parent, "FloodLamp_" + i, UnitBox, MatCoolWindow, fp + new Vector3(0f, 4.02f, 0f) + rot * new Vector3(0f, 0f, 0.13f), rot, new Vector3(0.72f, 0.22f, 0.06f));
+            }
+        }
+
         public static void AddHescoPadAndFloodlights(Transform parent, float radius)
         {
             EnsureReady();

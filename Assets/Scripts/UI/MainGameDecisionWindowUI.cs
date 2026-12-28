@@ -197,12 +197,16 @@ namespace GameDevTV.RTS.UI
                 int shown = 0;
                 foreach (var w in advice.Why)
                 {
-                    if (shown++ >= 4) break;
+                    if (shown++ >= 2) break;
                     sb.Append("- ").Append(w).Append('\n');
                 }
             }
             if (col != null && col.BestRouteQueueCount > 0)
                 sb.Append($"\n{col.BestRouteQueueCount} cable run(s) queued for the cord crew.");
+            bodyText.overflowMode = TextOverflowModes.Truncate;
+            bodyText.enableAutoSizing = true;
+            bodyText.fontSizeMin = 12f;
+            bodyText.fontSizeMax = 16f;
             bodyText.text = MainGameUiText.SanitizeForTmp(sb.ToString().TrimEnd());
             statusText.text = MainGameUiText.SanitizeForTmp(routingWindowNote.Length > 0 ? routingWindowNote
                 : "The cord crew walks out and lays every new cable in continuous real time.");
@@ -274,7 +278,12 @@ namespace GameDevTV.RTS.UI
                 BottomBarActionsUI.AdvisorPlayBuildingCard(MainGameColony.GeneratorCardName(buildToPlace));
                 return;
             }
-            // Stay in the situation window and show the result, so the player can apply the next fix.
+            // Close once no further immediate fix can be queued (prevents stuck-button loop when cord crew is already busy).
+            if (!applied || !col.HasBestPowerRouteFix(routingWindowFocus))
+            {
+                CloseRoutingWindow();
+                return;
+            }
             routingWindowNote = msg ?? "";
             RefreshOpenWindow(col, currentEntry);
         }

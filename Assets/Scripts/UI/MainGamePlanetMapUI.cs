@@ -780,7 +780,9 @@ namespace GameDevTV.RTS.UI
         {
             if (noteText == null) return;
             bool lowerRow = (reconButton != null && reconButton.gameObject.activeSelf)
-                || (railButton != null && railButton.gameObject.activeSelf);
+                || (railButton != null && railButton.gameObject.activeSelf)
+                || (autoButton != null && autoButton.gameObject.activeSelf)
+                || (doThisButton != null && doThisButton.gameObject.activeSelf);
             var rt = noteText.rectTransform;
             if (lowerRow)
             {
@@ -1411,7 +1413,8 @@ namespace GameDevTV.RTS.UI
                     Refresh();
                 }, 14f, out charterLawLabel);
 
-            mapTitle = Label(box.transform, "Title", "PLANET MAP — MARS", 32f, FontStyles.Bold, new Vector2(0f, 395f), new Vector2(1100f, 44f), TextAlignmentOptions.Center);
+            mapTitle = Label(box.transform, "Title", "PLANET MAP — MARS", 30f, FontStyles.Bold, new Vector2(-90f, 395f), new Vector2(560f, 44f), TextAlignmentOptions.Center);
+            mapTitle.enableAutoSizing = true; mapTitle.fontSizeMin = 20f; mapTitle.fontSizeMax = 30f;
             metersText = Label(box.transform, "Meters", "", 18f, FontStyles.Normal, new Vector2(0f, 350f), new Vector2(1140f, 32f), TextAlignmentOptions.Center);
             metersText.enableAutoSizing = true;
             metersText.fontSizeMin = 11f;
@@ -1579,7 +1582,7 @@ namespace GameDevTV.RTS.UI
 
             // Long notes ("Not enough Materials: ... Get Materials from ...") wrap to 3-4 lines; give them the band
             // between the action buttons (bottom -345) and the box bottom (-430), top-aligned and kept inside it.
-            noteText = Label(box.transform, "Note", "", 18f, FontStyles.Italic, new Vector2(0f, -387f), new Vector2(1130f, 80f), TextAlignmentOptions.Top);
+            noteText = Label(box.transform, "Note", "", 16f, FontStyles.Italic, new Vector2(0f, -408f), new Vector2(1130f, 46f), TextAlignmentOptions.Top);
             noteText.enableAutoSizing = true; noteText.fontSizeMin = 11f; noteText.fontSizeMax = 18f;
             noteText.overflowMode = TextOverflowModes.Truncate;
             noteText.color = new Color(1f, 0.92f, 0.55f, 1f);

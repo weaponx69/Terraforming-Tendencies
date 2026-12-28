@@ -135,7 +135,7 @@ namespace GameDevTV.RTS.UI
         void PlacePlate(bool landed, Vector3 podPos)
         {
             var cam = Camera.main;
-            if (!landed || cam == null) { if (plate.activeSelf) plate.SetActive(false); return; }
+            if (!landed || cam == null || MainGameSpectate.IsActive || BuildingInteriorView.IsOpen) { if (plate.activeSelf) plate.SetActive(false); return; }
             Vector3 sp = cam.WorldToScreenPoint(podPos + Vector3.up * (MainGameSupplyDropVisual.PodScale * 3.3f));
             bool onScreen = sp.z > 0f && sp.x > 0f && sp.x < Screen.width && sp.y > 0f && sp.y < Screen.height;
             if (!onScreen) { if (plate.activeSelf) plate.SetActive(false); return; }

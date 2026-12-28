@@ -287,7 +287,6 @@ namespace GameDevTV.RTS.MainGame
             MainGameResearchId.SinteredRoads => MarsEra.IndustrialOutposts,
             MainGameResearchId.ColonyReactor => MarsEra.IndustrialOutposts,
             MainGameResearchId.PrintedParts => MarsEra.IndustrialOutposts,
-            MainGameResearchId.GreenhouseGasFactories => MarsEra.IndustrialOutposts,
             MainGameResearchId.GroundSurvey => MarsEra.IndustrialOutposts,
             MainGameResearchId.WaterRecycling => MarsEra.IndustrialOutposts,
             // Age III · Atmospheric Dawn

@@ -211,10 +211,15 @@ namespace GameDevTV.RTS.MainGame
             {
                 var s = sources[i];
                 if (s.Id == hoveredId) continue;
+                if (MainGameSpectate.IsActive && s.Id == MainGameSpectate.ColonistId) continue;
                 if (!byId.TryGetValue(s.Id, out var c) || c == null) continue;
                 Vector3 hp = cam.WorldToScreenPoint(s.Head);
                 if (hp.z <= 0f) continue;
-                if (hp.x < -40f || hp.x > sw + 40f || hp.y < -40f || hp.y > sh + 40f) continue;
+                if (MainGameSpectate.FirstPersonEngaged)
+                {
+                    if (hp.z < 2.2f || hp.x < sw * 0.12f || hp.x > sw * 0.88f || hp.y < sh * 0.12f || hp.y > sh * 0.84f) continue;
+                }
+                else if (hp.x < -40f || hp.x > sw + 40f || hp.y < -40f || hp.y > sh + 40f) continue;
                 Vector3 fp = cam.WorldToScreenPoint(s.Feet);
                 float px = fp.z > 0f ? Vector2.Distance(new Vector2(fp.x, fp.y), new Vector2(hp.x, hp.y)) : 999f;
                 float alpha = Mathf.InverseLerp(FadeMinPx * resScale, FadeFullPx * resScale, px);

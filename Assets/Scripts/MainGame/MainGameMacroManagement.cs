@@ -253,6 +253,64 @@ namespace GameDevTV.RTS.MainGame
                 }
             }
 
+            // 1b. Active camp life-support / sanitation / health / satisfaction crises so the player always sees
+            // WHY vitals or satisfaction are dropping and WHAT to build/play to recover.
+            if (ActiveCamp != null)
+            {
+                string cname = ActiveCamp.Def.Name;
+                int sickNow = 0;
+                for (int i = 0; i < Roster.Count; i++)
+                    if (Roster[i].State == ColonistState.Sick) sickNow++;
+
+                int wasteNeed = Roster.Count * MainGameData.WastePerColonistPerDay;
+                bool wasteTrouble = WasteBacklog >= (MainGameData.WasteStorage / 2)
+                    || (WasteCapacityPerDay < wasteNeed && WasteBacklog > 0);
+
+                if (sickNow > 0)
+                {
+                    string fix = wasteTrouble
+                        ? "play Outbreak Protocol and " + WasteFix()
+                        : "play Outbreak Protocol and keep power, beds & waste covered";
+                    return new MainGameGlobalAction
+                    {
+                        HasAction = true,
+                        TargetSector = ActiveCampIndex,
+                        CampName = cname,
+                        ShortLabel = $"CRISIS [{cname}]: {sickNow} colonist(s) sick — {fix}",
+                        IsCrisis = true
+                    };
+                }
+
+                if (wasteTrouble)
+                {
+                    return new MainGameGlobalAction
+                    {
+                        HasAction = true,
+                        TargetSector = ActiveCampIndex,
+                        CampName = cname,
+                        ShortLabel = $"CRISIS [{cname}]: Waste piling up ({WasteBacklog}/{MainGameData.WasteStorage}) — {WasteFix()}",
+                        IsCrisis = true
+                    };
+                }
+
+                if (Satisfaction < 70)
+                {
+                    string cause = WasteCapacityPerDay < wasteNeed
+                        ? WasteFix()
+                        : TotalBeds() < Roster.Count
+                            ? $"build Habitat Domes (beds {TotalBeds()}/{Roster.Count})"
+                            : "keep power, food, oxygen & waste balanced";
+                    return new MainGameGlobalAction
+                    {
+                        HasAction = true,
+                        TargetSector = ActiveCampIndex,
+                        CampName = cname,
+                        ShortLabel = $"CRISIS [{cname}]: Satisfaction low ({Satisfaction}%) — {cause}",
+                        IsCrisis = true
+                    };
+                }
+            }
+
             // 2. Active non-AUTO camp's next checklist step.
             if (!IsCampAutoMode(ActiveCampIndex))
             {

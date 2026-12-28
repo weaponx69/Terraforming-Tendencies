@@ -340,8 +340,8 @@ namespace GameDevTV.RTS.Units
             holder.transform.localRotation = Quaternion.identity;
             holder.transform.localScale = Vector3.one;
 
-            float hx = isStarship ? Mathf.Clamp(b.extents.x + 0.8f, 2.6f, 4.8f) : Mathf.Clamp(b.extents.x + 0.16f, 1.20f, 2.05f);
-            float hz = isStarship ? Mathf.Clamp(b.extents.z + 0.8f, 2.6f, 4.8f) : Mathf.Clamp(b.extents.z + 0.16f, 1.20f, 2.05f);
+            float hx = isStarship ? Mathf.Clamp(b.extents.x + 0.45f, 3.0f, 10.6f) : Mathf.Clamp(b.extents.x + 0.16f, 1.20f, 2.05f);
+            float hz = isStarship ? Mathf.Clamp(b.extents.z + 0.45f, 2.6f, 3.6f) : Mathf.Clamp(b.extents.z + 0.16f, 1.20f, 2.05f);
             Vector3 centerW = new Vector3(b.center.x, 0f, b.center.z);
             float topY = lowest + (isStarship ? 0.03f : 0.02f);
 
@@ -391,8 +391,13 @@ namespace GameDevTV.RTS.Units
             }
             else
             {
-                // HGW-370: HESCO gabion-bordered Starship landing pad + tall industrial stadium floodlight poles
-                MarsArchitectureMeshKit.AddHescoPadAndFloodlights(holder.transform, Mathf.Max(hx, hz) + 0.45f);
+                // HGW-370 / HGW-386: elongated HESCO gabion border + corner floodlights clear of the 50 m horizontal Starship hull & lift
+                Vector3 ls = root.lossyScale;
+                float sx = Mathf.Max(0.01f, Mathf.Abs(ls.x));
+                float sz = Mathf.Max(0.01f, Mathf.Abs(ls.z));
+                Vector3 localCenter = root.InverseTransformPoint(new Vector3(centerW.x, lowest, centerW.z));
+                localCenter.y = 0f;
+                MarsArchitectureMeshKit.AddHescoPadAndFloodlights(holder.transform, root, localCenter, (hx + 0.55f) / sx, (hz + 0.55f) / sz);
             }
         }
 

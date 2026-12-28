@@ -1653,7 +1653,7 @@ namespace GameDevTV.RTS.MainGame
                 }
                 case MainGamePlanetProject.BakeSoilCo2:
                 {
-                    if (TerraformMilestone < MainGameWorksData.GoalIndex("polar") + 1) return "Release the polar CO2 first (0.012 atm).";
+                    if (TerraformMilestone < 1) return "Needs the first warming goal (−50°C) first.";
                     int mining = FoundedMiningCamps(false);
                     if (mining == 0) return "Found a mining camp (Tharsis Highlands or Hellas) first.";
                     if (have >= mining * MainGameWorksData.CarbonateBakePerMiningCamp)
@@ -2271,9 +2271,29 @@ namespace GameDevTV.RTS.MainGame
             int addMats = (int)Math.Floor(matsF);
             int addIron = (int)Math.Floor(ironF);
             int addCo2 = (int)Math.Floor(co2F);
+            if (HasFinishedMaterialsMine())
+                matsF += MainGameData.MineHarvestPerWeek * equivWeeks;
+            addMats = (int)Math.Floor(matsF);
             if (addMats > 0) AddStock(MainGameResourceId.Minerals, addMats);
             if (addIron > 0) AddStock(MainGameResourceId.Iron, addIron);
             if (addCo2 > 0) AddStock(MainGameResourceId.Co2, addCo2);
+            // Advance active research during multi-year Time Skips at the real staffed lab rate (no compression).
+            if (Research != null && Research.Active != MainGameResearchId.None && ScienceLabCount > 0)
+            {
+                WireResearchGate();
+                SyncLabResearch();
+                float labRate = StaffedResearchRate();
+                if (labRate <= 0f)
+                {
+                    AssignJobs(null);
+                    labRate = StaffedResearchRate();
+                }
+                if (labRate > 0f)
+                {
+                    Research.AddLabHours(labRate * equivWeeks * WorkHoursPerBuildWeek, null);
+                    ApplyResearchUnlocks(null);
+                }
+            }
             // Sabatier fuel conversion: only uses surplus Ice above Air safety reserve.
             foreach (var t in Board.Tiles)
             {
@@ -2389,6 +2409,7 @@ namespace GameDevTV.RTS.MainGame
                 log?.Add($"Crews completed {repairedCount} approved repair{(repairedCount == 1 ? "" : "s")} during the Time Skip.");
 
             float buildHours = equivWeeks * WorkHoursPerBuildWeek;
+            bool anyCompleted = false;
             if (Board.Sites.Count > 0 && buildHours > 0f)
             {
                 var snapshotSites = new List<MainGameSite>(Board.Sites);
@@ -2398,8 +2419,32 @@ namespace GameDevTV.RTS.MainGame
                     s.WorkHours += buildHours;
                     float need = s.CrewHoursTotal > 0f ? s.CrewHoursTotal : Math.Max(8f, MainGameData.MineralCost(s.Id) * 2f + 8f);
                     if (s.WorkHours >= need)
+                    {
                         CompleteSite(s, log);
+                        anyCompleted = true;
+                    }
                 }
+            }
+            // Advance Remote Warming Rig construction proportionally over the Time Skip.
+            float skipHours = equivWeeks * 7f * 24f;
+            if (planetSectors != null && skipHours > 0f)
+            {
+                for (int i = 1; i < planetSectors.Count; i++)
+                {
+                    var sec = planetSectors[i];
+                    if (sec.RemoteRig != 1) continue;
+                    sec.RemoteRigHoursLeft = Math.Max(0f, sec.RemoteRigHoursLeft - skipHours);
+                    if (sec.RemoteRigHoursLeft <= 0f)
+                    {
+                        sec.RemoteRig = 2;
+                        log?.Add("Remote Warming Rig online at " + sec.Def.Name + ".");
+                    }
+                }
+            }
+            if (anyCompleted)
+            {
+                SyncLabResearch();
+                AssignJobs(null);
             }
         }
 
