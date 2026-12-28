@@ -1082,6 +1082,7 @@ namespace GameDevTV.RTS.UI
         }
 
         public RectTransform GuideTimelineRect => timelineUi != null ? timelineUi.GuideRect : null;
+        public RectTransform GuideAdvanceTimeOnGlobeRect => timelineUi != null ? timelineUi.GuideAdvanceTimeOnGlobeRect : null;
 
         public bool BriefingBlocksClicks =>
             (briefing != null && briefing.IsBlocking)

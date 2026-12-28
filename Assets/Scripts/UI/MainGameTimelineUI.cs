@@ -103,6 +103,12 @@ namespace GameDevTV.RTS.UI
         public double HoldTargetAbsolute => holdTargetAbs;
         public RectTransform GuideRect => root;
 
+        /// <summary>HGW-400: the Build Mode "ADVANCE TIME ON GLOBE (M)" button, or null when Build Mode is hidden.</summary>
+        public RectTransform GuideAdvanceTimeOnGlobeRect =>
+            buildModeGlobeBtnLabel != null && buildModeGlobeBtnLabel.gameObject.activeInHierarchy
+                ? buildModeGlobeBtnLabel.transform.parent as RectTransform
+                : null;
+
         public static MainGameTimelineUI Build(Transform hudRoot)
         {
             var go = new GameObject("ColonyTimeline");

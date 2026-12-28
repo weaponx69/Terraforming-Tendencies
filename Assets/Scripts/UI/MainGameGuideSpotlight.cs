@@ -18,7 +18,7 @@ namespace GameDevTV.RTS.UI
     /// </summary>
     public sealed class MainGameGuideSpotlight : MonoBehaviour
     {
-        enum Kind { None, HandCard, ResearchCard, ResearchNode, PlanetMapButton, MapBuildRover, MapSector, MapFound, ZonedPad, RemoteSickCamp, RemoteSiteAgeProblem, TimeBar, SurveyMark, SurveyConfirm, WorldBuilding, ShipInteriorAction }
+        enum Kind { None, HandCard, ResearchCard, ResearchNode, PlanetMapButton, MapBuildRover, MapSector, MapFound, ZonedPad, RemoteSickCamp, RemoteSiteAgeProblem, TimeBar, SurveyMark, SurveyConfirm, WorldBuilding, ShipInteriorAction, AdvanceGlobe, GeoscapeAction }
 
         struct Target
         {
@@ -462,7 +462,7 @@ namespace GameDevTV.RTS.UI
                 || (c.WasteCapacityPerDay < wasteNeed && c.WasteBacklog > 0)
                 || (c.WasteRecyclerOfflineCount > 0 && c.WasteBacklog > 0);
             if (wasteTrouble && !HasSite(c, MainGameBuildingId.WasteRecycler))
-                return Card("Waste Recycler");
+                return AffordOrMaterialsGuide(c, Card("Waste Recycler"), MainGameBuildingId.WasteRecycler, "Waste Recycler");
 
             // Crisis at another founded camp: offer to switch there.
             if (sick == 0)
@@ -481,7 +481,7 @@ namespace GameDevTV.RTS.UI
             var r = c.Research;
 
             if (!BuiltOrQueued(c, MainGameBuildingId.ScienceLab))
-                return Card("Science Lab");
+                return AffordOrMaterialsGuide(c, Card("Science Lab"), MainGameBuildingId.ScienceLab, "Science Lab");
 
             if (c.ScienceLabCount > 0 && r != null)
             {
@@ -501,21 +501,64 @@ namespace GameDevTV.RTS.UI
                 if (r.IsUnlocked(MainGameResearchId.RegolithProcessing)
                     && c.GetStock(MainGameResourceId.Iron) < 10
                     && !BuiltOrQueued(c, MainGameBuildingId.RegolithProcessor))
-                    return Card("Regolith Processor");
+                    return AffordOrMaterialsGuide(c, Card("Regolith Processor"), MainGameBuildingId.RegolithProcessor, "Regolith Processor");
 
                 if (r.IsUnlocked(MainGameResearchId.PressurizedRover) && c.FoundedCampCount < 2)
                     return PlanetMapTarget(c);
 
                 if (r.IsUnlocked(MainGameResearchId.GreenhouseGasFactories)
                     && c.ActiveGhgFactoryCount == 0 && c.GhgFactorySitesCount == 0 && c.GhgFactoryBuiltCount == 0)
-                    return Card("GHG Factory");
+                    return AffordOrMaterialsGuide(c, Card("GHG Factory"), MainGameBuildingId.GhgFactory, "GHG Factory");
             }
 
             long pop = System.Math.Max(c.PlanetaryPopulation, c.Colonists);
             if (pop < 50 && c.TotalBeds() <= c.Colonists + 1)
-                return Card("Modular Habitat Dome");
+                return AffordOrMaterialsGuide(c, Card("Modular Habitat Dome"), MainGameBuildingId.Habitat, "Modular Habitat Dome");
 
             return default;
+        }
+
+
+        // HGW-400 (Brian 2026-12-28): Age I walkthrough must not spotlight a build the player cannot afford.
+        // Guide them to Materials first, then switch back the instant Materials >= cost.
+        static Target AffordOrMaterialsGuide(MainGameColony c, Target build, MainGameBuildingId id, string goalName)
+        {
+            int cost = MainGameData.MineralCost(id);
+            if (cost <= 0 || c.GetStock(MainGameResourceId.Minerals) >= cost) return build;
+            return MaterialsGuide(c, goalName, cost);
+        }
+
+        static Target MaterialsGuide(MainGameColony c, string goalName, int cost)
+        {
+            int have = c.GetStock(MainGameResourceId.Minerals);
+            int need = System.Math.Max(0, cost - have);
+            bool map = MainGamePlanetMapUI.IsShowing;
+            bool producer = c.HasFinishedMaterialsMine() || c.CountFinished(MainGameBuildingId.RegolithProcessor) > 0;
+
+            // Globe is open: point at SCAN ANOMALY / ADVANCE TIME (never instruct a pause).
+            if (map)
+            {
+                var pm = MainGamePlanetMapUI.Instance;
+                bool scanning = pm != null && pm.IsGeoscapeScanning;
+                string cue = scanning
+                    ? $"Need {need} more Materials — keep time running to produce Materials"
+                    : $"Need {need} more Materials — Advance Time or Scan to produce Materials";
+                return new Target { Kind = Kind.GeoscapeAction, CustomCue = cue, CardKey = goalName };
+            }
+
+            // No Materials producer yet: survey / build the Deep-Core Mining Laser if that is affordable.
+            if (!producer && !c.MaterialsMineUnderConstruction)
+            {
+                if (!c.HasSurveyedMineralsDeposit())
+                    return Card("Survey Team", "Survey for Minerals — needed to make Materials");
+                if (have >= MainGameData.MineMineralCost)
+                    return Card("Deep-Core Mining Laser", $"Build Mining Laser — it makes Materials for the {goalName}");
+            }
+
+            string colonyCue = (producer || c.MaterialsMineUnderConstruction)
+                ? $"Need {need} more Materials — Open Mars Globe (M) to advance time & produce Materials"
+                : $"Need {need} more Materials — Open Mars Globe (M) to scan or advance time";
+            return new Target { Kind = Kind.AdvanceGlobe, CustomCue = colonyCue, CardKey = goalName };
         }
 
         static Target PlanetMapTarget(MainGameColony c)
@@ -711,6 +754,32 @@ namespace GameDevTV.RTS.UI
                     CurrentTargetLabel = rt != null ? "timeline bar" : "";
                     return rt;
                 }
+                case Kind.AdvanceGlobe:
+                {
+                    if (MainGameResearchPickerUI.IsOpen) return null;
+                    if (MainGamePlanetMapUI.IsShowing)
+                    {
+                        var globe = MainGamePlanetMapUI.Instance?.GuideGeoscapeActionButton;
+                        CurrentTargetLabel = globe != null ? "geoscape action" : "";
+                        return globe;
+                    }
+                    var adv = MainGameHUD.Instance?.GuideAdvanceTimeOnGlobeRect;
+                    if (adv != null)
+                    {
+                        CurrentTargetLabel = "advance time on globe";
+                        return adv;
+                    }
+                    var open = MainGamePlanetMapUI.Instance?.GuideOpenButton;
+                    CurrentTargetLabel = open != null ? "Planet Map button" : "";
+                    return open;
+                }
+                case Kind.GeoscapeAction:
+                {
+                    if (!MainGamePlanetMapUI.IsShowing || MainGameResearchPickerUI.IsOpen) return null;
+                    var rt = MainGamePlanetMapUI.Instance?.GuideGeoscapeActionButton;
+                    CurrentTargetLabel = rt != null ? "geoscape action" : "";
+                    return rt;
+                }
                 case Kind.ShipInteriorAction:
                 {
                     var rt = MainGameShipView3D.GuideActionRect;
@@ -784,6 +853,9 @@ namespace GameDevTV.RTS.UI
                     {
                         "Hold the bottom timeline bar (or hold Space) to run time."
                     });
+                    break;
+                case Kind.AdvanceGlobe:
+                    if (!MainGamePlanetMapUI.IsShowing) MainGamePlanetMapUI.Open();
                     break;
             }
         }

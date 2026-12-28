@@ -2041,6 +2041,12 @@ namespace GameDevTV.RTS.UI
             && stepActionButton.gameObject.activeInHierarchy ? (RectTransform)stepActionButton.transform : null;
         public RectTransform GuideFoundButton => foundButton != null && foundButton.gameObject.activeInHierarchy ? (RectTransform)foundButton.transform : null;
         public int GuideSelected => selected;
+        /// <summary>HGW-400: Geoscape SCAN ANOMALY / ADVANCE TIME button on the 3D globe bar.</summary>
+        public RectTransform GuideGeoscapeActionButton =>
+            geoscapeScanBtn != null && geoscapeScanBtn.gameObject.activeInHierarchy
+                ? (RectTransform)geoscapeScanBtn.transform
+                : null;
+        public string GuideGeoscapeActionLabel => geoscapeScanBtnLabel != null ? geoscapeScanBtnLabel.text : "";
         void BuildGeoscapeOverlays(RectTransform viewport)
         {
             // 1. Top-center Geoscape Time & Scan Control Bar inside the 3D globe viewport
