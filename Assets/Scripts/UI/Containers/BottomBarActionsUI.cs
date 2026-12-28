@@ -1119,5 +1119,50 @@ namespace GameDevTV.RTS.UI.Containers
             }
             return false;
         }
-    }
+    
+        // ── HGW-388 guide spotlight: locate a hand card / scroll arrow (read-only) ──
+        public static BottomBarActionsUI GuideInstance => instance;
+
+        /// <summary>Hand slot showing the card whose name contains <paramref name="key"/>; -1 side if scrolled out of view.</summary>
+        public bool GuideFindHandCard(string key, out RectTransform slotRt, out int hiddenSide)
+        {
+            slotRt = null;
+            hiddenSide = 0;
+            if (string.IsNullOrEmpty(key) || actionButtons == null) return false;
+            var deck = CardDeckController.Instance;
+            if (deck == null) return false;
+            for (int i = 0; i < actionButtons.Length; i++)
+            {
+                var slot = actionButtons[i];
+                if (slot == null || !slot.IsActive || !slot.gameObject.activeInHierarchy) continue;
+                int handIndex = slot.HandIndexForPlaythrough;
+                if (handIndex < 0 || handIndex >= deck.Hand.Count) continue;
+                var card = deck.Hand[handIndex];
+                if (card == null || card.cardName == null) continue;
+                if (card.cardName.IndexOf(key, System.StringComparison.OrdinalIgnoreCase) < 0) continue;
+                slotRt = slot.GetComponent<RectTransform>();
+                if (containerRt != null)
+                {
+                    var c = new Vector3[4];
+                    slotRt.GetWorldCorners(c);
+                    var v = new Vector3[4];
+                    containerRt.GetWorldCorners(v);
+                    float mid = (c[0].x + c[2].x) * 0.5f;
+                    if (mid < v[0].x) hiddenSide = -1;
+                    else if (mid > v[2].x) hiddenSide = 1;
+                }
+                return true;
+            }
+            return false;
+        }
+
+        /// <summary>Visible hand scroll arrow on the given side (-1 left "<<", +1 right ">>").</summary>
+        public RectTransform GuideScrollArrow(int side)
+        {
+            var b = side < 0 ? moreLeftButton : moreRightButton;
+            return b != null && b.gameObject.activeInHierarchy ? (RectTransform)b.transform : null;
+        }
+
+        public bool GuideHandVisible => containerRt != null && containerRt.gameObject.activeInHierarchy && !ShipHudDeclutter.Active;
+}
 }

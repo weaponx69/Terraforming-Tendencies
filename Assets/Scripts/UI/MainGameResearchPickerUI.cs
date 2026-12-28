@@ -302,5 +302,14 @@ namespace GameDevTV.RTS.UI
         {
             if (Instance == this) Instance = null;
         }
-    }
+    
+        // ── HGW-388 guide spotlight: the row button for one research node (read-only) ──
+        public RectTransform GuideRowFor(MainGameResearchId id)
+        {
+            for (int i = 0; i < rowIds.Count; i++)
+                if (rowIds[i] == id && rowButtons[i] != null && rowButtons[i].gameObject.activeInHierarchy)
+                    return (RectTransform)rowButtons[i].transform;
+            return null;
+        }
+}
 }

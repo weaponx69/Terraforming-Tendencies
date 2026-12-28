@@ -1924,5 +1924,15 @@ namespace GameDevTV.RTS.UI
             lrt.anchorMin = Vector2.zero; lrt.anchorMax = Vector2.one; lrt.offsetMin = new Vector2(6f, 3f); lrt.offsetMax = new Vector2(-6f, -3f);
             return b;
         }
-    }
+    
+        // ── HGW-388 guide spotlight targets (read-only) ──
+        public RectTransform GuideOpenButton => openButton != null && openButton.activeInHierarchy ? (RectTransform)openButton.transform : null;
+        public RectTransform GuideBuildRoverButton =>
+            stepActionButton != null && stepAction == 3 && stepBuildVehicle == MainGameVehicle.PressurizedRover
+            && stepActionButton.gameObject.activeInHierarchy ? (RectTransform)stepActionButton.transform : null;
+        public RectTransform GuideFoundButton => foundButton != null && foundButton.gameObject.activeInHierarchy ? (RectTransform)foundButton.transform : null;
+        public int GuideSelected => selected;
+        public RectTransform GuideSectorTile(int index) =>
+            index >= 0 && index < tiles.Count && tiles[index].bg != null ? tiles[index].bg.rectTransform : null;
+}
 }
