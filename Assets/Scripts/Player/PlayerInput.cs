@@ -589,6 +589,46 @@ namespace GameDevTV.RTS.Player
                 cinemachineCamera.enabled = !direct;
         }
 
+        /// <summary>Minimum height of the MainGame camera above the terrain under it.</summary>
+        const float MainGameCameraGroundClearance = 0.45f;
+        /// <summary>Vertical follow rate (1/s) of the focus height toward the terrain while panning.</summary>
+        const float MainGameFocusTerrainFollowRate = 6f;
+        /// <summary>Focus moves farther than this in one frame (focus / fly arrival / camp switch) snap the height.</summary>
+        const float MainGameFocusSnapJumpMeters = 12f;
+        bool mainGameFocusTerrainInit;
+        Vector3 mainGameFocusLastXZ;
+        bool mainGameFocusWasFlying;
+
+        /// <summary>
+        /// Brian 2026-12-28: the camera focus used to keep one fixed height, so zooming in over lower valleys stopped
+        /// high above the ground and over hills it could sink in. Keep the focus on the terrain under it: smooth while
+        /// panning, snapping on the first frame, after a focus jump or fly arrival, and while the opening camp framing runs.
+        /// </summary>
+        void TrackMainGameFocusToTerrain()
+        {
+            if (cameraTarget == null) return;
+            Vector3 p = cameraTarget.position;
+            float ground = ColonyTileGrid.SampleGroundY(p);
+            bool flying = activeCameraFly != null;
+            float dx = p.x - mainGameFocusLastXZ.x;
+            float dz = p.z - mainGameFocusLastXZ.z;
+            bool snap = !mainGameFocusTerrainInit
+                || dx * dx + dz * dz > MainGameFocusSnapJumpMeters * MainGameFocusSnapJumpMeters
+                || (mainGameFocusWasFlying && !flying)
+                || mainGameBootCampFrameUntil > Time.unscaledTime;
+            float y = snap
+                ? ground
+                : Mathf.Lerp(p.y, ground, 1f - Mathf.Exp(-MainGameFocusTerrainFollowRate * Time.unscaledDeltaTime));
+            mainGameFocusTerrainInit = true;
+            mainGameFocusWasFlying = flying;
+            mainGameFocusLastXZ = new Vector3(p.x, 0f, p.z);
+            if (!Mathf.Approximately(p.y, y))
+            {
+                p.y = y;
+                cameraTarget.position = p;
+            }
+        }
+
         void SyncMainGameDirectCameraPose()
         {
             if (GameDevTV.RTS.UI.BuildingInteriorView.DirectInteriorCameraActive || GameDevTV.RTS.UI.MainGameShipView3D.DirectInteriorCameraActive) return;
@@ -603,7 +643,8 @@ namespace GameDevTV.RTS.Player
             else
                 back.Normalize();
 
-            // Zoom in: raise look target and camera so the horizon stays above the colony pad.
+            // Brian 2026-12-28: zoom all the way to the ground everywhere — the focus height follows the terrain.
+            TrackMainGameFocusToTerrain();
             Vector3 anchor = cameraTarget.position;
             // Free camera keeps the same pad-centered framing as the opening / placement view
             // until the player zooms right in; only then does it ease toward the horizon look.
@@ -624,8 +665,6 @@ namespace GameDevTV.RTS.Player
                     rightLookPitchOffsetDeg = elev - baseElev;
                     float rad = elev * Mathf.Deg2Rad;
                     camPos = anchor + Vector3.up * (radius * Mathf.Sin(rad)) - back * (radius * Mathf.Cos(rad));
-                    float floor = ColonyTileGrid.SampleGroundY(camPos) + 0.6f;
-                    if (camPos.y < floor) camPos.y = floor;
                 }
             }
             // Look straight at the anchor so the view angle stays equal to the fixed elevation at every zoom
@@ -633,6 +672,9 @@ namespace GameDevTV.RTS.Player
             Vector3 padLook = anchor;
             Vector3 lookAt = padLook;
             GameDevTV.RTS.MainGame.MainGameOrganicDistrictVisuals.ClampCameraOutOfDistricts(ref camPos);
+            // Ground clearance everywhere (also with manual tilt): never let the camera sink into a hillside.
+            float camFloor = ColonyTileGrid.SampleGroundY(camPos) + MainGameCameraGroundClearance;
+            if (camPos.y < camFloor) camPos.y = camFloor;
             Vector3 look = lookAt - camPos;
             if (look.sqrMagnitude < 0.0001f)
                 look = -back + Vector3.down * 0.12f;
