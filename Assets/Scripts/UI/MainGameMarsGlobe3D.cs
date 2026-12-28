@@ -1,0 +1,942 @@
+using System;
+using System.Collections.Generic;
+using GameDevTV.RTS.MainGame;
+using TMPro;
+using UnityEngine;
+using UnityEngine.EventSystems;
+using UnityEngine.UI;
+
+namespace GameDevTV.RTS.UI
+{
+    /// <summary>
+    /// XCOM 2 Geoscape-style rotatable 3D Mars globe for the Planet Map (HGW-396).
+    /// Renders a ray-traced 3D Mars sphere with real NASA albedo + MOLA elevation, dynamic terraforming
+    /// (polar caps, basins flooding into oceans, vegetation belts, atmospheric Fresnel rim glow, night city lights),
+    /// curved 3D great-circle travel arcs, pulsing site Age problem rings, and 3D-projected clickable site pins.
+    /// </summary>
+    public sealed class MainGameMarsGlobe3D : MonoBehaviour, IBeginDragHandler, IDragHandler, IEndDragHandler, IScrollHandler
+    {
+        public struct SectorCoord
+        {
+            public float LatDeg;
+            public float LonDeg;
+            public string ShortName;
+        }
+
+        // Real Martian geography matching MainGamePlanetData.Sectors order (0..5).
+        public static readonly SectorCoord[] SectorCoords =
+        {
+            new SectorCoord { LatDeg =  38f, LonDeg =  -24f, ShortName = "Landing Basin" },   // 0: Acidalia / northern plain
+            new SectorCoord { LatDeg =  74f, LonDeg =   -8f, ShortName = "North Polar" },     // 1: Planum Boreum
+            new SectorCoord { LatDeg =   8f, LonDeg = -104f, ShortName = "Tharsis" },         // 2: Tharsis / Olympus Mons
+            new SectorCoord { LatDeg =  -6f, LonDeg =   46f, ShortName = "Equatorial" },      // 3: Warm equatorial band
+            new SectorCoord { LatDeg = -42f, LonDeg =   70f, ShortName = "Hellas" },          // 4: Hellas Planitia
+            new SectorCoord { LatDeg = -72f, LonDeg =   18f, ShortName = "South Polar" },     // 5: Planum Australe
+        };
+
+        const float DefaultYaw = 8f;
+        const float DefaultPitch = 10f;
+        const float DefaultCamDist = 2.15f;
+        const float MinCamDist = 1.68f;
+        const float MaxCamDist = 3.20f;
+        const float FovHalfDeg = 25.5f;
+        static readonly float FovTan = Mathf.Tan(FovHalfDeg * Mathf.Deg2Rad);
+
+        RectTransform viewportRt;
+        RawImage globeImage;
+        Material globeMat;
+        MarsGlobeArcGraphic arcGraphic;
+
+        // Interactive rotation & zoom state
+        float yawDeg = DefaultYaw;
+        float pitchDeg = DefaultPitch;
+        float camDist = DefaultCamDist;
+        float targetCamDist = DefaultCamDist;
+        float velYaw;
+        float velPitch;
+        bool dragging;
+        bool autoFocusing;
+        float focusYaw;
+        float focusPitch;
+
+        // Bound sector pin cards from MainGamePlanetMapUI (kept as the exact GuideSectorTile RectTransforms)
+        readonly List<RectTransform> pinRts = new();
+        readonly List<RectTransform> claimRts = new();
+        readonly List<CanvasGroup> pinGroups = new();
+        readonly List<CanvasGroup> claimGroups = new();
+        readonly List<(Image bg, TextMeshProUGUI label, Image dot, Button btn)> quickButtons = new();
+        Action<int> onQuickSelect;
+
+        // Cached per-frame projection buffers
+        readonly Vector2[] anchorPos = new Vector2[8];
+        readonly Vector2[] cardPos = new Vector2[8];
+        readonly float[] facingDots = new float[8];
+        readonly float[] viewZ = new float[8];
+        readonly bool[] pinVisible = new bool[8];
+        readonly int[] sortOrder = new int[8];
+
+        // Shader property IDs
+        static readonly int PropHeightTex = Shader.PropertyToID("_HeightTex");
+        static readonly int PropRotX = Shader.PropertyToID("_RotX");
+        static readonly int PropRotY = Shader.PropertyToID("_RotY");
+        static readonly int PropRotZ = Shader.PropertyToID("_RotZ");
+        static readonly int PropAspect = Shader.PropertyToID("_Aspect");
+        static readonly int PropCamDist = Shader.PropertyToID("_CamDist");
+        static readonly int PropFovTan = Shader.PropertyToID("_FovTan");
+        static readonly int PropWaterLevel = Shader.PropertyToID("_WaterLevel");
+        static readonly int PropPlantsLevel = Shader.PropertyToID("_PlantsLevel");
+        static readonly int PropAirLevel = Shader.PropertyToID("_AirLevel");
+        static readonly int PropIceLevel = Shader.PropertyToID("_IceLevel");
+        static readonly int PropTimeSec = Shader.PropertyToID("_TimeSec");
+        static readonly int PropSunDir = Shader.PropertyToID("_SunDir");
+        static readonly int[] PropCityPos =
+        {
+            Shader.PropertyToID("_CityPos0"),
+            Shader.PropertyToID("_CityPos1"),
+            Shader.PropertyToID("_CityPos2"),
+            Shader.PropertyToID("_CityPos3"),
+            Shader.PropertyToID("_CityPos4"),
+            Shader.PropertyToID("_CityPos5"),
+        };
+
+        public float YawDeg => yawDeg;
+        public float PitchDeg => pitchDeg;
+        public float CamDist => camDist;
+
+        public void Initialize(
+            RectTransform viewport,
+            List<(Image bg, TextMeshProUGUI label, Outline ring)> tiles,
+            List<Image> claimFrames,
+            Action<int> selectCallback)
+        {
+            viewportRt = viewport;
+            onQuickSelect = selectCallback;
+
+            // Ensure viewport clips cleanly
+            if (viewport.GetComponent<RectMask2D>() == null)
+                viewport.gameObject.AddComponent<RectMask2D>();
+
+            // 1. Ray-traced 3D Mars RawImage layer (bottom-most inside viewport)
+            var globeGo = new GameObject("MarsGlobe3D_Surface", typeof(RectTransform), typeof(RawImage));
+            globeGo.transform.SetParent(viewport, false);
+            globeGo.transform.SetAsFirstSibling();
+            var grt = globeGo.GetComponent<RectTransform>();
+            grt.anchorMin = Vector2.zero;
+            grt.anchorMax = Vector2.one;
+            grt.offsetMin = Vector2.zero;
+            grt.offsetMax = Vector2.zero;
+
+            globeImage = globeGo.GetComponent<RawImage>();
+            globeImage.raycastTarget = true; // receives drag & scroll events routed up to this component
+
+            var shader = Resources.Load<Shader>("TT/MarsGlobe3D") ?? Shader.Find("Hidden/TT/MarsGlobe3D");
+            var albedo = Resources.Load<Texture2D>("TT/MarsGlobeAlbedo");
+            var height = Resources.Load<Texture2D>("TT/MarsGlobeHeight");
+
+            if (shader != null)
+            {
+                globeMat = new Material(shader);
+                if (albedo != null)
+                {
+                    albedo.wrapMode = TextureWrapMode.Repeat;
+                    globeImage.texture = albedo;
+                    globeMat.mainTexture = albedo;
+                }
+                if (height != null)
+                {
+                    height.wrapMode = TextureWrapMode.Repeat;
+                    globeMat.SetTexture(PropHeightTex, height);
+                }
+                globeMat.SetVector(PropSunDir, new Vector4(-0.66f, 0.34f, -0.67f, 0f).normalized);
+                globeImage.material = globeMat;
+            }
+            else
+            {
+                globeImage.color = new Color(0.06f, 0.09f, 0.16f, 1f);
+            }
+
+            // 2. Curved 3D Travel Arcs, Convoys, Alert Rings, & Pin Leader Stems layer
+            var arcGo = new GameObject("MarsGlobe3D_Arcs", typeof(RectTransform), typeof(CanvasRenderer), typeof(MarsGlobeArcGraphic));
+            arcGo.transform.SetParent(viewport, false);
+            arcGo.transform.SetSiblingIndex(1);
+            var art = arcGo.GetComponent<RectTransform>();
+            art.anchorMin = Vector2.zero;
+            art.anchorMax = Vector2.one;
+            art.offsetMin = Vector2.zero;
+            art.offsetMax = Vector2.zero;
+            arcGraphic = arcGo.GetComponent<MarsGlobeArcGraphic>();
+            arcGraphic.raycastTarget = false;
+            arcGraphic.Bind(this);
+
+            // 3. Bind sector pin cards + claim frames with CanvasGroups for smooth back-face occlusion
+            pinRts.Clear();
+            claimRts.Clear();
+            pinGroups.Clear();
+            claimGroups.Clear();
+            for (int i = 0; i < tiles.Count; i++)
+            {
+                var prt = (RectTransform)tiles[i].bg.transform;
+                prt.sizeDelta = new Vector2(228f, 78f);
+                if (tiles[i].label != null)
+                {
+                    tiles[i].label.enableAutoSizing = true;
+                    tiles[i].label.fontSizeMin = 8.5f;
+                    tiles[i].label.fontSizeMax = 14.5f;
+                    tiles[i].label.overflowMode = TextOverflowModes.Ellipsis;
+                }
+                var rLbl = prt.Find("Rival Claim Bar/RivalLabel")?.GetComponent<TextMeshProUGUI>();
+                if (rLbl != null)
+                {
+                    rLbl.enableAutoSizing = true;
+                    rLbl.fontSizeMin = 7.5f;
+                    rLbl.fontSizeMax = 10f;
+                    rLbl.overflowMode = TextOverflowModes.Ellipsis;
+                    ((RectTransform)rLbl.transform).sizeDelta = new Vector2(210f, 14f);
+                }
+                var pg = prt.GetComponent<CanvasGroup>(); if (pg == null) pg = prt.gameObject.AddComponent<CanvasGroup>();
+                pinRts.Add(prt);
+                pinGroups.Add(pg);
+
+                if (i < claimFrames.Count && claimFrames[i] != null)
+                {
+                    var crt = (RectTransform)claimFrames[i].transform;
+                    crt.sizeDelta = new Vector2(214f, 84f);
+                    var cg = crt.GetComponent<CanvasGroup>(); if (cg == null) cg = crt.gameObject.AddComponent<CanvasGroup>();
+                    claimRts.Add(crt);
+                    claimGroups.Add(cg);
+                }
+                else
+                {
+                    claimRts.Add(null);
+                    claimGroups.Add(null);
+                }
+            }
+
+            // 4. Tactical Geoscape HUD overlay inside viewport (controls hint + sector quick-focus pills + Reset View)
+            BuildOverlayControls(viewport);
+        }
+
+        void BuildOverlayControls(RectTransform viewport)
+        {
+            // Top-left subtle Geoscape tactical readout
+            var hintGo = new GameObject("GlobeHint", typeof(RectTransform), typeof(Image));
+            hintGo.transform.SetParent(viewport, false);
+            var hrt = hintGo.GetComponent<RectTransform>();
+            hrt.anchorMin = hrt.anchorMax = hrt.pivot = new Vector2(0f, 1f);
+            hrt.anchoredPosition = new Vector2(10f, -8f);
+            hrt.sizeDelta = new Vector2(268f, 24f);
+            var himg = hintGo.GetComponent<Image>();
+            himg.color = new Color(0.04f, 0.08f, 0.16f, 0.78f);
+            himg.raycastTarget = false;
+            var htxt = MakeHudText(hintGo.transform, "DRAG TO SPIN  ·  SCROLL TO ZOOM", 11.5f, FontStyles.Bold, new Color(0.76f, 0.88f, 1f, 0.92f));
+            htxt.alignment = TextAlignmentOptions.Center;
+
+            // Top-right Reset View button
+            var resetBtn = MakeMiniButton(viewport, "Reset Globe View Button", "Reset View",
+                new Vector2(1f, 1f), new Vector2(-10f, -8f), new Vector2(96f, 24f),
+                new Color(0.09f, 0.18f, 0.34f, 0.88f), ResetView, out _);
+            var resetOl = resetBtn.gameObject.AddComponent<Outline>();
+            resetOl.effectColor = new Color(0.95f, 0.72f, 0.25f, 0.65f);
+            resetOl.effectDistance = new Vector2(1f, -1f);
+
+            // Bottom quick-focus bar so every Martian sector (including far-side sectors) is 1 click away
+            var barGo = new GameObject("GlobeSectorBar", typeof(RectTransform), typeof(Image));
+            barGo.transform.SetParent(viewport, false);
+            var brt = barGo.GetComponent<RectTransform>();
+            brt.anchorMin = new Vector2(0.5f, 0f);
+            brt.anchorMax = new Vector2(0.5f, 0f);
+            brt.pivot = new Vector2(0.5f, 0f);
+            brt.anchoredPosition = new Vector2(0f, 6f);
+            brt.sizeDelta = new Vector2(820f, 30f);
+            var bimg = barGo.GetComponent<Image>();
+            bimg.color = new Color(0.04f, 0.08f, 0.15f, 0.84f);
+            bimg.raycastTarget = false;
+            var bol = barGo.AddComponent<Outline>();
+            bol.effectColor = new Color(0.24f, 0.46f, 0.72f, 0.55f);
+            bol.effectDistance = new Vector2(1f, -1f);
+
+            quickButtons.Clear();
+            int n = Mathf.Min(SectorCoords.Length, MainGamePlanetData.Sectors.Length);
+            float pillW = 130f;
+            float gap = 5f;
+            float totalW = n * pillW + (n - 1) * gap;
+            float x0 = -totalW * 0.5f + pillW * 0.5f;
+            for (int i = 0; i < n; i++)
+            {
+                int idx = i;
+                var btn = MakeMiniButton(barGo.transform, "QuickFocus_" + SectorCoords[i].ShortName, SectorCoords[i].ShortName,
+                    new Vector2(0.5f, 0.5f), new Vector2(x0 + i * (pillW + gap), 0f), new Vector2(pillW, 24f),
+                    new Color(0.08f, 0.15f, 0.28f, 0.95f), () =>
+                    {
+                        FocusSector(idx, false);
+                        onQuickSelect?.Invoke(idx);
+                    }, out var lbl);
+                lbl.margin = new Vector4(12f, 0f, 4f, 0f);
+
+                var dotGo = new GameObject("Dot", typeof(RectTransform), typeof(Image));
+                dotGo.transform.SetParent(btn.transform, false);
+                var drt = dotGo.GetComponent<RectTransform>();
+                drt.anchorMin = drt.anchorMax = drt.pivot = new Vector2(0f, 0.5f);
+                drt.anchoredPosition = new Vector2(6f, 0f);
+                drt.sizeDelta = new Vector2(8f, 8f);
+                var dotImg = dotGo.GetComponent<Image>();
+                dotImg.raycastTarget = false;
+                dotImg.color = new Color(0.6f, 0.75f, 0.9f, 1f);
+
+                quickButtons.Add((btn.GetComponent<Image>(), lbl, dotImg, btn));
+            }
+        }
+
+        public void ResetView()
+        {
+            focusYaw = DefaultYaw;
+            focusPitch = DefaultPitch;
+            targetCamDist = DefaultCamDist;
+            autoFocusing = true;
+            velYaw = 0f;
+            velPitch = 0f;
+        }
+
+        public void FocusSector(int index, bool immediate = false)
+        {
+            if (index < 0 || index >= SectorCoords.Length) return;
+            var sc = SectorCoords[index];
+            // Offset pitch slightly so polar caps stay gracefully framed
+            float clampedPitch = Mathf.Clamp(sc.LatDeg * 0.82f, -58f, 58f);
+            if (immediate)
+            {
+                yawDeg = sc.LonDeg;
+                pitchDeg = clampedPitch;
+                velYaw = 0f;
+                velPitch = 0f;
+                autoFocusing = false;
+            }
+            else
+            {
+                focusYaw = sc.LonDeg;
+                focusPitch = clampedPitch;
+                autoFocusing = true;
+                velYaw = 0f;
+                velPitch = 0f;
+            }
+        }
+
+        public void FocusSectorIfNeeded(int index)
+        {
+            if (index < 0 || index >= SectorCoords.Length) return;
+            if (facingDots[index] < 0.22f)
+                FocusSector(index, false);
+        }
+
+        public void SetRotationImmediate(float yaw, float pitch, float zoomDist = -1f)
+        {
+            yawDeg = NormalizeAngle(yaw);
+            pitchDeg = Mathf.Clamp(pitch, -68f, 68f);
+            if (zoomDist > 0f)
+            {
+                camDist = Mathf.Clamp(zoomDist, MinCamDist, MaxCamDist);
+                targetCamDist = camDist;
+            }
+            velYaw = 0f;
+            velPitch = 0f;
+            autoFocusing = false;
+        }
+
+        public void OnBeginDrag(PointerEventData eventData)
+        {
+            dragging = true;
+            autoFocusing = false;
+            velYaw = 0f;
+            velPitch = 0f;
+        }
+
+        public void OnDrag(PointerEventData eventData)
+        {
+            if (!dragging) return;
+            float sensitivity = 0.28f * (camDist / DefaultCamDist);
+            float dYaw = -eventData.delta.x * sensitivity;
+            float dPitch = -eventData.delta.y * sensitivity;
+            yawDeg = NormalizeAngle(yawDeg + dYaw);
+            pitchDeg = Mathf.Clamp(pitchDeg + dPitch, -68f, 68f);
+            float dt = Mathf.Max(0.008f, Time.unscaledDeltaTime);
+            velYaw = Mathf.Lerp(velYaw, dYaw / dt, 0.5f);
+            velPitch = Mathf.Lerp(velPitch, dPitch / dt, 0.5f);
+        }
+
+        public void OnEndDrag(PointerEventData eventData)
+        {
+            dragging = false;
+        }
+
+        public void OnScroll(PointerEventData eventData)
+        {
+            float delta = eventData.scrollDelta.y;
+            if (Mathf.Abs(delta) < 0.001f) return;
+            targetCamDist = Mathf.Clamp(targetCamDist - delta * 0.16f, MinCamDist, MaxCamDist);
+        }
+
+        public void Tick(MainGameColony c, int selectedSector)
+        {
+            if (viewportRt == null) return;
+            float dt = Mathf.Min(0.05f, Time.unscaledDeltaTime);
+
+            // Smooth zoom
+            camDist = Mathf.Lerp(camDist, targetCamDist, 1f - Mathf.Exp(-10f * dt));
+
+            // Smooth focus or inertia damping
+            if (autoFocusing && !dragging)
+            {
+                float dYaw = Mathf.DeltaAngle(yawDeg, focusYaw);
+                float dPitch = focusPitch - pitchDeg;
+                float k = 1f - Mathf.Exp(-7.5f * dt);
+                yawDeg = NormalizeAngle(yawDeg + dYaw * k);
+                pitchDeg = Mathf.Clamp(pitchDeg + dPitch * k, -68f, 68f);
+                if (Mathf.Abs(dYaw) < 0.25f && Mathf.Abs(dPitch) < 0.25f)
+                {
+                    yawDeg = NormalizeAngle(focusYaw);
+                    pitchDeg = Mathf.Clamp(focusPitch, -68f, 68f);
+                    autoFocusing = false;
+                }
+            }
+            else if (!dragging)
+            {
+                if (Mathf.Abs(velYaw) > 0.05f || Mathf.Abs(velPitch) > 0.05f)
+                {
+                    yawDeg = NormalizeAngle(yawDeg + velYaw * dt);
+                    pitchDeg = Mathf.Clamp(pitchDeg + velPitch * dt, -68f, 68f);
+                    float damp = Mathf.Exp(-5.5f * dt);
+                    velYaw *= damp;
+                    velPitch *= damp;
+                }
+            }
+
+            // Compute exact rotation matrices
+            Quaternion localToView = Quaternion.Euler(-pitchDeg, 0f, 0f) * Quaternion.Euler(0f, yawDeg, 0f);
+            Quaternion viewToLocal = Quaternion.Inverse(localToView);
+            Matrix4x4 rotMat = Matrix4x4.Rotate(viewToLocal);
+
+            Rect rect = viewportRt.rect;
+            float w = Mathf.Max(1f, rect.width);
+            float h = Mathf.Max(1f, rect.height);
+            float aspect = w / h;
+
+            // Update shader uniforms
+            if (globeMat != null)
+            {
+                globeMat.SetVector(PropRotX, rotMat.GetRow(0));
+                globeMat.SetVector(PropRotY, rotMat.GetRow(1));
+                globeMat.SetVector(PropRotZ, rotMat.GetRow(2));
+                globeMat.SetFloat(PropAspect, aspect);
+                globeMat.SetFloat(PropCamDist, camDist);
+                globeMat.SetFloat(PropFovTan, FovTan);
+                globeMat.SetFloat(PropTimeSec, Time.unscaledTime);
+
+                if (c != null)
+                {
+                    float water = Mathf.Clamp01(c.PlanetWater / MainGameWorksData.WaterCap);
+                    float plants = Mathf.Clamp01(c.PlantCover / 100f);
+                    float air = Mathf.Clamp01(c.PlanetAtmosphere / 0.85f);
+                    float ice = Mathf.Clamp01(1f - Mathf.InverseLerp(-45f, 18f, c.PlanetTemperature) * 0.78f);
+                    globeMat.SetFloat(PropWaterLevel, water);
+                    globeMat.SetFloat(PropPlantsLevel, plants);
+                    globeMat.SetFloat(PropAirLevel, air);
+                    globeMat.SetFloat(PropIceLevel, ice);
+
+                    for (int i = 0; i < PropCityPos.Length; i++)
+                    {
+                        if (i < c.PlanetSectors.Count && i < SectorCoords.Length && c.PlanetSectors[i].Founded)
+                        {
+                            Vector3 lp = LatLonToLocal(SectorCoords[i].LatDeg, SectorCoords[i].LonDeg);
+                            float intensity = c.PlanetSectors[i].IsHome ? 1.0f : 0.72f;
+                            globeMat.SetVector(PropCityPos[i], new Vector4(lp.x, lp.y, lp.z, intensity));
+                        }
+                        else
+                        {
+                            globeMat.SetVector(PropCityPos[i], Vector4.zero);
+                        }
+                    }
+                }
+            }
+
+            // Project sector pins into 2D viewport space
+            int count = Mathf.Min(pinRts.Count, SectorCoords.Length);
+            float horizonZ = -1f / camDist;
+            for (int i = 0; i < count; i++)
+            {
+                Vector3 localPt = LatLonToLocal(SectorCoords[i].LatDeg, SectorCoords[i].LonDeg);
+                Vector3 vp = localToView * localPt;
+                viewZ[i] = vp.z;
+                facingDots[i] = -vp.z - (1f / camDist); // > 0 means strictly in front of geometric horizon
+
+                Vector2 proj = ProjectViewPoint(vp, w, h, aspect);
+                anchorPos[i] = proj;
+                pinVisible[i] = vp.z < horizonZ + 0.14f;
+                sortOrder[i] = i;
+
+                // Size pin card generously when an active Site Age Problem badge + "Go to [Site]" button is attached
+                bool hasProblem = c != null && c.ActiveSiteAgeProblem(i) != null;
+                Vector2 targetSize = hasProblem ? new Vector2(236f, 106f) : new Vector2(220f, 76f);
+                if (pinRts[i].sizeDelta != targetSize)
+                {
+                    pinRts[i].sizeDelta = targetSize;
+                    if (claimRts[i] != null) claimRts[i].sizeDelta = targetSize + new Vector2(10f, 10f);
+                }
+
+                // Float callout cards cleanly onto the left & right flanks of the 3D Mars globe (XCOM 2 Geoscape style)
+                // so the entire 3D Mars sphere, oceans, continents, and curved travel arcs stay unobstructed!
+                float globeRadiusPx = (h * 0.5f) / (Mathf.Sqrt(Mathf.Max(0.2f, camDist * camDist - 1f)) * FovTan);
+                float sideSign = proj.x >= 0f ? 1f : -1f;
+                float flankX = sideSign * Mathf.Max(globeRadiusPx + targetSize.x * 0.5f + 26f, Mathf.Abs(proj.x) + 32f);
+                float flankY = proj.y * 1.05f;
+                cardPos[i] = new Vector2(flankX, flankY);
+            }
+
+            // Clamp visible pin cards safely inside viewport margins (avoiding top hint/reset & bottom quick bar)
+            float minY = -h * 0.5f + 86f;
+            float maxY = h * 0.5f - 66f;
+            float maxX = w * 0.5f - 126f;
+            for (int i = 0; i < count; i++)
+            {
+                if (!pinVisible[i]) continue;
+                cardPos[i] = new Vector2(
+                    Mathf.Clamp(cardPos[i].x, -maxX, maxX),
+                    Mathf.Clamp(cardPos[i].y, minY, maxY));
+            }
+
+            // Clean vertical separation per flank so cards on the same side never overlap each other
+            for (int pass = 0; pass < 5; pass++)
+            {
+                for (int a = 0; a < count; a++)
+                {
+                    if (!pinVisible[a]) continue;
+                    for (int b = a + 1; b < count; b++)
+                    {
+                        if (!pinVisible[b]) continue;
+                        Vector2 halfA = pinRts[a].sizeDelta * 0.5f + new Vector2(8f, 6f);
+                        Vector2 halfB = pinRts[b].sizeDelta * 0.5f + new Vector2(8f, 6f);
+                        float dx = cardPos[b].x - cardPos[a].x;
+                        float dy = cardPos[b].y - cardPos[a].y;
+                        float ox = (halfA.x + halfB.x) - Mathf.Abs(dx);
+                        float oy = (halfA.y + halfB.y) - Mathf.Abs(dy);
+                        if (ox > 0f && oy > 0f)
+                        {
+                            float push = oy * 0.54f * (dy >= 0f ? 1f : -1f);
+                            cardPos[a].y = Mathf.Clamp(cardPos[a].y - push, minY, maxY);
+                            cardPos[b].y = Mathf.Clamp(cardPos[b].y + push, minY, maxY);
+                        }
+                    }
+                }
+            }
+
+            // Sort pins back-to-front so closer pins layer above farther ones
+            Array.Sort(sortOrder, 0, count, Comparer<int>.Create((a, b) => viewZ[b].CompareTo(viewZ[a])));
+
+            int baseSibling = 2; // 0 = MarsGlobe3D_Surface, 1 = MarsGlobe3D_Arcs
+            for (int k = 0; k < count; k++)
+            {
+                int i = sortOrder[k];
+                float f = facingDots[i];
+                // Smooth back-face fade: full alpha in front, fades smoothly to 0 past the limb
+                float alpha = Mathf.Clamp01(Mathf.InverseLerp(-0.14f, 0.08f, f));
+                float scale = Mathf.Lerp(0.78f, 1.0f, Mathf.Clamp01(Mathf.InverseLerp(-0.08f, 0.45f, f)));
+                bool interactable = f > -0.02f;
+
+                if (claimRts[i] != null)
+                {
+                    claimRts[i].anchoredPosition = cardPos[i];
+                    claimRts[i].localScale = Vector3.one * scale;
+                    claimRts[i].SetSiblingIndex(baseSibling++);
+                    claimGroups[i].alpha = alpha;
+                    claimGroups[i].blocksRaycasts = false;
+                }
+
+                pinRts[i].anchoredPosition = cardPos[i];
+                pinRts[i].localScale = Vector3.one * scale;
+                pinRts[i].SetSiblingIndex(baseSibling++);
+                pinGroups[i].alpha = alpha;
+                pinGroups[i].interactable = interactable;
+                pinGroups[i].blocksRaycasts = interactable;
+            }
+
+            // Update bottom quick-focus bar pills (status dot + pulsing red alert dot + selected highlight)
+            UpdateQuickBar(c, selectedSector);
+
+            // Redraw 3D travel arcs, convoys, pulsing alert rings, and pin leader stems
+            if (arcGraphic != null)
+                arcGraphic.UpdateFrame(c, selectedSector, localToView, w, h, aspect, camDist, FovTan, anchorPos, cardPos, facingDots, count);
+        }
+
+        void UpdateQuickBar(MainGameColony c, int selectedSector)
+        {
+            if (c == null) return;
+            float pulse = 0.55f + 0.45f * Mathf.Sin(Time.unscaledTime * 6.5f);
+            for (int i = 0; i < quickButtons.Count && i < c.PlanetSectors.Count; i++)
+            {
+                var qb = quickButtons[i];
+                bool sel = i == selectedSector;
+                bool founded = c.PlanetSectors[i].Founded;
+                bool problem = c.ActiveSiteAgeProblem(i) != null;
+                bool front = facingDots[i] > 0f;
+
+                qb.bg.color = sel
+                    ? new Color(0.18f, 0.36f, 0.62f, 0.98f)
+                    : problem
+                        ? Color.Lerp(new Color(0.32f, 0.08f, 0.08f, 0.95f), new Color(0.56f, 0.12f, 0.12f, 0.98f), pulse)
+                        : new Color(0.07f, 0.13f, 0.24f, front ? 0.95f : 0.72f);
+
+                qb.dot.color = problem
+                    ? Color.Lerp(new Color(1f, 0.22f, 0.22f, 1f), new Color(1f, 0.85f, 0.3f, 1f), pulse)
+                    : i == 0
+                        ? new Color(0.95f, 0.76f, 0.28f, 1f)
+                        : founded
+                            ? new Color(0.36f, 0.95f, 0.55f, 1f)
+                            : c.SectorClaim(i) == MainGameSectorClaim.FrontierSurveyed
+                                ? new Color(0.35f, 0.80f, 1f, 1f)
+                                : new Color(0.70f, 0.58f, 0.38f, 0.85f);
+
+                qb.label.color = sel ? new Color(1f, 0.94f, 0.72f, 1f) : new Color(0.88f, 0.93f, 1f, front ? 1f : 0.75f);
+            }
+        }
+
+        public static Vector3 LatLonToLocal(float latDeg, float lonDeg)
+        {
+            float lat = latDeg * Mathf.Deg2Rad;
+            float lon = lonDeg * Mathf.Deg2Rad;
+            float cLat = Mathf.Cos(lat);
+            return new Vector3(cLat * Mathf.Sin(lon), Mathf.Sin(lat), -cLat * Mathf.Cos(lon));
+        }
+
+        public Vector2 ProjectViewPoint(Vector3 vp, float w, float h, float aspect)
+        {
+            float relZ = Mathf.Max(0.15f, vp.z + camDist);
+            float ndcX = vp.x / (relZ * aspect * FovTan);
+            float ndcY = vp.y / (relZ * FovTan);
+            return new Vector2(ndcX * (w * 0.5f), ndcY * (h * 0.5f));
+        }
+
+        public static bool IsPointOccludedBySphere(Vector3 pView, float camDist)
+        {
+            // Ray from camera (0,0,-camDist) to pView: check if unit sphere blocks it before t = 1
+            Vector3 ro = new Vector3(0f, 0f, -camDist);
+            Vector3 d = pView - ro;
+            float lenSq = d.sqrMagnitude;
+            if (lenSq < 1e-6f) return false;
+            float b = Vector3.Dot(ro, d);
+            float c = ro.sqrMagnitude - 0.985f; // tiny margin so surface points aren't self-occluded
+            float disc = b * b - lenSq * c;
+            if (disc <= 0f) return false;
+            float t = (-b - Mathf.Sqrt(disc)) / lenSq;
+            return t > 0.001f && t < 0.985f;
+        }
+
+        static float NormalizeAngle(float deg)
+        {
+            deg %= 360f;
+            if (deg > 180f) deg -= 360f;
+            if (deg < -180f) deg += 360f;
+            return deg;
+        }
+
+        static TextMeshProUGUI MakeHudText(Transform parent, string text, float size, FontStyles style, Color color)
+        {
+            var go = new GameObject("Text", typeof(RectTransform), typeof(TextMeshProUGUI));
+            go.transform.SetParent(parent, false);
+            var rt = go.GetComponent<RectTransform>();
+            rt.anchorMin = Vector2.zero;
+            rt.anchorMax = Vector2.one;
+            rt.offsetMin = Vector2.zero;
+            rt.offsetMax = Vector2.zero;
+            var tmp = go.GetComponent<TextMeshProUGUI>();
+            tmp.text = text;
+            tmp.fontSize = size;
+            tmp.fontStyle = style;
+            tmp.color = color;
+            tmp.raycastTarget = false;
+            return tmp;
+        }
+
+        static Button MakeMiniButton(Transform parent, string name, string text, Vector2 anchor, Vector2 pos, Vector2 size,
+            Color bgCol, Action onClick, out TextMeshProUGUI lbl)
+        {
+            var go = new GameObject(name, typeof(RectTransform), typeof(Image), typeof(Button));
+            go.transform.SetParent(parent, false);
+            var rt = go.GetComponent<RectTransform>();
+            rt.anchorMin = rt.anchorMax = rt.pivot = anchor;
+            rt.anchoredPosition = pos;
+            rt.sizeDelta = size;
+            go.GetComponent<Image>().color = bgCol;
+            var btn = go.GetComponent<Button>();
+            btn.onClick.AddListener(() => onClick?.Invoke());
+            lbl = MakeHudText(go.transform, text, 11.5f, FontStyles.Bold, new Color(0.92f, 0.96f, 1f, 1f));
+            lbl.alignment = TextAlignmentOptions.Center;
+            lbl.enableAutoSizing = true;
+            lbl.fontSizeMin = 8.5f;
+            lbl.fontSizeMax = 11.5f;
+            lbl.textWrappingMode = TextWrappingModes.NoWrap;
+            return btn;
+        }
+
+        void OnDestroy()
+        {
+            if (globeMat != null) Destroy(globeMat);
+        }
+    }
+
+    /// <summary>
+    /// Procedural UI graphic drawing curved 3D great-circle travel arcs, animated supply/orbital pulses,
+    /// glowing 3D surface pin anchors, leader stems, and pulsing red alert rings over the Mars globe.
+    /// </summary>
+    public sealed class MarsGlobeArcGraphic : MaskableGraphic
+    {
+        MainGameMarsGlobe3D globe;
+        MainGameColony colony;
+        int selectedSector;
+        Quaternion localToView = Quaternion.identity;
+        float viewW = 1120f;
+        float viewH = 396f;
+        float aspect = 2.8f;
+        float camDist = 2.42f;
+        float fovTan = 0.477f;
+        Vector2[] anchorPos;
+        Vector2[] cardPos;
+        float[] facingDots;
+        int sectorCount;
+
+        public void Bind(MainGameMarsGlobe3D owner) => globe = owner;
+
+        public void UpdateFrame(
+            MainGameColony c, int sel, Quaternion l2v,
+            float w, float h, float asp, float dist, float fTan,
+            Vector2[] anchors, Vector2[] cards, float[] facing, int count)
+        {
+            colony = c;
+            selectedSector = sel;
+            localToView = l2v;
+            viewW = w;
+            viewH = h;
+            aspect = asp;
+            camDist = dist;
+            fovTan = fTan;
+            anchorPos = anchors;
+            cardPos = cards;
+            facingDots = facing;
+            sectorCount = count;
+            SetVerticesDirty();
+        }
+
+        protected override void OnPopulateMesh(VertexHelper vh)
+        {
+            vh.Clear();
+            if (globe == null || colony == null || anchorPos == null) return;
+
+            float time = Time.unscaledTime;
+
+            // 1. Curved 3D Great-Circle Travel Arcs between Home (0) and founded outposts + Mars Rail links
+            for (int i = 1; i < colony.PlanetSectors.Count && i < MainGameMarsGlobe3D.SectorCoords.Length; i++)
+            {
+                var sec = colony.PlanetSectors[i];
+                if (!sec.Founded) continue;
+
+                bool isRail = HasRail(colony, 0, i);
+                Color arcCol = isRail
+                    ? new Color(0.28f, 0.92f, 1.0f, 0.92f)
+                    : new Color(0.98f, 0.76f, 0.28f, 0.78f);
+                float thickness = isRail ? 3.2f : 2.1f;
+                float arcLift = isRail ? 0.14f : 0.20f;
+
+                DrawGreatCircleArc(vh, 0, i, arcLift, thickness, arcCol, time, isRail ? 0.45f : 0.28f, i * 0.23f);
+            }
+
+            // 1b. Non-hub Mars Rail links between two outposts
+            if (colony.RailLinks != null)
+            {
+                foreach (var link in colony.RailLinks)
+                {
+                    if (link.a == 0 || link.b == 0) continue;
+                    if (link.a < 0 || link.a >= MainGameMarsGlobe3D.SectorCoords.Length) continue;
+                    if (link.b < 0 || link.b >= MainGameMarsGlobe3D.SectorCoords.Length) continue;
+                    DrawGreatCircleArc(vh, link.a, link.b, 0.14f, 3.2f, new Color(0.28f, 0.92f, 1.0f, 0.92f), time, 0.45f, (link.a + link.b) * 0.17f);
+                }
+            }
+
+            // 2. Active Supply Convoys gliding smoothly along their 3D great-circle routes
+            if (colony.ActiveConvoys != null)
+            {
+                for (int ci = 0; ci < colony.ActiveConvoys.Count; ci++)
+                {
+                    var cv = colony.ActiveConvoys[ci];
+                    if (cv.FromCamp < 0 || cv.FromCamp >= MainGameMarsGlobe3D.SectorCoords.Length) continue;
+                    if (cv.ToCamp < 0 || cv.ToCamp >= MainGameMarsGlobe3D.SectorCoords.Length) continue;
+
+                    float frac = MainGameColony.ConvoyProgress(cv);
+                    Vector3 a = MainGameMarsGlobe3D.LatLonToLocal(MainGameMarsGlobe3D.SectorCoords[cv.FromCamp].LatDeg, MainGameMarsGlobe3D.SectorCoords[cv.FromCamp].LonDeg);
+                    Vector3 b = MainGameMarsGlobe3D.LatLonToLocal(MainGameMarsGlobe3D.SectorCoords[cv.ToCamp].LatDeg, MainGameMarsGlobe3D.SectorCoords[cv.ToCamp].LonDeg);
+                    Vector3 p = Vector3.Slerp(a, b, frac).normalized * (1.0f + Mathf.Sin(frac * Mathf.PI) * 0.20f);
+                    Vector3 vp = localToView * p;
+                    if (!MainGameMarsGlobe3D.IsPointOccludedBySphere(vp, camDist))
+                    {
+                        Vector2 sp = globe.ProjectViewPoint(vp, viewW, viewH, aspect);
+                        Color dotCol = new Color(1f, 0.90f, 0.32f, 1f);
+                        AddCircle(vh, sp, 7.5f, new Color(dotCol.r, dotCol.g, dotCol.b, 0.35f), 14);
+                        AddCircle(vh, sp, 4.2f, dotCol, 12);
+                    }
+                }
+            }
+
+            // 3. 3D Surface Pin Anchors, Leader Stems, & Pulsing Red Alert Rings for active Site Age Problems
+            for (int i = 0; i < sectorCount && i < colony.PlanetSectors.Count; i++)
+            {
+                float f = facingDots[i];
+                if (f <= -0.10f) continue;
+                float alpha = Mathf.Clamp01(Mathf.InverseLerp(-0.10f, 0.08f, f));
+
+                Vector2 anc = anchorPos[i];
+                Vector2 crd = cardPos[i];
+                bool founded = colony.PlanetSectors[i].Founded;
+                bool problem = colony.ActiveSiteAgeProblem(i) != null;
+                bool sel = i == selectedSector;
+
+                Color pinCol = problem
+                    ? new Color(1f, 0.26f, 0.24f, alpha)
+                    : i == 0
+                        ? new Color(1f, 0.82f, 0.30f, alpha)
+                        : founded
+                            ? new Color(0.36f, 0.96f, 0.56f, alpha)
+                            : colony.SectorClaim(i) == MainGameSectorClaim.FrontierSurveyed
+                                ? new Color(0.36f, 0.82f, 1f, alpha)
+                                : new Color(0.95f, 0.70f, 0.30f, alpha);
+
+                // Crisp XCOM 2 angled tactical leader line from exact 3D Martian anchor point to flank pin card edge
+                if ((crd - anc).sqrMagnitude > 25f)
+                {
+                    float edgeX = crd.x + (anc.x < crd.x ? -110f : 110f);
+                    Vector2 cardEdge = new Vector2(edgeX, crd.y);
+                    Vector2 elbow = new Vector2(Mathf.Lerp(anc.x, cardEdge.x, 0.58f), crd.y);
+                    Color lineCol = new Color(pinCol.r, pinCol.g, pinCol.b, alpha * (sel ? 0.92f : 0.74f));
+                    float lw = sel ? 2.4f : 1.6f;
+                    AddSegment(vh, anc, elbow, lw, lineCol);
+                    AddSegment(vh, elbow, cardEdge, lw, lineCol);
+                    AddCircle(vh, elbow, 2.2f, lineCol, 8);
+                }
+
+                // Pulsing alert radar rings for sites with active Age problems
+                if (problem)
+                {
+                    float t1 = Mathf.Repeat(time * 0.95f + i * 0.2f, 1f);
+                    float t2 = Mathf.Repeat(time * 0.95f + i * 0.2f + 0.5f, 1f);
+                    AddRing(vh, anc, Mathf.Lerp(7f, 34f, t1), 2.4f, new Color(1f, 0.22f, 0.20f, (1f - t1) * alpha * 0.95f), 22);
+                    AddRing(vh, anc, Mathf.Lerp(7f, 34f, t2), 2.0f, new Color(1f, 0.72f, 0.22f, (1f - t2) * alpha * 0.85f), 22);
+                }
+                else if (sel)
+                {
+                    float pulse = 11f + 3f * Mathf.Sin(time * 4.5f);
+                    AddRing(vh, anc, pulse, 1.8f, new Color(1f, 0.88f, 0.35f, alpha * 0.85f), 18);
+                }
+
+                // Crisp 3D surface anchor dot
+                AddCircle(vh, anc, 6.2f, new Color(pinCol.r, pinCol.g, pinCol.b, alpha * 0.35f), 12);
+                AddCircle(vh, anc, 3.6f, pinCol, 12);
+                AddCircle(vh, anc, 1.6f, new Color(1f, 1f, 1f, alpha * 0.95f), 8);
+            }
+        }
+
+        void DrawGreatCircleArc(VertexHelper vh, int fromIdx, int toIdx, float lift, float thickness, Color baseCol, float time, float speed, float phase)
+        {
+            Vector3 a = MainGameMarsGlobe3D.LatLonToLocal(MainGameMarsGlobe3D.SectorCoords[fromIdx].LatDeg, MainGameMarsGlobe3D.SectorCoords[fromIdx].LonDeg);
+            Vector3 b = MainGameMarsGlobe3D.LatLonToLocal(MainGameMarsGlobe3D.SectorCoords[toIdx].LatDeg, MainGameMarsGlobe3D.SectorCoords[toIdx].LonDeg);
+
+            const int steps = 28;
+            Vector2 prevScreen = Vector2.zero;
+            bool prevVis = false;
+            float pulseT = Mathf.Repeat(time * speed + phase, 1f);
+
+            for (int s = 0; s <= steps; s++)
+            {
+                float t = s / (float)steps;
+                float alt = 1.0f + Mathf.Sin(t * Mathf.PI) * lift;
+                Vector3 localP = Vector3.Slerp(a, b, t).normalized * alt;
+                Vector3 vp = localToView * localP;
+                bool vis = !MainGameMarsGlobe3D.IsPointOccludedBySphere(vp, camDist);
+                Vector2 sp = globe.ProjectViewPoint(vp, viewW, viewH, aspect);
+
+                if (s > 0 && vis && prevVis)
+                {
+                    float distToPulse = Mathf.Abs(t - pulseT);
+                    float glow = Mathf.Exp(-distToPulse * distToPulse * 95f);
+                    Color segCol = Color.Lerp(baseCol, new Color(1f, 0.98f, 0.85f, 1f), glow * 0.85f);
+                    segCol.a = Mathf.Clamp01(baseCol.a * (0.62f + 0.38f * glow));
+                    AddSegment(vh, prevScreen, sp, thickness * (1f + glow * 0.55f), segCol);
+                }
+
+                prevScreen = sp;
+                prevVis = vis;
+            }
+
+            // Bright traveling pulse head along the arc
+            float headAlt = 1.0f + Mathf.Sin(pulseT * Mathf.PI) * lift;
+            Vector3 headVp = localToView * (Vector3.Slerp(a, b, pulseT).normalized * headAlt);
+            if (!MainGameMarsGlobe3D.IsPointOccludedBySphere(headVp, camDist))
+            {
+                Vector2 hp = globe.ProjectViewPoint(headVp, viewW, viewH, aspect);
+                AddCircle(vh, hp, 5.2f, new Color(baseCol.r, baseCol.g, baseCol.b, 0.45f), 10);
+                AddCircle(vh, hp, 2.8f, new Color(1f, 0.98f, 0.88f, 0.98f), 10);
+            }
+        }
+
+        static bool HasRail(MainGameColony c, int a, int b)
+        {
+            if (c == null || c.RailLinks == null) return false;
+            foreach (var link in c.RailLinks)
+                if ((link.a == a && link.b == b) || (link.a == b && link.b == a)) return true;
+            return false;
+        }
+
+        static void AddSegment(VertexHelper vh, Vector2 a, Vector2 b, float thickness, Color col)
+        {
+            Vector2 dir = b - a;
+            float len = dir.magnitude;
+            if (len < 0.01f) return;
+            Vector2 n = new Vector2(-dir.y, dir.x) * (thickness * 0.5f / len);
+            int idx = vh.currentVertCount;
+            vh.AddVert(a - n, col, Vector2.zero);
+            vh.AddVert(a + n, col, Vector2.zero);
+            vh.AddVert(b + n, col, Vector2.zero);
+            vh.AddVert(b - n, col, Vector2.zero);
+            vh.AddTriangle(idx, idx + 1, idx + 2);
+            vh.AddTriangle(idx, idx + 2, idx + 3);
+        }
+
+        static void AddCircle(VertexHelper vh, Vector2 center, float radius, Color col, int segs)
+        {
+            int cIdx = vh.currentVertCount;
+            vh.AddVert(center, col, Vector2.zero);
+            for (int i = 0; i <= segs; i++)
+            {
+                float ang = (i / (float)segs) * Mathf.PI * 2f;
+                vh.AddVert(center + new Vector2(Mathf.Cos(ang) * radius, Mathf.Sin(ang) * radius), col, Vector2.zero);
+            }
+            for (int i = 0; i < segs; i++)
+                vh.AddTriangle(cIdx, cIdx + 1 + i, cIdx + 2 + i);
+        }
+
+        static void AddRing(VertexHelper vh, Vector2 center, float radius, float thickness, Color col, int segs)
+        {
+            float rIn = Mathf.Max(0.5f, radius - thickness * 0.5f);
+            float rOut = radius + thickness * 0.5f;
+            int baseIdx = vh.currentVertCount;
+            for (int i = 0; i <= segs; i++)
+            {
+                float ang = (i / (float)segs) * Mathf.PI * 2f;
+                Vector2 u = new Vector2(Mathf.Cos(ang), Mathf.Sin(ang));
+                vh.AddVert(center + u * rIn, col, Vector2.zero);
+                vh.AddVert(center + u * rOut, col, Vector2.zero);
+            }
+            for (int i = 0; i < segs; i++)
+            {
+                int k = baseIdx + i * 2;
+                vh.AddTriangle(k, k + 1, k + 3);
+                vh.AddTriangle(k, k + 3, k + 2);
+            }
+        }
+    }
+}

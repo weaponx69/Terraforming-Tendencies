@@ -96,6 +96,8 @@ namespace GameDevTV.RTS.UI
         Button charterLawButton;
         TextMeshProUGUI charterLawLabel;
         Image mapImage;
+        MainGameMarsGlobe3D marsGlobe;
+        public MainGameMarsGlobe3D Globe => marsGlobe;
         Image northCap;
         Image southCap;
         Image sea;
@@ -148,6 +150,7 @@ namespace GameDevTV.RTS.UI
             var ui = Instance;
             if (ui == null || Colony == null || index < 0 || index >= Colony.PlanetSectors.Count) return;
             ui.Select(index);
+            ui.marsGlobe?.FocusSector(index, true);
             if (!string.IsNullOrEmpty(note)) ui.noteText.text = MainGameUiText.SanitizeForTmp(note);
         }
 
@@ -167,7 +170,11 @@ namespace GameDevTV.RTS.UI
                 nextStepTick = Time.unscaledTime + 0.5f;
                 RefreshNextStep(c);
             }
-            if (IsShowing && c != null) TickConvoyDots(c);
+            if (IsShowing && c != null)
+            {
+                if (marsGlobe != null) marsGlobe.Tick(c, selected);
+                else TickConvoyDots(c);
+            }
             // t1484u: lower-right cluster bottom row stays aligned with the card bottoms as the timeline auto-hides/expands.
             if (openButton != null)
             {
@@ -200,6 +207,7 @@ namespace GameDevTV.RTS.UI
             var clock = MainGameTimeLapse.Instance;
             if (clock != null && !heldClock) { clock.HoldForBriefing(true); heldClock = true; }
             Refresh();
+            if (marsGlobe != null && Colony != null) marsGlobe.Tick(Colony, selected);
         }
 
         public void Close()
@@ -245,6 +253,7 @@ namespace GameDevTV.RTS.UI
         void Select(int index)
         {
             selected = index;
+            marsGlobe?.FocusSectorIfNeeded(index);
             Colony?.MarkSectorSurveyed(index); // M80: scouting a sector on the map surveys it
             noteText.text = "";
             Refresh();
@@ -1039,6 +1048,7 @@ namespace GameDevTV.RTS.UI
 
         void RefreshTransportOverlays(MainGameColony c)
         {
+            if (marsGlobe != null) return;
             if (mapOverlayRoot == null || c == null) return;
             foreach (var go in mapOverlayObjects) if (go != null) Destroy(go);
             mapOverlayObjects.Clear();
@@ -1099,6 +1109,7 @@ namespace GameDevTV.RTS.UI
         /// <summary>Warm golden-amber city-light halos &amp; satellite clusters on founded sectors, scaling with SettlementPopulation &amp; CivicDistricts.</summary>
         void RefreshCityLights(MainGameColony c)
         {
+            if (marsGlobe != null) return;
             if (cityLightsBackRoot == null || c == null || c.PlanetSectors == null) return;
 
             int sig = 23;
@@ -1259,6 +1270,13 @@ namespace GameDevTV.RTS.UI
         /// <summary>Visible change (phase 6): the disc greens, the caps shrink as CO2 and ice go, and a sea fills the low south.</summary>
         void RefreshLook(MainGameColony c)
         {
+            if (marsGlobe != null)
+            {
+                var mainCam = Camera.main;
+                if (mainCam != null && mainCam.clearFlags == CameraClearFlags.SolidColor)
+                    mainCam.backgroundColor = Color.Lerp(new Color(0.55f, 0.36f, 0.28f), new Color(0.45f, 0.62f, 0.82f), c.PlanetLook);
+                return;
+            }
             if (mapImage == null) return;
             float look = c.PlanetLook;
             mapImage.color = Color.Lerp(new Color(0.42f, 0.18f, 0.10f, 1f), new Color(0.22f, 0.55f, 0.22f, 1f), Mathf.Clamp01(look * 1.15f));
@@ -1426,13 +1444,16 @@ namespace GameDevTV.RTS.UI
             map.transform.SetParent(box.transform, false);
             var mrt = map.GetComponent<RectTransform>();
             mrt.anchorMin = mrt.anchorMax = mrt.pivot = new Vector2(0.5f, 0.5f);
-            mrt.sizeDelta = new Vector2(1120f, 380f);
-            mrt.anchoredPosition = new Vector2(0f, 84f);
+            mrt.sizeDelta = new Vector2(1120f, 396f);
+            mrt.anchoredPosition = new Vector2(0f, 78f);
             mapImage = map.GetComponent<Image>();
-            mapImage.color = new Color(0.42f, 0.18f, 0.10f, 1f);
-            northCap = Band(map.transform, 190f, new Color(0.85f, 0.9f, 0.95f, 0.35f));
-            southCap = Band(map.transform, -190f, new Color(0.85f, 0.9f, 0.95f, 0.35f));
-            equatorBand = Band(map.transform, 0f, new Color(0.65f, 0.32f, 0.16f, 0.5f));
+            mapImage.color = new Color(0.02f, 0.04f, 0.08f, 1f);
+            northCap = Band(map.transform, 190f, new Color(0.85f, 0.9f, 0.95f, 0f));
+            northCap.gameObject.SetActive(false);
+            southCap = Band(map.transform, -190f, new Color(0.85f, 0.9f, 0.95f, 0f));
+            southCap.gameObject.SetActive(false);
+            equatorBand = Band(map.transform, 0f, new Color(0.65f, 0.32f, 0.16f, 0f));
+            equatorBand.gameObject.SetActive(false);
             // The sea rises from the low southern basins as liquid water grows.
             var seaGo = new GameObject("Sea", typeof(RectTransform), typeof(Image));
             seaGo.transform.SetParent(map.transform, false);
@@ -1513,8 +1534,12 @@ namespace GameDevTV.RTS.UI
             cfrt.anchorMin = Vector2.zero; cfrt.anchorMax = Vector2.one; cfrt.offsetMin = cfrt.offsetMax = Vector2.zero;
             cityLightsFrontRoot = cityFrontGo.transform;
 
-            // Map bottom is -106, action buttons top is -295: use the whole gap so long sector text fits.
-            detailText = Label(box.transform, "Detail", "", 18f, FontStyles.Normal, new Vector2(0f, -201f), new Vector2(1100f, 186f), TextAlignmentOptions.TopLeft);
+            // XCOM 2-style rotatable 3D Mars Globe (HGW-396) replacing the flat Mars rectangle.
+            marsGlobe = map.AddComponent<MainGameMarsGlobe3D>();
+            marsGlobe.Initialize(mrt, tiles, claimFrames, Select);
+
+            // Map bottom is -120, action buttons top is -295: use the whole gap so long sector text fits.
+            detailText = Label(box.transform, "Detail", "", 18f, FontStyles.Normal, new Vector2(0f, -207f), new Vector2(1100f, 170f), TextAlignmentOptions.TopLeft);
             detailText.enableAutoSizing = true; detailText.fontSizeMin = 11f; detailText.fontSizeMax = 18f;
             detailText.overflowMode = TextOverflowModes.Truncate;
             foundButton = MakeButton(box.transform, "Found Camp Button", "Found camp here", new Vector2(0.5f, 0.5f), new Vector2(-370f, -320f),
