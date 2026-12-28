@@ -83,6 +83,24 @@ namespace GameDevTV.RTS.MainGame
         public IReadOnlyList<MainGameGlobeAnomalySave> GlobeAnomalies => globeAnomalies;
         public string ActiveGlobeScanId => activeGlobeScanId;
 
+        // HGW-404 (Brian t2058u): routine Geoscape updates (finished construction, finished planetary project,
+        // finished research) no longer auto-pause the globe. They are queued here and shown as non-blocking toasts.
+        readonly List<MainGameGeoscapeEvent> geoscapeToasts = new();
+        public bool HasGeoscapeToast => geoscapeToasts.Count > 0;
+        public bool TryDequeueGeoscapeToast(out MainGameGeoscapeEvent toast)
+        {
+            toast = default;
+            if (geoscapeToasts.Count == 0) return false;
+            toast = geoscapeToasts[0];
+            geoscapeToasts.RemoveAt(0);
+            return true;
+        }
+        void QueueGeoscapeToast(MainGameGeoscapeEvent toast)
+        {
+            if (geoscapeToasts.Count >= 4) geoscapeToasts.RemoveAt(0);
+            geoscapeToasts.Add(toast);
+        }
+
         public MainGameGlobeAnomalySave ActiveGlobeAnomaly
         {
             get
@@ -547,7 +565,7 @@ namespace GameDevTV.RTS.MainGame
             if (doneProjects != null && doneProjects.Count > 0)
             {
                 string joined = string.Join(", ", doneProjects);
-                pauseEvent = new MainGameGeoscapeEvent
+                QueueGeoscapeToast(new MainGameGeoscapeEvent
                 {
                     Kind = MainGameGeoscapeEventKind.ProjectComplete,
                     Header = "PROJECT FINISHED",
@@ -555,14 +573,13 @@ namespace GameDevTV.RTS.MainGame
                     Detail = $"Completed in Year {Year}. Start the next planetary project from the sidebar.",
                     SectorIndex = -1,
                     ActionLabel = "Review Projects"
-                };
-                return true;
+                });
             }
 
             if (completedSites.Count > 0)
             {
                 string joinedSites = string.Join(", ", completedSites);
-                pauseEvent = new MainGameGeoscapeEvent
+                QueueGeoscapeToast(new MainGameGeoscapeEvent
                 {
                     Kind = MainGameGeoscapeEventKind.ProjectComplete,
                     Header = "CONSTRUCTION COMPLETE",
@@ -570,13 +587,12 @@ namespace GameDevTV.RTS.MainGame
                     Detail = $"Crews finished building {joinedSites} at the active colony.",
                     SectorIndex = ActiveCampIndex,
                     ActionLabel = "Drop into Colony"
-                };
-                return true;
+                });
             }
 
             if (!string.IsNullOrEmpty(finishedResearch))
             {
-                pauseEvent = new MainGameGeoscapeEvent
+                QueueGeoscapeToast(new MainGameGeoscapeEvent
                 {
                     Kind = MainGameGeoscapeEventKind.ResearchComplete,
                     Header = "RESEARCH COMPLETE",
@@ -584,8 +600,7 @@ namespace GameDevTV.RTS.MainGame
                     Detail = $"Science Labs finished {finishedResearch} in Year {Year}.",
                     SectorIndex = ActiveCampIndex,
                     ActionLabel = "Drop into Colony"
-                };
-                return true;
+                });
             }
 
             var troubleEvt = LastSiteTroubleEvent;

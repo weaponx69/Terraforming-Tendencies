@@ -1,0 +1,507 @@
+using System;
+using GameDevTV.RTS.MainGame;
+using GameDevTV.RTS.UI.Containers;
+using TMPro;
+using UnityEngine;
+using UnityEngine.UI;
+
+namespace GameDevTV.RTS.UI
+{
+    /// <summary>
+    /// HGW-404 (Brian t2052u / t2057u / t2058u): unified top-left Objective Box for Ages I-V, shown in BOTH the Colony view
+    /// and on the 3D Mars Globe. Three big phases for the current Age, ONE active Next Objective line with live progress,
+    /// and ONE contextual action button (Go to Globe / Build [Card] / Scan ? Anomaly / Continue Scan / Return to Camp /
+    /// Drop into [Camp]). Display + navigation only: no costs, rates, research locks or timelines change.
+    /// The Prologue keeps its existing guided walkthrough (this box stays hidden until the terraform chapter is active).
+    /// </summary>
+    public sealed class MainGameObjectiveBoxUI : MonoBehaviour
+    {
+        public static MainGameObjectiveBoxUI Instance { get; private set; }
+
+        public enum Action { None, GoToGlobe, BuildCard, ScanAnomaly, ContinueScan, ReturnToCamp, DropIntoCamp, OpenResearch, CloseGlobe }
+
+        public struct Model
+        {
+            public string AgeTitle;
+            public string[] Phases;
+            public bool[] PhaseDone;
+            public int ActivePhase;
+            public string Line;
+            public string Button;
+            public Action Act;
+            public string CardKey;
+            public int Sector;
+            public bool Urgent;
+        }
+
+        Canvas canvas;
+        GameObject box;
+        RectTransform boxRt;
+        TextMeshProUGUI ageText;
+        readonly Image[] pillBg = new Image[3];
+        readonly TextMeshProUGUI[] pillText = new TextMeshProUGUI[3];
+        TextMeshProUGUI lineText;
+        Button actionBtn;
+        Image actionImg;
+        TextMeshProUGUI actionLabel;
+        Model model;
+        float nextRefresh;
+        string pendingHighlightKey;
+        float pendingHighlightUntil;
+
+        static readonly Color Navy = new Color(0.035f, 0.07f, 0.15f, 0.95f);
+        static readonly Color Gold = new Color(1f, 0.78f, 0.24f, 1f);
+        static readonly Color PillIdle = new Color(0.10f, 0.16f, 0.27f, 1f);
+        static readonly Color PillDone = new Color(0.10f, 0.36f, 0.28f, 1f);
+        static readonly Color PillActive = new Color(0.62f, 0.44f, 0.10f, 1f);
+
+        const float BoxW = 680f;
+        const float BoxH = 76f;
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
+        static void Boot()
+        {
+            if (Instance != null) return;
+            var go = new GameObject("MainGameObjectiveBox");
+            DontDestroyOnLoad(go);
+            Instance = go.AddComponent<MainGameObjectiveBoxUI>();
+        }
+
+        void Awake()
+        {
+            Instance = this;
+            Build();
+        }
+
+        void OnDestroy()
+        {
+            if (Instance == this) Instance = null;
+        }
+
+        static TextMeshProUGUI MakeText(Transform parent, string name, float size, TextAlignmentOptions align)
+        {
+            var go = new GameObject(name, typeof(RectTransform));
+            go.transform.SetParent(parent, false);
+            var t = go.AddComponent<TextMeshProUGUI>();
+            if (TMP_Settings.defaultFontAsset != null) t.font = TMP_Settings.defaultFontAsset;
+            t.fontSize = size;
+            t.fontStyle = FontStyles.Bold;
+            t.alignment = align;
+            t.raycastTarget = false;
+            t.color = Color.white;
+            return t;
+        }
+
+        void Build()
+        {
+            var cgo = new GameObject("ObjectiveBoxCanvas", typeof(RectTransform), typeof(Canvas));
+            cgo.transform.SetParent(transform, false);
+            canvas = cgo.GetComponent<Canvas>();
+            canvas.renderMode = RenderMode.ScreenSpaceOverlay;
+            canvas.overrideSorting = true;
+            canvas.sortingOrder = 1400; // above HUD (500), Planet Map (1350) and site alerts (1360); below guide spotlight (6100)
+            var scaler = cgo.AddComponent<CanvasScaler>();
+            scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+            scaler.referenceResolution = new Vector2(1920f, 1080f);
+            scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.MatchWidthOrHeight;
+            scaler.matchWidthOrHeight = 0.5f;
+            cgo.AddComponent<GraphicRaycaster>();
+
+            box = new GameObject("Objective Box", typeof(RectTransform), typeof(Image));
+            box.transform.SetParent(cgo.transform, false);
+            boxRt = box.GetComponent<RectTransform>();
+            boxRt.anchorMin = boxRt.anchorMax = boxRt.pivot = new Vector2(0f, 1f);
+            boxRt.sizeDelta = new Vector2(BoxW, BoxH);
+            box.GetComponent<Image>().color = Navy;
+            box.GetComponent<Image>().raycastTarget = true;
+            var outline = box.AddComponent<Outline>();
+            outline.effectColor = new Color(1f, 0.78f, 0.24f, 0.85f);
+            outline.effectDistance = new Vector2(1.5f, -1.5f);
+
+            var stripe = new GameObject("Gold Stripe", typeof(RectTransform), typeof(Image));
+            stripe.transform.SetParent(box.transform, false);
+            var srt = stripe.GetComponent<RectTransform>();
+            srt.anchorMin = new Vector2(0f, 0f); srt.anchorMax = new Vector2(0f, 1f); srt.pivot = new Vector2(0f, 0.5f);
+            srt.anchoredPosition = Vector2.zero; srt.sizeDelta = new Vector2(5f, 0f);
+            stripe.GetComponent<Image>().color = Gold;
+            stripe.GetComponent<Image>().raycastTarget = false;
+
+            ageText = MakeText(box.transform, "Age", 13f, TextAlignmentOptions.MidlineLeft);
+            ageText.color = Gold;
+            Place(ageText.rectTransform, 14f, -4f, 124f, 20f);
+            ageText.enableAutoSizing = true; ageText.fontSizeMin = 9f; ageText.fontSizeMax = 13f;
+
+            const float pillW = 174f, pillGap = 5f;
+            float px = 140f;
+            for (int i = 0; i < 3; i++)
+            {
+                var p = new GameObject("Phase " + (i + 1), typeof(RectTransform), typeof(Image));
+                p.transform.SetParent(box.transform, false);
+                pillBg[i] = p.GetComponent<Image>();
+                pillBg[i].raycastTarget = false;
+                Place(p.GetComponent<RectTransform>(), px + i * (pillW + pillGap), -4f, pillW, 20f);
+                pillText[i] = MakeText(p.transform, "Text", 12.5f, TextAlignmentOptions.Center);
+                var trt = pillText[i].rectTransform;
+                trt.anchorMin = Vector2.zero; trt.anchorMax = Vector2.one;
+                trt.offsetMin = new Vector2(3f, 0f); trt.offsetMax = new Vector2(-3f, 0f);
+                pillText[i].enableAutoSizing = true; pillText[i].fontSizeMin = 9f; pillText[i].fontSizeMax = 12.5f;
+            }
+
+            lineText = MakeText(box.transform, "Next Objective", 16f, TextAlignmentOptions.MidlineLeft);
+            lineText.color = new Color(0.95f, 0.97f, 1f, 1f);
+            lineText.textWrappingMode = TextWrappingModes.Normal;
+            lineText.enableAutoSizing = true; lineText.fontSizeMin = 11f; lineText.fontSizeMax = 16f;
+            Place(lineText.rectTransform, 14f, -26f, 470f, 48f);
+
+            var bgo = new GameObject("Objective Action Button", typeof(RectTransform), typeof(Image), typeof(Button));
+            bgo.transform.SetParent(box.transform, false);
+            actionImg = bgo.GetComponent<Image>();
+            actionImg.color = new Color(0.16f, 0.46f, 0.70f, 1f);
+            actionBtn = bgo.GetComponent<Button>();
+            actionBtn.targetGraphic = actionImg;
+            actionBtn.onClick.AddListener(OnAction);
+            Place(bgo.GetComponent<RectTransform>(), BoxW - 190f, -28f, 178f, 44f);
+            actionLabel = MakeText(bgo.transform, "Label", 15f, TextAlignmentOptions.Center);
+            var lrt = actionLabel.rectTransform;
+            lrt.anchorMin = Vector2.zero; lrt.anchorMax = Vector2.one;
+            lrt.offsetMin = new Vector2(4f, 2f); lrt.offsetMax = new Vector2(-4f, -2f);
+            actionLabel.enableAutoSizing = true; actionLabel.fontSizeMin = 10f; actionLabel.fontSizeMax = 15f;
+            actionLabel.textWrappingMode = TextWrappingModes.Normal;
+
+            box.SetActive(false);
+        }
+
+        static void Place(RectTransform rt, float x, float y, float w, float h)
+        {
+            rt.anchorMin = rt.anchorMax = rt.pivot = new Vector2(0f, 1f);
+            rt.anchoredPosition = new Vector2(x, y);
+            rt.sizeDelta = new Vector2(w, h);
+        }
+
+        void Update()
+        {
+            if (box == null) return;
+            var ctrl = MainGameController.Instance;
+            var c = ctrl != null ? ctrl.Colony : null;
+            bool show = c != null && c.TerraformChapterActive && !c.ContractCancelled
+                && !MainMenuUI.IsOpen && !PauseMenuUI.IsOpen && !GameOverUI.AnyVisible
+                && !MainGameMilestoneCutsceneUI.IsOpen
+                && !MainGameShipView3D.IsOpen && !MainGameStarshipInteriorUI.IsOpen;
+            if (box.activeSelf != show) box.SetActive(show);
+            if (!show) return;
+
+            // Colony view: just under the top resource banner. Globe: the free strip above the Planet Map box.
+            bool globe = MainGamePlanetMapUI.IsShowing;
+            float y = globe ? -3f : -(MainGameUiLayout.BannerHeight + 24f);
+            var want = new Vector2(globe ? 14f : 12f, y);
+            if (boxRt.anchoredPosition != want) boxRt.anchoredPosition = want;
+
+            if (!string.IsNullOrEmpty(pendingHighlightKey))
+            {
+                if (globe || Time.unscaledTime > pendingHighlightUntil) pendingHighlightKey = null;
+                else
+                {
+                    BottomBarActionsUI.GuideInstance?.GuideScrollToHandCard(pendingHighlightKey);
+                    MainGameGuideSpotlight.SpotlightHandCard(pendingHighlightKey, 1.5f);
+                }
+            }
+
+            if (Time.unscaledTime < nextRefresh) return;
+            nextRefresh = Time.unscaledTime + 0.2f;
+            model = Compute(c, globe);
+            Render(model);
+        }
+
+        void Render(Model m)
+        {
+            ageText.text = MainGameUiText.SanitizeForTmp(m.AgeTitle ?? "");
+            for (int i = 0; i < 3; i++)
+            {
+                bool done = m.PhaseDone != null && m.PhaseDone[i];
+                bool active = i == m.ActivePhase && !done;
+                pillBg[i].color = done ? PillDone : active ? PillActive : PillIdle;
+                pillText[i].color = done || active ? Color.white : new Color(0.70f, 0.78f, 0.90f, 1f);
+                string label = (done ? "[OK] " : (i + 1) + ". ") + (m.Phases != null ? m.Phases[i] : "");
+                pillText[i].text = MainGameUiText.SanitizeForTmp(label);
+            }
+            lineText.text = MainGameUiText.SanitizeForTmp(m.Line ?? "");
+            bool hasBtn = m.Act != Action.None && !string.IsNullOrEmpty(m.Button);
+            if (actionBtn.gameObject.activeSelf != hasBtn) actionBtn.gameObject.SetActive(hasBtn);
+            if (hasBtn)
+            {
+                actionLabel.text = MainGameUiText.SanitizeForTmp(m.Button);
+                actionImg.color = m.Urgent ? new Color(0.70f, 0.18f, 0.16f, 1f)
+                    : m.Act == Action.ReturnToCamp || m.Act == Action.BuildCard ? new Color(0.16f, 0.52f, 0.32f, 1f)
+                    : m.Act == Action.ContinueScan ? new Color(0.70f, 0.46f, 0.10f, 1f)
+                    : new Color(0.16f, 0.46f, 0.70f, 1f);
+            }
+        }
+
+        // ── Objective model ─────────────────────────────────────────────────────
+
+        static bool BuiltOrQueued(MainGameColony c, MainGameBuildingId id)
+        {
+            if (c.CountFinished(id) > 0) return true;
+            if (c.Board != null)
+                foreach (var s in c.Board.Sites) if (s.Id == id) return true;
+            return false;
+        }
+
+        static bool ResearchDone(MainGameColony c, MainGameResearchId id) => c.Research != null && c.Research.IsUnlocked(id);
+
+        struct Task
+        {
+            public int Phase;
+            public string Name;
+            public string CardKey;
+            public MainGameBuildingId Building;
+            public bool NeedsMaterials;
+            public bool Research;
+            public bool GlobeGoal;
+            public string Plain;
+        }
+
+        static Task BuildTask(int phase, string name, string cardKey, MainGameBuildingId id) =>
+            new Task { Phase = phase, Name = name, CardKey = cardKey, Building = id, NeedsMaterials = true };
+
+        public static Model Compute(MainGameColony c, bool globe)
+        {
+            var m = new Model { Phases = new string[3], PhaseDone = new bool[3] };
+            int era = (int)c.CurrentEra;
+            m.AgeTitle = MainGameEraData.EraShortName(c.CurrentEra).ToUpperInvariant();
+            Task t;
+            switch (c.CurrentEra)
+            {
+                case MarsEra.FrontierLanding: t = AgeOne(c, m); break;
+                default: t = LaterAge(c, m); break;
+            }
+            _ = era;
+            m.ActivePhase = Mathf.Clamp(t.Phase, 0, 2);
+
+            int mats = c.GetStock(MainGameResourceId.Minerals);
+            int cost = t.NeedsMaterials ? MainGameData.MineralCost(t.Building) : 0;
+            bool shortMats = t.NeedsMaterials && cost > 0 && mats < cost;
+            string goal = t.NeedsMaterials && cost > 0 ? $"{t.Name} ({mats}/{cost} Mat)" : t.Name;
+            if (!string.IsNullOrEmpty(t.Plain)) goal = t.Plain;
+
+            var map = MainGamePlanetMapUI.Instance;
+            bool scanning = globe && map != null && map.IsGeoscapeScanning;
+            var scan = c.ActiveGlobeAnomaly;
+
+            // Urgent camp trouble first (TROUBLE · NNd) so emergencies are never missed.
+            int troubleSite = -1; float troubleDays = float.MaxValue;
+            for (int i = 0; i < c.PlanetSectors.Count; i++)
+            {
+                var p = c.ActiveSiteAgeProblem(i);
+                if (p == null || !c.PlanetSectors[i].Founded) continue;
+                if (p.remainingDays < troubleDays) { troubleDays = p.remainingDays; troubleSite = i; }
+            }
+
+            if (globe && scan != null)
+            {
+                int pct = Mathf.RoundToInt(scan.Progress01 * 100f);
+                m.Line = $"Scanning {(scan.isTimedOpportunity ? "!" : "?")} Anomaly ({pct}%) → {goal}";
+            }
+            else m.Line = "Next: " + goal;
+
+            if (troubleSite >= 0)
+            {
+                string camp = c.PlanetSectors[troubleSite].Def.Name;
+                m.Line += $"\nTROUBLE · {Mathf.Max(0, Mathf.CeilToInt(troubleDays))}d · {camp}";
+                m.Act = Action.DropIntoCamp;
+                m.Sector = troubleSite;
+                m.Button = $"Drop into {camp}";
+                m.Urgent = true;
+                return m;
+            }
+
+            if (globe)
+            {
+                if (t.NeedsMaterials && !shortMats)
+                {
+                    m.Act = Action.ReturnToCamp; m.Button = "Return to Camp"; m.CardKey = t.CardKey;
+                }
+                else if (t.Research)
+                {
+                    m.Act = Action.OpenResearch; m.Button = "Open Research";
+                }
+                else if (scanning)
+                {
+                    m.Act = Action.None; m.Button = "";
+                }
+                else if (scan != null)
+                {
+                    m.Act = Action.ContinueScan; m.Button = "Continue Scan";
+                }
+                else if (shortMats || t.GlobeGoal)
+                {
+                    m.Act = Action.ScanAnomaly; m.Button = "Scan ? Anomaly";
+                }
+                else
+                {
+                    m.Act = Action.CloseGlobe; m.Button = "Return to Camp";
+                }
+                return m;
+            }
+
+            if (t.Research) { m.Act = Action.OpenResearch; m.Button = "Open Research"; }
+            else if (shortMats) { m.Act = Action.GoToGlobe; m.Button = "Go to Globe"; }
+            else if (t.NeedsMaterials) { m.Act = Action.BuildCard; m.Button = "Build " + t.CardKey; m.CardKey = t.CardKey; }
+            else if (t.GlobeGoal) { m.Act = Action.GoToGlobe; m.Button = "Go to Globe"; }
+            else { m.Act = Action.None; m.Button = ""; }
+            return m;
+        }
+
+        static Task AgeOne(MainGameColony c, Model m)
+        {
+            m.Phases[0] = "Stabilize Camp";
+            m.Phases[1] = "Start Warming";
+            m.Phases[2] = "Grow Colony";
+            bool waste = BuiltOrQueued(c, MainGameBuildingId.WasteRecycler);
+            bool lab = c.ScienceLabCount > 0 || BuiltOrQueued(c, MainGameBuildingId.ScienceLab);
+            bool regolith = BuiltOrQueued(c, MainGameBuildingId.RegolithProcessor);
+            bool ghg = c.ActiveGhgFactoryCount > 0 || c.GhgFactoryBuiltCount > 0 || c.GhgFactorySitesCount > 0;
+            long pop = Math.Max(c.PlanetaryPopulation, c.Colonists);
+            bool habitatDone = pop >= 50 || c.TotalBeds() > c.Colonists + 1;
+            m.PhaseDone[0] = waste && lab;
+            m.PhaseDone[1] = regolith && ghg;
+            m.PhaseDone[2] = false;
+
+            if (!waste) return BuildTask(0, "Build Waste Recycler", "Waste Recycler", MainGameBuildingId.WasteRecycler);
+            if (!lab) return BuildTask(0, "Build Science Lab", "Science Lab", MainGameBuildingId.ScienceLab);
+            if (!regolith)
+            {
+                if (!ResearchDone(c, MainGameResearchId.RegolithProcessing))
+                    return ResearchTask(c, 1, MainGameResearchId.RegolithProcessing);
+                return BuildTask(1, "Build Regolith Processor", "Regolith Processor", MainGameBuildingId.RegolithProcessor);
+            }
+            if (!ghg)
+            {
+                if (!ResearchDone(c, MainGameResearchId.GreenhouseGasFactories))
+                    return ResearchTask(c, 1, MainGameResearchId.GreenhouseGasFactories);
+                return BuildTask(1, "Build GHG Factory", "GHG Factory", MainGameBuildingId.GhgFactory);
+            }
+            if (!habitatDone) return BuildTask(2, "Build Modular Habitat Dome", "Habitat", MainGameBuildingId.Habitat);
+
+            // Age I terraforming / outpost target: the real Age II gate (founded sites, warming, -50 C, air).
+            if (c.FoundedCampCount < 2)
+                return new Task { Phase = 2, Name = "Found a 2nd camp (outpost)", GlobeGoal = true };
+            if (c.TerraformMilestone <= MainGameWorksData.GoalIndex("warming"))
+                return new Task { Phase = 2, Name = $"Warm Mars to -50°C (now {c.PlanetTemperature:0.0}°C)", GlobeGoal = true };
+            return new Task { Phase = 2, Name = $"Reach Age II: {c.NextEraRequirementSummary()}", GlobeGoal = true };
+        }
+
+        static Task ResearchTask(MainGameColony c, int phase, MainGameResearchId id)
+        {
+            string name = MainGameResearch.DisplayName(id);
+            bool active = c.Research != null && c.Research.Active == id;
+            return new Task { Phase = phase, Name = "Research " + name, Research = !active,
+                Plain = active ? $"Researching {name} — Science Lab working" : $"Research {name} (Science Lab)" };
+        }
+
+        static Task LaterAge(MainGameColony c, Model m)
+        {
+            int Goal(string key) => MainGameWorksData.GoalIndex(key);
+            int ms = c.TerraformMilestone;
+            bool past(string key) => ms > Goal(key);
+            switch (c.CurrentEra)
+            {
+                case MarsEra.IndustrialOutposts:
+                    m.Phases[0] = "Expand Outposts"; m.Phases[1] = "Local Industry"; m.Phases[2] = "Thicken Air";
+                    m.PhaseDone[0] = c.FoundedCampCount >= 3;
+                    m.PhaseDone[1] = past("mining");
+                    m.PhaseDone[2] = past("armstrong");
+                    break;
+                case MarsEra.AtmosphericDawn:
+                    m.Phases[0] = "Magnetic Shield"; m.Phases[1] = "Thaw & Standing Water"; m.Phases[2] = "Clean Soil";
+                    m.PhaseDone[0] = past("shield");
+                    m.PhaseDone[1] = past("thaw");
+                    m.PhaseDone[2] = past("soil");
+                    break;
+                case MarsEra.GreenFrontier:
+                    m.Phases[0] = "Seed Plants"; m.Phases[1] = "Grow Biosphere"; m.Phases[2] = "Thicken Air & Seas";
+                    m.PhaseDone[0] = past("plants");
+                    m.PhaseDone[1] = past("oxygen5");
+                    m.PhaseDone[2] = past("water30");
+                    break;
+                default:
+                    m.Phases[0] = "Breathable Air"; m.Phases[1] = "Seas & Plant Cover"; m.Phases[2] = "Living Planet";
+                    m.PhaseDone[0] = past("oxygen10");
+                    m.PhaseDone[1] = past("plants70");
+                    m.PhaseDone[2] = c.LivingPlanetWon;
+                    break;
+            }
+            int phase = !m.PhaseDone[0] ? 0 : !m.PhaseDone[1] ? 1 : 2;
+            if (c.CurrentEra == MarsEra.IndustrialOutposts && phase == 0 && c.FoundedCampCount < 3)
+                return new Task { Phase = 0, Name = $"Found outposts ({c.FoundedCampCount}/3 camps)", GlobeGoal = true };
+            string goal = ms < MainGameWorksData.Goals.Length ? MainGameWorksData.Goals[ms].Title : "Mars is a living planet";
+            if (c.ActiveCampIndex > 0)
+            {
+                string campSteps = c.TerraformObjectiveText();
+                if (!string.IsNullOrEmpty(campSteps)) goal = campSteps;
+            }
+            return new Task { Phase = phase, Name = goal, Plain = goal, GlobeGoal = true };
+        }
+
+        // ── Actions ─────────────────────────────────────────────────────────────
+
+        void OnAction()
+        {
+            var c = MainGameController.Instance != null ? MainGameController.Instance.Colony : null;
+            if (c == null) return;
+            var map = MainGamePlanetMapUI.Instance;
+            switch (model.Act)
+            {
+                case Action.GoToGlobe:
+                    if (!MainGamePlanetMapUI.IsShowing) MainGamePlanetMapUI.Open();
+                    break;
+                case Action.BuildCard:
+                    BottomBarActionsUI.GuideInstance?.GuideScrollToHandCard(model.CardKey);
+                    MainGameGuideSpotlight.SpotlightHandCard(model.CardKey, 8f);
+                    break;
+                case Action.ScanAnomaly:
+                    map?.FocusNearestUnscannedAnomaly();
+                    break;
+                case Action.ContinueScan:
+                    map?.ContinueGeoscapeScan();
+                    break;
+                case Action.ReturnToCamp:
+                case Action.CloseGlobe:
+                    if (MainGamePlanetMapUI.IsShowing) MainGamePlanetMapUI.Instance.Close();
+                    if (!string.IsNullOrEmpty(model.CardKey))
+                    {
+                        pendingHighlightKey = model.CardKey;
+                        pendingHighlightUntil = Time.unscaledTime + 8f;
+                        BottomBarActionsUI.GuideInstance?.GuideScrollToHandCard(model.CardKey);
+                        MainGameGuideSpotlight.SpotlightHandCard(model.CardKey, 8f);
+                    }
+                    break;
+                case Action.OpenResearch:
+                    if (MainGamePlanetMapUI.IsShowing) MainGamePlanetMapUI.Instance.Close();
+                    MainGameResearchPickerUI.Instance?.Open();
+                    break;
+                case Action.DropIntoCamp:
+                    DropIntoCamp(c, model.Sector);
+                    break;
+            }
+            nextRefresh = 0f;
+        }
+
+        static void DropIntoCamp(MainGameColony c, int site)
+        {
+            if (site < 0 || site >= c.PlanetSectors.Count) return;
+            if (site != c.ActiveCampIndex && string.IsNullOrEmpty(c.WhyCannotSwitchTo(site)))
+            {
+                MainGameController.Instance.SwitchToCamp(site, out _);
+                return;
+            }
+            if (MainGamePlanetMapUI.IsShowing) MainGamePlanetMapUI.Instance.Close();
+        }
+
+        /// <summary>Verification: current rendered text.</summary>
+        public string DebugSummary => box == null ? "nobox" : $"shown={box.activeSelf} pos={boxRt.anchoredPosition} line='{(lineText != null ? lineText.text : "")}' btn='{(actionBtn != null && actionBtn.gameObject.activeSelf ? actionLabel.text : "")}' phases='{pillText[0]?.text}|{pillText[1]?.text}|{pillText[2]?.text}'";
+        public void DebugClickAction() => OnAction();
+    }
+}
+
+

@@ -52,6 +52,15 @@ namespace GameDevTV.RTS.UI
         RectTransform mute;
         TextMeshProUGUI muteText;
 
+        // HGW-404: the Objective Box "Build [Card]" / "Return to Camp" button spotlights that hand card for a few seconds.
+        static string forcedHandCard;
+        static float forcedHandCardUntil;
+        public static void SpotlightHandCard(string key, float seconds = 8f)
+        {
+            forcedHandCard = key;
+            forcedHandCardUntil = Time.unscaledTime + Mathf.Max(0.5f, seconds);
+        }
+
         /// <summary>Debug/verification: what the spotlight is pointing at right now.</summary>
         public static string CurrentTargetLabel { get; private set; } = "";
         /// <summary>Debug/verification: callout cue currently shown ("" when hidden).</summary>
@@ -211,6 +220,9 @@ namespace GameDevTV.RTS.UI
                 && !GameOverUI.AnyVisible)
             {
                 var t = inPrologue ? ChoosePrologue(colony) : Choose(colony);
+                if (!inPrologue && !string.IsNullOrEmpty(forcedHandCard) && Time.unscaledTime < forcedHandCardUntil
+                    && !MainGamePlanetMapUI.IsShowing && !PlayerInput.PlacementGhostActive)
+                    t = Card(forcedHandCard, "Build " + forcedHandCard);
                 shown = t;
                 if (t.Kind == Kind.ZonedPad || t.Kind == Kind.RemoteSickCamp || t.Kind == Kind.RemoteSiteAgeProblem
                     || t.Kind == Kind.SurveyMark || t.Kind == Kind.SurveyConfirm || t.Kind == Kind.WorldBuilding)

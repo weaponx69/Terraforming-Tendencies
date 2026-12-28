@@ -153,6 +153,22 @@ namespace GameDevTV.RTS.UI
         Button eventPrimaryBtn;
         TextMeshProUGUI eventPrimaryBtnLabel;
         Button eventResumeBtn;
+        TextMeshProUGUI eventResumeBtnLabel;
+        // HGW-404: scan context remembered across a Geoscape pause so "Continue Scan" can resume it.
+        bool bannerScanContext;
+        string bannerScanId = "";
+        string lastRunningScanId = "";
+        // HGW-404: non-blocking Geoscape toast (routine updates never pause globe time).
+        GameObject geoscapeToast;
+        TextMeshProUGUI geoscapeToastHeader;
+        TextMeshProUGUI geoscapeToastText;
+        CanvasGroup geoscapeToastGroup;
+        float geoscapeToastUntil;
+        const float GeoscapeToastSeconds = 5f;
+        public bool IsGeoscapeToastVisible => geoscapeToast != null && geoscapeToast.activeSelf;
+        public string GeoscapeToastShown { get; private set; } = "";
+        public string EventResumeLabel => eventResumeBtnLabel != null ? eventResumeBtnLabel.text : "";
+        public bool EventBannerVisible => eventBanner != null && eventBanner.activeSelf;
 
         public bool IsGeoscapeScanning => geoscapeScanning;
         public string SelectedAnomalyId => selectedAnomalyId;
@@ -310,6 +326,7 @@ namespace GameDevTV.RTS.UI
         {
             geoscapeScanning = false;
             activeGeoscapeEvent = default;
+            bannerScanContext = false;
             selectedAnomalyId = "";
             heldClock = false;
             selected = -1;
@@ -2185,9 +2202,34 @@ namespace GameDevTV.RTS.UI
 
             eventResumeBtn = MakeButton(eventBanner.transform, "Event Resume Button", "Resume Scanning",
                 new Vector2(0.5f, 0.5f), new Vector2(124f, -68f), new Vector2(214f, 40f),
-                new Color(0.14f, 0.34f, 0.54f, 1f), OnEventResumeAction, 15f, out _);
+                new Color(0.14f, 0.34f, 0.54f, 1f), OnEventResumeAction, 15f, out eventResumeBtnLabel);
 
             eventBanner.SetActive(false);
+
+            // 4. HGW-404: non-blocking toast for routine updates (never pauses Geoscape time, fades after ~5 s).
+            geoscapeToast = new GameObject("Geoscape Toast", typeof(RectTransform), typeof(Image), typeof(CanvasGroup));
+            geoscapeToast.transform.SetParent(viewport, false);
+            var trt = geoscapeToast.GetComponent<RectTransform>();
+            trt.anchorMin = new Vector2(0.5f, 1f); trt.anchorMax = new Vector2(0.5f, 1f);
+            trt.pivot = new Vector2(0.5f, 1f);
+            trt.anchoredPosition = new Vector2(0f, -58f);
+            trt.sizeDelta = new Vector2(520f, 50f);
+            geoscapeToast.GetComponent<Image>().color = new Color(0.04f, 0.08f, 0.15f, 0.92f);
+            geoscapeToast.GetComponent<Image>().raycastTarget = false;
+            var tOut = geoscapeToast.AddComponent<Outline>();
+            tOut.effectColor = new Color(1f, 0.78f, 0.24f, 0.85f);
+            tOut.effectDistance = new Vector2(1.5f, -1.5f);
+            geoscapeToastGroup = geoscapeToast.GetComponent<CanvasGroup>();
+            geoscapeToastGroup.blocksRaycasts = false;
+            geoscapeToastGroup.interactable = false;
+            geoscapeToastHeader = Label(geoscapeToast.transform, "ToastHeader", "", 11.5f, FontStyles.Bold,
+                new Vector2(0f, 13f), new Vector2(500f, 16f), TextAlignmentOptions.Center);
+            geoscapeToastHeader.color = new Color(1f, 0.84f, 0.36f, 1f);
+            geoscapeToastText = Label(geoscapeToast.transform, "ToastText", "", 14f, FontStyles.Bold,
+                new Vector2(0f, -9f), new Vector2(500f, 22f), TextAlignmentOptions.Center);
+            geoscapeToastText.color = Color.white;
+            geoscapeToastText.enableAutoSizing = true; geoscapeToastText.fontSizeMin = 10f; geoscapeToastText.fontSizeMax = 14f;
+            geoscapeToast.SetActive(false);
         }
 
         public void SelectAnomaly(string id)
@@ -2272,6 +2314,11 @@ namespace GameDevTV.RTS.UI
 
         void OnEventResumeAction()
         {
+            if (bannerScanContext)
+            {
+                ContinueGeoscapeScan();
+                return;
+            }
             activeGeoscapeEvent = default;
             if (eventBanner != null) eventBanner.SetActive(false);
             var c = Colony;
@@ -2290,15 +2337,23 @@ namespace GameDevTV.RTS.UI
 
         void TickGeoscape(MainGameColony c)
         {
+            TickGeoscapeToast(c);
             if (!geoscapeScanning) return;
+            string scanBefore = c.ActiveGlobeScanId ?? "";
+            if (!string.IsNullOrEmpty(scanBefore)) lastRunningScanId = scanBefore;
             float dt = Mathf.Min(0.05f, Time.unscaledDeltaTime);
             float days = dt * GeoscapeDaysPerSec[geoscapeSpeedIdx];
             bool ok = c.AdvanceGeoscapeDays(days, out var evt);
+            DrainGeoscapeToasts(c);
             if (evt.HasEvent || !ok)
             {
                 geoscapeScanning = false;
                 if (evt.HasEvent)
                 {
+                    // HGW-404: a ? scan was active (or just finished) when this pause hit -> offer Continue Scan.
+                    bannerScanContext = !string.IsNullOrEmpty(scanBefore) || evt.Kind == MainGameGeoscapeEventKind.ScanComplete
+                        || !string.IsNullOrEmpty(lastRunningScanId);
+                    bannerScanId = scanBefore;
                     activeGeoscapeEvent = evt;
                     ShowGeoscapeEventBanner(evt);
                 }
@@ -2331,6 +2386,76 @@ namespace GameDevTV.RTS.UI
                 || evt.Kind == MainGameGeoscapeEventKind.ColonyCrisis
                 || evt.Kind == MainGameGeoscapeEventKind.FloodWarning;
             eventHeaderBg.color = urgent ? new Color(0.62f, 0.16f, 0.16f, 1f) : new Color(0.10f, 0.44f, 0.36f, 1f);
+            if (eventResumeBtnLabel != null)
+                eventResumeBtnLabel.text = bannerScanContext ? "Continue Scan" : "Resume Scanning";
+        }
+
+        void DrainGeoscapeToasts(MainGameColony c)
+        {
+            while (c != null && c.TryDequeueGeoscapeToast(out var toast))
+                ShowGeoscapeToast(toast);
+        }
+
+        void ShowGeoscapeToast(MainGameGeoscapeEvent toast)
+        {
+            if (geoscapeToast == null) return;
+            geoscapeToastHeader.text = MainGameUiText.SanitizeForTmp($"{toast.Header} · TIME KEEPS RUNNING");
+            geoscapeToastText.text = MainGameUiText.SanitizeForTmp(toast.Title);
+            GeoscapeToastShown = $"{toast.Header}: {toast.Title}";
+            geoscapeToastUntil = Time.unscaledTime + GeoscapeToastSeconds;
+            geoscapeToastGroup.alpha = 1f;
+            geoscapeToast.SetActive(true);
+            geoscapeToast.transform.SetAsLastSibling();
+        }
+
+        void TickGeoscapeToast(MainGameColony c)
+        {
+            if (!geoscapeScanning) DrainGeoscapeToasts(c);
+            if (geoscapeToast == null || !geoscapeToast.activeSelf) return;
+            float left = geoscapeToastUntil - Time.unscaledTime;
+            if (left <= 0f) { geoscapeToast.SetActive(false); return; }
+            geoscapeToastGroup.alpha = Mathf.Clamp01(left / 0.8f);
+            if (eventBanner != null && eventBanner.activeSelf) { geoscapeToast.SetActive(false); return; }
+            if (eventBanner != null && eventBanner.activeSelf) geoscapeToast.transform.SetSiblingIndex(Mathf.Max(0, eventBanner.transform.GetSiblingIndex() - 1));
+        }
+
+        /// <summary>HGW-404: Objective Box "Scan ? Anomaly" — focus the nearest unscanned ? anomaly (active camp's sector first).</summary>
+        public void FocusNearestUnscannedAnomaly()
+        {
+            var c = Colony;
+            if (c == null) return;
+            c.EnsureGlobeAnomalies();
+            MainGameGlobeAnomalySave best = null;
+            foreach (var a in c.GlobeAnomalies)
+            {
+                if (a == null || a.completed || a.expired) continue;
+                if (best == null) { best = a; continue; }
+                bool aHere = a.sectorIndex == c.ActiveCampIndex, bHere = best.sectorIndex == c.ActiveCampIndex;
+                if (aHere && !bHere) best = a;
+                else if (aHere == bHere && a.isTimedOpportunity && !best.isTimedOpportunity) best = a;
+            }
+            if (best != null) SelectAnomaly(best.id);
+            RefreshGeoscapeUi(c);
+        }
+
+        /// <summary>HGW-404: resume Geoscape time at the player's chosen speed, keeping the interrupted ? scan active.</summary>
+        public void ContinueGeoscapeScan()
+        {
+            var c = Colony;
+            if (c == null || !c.TerraformChapterActive || c.ContractCancelled) return;
+            activeGeoscapeEvent = default;
+            if (eventBanner != null) eventBanner.SetActive(false);
+            string id = !string.IsNullOrEmpty(bannerScanId) ? bannerScanId : lastRunningScanId;
+            var a = c.FindGlobeAnomaly(id);
+            if (c.ActiveGlobeAnomaly == null && a != null && !a.completed && !a.expired)
+            {
+                selectedAnomalyId = a.id;
+                c.SetActiveGlobeScan(a.id);
+            }
+            bannerScanContext = false;
+            bannerScanId = "";
+            geoscapeScanning = true;
+            RefreshGeoscapeUi(c);
         }
 
         void RefreshGeoscapeUi(MainGameColony c)
