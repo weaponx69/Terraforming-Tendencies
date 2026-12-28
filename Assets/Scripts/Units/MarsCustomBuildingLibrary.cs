@@ -124,8 +124,9 @@ namespace GameDevTV.RTS.Units
             var blades = SpawnModel(rotor.transform, "shared_wind_turbine_rotor", Vector3.zero, 0f, 1.0f, "TurbineBlades");
             if (blades != null)
             {
-                // Undo the pivot's axis rotation (and keep the prefab's import rotation) so the blades sit exactly where they were baked.
-                blades.transform.localRotation = Quaternion.Inverse(rotor.transform.localRotation) * blades.transform.localRotation;
+                // Match the tower's world orientation so the rotor stays in the vertical plane in front of the nacelle.
+                // Multiplying by the prefab's own import rotation again tipped the rotor flat (one blade pointing back through the nacelle).
+                blades.transform.rotation = towerT.rotation;
                 blades.transform.localPosition = Vector3.zero;
             }
             return root;
