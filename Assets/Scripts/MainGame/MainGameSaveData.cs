@@ -489,6 +489,8 @@ namespace GameDevTV.RTS.MainGame
         public List<MainGameOutbreakSave> outbreakProtocol = new();
         // HGW-342: per founded camp outpost crisis schedule & perimeter defenses. Old slots read empty = clean defaults.
         public List<MainGameOutpostCrisisSave> outpostCrises = new();
+        // HGW-387: per-site, per-Age problems keyed by (siteIndex, age). Old slots read empty; records are created on the next tick.
+        public List<MainGameSiteAgeProblemSave> siteAgeProblems = new();
         // HGW-342: which founded camp the active round event / petition belongs to (-1 = legacy: the camp in view).
         public int activeRoundEventSite = -1;
         public int activePetitionSite = -1;

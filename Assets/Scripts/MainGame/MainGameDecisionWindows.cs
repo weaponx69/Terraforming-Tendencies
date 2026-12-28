@@ -224,6 +224,7 @@ namespace GameDevTV.RTS.MainGame
             TickAllSiteDeadlines(dh);
             AdvanceOutbreakProtocolHours(dh);
             AdvanceOutpostCrisisHours(dh); // HGW-342: per founded camp raid / unrest / life-support schedule
+            EnsureSiteAgeProblems(); // HGW-387: every founded site gets its Age problem
 
             // 3. Periodically evaluate crisis & heads-up triggers (active site + inhabited remote sites).
             eventEvalAccumHours += dh;

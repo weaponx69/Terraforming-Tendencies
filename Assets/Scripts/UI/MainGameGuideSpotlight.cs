@@ -18,7 +18,7 @@ namespace GameDevTV.RTS.UI
     /// </summary>
     public sealed class MainGameGuideSpotlight : MonoBehaviour
     {
-        enum Kind { None, HandCard, ResearchCard, ResearchNode, PlanetMapButton, MapBuildRover, MapSector, MapFound, ZonedPad, RemoteSickCamp }
+        enum Kind { None, HandCard, ResearchCard, ResearchNode, PlanetMapButton, MapBuildRover, MapSector, MapFound, ZonedPad, RemoteSickCamp, RemoteSiteAgeProblem }
 
         struct Target
         {
@@ -208,7 +208,7 @@ namespace GameDevTV.RTS.UI
             {
                 var t = Choose(colony);
                 shown = t;
-                if (t.Kind == Kind.ZonedPad || t.Kind == Kind.RemoteSickCamp)
+                if (t.Kind == Kind.ZonedPad || t.Kind == Kind.RemoteSickCamp || t.Kind == Kind.RemoteSiteAgeProblem)
                 {
                     ResolveWorldOrRemote(colony, t);
                 }
@@ -270,6 +270,9 @@ namespace GameDevTV.RTS.UI
 
             var cr = CrisisChoice(c);
             if (cr.Kind != Kind.None) return cr;
+            // HGW-387: another site has an active Age problem: point the player to the Planet Map / that site.
+            if (c.TryGetRemoteSiteAgeProblem(out int sapSite, out _))
+                return new Target { Kind = Kind.RemoteSiteAgeProblem, Sector = sapSite };
             return step;
         }
 
@@ -380,6 +383,27 @@ namespace GameDevTV.RTS.UI
                 worldTargetScreen = new Vector2(sp.x, sp.y);
                 cue = "Click a lit pad";
                 CurrentTargetLabel = "zoned pad for " + t.CardKey;
+                return;
+            }
+            if (t.Kind == Kind.RemoteSiteAgeProblem)
+            {
+                // HGW-387: on the Planet Map pulse that site's "Go to [Site]" jump; otherwise pulse the Planet Map button.
+                string sapName = t.Sector >= 0 && t.Sector < MainGamePlanetData.Sectors.Length ? MainGamePlanetData.Sectors[t.Sector].Name : "site";
+                if (MainGameResearchPickerUI.IsOpen) return;
+                if (MainGamePlanetMapUI.IsShowing)
+                {
+                    var jb = MainGameSiteAgeProblemUI.Instance?.GuideJumpButton(t.Sector);
+                    if (jb == null) return;
+                    current = jb;
+                    cue = "Go to " + sapName;
+                    CurrentTargetLabel = "site Age problem jump " + t.Sector;
+                    return;
+                }
+                var pb = MainGamePlanetMapUI.Instance?.GuideOpenButton;
+                if (pb == null) return;
+                current = pb;
+                cue = sapName + " needs you";
+                CurrentTargetLabel = "remote site Age problem " + t.Sector;
                 return;
             }
             // Remote sick camp: anchor beside the Planet Map button (switching camps goes through the map / camp switch).
@@ -509,6 +533,11 @@ namespace GameDevTV.RTS.UI
                 case Kind.RemoteSickCamp:
                     if (string.IsNullOrEmpty(colony.WhyCannotSwitchTo(t.Sector)))
                         MainGameController.Instance.SwitchToCamp(t.Sector, out _);
+                    break;
+                case Kind.RemoteSiteAgeProblem:
+                    // HGW-387: closed map -> open it on that site; open map -> jump straight to the site.
+                    if (!MainGamePlanetMapUI.IsShowing) MainGamePlanetMapUI.OpenAt(t.Sector);
+                    else MainGameSiteAgeProblemUI.JumpToSite(t.Sector);
                     break;
             }
         }

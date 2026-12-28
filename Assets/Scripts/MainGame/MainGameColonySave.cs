@@ -96,6 +96,7 @@ namespace GameDevTV.RTS.MainGame
             CaptureExterminateSlice(s);
             CaptureDecisionWindows(s);
             CaptureOutpostCrises(s);
+            CaptureSiteAgeProblems(s); // HGW-387
             CaptureRivalArc(s); // HGW-337
             CaptureChronicle(s); // HGW-344
             CaptureMilestoneCutscenes(s); // HGW-338
@@ -393,6 +394,7 @@ namespace GameDevTV.RTS.MainGame
             RestoreExterminateSlice(s);
             RestoreDecisionWindows(s);
             RestoreOutpostCrises(s);
+            RestoreSiteAgeProblems(s); // HGW-387
             RestoreRivalArc(s); // HGW-337
             RestoreChronicle(s); // HGW-344
             RestoreMilestoneCutscenes(s); // HGW-338
