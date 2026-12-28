@@ -54,6 +54,16 @@ namespace GameDevTV.RTS.MainGame
         public const Speed DefaultSpeed = Speed.Normal;
 
         public Speed CurrentSpeed { get; private set; } = DefaultSpeed;
+
+        /// <summary>HGW-398: Outside the Prologue (Ages I-V), local Colony view is a calm paused Build Mode; time advances on the 3D Mars Globe.</summary>
+        public static bool IsGeoscapeBuildModePaused
+        {
+            get
+            {
+                var c = MainGameController.Instance?.Colony;
+                return c != null && c.TerraformChapterActive && !c.ContractCancelled;
+            }
+        }
         /// <summary>True when the player paused on purpose (Space, II, the report's Pause). Modals never set it, so they resume 1x.</summary>
         public bool ManuallyPaused => manualPaused;
         public float WeekProgress01 { get; private set; }
@@ -406,6 +416,30 @@ namespace GameDevTV.RTS.MainGame
                 ApplyTimeScale();
             }
 
+            // HGW-398: Ages I-V local Colony view stays calmly paused (XCOM 2 Avenger Build Mode).
+            // Time passes on the 3D Mars Globe instead; Prologue keeps its existing local clock.
+            if (IsGeoscapeBuildModePaused)
+            {
+                GameDelta = 0f;
+                jogHeld = false;
+                jogSource = JogSource.None;
+                jogStopAbs = -1;
+                dayStepPending = false;
+                dayStepActive = false;
+                if (CurrentSpeed != Speed.Pause)
+                {
+                    CurrentSpeed = Speed.Pause;
+                    ApplyTimeScale();
+                    GameDevTV.RTS.UI.MainGameHUD.Instance?.RefreshTimeControls();
+                }
+                else if (Time.timeScale != 0f)
+                {
+                    Time.timeScale = 0f;
+                }
+                WeekProgress01 = Mathf.Clamp01((float)(weekAccum / SecondsPerWeekNormal));
+                return;
+            }
+
             // Week report dismissed but latch stuck — otherwise 1x/2x and the week bar never move.
             if (briefingHold && !runEnded && !BriefingStillVisible())
                 ReleaseBriefingHold();
@@ -647,6 +681,8 @@ namespace GameDevTV.RTS.MainGame
         public void SetSpeed(Speed speed)
         {
             if (runEnded) return;
+            if (IsGeoscapeBuildModePaused && speed != Speed.Pause)
+                speed = Speed.Pause;
             if (dayStepActive)
             {
                 // The player took the clock back (Space / speed button) before the day finished.
@@ -690,7 +726,7 @@ namespace GameDevTV.RTS.MainGame
         /// </summary>
         public void NotePlay()
         {
-            if (runEnded || !IsPaused) return;
+            if (runEnded || !IsPaused || IsGeoscapeBuildModePaused) return;
             // A menu that froze a running clock does not make the play a paused one.
             if (GameDevTV.RTS.UI.PauseMenuUI.IsOpen && GameDevTV.RTS.UI.PauseMenuUI.OpenedWhileRunning) return;
             runSinceSpend = 0f;

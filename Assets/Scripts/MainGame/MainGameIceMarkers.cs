@@ -75,9 +75,14 @@ namespace GameDevTV.RTS.MainGame
                 }
             }
 
+            bool hideIceMarksForGeoscape = MainGameController.Instance?.Colony != null
+                && MainGameController.Instance.Colony.TerraformChapterActive;
             foreach (var kv in markers)
             {
                 if (kv.Value == null) continue;
+                if (kv.Value.activeSelf == hideIceMarksForGeoscape)
+                    kv.Value.SetActive(!hideIceMarksForGeoscape);
+                if (hideIceMarksForGeoscape) continue;
                 Transform tr = kv.Value.transform;
                 Vector3 p = tr.position;
                 if (!markerGroundY.TryGetValue(kv.Key, out float groundY))

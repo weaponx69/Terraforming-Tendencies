@@ -72,6 +72,10 @@ namespace GameDevTV.RTS.UI
         readonly Dictionary<MainGameTimeLapse.Speed, Button> minimalSpeedButtons = new();
         RectTransform timeSkipRowRt;
         readonly List<Button> timeSkipButtons = new();
+        // HGW-398: Calm Build Mode overlay for Ages I-V (replaces ticking local timeline with Geoscape button).
+        GameObject buildModeBar;
+        TextMeshProUGUI buildModeStatusText;
+        TextMeshProUGUI buildModeGlobeBtnLabel;
         const float TimeSkipRowWidth = 286f;
         RectTransform hoverZone;
         RectMask2D minimalMask;
@@ -513,8 +517,116 @@ namespace GameDevTV.RTS.UI
             if (ok) MainGameTimeLapse.RecordPlay();
         }
 
+        void EnsureBuildModeBar()
+        {
+            if (buildModeBar != null || root == null) return;
+            buildModeBar = new GameObject("Geoscape Build Mode Bar", typeof(RectTransform), typeof(Image));
+            buildModeBar.transform.SetParent(root, false);
+            var rt = buildModeBar.GetComponent<RectTransform>();
+            rt.anchorMin = Vector2.zero;
+            rt.anchorMax = Vector2.one;
+            rt.offsetMin = Vector2.zero;
+            rt.offsetMax = new Vector2(0f, 30f);
+            buildModeBar.GetComponent<Image>().color = new Color(0.055f, 0.085f, 0.145f, 0.98f);
+
+            var accent = new GameObject("Accent", typeof(RectTransform), typeof(Image));
+            accent.transform.SetParent(buildModeBar.transform, false);
+            var art = accent.GetComponent<RectTransform>();
+            art.anchorMin = new Vector2(0f, 1f); art.anchorMax = new Vector2(1f, 1f);
+            art.pivot = new Vector2(0.5f, 1f);
+            art.sizeDelta = new Vector2(0f, 2f);
+            accent.GetComponent<Image>().color = new Color(0.28f, 0.68f, 0.96f, 0.85f);
+
+            var pill = new GameObject("Build Mode Pill", typeof(RectTransform), typeof(Image));
+            pill.transform.SetParent(buildModeBar.transform, false);
+            var prt = pill.GetComponent<RectTransform>();
+            prt.anchorMin = new Vector2(0f, 0.5f); prt.anchorMax = new Vector2(0f, 0.5f);
+            prt.pivot = new Vector2(0f, 0.5f);
+            prt.anchoredPosition = new Vector2(18f, 0f);
+            prt.sizeDelta = new Vector2(276f, 34f);
+            pill.GetComponent<Image>().color = new Color(0.11f, 0.21f, 0.34f, 1f);
+            var pillTextGo = new GameObject("Label", typeof(RectTransform));
+            pillTextGo.transform.SetParent(pill.transform, false);
+            var pillTmp = pillTextGo.AddComponent<TextMeshProUGUI>();
+            pillTmp.text = "TIME PAUSED — BUILD MODE";
+            pillTmp.fontSize = 15f;
+            pillTmp.fontStyle = FontStyles.Bold;
+            pillTmp.alignment = TextAlignmentOptions.Center;
+            pillTmp.color = new Color(0.58f, 0.88f, 1f, 1f);
+            var ptrt = pillTmp.rectTransform;
+            ptrt.anchorMin = Vector2.zero; ptrt.anchorMax = Vector2.one;
+            ptrt.offsetMin = Vector2.zero; ptrt.offsetMax = Vector2.zero;
+
+            var statusGo = new GameObject("Build Mode Status", typeof(RectTransform));
+            statusGo.transform.SetParent(buildModeBar.transform, false);
+            buildModeStatusText = statusGo.AddComponent<TextMeshProUGUI>();
+            buildModeStatusText.fontSize = 16f;
+            buildModeStatusText.fontStyle = FontStyles.Normal;
+            buildModeStatusText.alignment = TextAlignmentOptions.MidlineLeft;
+            buildModeStatusText.color = new Color(0.86f, 0.92f, 0.98f, 1f);
+            buildModeStatusText.textWrappingMode = TextWrappingModes.NoWrap;
+            buildModeStatusText.enableAutoSizing = true;
+            buildModeStatusText.fontSizeMin = 11f;
+            buildModeStatusText.fontSizeMax = 16f;
+            var srt = buildModeStatusText.rectTransform;
+            srt.anchorMin = new Vector2(0f, 0f); srt.anchorMax = new Vector2(1f, 1f);
+            srt.offsetMin = new Vector2(310f, 4f);
+            srt.offsetMax = new Vector2(-370f, -4f);
+
+            var btnGo = new GameObject("Advance Time On Globe Button", typeof(RectTransform), typeof(Image), typeof(Button));
+            btnGo.transform.SetParent(buildModeBar.transform, false);
+            var brt = btnGo.GetComponent<RectTransform>();
+            brt.anchorMin = new Vector2(1f, 0.5f); brt.anchorMax = new Vector2(1f, 0.5f);
+            brt.pivot = new Vector2(1f, 0.5f);
+            brt.anchoredPosition = new Vector2(-18f, 0f);
+            brt.sizeDelta = new Vector2(336f, 42f);
+            var bImg = btnGo.GetComponent<Image>();
+            bImg.color = new Color(0.14f, 0.44f, 0.68f, 1f);
+            var btn = btnGo.GetComponent<Button>();
+            btn.targetGraphic = bImg;
+            btn.onClick.AddListener(MainGamePlanetMapUI.Open);
+
+            var lblGo = new GameObject("Label", typeof(RectTransform));
+            lblGo.transform.SetParent(btnGo.transform, false);
+            buildModeGlobeBtnLabel = lblGo.AddComponent<TextMeshProUGUI>();
+            buildModeGlobeBtnLabel.text = "ADVANCE TIME ON GLOBE (M)";
+            buildModeGlobeBtnLabel.fontSize = 17f;
+            buildModeGlobeBtnLabel.fontStyle = FontStyles.Bold;
+            buildModeGlobeBtnLabel.alignment = TextAlignmentOptions.Center;
+            buildModeGlobeBtnLabel.color = Color.white;
+            var lrt = buildModeGlobeBtnLabel.rectTransform;
+            lrt.anchorMin = Vector2.zero; lrt.anchorMax = Vector2.one;
+            lrt.offsetMin = Vector2.zero; lrt.offsetMax = Vector2.zero;
+
+            buildModeBar.SetActive(false);
+        }
+
         void RefreshTimeSkipRow(MainGameColony col)
         {
+            bool geoscapeBuild = col != null && col.TerraformChapterActive && !col.ContractCancelled;
+            EnsureBuildModeBar();
+            if (buildModeBar != null)
+            {
+                if (buildModeBar.activeSelf != geoscapeBuild)
+                    buildModeBar.SetActive(geoscapeBuild);
+                if (geoscapeBuild)
+                {
+                    buildModeBar.transform.SetAsLastSibling();
+                    if (buildModeStatusText != null)
+                    {
+                        col.EnsureGlobeAnomalies();
+                        int scans = col.UnscannedAnomalyCount();
+                        string camp = col.ActiveCamp != null ? col.ActiveCamp.Def.Name : "Colony";
+                        string scanHint = scans > 0 ? $" · {scans} ? anomalies ready to scan on Mars Globe" : "";
+                        buildModeStatusText.text = MainGameUiText.SanitizeForTmp(
+                            $"Year {col.Year} · Age {MainGameColony.AgeRoman((int)col.CurrentEra)} · {camp}{scanHint}");
+                    }
+                    if (timeSkipRowRt != null && timeSkipRowRt.gameObject.activeSelf)
+                        timeSkipRowRt.gameObject.SetActive(false);
+                    return;
+                }
+            }
+
             if (timeSkipRowRt == null) return;
             bool show = !minimal && col != null && col.TerraformChapterActive && !col.ContractCancelled;
             if (timeSkipRowRt.gameObject.activeSelf != show)

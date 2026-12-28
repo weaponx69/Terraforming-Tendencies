@@ -66,6 +66,38 @@ namespace GameDevTV.RTS.UI
         readonly List<CanvasGroup> claimGroups = new();
         readonly List<(Image bg, TextMeshProUGUI label, Image dot, Button btn)> quickButtons = new();
         Action<int> onQuickSelect;
+        Action<string> onSelectAnomaly;
+
+        // HGW-398: Geoscape "?" resource anomaly pins & dynamic sweeping day/night sun
+        struct AnomalyPinUi
+        {
+            public GameObject Root;
+            public RectTransform Rt;
+            public Image Bg;
+            public Outline Ring;
+            public TextMeshProUGUI Glyph;
+            public Button Btn;
+            public CanvasGroup Group;
+            public string BoundId;
+        }
+        public struct AnomalyOverlayInfo
+        {
+            public Vector2 ScreenPos;
+            public float Alpha;
+            public float Progress01;
+            public bool Selected;
+            public bool Scanning;
+            public bool Timed;
+            public bool Discovered;
+        }
+        readonly List<AnomalyPinUi> anomalyPins = new();
+        readonly List<AnomalyOverlayInfo> anomalyOverlays = new();
+        Transform anomalyLayer;
+        bool geoscapeScanning;
+        float geoscapeSpeedMult = 1f;
+        string selectedAnomalyId = "";
+        string activeScanAnomalyId = "";
+        float sunAngleRad = 0.58f; // starts at the pleasant default 3/4 Mars illumination
 
         // Cached per-frame projection buffers
         readonly Vector2[] anchorPos = new Vector2[8];
@@ -287,6 +319,36 @@ namespace GameDevTV.RTS.UI
             }
         }
 
+        public void SetAnomalyCallback(Action<string> callback) => onSelectAnomaly = callback;
+
+        public void SetGeoscapeState(bool scanning, float speedMult, string selectedId, string activeScanId)
+        {
+            geoscapeScanning = scanning;
+            geoscapeSpeedMult = Mathf.Max(1f, speedMult);
+            selectedAnomalyId = selectedId ?? "";
+            activeScanAnomalyId = activeScanId ?? "";
+        }
+
+        public void FocusLatLon(float latDeg, float lonDeg, bool immediate = false)
+        {
+            float targetYaw = NormalizeAngle(lonDeg);
+            float targetPitch = Mathf.Clamp(latDeg, -58f, 58f);
+            velYaw = 0f;
+            velPitch = 0f;
+            if (immediate)
+            {
+                yawDeg = targetYaw;
+                pitchDeg = targetPitch;
+                autoFocusing = false;
+            }
+            else
+            {
+                focusYaw = targetYaw;
+                focusPitch = targetPitch;
+                autoFocusing = true;
+            }
+        }
+
         public void ResetView()
         {
             focusYaw = DefaultYaw;
@@ -430,6 +492,13 @@ namespace GameDevTV.RTS.UI
                 globeMat.SetFloat(PropCamDist, camDist);
                 globeMat.SetFloat(PropFovTan, FovTan);
                 globeMat.SetFloat(PropTimeSec, Time.unscaledTime);
+                if (geoscapeScanning)
+                {
+                    float sweepRadPerSec = 0.85f + 0.38f * Mathf.Log(geoscapeSpeedMult + 1f);
+                    sunAngleRad = Mathf.Repeat(sunAngleRad + dt * sweepRadPerSec, Mathf.PI * 2f);
+                }
+                Vector3 dynSun = new Vector3(-Mathf.Sin(sunAngleRad) * 0.94f, 0.32f, -Mathf.Cos(sunAngleRad) * 0.94f).normalized;
+                globeMat.SetVector(PropSunDir, new Vector4(dynSun.x, dynSun.y, dynSun.z, 0f));
 
                 if (c != null)
                 {
@@ -561,9 +630,11 @@ namespace GameDevTV.RTS.UI
             // Update bottom quick-focus bar pills (status dot + pulsing red alert dot + selected highlight)
             UpdateQuickBar(c, selectedSector);
 
-            // Redraw 3D travel arcs, convoys, pulsing alert rings, and pin leader stems
+            UpdateAnomalyPins(c, localToView, w, h, aspect, horizonZ);
+
+            // Redraw 3D travel arcs, convoys, pulsing alert rings, anomaly scan arcs, and pin leader stems
             if (arcGraphic != null)
-                arcGraphic.UpdateFrame(c, selectedSector, localToView, w, h, aspect, camDist, FovTan, anchorPos, cardPos, facingDots, count);
+                arcGraphic.UpdateFrame(c, selectedSector, localToView, w, h, aspect, camDist, FovTan, anchorPos, cardPos, facingDots, count, anomalyOverlays);
         }
 
         void UpdateQuickBar(MainGameColony c, int selectedSector)
@@ -627,6 +698,199 @@ namespace GameDevTV.RTS.UI
             if (disc <= 0f) return false;
             float t = (-b - Mathf.Sqrt(disc)) / lenSq;
             return t > 0.001f && t < 0.985f;
+        }
+
+        void EnsureAnomalyLayer()
+        {
+            if (anomalyLayer != null || viewportRt == null) return;
+            var go = new GameObject("MarsGlobe3D_Anomalies", typeof(RectTransform));
+            go.transform.SetParent(viewportRt, false);
+            var rt = go.GetComponent<RectTransform>();
+            rt.anchorMin = Vector2.zero; rt.anchorMax = Vector2.one;
+            rt.offsetMin = Vector2.zero; rt.offsetMax = Vector2.zero;
+            if (arcGraphic != null)
+                go.transform.SetSiblingIndex(arcGraphic.transform.GetSiblingIndex() + 1);
+            anomalyLayer = go.transform;
+        }
+
+        AnomalyPinUi GetOrCreateAnomalyPin(int idx)
+        {
+            EnsureAnomalyLayer();
+            while (anomalyPins.Count <= idx)
+            {
+                int slot = anomalyPins.Count;
+                var go = new GameObject($"GlobeAnomalyPin_{slot}", typeof(RectTransform), typeof(Image), typeof(Button), typeof(CanvasGroup));
+                go.transform.SetParent(anomalyLayer, false);
+                var rt = go.GetComponent<RectTransform>();
+                rt.anchorMin = rt.anchorMax = rt.pivot = new Vector2(0.5f, 0.5f);
+                rt.sizeDelta = new Vector2(30f, 30f);
+
+                var bg = go.GetComponent<Image>();
+                bg.color = new Color(0.10f, 0.16f, 0.26f, 0.96f);
+                var ring = go.AddComponent<Outline>();
+                ring.effectColor = new Color(1f, 0.82f, 0.22f, 0.96f);
+                ring.effectDistance = new Vector2(2f, -2f);
+
+                var txtGo = new GameObject("Glyph", typeof(RectTransform));
+                txtGo.transform.SetParent(go.transform, false);
+                var tmp = txtGo.AddComponent<TextMeshProUGUI>();
+                tmp.text = "?";
+                tmp.fontSize = 20f;
+                tmp.fontStyle = FontStyles.Bold;
+                tmp.alignment = TextAlignmentOptions.Center;
+                tmp.color = new Color(1f, 0.92f, 0.38f, 1f);
+                tmp.raycastTarget = false;
+                var trt = tmp.rectTransform;
+                trt.anchorMin = Vector2.zero; trt.anchorMax = Vector2.one;
+                trt.offsetMin = Vector2.zero; trt.offsetMax = Vector2.zero;
+
+                var btn = go.GetComponent<Button>();
+                btn.targetGraphic = bg;
+                int captured = slot;
+                btn.onClick.AddListener(() =>
+                {
+                    if (captured < anomalyPins.Count && !string.IsNullOrEmpty(anomalyPins[captured].BoundId))
+                        onSelectAnomaly?.Invoke(anomalyPins[captured].BoundId);
+                });
+
+                anomalyPins.Add(new AnomalyPinUi
+                {
+                    Root = go,
+                    Rt = rt,
+                    Bg = bg,
+                    Ring = ring,
+                    Glyph = tmp,
+                    Btn = btn,
+                    Group = go.GetComponent<CanvasGroup>(),
+                    BoundId = ""
+                });
+            }
+            return anomalyPins[idx];
+        }
+
+        void UpdateAnomalyPins(MainGameColony c, Quaternion localToView, float w, float h, float aspect, float horizonZ)
+        {
+            anomalyOverlays.Clear();
+            if (c == null || !c.TerraformChapterActive)
+            {
+                for (int i = 0; i < anomalyPins.Count; i++)
+                    if (anomalyPins[i].Root != null && anomalyPins[i].Root.activeSelf)
+                        anomalyPins[i].Root.SetActive(false);
+                return;
+            }
+            c.EnsureGlobeAnomalies();
+            var list = c.GlobeAnomalies;
+            int used = 0;
+            float pulse = 0.5f + 0.5f * Mathf.Sin(Time.unscaledTime * 4.2f);
+            for (int i = 0; i < list.Count; i++)
+            {
+                var a = list[i];
+                if (a == null || !a.IsActiveOnGlobe) continue;
+                Vector3 localPt = LatLonToLocal(a.latDeg, a.lonDeg);
+                Vector3 vp = localToView * localPt;
+                float facing = -vp.z - (1f / camDist);
+                bool visible = vp.z < horizonZ + 0.08f && facing > -0.08f;
+                float alpha = Mathf.Clamp01(Mathf.InverseLerp(-0.08f, 0.09f, facing));
+
+                var pin = GetOrCreateAnomalyPin(used);
+                pin.BoundId = a.id;
+                anomalyPins[used] = pin;
+                used++;
+
+                if (!visible || alpha <= 0.02f)
+                {
+                    if (pin.Root.activeSelf) pin.Root.SetActive(false);
+                    continue;
+                }
+
+                Vector2 sp = ProjectViewPoint(vp, w, h, aspect);
+                if (!pin.Root.activeSelf) pin.Root.SetActive(true);
+                pin.Rt.anchoredPosition = sp;
+                pin.Group.alpha = alpha;
+                pin.Group.blocksRaycasts = alpha > 0.35f;
+
+                bool isSel = a.id == selectedAnomalyId;
+                bool isScanning = geoscapeScanning && a.id == activeScanAnomalyId && !a.completed;
+                bool isDiscovered = a.completed && !a.isTimedOpportunity;
+                bool isTimed = a.isTimedOpportunity && !a.completed;
+
+                if (isDiscovered)
+                {
+                    pin.Rt.sizeDelta = new Vector2(44f, 22f);
+                    pin.Glyph.fontSize = 11.5f;
+                    pin.Glyph.text = MainGameColony.AnomalyShortTag(a.AnomalyType);
+                    Color resCol = a.AnomalyType switch
+                    {
+                        MainGameGlobeAnomalyType.SubsurfaceIceAquifer => new Color(0.32f, 0.88f, 1f, 1f),
+                        MainGameGlobeAnomalyType.OreVein => new Color(1f, 0.76f, 0.30f, 1f),
+                        MainGameGlobeAnomalyType.GeothermalVent => new Color(1f, 0.44f, 0.24f, 1f),
+                        MainGameGlobeAnomalyType.LavaTubeCavern => new Color(0.76f, 0.56f, 1f, 1f),
+                        _ => new Color(0.62f, 0.96f, 0.64f, 1f)
+                    };
+                    pin.Bg.color = new Color(0.05f, 0.14f, 0.20f, 0.94f);
+                    pin.Ring.effectColor = isSel ? Color.white : resCol;
+                    pin.Glyph.color = resCol;
+                }
+                else if (isTimed)
+                {
+                    int daysLeft = Mathf.Max(1, Mathf.CeilToInt(a.expiresDaysRemaining));
+                    pin.Rt.sizeDelta = new Vector2(54f, 28f);
+                    pin.Glyph.fontSize = 13f;
+                    pin.Glyph.text = $"! {daysLeft}d";
+                    if (isScanning)
+                    {
+                        pin.Bg.color = new Color(0.28f, 0.10f, 0.34f, 0.98f);
+                        pin.Ring.effectColor = Color.Lerp(new Color(0.32f, 0.96f, 1f, 1f), new Color(1f, 0.38f, 0.56f, 1f), pulse);
+                        pin.Glyph.color = Color.white;
+                    }
+                    else
+                    {
+                        pin.Bg.color = isSel ? new Color(0.42f, 0.12f, 0.18f, 0.98f) : new Color(0.28f, 0.08f, 0.14f, 0.95f);
+                        pin.Ring.effectColor = Color.Lerp(new Color(1f, 0.36f, 0.32f, 1f), new Color(1f, 0.84f, 0.28f, 1f), pulse);
+                        pin.Glyph.color = new Color(1f, 0.92f, 0.72f, 1f);
+                    }
+                }
+                else
+                {
+                    float sz = isScanning ? 34f : isSel ? 33f : 28f;
+                    pin.Rt.sizeDelta = new Vector2(sz, sz);
+                    pin.Glyph.fontSize = 20f;
+                    pin.Glyph.text = "?";
+                    if (isScanning)
+                    {
+                        pin.Bg.color = new Color(0.08f, 0.32f, 0.44f, 0.98f);
+                        pin.Ring.effectColor = Color.Lerp(new Color(0.28f, 0.94f, 1f, 1f), new Color(1f, 0.92f, 0.36f, 1f), pulse);
+                        pin.Glyph.color = Color.white;
+                    }
+                    else if (isSel)
+                    {
+                        pin.Bg.color = new Color(0.24f, 0.20f, 0.07f, 0.98f);
+                        pin.Ring.effectColor = new Color(1f, 0.92f, 0.35f, 1f);
+                        pin.Glyph.color = new Color(1f, 0.96f, 0.52f, 1f);
+                    }
+                    else
+                    {
+                        pin.Bg.color = new Color(0.08f, 0.14f, 0.24f, 0.94f);
+                        pin.Ring.effectColor = Color.Lerp(new Color(0.95f, 0.72f, 0.20f, 0.92f), new Color(0.32f, 0.86f, 1f, 0.95f), pulse * 0.45f);
+                        pin.Glyph.color = new Color(1f, 0.88f, 0.34f, 1f);
+                    }
+                }
+
+                anomalyOverlays.Add(new AnomalyOverlayInfo
+                {
+                    ScreenPos = sp,
+                    Alpha = alpha,
+                    Progress01 = a.Progress01,
+                    Selected = isSel,
+                    Scanning = isScanning,
+                    Timed = isTimed,
+                    Discovered = isDiscovered
+                });
+            }
+
+            for (int i = used; i < anomalyPins.Count; i++)
+                if (anomalyPins[i].Root != null && anomalyPins[i].Root.activeSelf)
+                    anomalyPins[i].Root.SetActive(false);
         }
 
         static float NormalizeAngle(float deg)
@@ -701,13 +965,15 @@ namespace GameDevTV.RTS.UI
         Vector2[] cardPos;
         float[] facingDots;
         int sectorCount;
+        List<MainGameMarsGlobe3D.AnomalyOverlayInfo> anomalies;
 
         public void Bind(MainGameMarsGlobe3D owner) => globe = owner;
 
         public void UpdateFrame(
             MainGameColony c, int sel, Quaternion l2v,
             float w, float h, float asp, float dist, float fTan,
-            Vector2[] anchors, Vector2[] cards, float[] facing, int count)
+            Vector2[] anchors, Vector2[] cards, float[] facing, int count,
+            List<MainGameMarsGlobe3D.AnomalyOverlayInfo> anomalyList = null)
         {
             colony = c;
             selectedSector = sel;
@@ -721,6 +987,7 @@ namespace GameDevTV.RTS.UI
             cardPos = cards;
             facingDots = facing;
             sectorCount = count;
+            anomalies = anomalyList;
             SetVerticesDirty();
         }
 
@@ -833,10 +1100,89 @@ namespace GameDevTV.RTS.UI
                     AddRing(vh, anc, pulse, 1.8f, new Color(1f, 0.88f, 0.35f, alpha * 0.85f), 18);
                 }
 
+                // HGW-398 (Brian 2026-12-28): Miniature glowing colony footprint cluster on the 3D globe
+                if (founded)
+                {
+                    var sec = colony.PlanetSectors[i];
+                    int builtNodes = i == colony.ActiveCampIndex && colony.Board != null
+                        ? Mathf.Clamp(CountActiveBuildings(colony), 3, 9)
+                        : Mathf.Clamp(3 + sec.CivicDistricts + (sec.BgGhgCount > 0 ? 1 : 0) + (sec.BgMaterials > 0 ? 1 : 0), 3, 8);
+                    float footR = i == 0 ? 13.5f : 10.5f;
+                    AddRing(vh, anc, footR + 2.5f, 1.1f, new Color(0.36f, 0.88f, 1f, alpha * 0.32f), 18);
+                    for (int bn = 0; bn < builtNodes; bn++)
+                    {
+                        float ang = (bn / (float)builtNodes) * Mathf.PI * 2f + i * 0.6f;
+                        float r = footR * (bn % 2 == 0 ? 1.0f : 0.66f);
+                        Vector2 bp = anc + new Vector2(Mathf.Cos(ang), Mathf.Sin(ang)) * r;
+                        Color nodeCol = (bn % 3) switch
+                        {
+                            0 => new Color(0.38f, 0.90f, 1f, alpha * 0.92f),   // power / dome
+                            1 => new Color(1f, 0.82f, 0.36f, alpha * 0.92f),   // habitat / civic
+                            _ => new Color(0.46f, 0.96f, 0.62f, alpha * 0.90f) // extractor / hydro
+                        };
+                        AddSegment(vh, anc, bp, 1.0f, new Color(nodeCol.r, nodeCol.g, nodeCol.b, alpha * 0.35f));
+                        AddCircle(vh, bp, 2.3f, nodeCol, 6);
+                    }
+                }
+
                 // Crisp 3D surface anchor dot
                 AddCircle(vh, anc, 6.2f, new Color(pinCol.r, pinCol.g, pinCol.b, alpha * 0.35f), 12);
                 AddCircle(vh, anc, 3.6f, pinCol, 12);
                 AddCircle(vh, anc, 1.6f, new Color(1f, 1f, 1f, alpha * 0.95f), 8);
+            }
+
+            // 4. HGW-398: "?" Anomaly glow rings & live radial scan progress arcs
+            if (anomalies != null)
+            {
+                for (int ai = 0; ai < anomalies.Count; ai++)
+                {
+                    var an = anomalies[ai];
+                    if (an.Alpha <= 0.02f) continue;
+                    if (an.Scanning)
+                    {
+                        float tWave = Mathf.Repeat(time * 1.15f, 1f);
+                        AddRing(vh, an.ScreenPos, Mathf.Lerp(18f, 44f, tWave), 2.2f,
+                            new Color(0.26f, 0.92f, 1f, (1f - tWave) * an.Alpha * 0.90f), 26);
+                        AddRing(vh, an.ScreenPos, 23f, 3.2f, new Color(0.08f, 0.16f, 0.25f, an.Alpha * 0.78f), 28);
+                        AddArc(vh, an.ScreenPos, 23f, 3.8f, an.Progress01,
+                            new Color(0.32f, 0.96f, 0.68f, an.Alpha), 32);
+                    }
+                    else if (an.Selected)
+                    {
+                        float p = 21f + 3f * Mathf.Sin(time * 4.5f);
+                        AddRing(vh, an.ScreenPos, p, 2.2f, new Color(1f, 0.88f, 0.32f, an.Alpha * 0.92f), 22);
+                        if (an.Progress01 > 0.01f)
+                            AddArc(vh, an.ScreenPos, 21f, 3.0f, an.Progress01, new Color(0.32f, 0.96f, 0.68f, an.Alpha), 24);
+                    }
+                    else if (an.Timed)
+                    {
+                        float tWave = Mathf.Repeat(time * 0.9f + ai * 0.35f, 1f);
+                        AddRing(vh, an.ScreenPos, Mathf.Lerp(19f, 36f, tWave), 1.8f,
+                            new Color(1f, 0.38f, 0.32f, (1f - tWave) * an.Alpha * 0.82f), 20);
+                    }
+                    else if (!an.Discovered)
+                    {
+                        float p = 18f + 2f * Mathf.Sin(time * 3.0f + ai * 0.9f);
+                        AddRing(vh, an.ScreenPos, p, 1.4f, new Color(1f, 0.80f, 0.26f, an.Alpha * 0.45f), 18);
+                    }
+                }
+            }
+        }
+
+        static void AddArc(VertexHelper vh, Vector2 center, float radius, float thickness, float progress01, Color col, int totalSegs)
+        {
+            float p = Mathf.Clamp01(progress01);
+            if (p <= 0.005f) return;
+            int steps = Mathf.Max(2, Mathf.CeilToInt(totalSegs * p));
+            float startAng = Mathf.PI * 0.5f;
+            float sweep = Mathf.PI * 2f * p;
+            Vector2 prev = center + new Vector2(Mathf.Cos(startAng), Mathf.Sin(startAng)) * radius;
+            for (int i = 1; i <= steps; i++)
+            {
+                float a = startAng - sweep * (i / (float)steps);
+                Vector2 next = center + new Vector2(Mathf.Cos(a), Mathf.Sin(a)) * radius;
+                AddSegment(vh, prev, next, thickness, col);
+                prev = next;
             }
         }
 
@@ -881,6 +1227,15 @@ namespace GameDevTV.RTS.UI
                 AddCircle(vh, hp, 5.2f, new Color(baseCol.r, baseCol.g, baseCol.b, 0.45f), 10);
                 AddCircle(vh, hp, 2.8f, new Color(1f, 0.98f, 0.88f, 0.98f), 10);
             }
+        }
+
+        static int CountActiveBuildings(MainGameColony c)
+        {
+            if (c?.Board?.Tiles == null) return 3;
+            int n = 0;
+            for (int k = 0; k < c.Board.Tiles.Count; k++)
+                if (c.Board.At(k).Building != MainGameBuildingId.None) n++;
+            return n;
         }
 
         static bool HasRail(MainGameColony c, int a, int b)

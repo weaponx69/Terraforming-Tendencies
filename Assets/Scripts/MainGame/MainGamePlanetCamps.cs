@@ -200,6 +200,7 @@ namespace GameDevTV.RTS.MainGame
             ShareDecisionWindowsAcrossCamps(current.colony, c);
             ShareOutpostCrisesAcrossCamps(current.colony, c);
             ShareSiteAgeProblemsAcrossCamps(current.colony, c); // HGW-387
+            ShareGlobeAnomaliesAcrossCamps(current.colony, c); // HGW-398
             // Trade goods that arrived while away (item 18 phase 7).
             if (tgt.InboxMaterials > 0)
             {

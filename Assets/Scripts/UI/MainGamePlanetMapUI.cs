@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using GameDevTV.RTS.MainGame;
 using TMPro;
 using UnityEngine;
+using UnityEngine.InputSystem;
 using UnityEngine.UI;
 
 namespace GameDevTV.RTS.UI
@@ -113,6 +114,48 @@ namespace GameDevTV.RTS.UI
         const float WinBarWidth = 250f;
         int selected = -1;
         bool heldClock;
+
+        // HGW-398: XCOM 2 Geoscape time progression, "?" anomaly / "!" timed opportunity scanning & auto-pause event banner
+        bool geoscapeScanning;
+        int geoscapeSpeedIdx = 1; // 0 = 1x (8 d/s), 1 = 5x (40 d/s), 2 = 20x (160 d/s)
+        static readonly float[] GeoscapeDaysPerSec = { 8f, 40f, 160f };
+        static readonly float[] GeoscapeSpeedMults = { 1f, 5f, 20f };
+        static readonly string[] GeoscapeSpeedLabels = { "1x", "5x", "20x" };
+        string selectedAnomalyId = "";
+        MainGameGeoscapeEvent activeGeoscapeEvent;
+        float nextGeoscapeRefreshAt;
+
+        GameObject geoscapeBar;
+        Button geoscapeScanBtn;
+        Image geoscapeScanBtnImg;
+        TextMeshProUGUI geoscapeScanBtnLabel;
+        TextMeshProUGUI geoscapeClockText;
+        readonly Button[] geoscapeSpeedBtns = new Button[3];
+        readonly Image[] geoscapeSpeedImgs = new Image[3];
+
+        GameObject anomalyCard;
+        TextMeshProUGUI anomalyHeaderText;
+        TextMeshProUGUI anomalyTitleText;
+        TextMeshProUGUI anomalyDetailText;
+        Image anomalyProgressFill;
+        RectTransform anomalyProgressFillRt;
+        TextMeshProUGUI anomalyProgressText;
+        Button anomalyActionBtn;
+        Image anomalyActionBtnImg;
+        TextMeshProUGUI anomalyActionBtnLabel;
+
+        GameObject eventBanner;
+        Image eventHeaderBg;
+        TextMeshProUGUI eventHeaderText;
+        TextMeshProUGUI eventTitleText;
+        TextMeshProUGUI eventDetailText;
+        Button eventPrimaryBtn;
+        TextMeshProUGUI eventPrimaryBtnLabel;
+        Button eventResumeBtn;
+
+        public bool IsGeoscapeScanning => geoscapeScanning;
+        public string SelectedAnomalyId => selectedAnomalyId;
+        public MainGameGeoscapeEvent ActiveGeoscapeEvent => activeGeoscapeEvent;
         // Brian t744u-t745u: visual next-step strip so the Planet Map is clear at a glance.
         GameObject stepStrip;
         readonly List<(Image bg, TextMeshProUGUI label)> stepChips = new();
@@ -165,6 +208,21 @@ namespace GameDevTV.RTS.UI
             bool canOpen = c != null && c.TerraformChapterActive && !c.ContractCancelled;
             if (openButton != null && openButton.activeSelf != (canOpen && !IsShowing))
                 openButton.SetActive(canOpen && !IsShowing);
+
+            // HGW-398: Hotkey M toggles the 3D Mars Globe in Ages I-V.
+            if (canOpen && !PauseMenuUI.IsOpen && !MainMenuUI.IsOpen)
+            {
+                var kb = Keyboard.current;
+                var es = UnityEngine.EventSystems.EventSystem.current;
+                bool typing = es != null && es.currentSelectedGameObject != null
+                    && es.currentSelectedGameObject.GetComponent<TMP_InputField>() != null;
+                if (!typing && kb != null && kb.mKey.wasPressedThisFrame)
+                {
+                    if (IsShowing) Close();
+                    else Open();
+                }
+            }
+
             if (IsShowing && stepStrip != null && Time.unscaledTime >= nextStepTick)
             {
                 nextStepTick = Time.unscaledTime + 0.5f;
@@ -172,7 +230,12 @@ namespace GameDevTV.RTS.UI
             }
             if (IsShowing && c != null)
             {
-                if (marsGlobe != null) marsGlobe.Tick(c, selected);
+                TickGeoscape(c);
+                if (marsGlobe != null)
+                {
+                    marsGlobe.SetGeoscapeState(geoscapeScanning, GeoscapeSpeedMults[geoscapeSpeedIdx], selectedAnomalyId, c.ActiveGlobeScanId);
+                    marsGlobe.Tick(c, selected);
+                }
                 else TickConvoyDots(c);
             }
             // t1484u: lower-right cluster bottom row stays aligned with the card bottoms as the timeline auto-hides/expands.
@@ -204,15 +267,30 @@ namespace GameDevTV.RTS.UI
             GameDevTV.RTS.UI.Containers.BuildingContextMenuUI.Instance?.Hide();
             panel.SetActive(true);
             noteText.text = "";
+            geoscapeScanning = false;
+            Colony?.EnsureGlobeAnomalies();
+            if (string.IsNullOrEmpty(selectedAnomalyId) && Colony != null)
+            {
+                foreach (var a in Colony.GlobeAnomalies)
+                {
+                    if (a != null && !a.completed && !a.expired) { selectedAnomalyId = a.id; break; }
+                }
+            }
             var clock = MainGameTimeLapse.Instance;
             if (clock != null && !heldClock) { clock.HoldForBriefing(true); heldClock = true; }
             Refresh();
-            if (marsGlobe != null && Colony != null) marsGlobe.Tick(Colony, selected);
+            RefreshGeoscapeUi(Colony);
+            if (marsGlobe != null && Colony != null)
+            {
+                marsGlobe.SetGeoscapeState(geoscapeScanning, GeoscapeSpeedMults[geoscapeSpeedIdx], selectedAnomalyId, Colony.ActiveGlobeScanId);
+                marsGlobe.Tick(Colony, selected);
+            }
         }
 
         public void Close()
         {
             if (!IsShowing) return;
+            geoscapeScanning = false;
             if (winPanel != null && winPanel.activeSelf) { winPanel.SetActive(false); if (winToggleLabel != null) winToggleLabel.text = "How to win"; }
             if (chroniclePanel != null && chroniclePanel.activeSelf) { chroniclePanel.SetActive(false); if (chronicleToggleLabel != null) chronicleToggleLabel.text = "Chronicle"; }
             panel.SetActive(false);
@@ -229,6 +307,9 @@ namespace GameDevTV.RTS.UI
         /// <summary>A load replaces the colony: close without touching the clock (the load sets it).</summary>
         public void HideForLoad()
         {
+            geoscapeScanning = false;
+            activeGeoscapeEvent = default;
+            selectedAnomalyId = "";
             heldClock = false;
             selected = -1;
             if (panel != null) panel.SetActive(false);
@@ -1537,6 +1618,8 @@ namespace GameDevTV.RTS.UI
             // XCOM 2-style rotatable 3D Mars Globe (HGW-396) replacing the flat Mars rectangle.
             marsGlobe = map.AddComponent<MainGameMarsGlobe3D>();
             marsGlobe.Initialize(mrt, tiles, claimFrames, Select);
+            marsGlobe.SetAnomalyCallback(SelectAnomaly);
+            BuildGeoscapeOverlays(mrt);
 
             // Map bottom is -120, action buttons top is -295: use the whole gap so long sector text fits.
             detailText = Label(box.transform, "Detail", "", 18f, FontStyles.Normal, new Vector2(0f, -207f), new Vector2(1100f, 170f), TextAlignmentOptions.TopLeft);
@@ -1957,6 +2040,377 @@ namespace GameDevTV.RTS.UI
             && stepActionButton.gameObject.activeInHierarchy ? (RectTransform)stepActionButton.transform : null;
         public RectTransform GuideFoundButton => foundButton != null && foundButton.gameObject.activeInHierarchy ? (RectTransform)foundButton.transform : null;
         public int GuideSelected => selected;
+        void BuildGeoscapeOverlays(RectTransform viewport)
+        {
+            // 1. Top-center Geoscape Time & Scan Control Bar inside the 3D globe viewport
+            geoscapeBar = new GameObject("Geoscape Time Bar", typeof(RectTransform), typeof(Image));
+            geoscapeBar.transform.SetParent(viewport, false);
+            var gbrt = geoscapeBar.GetComponent<RectTransform>();
+            gbrt.anchorMin = new Vector2(0.5f, 1f); gbrt.anchorMax = new Vector2(0.5f, 1f);
+            gbrt.pivot = new Vector2(0.5f, 1f);
+            gbrt.anchoredPosition = new Vector2(0f, -8f);
+            gbrt.sizeDelta = new Vector2(656f, 44f);
+            geoscapeBar.GetComponent<Image>().color = new Color(0.05f, 0.09f, 0.16f, 0.94f);
+            var gbOut = geoscapeBar.AddComponent<Outline>();
+            gbOut.effectColor = new Color(0.28f, 0.72f, 0.98f, 0.80f);
+            gbOut.effectDistance = new Vector2(1.5f, -1.5f);
+
+            geoscapeScanBtn = MakeButton(geoscapeBar.transform, "Geoscape Scan Toggle Button", "SCAN ANOMALY",
+                new Vector2(0.5f, 0.5f), new Vector2(-212f, 0f), new Vector2(204f, 34f),
+                new Color(0.14f, 0.46f, 0.68f, 1f), ToggleGeoscapeScan, 14f, out geoscapeScanBtnLabel);
+            geoscapeScanBtnImg = geoscapeScanBtn.GetComponent<Image>();
+
+            for (int i = 0; i < 3; i++)
+            {
+                int idx = i;
+                var sb = MakeButton(geoscapeBar.transform, "Geoscape Speed " + GeoscapeSpeedLabels[i], GeoscapeSpeedLabels[i],
+                    new Vector2(0.5f, 0.5f), new Vector2(-78f + i * 50f, 0f), new Vector2(44f, 32f),
+                    new Color(0.10f, 0.18f, 0.30f, 1f), () => SetGeoscapeSpeed(idx), 13f, out _);
+                geoscapeSpeedBtns[i] = sb;
+                geoscapeSpeedImgs[i] = sb.GetComponent<Image>();
+            }
+
+            geoscapeClockText = Label(geoscapeBar.transform, "Geoscape Clock", "Year 2203 · PAUSED",
+                14f, FontStyles.Bold, new Vector2(186f, 0f), new Vector2(252f, 32f), TextAlignmentOptions.MidlineRight);
+            geoscapeClockText.color = new Color(0.84f, 0.94f, 1f, 1f);
+            geoscapeClockText.textWrappingMode = TextWrappingModes.NoWrap;
+            geoscapeClockText.enableAutoSizing = true;
+            geoscapeClockText.fontSizeMin = 10f;
+            geoscapeClockText.fontSizeMax = 14f;
+
+            // 2. Bottom-left Selected "?" Anomaly / "!" Timed Opportunity / Discovered Deposit Tactical Card
+            anomalyCard = new GameObject("Geoscape Anomaly Card", typeof(RectTransform), typeof(Image));
+            anomalyCard.transform.SetParent(viewport, false);
+            var acrt = anomalyCard.GetComponent<RectTransform>();
+            acrt.anchorMin = new Vector2(0f, 0f); acrt.anchorMax = new Vector2(0f, 0f);
+            acrt.pivot = new Vector2(0f, 0f);
+            acrt.anchoredPosition = new Vector2(12f, 44f);
+            acrt.sizeDelta = new Vector2(316f, 156f);
+            anomalyCard.GetComponent<Image>().color = new Color(0.05f, 0.08f, 0.15f, 0.95f);
+            var acOut = anomalyCard.AddComponent<Outline>();
+            acOut.effectColor = new Color(1f, 0.80f, 0.24f, 0.90f);
+            acOut.effectDistance = new Vector2(1.5f, -1.5f);
+
+            anomalyHeaderText = Label(anomalyCard.transform, "Header", "? RESOURCE ANOMALY", 11.5f, FontStyles.Bold,
+                new Vector2(0f, 62f), new Vector2(296f, 18f), TextAlignmentOptions.MidlineLeft);
+            anomalyHeaderText.color = new Color(1f, 0.86f, 0.34f, 1f);
+
+            anomalyTitleText = Label(anomalyCard.transform, "Title", "", 15.5f, FontStyles.Bold,
+                new Vector2(0f, 40f), new Vector2(296f, 22f), TextAlignmentOptions.MidlineLeft);
+            anomalyTitleText.color = Color.white;
+            anomalyTitleText.enableAutoSizing = true; anomalyTitleText.fontSizeMin = 11f; anomalyTitleText.fontSizeMax = 15.5f;
+
+            anomalyDetailText = Label(anomalyCard.transform, "Detail", "", 12.5f, FontStyles.Normal,
+                new Vector2(0f, 12f), new Vector2(296f, 34f), TextAlignmentOptions.TopLeft);
+            anomalyDetailText.color = new Color(0.80f, 0.90f, 0.98f, 1f);
+            anomalyDetailText.enableAutoSizing = true; anomalyDetailText.fontSizeMin = 10f; anomalyDetailText.fontSizeMax = 12.5f;
+
+            var barBg = new GameObject("ProgressBg", typeof(RectTransform), typeof(Image));
+            barBg.transform.SetParent(anomalyCard.transform, false);
+            var pbrt = barBg.GetComponent<RectTransform>();
+            pbrt.anchorMin = pbrt.anchorMax = pbrt.pivot = new Vector2(0.5f, 0.5f);
+            pbrt.anchoredPosition = new Vector2(0f, -18f);
+            pbrt.sizeDelta = new Vector2(296f, 16f);
+            barBg.GetComponent<Image>().color = new Color(0.10f, 0.14f, 0.22f, 1f);
+
+            var fillGo = new GameObject("Fill", typeof(RectTransform), typeof(Image));
+            fillGo.transform.SetParent(barBg.transform, false);
+            anomalyProgressFillRt = fillGo.GetComponent<RectTransform>();
+            anomalyProgressFillRt.anchorMin = new Vector2(0f, 0f);
+            anomalyProgressFillRt.anchorMax = new Vector2(0f, 1f);
+            anomalyProgressFillRt.offsetMin = Vector2.zero;
+            anomalyProgressFillRt.offsetMax = Vector2.zero;
+            anomalyProgressFill = fillGo.GetComponent<Image>();
+            anomalyProgressFill.color = new Color(0.26f, 0.90f, 0.66f, 1f);
+
+            anomalyProgressText = Label(barBg.transform, "ProgLbl", "0 / 20 days", 11f, FontStyles.Bold,
+                Vector2.zero, new Vector2(292f, 16f), TextAlignmentOptions.Center);
+            anomalyProgressText.color = Color.white;
+
+            anomalyActionBtn = MakeButton(anomalyCard.transform, "Anomaly Action Button", "SCAN ANOMALY",
+                new Vector2(0.5f, 0.5f), new Vector2(0f, -52f), new Vector2(296f, 34f),
+                new Color(0.14f, 0.48f, 0.70f, 1f), OnAnomalyCardAction, 14f, out anomalyActionBtnLabel);
+            anomalyActionBtnImg = anomalyActionBtn.GetComponent<Image>();
+            anomalyCard.SetActive(false);
+
+            // 3. XCOM 2-style Centered Auto-Pause Event Callout Banner
+            eventBanner = new GameObject("Geoscape Event Banner", typeof(RectTransform), typeof(Image));
+            eventBanner.transform.SetParent(viewport, false);
+            var ebrt = eventBanner.GetComponent<RectTransform>();
+            ebrt.anchorMin = ebrt.anchorMax = ebrt.pivot = new Vector2(0.5f, 0.5f);
+            ebrt.anchoredPosition = new Vector2(0f, 10f);
+            ebrt.sizeDelta = new Vector2(520f, 204f);
+            eventBanner.GetComponent<Image>().color = new Color(0.04f, 0.08f, 0.15f, 0.98f);
+            var ebOut = eventBanner.AddComponent<Outline>();
+            ebOut.effectColor = new Color(0.32f, 0.92f, 0.70f, 0.96f);
+            ebOut.effectDistance = new Vector2(2f, -2f);
+
+            var hdrGo = new GameObject("EventHeaderBg", typeof(RectTransform), typeof(Image));
+            hdrGo.transform.SetParent(eventBanner.transform, false);
+            var hrt = hdrGo.GetComponent<RectTransform>();
+            hrt.anchorMin = new Vector2(0f, 1f); hrt.anchorMax = new Vector2(1f, 1f);
+            hrt.pivot = new Vector2(0.5f, 1f);
+            hrt.sizeDelta = new Vector2(0f, 36f);
+            eventHeaderBg = hdrGo.GetComponent<Image>();
+            eventHeaderBg.color = new Color(0.10f, 0.42f, 0.36f, 1f);
+
+            eventHeaderText = Label(hdrGo.transform, "EventHeader", "SCAN COMPLETE · TIME AUTO-PAUSED",
+                14f, FontStyles.Bold, Vector2.zero, new Vector2(500f, 30f), TextAlignmentOptions.Center);
+            eventHeaderText.color = Color.white;
+
+            eventTitleText = Label(eventBanner.transform, "EventTitle", "", 20f, FontStyles.Bold,
+                new Vector2(0f, 36f), new Vector2(484f, 30f), TextAlignmentOptions.Center);
+            eventTitleText.color = new Color(1f, 0.94f, 0.56f, 1f);
+            eventTitleText.enableAutoSizing = true; eventTitleText.fontSizeMin = 13f; eventTitleText.fontSizeMax = 20f;
+
+            eventDetailText = Label(eventBanner.transform, "EventDetail", "", 14.5f, FontStyles.Normal,
+                new Vector2(0f, -10f), new Vector2(480f, 58f), TextAlignmentOptions.Top);
+            eventDetailText.color = new Color(0.88f, 0.94f, 1f, 1f);
+            eventDetailText.enableAutoSizing = true; eventDetailText.fontSizeMin = 11f; eventDetailText.fontSizeMax = 14.5f;
+
+            eventPrimaryBtn = MakeButton(eventBanner.transform, "Event Primary Button", "Drop into Sector",
+                new Vector2(0.5f, 0.5f), new Vector2(-114f, -68f), new Vector2(226f, 40f),
+                new Color(0.16f, 0.52f, 0.32f, 1f), OnEventPrimaryAction, 15f, out eventPrimaryBtnLabel);
+
+            eventResumeBtn = MakeButton(eventBanner.transform, "Event Resume Button", "Resume Scanning",
+                new Vector2(0.5f, 0.5f), new Vector2(124f, -68f), new Vector2(214f, 40f),
+                new Color(0.14f, 0.34f, 0.54f, 1f), OnEventResumeAction, 15f, out _);
+
+            eventBanner.SetActive(false);
+        }
+
+        public void SelectAnomaly(string id)
+        {
+            var c = Colony;
+            if (c == null) return;
+            var a = c.FindGlobeAnomaly(id);
+            if (a == null || !a.IsActiveOnGlobe) return;
+            selectedAnomalyId = a.id;
+            selected = a.sectorIndex;
+            marsGlobe?.FocusLatLon(a.latDeg, a.lonDeg);
+            Refresh();
+            RefreshGeoscapeUi(c);
+        }
+
+        public void SetGeoscapeSpeed(int idx)
+        {
+            geoscapeSpeedIdx = Mathf.Clamp(idx, 0, GeoscapeDaysPerSec.Length - 1);
+            RefreshGeoscapeUi(Colony);
+        }
+
+        public void StartGeoscapeScan()
+        {
+            var c = Colony;
+            if (c == null || !c.TerraformChapterActive || c.ContractCancelled) return;
+            activeGeoscapeEvent = default;
+            if (eventBanner != null) eventBanner.SetActive(false);
+            var selA = c.FindGlobeAnomaly(selectedAnomalyId);
+            if (selA != null && !selA.completed && !selA.expired)
+                c.SetActiveGlobeScan(selA.id);
+            geoscapeScanning = true;
+            RefreshGeoscapeUi(c);
+        }
+
+        public void PauseGeoscapeScan()
+        {
+            geoscapeScanning = false;
+            RefreshGeoscapeUi(Colony);
+        }
+
+        void ToggleGeoscapeScan()
+        {
+            if (geoscapeScanning) PauseGeoscapeScan();
+            else StartGeoscapeScan();
+        }
+
+        void OnAnomalyCardAction()
+        {
+            var c = Colony;
+            if (c == null) return;
+            var a = c.FindGlobeAnomaly(selectedAnomalyId);
+            if (a == null) return;
+            if (a.completed)
+            {
+                selected = a.sectorIndex;
+                GoToCamp();
+                return;
+            }
+            if (geoscapeScanning && c.ActiveGlobeScanId == a.id)
+                PauseGeoscapeScan();
+            else
+                StartGeoscapeScan();
+        }
+
+        void OnEventPrimaryAction()
+        {
+            var evt = activeGeoscapeEvent;
+            activeGeoscapeEvent = default;
+            if (eventBanner != null) eventBanner.SetActive(false);
+            if (evt.SectorIndex >= 0 && Colony != null && evt.SectorIndex < Colony.PlanetSectors.Count)
+            {
+                selected = evt.SectorIndex;
+                if (Colony.PlanetSectors[selected].Founded)
+                {
+                    GoToCamp();
+                    return;
+                }
+            }
+            Refresh();
+            RefreshGeoscapeUi(Colony);
+        }
+
+        void OnEventResumeAction()
+        {
+            activeGeoscapeEvent = default;
+            if (eventBanner != null) eventBanner.SetActive(false);
+            var c = Colony;
+            if (c != null)
+            {
+                // Auto-pick the next unscanned anomaly if the previous one just finished
+                var cur = c.FindGlobeAnomaly(selectedAnomalyId);
+                if (cur == null || cur.completed || cur.expired)
+                {
+                    foreach (var a in c.GlobeAnomalies)
+                        if (a != null && !a.completed && !a.expired) { selectedAnomalyId = a.id; break; }
+                }
+            }
+            StartGeoscapeScan();
+        }
+
+        void TickGeoscape(MainGameColony c)
+        {
+            if (!geoscapeScanning) return;
+            float dt = Mathf.Min(0.05f, Time.unscaledDeltaTime);
+            float days = dt * GeoscapeDaysPerSec[geoscapeSpeedIdx];
+            bool ok = c.AdvanceGeoscapeDays(days, out var evt);
+            if (evt.HasEvent || !ok)
+            {
+                geoscapeScanning = false;
+                if (evt.HasEvent)
+                {
+                    activeGeoscapeEvent = evt;
+                    ShowGeoscapeEventBanner(evt);
+                }
+                Refresh();
+                RefreshGeoscapeUi(c);
+                return;
+            }
+            if (Time.unscaledTime >= nextGeoscapeRefreshAt)
+            {
+                nextGeoscapeRefreshAt = Time.unscaledTime + 0.12f;
+                Refresh();
+                RefreshGeoscapeUi(c);
+            }
+        }
+
+        void ShowGeoscapeEventBanner(MainGameGeoscapeEvent evt)
+        {
+            if (eventBanner == null) return;
+            eventBanner.SetActive(true);
+            eventBanner.transform.SetAsLastSibling();
+            eventHeaderText.text = MainGameUiText.SanitizeForTmp($"{evt.Header} · TIME AUTO-PAUSED");
+            eventTitleText.text = MainGameUiText.SanitizeForTmp(evt.Title);
+            eventDetailText.text = MainGameUiText.SanitizeForTmp(evt.Detail);
+            eventPrimaryBtnLabel.text = MainGameUiText.SanitizeForTmp(string.IsNullOrEmpty(evt.ActionLabel) ? "Continue" : evt.ActionLabel);
+            bool urgent = evt.Kind == MainGameGeoscapeEventKind.SiteAgeProblem
+                || evt.Kind == MainGameGeoscapeEventKind.CampCrisis
+                || evt.Kind == MainGameGeoscapeEventKind.ColonyCrisis
+                || evt.Kind == MainGameGeoscapeEventKind.FloodWarning;
+            eventHeaderBg.color = urgent ? new Color(0.62f, 0.16f, 0.16f, 1f) : new Color(0.10f, 0.44f, 0.36f, 1f);
+        }
+
+        void RefreshGeoscapeUi(MainGameColony c)
+        {
+            if (geoscapeBar == null || c == null) return;
+            bool active = c.TerraformChapterActive && !c.ContractCancelled;
+            geoscapeBar.SetActive(active);
+            if (!active)
+            {
+                if (anomalyCard != null) anomalyCard.SetActive(false);
+                return;
+            }
+
+            geoscapeBar.transform.SetAsLastSibling();
+            var selA = c.FindGlobeAnomaly(selectedAnomalyId);
+            if (geoscapeScanning)
+            {
+                geoscapeScanBtnLabel.text = "SCANNING — PAUSE";
+                geoscapeScanBtnImg.color = new Color(0.76f, 0.46f, 0.12f, 1f);
+                geoscapeClockText.text = MainGameUiText.SanitizeForTmp($"Year {c.Year} · SCANNING ({GeoscapeSpeedLabels[geoscapeSpeedIdx]})");
+                geoscapeClockText.color = new Color(0.36f, 0.96f, 0.72f, 1f);
+            }
+            else
+            {
+                bool hasUnscannedSel = selA != null && !selA.completed && !selA.expired;
+                geoscapeScanBtnLabel.text = hasUnscannedSel
+                    ? (selA.isTimedOpportunity ? "SCAN OPPORTUNITY" : "SCAN ANOMALY")
+                    : "ADVANCE TIME";
+                geoscapeScanBtnImg.color = hasUnscannedSel && selA.isTimedOpportunity
+                    ? new Color(0.66f, 0.18f, 0.28f, 1f)
+                    : new Color(0.14f, 0.46f, 0.68f, 1f);
+                geoscapeClockText.text = MainGameUiText.SanitizeForTmp($"Year {c.Year} · PAUSED");
+                geoscapeClockText.color = new Color(0.84f, 0.94f, 1f, 1f);
+            }
+
+            for (int i = 0; i < 3; i++)
+            {
+                if (geoscapeSpeedImgs[i] != null)
+                    geoscapeSpeedImgs[i].color = i == geoscapeSpeedIdx
+                        ? new Color(0.20f, 0.56f, 0.80f, 1f)
+                        : new Color(0.10f, 0.18f, 0.30f, 1f);
+            }
+
+            if (anomalyCard != null)
+            {
+                bool showCard = selA != null && selA.IsActiveOnGlobe && !activeGeoscapeEvent.HasEvent;
+                anomalyCard.SetActive(showCard);
+                if (showCard)
+                {
+                    anomalyCard.transform.SetAsLastSibling();
+                    string secName = selA.sectorIndex >= 0 && selA.sectorIndex < c.PlanetSectors.Count
+                        ? c.PlanetSectors[selA.sectorIndex].Def.Name : "Mars";
+                    if (selA.completed)
+                    {
+                        anomalyHeaderText.text = MainGameUiText.SanitizeForTmp($"DISCOVERED DEPOSIT · {MainGameColony.AnomalyShortTag(selA.AnomalyType)}");
+                        anomalyHeaderText.color = new Color(0.36f, 0.94f, 0.72f, 1f);
+                        anomalyTitleText.text = MainGameUiText.SanitizeForTmp(selA.name);
+                        anomalyDetailText.text = MainGameUiText.SanitizeForTmp($"{MainGameColony.AnomalyResourceLabel(selA.AnomalyType)} in {secName} (Year {selA.discoveredYear})");
+                        anomalyProgressFillRt.anchorMax = new Vector2(1f, 1f);
+                        anomalyProgressText.text = "UNLOCKED ON SECTOR BOARD";
+                        anomalyActionBtnLabel.text = $"DROP INTO {secName.ToUpperInvariant()}";
+                        anomalyActionBtnImg.color = new Color(0.16f, 0.50f, 0.32f, 1f);
+                    }
+                    else if (selA.isTimedOpportunity)
+                    {
+                        int expDays = Mathf.Max(1, Mathf.CeilToInt(selA.expiresDaysRemaining));
+                        anomalyHeaderText.text = MainGameUiText.SanitizeForTmp($"! TIMED OPPORTUNITY · EXPIRES IN {expDays} DAYS");
+                        anomalyHeaderText.color = new Color(1f, 0.44f, 0.40f, 1f);
+                        anomalyTitleText.text = MainGameUiText.SanitizeForTmp(selA.name);
+                        anomalyDetailText.text = MainGameUiText.SanitizeForTmp($"Bonus: {selA.rewardSummary} · {secName}");
+                        anomalyProgressFillRt.anchorMax = new Vector2(selA.Progress01, 1f);
+                        anomalyProgressText.text = $"{selA.scanDaysDone:0.#} / {selA.scanDaysTotal:0} days";
+                        bool scanningThis = geoscapeScanning && c.ActiveGlobeScanId == selA.id;
+                        anomalyActionBtnLabel.text = scanningThis ? "PAUSE SCAN" : "SCAN OPPORTUNITY";
+                        anomalyActionBtnImg.color = scanningThis ? new Color(0.76f, 0.46f, 0.12f, 1f) : new Color(0.68f, 0.18f, 0.28f, 1f);
+                    }
+                    else
+                    {
+                        anomalyHeaderText.text = MainGameUiText.SanitizeForTmp($"? RESOURCE ANOMALY · {secName.ToUpperInvariant()}");
+                        anomalyHeaderText.color = new Color(1f, 0.86f, 0.34f, 1f);
+                        anomalyTitleText.text = MainGameUiText.SanitizeForTmp(selA.name);
+                        anomalyDetailText.text = MainGameUiText.SanitizeForTmp($"{MainGameColony.AnomalyResourceLabel(selA.AnomalyType)} · Unlocks deposit on {secName} board");
+                        anomalyProgressFillRt.anchorMax = new Vector2(selA.Progress01, 1f);
+                        anomalyProgressText.text = $"{selA.scanDaysDone:0.#} / {selA.scanDaysTotal:0} days";
+                        bool scanningThis = geoscapeScanning && c.ActiveGlobeScanId == selA.id;
+                        anomalyActionBtnLabel.text = scanningThis ? "PAUSE SCAN" : "SCAN ANOMALY";
+                        anomalyActionBtnImg.color = scanningThis ? new Color(0.76f, 0.46f, 0.12f, 1f) : new Color(0.14f, 0.48f, 0.70f, 1f);
+                    }
+                }
+            }
+            if (eventBanner != null && activeGeoscapeEvent.HasEvent)
+                eventBanner.transform.SetAsLastSibling();
+        }
+
         public RectTransform GuideSectorTile(int index) =>
             index >= 0 && index < tiles.Count && tiles[index].bg != null ? tiles[index].bg.rectTransform : null;
 }

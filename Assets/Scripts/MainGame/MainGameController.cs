@@ -1783,6 +1783,7 @@ namespace GameDevTV.RTS.MainGame
             ArmResourceFogReapply(4f);
             if (sameLayout) RestoreWorldFog(world);
             Colony.RestoreTerraformWorld();
+            Colony.ApplyPendingGeoscapeUnlocksOnActiveBoard(this); // HGW-398
             if (Colony.TakeFreshCampPending()) LayCampFlavorIce();
             MainGameCampLights.RebuildFromBoard(this);
             MainGameOrganicDistrictVisuals.RebuildNow();

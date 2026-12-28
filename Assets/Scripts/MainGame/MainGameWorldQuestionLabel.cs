@@ -270,12 +270,13 @@ namespace GameDevTV.RTS.MainGame
                 return c != 0 ? c : a.cell.y.CompareTo(b.cell.y);
             });
 
+            bool geoscapeScanMode = ctrl != null && ctrl.Colony != null && ctrl.Colony.TerraformChapterActive;
             declutterShown.Clear();
             var stillHidden = new System.Collections.Generic.HashSet<TextMeshProUGUI>();
             for (int i = 0; i < declutterScratch.Count; i++)
             {
                 var e = declutterScratch[i];
-                bool hide = declutterIceCells.Contains(e.cell);
+                bool hide = geoscapeScanMode || declutterIceCells.Contains(e.cell);
                 if (!hide)
                 {
                     for (int k = 0; k < declutterShown.Count; k++)
