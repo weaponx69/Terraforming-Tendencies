@@ -189,6 +189,13 @@ namespace GameDevTV.RTS.MainGame
             Vector3 along = new Vector3(Mathf.Cos(axisYaw), 0f, Mathf.Sin(axisYaw));
             Vector3 perp = new Vector3(-along.z, 0f, along.x);
             float exitFrame = Mathf.Atan2(Vector3.Dot(exitLocal, perp), Vector3.Dot(exitLocal, along));
+            // HGW-390: keep the mound (and its protruding airlock tunnel) inside the host building's own pad, clear of
+            // neighbouring buildings. The renderer-fitted ellipse plus skirt used to spread 6-25 m wide and swallow
+            // adjacent wind turbines and habitats.
+            {
+                float fit = BurialFootprintFit(b, root, lc, hx * 0.92f + skirt, hz * 0.92f + skirt, axisYaw, scaleXZ, ship);
+                hx *= fit; hz *= fit; skirt *= fit;
+            }
 
             const int seg = 112;
             const int rings = 7;
@@ -271,6 +278,70 @@ namespace GameDevTV.RTS.MainGame
             return go;
         }
     
+        /// <summary>
+        /// HGW-390: scale factor (&lt;= 1) for the burial mound so its outer toe plus the airlock tunnel stays inside the
+        /// host's tile pad and short of every neighbouring building's footprint.
+        /// </summary>
+        static float BurialFootprintFit(BaseBuilding host, Transform root, Vector3 lc, float rx, float rz, float axisYaw, float scaleXZ, bool ship)
+        {
+            float outerLocal = Mathf.Max(rx, rz);
+            float outerWorld = outerLocal * scaleXZ;
+            if (outerWorld < 0.05f) return 1f;
+            float protrudeWorld = (ship ? 2.0f : 1.7f) * StarshipCommandPostMesh.WorldPerMeter;
+            Vector3 cw = root.TransformPoint(new Vector3(lc.x, 0f, lc.z));
+            // Host pad: a single tile's flat-to-flat half width for ordinary buildings; the Starship keeps its own
+            // hull-sized pad and is limited only by its neighbours.
+            float allowed = ship ? float.MaxValue : ColonyTileGrid.TileSize * 0.8660254f - 0.12f;
+            foreach (var o in MainGameBuildingRegistry.PlacedBuildings)
+            {
+                if (o == null || o == host) continue;
+                if (MainGamePowerCableVisuals.IsPowerCableBuilding(o)) continue;
+                if (!TryFootprint(o, out Bounds ob)) continue;
+                float dx = Mathf.Max(0f, Mathf.Max(ob.min.x - cw.x, cw.x - ob.max.x));
+                float dz = Mathf.Max(0f, Mathf.Max(ob.min.z - cw.z, cw.z - ob.max.z));
+                float gap = Mathf.Sqrt(dx * dx + dz * dz);
+                // Centre inside a neighbour footprint: fall back to the neighbour centre distance.
+                if (gap <= 0.001f)
+                {
+                    Vector3 oc = o.transform.position;
+                    gap = Vector2.Distance(new Vector2(cw.x, cw.z), new Vector2(oc.x, oc.z)) * 0.5f;
+                }
+                allowed = Mathf.Min(allowed, gap - 0.25f);
+            }
+            // The steel airlock tunnel is narrow and follows the exit path, so it is not subtracted from the mound radius.
+            float target = allowed;
+            float minOuter = ship ? 3.0f : 0.9f;
+            target = Mathf.Max(target, Mathf.Min(minOuter, outerWorld));
+            if (target >= outerWorld) return 1f;
+            return Mathf.Clamp(target / outerWorld, 0.15f, 1f);
+        }
+
+        /// <summary>Horizontal footprint of a building's solid structure (no dressing, mounds, vision or particles).</summary>
+        static bool TryFootprint(BaseBuilding b, out Bounds bounds)
+        {
+            bounds = default;
+            bool any = false;
+            foreach (var r in b.GetComponentsInChildren<Renderer>())
+            {
+                if (r == null || !r.enabled) continue;
+                if (r is ParticleSystemRenderer || r is LineRenderer || r is TrailRenderer) continue;
+                if (r.GetComponentInParent<Canvas>() != null) continue;
+                if (r.transform.name == "Vision") continue;
+                if (r.GetComponent<TMPro.TMP_Text>() != null) continue;
+                if (GameDevTV.RTS.Utilities.BuildingSlopeBerm.IsBerm(r.transform)) continue;
+                if (UnderMound(r.transform, b.transform)) continue;
+                if (!any) { bounds = r.bounds; any = true; } else bounds.Encapsulate(r.bounds);
+            }
+            return any;
+        }
+
+        static bool UnderMound(Transform t, Transform root)
+        {
+            for (; t != null && t != root; t = t.parent)
+                if (t.name == MoundName) return true;
+            return false;
+        }
+
         /// <summary>Local horizontal direction (building frame) of the exit colonists use.</summary>
         static Vector3 EntranceDirectionLocal(BaseBuilding b, Transform root, MainGameBuildingId id, Vector3 lc)
         {

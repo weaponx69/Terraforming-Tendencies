@@ -1528,6 +1528,125 @@ namespace GameDevTV.RTS.MainGame
             return room != null && room.Layout is CommandCenterInteriorLayout && MainGameOutpostHub.IsOutpost;
         }
 
+        /// <summary>HGW-390: first person outdoors (not aboard the Starship, not inside an opened room).</summary>
+        bool OutdoorFirstPerson()
+        {
+            if (inside || indoorBuilding != null || RoomOpenForFollowed()) return false;
+            if (MainGameStarshipInterior.IsOpen) return false;
+            var dots = MainGameColonistDots.Instance;
+            if (dots != null && dots.IsInShip(ColonistId)) return false;
+            return true;
+        }
+
+        const float OutdoorEyeClearance = 0.6f; // world units (~1.5 m) outside a building footprint
+
+        static bool OutdoorObstacle(Renderer r)
+        {
+            if (r == null || !r.enabled || !r.gameObject.activeInHierarchy) return false;
+            if (r is ParticleSystemRenderer || r is LineRenderer || r is TrailRenderer) return false;
+            if (r.GetComponentInParent<Canvas>() != null) return false;
+            if (r.transform.name == "Vision") return false;
+            if (r.GetComponent<TMPro.TMP_Text>() != null) return false;
+            if (r.bounds.size.y < 0.35f) return false; // flat pads, berms, cables: walkable, not view blockers
+            return r.GetComponentInParent<BaseBuilding>() != null
+                || r.transform.root.name.Contains("Starship") || r.transform.root.name.Contains("Command Post");
+        }
+
+        /// <summary>HGW-390: move an outdoor first-person eye to the nearest spot clear of every building footprint.</summary>
+        Vector3 KeepOutdoorEyeClearOfBuildings(Vector3 eye)
+        {
+            outdoorObstacles.Clear();
+            foreach (var r in FindObjectsByType<Renderer>(FindObjectsSortMode.None))
+            {
+                if (!OutdoorObstacle(r)) continue;
+                Bounds b = r.bounds;
+                if (eye.y > b.max.y + 0.1f) continue;
+                outdoorObstacles.Add(b);
+            }
+            Vector3 result = eye;
+            if (!OutdoorSpotClear(eye))
+            {
+                bool found = false;
+                for (float rad = 0.2f; rad <= 6f && !found; rad += 0.2f)
+                {
+                    int steps = Mathf.Max(16, Mathf.CeilToInt(rad * 24f));
+                    float bestScore = float.MaxValue;
+                    for (int i = 0; i < steps; i++)
+                    {
+                        float a = i * Mathf.PI * 2f / steps;
+                        Vector3 c = eye + new Vector3(Mathf.Cos(a) * rad, 0f, Mathf.Sin(a) * rad);
+                        if (!OutdoorSpotClear(c)) continue;
+                        // Prefer the nearest clear spot; tie-break toward open ground (more clearance around it).
+                        float score = rad - 0.05f * OutdoorSurroundClearance(c);
+                        if (score < bestScore) { bestScore = score; result = c; found = true; }
+                    }
+                }
+            }
+            float floor = GameDevTV.RTS.Player.ColonyTileGrid.SampleGroundY(result) + FpStandingEye * 0.8f;
+            if (result.y < floor) result.y = floor;
+            return result;
+        }
+
+        readonly System.Collections.Generic.List<Bounds> outdoorObstacles = new();
+
+        bool OutdoorSpotClear(Vector3 p)
+        {
+            for (int i = 0; i < outdoorObstacles.Count; i++)
+            {
+                Bounds b = outdoorObstacles[i];
+                if (p.x > b.min.x - OutdoorEyeClearance && p.x < b.max.x + OutdoorEyeClearance
+                    && p.z > b.min.z - OutdoorEyeClearance && p.z < b.max.z + OutdoorEyeClearance) return false;
+            }
+            return true;
+        }
+
+        float OutdoorSurroundClearance(Vector3 p)
+        {
+            float best = 8f;
+            for (int i = 0; i < outdoorObstacles.Count; i++)
+            {
+                Bounds b = outdoorObstacles[i];
+                float dx = Mathf.Max(0f, Mathf.Max(b.min.x - p.x, p.x - b.max.x));
+                float dz = Mathf.Max(0f, Mathf.Max(b.min.z - p.z, p.z - b.max.z));
+                best = Mathf.Min(best, Mathf.Sqrt(dx * dx + dz * dz));
+            }
+            return best;
+        }
+
+        /// <summary>HGW-390: if the current outdoor view runs straight into a building within ~4 m, turn to the clearest heading.</summary>
+        float OutdoorClearYaw(Vector3 eye, float yaw)
+        {
+            float current = OutdoorViewDistance(eye, yaw);
+            if (current >= 4f) return yaw;
+            float bestYaw = yaw, best = current;
+            for (int i = 1; i <= 16; i++)
+            {
+                float off = 22.5f * ((i + 1) / 2) * (i % 2 == 1 ? 1f : -1f);
+                float d = OutdoorViewDistance(eye, yaw + off);
+                if (d > best + 0.5f) { best = d; bestYaw = yaw + off; }
+                if (best >= 12f) break;
+            }
+            if (!Mathf.Approximately(bestYaw, yaw))
+            {
+                if (fpAbsMode) fpAbsYaw = bestYaw; else fpYawOff = Mathf.DeltaAngle(fpBodyYaw, bestYaw);
+            }
+            return bestYaw;
+        }
+        bool outdoorYawPending;
+
+        float OutdoorViewDistance(Vector3 eye, float yaw)
+        {
+            Vector3 dir = Quaternion.Euler(0f, yaw, 0f) * Vector3.forward;
+            float best = 30f;
+            foreach (var h in Physics.RaycastAll(eye, dir, 30f, ~0, QueryTriggerInteraction.Ignore))
+            {
+                if (h.collider == null) continue;
+                if (h.collider.GetComponentInParent<BaseBuilding>() == null) continue;
+                if (h.distance < best) best = h.distance;
+            }
+            return best;
+        }
+
         /// <summary>
         /// Keep a first-person eye inside the open enclosed Command Center room: within its walls and between its floor and dome.
         /// Returns the eye unchanged for any other room.
@@ -1559,6 +1678,7 @@ namespace GameDevTV.RTS.MainGame
             fpEyeSet = false;
             fpBodyYawSet = false;
             fpAbsMode = false;
+            outdoorYawPending = true; // HGW-390: pick an unobstructed outdoor heading once on entry
             lookEngaged = false; // third-person orbit starts fresh when it comes back
         }
 
@@ -1641,6 +1761,12 @@ namespace GameDevTV.RTS.MainGame
             }
             float yaw = fpAbsMode ? fpAbsYaw : fpBodyYaw + fpYawOff;
             fpEye = KeepEyeInsideCommandCenter(fpEye);
+            // HGW-390: outdoors, keep the eye clear of building footprints / burial mounds and look into open ground.
+            if (OutdoorFirstPerson())
+            {
+                fpEye = KeepOutdoorEyeClearOfBuildings(fpEye);
+                if (outdoorYawPending) { yaw = OutdoorClearYaw(fpEye, yaw); outdoorYawPending = false; }
+            }
             cam.transform.SetPositionAndRotation(fpEye, Quaternion.Euler(-fpPitch, yaw, 0f));
             cam.nearClipPlane = FpNearClip;
             cam.fieldOfView = FpFov;

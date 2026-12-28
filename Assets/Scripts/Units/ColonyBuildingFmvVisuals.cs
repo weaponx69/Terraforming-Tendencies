@@ -340,8 +340,10 @@ namespace GameDevTV.RTS.Units
             holder.transform.localRotation = Quaternion.identity;
             holder.transform.localScale = Vector3.one;
 
-            float hx = isStarship ? Mathf.Clamp(b.extents.x + 0.45f, 3.0f, 10.6f) : Mathf.Clamp(b.extents.x + 0.16f, 1.20f, 2.05f);
-            float hz = isStarship ? Mathf.Clamp(b.extents.z + 0.45f, 2.6f, 3.6f) : Mathf.Clamp(b.extents.z + 0.16f, 1.20f, 2.05f);
+            // HGW-390: ordinary pads stay inside their own tile (flat-to-flat half width ~2.17 m) so neighbouring
+            // foundation skirts no longer overlap or run under adjacent buildings (tile spacing is 3.75-4.33 m).
+            float hx = isStarship ? Mathf.Clamp(b.extents.x + 0.45f, 3.0f, 10.6f) : Mathf.Clamp(b.extents.x + 0.16f, 1.20f, 1.55f);
+            float hz = isStarship ? Mathf.Clamp(b.extents.z + 0.45f, 2.6f, 3.6f) : Mathf.Clamp(b.extents.z + 0.16f, 1.20f, 1.55f);
             Vector3 centerW = new Vector3(b.center.x, 0f, b.center.z);
             float topY = lowest + (isStarship ? 0.03f : 0.02f);
 
@@ -352,7 +354,7 @@ namespace GameDevTV.RTS.Units
             int seed = Mathf.RoundToInt(root.position.x * 73.1f + root.position.z * 131.7f) ^ (buildingName != null ? buildingName.GetHashCode() : 17);
             var rng = new System.Random(seed);
             int rockCount = isStarship ? 24 : 14;
-            float skirtPad = isStarship ? 1.25f : 0.65f;
+            float skirtPad = isStarship ? 1.25f : 0.18f;
             for (int i = 0; i < rockCount; i++)
             {
                 float a = (i / (float)rockCount) * Mathf.PI * 2f + (float)(rng.NextDouble() - 0.5) * 0.38f;
@@ -404,7 +406,7 @@ namespace GameDevTV.RTS.Units
         static void BuildRegolithBerm(Transform parent, Transform root, Vector3 centerW, float hx, float hz, float topY, bool isStarship)
         {
             const int segs = 32;
-            float skirtOut = isStarship ? 2.20f : 1.35f;
+            float skirtOut = isStarship ? 2.20f : 0.32f;
             float buryDepth = isStarship ? 0.35f : 0.22f;
 
             var verts = new Vector3[segs * 2 + 1];

@@ -33,6 +33,7 @@ namespace GameDevTV.RTS.UI
         static readonly Color Body = new(0.9f, 0.95f, 1f, 1f);
 
         RectTransform canvasRt;
+        RectTransform plateCanvasRt;
         GameObject popup;
         GameObject chip;
         TextMeshProUGUI chipText;
@@ -140,7 +141,7 @@ namespace GameDevTV.RTS.UI
             bool onScreen = sp.z > 0f && sp.x > 0f && sp.x < Screen.width && sp.y > 0f && sp.y < Screen.height;
             if (!onScreen) { if (plate.activeSelf) plate.SetActive(false); return; }
             if (!plate.activeSelf) plate.SetActive(true);
-            if (RectTransformUtility.ScreenPointToLocalPointInRectangle(canvasRt, sp, null, out Vector2 local))
+            if (RectTransformUtility.ScreenPointToLocalPointInRectangle(plateCanvasRt != null ? plateCanvasRt : canvasRt, sp, null, out Vector2 local))
                 plateRt.anchoredPosition = local;
         }
 
@@ -270,8 +271,21 @@ namespace GameDevTV.RTS.UI
             canvasRt = canvasGo.GetComponent<RectTransform>();
 
             // World plate over the pod (a button: clicking it opens the popup).
+            // HGW-390: the floating CARGO POD label lives on its own low canvas, behind the BUILDINGS OFFLINE alert (65),
+            // the card hand (480) and the HUD (500), so it can never draw over HUD panels. The chip and popup stay at 1132.
+            var plateCanvasGo = new GameObject("Cargo Pod Plate Canvas", typeof(RectTransform), typeof(Canvas), typeof(CanvasScaler), typeof(GraphicRaycaster));
+            var plateCanvas = plateCanvasGo.GetComponent<Canvas>();
+            plateCanvas.renderMode = RenderMode.ScreenSpaceOverlay;
+            plateCanvas.sortingOrder = 40;
+            var plateScaler = plateCanvasGo.GetComponent<CanvasScaler>();
+            plateScaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+            plateScaler.referenceResolution = new Vector2(1920f, 1080f);
+            plateScaler.screenMatchMode = CanvasScaler.ScreenMatchMode.MatchWidthOrHeight;
+            plateScaler.matchWidthOrHeight = 0.5f;
+            DontDestroyOnLoad(plateCanvasGo);
+            plateCanvasRt = plateCanvasGo.GetComponent<RectTransform>();
             plate = new GameObject("Cargo Pod Plate", typeof(RectTransform), typeof(Image), typeof(Button));
-            plate.transform.SetParent(canvasGo.transform, false);
+            plate.transform.SetParent(plateCanvasGo.transform, false);
             plateRt = plate.GetComponent<RectTransform>();
             plateRt.anchorMin = plateRt.anchorMax = new Vector2(0.5f, 0.5f);
             plateRt.pivot = new Vector2(0.5f, 0f);
