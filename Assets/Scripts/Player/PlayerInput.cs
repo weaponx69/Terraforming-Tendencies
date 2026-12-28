@@ -2095,7 +2095,21 @@ namespace GameDevTV.RTS.Player
                          && MainGameController.Instance.TryGetTileIndex(snapTarget, out int prologueTile))
                 {
                     allRestrictionsPass = colony.Preview(prologueTile, prologueId, out _);
-                    reactorRingsWanted = UpdateReactorRings(colony, prologueId, snapTarget);
+                    // HGW-397: the reactor halo belongs around the reactor ghost itself. Centre it on the ghost's
+                    // world position (the snapped Reactor Safety Zone pad while zoned pads are active), and show no
+                    // placement halo while the ghost is off the lit pads or hidden, so the rings never sit on the
+                    // Starship or camp under the raw cursor.
+                    if (MainGameColony.IsReactor(prologueId)
+                        && ((zonedCardActive && !onLitZonedPad)
+                            || ghostInstance == null || !ghostInstance.activeInHierarchy))
+                    {
+                        reactorRingsWanted = false;
+                    }
+                    else
+                    {
+                        Vector3 ringCenter = ghostInstance != null ? ghostInstance.transform.position : snapTarget;
+                        reactorRingsWanted = UpdateReactorRings(colony, prologueId, ringCenter);
+                    }
                 }
                 placementCaption = MainGamePlacementCaption(prologueBbc, snapTarget, allRestrictionsPass);
                 if (MainGameCardMap.TryGetMainGameId(prologueBbc.Building, out var noteId)
