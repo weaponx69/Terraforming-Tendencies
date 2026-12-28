@@ -64,6 +64,7 @@ namespace GameDevTV.RTS.MainGame
             public LineRenderer Fill;
             public LineRenderer CrossH;
             public LineRenderer CrossV;
+            public LineRenderer GuideRing;   // HGW-388 v2: expanding gold pulse ring on the recommended pad
         }
 
         static GameObject overlayGo;
@@ -576,6 +577,21 @@ namespace GameDevTV.RTS.MainGame
             RebuildOverlayMesh(pads, zone, hasHover, hoveredCell);
         }
 
+        /// <summary>HGW-388 v2 guide: pulse the recommended (best) lit pad with an expanding gold ring while a guided card is armed.</summary>
+        public static bool GuidePulseRecommended;
+
+        /// <summary>HGW-388 v2 guide: world centre of the recommended lit pad for the armed zoned card.</summary>
+        public static bool TryGetRecommendedPadWorld(out Vector3 world)
+        {
+            world = default;
+            if (!IsOverlayVisible) return false;
+            if (!PlayerInput.TryGetActivePlacementCard(out BuildingSO building)) return false;
+            if (!TryGetBestPad(building, out ZonedPad pad)) return false;
+            world = pad.WorldPos;
+            world.y = ColonyTileGrid.SampleGroundY(world) + PadLift;
+            return true;
+        }
+
         public static void Hide()
         {
             if (overlayGo != null && overlayGo.activeSelf)
@@ -624,6 +640,7 @@ namespace GameDevTV.RTS.MainGame
                     CrossV = MakeLine(root.transform, "CrossV", loop: false)
                 };
                 slot.Fill.numCapVertices = 0;
+                slot.GuideRing = MakeLine(root.transform, "GuideRing", loop: true);
                 visualPool.Add(slot);
             }
             return visualPool[index];
@@ -638,6 +655,15 @@ namespace GameDevTV.RTS.MainGame
             Color baseCol = ZoneColor(zone);
             float pulse = 0.5f + 0.5f * Mathf.Sin(Time.unscaledTime * 3.4f);
             Vector2 half = ColonyTileGrid.CellHalfExtents * 0.88f;
+
+            int recommended = -1;
+            if (GuidePulseRecommended && pads.Count > 0
+                && PlayerInput.TryGetActivePlacementCard(out BuildingSO armedBuilding)
+                && TryGetBestPad(armedBuilding, out ZonedPad bestPad))
+            {
+                for (int k = 0; k < pads.Count; k++)
+                    if (pads[k].Cell == bestPad.Cell) { recommended = k; break; }
+            }
 
             for (int i = 0; i < pads.Count; i++)
             {
@@ -701,6 +727,37 @@ namespace GameDevTV.RTS.MainGame
                 slot.CrossV.positionCount = 2;
                 slot.CrossV.SetPosition(0, new Vector3(c.x, yc + 0.03f, c.z - r));
                 slot.CrossV.SetPosition(1, new Vector3(c.x, yc + 0.03f, c.z + r));
+
+                // HGW-388 v2: unmistakable rhythmic gold pulse ring expanding out of the recommended pad.
+                if (slot.GuideRing != null)
+                {
+                    bool rec = i == recommended;
+                    if (slot.GuideRing.gameObject.activeSelf != rec) slot.GuideRing.gameObject.SetActive(rec);
+                    if (rec)
+                    {
+                        float beat = Mathf.Repeat(Time.unscaledTime * 1.1f, 1f);
+                        float grow = 1f + 0.55f * beat;
+                        Color ring = new Color(1f, 0.80f, 0.20f, 0.95f * (1f - beat));
+                        slot.GuideRing.startColor = ring;
+                        slot.GuideRing.endColor = ring;
+                        slot.GuideRing.startWidth = 0.30f * (1f - 0.5f * beat) + 0.08f;
+                        slot.GuideRing.endWidth = slot.GuideRing.startWidth;
+                        Vector2 rh = half * grow + new Vector2(0.25f, 0.25f);
+                        float ry = yc + 0.05f;
+                        slot.GuideRing.positionCount = 4;
+                        slot.GuideRing.SetPosition(0, new Vector3(c.x - rh.x, ry, c.z - rh.y));
+                        slot.GuideRing.SetPosition(1, new Vector3(c.x + rh.x, ry, c.z - rh.y));
+                        slot.GuideRing.SetPosition(2, new Vector3(c.x + rh.x, ry, c.z + rh.y));
+                        slot.GuideRing.SetPosition(3, new Vector3(c.x - rh.x, ry, c.z + rh.y));
+                        // Recommended pad itself breathes brighter gold-white.
+                        Color hot = Color.Lerp(new Color(1f, 0.80f, 0.20f, 1f), Color.white, 0.25f * pulse);
+                        hot.a = 1f;
+                        slot.Border.startColor = hot;
+                        slot.Border.endColor = hot;
+                        slot.Border.startWidth = 0.24f + 0.08f * pulse;
+                        slot.Border.endWidth = slot.Border.startWidth;
+                    }
+                }
             }
 
             for (int i = pads.Count; i < visualPool.Count; i++)

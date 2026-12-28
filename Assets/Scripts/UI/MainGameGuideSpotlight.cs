@@ -1,5 +1,7 @@
 using GameDevTV.RTS.MainGame;
+using GameDevTV.RTS.Player;
 using GameDevTV.RTS.UI.Containers;
+using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -7,12 +9,16 @@ namespace GameDevTV.RTS.UI
 {
     /// <summary>
     /// HGW-388 (Brian 2026-12-28): visual guided walkthrough. Pulses a gold/cyan outline around the ONE thing to click
-    /// next (hand card, hand scroll arrow, Research node, Planet Map button / rover / sector / Found) instead of adding
-    /// text. UI only: never changes gameplay, balance, sickness or satisfaction, and never blocks clicks.
+    /// next (hand card, hand scroll arrow, Research node, Planet Map button / rover / sector / Found).
+    /// v2 (Brian 2026-12-28 6:23 AM: "Use pulsing, screen switching, and callouts to help players play the game too."):
+    /// stronger rhythmic outer pulse + glow halo, a compact clickable dark-navy/gold callout pill with a 2-5 word cue,
+    /// click-to-switch (Research panel, Planet Map, hand scroll, camera to the recommended zoned pad, other sick camp),
+    /// and a pulsing recommended zoned pad + "Click a lit pad" callout while a guided building card is armed.
+    /// Presentation only: never changes gameplay, balance, sickness or satisfaction, and never moves the camera unasked.
     /// </summary>
     public sealed class MainGameGuideSpotlight : MonoBehaviour
     {
-        enum Kind { None, HandCard, ResearchCard, ResearchNode, PlanetMapButton, MapBuildRover, MapSector, MapFound }
+        enum Kind { None, HandCard, ResearchCard, ResearchNode, PlanetMapButton, MapBuildRover, MapSector, MapFound, ZonedPad, RemoteSickCamp }
 
         struct Target
         {
@@ -27,13 +33,31 @@ namespace GameDevTV.RTS.UI
         RectTransform frame;
         readonly Image[] edges = new Image[4];
         readonly Image[] glow = new Image[4];
+        readonly Image[] halo = new Image[4];
+        readonly Image[] outerPulse = new Image[4];
         RectTransform current;
         Target shown;
+        bool worldTarget;
+        Vector2 worldTargetScreen;
+        string cue = "";
+        string shownKey = "";
+        string mutedKey = "";
+
+        RectTransform callout;
+        Image calloutBg, calloutBorder, pointer, pointerInner;
+        TextMeshProUGUI calloutText;
+        Button calloutButton;
+        RectTransform mute;
+        TextMeshProUGUI muteText;
+
         /// <summary>Debug/verification: what the spotlight is pointing at right now.</summary>
         public static string CurrentTargetLabel { get; private set; } = "";
+        /// <summary>Debug/verification: callout cue currently shown ("" when hidden).</summary>
+        public static string CurrentCalloutCue { get; private set; } = "";
 
         static readonly Color Gold = new(1f, 0.80f, 0.20f, 1f);
         static readonly Color Cyan = new(0.25f, 0.95f, 1f, 1f);
+        static readonly Color Navy = new(0.035f, 0.07f, 0.16f, 0.96f);
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         static void Boot()
@@ -55,6 +79,7 @@ namespace GameDevTV.RTS.UI
             canvas.sortingOrder = 6100; // above the Research panel (5000) and Planet Map (1350)
             var scaler = cgo.AddComponent<CanvasScaler>();
             scaler.uiScaleMode = CanvasScaler.ScaleMode.ConstantPixelSize;
+            cgo.AddComponent<GraphicRaycaster>();
 
             var fgo = new GameObject("GuideSpotlightFrame", typeof(RectTransform));
             fgo.transform.SetParent(cgo.transform, false);
@@ -63,10 +88,13 @@ namespace GameDevTV.RTS.UI
             frame.pivot = new Vector2(0.5f, 0.5f);
             for (int i = 0; i < 4; i++)
             {
+                outerPulse[i] = MakeEdge(frame, "OuterPulse" + i);
+                halo[i] = MakeEdge(frame, "Halo" + i);
                 glow[i] = MakeEdge(frame, "Glow" + i);
                 edges[i] = MakeEdge(frame, "Edge" + i);
             }
             frame.gameObject.SetActive(false);
+            BuildCallout(cgo.transform);
         }
 
         static Image MakeEdge(Transform parent, string name)
@@ -78,9 +106,100 @@ namespace GameDevTV.RTS.UI
             return img;
         }
 
+        static TextMeshProUGUI MakeText(Transform parent, string name, float size)
+        {
+            var go = new GameObject(name, typeof(RectTransform));
+            go.transform.SetParent(parent, false);
+            var t = go.AddComponent<TextMeshProUGUI>();
+            if (TMP_Settings.defaultFontAsset != null) t.font = TMP_Settings.defaultFontAsset;
+            t.fontSize = size;
+            t.fontStyle = FontStyles.Bold;
+            t.alignment = TextAlignmentOptions.Center;
+            t.raycastTarget = false;
+            t.textWrappingMode = TextWrappingModes.NoWrap;
+            var rt = t.rectTransform;
+            rt.anchorMin = Vector2.zero; rt.anchorMax = Vector2.one;
+            rt.offsetMin = Vector2.zero; rt.offsetMax = Vector2.zero;
+            return t;
+        }
+
+        void BuildCallout(Transform parent)
+        {
+            // Pointer diamond sits behind the pill; half of it shows as a small triangle toward the target.
+            var pgo = new GameObject("GuideCalloutPointer", typeof(RectTransform), typeof(Image));
+            pgo.transform.SetParent(parent, false);
+            pointer = pgo.GetComponent<Image>();
+            pointer.color = Gold;
+            pointer.raycastTarget = false;
+            var prt = pointer.rectTransform;
+            prt.anchorMin = prt.anchorMax = Vector2.zero;
+            prt.pivot = new Vector2(0.5f, 0.5f);
+            prt.sizeDelta = new Vector2(16f, 16f);
+            prt.localRotation = Quaternion.Euler(0f, 0f, 45f);
+            var pigo = new GameObject("Inner", typeof(RectTransform), typeof(Image));
+            pigo.transform.SetParent(pgo.transform, false);
+            pointerInner = pigo.GetComponent<Image>();
+            pointerInner.color = Navy;
+            pointerInner.raycastTarget = false;
+            var pirt = pointerInner.rectTransform;
+            pirt.anchorMin = pirt.anchorMax = new Vector2(0.5f, 0.5f);
+            pirt.sizeDelta = new Vector2(12f, 12f);
+
+            var cgo = new GameObject("GuideCallout", typeof(RectTransform), typeof(Image), typeof(Button));
+            cgo.transform.SetParent(parent, false);
+            callout = (RectTransform)cgo.transform;
+            callout.anchorMin = callout.anchorMax = Vector2.zero;
+            callout.pivot = new Vector2(0.5f, 0.5f);
+            calloutBorder = cgo.GetComponent<Image>();
+            calloutBorder.color = Gold;
+            calloutButton = cgo.GetComponent<Button>();
+            calloutButton.targetGraphic = calloutBorder;
+            calloutButton.onClick.AddListener(OnCalloutClicked);
+
+            var bgo = new GameObject("Fill", typeof(RectTransform), typeof(Image));
+            bgo.transform.SetParent(cgo.transform, false);
+            calloutBg = bgo.GetComponent<Image>();
+            calloutBg.color = Navy;
+            calloutBg.raycastTarget = false;
+            var brt = calloutBg.rectTransform;
+            brt.anchorMin = Vector2.zero; brt.anchorMax = Vector2.one;
+            brt.offsetMin = new Vector2(2.5f, 2.5f); brt.offsetMax = new Vector2(-2.5f, -2.5f);
+
+            calloutText = MakeText(cgo.transform, "Cue", 19f);
+            calloutText.color = new Color(1f, 0.93f, 0.70f, 1f);
+
+            var mgo = new GameObject("GuideCalloutMute", typeof(RectTransform), typeof(Image), typeof(Button));
+            mgo.transform.SetParent(parent, false);
+            mute = (RectTransform)mgo.transform;
+            mute.anchorMin = mute.anchorMax = Vector2.zero;
+            mute.pivot = new Vector2(0.5f, 0.5f);
+            mute.sizeDelta = new Vector2(22f, 22f);
+            var mimg = mgo.GetComponent<Image>();
+            mimg.color = new Color(0.035f, 0.07f, 0.16f, 0.92f);
+            var mb = mgo.GetComponent<Button>();
+            mb.targetGraphic = mimg;
+            mb.onClick.AddListener(() => mutedKey = shownKey);
+            muteText = MakeText(mgo.transform, "X", 15f);
+            muteText.text = "x";
+            muteText.color = new Color(1f, 0.80f, 0.20f, 0.9f);
+
+            SetCalloutVisible(false);
+        }
+
+        void SetCalloutVisible(bool on)
+        {
+            if (callout.gameObject.activeSelf != on) callout.gameObject.SetActive(on);
+            if (pointer.gameObject.activeSelf != on) pointer.gameObject.SetActive(on);
+            if (mute.gameObject.activeSelf != on) mute.gameObject.SetActive(on);
+            if (!on) CurrentCalloutCue = "";
+        }
+
         void LateUpdate()
         {
             current = null;
+            worldTarget = false;
+            cue = "";
+            MainGameZonedPlacementPads.GuidePulseRecommended = false;
             var colony = MainGameController.IsActive ? MainGameController.Instance?.Colony : null;
             if (colony != null && colony.TerraformChapterActive && !colony.ContractCancelled
                 && !MainGameSpectate.IsActive && !PauseMenuUI.IsOpen
@@ -88,18 +207,33 @@ namespace GameDevTV.RTS.UI
                 && !GameOverUI.AnyVisible)
             {
                 var t = Choose(colony);
-                current = Resolve(colony, t);
                 shown = t;
+                if (t.Kind == Kind.ZonedPad || t.Kind == Kind.RemoteSickCamp)
+                {
+                    ResolveWorldOrRemote(colony, t);
+                }
+                else
+                {
+                    current = Resolve(colony, t);
+                    cue = CueFor(t, CurrentTargetLabel);
+                }
             }
-            if (current == null)
+            shownKey = shown.Kind + "|" + shown.CardKey + "|" + shown.Node + "|" + shown.Sector;
+            bool muted = mutedKey == shownKey && mutedKey != "";
+            if (mutedKey != "" && mutedKey != shownKey) mutedKey = "";
+
+            if ((current == null && !worldTarget) || muted)
             {
                 if (frame.gameObject.activeSelf) frame.gameObject.SetActive(false);
-                CurrentTargetLabel = "";
+                SetCalloutVisible(false);
+                if (current == null && !worldTarget) CurrentTargetLabel = "";
                 return;
             }
-            Draw(current);
+            if (worldTarget) DrawWorldMarker(worldTargetScreen);
+            else Draw(current);
+            if (!frame.gameObject.activeSelf) { SetCalloutVisible(false); return; }
+            DrawCallout();
         }
-
 
         // ── What to point at ─────────────────────────────────────────────────────
         static bool HasSite(MainGameColony c, MainGameBuildingId id)
@@ -114,6 +248,33 @@ namespace GameDevTV.RTS.UI
 
         static Target Choose(MainGameColony c)
         {
+            // 0. A guided building card is armed: point at the recommended lit zoned pad.
+            var step = ProgressionChoice(c);
+            if (PlayerInput.PlacementGhostActive && !MainGamePlanetMapUI.IsShowing
+                && PlayerInput.TryGetActivePlacementCard(out var armed) && armed != null
+                && MainGameZonedPlacementPads.IsOverlayVisible
+                && MainGameZonedPlacementPads.IsZonedCard(armed, out _, out _))
+            {
+                string armedName = armed.Name ?? armed.name ?? "";
+                bool guided = step.Kind == Kind.HandCard && !string.IsNullOrEmpty(step.CardKey)
+                    && (armedName.IndexOf(step.CardKey, System.StringComparison.OrdinalIgnoreCase) >= 0
+                        || (armed.name ?? "").IndexOf(step.CardKey, System.StringComparison.OrdinalIgnoreCase) >= 0);
+                // Crisis cards (Outbreak / Waste Recycler) also count when they are the guided step.
+                var crisis = CrisisChoice(c);
+                if (!guided && crisis.Kind == Kind.HandCard
+                    && armedName.IndexOf(crisis.CardKey, System.StringComparison.OrdinalIgnoreCase) >= 0) guided = true;
+                if (guided && MainGameZonedPlacementPads.TryGetRecommendedPadWorld(out _))
+                    return new Target { Kind = Kind.ZonedPad, CardKey = crisis.Kind == Kind.HandCard ? crisis.CardKey : step.CardKey };
+            }
+            if (PlayerInput.PlacementGhostActive) return default; // player is placing something else: stay quiet
+
+            var cr = CrisisChoice(c);
+            if (cr.Kind != Kind.None) return cr;
+            return step;
+        }
+
+        static Target CrisisChoice(MainGameColony c)
+        {
             // 1. Crisis / recovery (highest priority). Sickness and waste rules are untouched; this only points.
             int sick = c.CountState(ColonistState.Sick);
             if (sick > 0 && c.WantsOutbreakProtocolCard())
@@ -126,6 +287,18 @@ namespace GameDevTV.RTS.UI
             if (wasteTrouble && !HasSite(c, MainGameBuildingId.WasteRecycler))
                 return Card("Waste Recycler");
 
+            // Crisis at another founded camp: offer to switch there.
+            if (sick == 0)
+            {
+                foreach (int i in c.SickSites())
+                    if (i != c.ActiveCampIndex && string.IsNullOrEmpty(c.WhyCannotSwitchTo(i)))
+                        return new Target { Kind = Kind.RemoteSickCamp, Sector = i };
+            }
+            return default;
+        }
+
+        static Target ProgressionChoice(MainGameColony c)
+        {
             // 2. Age I progression & research chain.
             if (c.CurrentEra != MarsEra.FrontierLanding) return default;
             var r = c.Research;
@@ -193,6 +366,56 @@ namespace GameDevTV.RTS.UI
             return false;
         }
 
+        void ResolveWorldOrRemote(MainGameColony c, Target t)
+        {
+            if (t.Kind == Kind.ZonedPad)
+            {
+                MainGameZonedPlacementPads.GuidePulseRecommended = true;
+                if (!MainGameZonedPlacementPads.TryGetRecommendedPadWorld(out Vector3 w)) return;
+                var cam = Camera.main;
+                if (cam == null) return;
+                Vector3 sp = cam.WorldToScreenPoint(w);
+                if (sp.z <= 0f) return;
+                worldTarget = true;
+                worldTargetScreen = new Vector2(sp.x, sp.y);
+                cue = "Click a lit pad";
+                CurrentTargetLabel = "zoned pad for " + t.CardKey;
+                return;
+            }
+            // Remote sick camp: anchor beside the Planet Map button (switching camps goes through the map / camp switch).
+            if (MainGameResearchPickerUI.IsOpen || MainGamePlanetMapUI.IsShowing) return;
+            var rt = MainGamePlanetMapUI.Instance?.GuideOpenButton;
+            if (rt == null) return;
+            current = rt;
+            string name = t.Sector >= 0 && t.Sector < MainGamePlanetData.Sectors.Length ? MainGamePlanetData.Sectors[t.Sector].Name : "";
+            cue = string.IsNullOrEmpty(name) ? "Go to sick camp" : "Sick crew: go there";
+            CurrentTargetLabel = "remote sick camp " + t.Sector;
+        }
+
+        static string CueFor(Target t, string label)
+        {
+            bool arrow = label != null && label.StartsWith("arrow");
+            switch (t.Kind)
+            {
+                case Kind.HandCard:
+                    if (arrow) return "Scroll to " + t.CardKey;
+                    if (t.CardKey == "Outbreak Protocol") return "Play to treat illness";
+                    if (t.CardKey == "Waste Recycler") return "Build Waste Recycler";
+                    if (t.CardKey == "Science Lab") return "Build Science Lab";
+                    if (t.CardKey == "Regolith Processor") return "Build Regolith Processor";
+                    if (t.CardKey == "GHG Factory") return "Build GHG Factory";
+                    if (t.CardKey == "Modular Habitat Dome") return "Build Habitat Dome";
+                    return "Play " + t.CardKey;
+                case Kind.ResearchCard: return arrow ? "Scroll to Research" : "Open Research";
+                case Kind.ResearchNode: return "Unlock " + MainGameResearch.DisplayName(t.Node);
+                case Kind.PlanetMapButton: return "Open Planet Map";
+                case Kind.MapBuildRover: return "Build Pressurized Rover";
+                case Kind.MapSector: return "Pick neighbor sector";
+                case Kind.MapFound: return "Found 2nd Camp";
+            }
+            return "";
+        }
+
         RectTransform Resolve(MainGameColony c, Target t)
         {
             switch (t.Kind)
@@ -252,8 +475,59 @@ namespace GameDevTV.RTS.UI
             return null;
         }
 
+        // ── Clicking the callout: switch to the right screen / view (only on the player's click) ──
+        void OnCalloutClicked()
+        {
+            var colony = MainGameController.IsActive ? MainGameController.Instance?.Colony : null;
+            if (colony == null) return;
+            var t = shown;
+            switch (t.Kind)
+            {
+                case Kind.HandCard:
+                case Kind.ResearchCard:
+                    if (CurrentTargetLabel.StartsWith("arrow"))
+                        BottomBarActionsUI.GuideInstance?.GuideScrollToHandCard(t.CardKey);
+                    else if (t.Kind == Kind.ResearchCard)
+                        MainGameResearchPickerUI.Instance?.Open();
+                    break;
+                case Kind.ResearchNode:
+                    if (!MainGameResearchPickerUI.IsOpen) MainGameResearchPickerUI.Instance?.Open();
+                    break;
+                case Kind.PlanetMapButton:
+                case Kind.MapBuildRover:
+                    if (!MainGamePlanetMapUI.IsShowing) MainGamePlanetMapUI.Open();
+                    break;
+                case Kind.MapSector:
+                case Kind.MapFound:
+                    if (!MainGamePlanetMapUI.IsShowing) MainGamePlanetMapUI.OpenAt(t.Sector);
+                    else MainGamePlanetMapUI.OpenAt(t.Sector);
+                    break;
+                case Kind.ZonedPad:
+                    if (MainGameZonedPlacementPads.TryGetRecommendedPadWorld(out Vector3 w))
+                        PlayerInput.FlyHandCardToPlaySite(w, 1.0f);
+                    break;
+                case Kind.RemoteSickCamp:
+                    if (string.IsNullOrEmpty(colony.WhyCannotSwitchTo(t.Sector)))
+                        MainGameController.Instance.SwitchToCamp(t.Sector, out _);
+                    break;
+            }
+        }
+
+        /// <summary>Debug/verification: same as clicking the callout pill.</summary>
+        public static void DebugClickCallout() => instance?.OnCalloutClicked();
+
         // ── Drawing: outline sits just OUTSIDE the target so it never covers its text ──
         readonly Vector3[] corners = new Vector3[4];
+        Vector2 frameBl, frameTr;
+
+        void DrawWorldMarker(Vector2 screen)
+        {
+            // Small pulsing bracket box hovering over the recommended pad.
+            float s = 34f;
+            frameBl = screen + new Vector2(-s, -s * 0.55f);
+            frameTr = screen + new Vector2(s, s * 0.55f);
+            DrawFrame(frameBl, frameTr);
+        }
 
         void Draw(RectTransform target)
         {
@@ -267,22 +541,118 @@ namespace GameDevTV.RTS.UI
                 frame.gameObject.SetActive(false);
                 return;
             }
+            frameBl = bl; frameTr = tr;
+            DrawFrame(bl, tr);
+        }
+
+        void DrawFrame(Vector2 bl, Vector2 tr)
+        {
             if (!frame.gameObject.activeSelf) frame.gameObject.SetActive(true);
 
-            float pulse = 0.5f + 0.5f * Mathf.Sin(Time.unscaledTime * 5.2f);
+            float time = Time.unscaledTime;
+            float pulse = 0.5f + 0.5f * Mathf.Sin(time * 5.2f);
             // Gold inner edge + cyan outer glow (never blended, so it never turns green), both pulsing.
             float pad = 4f + 3f * pulse;
-            float thick = 3f + 1.5f * pulse;
-            float glowThick = thick + 6f + 5f * pulse;
+            float thick = 3.5f + 1.5f * pulse;
+            float glowThick = thick + 7f + 6f * pulse;
 
             frame.anchoredPosition = (bl + tr) * 0.5f;
             Vector2 size = (tr - bl) + new Vector2(pad, pad) * 2f;
             frame.sizeDelta = size;
 
-            Color edgeCol = Gold; edgeCol.a = 0.7f + 0.3f * pulse;
-            Color glowCol = Cyan; glowCol.a = 0.25f + 0.45f * pulse;
+            Color edgeCol = Gold; edgeCol.a = 0.8f + 0.2f * pulse;
+            Color glowCol = Cyan; glowCol.a = 0.35f + 0.5f * pulse;
             PlaceRing(edges, size, thick, edgeCol);
-            PlaceRing(glow, size + new Vector2(thick, thick) * 2f, glowThick * 0.5f, glowCol);
+            Vector2 glowSize = size + new Vector2(thick, thick) * 2f;
+            PlaceRing(glow, glowSize, glowThick * 0.5f, glowCol);
+
+            // Subtle wide glow halo that breathes with the pulse.
+            Color haloCol = Cyan; haloCol.a = 0.08f + 0.12f * pulse;
+            Vector2 haloSize = glowSize + new Vector2(glowThick, glowThick);
+            PlaceRing(halo, haloSize, 9f + 4f * pulse, haloCol);
+
+            // Unmistakable rhythmic outer pulse: a gold ring expands outward and fades, ~1 beat per second.
+            float beat = Mathf.Repeat(time * 1.1f, 1f);
+            float expand = 6f + 26f * beat;
+            Color outCol = Gold; outCol.a = 0.9f * (1f - beat) * (1f - beat) + 0.05f;
+            Vector2 outSize = haloSize + new Vector2(expand, expand) * 2f;
+            PlaceRing(outerPulse, outSize, 3.5f * (1f - 0.5f * beat) + 1f, outCol);
+        }
+
+        void DrawCallout()
+        {
+            if (string.IsNullOrEmpty(cue)) { SetCalloutVisible(false); return; }
+            SetCalloutVisible(true);
+            if (calloutText.text != cue) calloutText.text = cue;
+            CurrentCalloutCue = cue;
+
+            float beat = 0.5f + 0.5f * Mathf.Sin(Time.unscaledTime * 5.2f);
+            Color b = Gold; b.a = 0.75f + 0.25f * beat;
+            calloutBorder.color = b;
+
+            Vector2 pref = calloutText.GetPreferredValues(cue);
+            float w = Mathf.Ceil(pref.x) + 28f;
+            // Research rows are thin (~21 px): keep the pill inside the row so it never spills onto neighbour rows.
+            bool thinRow = shown.Kind == Kind.ResearchNode && !worldTarget;
+            float h = thinRow ? 24f : 34f;
+            calloutText.fontSize = thinRow ? 15f : 19f;
+            if (thinRow) w = Mathf.Ceil(calloutText.GetPreferredValues(cue).x) + 22f;
+            callout.sizeDelta = new Vector2(w, h);
+
+            float sw = Screen.width, sh = Screen.height;
+            Vector2 c = (frameBl + frameTr) * 0.5f;
+            // Clear the outer pulse ring (expands ~32 px) so the pill never sits on the pulsing frame.
+            float gap = 44f;
+            int side = 0; // 0 above, 1 below, 2 right, 3 left
+            Vector2 pos;
+            bool handTarget = !worldTarget && (shown.Kind == Kind.HandCard || shown.Kind == Kind.ResearchCard);
+            if (shown.Kind == Kind.ResearchNode && !worldTarget)
+            {
+                // Research rows are thin and stacked: sit inside the right end of the SAME row (row text is left-aligned).
+                side = 4;
+                pos = new Vector2(frameTr.x - w * 0.5f - 14f, c.y);
+            }
+            else if (handTarget)
+            {
+                // Always above the hand so the pill never covers cards or the DO THIS bar.
+                side = 0;
+                pos = new Vector2(c.x, frameTr.y + gap + h * 0.5f);
+            }
+            else if (frameTr.y + gap + h + 8f <= sh - 60f)
+            {
+                side = 0;
+                pos = new Vector2(c.x, frameTr.y + gap + h * 0.5f);
+            }
+            else if (frameTr.x + gap + w + 30f <= sw)
+            {
+                side = 2;
+                pos = new Vector2(frameTr.x + gap + w * 0.5f, c.y);
+            }
+            else
+            {
+                side = 1;
+                pos = new Vector2(c.x, frameBl.y - gap - h * 0.5f);
+            }
+
+            float muteW = 26f;
+            pos.x = Mathf.Clamp(pos.x, w * 0.5f + 8f, sw - w * 0.5f - muteW - 8f);
+            pos.y = Mathf.Clamp(pos.y, h * 0.5f + 8f, sh - h * 0.5f - 8f);
+            callout.anchoredPosition = pos;
+
+            // Pointer: on the pill edge facing the target.
+            Vector2 pp;
+            switch (side)
+            {
+                case 0: pp = new Vector2(Mathf.Clamp(c.x, pos.x - w * 0.5f + 12f, pos.x + w * 0.5f - 12f), pos.y - h * 0.5f); break;
+                case 1: pp = new Vector2(Mathf.Clamp(c.x, pos.x - w * 0.5f + 12f, pos.x + w * 0.5f - 12f), pos.y + h * 0.5f); break;
+                case 2: pp = new Vector2(pos.x - w * 0.5f, pos.y); break;
+                case 4: pp = pos; break; // inside the research row: no pointer needed
+                default: pp = new Vector2(pos.x + w * 0.5f, pos.y); break;
+            }
+            pointer.rectTransform.anchoredPosition = pp;
+            pointer.rectTransform.SetAsFirstSibling();
+            if (pointer.enabled != (side != 4)) { pointer.enabled = side != 4; pointerInner.enabled = side != 4; }
+            mute.anchoredPosition = new Vector2(pos.x + w * 0.5f + 14f, pos.y);
         }
 
         static void PlaceRing(Image[] ring, Vector2 size, float thick, Color col)

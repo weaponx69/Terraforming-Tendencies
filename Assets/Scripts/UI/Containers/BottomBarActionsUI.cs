@@ -1156,6 +1156,21 @@ namespace GameDevTV.RTS.UI.Containers
             return false;
         }
 
+        /// <summary>Guide callout click: scroll the hand so the card whose name contains the key is in view.</summary>
+        public bool GuideScrollToHandCard(string key)
+        {
+            if (!GuideFindHandCard(key, out var slotRt, out int side) || slotRt == null || cardsRt == null) return false;
+            if (side == 0) return true;
+            var c = new Vector3[4];
+            slotRt.GetWorldCorners(c);
+            float scale = containerRt != null ? Mathf.Max(0.0001f, containerRt.lossyScale.x) : 1f;
+            float mid = cardsRt.InverseTransformPoint((c[0] + c[2]) * 0.5f).x;
+            scrollOffset = viewportWidth * 0.5f - mid;
+            ClampScroll();
+            ApplyScrollOffset();
+            return true;
+        }
+
         /// <summary>Visible hand scroll arrow on the given side (-1 left "<<", +1 right ">>").</summary>
         public RectTransform GuideScrollArrow(int side)
         {
