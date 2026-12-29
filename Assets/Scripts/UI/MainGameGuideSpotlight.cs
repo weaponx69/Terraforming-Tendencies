@@ -350,6 +350,13 @@ namespace GameDevTV.RTS.UI
             globe = survey || waiting;
         }
 
+        /// <summary>HGW-407 pass 6: true when the Prologue guide only wants more time to pass.</summary>
+        public static bool PrologueOnlyWaiting(MainGameColony c)
+        {
+            var t = ChoosePrologueWithPower(c);
+            return t.Kind == Kind.TimeBar;
+        }
+
         /// <summary>HGW-407 pass 5: the Objective Box button uses the guide's words for the next card.</summary>
         public static string PrologueCardCue(MainGameColony c, string card)
         {
@@ -661,6 +668,9 @@ namespace GameDevTV.RTS.UI
 
             var cr = CrisisChoice(c);
             if (cr.Kind != Kind.None) return cr;
+            if (c.CurrentEra == MarsEra.FrontierLanding && c.ScramAwaitingRestart() >= 0 && !MainGameObjectiveBoxUI.ShowsTrouble
+                && !(MainGamePlanetMapUI.IsShowing && MainGamePlanetMapUI.Instance.IsGeoscapeScanning) && MainGameObjectiveBoxUI.GuideActionRect != null)
+                return Globe(GObjective, "Restart Reactor");
             // HGW-387: another site has an active Age problem: point the player to the Planet Map / that site.
             if (c.TryGetRemoteSiteAgeProblem(out int sapSite, out _))
                 return new Target { Kind = Kind.RemoteSiteAgeProblem, Sector = sapSite };
@@ -729,6 +739,20 @@ namespace GameDevTV.RTS.UI
                                            MainGameResearchId.PressurizedRover, MainGameResearchId.GreenhouseGasFactories })
                 {
                     if (!r.IsUnlocked(id)) { next = id; break; }
+                }
+                if (next != MainGameResearchId.None && (r.Active == MainGameResearchId.None || r.Active == next) && !MainGameResearchPickerUI.IsOpen)
+                {
+                    string stall = c.ResearchStallLine();
+                    if (stall.Length > 0)
+                    {
+                        var box = MainGameObjectiveBoxUI.Compute(c, MainGamePlanetMapUI.IsShowing);
+                        if (box.Act == MainGameObjectiveBoxUI.Action.CableLab) return Globe(GObjective, box.Button);
+                        if (box.CardKey == "Windmill") return Card("Windmill", "Build more power");
+                        if (box.Act == MainGameObjectiveBoxUI.Action.ReturnToCamp) return Globe(GClose, "Return to Camp (M)");
+                        if (box.Act == MainGameObjectiveBoxUI.Action.GoToGlobe || box.Act == MainGameObjectiveBoxUI.Action.AdvanceTime)
+                            return new Target { Kind = Kind.AdvanceGlobe, CustomCue = "Advance time on the Globe while the lab is cabled", CardKey = "Research" };
+                        return default;
+                    }
                 }
                 if (next != MainGameResearchId.None && r.Active == MainGameResearchId.None)
                 {
@@ -1388,6 +1412,19 @@ namespace GameDevTV.RTS.UI
                 }
             }
 
+            // HGW-407 pass 6: keep the callout off the open Globe PROJECTS panel.
+            var projects = !worldTarget && MainGamePlanetMapUI.IsShowing ? MainGamePlanetMapUI.Instance?.GuideProjectsPanel : null;
+            if (projects != null)
+            {
+                Rect pr = ScreenRectOf(projects);
+                float px = Mathf.Clamp(pos.x, w * 0.5f + 8f, sw - w * 0.5f - 34f);
+                if (new Rect(px - w * 0.5f, pos.y - h * 0.5f, w + 26f, h).Overlaps(pr))
+                {
+                    if (pr.xMax + 14f + w + 34f <= sw) pos.x = pr.xMax + 14f + w * 0.5f;
+                    else pos.y = pr.yMax + 14f + h * 0.5f;
+                }
+            }
+
             float muteW = 26f;
             pos.x = Mathf.Clamp(pos.x, w * 0.5f + 8f, sw - w * 0.5f - muteW - 8f);
             pos.y = Mathf.Clamp(pos.y, h * 0.5f + 8f, sh - h * 0.5f - 8f);
@@ -1416,7 +1453,18 @@ namespace GameDevTV.RTS.UI
             const float edge = 2f;
             float x0 = Mathf.Max(-size.x * 0.5f - thick, edge - o.x);
             float x1 = Mathf.Min(size.x * 0.5f + thick, Screen.width - edge - o.x);
-            float y0 = Mathf.Max(-size.y * 0.5f - thick, edge - o.y);
+            float floor = edge;
+            // HGW-407 pass 6: hand-card rings stay above the colony clock bar.
+            if (!worldTarget && (shown.Kind == Kind.HandCard || shown.Kind == Kind.ResearchCard) && !MainGamePlanetMapUI.IsShowing)
+            {
+                var clock = MainGameHUD.Instance?.GuideAdvanceTimeOnGlobeRect?.parent as RectTransform;
+                if (clock != null && clock.gameObject.activeInHierarchy)
+                {
+                    float top = ScreenRectOf(clock).yMax;
+                    if (frameBl.y >= top - 1f) floor = top;
+                }
+            }
+            float y0 = Mathf.Max(-size.y * 0.5f - thick, floor - o.y);
             float y1 = Mathf.Min(size.y * 0.5f + thick, Screen.height - edge - o.y);
             float cx = (x0 + x1) * 0.5f, cy = (y0 + y1) * 0.5f;
             float w = Mathf.Max(0f, x1 - x0), h = Mathf.Max(0f, y1 - y0);

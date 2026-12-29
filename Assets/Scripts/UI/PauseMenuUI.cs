@@ -401,6 +401,7 @@ namespace GameDevTV.RTS.UI
                 return;
             }
 
+            colony.AssignJobs(null);
             researchPickPending = false;
             CardDeckController.Instance?.ConsumeResearchCardFromHand();
             MainGameHUD.Instance?.ShowNote(new List<string>

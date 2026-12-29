@@ -189,6 +189,8 @@ namespace GameDevTV.RTS.MainGame
             var id = AgeOneResearchStep(c);
             if (id == MainGameResearchId.None) return "";
             string name = MainGameResearch.DisplayName(id);
+            string stall = c.ResearchStallLine();
+            if (stall.Length > 0) return stall;
             return c.Research.Active == id
                 ? $"Researching {name}. The Science Lab is working; advance time on the Globe (M)."
                 : $"Research {name} in the Science Lab (Open Research).";

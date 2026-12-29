@@ -18,7 +18,7 @@ namespace GameDevTV.RTS.UI
     {
         public static MainGameObjectiveBoxUI Instance { get; private set; }
 
-        public enum Action { None, GoToGlobe, BuildCard, ScanAnomaly, ContinueScan, ReturnToCamp, DropIntoCamp, OpenResearch, CloseGlobe, RestartReactor, AdvanceTime }
+        public enum Action { None, GoToGlobe, BuildCard, ScanAnomaly, ContinueScan, ReturnToCamp, DropIntoCamp, OpenResearch, CloseGlobe, RestartReactor, AdvanceTime, CableLab }
 
         public struct Model
         {
@@ -215,6 +215,14 @@ namespace GameDevTV.RTS.UI
             nextRefresh = Time.unscaledTime + 0.2f;
             model = prologue ? ComputePrologue(c, globe) : Compute(c, globe);
             if (!prologue) ApplyCrisis(c, globe, ref model);
+            if (!prologue && !globe && CrisisInBox(c))
+            {
+                string extra = c.CableNoticeGuideLine();
+                if (string.IsNullOrEmpty(extra) && c.ReactorNeedsCablesToColony() && !c.CableWorkPendingFor(MainGameBuildingId.Oxygen))
+                    extra = "CABLE: Right-click the Atmosphere Processor and choose Connect Power.";
+                if (c.NeedsGreenhouseForFood()) extra = (MainGameColony.StarvingGreenhouseLine + " " + extra).Trim();
+                if (!string.IsNullOrEmpty(extra)) { model.Line += "\n" + extra; model.Crisis = true; }
+            }
             int scram = c.ScramAwaitingRestart();
             if (scram >= 0 && !(globe && MainGamePlanetMapUI.Instance != null && MainGamePlanetMapUI.Instance.IsGeoscapeScanning)
                 && model.Act != Action.DropIntoCamp)
@@ -452,6 +460,7 @@ namespace GameDevTV.RTS.UI
             public bool GlobeGoal;
             public bool WaitGoal;
             public bool IronGuide;
+            public bool CableLab;
             public string Plain;
         }
 
@@ -556,6 +565,7 @@ namespace GameDevTV.RTS.UI
                 return m;
             }
 
+            if (t.CableLab) { m.Act = Action.CableLab; m.Button = "Cable Science Lab"; return m; }
             if (globe)
             {
                 if (t.NeedsMaterials && !shortMats)
@@ -654,6 +664,20 @@ namespace GameDevTV.RTS.UI
         {
             string name = MainGameResearch.DisplayName(id);
             bool active = c.Research != null && c.Research.Active == id;
+            // HGW-407 pass 6: say why research is stuck instead of claiming the lab is working.
+            string stall = c.ResearchStallLine();
+            if (stall.Length > 0)
+            {
+                int lab = c.UnpoweredLab();
+                if (c.LabNeedsCable())
+                    return new Task { Phase = phase, Name = "Power the Science Lab", CableLab = true, Plain = stall };
+                if (lab >= 0 && !c.CableWorkPending(lab) && !c.IsUnplugged(lab) && !c.PowerSwitchedOff(lab))
+                    return new Task { Phase = phase, Name = "Power the Science Lab", CardKey = "Windmill", Building = MainGameBuildingId.WindTurbine, NeedsMaterials = true, Plain = stall };
+                if (lab >= 0 && c.CableWorkPending(lab))
+                    return new Task { Phase = phase, Name = "Power the Science Lab", WaitGoal = true, Plain = stall + " Advance time on the Globe." };
+                if (active || lab >= 0)
+                    return new Task { Phase = phase, Name = "Research " + name, Plain = stall };
+            }
             return new Task { Phase = phase, Name = "Research " + name, Research = !active, WaitGoal = active,
                 Plain = active ? $"Researching {name} — advance time on the Globe" : $"Research {name} (Science Lab)" };
         }
@@ -795,6 +819,9 @@ namespace GameDevTV.RTS.UI
 
         // ── Actions ─────────────────────────────────────────────────────────────
 
+        public static RectTransform BoxRect =>
+            Instance != null && Instance.box != null && Instance.box.activeInHierarchy ? Instance.boxRt : null;
+
         public static RectTransform GuideActionRect =>
             Instance != null && Instance.actionBtn != null && Instance.actionBtn.gameObject.activeInHierarchy ? (RectTransform)Instance.actionBtn.transform : null;
 
@@ -837,6 +864,14 @@ namespace GameDevTV.RTS.UI
                 {
                     string done = c.RestartWaitingReactors();
                     if (!string.IsNullOrEmpty(done)) MainGameHUD.Instance?.PrependNote(done);
+                    MainGamePowerPanelUI.RefreshNow();
+                    break;
+                }
+                case Action.CableLab:
+                {
+                    string done = c.CableLab();
+                    if (!string.IsNullOrEmpty(done)) MainGameHUD.Instance?.PrependNote(done);
+                    MainGamePowerCableVisuals.Refresh(MainGameController.Instance);
                     MainGamePowerPanelUI.RefreshNow();
                     break;
                 }

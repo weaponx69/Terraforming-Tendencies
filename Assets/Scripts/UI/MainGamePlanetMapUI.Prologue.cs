@@ -19,6 +19,8 @@ namespace GameDevTV.RTS.UI
         bool pSearching, pShip, pCable, pMine, pStorm, pShuttle, pFound;
         MainGamePrologueGlobe.Survey pKind;
         int pScrams;
+        readonly Dictionary<int, MainGameBuildingId> pSiteIds = new();
+        string pShipName = "";
         readonly Dictionary<string, int> pAlerts = new();
 
         public bool PrologueSurveySelected => selectedAnomalyId == MainGamePrologueGlobe.PinId;
@@ -169,14 +171,38 @@ namespace GameDevTV.RTS.UI
             pKind = MainGamePrologueGlobe.Current(c);
             pFound = SurveyFound(c, pKind);
             pScrams = c.ScramsAwaitingRestartCount();
+            SnapshotBuilds(c);
             pAlerts.Clear();
             foreach (var a in c.ForecastAlerts()) pAlerts[a.Key] = a.Severity;
+        }
+
+        void SnapshotBuilds(MainGameColony c)
+        {
+            pSiteIds.Clear();
+            foreach (var s in c.Board.Sites) if (s != null) pSiteIds[s.Tile] = s.Id;
+            pShipName = c.HydroJobActive ? "Hydroponics Rack" : c.CrewQuartersJobActive ? "Crew Quarters" : "";
+        }
+
+        string FinishedBuildName(MainGameColony c)
+        {
+            var names = new List<string>();
+            foreach (var kv in pSiteIds)
+            {
+                bool still = false;
+                foreach (var s in c.Board.Sites) if (s != null && s.Tile == kv.Key) { still = true; break; }
+                if (!still && c.Board.At(kv.Key).Building == kv.Value) names.Add(MainGameData.Get(kv.Value).DisplayName);
+            }
+            if (pMine && !c.MaterialsMineUnderConstruction) names.Add("Deep-Core Mining Laser");
+            if (pShip && !c.ShipJobActive && pShipName.Length > 0) names.Add(pShipName);
+            if (names.Count == 0) return "Construction finished";
+            return names.Count == 1 ? names[0] + " finished" : names[0] + $" and {names.Count - 1} more finished";
         }
 
         static bool SurveyFound(MainGameColony c, MainGamePrologueGlobe.Survey k) => MainGamePrologueGlobe.Found(c, k);
 
         void UpdatePrologue(MainGameColony c)
         {
+            SyncScramBanner(c);
             var hud = MainGameHUD.Instance;
             // Anything that lives on the camp screen takes the player back there.
             if (!MainGamePrologueGlobe.Active || (hud != null && hud.BriefingPanelBlocking) || MainGameHUD.UpgradeScreenOpen
@@ -248,8 +274,12 @@ namespace GameDevTV.RTS.UI
             }
             if (c.Board.Sites.Count < pSites || (pMine && !c.MaterialsMineUnderConstruction) || (pShip && !c.ShipJobActive))
             {
-                PrologueEvent(MainGameGeoscapeEventKind.ProjectComplete, "BUILD COMPLETE", "Construction finished", NextLine(c));
-                return;
+                // HGW-407 pass 6: a side build finishing does not stop time when the player only has to wait.
+                if (!MainGameGuideSpotlight.PrologueOnlyWaiting(c))
+                {
+                    PrologueEvent(MainGameGeoscapeEventKind.ProjectComplete, "BUILD COMPLETE", FinishedBuildName(c), NextLine(c));
+                    return;
+                }
             }
             if (pCable && !c.CableJobActive && !pSearching && c.Board.Sites.Count == 0 && !c.MaterialsMineUnderConstruction)
             {
@@ -268,6 +298,7 @@ namespace GameDevTV.RTS.UI
                 return;
             }
             pSites = c.Board.Sites.Count; pCable = c.CableJobActive; pShip = c.ShipJobActive; pMine = c.MaterialsMineUnderConstruction;
+            SnapshotBuilds(c);
             if (Time.unscaledTime < nextPrologueCheck) return;
             nextPrologueCheck = Time.unscaledTime + 0.25f;
             foreach (var a in c.ForecastAlerts())

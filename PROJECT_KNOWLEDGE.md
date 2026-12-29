@@ -2931,3 +2931,11 @@ Display only: awards, goal order, unlocks and research locks unchanged. Slice 2 
 - **Layout and guide:** hand cards sit above the colony clock bar; the Prologue Objective Box button uses the guide's words; guide callouts stay below Globe event cards; guide highlights stay inside the screen.
 - **Beds and sickness card:** beds prompts account for a Habitat Dome being built or waiting for power. The sickness card offers a Waste Recycler only when the camp needs one.
 - **Not changed:** timelines, rates, balance numbers, research locks, spoken comms.
+
+### HGW-407 pass 6: camp timers on Globe time and clearer guidance — 2026-12-29
+- **Globe time:** reactor restarts, cord-crew cable jobs, repairs, ship fits, supply pod unloading, rest recovery, job assignment, event-card cooldowns, processing retargets, requested crew arrivals, vehicle repairs, radiation pauses, founding trips, rover recon and flood countdowns now advance on Globe time at their usual rates.
+- **Research:** starting research staffs the lab at once. If the Science Lab has no power, the Objective Box and guide say so and offer to cable it. PROJECTS says when research is already under way.
+- **Age I HUD:** the DO THIS bar stays hidden for all of Age I at the home camp; the Objective Box carries the CABLE line. The battery banner sits right of the Objective Box. Hand-card highlights stay above the clock bar, and guide callouts stay off the PROJECTS panel.
+- **Prologue events:** BUILD COMPLETE names the building and does not pause while the player only has to wait. The scram card updates once Restart Reactor is chosen. The storm card says a reactor can still shut down.
+- **Power routing card:** with spare power and a cable route ready, it asks only for cabling.
+- **Not changed:** timelines, rates, balance numbers, scram chance, research locks, spoken comms.

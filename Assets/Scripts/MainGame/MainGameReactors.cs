@@ -364,7 +364,7 @@ namespace GameDevTV.RTS.MainGame
 
         double NextScramRoll() => ScramRoll != null ? ScramRoll() : scramRng.NextDouble();
 
-        public void SettleReactors(List<string> log, bool crewWorking)
+        public void SettleReactors(List<string> log, bool crewWorking, bool restartsOnly = false)
         {
             // 1) Restart anything scrammed on an earlier shift (so an outage always costs at least one shift).
             foreach (var t in Board.Tiles)
@@ -401,6 +401,8 @@ namespace GameDevTV.RTS.MainGame
                     log?.Add($"{crew.Name} is restarting the {name} ({CycleDays(t.ScramLeft)} more day{(CycleDays(t.ScramLeft) == 1 ? "" : "s")}).");
                 }
             }
+
+            if (restartsOnly) return;
 
             // 2) Dust storms can foul a radiator: a rare, safe scram, at most once per reactor per storm.
             if (DustStormActive)

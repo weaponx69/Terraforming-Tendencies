@@ -428,7 +428,8 @@ namespace GameDevTV.RTS.MainGame
             var doneProjects = AdvancePlanetWorksYears(stepYears, log);
             float calWeeks = days / (float)DaysPerOldWeek;
             float workWeeks = stepYears * (MainGameWorksData.HoursPerYear / (float)HoursPerOldWeek) * (WorkHoursPerBuildWeek / (float)HoursPerOldWeek);
-            SettleTimeSkipRepairsAndSites(workWeeks, log, completedSites);
+            SettleTimeSkipRepairsAndSites(workWeeks, log, completedSites, repairs: !RealtimeClock);
+            AdvanceGeoscapeCamp(days, log); // HGW-407 pass 6: camp timers and crew jobs on Globe time
             SettleTimeSkipIndustry(calWeeks);
             SettleTimeSkipAutoConvoys(workWeeks);
             AdvanceSupplyConvoys();
@@ -439,6 +440,7 @@ namespace GameDevTV.RTS.MainGame
             {
                 WireResearchGate();
                 SyncLabResearch();
+                if (CountState(ColonistState.Researching) == 0 && AnyIdleSubstitute()) AssignJobs(null);
                 float rRate = StaffedResearchRate();
                 if (rRate > 0f)
                 {

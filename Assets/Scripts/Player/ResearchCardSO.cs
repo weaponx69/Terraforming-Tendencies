@@ -46,6 +46,7 @@ namespace GameDevTV.RTS.Player
                 return;
             }
 
+            c.AssignJobs(null);
             MainGameHUD.Instance?.ShowNote(new List<string>
             {
                 $"Research started: {MainGameResearch.DisplayName(pick)} ({MainGameResearch.PointsFor(pick)} research points)."

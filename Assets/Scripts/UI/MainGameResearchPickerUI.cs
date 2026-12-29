@@ -207,6 +207,8 @@ namespace GameDevTV.RTS.UI
                 hintLabel.text = canStart
                     ? $"Tap a project to begin. +{MainGameColony.PerDay(pts)} research pts/day — each staffed Scientist makes 1 point per {MainGameData.LabHoursPerResearchPoint:0} lab-hours (2 workdays). Time keeps running."
                     : $"In progress: {MainGameResearch.DisplayName(research.Active)} — {research.WeeksRemaining} pts left at +{MainGameColony.PerDay(pts)}/day";
+                string stall = colony != null ? colony.ResearchStallLine() : "";
+                if (!canStart && stall.Length > 0) hintLabel.text += ". " + stall;
                 if (!string.IsNullOrEmpty(feedback))
                     hintLabel.text = $"<b><color=#FFE08A>{feedback}</color></b>   {hintLabel.text}";
             }
@@ -265,6 +267,7 @@ namespace GameDevTV.RTS.UI
                 return;
             }
 
+            colony.AssignJobs(null); // HGW-407 pass 6: staff the lab now, not at the next midnight
             CardDeckController.Instance?.ConsumeResearchCardFromHand();
             string started = $"Research started: {MainGameResearch.DisplayName(id)} ({MainGameResearch.PointsFor(id)} research points).";
             feedback = started;

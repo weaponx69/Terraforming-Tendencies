@@ -1575,6 +1575,12 @@ namespace GameDevTV.RTS.MainGame
                 }
                 return $"Advance to {MainGameTechAge.AgeTitle(need)} first to research {name}.";
             }
+            // HGW-407 pass 6: once that research is under way, say so.
+            if (Research != null && Research.Active != MainGameResearchId.None && MainGameResearch.DisplayName(Research.Active) == name)
+            {
+                string stall = ResearchStallLine();
+                return stall.Length > 0 ? $"{name} research is stalled. {stall}" : $"{name} is being researched. Advance time on the Globe.";
+            }
             return $"Research {name} in the Science Lab first.";
         }
 
@@ -2382,7 +2388,7 @@ namespace GameDevTV.RTS.MainGame
         float skipWeekFrac;
 
         /// <summary>HGW-364: Advances approved repairs and active construction sites proportionally across a multi-year Time Skip.</summary>
-        void SettleTimeSkipRepairsAndSites(float equivWeeks, List<string> log, List<string> completedBuildings = null)
+        void SettleTimeSkipRepairsAndSites(float equivWeeks, List<string> log, List<string> completedBuildings = null, bool repairs = true)
         {
             if (equivWeeks <= 0f || PopulationTotal <= 0 || Board == null) return;
 
@@ -2390,7 +2396,7 @@ namespace GameDevTV.RTS.MainGame
             int repairedCount = 0;
             foreach (var t in Board.Tiles)
             {
-                if (!t.Broken || !t.RepairApproved) continue;
+                if (!repairs || !t.Broken || !t.RepairApproved) continue;
                 if (t.RepairLeft <= 0) t.RepairLeft = 1;
                 t.RepairLeft = Math.Max(0, t.RepairLeft - repairHours);
                 if (t.RepairLeft > 0) continue;

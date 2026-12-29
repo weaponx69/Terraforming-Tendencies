@@ -123,7 +123,7 @@ namespace GameDevTV.RTS.MainGame
                 string gap = g.WantedKw > avail ? $"{g.WantedKw - avail} kW short" : "too little left for the next load";
                 if (g.HasShip && ShipBatteryOnline && g.WantedKw > avail) gap += ", covered by the battery for now";
                 a.Why.Add($"<b>{name[g]}</b>: {avail} kW from generators vs {g.WantedKw} kW demand ({gap}). {(names.Count > 0 ? "No power: " + string.Join(", ", names) + ". " : "")}"
-                    + "Add a generator to this grid to cover it.");
+                    + (!g.HasShip && g.Generators.Count == 0 && totalShort <= 0 ? "Cable it to power." : "Add a generator to this grid to cover it."));
             }
             foreach (var s in surplus)
                 a.Why.Add(s.g.Consumers.Count == 0 && !s.g.HasShip

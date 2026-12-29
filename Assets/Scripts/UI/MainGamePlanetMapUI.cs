@@ -87,6 +87,7 @@ namespace GameDevTV.RTS.UI
         // 2026-12-19 UI fix: the project list scrolls; rows grow to fit their readable text.
         RectTransform projectsContent;
         GameObject projectsBox;
+        public RectTransform GuideProjectsPanel => projectsBox != null && projectsBox.activeInHierarchy ? (RectTransform)projectsBox.transform : null;
         const float ProjectsViewportTop = 240f;
         const float ProjectsViewportH = 592f;
         readonly List<Button> mapTimeSkipButtons = new();
@@ -2488,8 +2489,21 @@ namespace GameDevTV.RTS.UI
             StartGeoscapeScan();
         }
 
+        /// <summary>HGW-407 pass 6: the scram card follows the player's Restart Reactor choice.</summary>
+        void SyncScramBanner(MainGameColony c)
+        {
+            if (c == null || !EventBannerVisible || activeGeoscapeEvent.Header != "REACTOR SCRAMMED") return;
+            if (c.ScramsAwaitingRestartCount() > 0) return;
+            activeGeoscapeEvent.Header = "RESTART APPROVED";
+            activeGeoscapeEvent.Kind = MainGameGeoscapeEventKind.Milestone;
+            activeGeoscapeEvent.Detail = "An Engineer will restart it. Keep advancing time.";
+            ShowGeoscapeEventBanner(activeGeoscapeEvent);
+            if (prologueMode && eventResumeBtnLabel != null) eventResumeBtnLabel.text = "Keep Advancing";
+        }
+
         void TickGeoscape(MainGameColony c)
         {
+            SyncScramBanner(c);
             TickGeoscapeToast(c);
             if (!geoscapeScanning) return;
             string scanBefore = c.ActiveGlobeScanId ?? "";

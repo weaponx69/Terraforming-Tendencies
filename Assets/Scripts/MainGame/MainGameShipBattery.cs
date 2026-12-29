@@ -298,8 +298,8 @@ namespace GameDevTV.RTS.MainGame
             int days = CycleDays(Board.At(idx).ScramLeft);
             string extra = sum.ScrammedReactors.Count > 1 ? $" (+{sum.ScrammedReactors.Count - 1} more)" : "";
             if (ScramAwaitingRestart() >= 0)
-                return $"REACTOR SCRAMMED: {name}{extra} shut down in dust storm (0 kW) — choose Restart Reactor.";
-            return $"REACTOR SCRAMMED: {name}{extra} shut down in dust storm (0 kW) — Engineer restarting (~{days}d).";
+                return $"REACTOR SCRAMMED: {name}{extra} (0 kW). Choose Restart Reactor.";
+            return $"REACTOR SCRAMMED: {name}{extra} (0 kW). Restarting (~{days}d).";
         }
 
         /// <summary>"30 kW supply / 46 kW use" for the Starship's grid, plus unconnected/scrammed generator status.</summary>
@@ -929,7 +929,7 @@ namespace GameDevTV.RTS.MainGame
                 case 4:
                     return "Keep the processor on Kilopower or a Windmill; Solar and the ship battery go dark in the storm.";
                 default:
-                    if (PowerBesideOxygen()) return ProjectedLoadKw() > ProjectedSupplyKw() - GeneratorKwUnderConstruction() || GetPowerSummary().ColonyShortKw > 0 ? "" : "Processor has storm-proof power.";
+                    if (PowerBesideOxygen()) return ProjectedLoadKw() > ProjectedSupplyKw() - GeneratorKwUnderConstruction() || GetPowerSummary().ColonyShortKw > 0 ? "" : "Processor has power for the storm. A reactor can still shut down.";
                     return DustStormActive
                         ? "Storm: Solar and the ship battery are dark. Put the processor on Kilopower or a Windmill."
                         : "Put the processor on Kilopower or a Windmill before the storm.";

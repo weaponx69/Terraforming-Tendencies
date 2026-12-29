@@ -430,6 +430,39 @@ namespace GameDevTV.RTS.UI
                 float maxCentre = canvasW - 170f - brt.sizeDelta.x * 0.5f; // keep clear of the Details button
                 x = Mathf.Max(0f, Mathf.Min(want - canvasW * 0.5f, maxCentre - canvasW * 0.5f));
             }
+            // HGW-407 pass 6: sit to the right of the Objective Box, narrowing if needed.
+            var ob = MainGameObjectiveBoxUI.BoxRect;
+            var parent = brt.parent as RectTransform;
+            if (ob != null && parent != null && !MainGamePlanetMapUI.IsShowing)
+            {
+                var cv = parent.GetComponentInParent<Canvas>();
+                float k = cv != null && cv.scaleFactor > 0f ? cv.scaleFactor : 1f;
+                var oc = new Vector3[4];
+                ob.GetWorldCorners(oc);
+                var pc = new Vector3[4];
+                parent.GetWorldCorners(pc);
+                float left = (oc[2].x - pc[0].x) / k + 12f;
+                float pw = parent.rect.width;
+                float right = pw - 260f; // Menu and Cargo Pod buttons
+                float baseW = lastBatteryShowLvl > 0 ? 900f : 620f;
+                float w = Mathf.Clamp(right - left, 360f, baseW);
+                if (!Mathf.Approximately(brt.sizeDelta.x, w))
+                {
+                    float pref = batteryText.GetPreferredValues(batteryText.text, w - 20f, 0f).y + 10f;
+                    brt.sizeDelta = new Vector2(w, Mathf.Max(lastBatteryShowLvl > 0 ? 56f : 34f, pref));
+                }
+                float centre = Mathf.Max(pw * 0.5f + x, left + w * 0.5f);
+                x = centre - pw * 0.5f;
+            }
+            else
+            {
+                float baseW = lastBatteryShowLvl > 0 ? 900f : 620f;
+                if (!Mathf.Approximately(brt.sizeDelta.x, baseW))
+                {
+                    float pref = batteryText.GetPreferredValues(batteryText.text, baseW - 20f, 0f).y + 10f;
+                    brt.sizeDelta = new Vector2(baseW, Mathf.Max(lastBatteryShowLvl > 0 ? 56f : 34f, pref));
+                }
+            }
             if (!Mathf.Approximately(brt.anchoredPosition.x, x)) brt.anchoredPosition = new Vector2(x, brt.anchoredPosition.y);
         }
 
@@ -1083,6 +1116,8 @@ namespace GameDevTV.RTS.UI
                         // HGW-407 pass 5: a live Age I crisis is shown in the Objective Box.
                         if (!hintInObjectiveBox && MainGameObjectiveBoxUI.CrisisInBox(colony) && colony.GetGlobalNextAction().IsCrisis)
                             hintInObjectiveBox = true;
+                        // HGW-407 pass 6: the Objective Box is the only instruction in Age I; it carries the CABLE line.
+                        if (MainGameObjectiveBoxUI.CrisisInBox(colony)) hintInObjectiveBox = true;
                     }
                 }
             }

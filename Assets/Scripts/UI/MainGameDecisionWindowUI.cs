@@ -262,7 +262,10 @@ namespace GameDevTV.RTS.UI
                 });
             }
             // Power generation choices from the old battery-drain card (card placement only; research locks unchanged).
-            if (col != null)
+            // HGW-407 pass 6: with spare power and a cable route ready, cabling is the fix.
+            bool cableOnly = has && routeGen == MainGameBuildingId.None && col.GetPowerSummary().ColonyShortKw <= 0
+                && !(col.BestPowerRouteButtonLabel(routingWindowFocus) ?? "").StartsWith("Apply Best Route: Add ");
+            if (col != null && !cableOnly)
             {
                 int room = choiceButtons.Length - 1; // leave CLOSE
                 void Gen(MainGameBuildingId id, string search, string display, string label, string caption)
@@ -1733,12 +1736,12 @@ namespace GameDevTV.RTS.UI
             {
                 kickerText.text = "STORM WATCH";
                 bodyText.text = MainGameUiText.SanitizeForTmp(
-                    "Commander, a planetary dust front is rolling across the basin. Solar arrays will go dark, but our storm-proof power covers the camp.\n\n"
-                    + "The crew is ready to ride it out.");
+                    "Commander, a planetary dust front is rolling across the basin. Solar arrays will go dark, but our other power should cover the camp.\n\n"
+                    + "A reactor can still shut down in the dust. If one does, choose Restart Reactor.");
                 choices.Add(new ChoiceSpec
                 {
                     Label = "READY FOR THE STORM: RIDE IT OUT",
-                    Caption = "Closes this card. Your storm-proof power covers the camp.",
+                    Caption = "Closes this card. Your power should cover the camp.",
                     Interactable = true,
                     IsPrimary = true,
                     OnClick = () =>
@@ -1788,7 +1791,7 @@ namespace GameDevTV.RTS.UI
                 Label = "RIDE IT OUT ON CURRENT GRID",
                 Caption = stormKw < demandKw
                     ? $"Your grid will be {demandKw - stormKw} kW short in the storm; buildings may lose power."
-                    : "Your storm-proof power covers the camp.",
+                    : "Your power should cover the camp.",
                 Interactable = true,
                 IsDeferWarning = true,
                 OnClick = () =>
