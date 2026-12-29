@@ -207,7 +207,7 @@ namespace GameDevTV.RTS.MainGame
         public bool TryGetAgeOneCrisis(out AgeOneCrisis cr)
         {
             cr = new AgeOneCrisis { RemoteSector = -1 };
-            if (!TerraformChapterActive || ContractCancelled || CurrentEra != MarsEra.FrontierLanding || ActiveCampIndex != 0) return false;
+            if (!TerraformChapterActive || ContractCancelled || (CurrentEra != MarsEra.FrontierLanding && CriticalMission == null) || ActiveCampIndex != 0) return false;
             var ga = GetGlobalNextAction();
             if (!ga.HasAction || !ga.IsCrisis) return false;
             string label = ga.ShortLabel ?? "";
@@ -275,6 +275,8 @@ namespace GameDevTV.RTS.MainGame
                     cr.Line = $"Satisfaction is low ({Satisfaction}%). Build a Habitat Dome for more beds.";
                     cr.CardKey = "Modular Habitat Dome"; cr.Button = "Build Habitat Dome"; cr.Actionable = true;
                 }
+                else if (AgeEventsOn && DistrictCrowdingLevel > 0)
+                    cr.Line = $"Satisfaction is low ({Satisfaction}%): open a district or keep advancing.";
                 else cr.Line = $"Satisfaction is low ({Satisfaction}%): {body.Substring(body.IndexOf('—') + 1).Trim().TrimEnd('.')}.";
                 return true;
             }

@@ -17,7 +17,9 @@ namespace GameDevTV.RTS.MainGame
         Repair,
         Cable,
         HomeCamp,
-        Materials
+        Materials,
+        Hopper,
+        Visit
     }
 
     public struct MainGameMissionGuide
@@ -34,6 +36,8 @@ namespace GameDevTV.RTS.MainGame
         public string StepId;
         public int StepIndex;
         public int Phase;
+        /// <summary>Suggested fast-forward speed for a wait, as an index into FastSpeeds + 1; 0 = none.</summary>
+        public int Speed;
     }
 
     public sealed class MainGameMissionStepDef
@@ -104,10 +108,14 @@ namespace GameDevTV.RTS.MainGame
                 Phases = new[] { "Stabilize Camp", "Start Warming", "Outpost Network" },
                 Steps = MainGameAgeOneMission.Steps()
             },
-            new MainGameCriticalMissionDef { Era = MarsEra.IndustrialOutposts, Title = "Thicken the Air", DeadlineYear = MainGameEraData.EraDeadlineYear(MarsEra.AtmosphericDawn) },
-            new MainGameCriticalMissionDef { Era = MarsEra.AtmosphericDawn, Title = "Thaw and Seed", DeadlineYear = MainGameEraData.EraDeadlineYear(MarsEra.GreenFrontier) },
-            new MainGameCriticalMissionDef { Era = MarsEra.GreenFrontier, Title = "Breathable Air", DeadlineYear = MainGameEraData.EraDeadlineYear(MarsEra.LivingWorld) },
-            new MainGameCriticalMissionDef { Era = MarsEra.LivingWorld, Title = "A Living Planet", DeadlineYear = 0 }
+            Later(MarsEra.IndustrialOutposts, "Thicken the Air", MainGameEraData.EraDeadlineYear(MarsEra.AtmosphericDawn),
+                new[] { "Reach the Pole", "Release Polar CO2", "Grow the Colony" }, MainGameLaterAgeMissions.AgeTwo),
+            Later(MarsEra.AtmosphericDawn, "Thaw and Seed", MainGameEraData.EraDeadlineYear(MarsEra.GreenFrontier),
+                new[] { "Thaw Mars", "Seed Life", "First Plants" }, MainGameLaterAgeMissions.AgeThree),
+            Later(MarsEra.GreenFrontier, MainGameRealisticPlanetData.Enabled ? "Green Mars" : "Breathable Air", MainGameEraData.EraDeadlineYear(MarsEra.LivingWorld),
+                new[] { "Plants 50%", "Oxygen 2 kPa", "Grow Population" }, MainGameLaterAgeMissions.AgeFour),
+            Later(MarsEra.LivingWorld, "A Living Planet", 0,
+                new[] { "Climate & Land", "Breathable Air", "Living Planet" }, MainGameLaterAgeMissions.AgeFive)
         };
 
         public static readonly MainGameSideMissionDef[] Side =
@@ -119,6 +127,13 @@ namespace GameDevTV.RTS.MainGame
             new MainGameSideMissionDef { Id = "regolith_burial", Era = MarsEra.FrontierLanding, Title = "Bury Us Under the Regolith", HelpsStep = "population",
                 Reward = "No more cosmic-ray sickness", FailCost = "Sickness and slower growth", MaterialsCost = 8 }
         };
+
+        static MainGameCriticalMissionDef Later(MarsEra era, string title, int deadline, string[] phases, Func<MainGameMissionStepDef[]> steps)
+        {
+            bool on = MainGameRealisticPlanetData.Enabled;
+            return new MainGameCriticalMissionDef { Era = era, Title = title, DeadlineYear = deadline, Armed = on, Phases = phases,
+                Steps = on ? steps() : Array.Empty<MainGameMissionStepDef>() };
+        }
 
         public static MainGameCriticalMissionDef For(MarsEra era)
         {
@@ -202,6 +217,7 @@ namespace GameDevTV.RTS.MainGame
         {
             var m = CriticalMission;
             if (m == null) return default;
+            if (m.Era != MarsEra.FrontierLanding) return MainGameLaterAgeMissions.Next(this, m);
             for (int i = 0; i < m.Steps.Length; i++)
             {
                 var s = m.Steps[i];
@@ -369,6 +385,7 @@ namespace GameDevTV.RTS.MainGame
             if (g.Act == MainGameMissionAct.Build) return Math.Max(0, PlacementCost(g.Building));
             if (g.Act == MainGameMissionAct.Project) return MainGameWorksData.Def(g.Project).Cost;
             if (g.Act == MainGameMissionAct.Rover) return MainGameMobilityData.RoverMaterialsCost;
+            if (g.Act == MainGameMissionAct.Hopper) return MainGameMobilityData.HopperMaterialsCost;
             if (g.Act == MainGameMissionAct.Sector) return MainGamePlanetData.CampMaterialsCost;
             return g.Cost;
         }
@@ -402,6 +419,9 @@ namespace GameDevTV.RTS.MainGame
         // ── Safeguard helpers ──
 
         public int MissionIdleCrew => CampVolunteers().Count;
+        public int MissionPolarCamps => FoundedPolarCamps(false);
+        public bool MissionNextToCamp(int index) => IsNextToFoundedSector(index);
+        public bool MissionFoodFor(int people) => FoodRunwayFor(people);
         public int MissionSpareIce => Math.Max(0, IceStock - IceReservedForAir());
 
         /// <summary>A finished building of this kind that is broken or dark, when none of its kind works; else -1.</summary>

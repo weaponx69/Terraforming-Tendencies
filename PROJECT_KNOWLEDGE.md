@@ -3052,10 +3052,17 @@ Display only: awards, goal order, unlocks and research locks unchanged. Slice 2 
 - **Time controls:** 1 and 10 yr/s from Age I, 100 yr/s from Age IV, 1,000 yr/s in Age V. Planet Map skips are +1/+5/+10/+25 in Ages I-III, +10/+25/+50/+100 in Age IV and +50/+100/+500/+1,000 in Age V; the timeline HUD shows the top three.
 - **Saves:** model save version 2. Version-1 saves keep their gases and cover, gain the new reservoirs, get the new thermostat and O2 target, restart the Age clock and remap the ladder. Saves that already have plants are credited with diatoms.
 
+### Stage 8 built (HGW-409): Age II-V critical missions and guidance
+- **Missions:** Age II Thicken the Air (Reach the Pole, Release Polar CO2, Grow the Colony), Age III Thaw and Seed (Thaw Mars, Seed Life, First Plants), Age IV Green Mars (Plants 50%, Oxygen 2 kPa, Grow Population) and Age V A Living Planet (Climate & Land, Breathable Air, Living Planet). Steps live in MainGameLaterAgeMissions.cs and are armed with the realistic planet model.
+- **Objective Box:** names the one next concrete action in every Age, including research prerequisites, vehicles, fuel, camp founding, projects, Mars Pop and institution requirements, and the 48-crew win requirement. At an outpost it sends the player back to Landing Basin for home actions. Open play and research locks are unchanged.
+- **Fast-forward:** when only waiting remains, the box shows the time left and a Fast-forward button that picks a suitable Globe speed.
+- **Safeguards:** Lowland levee before Hellas floods, warming repair in Age II, a second polar station or Oxygen Works when behind the deadline, more housing capacity, and beds or food for crew.
+- **Long-step fixes:** one-off Materials spending and auto-convoy food transfers no longer count as daily drain; Landing Basin's food surplus keeps outposts fed during fast-forward when transport exists; the housing and outpost warnings now fire during long steps, before Satisfaction is lost.
+- **Globe seas:** smoother sea edges.
+
 ### Still to build
 - A custom Oxygen Works visual, an ammonia import project, and updating the older automated tests that still expect the old planet meters.
-- Smoother Globe sea edges.
-- Age II-V steps and guidance, then thaw wear, round events and petitions as quiet build-ups.
+- Thaw wear, round events and petitions as quiet build-ups.
 
 ### The idea
 

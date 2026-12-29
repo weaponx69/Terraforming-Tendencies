@@ -103,6 +103,7 @@ namespace GameDevTV.RTS.MainGame
             if (amount <= 0) return true;
             if (GetStock(id) < amount) return false;
             stocks[id] = GetStock(id) - amount;
+            if (longStepSampling && id == MainGameResourceId.Minerals) longSampledMaterialSpend += amount;
             return true;
         }
 

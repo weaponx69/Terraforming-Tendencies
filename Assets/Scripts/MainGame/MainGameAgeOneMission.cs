@@ -10,7 +10,7 @@ namespace GameDevTV.RTS.MainGame
         public const float AirGoal = 0.015f;
         public const int MinGhgFactories = 3;
 
-        static bool R(MainGameColony c, MainGameResearchId id) => c.Research != null && c.Research.IsUnlocked(id);
+        internal static bool R(MainGameColony c, MainGameResearchId id) => c.Research != null && c.Research.IsUnlocked(id);
         static bool Has(MainGameColony c, MainGameBuildingId id) => c.IsBuiltOrBuilding(id);
         static bool Warmed(MainGameColony c) => c.PlanetTemperature >= WarmGoal;
         static bool Mining(MainGameColony c) => c.FoundedMiningCamps(false) > 0;
@@ -18,7 +18,7 @@ namespace GameDevTV.RTS.MainGame
 
         public static bool IsGlobal(string id) => id == "warm" || id == "bake";
 
-        static MainGameMissionStepDef Step(string id, string title, int phase, Func<MainGameColony, bool> done, Func<MainGameColony, MainGameMissionGuide> guide) =>
+        internal static MainGameMissionStepDef Step(string id, string title, int phase, Func<MainGameColony, bool> done, Func<MainGameColony, MainGameMissionGuide> guide) =>
             new MainGameMissionStepDef { Id = id, Title = title, Phase = phase, Done = done, Guide = guide };
 
         public static MainGameMissionStepDef[] Steps() => new[]
@@ -59,9 +59,9 @@ namespace GameDevTV.RTS.MainGame
 
         // ── Guide builders ──
 
-        static MainGameMissionGuide Wait(string text) => new MainGameMissionGuide { Act = MainGameMissionAct.Wait, Text = text };
+        internal static MainGameMissionGuide Wait(string text) => new MainGameMissionGuide { Act = MainGameMissionAct.Wait, Text = text };
 
-        static MainGameMissionGuide Research(MainGameResearchId id, MainGameColony c)
+        internal static MainGameMissionGuide Research(MainGameResearchId id, MainGameColony c)
         {
             var now = c.MissionResearchPath(id);
             string name = MainGameResearch.DisplayName(now);
@@ -86,7 +86,7 @@ namespace GameDevTV.RTS.MainGame
         static MainGameMissionGuide Power(MainGameColony c, MainGameBuildingId g, string text) =>
             new MainGameMissionGuide { Act = MainGameMissionAct.Build, Building = g, CardKey = GenKey(g), Text = text };
 
-        static MainGameMissionGuide Build(MainGameColony c, MainGameBuildingId id, string key, string text, bool checkPower = true)
+        internal static MainGameMissionGuide Build(MainGameColony c, MainGameBuildingId id, string key, string text, bool checkPower = true)
         {
             var req = MainGameColony.RequiredResearchForBuilding(id);
             if (req != MainGameResearchId.None && req != MainGameResearchId.ScienceLab && !R(c, req) && !c.Unlocked.Contains(id)) return Research(req, c);
@@ -109,7 +109,7 @@ namespace GameDevTV.RTS.MainGame
         }
 
         /// <summary>Repair, cable or power an offline key building. False when it is fine.</summary>
-        static bool Fix(MainGameColony c, MainGameBuildingId id, out MainGameMissionGuide g, bool any = false)
+        internal static bool Fix(MainGameColony c, MainGameBuildingId id, out MainGameMissionGuide g, bool any = false)
         {
             g = default;
             int t = c.MissionOfflineBuilding(id, any);
@@ -144,7 +144,7 @@ namespace GameDevTV.RTS.MainGame
             return true;
         }
 
-        static MainGameMissionGuide Materials(MainGameColony c, int cost, string what)
+        internal static MainGameMissionGuide Materials(MainGameColony c, int cost, string what)
         {
             int have = c.GetStock(MainGameResourceId.Minerals);
             return new MainGameMissionGuide { Act = MainGameMissionAct.Materials, Cost = cost, CardKey = what,
@@ -153,7 +153,7 @@ namespace GameDevTV.RTS.MainGame
 
         // ── Steps ──
 
-        static MainGameMissionGuide Independence(MainGameColony c)
+        internal static MainGameMissionGuide Independence(MainGameColony c)
         {
             int p = MainGameEarthDependence.DependencePercent(c);
             int days = c.DependenceContractAtRisk ? Math.Max(1, c.DependenceGraceLeft) * 7 : c.DependenceWeeksToDeadline * 7;

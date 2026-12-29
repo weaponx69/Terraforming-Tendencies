@@ -480,7 +480,14 @@ namespace GameDevTV.RTS.MainGame
             int foundedCamps = 0;
             foreach (var s in planetSectors) if (s.Founded) foundedCamps++;
 
-            // Carrying capacity scales realistically with terraforming progress & infrastructure.
+            double cap = PlanetaryCapacity(foundedCamps);
+            AdvancePlanetaryGrowth(dtYears, bits, log, foundedCamps, cap);
+        }
+
+        /// <summary>Carrying capacity scales realistically with terraforming progress & infrastructure.</summary>
+        public double PlanetaryCapacity(int foundedCamps = -1)
+        {
+            if (foundedCamps < 0) { foundedCamps = 0; foreach (var s in planetSectors) if (s.Founded) foundedCamps++; }
             double cap = 40.0 + foundedCamps * 60.0 + TotalBeds() * 4.0;
             if (CurrentEra >= MarsEra.IndustrialOutposts) cap = Math.Max(cap, 450.0 + foundedCamps * 250.0);
             if ((MainGameRealisticPlanetData.Enabled ? realisticPlanet.Pressure >= MainGameRealisticPlanetData.AgeTwoPressure : PlanetAtmosphere >= MainGameWorksData.ArmstrongAtm || PlanetTemperature >= -25f) || CurrentEra >= MarsEra.AtmosphericDawn)
@@ -490,6 +497,11 @@ namespace GameDevTV.RTS.MainGame
             if ((MainGameRealisticPlanetData.Enabled ? realisticPlanet.S.o2 >= MainGameRealisticPlanetData.AgeFourO2 : PlanetOxygen >= MainGameWorksData.BreathableOxygen) || LivingPlanetWon || CurrentEra >= MarsEra.LivingWorld)
                 cap = Math.Max(cap, 10_000_000.0);
             if (MainGameRealisticPlanetData.Enabled) cap += realisticPlanet.DomesFilled * MainGameRealisticPlanetData.DomePopulation;
+            return cap;
+        }
+
+        void AdvancePlanetaryGrowth(float dtYears, List<string> bits, List<string> log, int foundedCamps, double cap)
+        {
 
             // Base realistic compound growth rate: ~4-9%/yr in frontier/boom eras (immigration + Mars-born), tapering cleanly as pop approaches cap.
             double baseRate = CurrentEra switch
@@ -705,7 +717,7 @@ namespace GameDevTV.RTS.MainGame
             return founded;
         }
 
-        bool HasInstitution(MartianInstitutionFlags f) => (UnlockedInstitutions & f) != 0;
+        public bool HasInstitution(MartianInstitutionFlags f) => (UnlockedInstitutions & f) != 0;
 
         /// <summary>Hard AND gate: every requirement for entering <paramref name="era"/> must be met. Eras never regress.</summary>
         /// <summary>True when at least one Greenhouse Gas Factory or Remote Warming Rig is built and online across any camp.</summary>

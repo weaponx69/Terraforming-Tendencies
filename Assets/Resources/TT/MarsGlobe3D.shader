@@ -207,8 +207,17 @@ Shader "Hidden/TT/MarsGlobe3D"
                 {
                     // Realistic model: sea level matches the actual share of Mars under water.
                     seaLevel = _SeaLevel;
-                    waterDepth = saturate((seaLevel - elev) / 0.012);
-                    oceanMask = smoothstep(-0.0008, 0.0008, seaLevel - elev);
+                    // Smooth the quantized elevation so coastlines are soft instead of blocky.
+                    float seaElev = elev * 2.0;
+                    float2 o = float2(1.5 / 512.0, 1.5 / 256.0);
+                    seaElev += tex2D(_HeightTex, float2(frac(u + o.x), v)).r + tex2D(_HeightTex, float2(frac(u - o.x), v)).r;
+                    seaElev += tex2D(_HeightTex, float2(u, saturate(v + o.y))).r + tex2D(_HeightTex, float2(u, saturate(v - o.y))).r;
+                    seaElev += tex2D(_HeightTex, float2(frac(u + o.x), saturate(v + o.y))).r + tex2D(_HeightTex, float2(frac(u - o.x), saturate(v - o.y))).r;
+                    seaElev += tex2D(_HeightTex, float2(frac(u + o.x), saturate(v - o.y))).r + tex2D(_HeightTex, float2(frac(u - o.x), saturate(v + o.y))).r;
+                    seaElev *= 0.1;
+                    float edge = 0.0015;
+                    waterDepth = saturate((seaLevel - seaElev) / 0.012);
+                    oceanMask = smoothstep(-edge, edge, seaLevel - seaElev);
                 }
 
                 float3 deepOcean = float3(0.04, 0.16, 0.36);

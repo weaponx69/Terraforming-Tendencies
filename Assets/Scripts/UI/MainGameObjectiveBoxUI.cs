@@ -489,7 +489,7 @@ namespace GameDevTV.RTS.UI
         /// <summary>HGW-407 pass 5: Age I crises show here instead of on a second DO THIS bar.</summary>
         public static bool CrisisInBox(MainGameColony c) =>
             c != null && MainGamePlanetMapUI.CleanGlobe && !MainGameSpectate.IsActive
-            && c.TerraformChapterActive && c.CurrentEra == MarsEra.FrontierLanding && c.ActiveCampIndex == 0;
+            && c.TerraformChapterActive && (c.CurrentEra == MarsEra.FrontierLanding || c.CriticalMission != null) && c.ActiveCampIndex == 0;
 
         public static bool ShowsTrouble => Instance != null && Instance.model.Act == Action.DropIntoCamp && (Instance.model.Line ?? "").Contains("TROUBLE");
 
@@ -571,7 +571,7 @@ namespace GameDevTV.RTS.UI
             switch (c.CurrentEra)
             {
                 case MarsEra.FrontierLanding: t = AgeOne(c, m); break;
-                default: t = LaterAge(c, m); break;
+                default: t = c.CriticalMission != null ? AgeOne(c, m) : LaterAge(c, m); break;
             }
             if (c.CriticalMission != null) { m.Mission = true; m.Guide = c.CriticalNextStep(); }
             if (RoverPending(c))
@@ -670,7 +670,8 @@ namespace GameDevTV.RTS.UI
                 if (onGlobe && scanning) { m.Act = Action.None; m.Button = ""; return m; }
                 if (onGlobe && !globe) { m.Act = Action.GoToGlobe; m.Button = "Go to Globe"; return m; }
                 if (globe && t.MissionAct == Action.MissionRover) { m.Act = Action.None; m.Button = ""; return m; }
-                if (globe && t.MissionAct == Action.MissionSector && map != null && map.GuideSelected == m.Guide.Sector && map.GuideFoundButton != null) { m.Act = Action.None; m.Button = ""; return m; }
+                if (globe && m.Guide.Act == MainGameMissionAct.Hopper && map != null && map.GuideBuildHopperButton != null) { m.Act = Action.None; m.Button = ""; return m; }
+                if (globe && t.MissionAct == Action.MissionSector && m.Guide.Act != MainGameMissionAct.Hopper && map != null && map.GuideSelected == m.Guide.Sector && map.GuideFoundButton != null) { m.Act = Action.None; m.Button = ""; return m; }
                 m.Act = t.MissionAct; m.Button = t.MissionButton; m.Sector = m.Guide.Sector; return m;
             }
             if (globe)
@@ -694,6 +695,8 @@ namespace GameDevTV.RTS.UI
                 else if (t.WaitGoal)
                 {
                     m.Act = Action.AdvanceTime; m.Button = "Advance Time";
+                    if (m.Mission && m.Guide.Speed > 0 && MainGameLongStepData.Enabled)
+                        m.Button = "Fast-forward";
                 }
                 else if (shortMats || t.GlobeGoal)
                 {
@@ -727,7 +730,7 @@ namespace GameDevTV.RTS.UI
             for (int i = 0; i < 3; i++)
             {
                 m.Phases[i] = cm.Phases[i];
-                m.PhaseDone[i] = c.ActiveCampIndex == 0 && c.CriticalPhaseDone(i);
+                m.PhaseDone[i] = (c.ActiveCampIndex == 0 || cm.Era != MarsEra.FrontierLanding) && c.CriticalPhaseDone(i);
             }
             var g = c.CriticalNextStep();
             int ph = g.Phase;
@@ -752,6 +755,10 @@ namespace GameDevTV.RTS.UI
                     return new Task { Phase = ph, Name = g.Text, Plain = g.Text, GlobeGoal = true, WaitGoal = true };
                 case MainGameMissionAct.Rover:
                     return new Task { Phase = ph, Name = g.Text, Plain = g.Text, MissionAct = Action.MissionRover, MissionButton = "Build Rover" };
+                case MainGameMissionAct.Hopper:
+                    return new Task { Phase = ph, Name = g.Text, Plain = g.Text, MissionAct = Action.MissionSector, MissionButton = "Show Hopper" };
+                case MainGameMissionAct.Visit:
+                    return new Task { Phase = ph, Name = g.Text, Plain = g.Text, MissionAct = Action.DropIntoCamp, MissionButton = "Go to " + c.PlanetSectors[g.Sector].Def.Name };
                 case MainGameMissionAct.Sector:
                     return new Task { Phase = ph, Name = g.Text, Plain = g.Text, MissionAct = Action.MissionSector, MissionButton = "Show " + c.PlanetSectors[g.Sector].Def.Name };
                 case MainGameMissionAct.Project:
@@ -1062,6 +1069,7 @@ namespace GameDevTV.RTS.UI
                     break;
                 }
                 case Action.AdvanceTime:
+                    if (map != null && model.Mission && model.Guide.Speed > 0) map.GuideFastForward(model.Guide.Speed - 1);
                     map?.StartGeoscapeScan();
                     break;
                 case Action.MissionRover:

@@ -170,7 +170,7 @@ namespace GameDevTV.RTS.MainGame
         public static MainGameResearchId AgeOneResearchStep(MainGameColony c)
         {
             if (c == null || !c.TerraformChapterActive || c.ContractCancelled || c.Research == null) return MainGameResearchId.None;
-            if (c.CurrentEra != MarsEra.FrontierLanding) return MainGameResearchId.None;
+            if (c.CurrentEra != MarsEra.FrontierLanding && c.CriticalMission == null) return MainGameResearchId.None;
             if (c.CriticalMission != null)
             {
                 var step = c.CriticalNextStep();

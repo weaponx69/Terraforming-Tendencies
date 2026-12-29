@@ -688,6 +688,7 @@ namespace GameDevTV.RTS.MainGame
 
         void EvaluateRemoteSiteTriggers()
         {
+            if (inLongAdvance && RealtimeClock) KeepOutpostsFed();
             for (int i = 0; i < PlanetSectors.Count; i++)
             {
                 if (i == ActiveCampIndex) continue;

@@ -437,6 +437,7 @@ namespace GameDevTV.RTS.MainGame
             if ((!RealtimeClock || Board == null) && longStepping) SettleTimeSkipIndustry(Mathf.Min(calWeeks, 52f));
             else if (!RealtimeClock || Board == null) SettleTimeSkipIndustry(calWeeks); // else AdvanceGeoscapeCamp runs the colony's own production
             SettleTimeSkipAutoConvoys(longStepping ? Mathf.Min(workWeeks, 52f) : workWeeks);
+            if (inLongAdvance && !longStepping && RealtimeClock) KeepOutpostsFed();
             AdvanceSupplyConvoys();
 
             // Advance Science Lab research proportionally (never touching research locks).

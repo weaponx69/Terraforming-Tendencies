@@ -215,6 +215,8 @@ namespace GameDevTV.RTS.MainGame
             }
 
             if (LivingPlanetWon || Satisfaction <= 0) return;
+            // The Age's one housing warning comes before any Satisfaction is lost.
+            if (longStepping && AgeEventsOn && !cardFlow.ageCrowdWarned) return;
             if (longStepping || longStepSampling || AgeEventsOn)
             {
                 // Long steps: overcrowding settles Satisfaction down to a floor instead of ending the run unseen.

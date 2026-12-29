@@ -172,6 +172,7 @@ namespace GameDevTV.RTS.MainGame
         double longStepGrowth = MainGameLongStepData.ProbeStepYears;
         bool longStepping;
         bool longStepSampling;
+        int longSampledMaterialSpend, longSampledFoodSent;
         int longStepDailyRun;
         bool longStepUpkeepWarned;
         bool longStepCrowdWarned;
@@ -186,7 +187,15 @@ namespace GameDevTV.RTS.MainGame
         public bool AdvanceGeoscapeLong(double days, out MainGameGeoscapeEvent pauseEvent) =>
             AdvanceGeoscapeLong(days, false, out pauseEvent, out _);
 
+        bool inLongAdvance;
         bool AdvanceGeoscapeLong(double days, bool stopOnFinish, out MainGameGeoscapeEvent pauseEvent, out double advanced)
+        {
+            inLongAdvance = true;
+            try { return AdvanceGeoscapeLongCore(days, stopOnFinish, out pauseEvent, out advanced); }
+            finally { inLongAdvance = false; }
+        }
+
+        bool AdvanceGeoscapeLongCore(double days, bool stopOnFinish, out MainGameGeoscapeEvent pauseEvent, out double advanced)
         {
             pauseEvent = default;
             advanced = 0;
@@ -229,6 +238,7 @@ namespace GameDevTV.RTS.MainGame
                     if (next0 > sample + 1)
                     {
                         var s0 = LongStepSnapshot();
+                        longSampledMaterialSpend = 0; longSampledFoodSent = 0;
                         double before = CurrentYearExact;
                         bool ok;
                         longStepSampling = true;
@@ -237,7 +247,11 @@ namespace GameDevTV.RTS.MainGame
                         double moved = (CurrentYearExact - before) * 365.0;
                         advanced += moved; remaining -= moved;
                         if (!ok || pauseEvent.HasEvent || ContractCancelled) return ok;
-                        StoreLongStepRates(s0, LongStepSnapshot(), moved);
+                        var s1 = LongStepSnapshot();
+                        // One-off spending and outpost transfers are not a daily drain; upkeep and transfers run on their own.
+                        s1.stocks[(int)MainGameResourceId.Minerals] += longSampledMaterialSpend;
+                        s1.food += longSampledFoodSent;
+                        StoreLongStepRates(s0, s1, moved);
                         continue;
                     }
                     double d = Math.Min(remaining, Math.Max(0.05, next0));
@@ -315,6 +329,7 @@ namespace GameDevTV.RTS.MainGame
                         return true;
                     }
                 }
+                if (TryLongStepRemotePause(out pauseEvent)) return true;
             }
             return true;
         }
@@ -547,6 +562,7 @@ namespace GameDevTV.RTS.MainGame
                 if (!longStepRates.TryGetValue(t.Key, out double r)) { At(MainGameLongStepData.ProbeStepYears * 365.0, "probe"); continue; }
                 if (r <= 0) continue;
                 double d = (t.Target - t.Value) / r;
+                if (t.Key == "housing" && t.Value > 0) d = Math.Min(d, Math.Log(t.Target / t.Value) / (r / t.Value));
                 // Approach in halves while far off, since rates can change.
                 At(d > 30 ? d * 0.75 : Math.Max(0.05, d + 0.05), "goal");
             }
@@ -798,8 +814,63 @@ namespace GameDevTV.RTS.MainGame
             if (!s.Founded || s.Index == ActiveCampIndex || s.Crew.Count == 0 || s.Stalled) return -1;
             int net = RemoteWeeklyFoodYield(s) - RemoteEat(s) + RemoteTradeRations(s.Index);
             if (net >= 0) return -1;
-            if ((HasFlatbed || HasRover || HasHopper) && planetSectors[0].Founded && s.Index > 0 && ActiveCampIndex == 0 && AvailableRations > 60) return -1;
+            if (HomeFeedsOutposts() && s.Index > 0) return -1;
             return s.Rations / (double)-net * DaysPerOldWeek;
+        }
+
+        /// <summary>Landing Basin's surplus harvest and transport can keep every outpost fed.</summary>
+        bool HomeFeedsOutposts()
+        {
+            if (!(HasFlatbed || HasRover || HasHopper) || planetSectors.Count < 2 || !planetSectors[0].Founded) return false;
+            double surplus;
+            if (ActiveCampIndex == 0)
+            {
+                if (AvailableRations <= 60 || GeoscapeShortageDays(GeoscapeShortageKind.Food) >= 0f) return false;
+                surplus = ForecastFoodYield() - Roster.Count * MainGameData.RationsPerColonistPerDay * DaysPerOldWeek;
+                if (longRatesValid) surplus = Math.Max(surplus, longFoodRate * DaysPerOldWeek);
+            }
+            else
+            {
+                var home = planetSectors[0];
+                if (home.Crew.Count == 0 || home.Rations <= 60) return false;
+                surplus = RemoteWeeklyFoodYield(home) - RemoteEat(home);
+            }
+            if (surplus <= 0) return false;
+            int deficit = 0;
+            for (int i = 1; i < planetSectors.Count; i++)
+            {
+                var s = planetSectors[i];
+                if (i == ActiveCampIndex || !s.Founded || s.Crew.Count == 0) continue;
+                deficit += Math.Max(0, RemoteEat(s) - RemoteWeeklyFoodYield(s) - RemoteTradeRations(i));
+            }
+            return surplus >= deficit;
+        }
+
+        void KeepOutpostsFed()
+        {
+            if (!HomeFeedsOutposts()) return;
+            for (int i = 1; i < planetSectors.Count; i++)
+            {
+                var s = planetSectors[i];
+                if (i == ActiveCampIndex || !s.Founded || s.Crew.Count == 0) continue;
+                int eat = RemoteEat(s);
+                if (RemoteWeeklyFoodYield(s) >= eat || s.Rations >= eat * 2) continue;
+                int send = eat * 4 - s.Rations;
+                if (ActiveCampIndex == 0)
+                {
+                    if (Rations - send <= 60) return;
+                    Rations -= send;
+                    if (longStepSampling) longSampledFoodSent += send;
+                }
+                else
+                {
+                    var home = planetSectors[0];
+                    if (home.Rations - send <= 60) return;
+                    home.Rations -= send;
+                }
+                s.Rations += send;
+                s.Stalled = false;
+            }
         }
 
         int RemoteTradeRations(int target)
@@ -825,6 +896,7 @@ namespace GameDevTV.RTS.MainGame
 
             int cap = MainGameLongStepData.StockCap;
             int reserveWeeks = MainGameLongStepData.SupplyReserveDays / 7;
+            bool fed = HomeFeedsOutposts();
             foreach (var s in planetSectors)
             {
                 if (!s.Founded) continue;
@@ -832,6 +904,14 @@ namespace GameDevTV.RTS.MainGame
                 if (s.Crew.Count == 0) continue;
                 int eat = RemoteEat(s);
                 int net = RemoteWeeklyFoodYield(s) - eat;
+                if (fed && net < 0)
+                {
+                    // Steady supply runs from Landing Basin's surplus keep the outpost stocked.
+                    s.Rations = Math.Max(s.Rations, eat * 4);
+                    s.Stalled = false;
+                    longStepRemoteWarned.Remove(s.Index);
+                    net = 0;
+                }
                 long food = s.Rations + (long)net * weeks;
                 if (net >= 0) { s.Rations = Grow(s.Rations, (int)Math.Min(int.MaxValue, (long)net * weeks), Math.Max(100, eat * reserveWeeks)); s.Stalled = false; longStepRemoteWarned.Remove(s.Index); }
                 else if (food < eat)

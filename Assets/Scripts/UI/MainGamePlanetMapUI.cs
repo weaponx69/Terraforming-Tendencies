@@ -1037,7 +1037,7 @@ namespace GameDevTV.RTS.UI
         /// <summary>HGW-407 pass 7: in Age I a locked PROJECTS row keeps its real requirement but reads as a requirement, not a competing instruction.</summary>
         string ProjectsRowText(MainGameColony c, MainGamePlanetProject p, string text)
         {
-            if (!clean || string.IsNullOrEmpty(text) || !c.TerraformChapterActive || c.CurrentEra != MarsEra.FrontierLanding) return text;
+            if (!clean || string.IsNullOrEmpty(text) || !c.TerraformChapterActive || (c.CurrentEra != MarsEra.FrontierLanding && c.CriticalMission == null)) return text;
             string lockReason = c.ProjectResearchLockReason(p);
             if (lockReason.Length == 0 || text != lockReason) return text;
             var req = MainGameColony.RequiredResearchForProject(p);
@@ -1067,7 +1067,7 @@ namespace GameDevTV.RTS.UI
             if (clean)
             {
                 // HGW-407 pass 7: in Age I the PROJECTS header names the same next step as the Objective Box, from the same source.
-                if (c.TerraformChapterActive && c.CurrentEra == MarsEra.FrontierLanding)
+                if (c.TerraformChapterActive && (c.CurrentEra == MarsEra.FrontierLanding || c.CriticalMission != null))
                 {
                     string boxStep = MainGameObjectiveBoxUI.ShownNextStepOnGlobe(c);
                     if (!string.IsNullOrEmpty(boxStep)) next = boxStep;
@@ -2203,6 +2203,9 @@ namespace GameDevTV.RTS.UI
         public RectTransform GuideBuildRoverButton => clean ? (roverBtn != null && roverBtn.gameObject.activeInHierarchy && stepBuildVehicle == MainGameVehicle.PressurizedRover ? (RectTransform)roverBtn.transform : null) :
             stepActionButton != null && stepAction == 3 && stepBuildVehicle == MainGameVehicle.PressurizedRover
             && stepActionButton.gameObject.activeInHierarchy ? (RectTransform)stepActionButton.transform : null;
+        public RectTransform GuideBuildHopperButton => clean ? (roverBtn != null && roverBtn.gameObject.activeInHierarchy && stepBuildVehicle == MainGameVehicle.Hopper ? (RectTransform)roverBtn.transform : null) :
+            stepActionButton != null && stepAction == 3 && stepBuildVehicle == MainGameVehicle.Hopper
+            && stepActionButton.gameObject.activeInHierarchy ? (RectTransform)stepActionButton.transform : null;
         public RectTransform GuideFoundButton => foundButton != null && foundButton.gameObject.activeInHierarchy ? (RectTransform)foundButton.transform
             : clean && IsShowing && foundButton != null && foundButton.gameObject.activeSelf ? GuideSectorTarget(selected) : null;
         public int GuideSelected => selected;
@@ -2608,7 +2611,7 @@ namespace GameDevTV.RTS.UI
                         && now.Act != MainGameMissionAct.HomeCamp && c.TakeMissionReady(now))
                         evt = new MainGameGeoscapeEvent { Kind = MainGameGeoscapeEventKind.Milestone, Header = "MISSION READY",
                             Title = c.CriticalMission.Title, Detail = now.Text, SectorIndex = c.ActiveCampIndex,
-                            ActionLabel = now.Act == MainGameMissionAct.Sector || now.Act == MainGameMissionAct.Rover || now.Act == MainGameMissionAct.Project ? "Got It" : "Return to Camp" };
+                            ActionLabel = now.Act == MainGameMissionAct.Sector || now.Act == MainGameMissionAct.Rover || now.Act == MainGameMissionAct.Hopper || now.Act == MainGameMissionAct.Visit || now.Act == MainGameMissionAct.Project ? "Got It" : "Return to Camp" };
                 }
             }
             if (evt.HasEvent || !ok)
@@ -3264,7 +3267,7 @@ namespace GameDevTV.RTS.UI
             {
                 var ob = MainGameObjectiveBoxUI.BoxRect;
                 var rrt = (RectTransform)roverBtn.transform;
-                rrt.anchoredPosition = new Vector2(rrt.anchoredPosition.x, ob != null ? Mathf.Min(-96f, -(ob.sizeDelta.y + 20f)) : -96f);
+                rrt.anchoredPosition = new Vector2(rrt.anchoredPosition.x, ob != null ? Mathf.Min(-96f, -(ob.sizeDelta.y + (stepBuildVehicle == MainGameVehicle.Hopper ? 48f : 20f))) : -96f);
                 roverLabel.text = stepActionLabel.text;
                 roverBtn.GetComponent<Image>().color = stepActionBg.color;
             }

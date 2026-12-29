@@ -41,6 +41,15 @@ namespace GameDevTV.RTS.UI
             RefreshGeoscapeUi(Colony);
         }
 
+        /// <summary>Raises the Globe speed to the one the mission suggests; never lowers a faster choice.</summary>
+        public void GuideFastForward(int idx)
+        {
+            int open = LongSpeedsOpen(Colony);
+            if (open <= 0) return;
+            idx = Mathf.Clamp(idx, 0, open - 1);
+            if (idx > longSpeed) SetLongSpeed(idx);
+        }
+
         bool AdvanceLongSpeed(MainGameColony c, float dt, out MainGameGeoscapeEvent evt)
         {
             evt = default;

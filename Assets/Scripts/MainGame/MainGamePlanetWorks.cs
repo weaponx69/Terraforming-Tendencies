@@ -2403,14 +2403,14 @@ namespace GameDevTV.RTS.MainGame
                             homeSnapDirty = true;
                         }
                     }
-                    if (i == activeIdx) AddStock(MainGameResourceId.Minerals, send); else s.InboxMaterials += send;
+                    if (i == activeIdx) { AddStock(MainGameResourceId.Minerals, send); if (longStepSampling) longSampledMaterialSpend -= send; } else s.InboxMaterials += send;
                 }
                 int curFood = i == activeIdx ? AvailableRations : s.Rations;
                 if (curFood < 24 && homeSurplusFood > 0)
                 {
                     int sendF = Math.Min(24 - curFood, homeSurplusFood);
                     homeSurplusFood -= sendF;
-                    if (activeIdx == 0) Rations = Math.Max(0, Rations - sendF);
+                    if (activeIdx == 0) { if (longStepSampling) longSampledFoodSent += Math.Min(Rations, sendF); Rations = Math.Max(0, Rations - sendF); }
                     else
                     {
                         int fromBgF = Math.Min(sendF, bgFood);
@@ -2418,7 +2418,7 @@ namespace GameDevTV.RTS.MainGame
                         int fromStoredF = sendF - fromBgF;
                         if (fromStoredF > 0) home.Rations = Math.Max(0, home.Rations - fromStoredF);
                     }
-                    if (i == activeIdx) Rations += sendF; else s.Rations += sendF;
+                    if (i == activeIdx) { Rations += sendF; if (longStepSampling) longSampledFoodSent -= sendF; } else s.Rations += sendF;
                 }
             }
             if (homeSnapDirty && homeSnap != null) StoreCampSnapshot(home, homeSnap);

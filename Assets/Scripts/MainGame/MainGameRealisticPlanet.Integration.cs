@@ -538,7 +538,7 @@ namespace GameDevTV.RTS.MainGame
 
         public double RealisticWarnYears(int i) => RealisticAgeLength * MainGameRealisticPlanetData.DeadlineWarnShares[i];
 
-        string RealisticMissionTitle(MainGameCriticalMissionDef m) => m.Era == MarsEra.GreenFrontier ? "Green Mars" : m.Title;
+        string RealisticMissionTitle(MainGameCriticalMissionDef m) => m.Title;
 
         public string RealisticDeadlineLine()
         {

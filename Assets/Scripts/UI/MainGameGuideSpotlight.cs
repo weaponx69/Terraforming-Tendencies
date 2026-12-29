@@ -668,7 +668,7 @@ namespace GameDevTV.RTS.UI
 
             var cr = CrisisChoice(c);
             if (cr.Kind != Kind.None) return cr;
-            if (c.CurrentEra == MarsEra.FrontierLanding && c.ScramAwaitingRestart() >= 0 && !MainGameObjectiveBoxUI.ShowsTrouble
+            if ((c.CurrentEra == MarsEra.FrontierLanding || c.CriticalMission != null) && c.ScramAwaitingRestart() >= 0 && !MainGameObjectiveBoxUI.ShowsTrouble
                 && !(MainGamePlanetMapUI.IsShowing && MainGamePlanetMapUI.Instance.IsGeoscapeScanning) && MainGameObjectiveBoxUI.GuideActionRect != null)
                 return Globe(GObjective, "Restart Reactor");
             // HGW-387: another site has an active Age problem: point the player to the Planet Map / that site.
@@ -758,7 +758,14 @@ namespace GameDevTV.RTS.UI
                     return default;
                 }
                 case MainGameMissionAct.Wait:
-                    return running ? default : new Target { Kind = Kind.AdvanceGlobe, CustomCue = "Advance time on the Globe", CardKey = g.StepId };
+                    if (running) return default;
+                    if (g.Speed > 0)
+                    {
+                        string ff = "Fast-forward on the Globe at " + MainGameLongStepData.FastSpeeds[g.Speed - 1].label;
+                        if (map && MainGameObjectiveBoxUI.Compute(c, map).Button == "Fast-forward") return Globe(GObjective, ff);
+                        return new Target { Kind = Kind.AdvanceGlobe, CardKey = g.StepId, CustomCue = ff };
+                    }
+                    return new Target { Kind = Kind.AdvanceGlobe, CardKey = g.StepId, CustomCue = "Advance time on the Globe" };
                 case MainGameMissionAct.Materials:
                     return running ? default : MaterialsGuide(c, g.CardKey, g.Cost);
                 case MainGameMissionAct.Rover:
@@ -777,6 +784,11 @@ namespace GameDevTV.RTS.UI
                     if (!map) return new Target { Kind = Kind.PlanetMapButton };
                     return running ? default : new Target { Kind = Kind.MapBuildRover };
                 }
+                case MainGameMissionAct.Hopper:
+                    if (!map) return new Target { Kind = Kind.PlanetMapButton };
+                    if (running) return default;
+                    if (pm != null && pm.GuideBuildHopperButton != null) return new Target { Kind = Kind.MapBuildRover, CustomCue = "Build Hopper" };
+                    return new Target { Kind = Kind.MapSector, Sector = g.Sector, CustomCue = "Pick " + c.PlanetSectors[g.Sector].Def.Name + " to build the Hopper" };
                 case MainGameMissionAct.Sector:
                 {
                     if (!map) return new Target { Kind = Kind.PlanetMapButton };
@@ -789,7 +801,8 @@ namespace GameDevTV.RTS.UI
                 case MainGameMissionAct.Project:
                     if (!map) return new Target { Kind = Kind.PlanetMapButton };
                     if (running) return default;
-                    return new Target { Kind = Kind.PrologueGlobe, Sector = GProject, CardKey = ((int)g.Project).ToString(), CustomCue = "Start Bake CO2" };
+                    return new Target { Kind = Kind.PrologueGlobe, Sector = GProject, CardKey = ((int)g.Project).ToString(), CustomCue = g.Project == MainGamePlanetProject.BakeSoilCo2 ? "Start Bake CO2" : "Start " + MainGameWorksData.Def(g.Project).Name };
+                case MainGameMissionAct.Visit:
                 case MainGameMissionAct.Repair:
                 case MainGameMissionAct.Cable:
                 case MainGameMissionAct.HomeCamp:
@@ -1128,6 +1141,7 @@ namespace GameDevTV.RTS.UI
                 case Kind.MapBuildRover:
                 {
                     var rt = MainGamePlanetMapUI.Instance?.GuideBuildRoverButton;
+                    if (rt == null && t.CustomCue == "Build Hopper") rt = MainGamePlanetMapUI.Instance?.GuideBuildHopperButton;
                     CurrentTargetLabel = rt != null ? "Build pressurized rover" : "";
                     return rt;
                 }

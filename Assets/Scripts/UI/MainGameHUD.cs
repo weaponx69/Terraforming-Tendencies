@@ -1119,6 +1119,11 @@ namespace GameDevTV.RTS.UI
                         // HGW-407 pass 6: the Objective Box is the only instruction in Age I; it carries the CABLE line.
                         if (MainGameObjectiveBoxUI.CrisisInBox(colony)) hintInObjectiveBox = true;
                     }
+                    // HGW-409: at an outpost in Ages II-V the Objective Box carries the mission; a crisis keeps its bar.
+                    if (colony != null && colony.ActiveCampIndex != 0 && colony.CurrentEra != MarsEra.FrontierLanding && colony.CriticalMission != null
+                        && MainGamePlanetMapUI.CleanGlobe && !outpostGuide && hintOverride == null && !MainGameSpectate.IsActive
+                        && !colony.GetGlobalNextAction().IsCrisis)
+                        hintInObjectiveBox = true;
                 }
             }
 
