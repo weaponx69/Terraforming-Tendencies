@@ -1888,11 +1888,15 @@ namespace GameDevTV.RTS.MainGame
             bool quarters = CanFitMoreCrewQuarters();
             bool habitat = CanSuggestBuilding(MainGameBuildingId.Habitat);
             if (quarters && habitat)
-                return $"Click the Starship to go inside and fit Crew Quarters (+{extra} bunks), or build a Modular Habitat Dome (+{hab.Beds} beds).";
+                return CountFinished(MainGameBuildingId.Habitat) > 0
+                    ? $"Click the Starship to go inside and fit Crew Quarters (+{extra} bunks), or build another Modular Habitat Dome (+{hab.Beds} beds)."
+                    : $"Click the Starship to go inside and fit Crew Quarters (+{extra} bunks), or build a Modular Habitat Dome (+{hab.Beds} beds).";
             if (quarters)
                 return $"Click the Starship to go inside and fit Crew Quarters (+{extra} bunks).";
             if (habitat)
-                return $"Build a Modular Habitat Dome (+{hab.Beds} beds).";
+                return CountFinished(MainGameBuildingId.Habitat) > 0
+                    ? $"Build another Modular Habitat Dome (+{hab.Beds} beds)."
+                    : $"Build a Modular Habitat Dome (+{hab.Beds} beds).";
             return "The ship's bunks are in use. Habitat Domes unlock after the Deep-Core Mining Laser.";
         }
 
@@ -2690,9 +2694,18 @@ namespace GameDevTV.RTS.MainGame
                 float weeks = food / (float)(foodNeed - yield);
                 if (food + yield < foodNeed || weeks < minWeeks)
                 {
+                    int greenhouses = CountFinished(MainGameBuildingId.Greenhouse);
+                    bool greenhouseQueued = false;
+                    foreach (var site in Board.Sites)
+                        if (site.Id == MainGameBuildingId.Greenhouse) { greenhouseQueued = true; break; }
+                    string greenhouseHint = greenhouses > 0 || greenhouseQueued
+                        ? "Build another Solar Greenhouse first."
+                        : "Build a Solar Greenhouse first.";
                     string buildHint = ActiveCampIndex != 0 && !AnyHydroRackComplete
                         ? "Build a Hydroponics Rack (right-click Command Center) or Solar Greenhouse first."
-                        : "Build a Solar Greenhouse first.";
+                        : greenhouseHint;
+                    if (ActiveCampIndex != 0 && !AnyHydroRackComplete && (greenhouses > 0 || greenhouseQueued))
+                        buildHint = "Build a Hydroponics Rack (right-click Command Center) or another Solar Greenhouse first.";
                     return $"Food would last only {(food + yield < foodNeed ? 0 : weeks * 7f):0.#} days with one more person ({food} rations, the colony would eat {MainGameColony.PerDay(foodNeed)} a day). {buildHint}";
                 }
             }

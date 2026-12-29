@@ -1408,7 +1408,9 @@ namespace GameDevTV.RTS.UI
             int greenhouses = col != null ? col.CountFinished(MainGameBuildingId.Greenhouse) : 0;
             bodyText.text = MainGameUiText.SanitizeForTmp(
                 $"Commander, the stores hold about {days:0.#} days of meals, and what the colony grows is not keeping up with what the crew eats.\n\n"
-                + "Fit Hydroponics Racks in the Starship or build a Solar Greenhouse now, before anyone goes hungry.");
+                + (greenhouses > 0
+                    ? "Fit Hydroponics Racks in the Starship or build another Solar Greenhouse now, before anyone goes hungry."
+                    : "Fit Hydroponics Racks in the Starship or build a Solar Greenhouse now, before anyone goes hungry."));
             statusText.text = MainGameUiText.SanitizeForTmp($"Meals: {(col != null ? col.Rations : 0)}  ·  About {days:0.#} days left  ·  Hydroponics Racks: {racks}  ·  Solar Greenhouses: {greenhouses}");
 
             bool hasStarship = isPreviewMode || entry.siteIndex == 0;

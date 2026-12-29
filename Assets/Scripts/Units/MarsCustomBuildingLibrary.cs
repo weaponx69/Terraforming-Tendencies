@@ -24,6 +24,9 @@ namespace GameDevTV.RTS.Units
             if (PrefabCache.TryGetValue(modelName, out var cached) && cached != null)
                 return cached;
             var loaded = Resources.Load<GameObject>(ModelResPrefix + modelName);
+            // Age I pressurized inflatables live under Resources/InflatableBuildings (PK item 45).
+            if (loaded == null && modelName.StartsWith("TT_Inflatable_", StringComparison.OrdinalIgnoreCase))
+                loaded = Resources.Load<GameObject>(InflatableBuildingMeshes.ResourceFolder + modelName);
             if (loaded != null) PrefabCache[modelName] = loaded;
             else Debug.LogWarning($"[HGW] Missing custom building model in Resources: {ModelResPrefix}{modelName}");
             return loaded;
@@ -211,7 +214,8 @@ namespace GameDevTV.RTS.Units
             if (Has("Wind")) { isWind = true; modelName = "shared_wind_turbine_tower"; scale = 0.82f; return true; }
             if (Has("Solar") && !Has("Greenhouse")) { modelName = "age1_solar_array"; scale = 0.86f; return true; }
             if (Has("Outdoor Farm") || Has("Urban Green Commons")) { modelName = "age4_openair_hydroponic_park"; scale = 0.72f; return true; }
-            if (Has("Solar Greenhouse") || Has("Greenhouse")) { modelName = "age1_greenhouse"; scale = 0.84f; return true; }
+            // Age I Solar Greenhouse is the pressurized inflatable, not the open framed age1_greenhouse.
+            if (Has("Solar Greenhouse") || Has("Greenhouse")) { modelName = "TT_Inflatable_Greenhouse"; scale = 1f; return true; }
             if (Has("Bio-Dome") || Has("Greenery Dome") || Has("Biosphere")) { modelName = "age3_biodome_farm"; scale = 0.82f; return true; }
             if (Has("Lichen") || Has("Algae") || Has("Microbe")) { modelName = "shared_lichen_algae_spreader"; scale = 0.84f; return true; }
             if (Has("Subterranean") || Has("Lava Tube")) { modelName = "shared_subterranean_apartments"; scale = 0.82f; return true; }

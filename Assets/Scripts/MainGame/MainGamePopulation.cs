@@ -236,8 +236,12 @@ namespace GameDevTV.RTS.MainGame
             if (n <= 0)
             {
                 LastPopulationNote = FreeBeds <= 0
-                    ? "A colony ship came, but there are no free beds here, so its settlers stayed aboard. Build Habitat Domes."
-                    : "A colony ship came, but food here would not last 21 days with more people, so its settlers stayed aboard. Build a Solar Greenhouse.";
+                    ? (CountFinished(MainGameBuildingId.Habitat) > 0
+                        ? "A colony ship came, but there are no free beds here, so its settlers stayed aboard. Build another Habitat Dome."
+                        : "A colony ship came, but there are no free beds here, so its settlers stayed aboard. Build Habitat Domes.")
+                    : (CountFinished(MainGameBuildingId.Greenhouse) > 0
+                        ? "A colony ship came, but food here would not last 21 days with more people, so its settlers stayed aboard. Build another Solar Greenhouse."
+                        : "A colony ship came, but food here would not last 21 days with more people, so its settlers stayed aboard. Build a Solar Greenhouse.");
                 log?.Add(LastPopulationNote);
                 parts.Add("colony ship turned away");
                 return;

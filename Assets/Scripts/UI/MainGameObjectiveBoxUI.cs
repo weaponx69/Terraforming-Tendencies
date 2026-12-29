@@ -432,7 +432,7 @@ namespace GameDevTV.RTS.UI
                     return ResearchTask(c, 1, MainGameResearchId.GreenhouseGasFactories);
                 return BuildTask(1, "Build GHG Factory", "GHG Factory", MainGameBuildingId.GhgFactory);
             }
-            if (!habitatDone) return BuildTask(2, "Build Modular Habitat Dome", "Habitat", MainGameBuildingId.Habitat);
+            if (!habitatDone) return BuildTask(2, c.CountFinished(MainGameBuildingId.Habitat) > 0 ? "Build another Modular Habitat Dome" : "Build Modular Habitat Dome", "Habitat", MainGameBuildingId.Habitat);
 
             // Age I terraforming / outpost target: the real Age II gate (founded sites, warming, -50 C, air).
             if (c.FoundedCampCount < 2)
