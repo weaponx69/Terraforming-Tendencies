@@ -793,10 +793,19 @@ namespace GameDevTV.RTS.UI
         {
             if (complaintQueue.Count == 0 || colony == null) return;
             var live = new HashSet<string>();
-            foreach (var c in colony.ForecastComplaints()) live.Add(c.Key);
+            var current = new Dictionary<string, MainGameColony.ColonistComplaint>();
+            foreach (var c in colony.ForecastComplaints()) { live.Add(c.Key); current[c.Key] = c; }
             int before = complaintQueue.Count;
             complaintQueue.RemoveAll(q => !live.Contains(q.Key));
-            if (complaintQueue.Count != before) RenderComplaintBubble();
+            // HGW-407: a bubble that stays up follows the facts (e.g. "only 12 now" becomes "only 18 now" once bunks are fitted).
+            bool changed = complaintQueue.Count != before;
+            for (int i = 0; i < complaintQueue.Count; i++)
+            {
+                var q = complaintQueue[i];
+                if (q == null || !current.TryGetValue(q.Key, out var now) || now == null) continue;
+                if (q.Text != now.Text) { q.Text = now.Text; changed = true; }
+            }
+            if (changed) RenderComplaintBubble();
         }
 
         static string HandCardKeyForObjective(MainGameColony colony, MainGameBuildingId suggest, bool wantDrone)

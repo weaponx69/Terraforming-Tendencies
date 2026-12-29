@@ -17,7 +17,7 @@ namespace GameDevTV.RTS.UI
     /// </summary>
     public static class ShipHudDeclutter
     {
-        public static readonly string[] HiddenNames = { "HintBar", "CameraTeach", "ColonyStats", "ChromeChip", "FpsHud", "SectorTravelCanvas", "MainGameHandDock", "HandMoreRight", "HandMoreLeft", "WeekReportBackdrop", "WeekReport" };
+        public static readonly string[] HiddenNames = { "HintBar", "CameraTeach", "ColonyStats", "ChromeChip", "FpsHud", "SectorTravelCanvas", "MainGameHandDock", "HandMoreRight", "HandMoreLeft", "WeekReportBackdrop", "WeekReport", "ColonistComplaint" };
 
         struct Saved { public CanvasGroup Group; public float Alpha; public bool Blocks, Interactable, Added; }
         static readonly List<Saved> saved = new List<Saved>();
@@ -163,6 +163,7 @@ namespace GameDevTV.RTS.UI
             SelectedBay = -1;
             HoverBay = -1;
             ShipHudDeclutter.Restore();
+            RestoreOutsideLabels();
             if (Instance != null)
             {
                 if (Instance.canvasGo != null) Instance.canvasGo.SetActive(false);
@@ -422,14 +423,51 @@ namespace GameDevTV.RTS.UI
             // Tactical heading over the ship's middle, then a close cutaway zoom: whole hull, both decks and the hold readable.
             // PK 55: FrameMainGameStartOnCamp early-returns once the player has moved the camera, so clicking the
             // Starship only zoomed in place. Centre on the hull directly, like the deck views do.
-            pi.SpectateSetFocus(me.ToWorld(new Vector3(-4f, StarshipInteriorDeck.LowerY, 0f)));
-            pi.PlaytestSetZoomDistance(75f);
+            // HGW-407: pull back and aim a little above the hull so the top of the ship is not cropped under the top HUD.
+            Vector3 allFocus = me.ToWorld(new Vector3(-4f, StarshipInteriorDeck.LowerY, 0f));
+            var allCam = pi.GameplayCamera != null ? pi.GameplayCamera : Camera.main;
+            if (allCam != null)
+            {
+                Vector3 up = allCam.transform.up;
+                up.y = 0f; // screen-up projected on the ground: moving the focus that way slides the ship down the screen
+                if (up.sqrMagnitude > 0.01f) allFocus += up.normalized * 7f;
+            }
+            pi.SpectateSetFocus(allFocus + Vector3.up * 3f);
+            pi.PlaytestSetZoomDistance(118f);
             pi.ClearMainGameLookPitch();
         }
 
-        const float HoldFrameX = -5.5f, HoldFrameY = 0.3f, HoldFrameZoom = 71f, HoldFrameElevationDeg = 5f, HoldCloseX = 2.5f, HoldCloseZoom = 62f;
+        // HGW-407 (Brian 2026-12-29): the old 5 degree side-on hold view looked into the dark hull side / past the HESCO
+        // barriers, so the lower deck read as a dark wall with floating buttons. Look down into the open cutaway instead.
+        const float HoldFrameX = -5.5f, HoldFrameY = 0.3f, HoldFrameZoom = 96f, HoldFrameElevationDeg = 38f, HoldCloseX = 2.5f, HoldCloseZoom = 56f;
 
         void LateUpdate() => TickInsideCamera();
+
+        // HGW-407: outdoor map labels (deposit names such as "Minerals", survey ? marks) must not bleed into the ship view.
+        static readonly List<GameObject> hiddenOutsideLabels = new List<GameObject>();
+        static float nextOutsideLabelScan;
+
+        static void HideOutsideLabels()
+        {
+            if (Time.unscaledTime < nextOutsideLabelScan) return;
+            nextOutsideLabelScan = Time.unscaledTime + 0.5f;
+            foreach (var t in Object.FindObjectsByType<Transform>(FindObjectsInactive.Exclude, FindObjectsSortMode.None))
+            {
+                if (t == null || !t.gameObject.activeSelf) continue;
+                string n = t.gameObject.name;
+                if (n != "DepositLabel" && !n.StartsWith("QuestionMark_", System.StringComparison.Ordinal)) continue;
+                t.gameObject.SetActive(false);
+                hiddenOutsideLabels.Add(t.gameObject);
+            }
+        }
+
+        static void RestoreOutsideLabels()
+        {
+            foreach (var go in hiddenOutsideLabels)
+                if (go != null) go.SetActive(true);
+            hiddenOutsideLabels.Clear();
+            nextOutsideLabelScan = 0f;
+        }
 
         void Update()
         {
@@ -439,6 +477,7 @@ namespace GameDevTV.RTS.UI
             if (!MainGameStarshipInterior.IsOpen) MainGameStarshipInterior.OpenCutaway(false);
             if (!MainGameSpectate.IsActive) MainGameStarshipInterior.ShowUpperDeck(View == DeckView.AllDecks);
             ShipHudDeclutter.Enforce();
+            HideOutsideLabels();
             HandlePointer();
             RefreshModules(false);
             RefreshBadges();

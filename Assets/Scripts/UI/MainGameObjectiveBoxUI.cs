@@ -241,10 +241,7 @@ namespace GameDevTV.RTS.UI
 
         static bool BuiltOrQueued(MainGameColony c, MainGameBuildingId id)
         {
-            if (c.CountFinished(id) > 0) return true;
-            if (c.Board != null)
-                foreach (var s in c.Board.Sites) if (s.Id == id) return true;
-            return false;
+            return c.IsBuiltOrBuilding(id);
         }
 
         static bool ResearchDone(MainGameColony c, MainGameResearchId id) => c.Research != null && c.Research.IsUnlocked(id);
@@ -419,7 +416,12 @@ namespace GameDevTV.RTS.UI
             m.PhaseDone[2] = false;
 
             if (!waste) return BuildTask(0, "Build Waste Recycler", "Waste Recycler", MainGameBuildingId.WasteRecycler);
-            if (!lab) return BuildTask(0, "Build Science Lab", "Science Lab", MainGameBuildingId.ScienceLab);
+            if (!lab)
+            {
+                if (c.IsUnderConstruction(MainGameBuildingId.ScienceLab))
+                    return new Task { Phase = 0, Name = "Science Lab is being built", Plain = "Science Lab is being built" };
+                return BuildTask(0, "Build Science Lab", "Science Lab", MainGameBuildingId.ScienceLab);
+            }
             if (!regolith)
             {
                 if (!ResearchDone(c, MainGameResearchId.RegolithProcessing))

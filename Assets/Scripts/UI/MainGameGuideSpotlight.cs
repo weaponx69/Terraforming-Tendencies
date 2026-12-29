@@ -264,7 +264,7 @@ namespace GameDevTV.RTS.UI
             return false;
         }
 
-        static bool BuiltOrQueued(MainGameColony c, MainGameBuildingId id) => c.CountFinished(id) > 0 || HasSite(c, id);
+        static bool BuiltOrQueued(MainGameColony c, MainGameBuildingId id) => c.IsBuiltOrBuilding(id);
 
         static Target Card(string key, string customCue = null) => new Target { Kind = Kind.HandCard, CardKey = key, CustomCue = customCue };
         static Target TimeBar(string customCue) => new Target { Kind = Kind.TimeBar, CustomCue = customCue };
@@ -412,6 +412,16 @@ namespace GameDevTV.RTS.UI
                     return true;
                 }
             }
+            // HGW-407: a pad still under construction also counts as the building's spot.
+            foreach (var site in c.Board.Sites)
+            {
+                if (site.Id != id) continue;
+                if (ctrl.TryGetCell(site.Tile, out var siteCell))
+                {
+                    world = ColonyTileGrid.CellToWorldOnGround(siteCell) + Vector3.up * 3.5f;
+                    return true;
+                }
+            }
             return false;
         }
 
@@ -474,8 +484,13 @@ namespace GameDevTV.RTS.UI
             bool wasteTrouble = c.WasteBacklog >= MainGameData.WasteStorage / 2
                 || (c.WasteCapacityPerDay < wasteNeed && c.WasteBacklog > 0)
                 || (c.WasteRecyclerOfflineCount > 0 && c.WasteBacklog > 0);
-            if (wasteTrouble && !HasSite(c, MainGameBuildingId.WasteRecycler))
+            // HGW-407: shared already-built check. A finished Waste Recycler is never spotlighted as a new build;
+            // while one is being built, point at it and say so.
+            var wasteState = c.BuildPresence(MainGameBuildingId.WasteRecycler);
+            if (wasteTrouble && wasteState == MainGameBuildPresence.Missing)
                 return AffordOrMaterialsGuide(c, Card("Waste Recycler"), MainGameBuildingId.WasteRecycler, "Waste Recycler");
+            if (wasteTrouble && wasteState == MainGameBuildPresence.UnderConstruction)
+                return WorldBldg(MainGameBuildingId.WasteRecycler, "Waste Recycler is being built");
 
             // Crisis at another founded camp: offer to switch there.
             if (sick == 0)

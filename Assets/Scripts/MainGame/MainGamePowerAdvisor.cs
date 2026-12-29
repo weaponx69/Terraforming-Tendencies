@@ -74,7 +74,7 @@ namespace GameDevTV.RTS.MainGame
                     f.Detail = hours >= 0
                         ? (ShipBatteryKwh <= 0.0001
                             ? $"Ship grid {sum.ShipSupplyKw}/{sum.ShipLoadKw} kW. Ship battery is empty (0 kWh) — grid is in blackout."
-                            : $"Ship grid {sum.ShipSupplyKw}/{sum.ShipLoadKw} kW. At this drain the ship battery runs out in about {HoursLeftText(hours)}.")
+                            : $"Ship grid {sum.ShipSupplyKw}/{sum.ShipLoadKw} kW. At this drain the ship battery runs out in about {DrainLeftText(hours)}.")
                         : $"Colony power: {sum.ColonySupplyKw} kW supply / {sum.ColonyLoadKw} kW use.";
                 }
             }
@@ -95,7 +95,7 @@ namespace GameDevTV.RTS.MainGame
                 f.Detail = hours >= 0
                     ? (ShipBatteryKwh <= 0.0001
                         ? "Ship battery is empty (0 kWh) — grid is in blackout."
-                        : $"At this drain the ship battery runs out in about {HoursLeftText(hours)}.")
+                        : $"At this drain the ship battery runs out in about {DrainLeftText(hours)}.")
                     : "Some buildings are not getting the power they need.";
             }
 

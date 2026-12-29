@@ -160,7 +160,9 @@ namespace GameDevTV.RTS.MainGame
 
         static bool Blocked()
         {
-            return PauseMenuUI.IsOpen || MainMenuUI.IsOpen || MainGamePlanetMapUI.IsShowing;
+            // HGW-407: colonist name plates are outdoor labels; keep them out of the Starship cutaway.
+            return PauseMenuUI.IsOpen || MainMenuUI.IsOpen || MainGamePlanetMapUI.IsShowing
+                || UI.MainGameShipView3D.IsOpen || UI.MainGameStarshipInteriorUI.IsOpen;
         }
 
         void HideAll()

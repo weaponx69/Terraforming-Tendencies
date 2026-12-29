@@ -599,6 +599,15 @@ namespace GameDevTV.RTS.MainGame
             return $"{hours / 24.0:0.0} days left";
         }
 
+        /// <summary>HGW-407: duration for "runs out in about ..." sentences, without the trailing "left".</summary>
+        public static string DrainLeftText(double hours)
+        {
+            if (hours <= 0.0001) return "0 h";
+            if (hours < 1) return "under 1 h";
+            if (hours < 48) return $"{Math.Floor(hours):0} h";
+            return $"{hours / 24.0:0.0} days";
+        }
+
         static string Kwh(double kwh) => $"{Math.Round(kwh):#,0} kWh";
 
         /// <summary>HUD text, e.g. "Ship battery 1,150 kWh (96%) · 10 kW draw · 4.8 days left".</summary>
@@ -877,14 +886,26 @@ namespace GameDevTV.RTS.MainGame
                         return "The Ice Aquifer is not hooked up yet. If it is close to the ship or a laid cable, the cord crew cables it; otherwise right-click it and choose Connect Power.";
                     bool procBuilt = CountFinished(MainGameBuildingId.Oxygen) > 0;
                     if (!procBuilt)
-                        return CountFinished(MainGameBuildingId.Aquifer) > 0
-                            ? "Build the Atmosphere Processor, then hook it up to the ship."
+                    {
+                        // HGW-407: don't tell the player to build what is already being built.
+                        if (IsUnderConstruction(MainGameBuildingId.Oxygen))
+                            return "The Atmosphere Processor is being built. Once it is finished, hook it up to the ship.";
+                        if (CountFinished(MainGameBuildingId.Aquifer) > 0)
+                            return "Build the Atmosphere Processor, then hook it up to the ship.";
+                        return IsUnderConstruction(MainGameBuildingId.Aquifer)
+                            ? "The Ice Aquifer is being built; the cord crew lays its cable on its own once it is finished."
                             : "Place the Ice Aquifer close to the ship; the cord crew lays its cable on its own once it is built.";
+                    }
                     if (AnyFinishedNeedingHookup(MainGameBuildingId.Oxygen) || !KilopowerOnShipGrid() || !ProcessorOnKilopowerOrWind())
                         return "Hook the Atmosphere Processor up to the ship, then deploy the Kilopower and cable it to the ship and the processor before the battery runs low. (Right-click a building, Connect Power.)";
+                    if (MaterialsMineUnderConstruction)
+                        return "The Deep-Core Mining Laser is being built on the Minerals pad. It does not need power yet.";
+                    if (HasFinishedMaterialsMine()) return "";
                     return "Build the Deep-Core on the Minerals pad. It does not need power yet.";
                 }
                 case 3:
+                    if (CrewQuartersJobActive && TotalBeds() < MainGameData.BedsGoal)
+                        return "Crew Quarters are being fitted in the ship. Let time run so the bunks are ready.";
                     return $"Fit Crew Quarters in the ship to reach 20 beds, or build a Modular Habitat Dome (needs {MainGameData.PowerLoadKw(MainGameBuildingId.Habitat)} kW — deploy another Kilopower if the grid is full).";
                 case 4:
                     return "Keep the processor on the Kilopower, or on a Windmill once those unlock.";

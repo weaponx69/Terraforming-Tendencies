@@ -1903,10 +1903,15 @@ namespace GameDevTV.RTS.MainGame
         string WasteFix()
         {
             // PK item 67: point to the dedicated Waste Recycler first.
+            // HGW-407: a finished recycler that is processing is never "under construction" and is not suggested again as new.
+            if (WasteRecyclerActiveCount > 0)
+                return CountStanding(MainGameBuildingId.WasteRecycler) > 1
+                    ? $"let the Waste Recyclers keep running (+{MainGameData.WasteRecyclerPerDay} a day each)."
+                    : $"keep the Waste Recycler running, or build another Waste Recycler (+{MainGameData.WasteRecyclerPerDay} a day).";
             if (WasteRecyclerOfflineCount > 0 && WasteRecyclerSitesCount == 0)
                 return $"Connect Power to the Waste Recycler (+{MainGameData.WasteRecyclerPerDay} a day), or build another Waste Recycler.";
             if (WasteRecyclerSitesCount > 0)
-                return $"finish the Waste Recycler under construction (+{MainGameData.WasteRecyclerPerDay} a day).";
+                return $"the Waste Recycler is being built (+{MainGameData.WasteRecyclerPerDay} a day once it is finished and powered).";
             if (CanSuggestBuilding(MainGameBuildingId.WasteRecycler))
                 return $"build a Waste Recycler (+{MainGameData.WasteRecyclerPerDay} a day)"
                     + (CanSuggestBuilding(MainGameBuildingId.Habitat) ? $", or Habitat Domes (+{MainGameData.HabitatWastePerDay} a day each)." : ".");

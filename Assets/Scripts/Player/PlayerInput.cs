@@ -2746,7 +2746,16 @@ namespace GameDevTV.RTS.Player
             comboSummaryWorldPos = snapPos + Vector3.up * 5.5f;
             if (MainGameController.IsActive && !string.IsNullOrEmpty(placementCaption))
             {
+                // HGW-407: while the guide already says "Click a lit pad", don't stack a second "Click a lit ... pad" banner on it.
+                bool guideSaysLitPad = GameDevTV.RTS.UI.MainGameGuideSpotlight.CurrentCalloutCue == "Click a lit pad";
                 comboSummaryLabel.text = placementCaption;
+                if (guideSaysLitPad && placementCaption.StartsWith("Click a lit ", System.StringComparison.Ordinal))
+                {
+                    comboSummaryLabel.text = "";
+                    comboSummaryLabel.gameObject.SetActive(false);
+                    if (comboSummaryLabel.transform.parent != null) comboSummaryLabel.transform.parent.gameObject.SetActive(false);
+                    return;
+                }
                 comboSummaryLabel.color = legal
                     ? new Color(0.75f, 1f, 0.82f, 1f)
                     : new Color(1f, 0.55f, 0.45f, 1f);

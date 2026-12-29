@@ -12,12 +12,12 @@ namespace GameDevTV.RTS.UI
     /// </summary>
     public class MainGameCameraTeach : MonoBehaviour
     {
-        public const string PanText = "STEP 1 of 6 - PAN THE MAP: hold the MIDDLE mouse button (the wheel) and drag. (W A S D or the arrow keys also move the view.)";
-        public const string LookText = "STEP 2 of 6 - LOOK AROUND: hold the RIGHT mouse button and drag.";
-        public const string TimeText = "STEP 3 of 6 - RUN TIME: hold the LEFT mouse on the timeline bar at the bottom of the screen, to the right of NOW, to let the days pass. The HOLD SPEED buttons above the bar set how fast. Let go to stop. (Holding Space runs at the HOLD SPEED you picked; 1-4 also work.)";
-        public const string ZoomText = "STEP 4 of 6 - ZOOM: scroll the mouse wheel. Scroll up zooms in, scroll down zooms out.";
-        public const string SelectText = "STEP 5 of 6 - SELECT: LEFT-click a colonist, a building or the Starship to select it.";
-        public const string BuildText = "STEP 6 of 6 - BUILD: click the Ice Aquifer card in your hand at the bottom left, then LEFT-click the ground within 3 tiles of the ice to place it. (Other cards work the same way.)";
+        public const string PanText = "CONTROLS 1 of 6 - PAN THE MAP: hold the MIDDLE mouse button (the wheel) and drag. (W A S D or the arrow keys also move the view.)";
+        public const string LookText = "CONTROLS 2 of 6 - LOOK AROUND: hold the RIGHT mouse button and drag.";
+        public const string TimeText = "CONTROLS 3 of 6 - RUN TIME: hold the LEFT mouse on the timeline bar at the bottom of the screen, to the right of NOW, to let the days pass. The HOLD SPEED buttons above the bar set how fast. Let go to stop. (Holding Space runs at the HOLD SPEED you picked; 1-4 also work.)";
+        public const string ZoomText = "CONTROLS 4 of 6 - ZOOM: scroll the mouse wheel. Scroll up zooms in, scroll down zooms out.";
+        public const string SelectText = "CONTROLS 5 of 6 - SELECT: LEFT-click a colonist, a building or the Starship to select it.";
+        public const string BuildText = "CONTROLS 6 of 6 - BUILD: click the Ice Aquifer card in your hand at the bottom left, then LEFT-click a lit pad beside the ice to place it. (Other cards work the same way.)";
         public const string ArrowText = "v  v  HOLD THE TIMELINE HERE  v  v";
         public const string DoneText = "Nice. You know the basics: pan with the middle mouse, look with the right mouse, run time from the bottom timeline, zoom with the wheel, click to select, and play a card to build.";
         const float PanDragPixels = 120f;

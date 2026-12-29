@@ -1466,6 +1466,8 @@ namespace GameDevTV.RTS.UI
             // allows another aquifer (after the first, not before step 4). Otherwise guide the current step, strictly in-world:
             // never tell the player that later ice is held back.
             bool openDeposit = isPreviewMode || (col != null && col.HasOpenSurveyedAquiferDeposit());
+            // HGW-407: an aquifer already being built is not offered again.
+            if (!isPreviewMode && col != null && col.AquiferUnderConstruction()) openDeposit = false;
             if (openDeposit)
             {
                 choices.Add(EarlyBuildChoice(col, MainGameBuildingId.Aquifer, "Water Ice Aquifer", "Water Ice Aquifer", "BUILD WATER ICE AQUIFER",
@@ -1485,7 +1487,7 @@ namespace GameDevTV.RTS.UI
                     if (col.MainGameStep <= 2)
                     {
                         bodyText.text = MainGameUiText.SanitizeForTmp(lead
-                            + "Water discipline will stretch the stores for now. Keep the colony moving on the objective at the top of the screen: "
+                            + "Water discipline will stretch the stores for now. Keep the colony moving on the objective at the bottom of the screen: "
                             + "bring the Atmosphere Processor online and get the Deep-Core Mining Laser cutting, so materials keep coming in for everything we build next.");
                     }
                     else
@@ -1532,7 +1534,7 @@ namespace GameDevTV.RTS.UI
             choices.Add(new ChoiceSpec
             {
                 Label = "SEND SURVEY TEAM",
-                Caption = "Arms the Survey Team: pick the new ? marker, paint a trail toward it, then press OK.",
+                Caption = "Arms the Survey Team: click the new ? marker, then press OK.",
                 Interactable = true,
                 IsPrimary = true,
                 OnClick = () =>

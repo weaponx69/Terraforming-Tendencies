@@ -147,7 +147,7 @@ namespace GameDevTV.RTS.MainGame
             if (colony == null) return "";
             return colony.MainGameStep switch
             {
-                0 => "FIND ICE FIRST — reveal ice on the map (Survey paint + OK, then unpause).",
+                0 => "FIND ICE FIRST — reveal ice on the map (Survey Team, click a yellow ?, then OK, then unpause).",
                 1 => "Finish an Ice Aquifer that can reach ice.",
                 2 => colony.AsksForMaterialsMine()
                     ? "Deep-Core Mining Laser finished on a surveyed Minerals pad."
@@ -224,8 +224,8 @@ namespace GameDevTV.RTS.MainGame
             // HGW-195: the card header already reads "Mara Voss / FIRST: FIND ICE"; don't repeat it in the body.
             return
                 "No ice means no water and no air. The Atmosphere Processor and Ice Aquifer cards stay locked until you find ice.\n\n"
-                + "Play Survey Team, paint a trail toward a yellow ?, press the green [OK], then unpause (Space or 1x) so the search can run. "
-                + "For food: Click the Starship, then Enter Ship to build a Hydroponics Rack. Extra bunks are fitted the same way, not from these cards.";
+                + "Play Survey Team, click a yellow ?, press the green [OK], then unpause (Space or 1x) so the search can run. "
+                + "For food: Click the Starship to open it, then click a glowing Hydroponics bay. Extra bunks are fitted the same way, not from these cards.";
         }
 
         public static string FaithRecoveryHint(MainGameColony colony)
@@ -292,9 +292,9 @@ namespace GameDevTV.RTS.MainGame
                 && colony.MainGameStep >= 4
                 && colony.SecondIceObjectiveFound
                 && !colony.SecondIceDrill())
-                return "Search complete — second ice found! Play Water Ice Aquifer and place it within 3 tiles of the new ice (not the first deposit).";
+                return "Search complete — second ice found! Play Water Ice Aquifer and place it on a lit pad by the new ice (not the first deposit).";
             if (!wantMoreSurvey)
-                return "Search complete — ice found! Play Water Ice Aquifer and place it within 3 tiles of the ice.";
+                return "Search complete — ice found! Play Water Ice Aquifer and place it on a lit pad by the ice.";
             return "Search complete — play another Survey Team card to keep exploring.";
         }
 

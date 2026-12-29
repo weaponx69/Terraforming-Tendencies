@@ -972,12 +972,23 @@ namespace GameDevTV.RTS.MainGame
             {
                 case 0:
                     wantDrone = true;
-                    return "FIND ICE FIRST: play Survey Team, paint a trail toward a yellow ?, then [OK] and unpause (Space or 1x) so the search runs"
+                    return "FIND ICE FIRST: play Survey Team, click a yellow ?, then [OK] and unpause (Space or 1x) so the search runs"
                         + $" (on foot: {MainGameSurveyMission.TripSummary(MainGameSurveyMission.DefaultTileBudget)})."
                         + (WantsOrbitalScanCard() ? " Orbital Scan points to the nearest ice." : "");
                 case 1:
+                    // HGW-407: check what is already built / being built before suggesting it.
+                    if (IsUnderConstruction(MainGameBuildingId.Aquifer))
+                    {
+                        suggestBuild = MainGameBuildingId.None;
+                        return "The Ice Aquifer is being built. Let time run (hold Space to speed it up) so the crew finishes it.";
+                    }
+                    if (BuildPresence(MainGameBuildingId.Aquifer) == MainGameBuildPresence.Built)
+                    {
+                        suggestBuild = MainGameBuildingId.None;
+                        return "The Ice Aquifer is built. Make sure it is hooked up to power so it pumps ice.";
+                    }
                     suggestBuild = MainGameBuildingId.Aquifer;
-                    return $"Build Ice Aquifer within 3 of ice ({MainGameData.MineralCost(MainGameBuildingId.Aquifer)} materials, {MainGameData.BuildTimeText(MainGameBuildingId.Aquifer)}). The Atmosphere Processor card is unlocked too: build it now or after the drill, but it only makes air once it is powered and has ice from an aquifer.";
+                    return $"Build Ice Aquifer on a lit pad by the ice ({BuildCostNote(MainGameBuildingId.Aquifer)}, {MainGameData.BuildTimeText(MainGameBuildingId.Aquifer)}). The Atmosphere Processor card is unlocked too: build it now or after the drill, but it only makes air once it is powered and has ice from an aquifer.";
                 case 2:
                     if (AnyPoweredOxygen() && !HasFinishedMaterialsMine())
                     {
@@ -987,11 +998,16 @@ namespace GameDevTV.RTS.MainGame
                         if (!HasSurveyedMineralsDeposit())
                         {
                             wantDrone = true;
-                            return "Find the Minerals deposit: play Survey Team, paint toward a yellow ?, then [OK]. Then place a Deep-Core Mining Laser on that pad.";
+                            return "Find the Minerals deposit: play Survey Team, click a yellow ?, then [OK]. Then place a Deep-Core Mining Laser on that pad.";
                         }
                         return $"Build a Deep-Core Mining Laser on the Minerals pad ({MainGameData.MineMineralCost} materials, then about +{MainGameColony.PerDay(MainGameData.MineHarvestPerWeek)} materials a day).";
                     }
                     suggestBuild = MainGameBuildingId.Oxygen;
+                    if (CountFinished(MainGameBuildingId.Oxygen) == 0 && IsUnderConstruction(MainGameBuildingId.Oxygen))
+                    {
+                        suggestBuild = MainGameBuildingId.None;
+                        return "The Atmosphere Processor is being built. Let time run (hold Space to speed it up), then hook it up to power.";
+                    }
                     if (CountFinished(MainGameBuildingId.Oxygen) > 0 && !AnyPoweredOxygen())
                     {
                         suggestBuild = MainGameBuildingId.None;
@@ -1001,13 +1017,15 @@ namespace GameDevTV.RTS.MainGame
                         if (kiloHint != null) return kiloHint;
                         return "Hook the Atmosphere Processor up to power: right-click it and choose Connect Power (a crew lays cable from the Starship).";
                     }
-                    return $"Build Atmosphere Processor ({MainGameData.MineralCost(MainGameBuildingId.Oxygen)} materials, {MainGameData.BuildTimeText(MainGameBuildingId.Oxygen)})";
+                    return $"Build Atmosphere Processor ({BuildCostNote(MainGameBuildingId.Oxygen)}, {MainGameData.BuildTimeText(MainGameBuildingId.Oxygen)})";
                 case 3:
                     suggestBuild = MainGameBuildingId.None;
                     {
                         int beds = TotalBeds();
                         int goal = MainGameData.BedsGoal;
-                        string bedsLine = $"Reach {goal} beds ({beds} ready): click the Starship and Enter Ship to fit Crew Quarters ({MainGameData.CrewQuartersPowerKw} kW each from the ship).";
+                        string bedsLine = CrewQuartersJobActive
+                            ? $"Reach {goal} beds ({beds} ready): Crew Quarters are being fitted in the Starship. Let time run (hold Space to speed it up)."
+                            : $"Reach {goal} beds ({beds} ready): click the Starship to open it, then click a glowing Crew Quarters bay to fit it ({MainGameData.CrewQuartersPowerKw} kW each from the ship).";
                         if (ShuttleLandWeek >= 0)
                             return bedsLine + $" Shuttle lands in {SpanText(HoursUntilWeekMark(ShuttleLandWeek))}.";
                         return bedsLine;
@@ -1041,10 +1059,10 @@ namespace GameDevTV.RTS.MainGame
                     if (!SecondIceObjectiveFound)
                     {
                         wantDrone = true;
-                        return "Find more ice: play Survey Team, paint toward a yellow ?, then [OK]";
+                        return "Find more ice: play Survey Team, click a yellow ?, then [OK]";
                     }
                     suggestBuild = MainGameBuildingId.Aquifer;
-                    return "Build a second Ice Aquifer within 3 tiles of the new ice (not the first deposit).";
+                    return "Build a second Ice Aquifer on a lit pad by the new ice (not the first deposit).";
                 }
                 case 5:
                 {

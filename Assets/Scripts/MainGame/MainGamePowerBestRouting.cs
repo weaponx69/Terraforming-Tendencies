@@ -120,7 +120,7 @@ namespace GameDevTV.RTS.MainGame
                 foreach (int i in UnpoweredLoads(g)) names.Add(BuildingNameOn(i) + " " + LoadKwFor(Board.At(i).Building) + " kW");
                 if (ShipRoomsShort(g)) names.Add("ship rooms " + ShipRoomsKw() + " kW");
                 string gap = g.WantedKw > avail ? $"{g.WantedKw - avail} kW short" : "too little left for the next load";
-                a.Why.Add($"<b>{name[g]}</b>: {avail} kW supply vs {g.WantedKw} kW demand ({gap}). No power: {string.Join(", ", names)}. "
+                a.Why.Add($"<b>{name[g]}</b>: {avail} kW supply vs {g.WantedKw} kW demand ({gap}). {(names.Count > 0 ? "No power: " + string.Join(", ", names) + ". " : "")}"
                     + "Every source on one grid feeds one shared pool, so cabling a building to more of them adds no kW.");
             }
             foreach (var s in surplus)
