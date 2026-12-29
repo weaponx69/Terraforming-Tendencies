@@ -202,6 +202,11 @@ namespace GameDevTV.RTS.UI
                 powerSituationDismissed = false;
             if (powerSituationDismissed || powerSituationShown) return;
             if (MainGameDecisionWindowUI.IsOpen) return; // wait for the open situation window to close
+            // HGW-407: wait while another full-screen panel is up; the Prologue Globe shows the card on top.
+            if ((MainGamePlanetMapUI.IsShowing && !MainGamePrologueGlobe.GlobeOpen) || MainGameHUD.UpgradeScreenOpen
+                || MainGameStarshipInteriorUI.IsOpen || MainGameShipView3D.IsOpen || MainGameResearchPickerUI.IsOpen
+                || PauseMenuUI.IsOpen || MainMenuUI.IsOpen || MainGameWarmingPlanUI.IsOpen
+                || (MainGameHUD.Instance != null && MainGameHUD.Instance.BriefingPanelBlocking)) return;
             // HGW-407: hold the popup while a generator being built or cabled will cover the shortfall.
             if (col.PowerFixAlreadyUnderway()) return;
             MainGameDecisionWindowUI.OpenBestPowerRouting(-1, autoPopup: true);

@@ -218,6 +218,8 @@ namespace GameDevTV.RTS.UI
                     : "<b>EVA crew:</b> " + string.Join(" · ", crew);
                 bool canSalvage = col.SupplyPodEmpty && !col.SupplyPodSalvageOrdered;
                 salvageBtn.interactable = canSalvage;
+                var salvageRow = salvageBtn.transform.parent.gameObject;
+                if (salvageRow.activeSelf != canSalvage) salvageRow.SetActive(canSalvage);
                 salvageLabel.text = col.SupplyPodSalvageOrdered ? "SALVAGE ORDERED"
                     : $"SALVAGE POD  (+{MainGameSupplyPodData.SalvageIron} Iron, +{MainGameSupplyPodData.SalvageMaterials} Materials)";
                 salvageBtn.GetComponent<Image>().color = canSalvage ? new Color(0.1f, 0.42f, 0.2f, 1f) : new Color(0.16f, 0.2f, 0.27f, 1f);
@@ -229,8 +231,11 @@ namespace GameDevTV.RTS.UI
                 focusButtons[i].GetComponent<Image>().color = on ? new Color(0.62f, 0.42f, 0.06f, 1f) : ButtonNavy;
                 focusOutlines[i].effectColor = on ? new Color(Amber.r, Amber.g, Amber.b, 0.95f) : new Color(Cyan.r, Cyan.g, Cyan.b, 0.25f);
             }
-            focusBlurb.text = MainGameSupplyPodData.FocusBlurb(col.NextManifestFocus);
-            string foot = $"Next orbital drop lands in {NextDropEta(col)}. The focus can change any time before it lands.";
+            var focusGrid = focusButtons[0].transform.parent.gameObject;
+            if (focusGrid.activeSelf == col.EarthDropsPhasedOut) focusGrid.SetActive(!col.EarthDropsPhasedOut);
+            focusBlurb.text = col.EarthDropsPhasedOut ? "Earth supply drops have ended." : MainGameSupplyPodData.FocusBlurb(col.NextManifestFocus);
+            string foot = col.EarthDropsPhasedOut ? $"The colony supplies itself since Year {col.EarthDropsPhasedOutYear}."
+                : $"Next orbital drop lands in {NextDropEta(col)}. The focus can change any time before it lands.";
             if (!string.IsNullOrEmpty(flash) && Time.unscaledTime < flashUntil) foot = "<color=#FFC847>" + flash + "</color>";
             footText.text = foot;
         }

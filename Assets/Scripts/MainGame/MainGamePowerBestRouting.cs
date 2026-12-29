@@ -743,6 +743,86 @@ namespace GameDevTV.RTS.MainGame
             return didSomething;
         }
 
+        /// <summary>HGW-407: read-only check that Apply Best Power Route would do something new right now.</summary>
+        public bool PreviewBestPowerRoute(int focusTile, out MainGameBuildingId gen, out string why)
+        {
+            gen = MainGameBuildingId.None;
+            why = "";
+            if (ContractCancelled || !HasBestPowerRouteFix(focusTile)) return false;
+            EnsurePowerSolved();
+            var sum = GetPowerSummary();
+            int ship = ShipTile();
+            var shipGrid = ship >= 0 ? PowerGridAt(ship) : null;
+            bool Pending(int t)
+            {
+                if (cableJob != null && cableJob.Target == t) return true;
+                foreach (var q in bestRouteQueue) if (q.tile == t) return true;
+                return false;
+            }
+            bool anyTarget = false;
+            if (ship >= 0)
+            {
+                foreach (var t in Board.Tiles)
+                {
+                    int i = t.Index;
+                    if (t.Building == MainGameBuildingId.None || t.Building == MainGameBuildingId.CommandPost
+                        || t.Building == MainGameBuildingId.PowerCable || t.Broken || SiteOnTile(i) || IsUnplugged(i)) continue;
+                    bool target;
+                    if (IsGeneratorTile(t)) target = GeneratorOffShipGrid(i);
+                    else if (!MainGameData.Get(t.Building).NeedsPower) target = false;
+                    else if (NeedsPowerConnection(i)) target = true;
+                    else
+                    {
+                        var g = PowerGridAt(i);
+                        target = g != null && shipGrid != null && g != shipGrid && !g.HasShip && !poweredTiles.Contains(i) && !PowerSwitchedOff(i);
+                    }
+                    if (!target) continue;
+                    anyTarget = true;
+                    if (!Pending(i)) return true;
+                }
+                if (focusTile >= 0 && focusTile < Board.Tiles.Count)
+                {
+                    var ft = Board.At(focusTile);
+                    var fg = PowerGridAt(focusTile);
+                    if (ft.Building != MainGameBuildingId.None && fg != null && shipGrid != null && fg != shipGrid && !SiteOnTile(focusTile)
+                        && (IsGeneratorTile(ft) || ft.Building == MainGameBuildingId.PowerCable || MainGameData.Get(ft.Building).NeedsPower))
+                    {
+                        anyTarget = true;
+                        if (!Pending(focusTile)) return true;
+                    }
+                }
+            }
+            var advice = BestPowerRouting(focusTile);
+            foreach (var f in advice.Fixes)
+            {
+                if (f.Kind == MainGamePowerFixKind.PlugIn) return true;
+                if (f.Kind == MainGamePowerFixKind.LinkGrids || f.Kind == MainGamePowerFixKind.ConnectBuilding || f.Kind == MainGamePowerFixKind.MoveBuilding)
+                {
+                    anyTarget = true;
+                    if (cableJob == null && !Pending(f.Tile)) return true;
+                }
+            }
+            foreach (var t in Board.Tiles)
+                if (PowerSwitchedOff(t.Index) && CanRoutePower(t.Index)
+                    && sum.ColonyNetKw >= (IsShipTile(t.Index) ? ShipRoomsKw() : LoadKwFor(Board.At(t.Index).Building))) return true;
+            bool unpowered = false;
+            foreach (var g in powerGrids)
+                if (g.Tiles.Count > 0 && (UnpoweredLoads(g).Count > 0 || ShipRoomsShort(g))) { unpowered = true; break; }
+            bool shortNow = sum.ColonyShortKw > 0 || (unpowered && sum.ColonyNetKw <= 0)
+                || (ShipBatteryKwh <= 0.0001 && ShipBatteryAlertLevel() == 4);
+            if (shortNow && sum.UnconnectedGenerators.Count == 0)
+            {
+                gen = PickGeneratorForShortfall(Math.Max(1, sum.ColonyShortKw), out bool placeableNow);
+                if (placeableNow) return true;
+                why = $"{GeneratorName(gen)} can't be placed right now.";
+                return false;
+            }
+            why = anyTarget && (cableJob != null || bestRouteQueue.Count > 0)
+                ? "The cord crew is already laying the cables."
+                : "No cable route to apply right now.";
+            return false;
+        }
+
         public bool ApplyBestPowerRoute(int focusTile, out MainGameBuildingId buildToPlace, out string message)
         {
             buildToPlace = MainGameBuildingId.None;

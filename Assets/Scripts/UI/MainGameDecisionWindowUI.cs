@@ -14,7 +14,7 @@ namespace GameDevTV.RTS.UI
     /// Choices start normal game actions (playing a card from hand, opening Starship interior,
     /// approving repair sign-offs, opening Research Picker) and NEVER bypass research locks.
     /// </summary>
-    public sealed class MainGameDecisionWindowUI : MonoBehaviour
+    public sealed partial class MainGameDecisionWindowUI : MonoBehaviour
     {
         public static MainGameDecisionWindowUI Instance { get; private set; }
         public static bool IsOpen => Instance != null && Instance.modalRoot != null && Instance.modalRoot.activeSelf;
@@ -70,6 +70,11 @@ namespace GameDevTV.RTS.UI
             public bool IsPrimary;
             public bool IsDeferWarning;
             public Action OnClick;
+            public bool IsDismiss;
+            public bool QuietHide;
+            public MainGameBuildingId BuildId;
+            public string BuildName;
+            public int MaterialsNeeded;
         }
 
         Canvas canvas;
@@ -214,6 +219,14 @@ namespace GameDevTV.RTS.UI
                 : "The cord crew walks out and lays every new cable in continuous real time.");
 
             bool has = col != null && col.HasBestPowerRouteFix(routingWindowFocus);
+            var routeGen = MainGameBuildingId.None;
+            string routeWhy = "";
+            if (has && !RouteChoiceUsable(col, routingWindowFocus, out routeGen, out routeWhy))
+            {
+                has = false;
+                if (!string.IsNullOrEmpty(routeWhy) && routingWindowNote.Length == 0)
+                    statusText.text = MainGameUiText.SanitizeForTmp(routeWhy);
+            }
             if (has)
             {
                 string label = col.BestPowerRouteButtonLabel(routingWindowFocus);
@@ -236,9 +249,9 @@ namespace GameDevTV.RTS.UI
                 void Gen(MainGameBuildingId id, string search, string display, string label, string caption)
                 {
                     if (choices.Count >= room) return;
+                    if (has && routeGen == id) return; // the route choice already places this generator
                     var ch = EarlyBuildChoice(col, id, search, display, label, caption, false);
                     if (!ch.Interactable) return; // locked by research, not in hand, or not in cargo: don't offer it
-                    ch.OnClick = () => { CloseRoutingWindow(); ExecuteCardChoice(col, search, display); };
                     choices.Add(ch);
                 }
                 Gen(MainGameBuildingId.WindTurbine, "Windmill", "Windmill", "BUILD WINDMILL GENERATOR",
@@ -248,11 +261,18 @@ namespace GameDevTV.RTS.UI
                 if (!col.SolarDarkened)
                     Gen(MainGameBuildingId.Solar, "Solar Array", "Solar Array", "BUILD SOLAR ARRAY",
                         "Selects the Solar Array card from hand (no power during dust storms).");
+                if (choices.Count == 0 && routeGen != MainGameBuildingId.None)
+                {
+                    var step = BuildUnblockStep(col, new ChoiceSpec { BuildId = routeGen, BuildName = MainGameColony.GeneratorName(routeGen) });
+                    if (step.HasValue) choices.Add(step.Value);
+                }
             }
+            bool anyFix = choices.Count > 0;
             choices.Add(new ChoiceSpec
             {
-                Label = "CLOSE",
-                Caption = has ? "Leave the power grid as it is for now." : "Nothing needs rerouting right now.",
+                Label = anyFix ? "CLOSE" : "GOT IT",
+                Caption = anyFix ? "Leave the power grid as it is for now." : "Closes this card.",
+                IsDismiss = true,
                 Interactable = true,
                 OnClick = CloseRoutingWindow
             });
@@ -280,16 +300,19 @@ namespace GameDevTV.RTS.UI
             if (!applied && buildToPlace != MainGameBuildingId.None)
             {
                 CloseRoutingWindow();
-                BottomBarActionsUI.AdvisorPlayBuildingCard(MainGameColony.GeneratorCardName(buildToPlace));
+                PlaceRoutedGenerator(col, buildToPlace);
                 return;
             }
-            // Close once no further immediate fix can be queued (prevents stuck-button loop when cord crew is already busy).
-            if (!applied || !col.HasBestPowerRouteFix(routingWindowFocus))
+            if (!applied) NoteNoOp("Apply Best Power Route", msg);
+            routeCheckAt = -10f;
+            // Stay open only while a different fix is left, so a queued cable never leaves a button that repeats itself.
+            if (!applied || string.IsNullOrEmpty(msg) || msg == routingWindowNote || currentEntry == null
+                || !RouteChoiceUsable(col, routingWindowFocus, out var nextGen, out _) || nextGen != MainGameBuildingId.None)
             {
                 CloseRoutingWindow();
                 return;
             }
-            routingWindowNote = msg ?? "";
+            routingWindowNote = msg;
             RefreshOpenWindow(col, currentEntry);
         }
         bool heldClock;
@@ -326,7 +349,7 @@ namespace GameDevTV.RTS.UI
         {
             canvas = gameObject.AddComponent<Canvas>();
             canvas.renderMode = RenderMode.ScreenSpaceOverlay;
-            canvas.sortingOrder = 1360; // over the HUD (500), card hand (480) and camp switcher (1340); under the pause menu (1400)
+            canvas.sortingOrder = 1370; // over the HUD (500), card hand (480), camp switcher (1340), site alerts (1360) and Plan (1365); under the pause menu (1400)
             var scaler = gameObject.AddComponent<CanvasScaler>();
             scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
             scaler.referenceResolution = new Vector2(1280f, 720f);
@@ -553,8 +576,8 @@ namespace GameDevTV.RTS.UI
             string why = "";
             CloseModal(releaseClock: true);
             // The open window is saved back to its camp's queue by the switch and pops again after the load.
-            if (ctrl != null && !ctrl.SwitchToCamp(target, out why) && !string.IsNullOrEmpty(why))
-                MainGameHUD.Instance?.PrependNote(why);
+            if (ctrl != null && !ctrl.SwitchToCamp(target, out why))
+                ReportFailure("Jump to camp", string.IsNullOrEmpty(why) ? "Can't switch to that camp right now." : why);
         }
 
         /// <summary>Runs a choice that needs the event camp's board: at that camp now, or after switching to it.</summary>
@@ -592,6 +615,7 @@ namespace GameDevTV.RTS.UI
             pendingSite = -1;
             pendingCardSearch = null;
             pendingStarship = false;
+            ReturnToCampView();
             if (ship) MainGameStarshipInteriorUI.Open();
             else if (!string.IsNullOrEmpty(card) && !BottomBarActionsUI.AdvisorPlayBuildingCard(card))
             {
@@ -764,16 +788,6 @@ namespace GameDevTV.RTS.UI
             if (!IsOpen && currentEntry != null) currentEntry = null;
 
             // Combined power situation: an older queued "SHIP BATTERY IS DRAINING" card shows as the same window.
-            if (IsOpen && !routingWindowOpen && currentEntry != null && currentEntry.Kind == MainGameEventCardKind.PowerWarning && !isPreviewMode)
-            {
-                routingWindowOpen = true;
-                routingWindowAuto = true;
-                routingWindowQueued = true;
-                routingWindowFocus = -1;
-                routingWindowNote = "";
-                MainGamePowerAdvisorUI.NotePowerSituationShown();
-                RefreshOpenWindow(col, currentEntry);
-            }
 
             if (IsOpen && routingWindowOpen && currentEntry != null)
             {
@@ -976,10 +990,7 @@ namespace GameDevTV.RTS.UI
                 remoteBannerRoot.SetActive(false);
                 shownRemoteCrisis = null;
             }
-            else if (!string.IsNullOrEmpty(why))
-            {
-                MainGameHUD.Instance?.PrependNote(why);
-            }
+            else ReportFailure("Jump to camp", string.IsNullOrEmpty(why) ? "Can't switch to that camp right now." : why);
         }
 
         void OnRemoteDismissClicked()
@@ -994,11 +1005,28 @@ namespace GameDevTV.RTS.UI
         void PresentWindow(MainGameColony col, MainGameDecisionWindowEntry entry)
         {
             currentEntry = entry;
+            if (!routingWindowOpen && !isPreviewMode && entry.Kind == MainGameEventCardKind.PowerWarning)
+            {
+                routingWindowOpen = true;
+                routingWindowAuto = true;
+                routingWindowQueued = true;
+                routingWindowFocus = -1;
+                routingWindowNote = "";
+                MainGamePowerAdvisorUI.NotePowerSituationShown();
+            }
+            modalRoot.SetActive(true);
+            RefreshOpenWindow(col, entry);
+            if (holdThisCard && !routingWindowOpen && col != null && col.OpenDecisionWindow == entry)
+            {
+                holdThisCard = false;
+                HeldCardCount++;
+                col.HoldOpenDecisionWindow(10f);
+                CloseModal(releaseClock: true);
+                return;
+            }
             if (MainGamePrologueGlobe.GlobeOpen) MainGamePlanetMapUI.Instance.PauseGeoscapeScan();
             if (entry.Kind == MainGameEventCardKind.CampTrouble)
                 MainGamePlanetMapUI.Instance?.PauseGeoscapeForCampTroubleCard();
-            modalRoot.SetActive(true);
-            RefreshOpenWindow(col, entry);
             HoldClock();
         }
 
@@ -1044,7 +1072,8 @@ namespace GameDevTV.RTS.UI
                 isPreviewMode = false;
                 return;
             }
-            act?.Invoke();
+            if (act == null) { NoteNoOp("choice " + idx, "no action"); return; }
+            act.Invoke();
         }
 
         static Color AccentForKind(MainGameEventCardKind kind) => kind switch
@@ -1083,11 +1112,15 @@ namespace GameDevTV.RTS.UI
             ApplyTheme(style, accent);
 
             var choices = new List<ChoiceSpec>(3);
+            remoteCard = remoteSite;
+            holdThisCard = false;
 
             if (routingWindowOpen && !isPreviewMode)
             {
                 RestoreCampTroubleLayout();
                 BuildBestPowerRoutingContent(col, choices);
+                HiddenChoices = "";
+                EnsurePrimary(choices);
                 ApplyChoices(style, accent, choices);
                 return;
             }
@@ -1182,6 +1215,18 @@ namespace GameDevTV.RTS.UI
                     break;
             }
 
+            SanitizeChoices(col, entry, choices);
+            if (holdThisCard)
+            {
+                if (col != null && col.OpenDecisionWindow == entry && heldClock)
+                {
+                    holdThisCard = false;
+                    HeldCardCount++;
+                    col.HoldOpenDecisionWindow(10f);
+                    CloseModal(releaseClock: true);
+                }
+                return;
+            }
             ApplyChoices(style, accent, choices);
         }
 
@@ -1230,19 +1275,27 @@ namespace GameDevTV.RTS.UI
                 Caption = canGreenhouse ? "Selects the Solar Greenhouse card from your hand (requires Materials & power)." : ghReason,
                 Interactable = canGreenhouse,
                 IsPrimary = true,
-                OnClick = () => ExecuteCardChoice(col, "Greenhouse", "Solar Greenhouse")
+                OnClick = () => ExecuteCardChoice(col, "Greenhouse", "Solar Greenhouse"), BuildId = MainGameBuildingId.Greenhouse, BuildName = "Solar Greenhouse"
             });
 
             bool hasStarship = isPreviewMode || entry.siteIndex == 0;
-            choices.Add(new ChoiceSpec
+            if (hasStarship)
             {
-                Label = "FIT HYDROPONICS RACK IN SHIP",
-                Caption = hasStarship
-                    ? "Opens Starship interior to install a Hydroponics Rack for steady meals."
-                    : "No Starship at this outpost — build a Solar Greenhouse or send supplies from Planet Map.",
-                Interactable = hasStarship,
-                OnClick = () => OpenStarshipForEvent(col)
-            });
+                var rack = ShipFitChoice(col, "FIT HYDROPONICS RACK IN SHIP", "Opens Starship interior to install a Hydroponics Rack for steady meals.", false, false);
+                if (!isPreviewMode && col != null && !remoteCard && !col.ShipJobActive
+                    && col.HydroRackStateOf(0) != MainGameHydroRackState.ReadyToFit && col.HydroRackStateOf(1) != MainGameHydroRackState.ReadyToFit
+                    && (col.CanUpgradeHydroRack(0) || col.CanUpgradeHydroRack(1)))
+                    rack = new ChoiceSpec { Label = "UPGRADE HYDROPONICS RACK IN SHIP", Caption = "Opens the Starship interior to upgrade a fitted Hydroponics Rack for more meals.", Interactable = true, OnClick = () => OpenStarshipForEvent(col) };
+                choices.Add(rack);
+            }
+            else if (col != null && col.TerraformChapterActive)
+                choices.Add(new ChoiceSpec
+                {
+                    Label = "SEND SUPPLIES FROM THE GLOBE",
+                    Caption = "Opens the Globe so you can send supplies to this outpost.",
+                    Interactable = true,
+                    OnClick = () => { int site = entry.siteIndex; CloseForStep(col); MainGamePlanetMapUI.OpenAt(site); }
+                });
 
             choices.Add(new ChoiceSpec
             {
@@ -1292,12 +1345,18 @@ namespace GameDevTV.RTS.UI
                     ? "Treats the sick crew now: they recover over 24 colony hours of continuous real time instead of a week."
                     : outbreakWhy,
                 Interactable = canOutbreak,
+                QuietHide = outbreakWhy.StartsWith("No sick"),
                 IsPrimary = true,
                 OnClick = () =>
                 {
                     if (col != null && currentEntry != null)
                     {
-                        col.TryStartOutbreakProtocol(currentEntry.siteIndex, out string msg);
+                        if (!col.TryStartOutbreakProtocol(currentEntry.siteIndex, out string msg))
+                        {
+                            ReportFailure("Outbreak Protocol", msg);
+                            RefreshOpenWindow(col, currentEntry);
+                            return;
+                        }
                         if (!string.IsNullOrEmpty(msg)) MainGameHUD.Instance?.PrependNote(msg);
                     }
                     CloseModal(releaseClock: true);
@@ -1310,7 +1369,7 @@ namespace GameDevTV.RTS.UI
                 Caption = canRecycler ? "Selects the Waste Recycler card from your hand to clear waste buildup." : recReason,
                 Interactable = canRecycler,
                 IsPrimary = false,
-                OnClick = () => ExecuteCardChoice(col, "Waste Recycler", "Waste Recycler")
+                OnClick = () => ExecuteCardChoice(col, "Waste Recycler", "Waste Recycler"), BuildId = MainGameBuildingId.WasteRecycler, BuildName = "Waste Recycler"
             });
 
             int repairCount = 0;
@@ -1322,6 +1381,7 @@ namespace GameDevTV.RTS.UI
                     ? (isPreviewMode ? "Opens repair sign-off for broken life-support and habitat buildings." : $"Approves repair sign-off for {repairCount} offline building{(repairCount == 1 ? "" : "s")} so crew head out.")
                     : "No offline facilities are waiting for repair sign-off right now.",
                 Interactable = hasRepairs,
+                QuietHide = true,
                 OnClick = () =>
                 {
                     if (col != null)
@@ -1362,7 +1422,9 @@ namespace GameDevTV.RTS.UI
                 Label = label,
                 Caption = can ? caption : why,
                 Interactable = can,
-                IsPrimary = primary && can,
+                IsPrimary = primary,
+                BuildId = id,
+                BuildName = display,
                 OnClick = () => ExecuteCardChoice(col, search, display)
             };
         }
@@ -1419,14 +1481,18 @@ namespace GameDevTV.RTS.UI
         /// </summary>
         void AddBestPowerRouteChoice(MainGameColony col, List<ChoiceSpec> choices)
         {
-            bool has = isPreviewMode || (col != null && col.HasBestPowerRouteFix());
+            bool has = isPreviewMode || (col != null && !remoteCard && col.HasBestPowerRouteFix());
             if (!has) return;
+            var gen = MainGameBuildingId.None;
+            if (!isPreviewMode && !RouteChoiceUsable(col, -1, out gen, out _)) return;
             string label = !isPreviewMode && col != null ? col.BestPowerRouteButtonLabel() : "Apply Best Power Route";
             if (string.IsNullOrEmpty(label)) label = "Apply Best Power Route";
             choices.Add(new ChoiceSpec
             {
                 Label = label.ToUpperInvariant(),
-                Caption = "Sends the cord crew to cable idle generators, unpowered buildings and split grids to the grid that needs them.",
+                Caption = gen != MainGameBuildingId.None
+                    ? $"Picks up a {MainGameColony.GeneratorName(gen)} card so you can place it near the grid that is short."
+                    : "Sends the cord crew to cable idle generators, unpowered buildings and split grids to the grid that needs them.",
                 Interactable = true,
                 IsPrimary = true,
                 OnClick = () =>
@@ -1441,9 +1507,11 @@ namespace GameDevTV.RTS.UI
                         MainGamePowerCableVisuals.Refresh(ctrl);
                         MainGamePowerPanelUI.RefreshNow();
                     }
+                    routeCheckAt = -10f;
                     if (!string.IsNullOrEmpty(msg)) MainGameHUD.Instance?.PrependNote(msg);
                     if (!applied && buildToPlace != MainGameBuildingId.None)
-                        BottomBarActionsUI.AdvisorPlayBuildingCard(MainGameColony.GeneratorCardName(buildToPlace));
+                        PlaceRoutedGenerator(col, buildToPlace);
+                    else if (!applied) NoteNoOp("Apply Best Power Route", msg);
                 }
             });
         }
@@ -1460,8 +1528,10 @@ namespace GameDevTV.RTS.UI
                 + "If the stores hit zero the crew is in danger.\n\n"
                 + "Check that the Atmosphere Processor is powered and cabled, or add another one while there is still time.");
             statusText.text = MainGameUiText.SanitizeForTmp($"Oxygen: {(col != null ? col.Oxygen : 0)}  ·  About {weeks * 7.0:0.#} days left");
+            if (!isPreviewMode && col != null && col.IsBuiltOrBuilding(MainGameBuildingId.Oxygen) && !col.AnyPoweredOxygen())
+                AddBestPowerRouteChoice(col, choices);
             choices.Add(EarlyBuildChoice(col, MainGameBuildingId.Oxygen, "Atmosphere Processor", "Atmosphere Processor", "BUILD ATMOSPHERE PROCESSOR",
-                "Selects the Atmosphere Processor card from hand to make more oxygen.", true));
+                "Selects the Atmosphere Processor card from hand to make more oxygen.", choices.Count == 0));
             choices.Add(EarlyDeferChoice(col, "KEEP WATCHING FOR NOW", "Closes this warning; it returns later if oxygen keeps falling."));
         }
 
@@ -1516,14 +1586,8 @@ namespace GameDevTV.RTS.UI
                             + $"fit Crew Quarters in the Starship or raise Habitat Domes until {goal} beds are ready ({beds} ready).");
                         if (beds < goal && !col.BedsBeingAdded())
                         {
-                            choices.Add(new ChoiceSpec
-                            {
-                                Label = "FIT CREW QUARTERS IN SHIP",
-                                Caption = $"Opens the Starship interior to fit Crew Quarters ({beds} / {goal} beds ready).",
-                                Interactable = true,
-                                IsPrimary = true,
-                                OnClick = () => OpenStarshipForEvent(col)
-                            });
+                            if (entry.siteIndex == 0)
+                                choices.Add(ShipFitChoice(col, "FIT CREW QUARTERS IN SHIP", $"Opens the Starship interior to fit Crew Quarters ({beds} / {goal} beds ready).", true, true));
                             choices.Add(EarlyBuildChoice(col, MainGameBuildingId.Habitat, "Habitat", "Modular Habitat Dome", "BUILD MODULAR HABITAT DOME",
                                 $"Selects the Modular Habitat Dome card from hand ({beds} / {goal} beds ready).", false));
                         }
@@ -1546,20 +1610,7 @@ namespace GameDevTV.RTS.UI
                     {
                         bodyText.text = MainGameUiText.SanitizeForTmp(lead
                             + "Scan the ? pin on the Globe to locate another subsurface ice deposit. Once the team marks it, a Water Ice Aquifer can be drilled beside it.");
-                        choices.Add(new ChoiceSpec
-                        {
-                            Label = "SEND SURVEY TEAM",
-                            Caption = "Opens the Globe: press SCAN to send the Survey Team out.",
-                            Interactable = true,
-                            IsPrimary = true,
-                            OnClick = () =>
-                            {
-                                col.CompleteOpenDecisionWindow(deferred: false);
-                                CloseModal(releaseClock: true);
-                                MainGameIceMarkers.Instance?.EnsureMarkersForActiveObjectives();
-                                MainGameHUD.Instance?.BeginDroneScanFromUi();
-                            }
-                        });
+                        choices.Add(SurveyChoice(col));
                     }
                 }
             }
@@ -1586,20 +1637,7 @@ namespace GameDevTV.RTS.UI
                     + "Our water holds for now, but the shuttle crew is coming. Scan that ? pin on the Globe to confirm the ice, so we can drill another Water Ice Aquifer before they land.");
                 statusText.text = MainGameUiText.SanitizeForTmp($"Water: {col.Water}  ·  Ice: {col.IceStock}  ·  Supply covers today's crew");
             }
-            choices.Add(new ChoiceSpec
-            {
-                Label = "SEND SURVEY TEAM",
-                Caption = "Opens the Globe: press SCAN to send the Survey Team out.",
-                Interactable = true,
-                IsPrimary = true,
-                OnClick = () =>
-                {
-                    col?.CompleteOpenDecisionWindow(deferred: false);
-                    CloseModal(releaseClock: true);
-                    MainGameIceMarkers.Instance?.EnsureMarkersForActiveObjectives();
-                    MainGameHUD.Instance?.BeginDroneScanFromUi();
-                }
-            });
+            choices.Add(SurveyChoice(col, always: true));
             choices.Add(EarlyDeferChoice(col, "KEEP WATCHING FOR NOW", "Closes this card; the ? pin stays on the Globe."));
         }
 
@@ -1625,18 +1663,11 @@ namespace GameDevTV.RTS.UI
             bool rackToUpgrade = col != null && (col.CanUpgradeHydroRack(0) || col.CanUpgradeHydroRack(1));
             if (hasStarship && rackToFit)
             {
-                choices.Add(new ChoiceSpec
-                {
-                    Label = "FIT HYDROPONICS RACK IN SHIP",
-                    Caption = $"Opens the Starship interior to fit a Hydroponics Rack ({MainGameData.HydroRackMineralCost} Materials).",
-                    Interactable = true,
-                    IsPrimary = true,
-                    OnClick = () => OpenStarshipForEvent(col)
-                });
+                choices.Add(ShipFitChoice(col, "FIT HYDROPONICS RACK IN SHIP", $"Opens the Starship interior to fit a Hydroponics Rack ({MainGameData.HydroRackMineralCost} Materials).", true, false));
             }
             choices.Add(EarlyBuildChoice(col, MainGameBuildingId.Greenhouse, "Greenhouse", "Solar Greenhouse", "BUILD SOLAR GREENHOUSE",
                 "Selects the Solar Greenhouse card from your hand (requires Materials & power).", !(hasStarship && rackToFit)));
-            if (hasStarship && !rackToFit && rackToUpgrade)
+            if (hasStarship && !rackToFit && rackToUpgrade && (isPreviewMode || !col.ShipJobActive))
             {
                 choices.Add(new ChoiceSpec
                 {
@@ -1700,7 +1731,7 @@ namespace GameDevTV.RTS.UI
                         Label = "ADD A SPARE KILOPOWER UNIT",
                         Caption = "Optional: selects the Kilopower Unit card (+10 kW spare).",
                         Interactable = true,
-                        OnClick = () => ExecuteCardChoice(col, "Kilopower", "Kilopower Unit")
+                        OnClick = () => ExecuteCardChoice(col, "Kilopower", "Kilopower Unit"), BuildId = MainGameBuildingId.Kilopower, BuildName = "Kilopower Unit"
                     });
                 return;
             }
@@ -1712,8 +1743,9 @@ namespace GameDevTV.RTS.UI
                 Label = "DEPLOY KILOPOWER UNIT",
                 Caption = canKilopower ? "Selects your storm-proof Kilopower Unit card from hand (+10 kW)." : kiloReason,
                 Interactable = canKilopower,
-                IsPrimary = true,
-                OnClick = () => ExecuteCardChoice(col, "Kilopower", "Kilopower Unit")
+                QuietHide = true,
+                IsPrimary = choices.Count == 0,
+                OnClick = () => ExecuteCardChoice(col, "Kilopower", "Kilopower Unit"), BuildId = MainGameBuildingId.Kilopower, BuildName = "Kilopower Unit"
             });
 
             bool canWindmill = isPreviewMode || (col != null && col.CanStartBuildingCardFromEvent(MainGameBuildingId.WindTurbine, "Windmill", out _));
@@ -1726,7 +1758,7 @@ namespace GameDevTV.RTS.UI
                 Label = "BUILD WINDMILL GENERATOR",
                 Caption = canWindmill ? "Selects the Windmill card from hand (generates power during dust storms)." : windReason,
                 Interactable = canWindmill,
-                OnClick = () => ExecuteCardChoice(col, "Windmill", "Windmill")
+                OnClick = () => ExecuteCardChoice(col, "Windmill", "Windmill"), BuildId = MainGameBuildingId.WindTurbine, BuildName = "Windmill"
             });
 
             choices.Add(new ChoiceSpec
@@ -1779,18 +1811,9 @@ namespace GameDevTV.RTS.UI
                 IsPrimary = !quartersFirst,
                 OnClick = () => ExecuteCardChoice(col, "Habitat", "Modular Habitat Dome")
             };
-            var quarters = new ChoiceSpec
-            {
-                Label = "FIT CREW QUARTERS IN STARSHIP",
-                Caption = !hasStarship ? "No Starship at this outpost — build a Modular Habitat Dome."
-                    : !bayFree ? "No Crew Quarters bay is free right now."
-                    : $"Opens Starship interior to fit +{MainGameData.CrewQuartersBunksPerBay} bunks ({MainGameData.CrewQuartersPowerKw} kW from ship grid).",
-                Interactable = quartersFirst,
-                IsPrimary = quartersFirst,
-                OnClick = () => OpenStarshipForEvent(col)
-            };
-            choices.Add(quartersFirst ? quarters : dome);
-            choices.Add(quartersFirst ? dome : quarters);
+            var quarters = ShipFitChoice(col, "FIT CREW QUARTERS IN STARSHIP", $"Opens Starship interior to fit +{MainGameData.CrewQuartersBunksPerBay} bunks ({MainGameData.CrewQuartersPowerKw} kW from ship grid).", quartersFirst, true);
+            if (quartersFirst) { choices.Add(quarters); choices.Add(dome); }
+            else choices.Add(dome);
 
             choices.Add(new ChoiceSpec
             {
@@ -1861,7 +1884,12 @@ namespace GameDevTV.RTS.UI
             if (col == null) { CloseModal(releaseClock: true); return; }
             if (accept)
             {
-                if (col.AcceptImmigrationShuttle(tight, out string msg) && !string.IsNullOrEmpty(msg))
+                if (!col.AcceptImmigrationShuttle(tight, out string msg))
+                {
+                    ReportFailure("Immigration Shuttle", msg);
+                    if (currentEntry != null && !tight) { RefreshOpenWindow(col, currentEntry); return; }
+                }
+                else if (!string.IsNullOrEmpty(msg))
                     MainGameHUD.Instance?.PrependNote(msg);
                 col.CompleteOpenDecisionWindow(deferred: false);
             }
@@ -1896,7 +1924,7 @@ namespace GameDevTV.RTS.UI
             choices.Add(new ChoiceSpec
             {
                 Label = aLabel,
-                Caption = canA ? aCap : aWhy,
+                Caption = canA ? aCap : BlockedNote(aLabel, aWhy),
                 Interactable = canA,
                 IsPrimary = true,
                 OnClick = () => ResolveRoundEventChoice(col, choiceA: true)
@@ -1972,16 +2000,18 @@ namespace GameDevTV.RTS.UI
             if (entry.hasDeadline)
                 statusText.text = MainGameUiText.SanitizeForTmp("Answer within " + MainGameColony.FormatEventCountdown(entry.deadlineHoursLeft) + "  ·  " + statusText.text);
 
+            bool can0 = isPreviewMode || col == null || ((MainGameEventCardKind)entry.kind == MainGameEventCardKind.OutpostUnrest ? col.RationsAvailableForSite(entry.siteIndex) >= strongFood : mats >= strongMat);
+            bool can1 = isPreviewMode || col == null || mats >= lightMat;
             choices.Add(new ChoiceSpec
             {
-                Label = l0, Caption = c0, IsPrimary = true,
-                Interactable = isPreviewMode || col == null || ((MainGameEventCardKind)entry.kind == MainGameEventCardKind.OutpostUnrest ? col.RationsAvailableForSite(entry.siteIndex) >= strongFood : mats >= strongMat),
+                Label = l0, Caption = can0 ? c0 : (entry.Kind == MainGameEventCardKind.OutpostUnrest ? $"Meeting their demands needs {strongFood} Food." : $"The strongest response needs {strongMat} Materials."), IsPrimary = true,
+                Interactable = can0,
                 OnClick = () => ResolveOutpostCrisisChoice(col, 0)
             });
             choices.Add(new ChoiceSpec
             {
-                Label = l1, Caption = c1,
-                Interactable = isPreviewMode || col == null || mats >= lightMat,
+                Label = l1, Caption = can1 ? c1 : $"The lighter response needs {lightMat} Materials.",
+                Interactable = can1,
                 OnClick = () => ResolveOutpostCrisisChoice(col, 1)
             });
             choices.Add(new ChoiceSpec
@@ -1996,7 +2026,7 @@ namespace GameDevTV.RTS.UI
             if (col == null) { CloseModal(releaseClock: true); return; }
             bool ok = col.ResolveOutpostCrisis(choice, out string msg);
             if (!string.IsNullOrEmpty(msg)) MainGameHUD.Instance?.PrependNote(msg);
-            if (!ok) return; // cannot afford: keep the card open so the player can pick another response
+            if (!ok) { KeepOrCloseAfterFailure(col, "Outpost crisis", msg); return; } // cannot afford: keep the card open so the player can pick another response
             CloseModal(releaseClock: true);
         }
 
@@ -2040,13 +2070,18 @@ namespace GameDevTV.RTS.UI
             choices.Add(new ChoiceSpec
             {
                 Label = $"CONTEST SECTOR (-{mat} MAT, -{faith} FAITH)",
-                Caption = "Push rival claim back -45% immediately.",
+                Caption = isPreviewMode || why.Length == 0 ? "Push rival claim back -45% immediately." : why,
+                MaterialsNeeded = col != null && why.StartsWith("Need ") ? mat : 0,
+                BuildName = "Contesting this sector",
                 Interactable = isPreviewMode || why.Length == 0,
                 IsPrimary = true,
                 OnClick = () =>
                 {
-                    if (col != null && col.TryContestSector(sector, out string msg) && !string.IsNullOrEmpty(msg))
-                        MainGameHUD.Instance?.PrependNote(msg);
+                    if (col != null)
+                    {
+                        if (!col.TryContestSector(sector, out string msg)) { KeepOrCloseAfterFailure(col, "Contest Sector", msg); return; }
+                        if (!string.IsNullOrEmpty(msg)) MainGameHUD.Instance?.PrependNote(msg);
+                    }
                     col?.CompleteOpenDecisionWindow(deferred: false);
                     CloseModal(releaseClock: true);
                 }
@@ -2064,6 +2099,7 @@ namespace GameDevTV.RTS.UI
                     col?.DismissRivalContestModal();
                     col?.CompleteOpenDecisionWindow(deferred: true);
                     CloseModal(releaseClock: true);
+                    if (col != null && col.TerraformChapterActive) MainGamePlanetMapUI.OpenAt(sector);
                 }
             });
         }
@@ -2126,7 +2162,7 @@ namespace GameDevTV.RTS.UI
             choices.Add(new ChoiceSpec
             {
                 Label = $"NEGOTIATE POWER-SHARING (-{MainGameColony.RebellionConcessionMaterials} MAT, -{MainGameColony.RebellionConcessionFood} FOOD)",
-                Caption = "Cultural concessions: settlement +8, colony +4 Satisfaction, +2 Faith. Loyalty +15." + (w1.Length > 0 ? "  " + w1 : ""),
+                Caption = w1.Length > 0 && !isPreviewMode ? "Power-sharing: " + w1 : "Cultural concessions: settlement +8, colony +4 Satisfaction, +2 Faith. Loyalty +15.",
                 Interactable = isPreviewMode || w1.Length == 0,
                 OnClick = () => ResolveRebellionChoice(col, 1)
             });
@@ -2135,6 +2171,7 @@ namespace GameDevTV.RTS.UI
                 Label = $"CRACK DOWN WITH SECURITY PATROLS (-{MainGameColony.RebellionCrackdownMaterials} MAT)",
                 Caption = "Settlement -12, colony -6 Satisfaction, +5 Faith. Loyalty -25. Output -10% for 15 yrs; unrest returns sooner.",
                 IsDeferWarning = true,
+                QuietHide = true,
                 Interactable = isPreviewMode || w2.Length == 0,
                 OnClick = () => ResolveRebellionChoice(col, 2)
             });
@@ -2145,7 +2182,7 @@ namespace GameDevTV.RTS.UI
             if (col == null) { CloseModal(releaseClock: true); return; }
             if (!col.ResolveRebellion(choice, out string msg))
             {
-                if (!string.IsNullOrEmpty(msg)) MainGameHUD.Instance?.PrependNote(msg);
+                KeepOrCloseAfterFailure(col, "Rebellion", msg);
                 return; // cannot afford: keep the card open
             }
             col.CompleteOpenDecisionWindow(deferred: false);
@@ -2168,11 +2205,12 @@ namespace GameDevTV.RTS.UI
             int unburied = col != null ? col.UnburiedOccupiedTiles().Count : 0;
             statusText.text = MainGameUiText.SanitizeForTmp(
                 $"Unburied occupied structures: {unburied}  ·  {(col != null ? col.RadiationShieldingLine() : "")}  ·  Cosmic-ray sickness cases: {(col != null ? col.CosmicSickTotal : 0)}  ·  Satisfaction: {(col != null ? col.Satisfaction : 0)}");
+            string burialWhy = isPreviewMode || col == null ? "" : col.WhyCannotOrderBurialNow();
             choices.Add(new ChoiceSpec
             {
                 Label = "ORDER IMMEDIATE REGOLITH BURIAL",
-                Caption = "Burial crews start on the Starship first, then every unburied occupied building (Materials each). +2 Satisfaction.",
-                Interactable = true,
+                Caption = burialWhy.Length == 0 ? "Burial crews start on the Starship first, then every unburied occupied building (Materials each). +2 Satisfaction." : burialWhy,
+                Interactable = burialWhy.Length == 0,
                 IsPrimary = true,
                 OnClick = () => ResolveBurialComplaintChoice(col, 0)
             });
@@ -2224,7 +2262,7 @@ namespace GameDevTV.RTS.UI
                     choices.Add(new ChoiceSpec
                     {
                         Label = ch.Label,
-                        Caption = canClick ? ch.Caption : ch.DisabledReason,
+                        Caption = canClick ? ch.Caption : BlockedNote(ch.Label, ch.DisabledReason),
                         IsPrimary = ch.IsPrimary,
                         Interactable = canClick,
                         OnClick = () => ResolveStoryTurningPointChoice(col, choiceIdx)
@@ -2238,7 +2276,7 @@ namespace GameDevTV.RTS.UI
             if (col == null) { CloseModal(releaseClock: true); return; }
             if (!col.ResolveStoryEvent(choice, out string msg))
             {
-                if (!string.IsNullOrEmpty(msg)) MainGameHUD.Instance?.PrependNote(msg);
+                KeepOrCloseAfterFailure(col, "Story choice", msg);
                 return;
             }
             col.CompleteOpenDecisionWindow(deferred: false);
@@ -2271,7 +2309,7 @@ namespace GameDevTV.RTS.UI
             choices.Add(new ChoiceSpec
             {
                 Label = gLabel,
-                Caption = canGrant ? gCap : gWhy,
+                Caption = canGrant ? gCap : BlockedNote(gLabel, gWhy),
                 Interactable = canGrant,
                 IsPrimary = true,
                 OnClick = () => ResolvePetitionChoice(col, 0)
@@ -2279,7 +2317,7 @@ namespace GameDevTV.RTS.UI
             choices.Add(new ChoiceSpec
             {
                 Label = cLabel,
-                Caption = canComp ? cCap : cWhy,
+                Caption = canComp ? cCap : BlockedNote(cLabel, cWhy),
                 Interactable = canComp,
                 IsPrimary = false,
                 OnClick = () => ResolvePetitionChoice(col, 1)
@@ -2417,7 +2455,9 @@ namespace GameDevTV.RTS.UI
                     Caption = canPlay ? $"Selects the newly unlocked {bName} card from your hand." : whyNot,
                     Interactable = canPlay,
                     IsPrimary = true,
-                    OnClick = () => ExecuteCardChoice(col, searchName, bName)
+                    BuildId = firstUnlockedBuilding,
+                    BuildName = bName,
+                    OnClick = () => ExecuteCardChoice(col, searchName, bName, firstUnlockedBuilding)
                 });
             }
 
@@ -2425,21 +2465,17 @@ namespace GameDevTV.RTS.UI
             {
                 Label = "CHOOSE NEXT RESEARCH PROJECT",
                 Caption = "Opens the Research screen to pick your next Science Lab project.",
-                Interactable = true,
+                Interactable = isPreviewMode || (col != null && col.HudResearchShown),
+                QuietHide = true,
                 IsPrimary = firstUnlockedBuilding == MainGameBuildingId.None,
-                OnClick = () =>
-                {
-                    col?.CompleteOpenDecisionWindow(deferred: false);
-                    CloseModal(releaseClock: true);
-                    MainGameHUD.Instance?.EnsureResearchPicker();
-                    MainGameResearchPickerUI.Instance?.Open();
-                }
+                OnClick = () => OpenResearchForEvent(col, false)
             });
 
             choices.Add(new ChoiceSpec
             {
                 Label = "CONTINUE OPERATIONS",
                 Caption = "Return to colony command and deploy this breakthrough when ready.",
+                IsDismiss = true,
                 Interactable = true,
                 OnClick = () =>
                 {
@@ -2479,12 +2515,16 @@ namespace GameDevTV.RTS.UI
                 EnsureEventSiteInView(col, out _);
                 return;
             }
+            ReturnToCampView();
             MainGameStarshipInteriorUI.Open();
+            if (!MainGameStarshipInteriorUI.IsOpen && !MainGameShipView3D.IsOpen) ReportFailure("Starship", "The Starship can't be opened right now.");
         }
 
-        void ExecuteCardChoice(MainGameColony col, string cardSearchName, string displayName)
+        void ExecuteCardChoice(MainGameColony col, string cardSearchName, string displayName, MainGameBuildingId id = MainGameBuildingId.None)
         {
-            bool remote = col != null && currentEntry != null && currentEntry.siteIndex != col.ActiveCampIndex;
+            bool fromRouting = routingWindowOpen;
+            bool remote = !fromRouting && col != null && currentEntry != null && currentEntry.siteIndex != col.ActiveCampIndex;
+            if (id == MainGameBuildingId.None) id = BuildingIdForSearch(cardSearchName);
             if (remote)
             {
                 pendingSite = currentEntry.siteIndex;
@@ -2493,17 +2533,25 @@ namespace GameDevTV.RTS.UI
                 pendingStarship = false;
                 pendingSince = Time.unscaledTime;
             }
-            col?.CompleteOpenDecisionWindow(deferred: false);
-            CloseModal(releaseClock: true);
+            if (fromRouting) CloseRoutingWindow();
+            else
+            {
+                col?.CompleteOpenDecisionWindow(deferred: false);
+                CloseModal(releaseClock: true);
+            }
             if (remote)
             {
                 // Build the card at the event's camp, not the camp in view.
                 EnsureEventSiteInView(col, out _);
                 return;
             }
-            bool ok = BottomBarActionsUI.AdvisorPlayBuildingCard(cardSearchName);
+            ReturnToCampView();
+            bool ok = BottomBarActionsUI.AdvisorPlayBuildingCard(cardSearchName, id);
             if (!ok)
-                MainGameHUD.Instance?.PrependNote($"{displayName} card is not in your hand right now.");
+            {
+                BottomBarActionsUI.CanPlayHandCard(cardSearchName, id, out string why);
+                ReportFailure(displayName, string.IsNullOrEmpty(why) ? $"The {displayName} card can't be placed right now." : why);
+            }
         }
 
         void ApplyChoices(MainGameEventWindowStyle style, Color accent, List<ChoiceSpec> choices)

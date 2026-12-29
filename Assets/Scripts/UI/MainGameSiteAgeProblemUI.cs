@@ -394,7 +394,7 @@ namespace GameDevTV.RTS.UI
             }
             c.EnsureSiteAgeProblems();
 
-            bool blocked = PauseMenuUI.IsOpen || MainGameSpectate.IsActive || GameOverUI.AnyVisible;
+            bool blocked = PauseMenuUI.IsOpen || MainGameSpectate.IsActive || GameOverUI.AnyVisible || MainGameDecisionWindowUI.IsOpen;
             bool mapOpen = MainGamePlanetMapUI.IsShowing;
 
             // HUD banner: another site has an active Age problem.

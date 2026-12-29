@@ -2899,3 +2899,9 @@ Display only: awards, goal order, unlocks and research locks unchanged. Slice 2 
 - **One objective, one highlight:** the Objective Box shows the Prologue step and replaces the DO THIS bar. The guide lights OPEN GLOBE, the ? pin, SCAN, RETURN TO CAMP and then the build card, one at a time. Guidance text now points to the Globe.
 - **Not changed:** Prologue steps, timelines, rates, balance numbers, research locks, spoken comms and the save format.
 - **Next (Brian 2026-12-29):** clicking a region on the Globe will zoom into a regional view with a ? for each hidden local deposit. Prologue scan wiring (target tile, start, completion) is kept apart from pin placement so it can move there.
+
+### Situation card buttons (HGW-407, approved, Brian 2026-12-29)
+- **Usable choices only:** situation cards hide choices that don't apply or can't be used. When nothing else is left, a blocked build becomes the step that unblocks it (gather Materials on the Globe, build a Materials producer, survey, or open research); otherwise one line of card text says why. The highlighted choice is always usable.
+- **Held cards:** early warnings and similar cards with nothing to do wait until there is an action; urgent ones show one clear dismiss.
+- **Working clicks:** build choices match cards by building and return to camp view first, Apply Best Power Route only shows when it will do something, failed choices report why, and the guide spotlight and site alerts stay off open cards. The Supply Drop panel hides unusable buttons.
+- **Not changed:** the Camp Trouble card, costs, balance numbers, timelines and research locks.

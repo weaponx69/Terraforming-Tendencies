@@ -985,6 +985,11 @@ namespace GameDevTV.RTS.MainGame
                 {
                     var e = q[i];
                     if (e == null || !IsConditionStillValid(e)) continue;
+                    if (heldDecisionWindows.Count > 0 && heldDecisionWindows.TryGetValue(e, out float until))
+                    {
+                        if (Time.unscaledTime < until) continue;
+                        heldDecisionWindows.Remove(e);
+                    }
                     if (best == null || ComesBefore(e, best, active)) { best = e; bestQ = q; bestIdx = i; }
                 }
             }
@@ -995,6 +1000,19 @@ namespace GameDevTV.RTS.MainGame
             openDecisionWindow = best;
             if (loadPacingActive) loadPacingShown++;
             return openDecisionWindow;
+        }
+
+        // HGW-407: a card with nothing the player can do yet waits in its queue and is checked again later.
+        readonly Dictionary<MainGameDecisionWindowEntry, float> heldDecisionWindows = new();
+        public void HoldOpenDecisionWindow(float seconds)
+        {
+            if (openDecisionWindow == null) return;
+            var e = openDecisionWindow;
+            openDecisionWindow = null;
+            var q = QueueForSite(e.siteIndex);
+            q.Add(e);
+            SortSiteQueue(q);
+            heldDecisionWindows[e] = Time.unscaledTime + seconds;
         }
 
         static bool ComesBefore(MainGameDecisionWindowEntry a, MainGameDecisionWindowEntry b, int active)
@@ -1295,30 +1313,23 @@ namespace GameDevTV.RTS.MainGame
             var deck = GameDevTV.RTS.Player.CardDeckController.Instance;
             if (deck != null)
             {
-                bool inHand = false;
-                var hand = deck.Hand;
-                for (int i = 0; i < hand.Count; i++)
-                {
-                    var card = hand[i];
-                    if (card is not GameDevTV.RTS.Player.UnlockBuildingCardSO b || b.buildingToUnlock == null) continue;
-                    string cn = card.cardName ?? card.name ?? "";
-                    string bn = b.buildingToUnlock.Name ?? "";
-                    if (cn.IndexOf(cardSearchName, StringComparison.OrdinalIgnoreCase) >= 0
-                        || bn.IndexOf(cardSearchName, StringComparison.OrdinalIgnoreCase) >= 0)
-                    {
-                        inHand = true;
-                        break;
-                    }
-                }
-                if (!inHand)
+                int idx = GameDevTV.RTS.UI.Containers.BottomBarActionsUI.FindHandBuildingCard(cardSearchName, id);
+                if (idx < 0)
                 {
                     reason = $"{MainGameData.Get(id).DisplayName} card is not in your hand right now.";
+                    return false;
+                }
+                var bld = ((GameDevTV.RTS.Player.UnlockBuildingCardSO)deck.Hand[idx]).buildingToUnlock;
+                if (GameDevTV.RTS.Environment.BuildingSiteRegistry.IsMineBuilding(bld)
+                    && !GameDevTV.RTS.Environment.DiscoverySystem.HasDiscoveredMineDeposit(bld))
+                {
+                    reason = $"No discovered deposit for {MainGameData.Get(id).DisplayName} yet.";
                     return false;
                 }
             }
             // HGW-318 (Brian 2026-12-24): never offer a Water Ice Aquifer from a situation card when there is no open
             // surveyed ice deposit to put it on (e.g. the second ice has not been surveyed yet).
-            int matCost = id == MainGameBuildingId.Kilopower ? 0 : MainGameData.MineralCost(id);
+            int matCost = PlacementCost(id);
             int haveMats = GetStock(MainGameResourceId.Minerals);
             if (matCost > 0 && haveMats < matCost)
             {

@@ -1102,23 +1102,65 @@ namespace GameDevTV.RTS.UI.Containers
         }
 
         /// <summary>Power advisor (t736u): start placing a building card from the hand, like clicking it.</summary>
-        public static bool AdvisorPlayBuildingCard(string nameContains)
+        public static bool AdvisorPlayBuildingCard(string nameContains) => AdvisorPlayBuildingCard(nameContains, MainGameBuildingId.None);
+
+        public static bool AdvisorPlayBuildingCard(string nameContains, MainGameBuildingId id)
         {
             if (MainGamePrologueGlobe.GlobeOpen) MainGamePlanetMapUI.Instance.Close();
             if (instance == null || CardDeckController.Instance == null) return false;
-            var hand = CardDeckController.Instance.Hand;
+            int i = FindHandBuildingCard(nameContains, id);
+            if (i < 0) return false;
+            var build = (UnlockBuildingCardSO)CardDeckController.Instance.Hand[i];
+            instance.PlayBuildingCard(i, build.buildingToUnlock);
+            return GameDevTV.RTS.Player.PlayerInput.PlacementGhostActive;
+        }
+
+        /// <summary>HGW-407: hand index of a building card, matched by building id first and then by name.</summary>
+        public static int FindHandBuildingCard(string nameContains, MainGameBuildingId id)
+        {
+            var deck = CardDeckController.Instance;
+            if (deck == null) return -1;
+            var hand = deck.Hand;
+            int byName = -1, other = -1;
             for (int i = 0; i < hand.Count; i++)
             {
                 var card = hand[i];
                 if (card is not UnlockBuildingCardSO build || build.buildingToUnlock == null) continue;
+                if (id != MainGameBuildingId.None && MainGameCardMap.TryGetMainGameId(build.buildingToUnlock, out var mapped))
+                {
+                    if (mapped == id) return i;
+                    if (mapped != MainGameBuildingId.None)
+                    {
+                        if (other < 0 && !string.IsNullOrEmpty(nameContains)
+                            && ((card.cardName ?? card.name ?? "").IndexOf(nameContains, System.StringComparison.OrdinalIgnoreCase) >= 0
+                                || (build.buildingToUnlock.Name ?? "").IndexOf(nameContains, System.StringComparison.OrdinalIgnoreCase) >= 0)) other = i;
+                        continue;
+                    }
+                }
+                if (byName >= 0 || string.IsNullOrEmpty(nameContains)) continue;
                 string cardName = card.cardName ?? card.name ?? "";
                 string b = build.buildingToUnlock.Name ?? "";
-                if (cardName.IndexOf(nameContains, System.StringComparison.OrdinalIgnoreCase) < 0
-                    && b.IndexOf(nameContains, System.StringComparison.OrdinalIgnoreCase) < 0) continue;
-                instance.PlayBuildingCard(i, build.buildingToUnlock);
-                return GameDevTV.RTS.Player.PlayerInput.PlacementGhostActive;
+                if (cardName.IndexOf(nameContains, System.StringComparison.OrdinalIgnoreCase) >= 0
+                    || b.IndexOf(nameContains, System.StringComparison.OrdinalIgnoreCase) >= 0) byName = i;
             }
-            return false;
+            return byName >= 0 ? byName : other;
+        }
+
+        /// <summary>HGW-407: whether AdvisorPlayBuildingCard would start placing this card.</summary>
+        public static bool CanPlayHandCard(string nameContains, MainGameBuildingId id, out string why)
+        {
+            why = "";
+            int i = FindHandBuildingCard(nameContains, id);
+            if (i < 0) { why = $"The {nameContains} card is not in your hand right now."; return false; }
+            var building = ((UnlockBuildingCardSO)CardDeckController.Instance.Hand[i]).buildingToUnlock;
+            var col = MainGameController.Instance?.Colony;
+            int cost = MainGameCardMap.MineralCost(building);
+            if (col != null && MainGameCardMap.TryGetMainGameId(building, out var playId)) cost = col.PlacementCost(playId);
+            int have = MainGameMineralsOnHand();
+            if (cost > 0 && have < cost) { why = $"Need {cost} Materials to build {building.Name} (have {have})."; return false; }
+            if (BuildingSiteRegistry.IsMineBuilding(building) && !DiscoverySystem.HasDiscoveredMineDeposit(building))
+            { why = $"No discovered deposit for {building.Name} yet."; return false; }
+            return true;
         }
     
         // ── HGW-388 guide spotlight: locate a hand card / scroll arrow (read-only) ──

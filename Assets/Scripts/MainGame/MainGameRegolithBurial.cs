@@ -283,6 +283,19 @@ namespace GameDevTV.RTS.MainGame
         }
 
         /// <summary>0 = order immediate burial crews, 1 = promise burial soon, 2 = defer (satisfaction / sickness cost).</summary>
+        /// <summary>HGW-407: why ORDER IMMEDIATE REGOLITH BURIAL would start no crew ("" when it would).</summary>
+        public string WhyCannotOrderBurialNow()
+        {
+            var un = UnburiedOccupiedTiles();
+            un.Sort((a, b) => (Board.At(a).Building == MainGameBuildingId.CommandPost ? 0 : 1) - (Board.At(b).Building == MainGameBuildingId.CommandPost ? 0 : 1));
+            foreach (int tile in un)
+            {
+                if (Board.At(tile).BurialOrdered) continue;
+                return CanOrderRegolithBurial(tile, out string why) ? "" : "Burial can't start yet: " + why;
+            }
+            return "Burial crews are already at work.";
+        }
+
         public bool ResolveBurialComplaint(int choice, out string outcome)
         {
             outcome = "";
