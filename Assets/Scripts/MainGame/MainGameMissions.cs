@@ -93,7 +93,7 @@ namespace GameDevTV.RTS.MainGame
         /// <summary>An older save loaded past or near a deadline gets this many years.</summary>
         public const int LegacyGraceYears = 25;
         /// <summary>Quiet game days between side missions, per Age.</summary>
-        public static float SideMissionGapDays(MarsEra era) => 120f * (1 << (int)era);
+        public static float SideMissionGapDays(MarsEra era) => era == MarsEra.FrontierLanding ? 30f : 120f * (1 << (int)era);
 
         public static readonly MainGameCriticalMissionDef[] Critical =
         {
@@ -113,11 +113,11 @@ namespace GameDevTV.RTS.MainGame
         public static readonly MainGameSideMissionDef[] Side =
         {
             new MainGameSideMissionDef { Id = "orbital_salvage", Era = MarsEra.FrontierLanding, Title = "Orbital Salvage Window", HelpsStep = "rover",
-                Reward = "+40 Iron", FailCost = "Iron comes more slowly from the Regolith Processor" },
+                Reward = "+40 Iron, +35 Materials", FailCost = "Iron comes more slowly from the Regolith Processor", Days = 34f },
             new MainGameSideMissionDef { Id = "camp_trouble", Era = MarsEra.FrontierLanding, Title = "Camp Trouble", HelpsStep = "ghg",
-                Reward = "Full power restored", FailCost = "Lost output and repair time" },
+                Reward = "Camp back in order", FailCost = "Materials spent on emergency repairs" },
             new MainGameSideMissionDef { Id = "regolith_burial", Era = MarsEra.FrontierLanding, Title = "Bury Us Under the Regolith", HelpsStep = "population",
-                Reward = "No more cosmic-ray sickness", FailCost = "Sickness and slower growth" }
+                Reward = "No more cosmic-ray sickness", FailCost = "Sickness and slower growth", MaterialsCost = 8 }
         };
 
         public static MainGameCriticalMissionDef For(MarsEra era)
@@ -255,6 +255,7 @@ namespace GameDevTV.RTS.MainGame
                 }
             }
             if (m == null) return;
+            AdvanceLiveSideMissions(dtYears * MainGameWorksData.DaysPerYear);
             AdvanceSideMissions(dtYears * MainGameWorksData.DaysPerYear, log);
             int dl = CriticalDeadlineYear;
             if (dl <= 0) return;
@@ -360,8 +361,7 @@ namespace GameDevTV.RTS.MainGame
         {
             var d = s != null ? MainGameMissionData.SideById(s.id) : null;
             if (d == null) return "";
-            var step = MainGameMissionData.StepById(d.Era, d.HelpsStep);
-            string line = $"SIDE: {d.Title} · helps {step?.Title} ({d.Reward})";
+            string line = $"SIDE: {d.Title} · helps {SideMissionHelps(d.Id)} ({d.Reward})";
             int reserve = CriticalMaterialsReserve();
             if (d.MaterialsCost > 0 && reserve > 0 && GetStock(MainGameResourceId.Minerals) - d.MaterialsCost < reserve)
                 line += $" · uses {d.MaterialsCost} of the {reserve} Mat the mission needs";
@@ -450,6 +450,9 @@ namespace GameDevTV.RTS.MainGame
             sideMissionQuietDays = 0f;
             missionLegacyLoad = false;
             missionAlertSerial = -1;
+            cardFlow = new MainGameCardFlowSave();
+            sideMissionAlert = default;
+            liveSideCheckDays = 0f;
         }
 
         void CaptureMissions(MainGameColonySnapshot snap)
@@ -458,6 +461,7 @@ namespace GameDevTV.RTS.MainGame
             snap.missionDeadlineOverride = new List<int>(missionDeadlineOverride);
             snap.missionWarnMask = new List<int>(missionWarnMask);
             snap.sideMissionQuietDays = sideMissionQuietDays;
+            snap.cardFlow = JsonUtility.FromJson<MainGameCardFlowSave>(JsonUtility.ToJson(cardFlow));
             snap.sideMissions = new List<MainGameSideMissionSave>();
             foreach (var s in sideMissions)
                 snap.sideMissions.Add(new MainGameSideMissionSave { id = s.id, daysLeft = s.daysLeft, queued = s.queued });
@@ -478,9 +482,488 @@ namespace GameDevTV.RTS.MainGame
                 if (snap.missionWarnMask != null && i < snap.missionWarnMask.Count) missionWarnMask[i] = snap.missionWarnMask[i];
             }
             sideMissionQuietDays = snap.sideMissionQuietDays;
+            if (snap.cardFlow != null)
+            {
+                cardFlow = JsonUtility.FromJson<MainGameCardFlowSave>(JsonUtility.ToJson(snap.cardFlow));
+                cardFlow.episodes ??= new List<MainGameCardEpisodeSave>();
+                cardFlow.missionReadyShown ??= new List<string>();
+            }
             if (snap.sideMissions != null)
                 foreach (var s in snap.sideMissions)
                     if (s != null) sideMissions.Add(new MainGameSideMissionSave { id = s.id, daysLeft = s.daysLeft, queued = s.queued });
         }
+    }
+
+    /// <summary>HGW-409 stage 2: live side missions and once-per-episode situation cards. Travels with the planet.</summary>
+    [Serializable]
+    public class MainGameCardFlowSave
+    {
+        public bool salvageOffered;
+        /// <summary>0 not yet, 1 open, 2 promised, 3 finished for this Age.</summary>
+        public int burialState;
+        public bool shuttleHoldSaved;
+        public bool shuttleHoldReady;
+        public bool shuttleHoldBeds;
+        public bool shuttleHoldFood;
+        public bool shuttleHoldPopStep;
+        public int shuttleHoldCamp;
+        public List<MainGameCardEpisodeSave> episodes = new();
+        public List<string> missionReadyShown = new();
+    }
+
+    [Serializable]
+    public class MainGameCardEpisodeSave
+    {
+        public int kind;
+        public int site;
+        public float level;
+    }
+
+    public sealed partial class MainGameColony
+    {
+        MainGameCardFlowSave cardFlow = new();
+        MainGameGeoscapeEvent sideMissionAlert;
+        float liveSideCheckDays;
+
+        bool AgeOneSideMissionsLive => CriticalMission != null && CurrentEra == MarsEra.FrontierLanding;
+
+        public MainGameSideMissionSave FindSideMission(string id)
+        {
+            foreach (var s in sideMissions) if (s.id == id) return s;
+            return null;
+        }
+
+        public bool SideMissionActive(string id)
+        {
+            var s = FindSideMission(id);
+            return s != null && !s.queued;
+        }
+
+        /// <summary>True when a new side mission may open now: a free slot, the quiet gap over, and no deadline near.</summary>
+        public bool SideMissionSlotFree =>
+            CriticalMission != null && CriticalYearsLeft > MainGameMissionData.SideMissionCutoffYears
+            && sideMissionQuietDays <= 0f && ActiveSideMissionCount < MainGameMissionData.MaxActiveSideMissions;
+
+        /// <summary>Opens a live side mission now, only when a slot is free. The live system waits otherwise.</summary>
+        bool TryBeginSideMission(string id, float days)
+        {
+            var s = FindSideMission(id);
+            if (s != null && !s.queued) return true;
+            if (!SideMissionSlotFree) return false;
+            if (s == null)
+            {
+                if (!OfferSideMission(id)) return false;
+                s = FindSideMission(id);
+                if (s != null && s.queued) { EndSideMission(id); return false; }
+            }
+            else OpenQueuedSideMissions();
+            if (s == null || s.queued) return false;
+            s.daysLeft = days;
+            return true;
+        }
+
+        /// <summary>Takes over a side event that was already running, for example in an older save.</summary>
+        void AdoptSideMission(string id, float days)
+        {
+            var s = FindSideMission(id);
+            if (s == null) { s = new MainGameSideMissionSave { id = id }; sideMissions.Add(s); }
+            s.queued = false;
+            s.daysLeft = days;
+        }
+
+        /// <summary>The critical step a side mission helps. When that step is already done, the current step.</summary>
+        public string SideMissionHelps(string id)
+        {
+            var d = MainGameMissionData.SideById(id);
+            if (d == null) return "";
+            var step = MainGameMissionData.StepById(d.Era, d.HelpsStep);
+            if (step != null && ActiveCampIndex == 0 && step.Done(this) && CriticalMission != null)
+            {
+                var now = MainGameMissionData.StepById(d.Era, CriticalNextStep().StepId);
+                if (now != null) step = now;
+            }
+            return step != null ? step.Title : MainGameMissionData.For(d.Era)?.Title ?? "";
+        }
+
+        public string SideMissionHelpsLine(string id)
+        {
+            if (!AgeOneSideMissionsLive || MainGameMissionData.SideById(id) == null) return "";
+            return $"Side mission · helps {SideMissionHelps(id)}";
+        }
+
+        // ── Camp Trouble ──
+
+        bool CampTroubleMayOpen()
+        {
+            if (!AgeOneSideMissionsLive) return true;
+            return FindSideMission("camp_trouble") == null && SideMissionSlotFree;
+        }
+
+        void BeginCampTroubleMission(MainGameSiteAgeProblemSave p)
+        {
+            if (!AgeOneSideMissionsLive) return;
+            if (!TryBeginSideMission("camp_trouble", p.remainingDays)) AdoptSideMission("camp_trouble", p.remainingDays);
+        }
+
+        void EndCampTroubleMission()
+        {
+            foreach (var p in siteAgeProblems)
+                if (!p.resolved && !p.pending) return;
+            EndSideMission("camp_trouble");
+        }
+
+        // ── Orbital Salvage Window ──
+
+        static bool IsSalvage(MainGameGlobeAnomalySave a) => a != null && a.isTimedOpportunity && a.id != null && a.id.StartsWith("opp_salvage", StringComparison.Ordinal);
+
+        public MainGameGlobeAnomalySave ActiveSalvageOpportunity()
+        {
+            foreach (var a in globeAnomalies)
+                if (IsSalvage(a) && !a.completed && !a.expired) return a;
+            return null;
+        }
+
+        bool HoldSalvageSpawn() => AgeOneSideMissionsLive;
+
+        void TickSalvageMission()
+        {
+            var live = ActiveSalvageOpportunity();
+            var mission = FindSideMission("orbital_salvage");
+            if (mission != null)
+            {
+                if (live == null) EndSideMission("orbital_salvage");
+                else mission.daysLeft = live.expiresDaysRemaining;
+                return;
+            }
+            if (cardFlow.salvageOffered) return;
+            if (live != null)
+            {
+                if (live.scanDaysDone > 0f || activeGlobeScanId == live.id)
+                {
+                    cardFlow.salvageOffered = true;
+                    AdoptSideMission("orbital_salvage", live.expiresDaysRemaining);
+                    return;
+                }
+                // An untouched window from before this mission existed waits for its turn.
+                globeAnomalies.Remove(live);
+            }
+            if (ActiveCampIndex != 0) return;
+            var rover = MainGameMissionData.StepById(MarsEra.FrontierLanding, "rover");
+            if (rover == null || rover.Done(this)) return;
+            if (GetStock(MainGameResourceId.Iron) >= MainGameMobilityData.RoverIronCost) return;
+            var regolith = MainGameMissionData.StepById(MarsEra.FrontierLanding, "regolith");
+            bool roverKnown = Research != null && (Research.IsUnlocked(MainGameResearchId.PressurizedRover) || Research.Active == MainGameResearchId.PressurizedRover);
+            if (!roverKnown && (regolith == null || !regolith.Done(this))) return;
+            var o = TimedOpportunityPool[1];
+            if (!TryBeginSideMission("orbital_salvage", o.expireDays)) return;
+            cardFlow.salvageOffered = true;
+            string id = $"{o.key}_y{Math.Max(1, Year / 10)}";
+            if (FindGlobeAnomaly(id) != null) id += "_m";
+            globeAnomalies.Add(new MainGameGlobeAnomalySave
+            {
+                id = id, sectorIndex = 0, type = (int)o.type, name = o.name, latDeg = o.lat, lonDeg = o.lon,
+                scanDaysTotal = o.scanDays, isTimedOpportunity = true, expiresDaysRemaining = o.expireDays, rewardSummary = o.reward
+            });
+            sideMissionAlert = new MainGameGeoscapeEvent
+            {
+                Kind = MainGameGeoscapeEventKind.Milestone,
+                Header = "SIDE MISSION",
+                Title = o.name,
+                Detail = $"{o.reward} for the {SideMissionHelps("orbital_salvage")}. Scan the ! pin within {o.expireDays:0} days.",
+                SectorIndex = -1,
+                ActionLabel = "View Salvage"
+            };
+        }
+
+        // ── Bury Us Under the Regolith ──
+
+        /// <summary>Whether the burial complaint card may be queued now.</summary>
+        bool BurialCardMayOpen()
+        {
+            if (!AgeOneSideMissionsLive) return true;
+            if (ActiveCampIndex != 0) return false;
+            if (cardFlow.burialState == 3) return false;
+            if (cardFlow.burialState == 2) return true; // the one follow-up after a promise
+            if (cardFlow.burialState == 1) return false;
+            if (!TryBeginSideMission("regolith_burial", MainGameMissionData.SideById("regolith_burial").Days)) return false;
+            cardFlow.burialState = 1;
+            return true;
+        }
+
+        void OnBurialChoice(int choice, int started)
+        {
+            if (!AgeOneSideMissionsLive) return;
+            bool wasPromised = cardFlow.burialState == 2;
+            if (choice == 2 || (choice == 1 && wasPromised))
+            {
+                FinishBurialMission();
+                return;
+            }
+            if (choice == 1)
+            {
+                cardFlow.burialState = 2;
+                var s = FindSideMission("regolith_burial");
+                if (s != null) s.daysLeft = BurialPromiseDays + BurialComplaintAfterDays + 2f;
+                return;
+            }
+            cardFlow.burialState = 1;
+            var m = FindSideMission("regolith_burial");
+            if (m != null) m.daysLeft = Math.Max(m.daysLeft, BurialPromiseDays);
+        }
+
+        public bool BurialPromiseSpent => AgeOneSideMissionsLive && cardFlow.burialState == 2;
+
+        void FinishBurialMission()
+        {
+            cardFlow.burialState = 3;
+            EndSideMission("regolith_burial");
+        }
+
+        void TickBurialMission()
+        {
+            if (ActiveCampIndex != 0 || Board == null) return;
+            if (cardFlow.burialState != 1 && cardFlow.burialState != 2) return;
+            if (UnburiedOccupiedTiles().Count == 0 || !CosmicRadiationHazardous) { FinishBurialMission(); return; }
+            if (FindSideMission("regolith_burial") == null && !HasWindowOfKindAnywhere(MainGameEventCardKind.RegolithBurialComplaint)
+                && !(openDecisionWindow != null && openDecisionWindow.Kind == MainGameEventCardKind.RegolithBurialComplaint))
+                cardFlow.burialState = 3;
+        }
+
+        void AdvanceLiveSideMissions(float days)
+        {
+            if (!AgeOneSideMissionsLive) return;
+            liveSideCheckDays += days;
+            if (liveSideCheckDays < 0.25f) return;
+            liveSideCheckDays = 0f;
+            MainGameSiteAgeProblemSave trouble = null;
+            foreach (var p in siteAgeProblems)
+                if (!p.resolved && !p.pending && (trouble == null || p.remainingDays < trouble.remainingDays)) trouble = p;
+            var ct = FindSideMission("camp_trouble");
+            if (trouble != null)
+            {
+                if (ct == null) AdoptSideMission("camp_trouble", trouble.remainingDays);
+                else { ct.queued = false; ct.daysLeft = Math.Max(0.01f, trouble.remainingDays); }
+            }
+            else if (ct != null) EndSideMission("camp_trouble");
+            TickSalvageMission();
+            TickBurialMission();
+        }
+
+        bool TryTakeSideMissionAlert(out MainGameGeoscapeEvent evt)
+        {
+            evt = sideMissionAlert;
+            sideMissionAlert = default;
+            if (evt.HasEvent && ActiveSalvageOpportunity() == null) evt = default;
+            return evt.HasEvent;
+        }
+
+        // ── MISSION READY ──
+
+        /// <summary>True the first time this mission step becomes ready for this action.</summary>
+        public bool TakeMissionReady(MainGameMissionGuide g)
+        {
+            string key = $"{(int)CurrentEra}:{g.StepId}:{g.Act}:{g.CardKey}:{g.Research}:{g.Project}:{g.Sector}";
+            if (cardFlow.missionReadyShown.Contains(key)) return false;
+            cardFlow.missionReadyShown.Add(key);
+            if (cardFlow.missionReadyShown.Count > 64) cardFlow.missionReadyShown.RemoveAt(0);
+            return true;
+        }
+
+        // ── Immigration Shuttle hold ──
+
+        bool ShuttlePopStepNow() => AgeOneSideMissionsLive && ActiveCampIndex == 0 && CriticalNextStep().StepId == "population";
+
+        void RememberShuttleHold()
+        {
+            bool ready = ImmigrationShuttleReady(out int beds, out bool food);
+            cardFlow.shuttleHoldSaved = true;
+            cardFlow.shuttleHoldReady = ready;
+            cardFlow.shuttleHoldBeds = beds >= ImmigrationShuttleCrew;
+            cardFlow.shuttleHoldFood = food;
+            cardFlow.shuttleHoldPopStep = ShuttlePopStepNow();
+            cardFlow.shuttleHoldCamp = ActiveCampIndex;
+        }
+
+        /// <summary>After Hold, the shuttle asks again only when beds or food now cover the new crew, or population becomes the next step.</summary>
+        bool ShuttleHoldOver()
+        {
+            if (!immigrationShuttleHeld) return true;
+            if (!cardFlow.shuttleHoldSaved) { RememberShuttleHold(); return false; }
+            if (cardFlow.shuttleHoldCamp != ActiveCampIndex) return false;
+            bool ready = ImmigrationShuttleReady(out int beds, out bool food);
+            bool bedsOk = beds >= ImmigrationShuttleCrew;
+            bool changed = (ready && !cardFlow.shuttleHoldReady) || (bedsOk && !cardFlow.shuttleHoldBeds) || (food && !cardFlow.shuttleHoldFood);
+            if (!changed && !cardFlow.shuttleHoldPopStep && ShuttlePopStepNow()) changed = true;
+            return changed;
+        }
+
+        public bool ImmigrationShuttleWaiting => immigrationShuttleHeld && ImmigrationShuttleBeatDue() && IsSiteInhabited(ActiveCampIndex);
+
+        /// <summary>Opens the held shuttle card on request.</summary>
+        public bool ReopenImmigrationShuttle()
+        {
+            if (!ImmigrationShuttleWaiting) return false;
+            int site = ActiveCampIndex;
+            if (openDecisionWindow != null)
+            {
+                if (openDecisionWindow.Kind == MainGameEventCardKind.ImmigrationShuttle) return true;
+                return false;
+            }
+            var q = QueueForSite(site);
+            MainGameDecisionWindowEntry e = null;
+            for (int i = 0; i < q.Count; i++)
+                if (q[i].Kind == MainGameEventCardKind.ImmigrationShuttle) { e = q[i]; q.RemoveAt(i); break; }
+            e ??= NewShuttleEntry(site);
+            openDecisionWindow = e;
+            return true;
+        }
+
+        MainGameDecisionWindowEntry NewShuttleEntry(int site) => new MainGameDecisionWindowEntry
+        {
+            kind = (int)MainGameEventCardKind.ImmigrationShuttle,
+            siteIndex = site,
+            siteName = SiteDisplayName(site),
+            hasDeadline = false,
+            deadlineHoursLeft = -1f,
+            priority = 2,
+            createdWeek = Week
+        };
+
+        // ── Once-per-episode cards ──
+
+        MainGameCardEpisodeSave Episode(MainGameEventCardKind kind, int site)
+        {
+            foreach (var e in cardFlow.episodes) if (e.kind == (int)kind && e.site == site) return e;
+            return null;
+        }
+
+        void NoteEpisode(MainGameEventCardKind kind, int site, float level)
+        {
+            var e = Episode(kind, site);
+            if (e == null) { e = new MainGameCardEpisodeSave { kind = (int)kind, site = site }; cardFlow.episodes.Add(e); }
+            e.level = level;
+        }
+
+        void ClearEpisode(MainGameEventCardKind kind, int site) =>
+            cardFlow.episodes.RemoveAll(e => e.kind == (int)kind && e.site == site);
+
+        static GeoscapeShortageKind ShortageFor(MainGameEventCardKind kind) => kind switch
+        {
+            MainGameEventCardKind.HydroponicsWarning => GeoscapeShortageKind.Food,
+            MainGameEventCardKind.OxygenWarning => GeoscapeShortageKind.Air,
+            MainGameEventCardKind.WaterWarning => GeoscapeShortageKind.Water,
+            _ => GeoscapeShortageKind.None
+        };
+
+        /// <summary>Net days left for an early-warning card in Ages I-V, the same figure the SHORTAGE WARNING uses.</summary>
+        public float EarlyWarningDays(MainGameEventCardKind kind)
+        {
+            var k = ShortageFor(kind);
+            return k == GeoscapeShortageKind.None ? -1f : GeoscapeShortageDays(k);
+        }
+
+        public bool EarlyWarningsAligned => TerraformChapterActive && RealtimeClock && Board != null;
+
+        /// <summary>Ages I-V: the early-warning card matches the SHORTAGE WARNING window.</summary>
+        bool AlignedEarlyWarningActive(MainGameEventCardKind kind)
+        {
+            if (ContractCancelled || Roster.Count == 0) return false;
+            float d = EarlyWarningDays(kind);
+            if (d < 0f) return false;
+            bool shown = Episode(kind, ActiveCampIndex) != null;
+            if (d > (shown ? GeoscapeShortageClearDays : GeoscapeShortageWarnDays)) return false;
+            if (kind == MainGameEventCardKind.HydroponicsWarning && (d < 1f || AnyColonistHungry())) return false;
+            return true;
+        }
+
+        public GeoscapeShortage EarlyWarningShortage(MainGameEventCardKind kind) => DescribeGeoscapeShortage(ShortageFor(kind));
+
+        /// <summary>Opens an early-warning card once per shortage, and again only when the runway has about halved.</summary>
+        bool AlignedEarlyWarningDue(MainGameEventCardKind kind, int site)
+        {
+            float d = EarlyWarningDays(kind);
+            var ep = Episode(kind, site);
+            if (d < 0f || d > GeoscapeShortageClearDays)
+            {
+                if (ep != null) ClearEpisode(kind, site);
+                return false;
+            }
+            if (!AlignedEarlyWarningActive(kind)) return false;
+            if (kind == MainGameEventCardKind.HydroponicsWarning && FoodProductionUnderway()) return false;
+            if (kind == MainGameEventCardKind.WaterWarning && (AquiferUnderConstruction() || (!HasOpenSurveyedAquiferDeposit() && d >= 4f))) return false;
+            if (kind == MainGameEventCardKind.OxygenWarning && CountSitesOf(MainGameBuildingId.Oxygen) > 0) return false;
+            if (ep == null) return true;
+            return d <= ep.level * 0.5f && ep.level - d >= 3f;
+        }
+
+        /// <summary>While Globe time runs, the SHORTAGE WARNING speaks for a new shortage instead of a hidden card.</summary>
+        bool GlobeCarriesShortage(MainGameEventCardKind kind, int site)
+        {
+            if (!Application.isPlaying || !GameDevTV.RTS.UI.MainGamePlanetMapUI.IsShowing) return false;
+            var map = GameDevTV.RTS.UI.MainGamePlanetMapUI.Instance;
+            if (map == null || !map.IsGeoscapeScanning) return false;
+            return Episode(kind, site) == null && !geoscapeShortageWarned.Contains(ShortageFor(kind));
+        }
+
+        void NoteAlignedEarlyWarning(MainGameEventCardKind kind, int site)
+        {
+            NoteEpisode(kind, site, EarlyWarningDays(kind));
+            if (geoscapeShortageCamp != ActiveCampIndex) { geoscapeShortageWarned.Clear(); geoscapeShortageCamp = ActiveCampIndex; }
+            geoscapeShortageWarned.Add(ShortageFor(kind));
+            if (Application.isPlaying && GameDevTV.RTS.UI.MainGamePlanetMapUI.IsShowing)
+            {
+                var s = DescribeGeoscapeShortage(ShortageFor(kind));
+                GeoscapeCampAlert("SHORTAGE WARNING", s.Title, s.Fix, ActiveCampIndex);
+            }
+        }
+
+        /// <summary>A SHORTAGE WARNING that came first also counts as this shortage's card.</summary>
+        void NoteShortageWarnedForCards(GeoscapeShortageKind k)
+        {
+            MainGameEventCardKind kind = k switch
+            {
+                GeoscapeShortageKind.Food => MainGameEventCardKind.HydroponicsWarning,
+                GeoscapeShortageKind.Air => MainGameEventCardKind.OxygenWarning,
+                GeoscapeShortageKind.Water => MainGameEventCardKind.WaterWarning,
+                _ => MainGameEventCardKind.None
+            };
+            if (kind != MainGameEventCardKind.None && Episode(kind, ActiveCampIndex) == null)
+                NoteEpisode(kind, ActiveCampIndex, GeoscapeShortageDays(k));
+        }
+
+        /// <summary>Sickness card once per outbreak; again only if more colonists fall sick.</summary>
+        bool SicknessEpisodeDue(int site, bool active, int sick)
+        {
+            if (!TerraformChapterActive) return active;
+            var ep = Episode(MainGameEventCardKind.Sickness, site);
+            if (!active) { if (ep != null) ClearEpisode(MainGameEventCardKind.Sickness, site); return false; }
+            if (ep == null) return true;
+            if (sick < ep.level) ep.level = sick;
+            return sick > ep.level;
+        }
+
+        /// <summary>One card per scheduled event (a storm or a shuttle arrival).</summary>
+        bool OncePerEvent(MainGameEventCardKind kind, int site, int mark)
+        {
+            if (!TerraformChapterActive) return true;
+            var ep = Episode(kind, site);
+            return ep == null || (int)ep.level != mark;
+        }
+
+        void NoteOncePerEvent(MainGameEventCardKind kind, int site, int mark)
+        {
+            if (TerraformChapterActive) NoteEpisode(kind, site, mark);
+        }
+
+        /// <summary>Rival contest card once per contested sector, and once more when the claim is nearly done.</summary>
+        bool RivalContestDue(int sector)
+        {
+            int level = sector * 2 + (RivalClaimProgress(sector) >= 85f ? 1 : 0);
+            var ep = Episode(MainGameEventCardKind.RivalContest, 0);
+            return ep == null || (int)ep.level != level;
+        }
+
+        void NoteRivalContest(int sector) =>
+            NoteEpisode(MainGameEventCardKind.RivalContest, 0, sector * 2 + (RivalClaimProgress(sector) >= 85f ? 1 : 0));
     }
 }

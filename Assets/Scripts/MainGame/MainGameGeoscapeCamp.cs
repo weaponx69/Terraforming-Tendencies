@@ -400,6 +400,7 @@ namespace GameDevTV.RTS.MainGame
             {
                 if (geoscapeShortageWarned.Contains(k) || !GeoscapeShortageDue(k, false)) continue;
                 geoscapeShortageWarned.Add(k);
+                NoteShortageWarnedForCards(k);
                 if (k != pick) more += (more.Length > 0 ? ", " : " Also low: ") + k.ToString().ToLowerInvariant();
             }
             if (more.Length > 0) more += ".";

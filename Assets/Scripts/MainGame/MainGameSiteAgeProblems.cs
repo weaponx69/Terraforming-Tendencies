@@ -34,12 +34,14 @@ namespace GameDevTV.RTS.MainGame
         public bool troubleCardDeferred;
         /// <summary>After deferring, the card returns when this many days are left. 0 = no further reminder.</summary>
         public float troubleCardReminderDays;
+        /// <summary>HGW-409: the deadline passed and the emergency repair cost was paid.</summary>
+        public bool missed;
     }
 
     /// <summary>HGW-399: a camp trouble clock event raised while Geoscape / skipped time advances.</summary>
     public struct MainGameSiteTroubleEvent
     {
-        /// <summary>0 none, 1 trouble popped up, 2 crossed the critical threshold, 3 deadline expired (contract cancelled).</summary>
+        /// <summary>0 none, 1 trouble popped up, 2 crossed the critical threshold, 3 deadline expired (supplies spent on emergency repairs).</summary>
         public int Kind;
         public int Site;
         public int ProblemId;
@@ -260,6 +262,7 @@ namespace GameDevTV.RTS.MainGame
             p.remainingDays = 0f; // HGW-399: resolving clears the contract deadline timer.
             message = $"[{SiteDisplayName(p.siteIndex)}] {SiteAgeProblemTitle(p.problemId)} resolved (Age {AgeRoman(p.age)}).";
             Note(message);
+            EndCampTroubleMission();
             EnsureSiteTroubleSchedule(); // HGW-399: schedule the next random trouble at this camp after a cooldown.
         }
 
@@ -347,8 +350,7 @@ namespace GameDevTV.RTS.MainGame
         {
             if (p == null) return 0f;
             if (p.remainingDays > SiteTroubleCriticalDays) return SiteTroubleCriticalDays;
-            if (p.remainingDays > SiteTroubleFinalReminderDays) return SiteTroubleFinalReminderDays;
-            return 0f;
+            return 0f; // HGW-409: one reminder is enough for a side mission
         }
 
         /// <summary>RESOLVE ON SITE has no resource cost. Returns what prevents resolving this trouble, or null.</summary>
@@ -405,7 +407,7 @@ namespace GameDevTV.RTS.MainGame
                 var p = siteAgeProblems[i];
                 if (p.resolved || p.siteIndex < 0 || p.siteIndex >= PlanetSectors.Count || !PlanetSectors[p.siteIndex].Founded) continue;
                 float d;
-                if (p.pending) d = Mathf.Max(0f, p.spawnInDays);
+                if (p.pending) d = Mathf.Max(Mathf.Max(0f, p.spawnInDays), CampTroubleHoldDays());
                 else if (!p.troubleCardDeferred) d = 0f;
                 else if (p.troubleCardReminderDays > 0f) d = Mathf.Max(0f, p.remainingDays - p.troubleCardReminderDays);
                 else continue;
@@ -423,11 +425,57 @@ namespace GameDevTV.RTS.MainGame
                 Kind = MainGameGeoscapeEventKind.SiteAgeProblem,
                 Header = "CAMP TROUBLE",
                 Title = $"{SiteDisplayName(p.siteIndex)}: {SiteAgeProblemTitle(p.problemId)}",
-                Detail = $"{SiteTroubleDaysLeft(p)} days left. If this trouble is not resolved before the deadline, the contract is cancelled.",
+                Detail = $"{SiteTroubleDaysLeft(p)} days left. If it is not fixed by then, {SiteTroubleMissCostText(p.age)}." + CampTroubleHelpsSuffix(),
                 SectorIndex = p.siteIndex,
                 ActionLabel = $"Drop into {SiteDisplayName(p.siteIndex)}"
             };
         }
+
+        // HGW-409: Camp Trouble is a non-fatal side mission in every Age. Missing it costs Materials for emergency repairs.
+        public static int SiteTroubleMissCost(int age) => 15 + 5 * Mathf.Clamp(age, 0, 4);
+        public static string SiteTroubleMissCostText(int age) => $"emergency repairs cost {SiteTroubleMissCost(age)} Materials";
+        string CampTroubleHelpsSuffix()
+        {
+            string h = SideMissionHelpsLine("camp_trouble");
+            return h.Length > 0 ? " " + h + "." : "";
+        }
+
+        float CampTroubleHoldDays()
+        {
+            if (CampTroubleMayOpen()) return 0f;
+            if (CriticalYearsLeft <= MainGameMissionData.SideMissionCutoffYears) return 365f;
+            var ct = FindSideMission("camp_trouble");
+            float wait = sideMissionQuietDays;
+            if (ct != null) wait = Mathf.Max(wait, ct.daysLeft);
+            if (ActiveSideMissionCount >= MainGameMissionData.MaxActiveSideMissions)
+            {
+                float soonest = float.MaxValue;
+                foreach (var s in sideMissions) if (!s.queued) soonest = Mathf.Min(soonest, s.daysLeft);
+                if (soonest < float.MaxValue) wait = Mathf.Max(wait, soonest);
+            }
+            return Mathf.Max(1f, wait);
+        }
+
+        void MissSiteTrouble(MainGameSiteAgeProblemSave p)
+        {
+            int cost = Mathf.Min(SiteTroubleMissCost(p.age), Mathf.Max(0, GetStock(MainGameResourceId.Minerals)));
+            if (cost > 0) TrySpendStock(MainGameResourceId.Minerals, cost);
+            string paid = $"{cost} Materials";
+            if (cost <= 0)
+            {
+                int food = Mathf.Min(Mathf.Max(0, AvailableRations) / 10, 40);
+                Rations -= food;
+                paid = $"{food} meals";
+            }
+            p.resolved = true;
+            p.missed = true;
+            p.resolvedYear = Year;
+            p.remainingDays = 0f;
+            LastSiteTroubleMiss = $"[{SiteDisplayName(p.siteIndex)}] {SiteAgeProblemTitle(p.problemId)} was left too long. Emergency repairs cost {paid}.";
+            Note(LastSiteTroubleMiss);
+            EndCampTroubleMission();
+        }
+        public string LastSiteTroubleMiss { get; private set; } = "";
 
         // ── HGW-399: random multi-camp trouble with contract-cancellation deadlines ──
         // Brian 2026-12-28: "trouble markers pop up at every camp at random times on the map so you can see everything
@@ -524,7 +572,7 @@ namespace GameDevTV.RTS.MainGame
                 // First trouble at a camp: random within the next ~15-70 Mars days. After a fix: cooldown + random gap.
                 float delay = wave == 0
                     ? TroubleRand(i, era, 15f, 70f)
-                    : 120f + TroubleRand(i, wave * 7 + era, 30f, 150f);
+                    : (120f + TroubleRand(i, wave * 7 + era, 30f, 150f)) * (era == 0 ? 1f : 3f * (1 << (era - 1))); // HGW-409: fewer repeats in long later Ages
                 ScheduleSiteTrouble(i, era, delay);
             }
         }
@@ -537,7 +585,8 @@ namespace GameDevTV.RTS.MainGame
             p.troubleCardDeferred = false;
             p.troubleCardReminderDays = 0f;
             ArmSiteTroubleDeadline(p);
-            Note($"[{SiteDisplayName(p.siteIndex)}] Camp trouble: {SiteAgeProblemTitle(p.problemId)}. Resolve it on site within {Mathf.CeilToInt(p.totalDays)} days or the contract is cancelled.");
+            BeginCampTroubleMission(p);
+            Note($"[{SiteDisplayName(p.siteIndex)}] Camp trouble: {SiteAgeProblemTitle(p.problemId)}. Fix it within {Mathf.CeilToInt(p.totalDays)} days or {SiteTroubleMissCostText(p.age)}.");
         }
 
         void RaiseSiteTroubleEvent(int kind, MainGameSiteAgeProblemSave p)
@@ -579,6 +628,7 @@ namespace GameDevTV.RTS.MainGame
                         p.spawnInDays -= step;
                         if (p.spawnInDays <= 0f)
                         {
+                            if (!CampTroubleMayOpen()) { p.spawnInDays = 0f; continue; }
                             PopSiteTrouble(p);
                             RaiseSiteTroubleEvent(1, p);
                         }
@@ -590,10 +640,8 @@ namespace GameDevTV.RTS.MainGame
                     if (p.remainingDays <= 0f)
                     {
                         RaiseSiteTroubleEvent(3, p);
-                        string camp = SiteDisplayName(p.siteIndex);
-                        CancelContract($"The corporation cancelled the contract. {camp} left '{SiteAgeProblemTitle(p.problemId)}' unresolved past its {Mathf.CeilToInt(p.totalDays)}-day deadline.");
-                        Note(ContractMessage);
-                        break;
+                        MissSiteTrouble(p);
+                        continue;
                     }
                     bool critical = !p.criticalWarned && before > SiteTroubleCriticalDays && p.remainingDays <= SiteTroubleCriticalDays;
                     if (critical) p.criticalWarned = true;
@@ -651,7 +699,7 @@ namespace GameDevTV.RTS.MainGame
                     resolved = p.resolved, raisedYear = p.raisedYear, resolvedYear = p.resolvedYear,
                     pending = p.pending, spawnInDays = p.spawnInDays, remainingDays = p.remainingDays,
                     totalDays = p.totalDays, deadlineSet = p.deadlineSet, criticalWarned = p.criticalWarned, wave = p.wave,
-                troubleCardDeferred = p.troubleCardDeferred, troubleCardReminderDays = p.troubleCardReminderDays
+                troubleCardDeferred = p.troubleCardDeferred, troubleCardReminderDays = p.troubleCardReminderDays, missed = p.missed
                 });
         }
 

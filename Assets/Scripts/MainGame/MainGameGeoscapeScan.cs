@@ -288,6 +288,7 @@ namespace GameDevTV.RTS.MainGame
             for (int k = 0; k < TimedOpportunityPool.Length && activeTimed < 2; k++)
             {
                 var o = TimedOpportunityPool[k];
+                if (o.key == "opp_salvage" && HoldSalvageSpawn()) continue; // HGW-409: opens as a side mission
                 string id = $"{o.key}_y{Math.Max(1, Year / 10)}";
                 if (FindGlobeAnomaly(id) != null) continue;
                 int sec = o.sector < planetSectors.Count && planetSectors[o.sector].Founded ? o.sector : 0;
@@ -623,6 +624,16 @@ namespace GameDevTV.RTS.MainGame
             }
 
             var troubleEvt = LastSiteTroubleEvent;
+            if (troubleEvt.Kind == 3)
+            {
+                QueueGeoscapeToast(new MainGameGeoscapeEvent
+                {
+                    Kind = MainGameGeoscapeEventKind.SiteAgeProblem, Header = "CAMP TROUBLE MISSED",
+                    Title = SiteAgeProblemTitle(troubleEvt.ProblemId), Detail = LastSiteTroubleMiss,
+                    SectorIndex = troubleEvt.Site, ActionLabel = "Continue"
+                });
+                ClearSiteTroubleEvent();
+            }
             if (troubleEvt.Kind == 1 || troubleEvt.Kind == 2)
             {
                 string camp = troubleEvt.Site >= 0 && troubleEvt.Site < planetSectors.Count ? planetSectors[troubleEvt.Site].Def.Name : "Colony";
@@ -636,8 +647,8 @@ namespace GameDevTV.RTS.MainGame
                     Header = critical ? "TROUBLE DEADLINE CRITICAL" : "CAMP TROUBLE",
                     Title = $"{camp}: {trouble}{more}",
                     Detail = critical
-                        ? $"Only {left} days left before the contract is cancelled. Drop into {camp} and resolve it on site."
-                        : $"New trouble at {camp}. {left} days left before the contract is cancelled. Drop into {camp} and resolve it on site.",
+                        ? $"Only {left} days left, then {SiteTroubleMissCostText(troubleEvt.Age)}. Drop into {camp} and resolve it on site."
+                        : $"New trouble at {camp}. {left} days left, then {SiteTroubleMissCostText(troubleEvt.Age)}. Drop into {camp} and resolve it on site.",
                     SectorIndex = troubleEvt.Site,
                     ActionLabel = $"Drop into {camp}"
                 };
@@ -723,7 +734,8 @@ namespace GameDevTV.RTS.MainGame
                 return true;
             }
 
-            if (CountState(ColonistState.Sick) > sick0)
+            // HGW-409: one MEDICAL ALERT per outbreak; the sickness card covers further cases.
+            if (sick0 == 0 && CountState(ColonistState.Sick) > sick0)
             {
                 pauseEvent = new MainGameGeoscapeEvent
                 {
@@ -740,6 +752,12 @@ namespace GameDevTV.RTS.MainGame
             if (TryGeoscapeCampAlertPause(out var campAlert))
             {
                 pauseEvent = campAlert;
+                return true;
+            }
+
+            if (TryTakeSideMissionAlert(out var sideAlert))
+            {
+                pauseEvent = sideAlert;
                 return true;
             }
 

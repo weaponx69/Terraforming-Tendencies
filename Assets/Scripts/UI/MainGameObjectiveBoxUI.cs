@@ -47,6 +47,7 @@ namespace GameDevTV.RTS.UI
         Button actionBtn;
         Image actionImg;
         TextMeshProUGUI actionLabel;
+        Button shuttleBtn;
         Model model;
         float nextRefresh;
         string pendingHighlightKey;
@@ -171,8 +172,33 @@ namespace GameDevTV.RTS.UI
             actionLabel.enableAutoSizing = true; actionLabel.fontSizeMin = 10f; actionLabel.fontSizeMax = 15f;
             actionLabel.textWrappingMode = TextWrappingModes.Normal;
 
+            // HGW-409: a held Immigration Shuttle stays one click away.
+            var sgo = new GameObject("Shuttle Button", typeof(RectTransform), typeof(Image), typeof(Button));
+            sgo.transform.SetParent(box.transform, false);
+            var simg = sgo.GetComponent<Image>();
+            simg.color = new Color(0.20f, 0.28f, 0.42f, 1f);
+            shuttleBtn = sgo.GetComponent<Button>();
+            shuttleBtn.targetGraphic = simg;
+            shuttleBtn.onClick.AddListener(OnShuttle);
+            Place(sgo.GetComponent<RectTransform>(), BoxW - 190f, -78f, 178f, 24f);
+            var sl = MakeText(sgo.transform, "Label", 12f, TextAlignmentOptions.Center);
+            sl.rectTransform.anchorMin = Vector2.zero; sl.rectTransform.anchorMax = Vector2.one;
+            sl.rectTransform.offsetMin = new Vector2(4f, 0f); sl.rectTransform.offsetMax = new Vector2(-4f, 0f);
+            sl.text = "Immigration Shuttle (held)";
+            sl.enableAutoSizing = true; sl.fontSizeMin = 9f; sl.fontSizeMax = 12f;
+            sgo.SetActive(false);
+
             box.SetActive(false);
         }
+
+        void OnShuttle()
+        {
+            var c = MainGameController.Instance != null ? MainGameController.Instance.Colony : null;
+            if (c == null || !c.ReopenImmigrationShuttle()) return;
+            if (MainGamePlanetMapUI.IsShowing) MainGamePlanetMapUI.Instance.Close();
+        }
+
+        public void DebugClickShuttle() => OnShuttle();
 
         static void Place(RectTransform rt, float x, float y, float w, float h)
         {
@@ -218,6 +244,15 @@ namespace GameDevTV.RTS.UI
             model = ShownModel(c, prologue, globe);
             Render(model);
             FitPrologue(prologue || model.Crisis || model.Mission);
+            bool shuttle = !prologue && c.ImmigrationShuttleWaiting;
+            if (shuttleBtn.gameObject.activeSelf != shuttle) shuttleBtn.gameObject.SetActive(shuttle);
+            if (shuttle)
+            {
+                float top = boxRt.sizeDelta.y;
+                ((RectTransform)shuttleBtn.transform).anchoredPosition = new Vector2(14f, -top);
+                float h = top + 30f;
+                boxRt.sizeDelta = new Vector2(BoxW, h);
+            }
         }
 
         /// <summary>The Objective Box model exactly as shown: the Age task, plus a crisis or scrammed reactor when one takes over.</summary>

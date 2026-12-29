@@ -438,6 +438,7 @@ namespace GameDevTV.RTS.MainGame
         public List<int> missionWarnMask = new();
         public List<MainGameSideMissionSave> sideMissions = new();
         public float sideMissionQuietDays;
+        public MainGameCardFlowSave cardFlow = new();
 
         // Research
         public List<int> researchUnlocked = new();

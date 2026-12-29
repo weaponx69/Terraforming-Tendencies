@@ -135,6 +135,7 @@ namespace GameDevTV.RTS.MainGame
             if (immigrationShuttleResolved) return;
             immigrationShuttleHeld = true;
             immigrationShuttleSaved = true;
+            RememberShuttleHold();
         }
 
         void EvaluateImmigrationShuttleTrigger()
@@ -150,6 +151,10 @@ namespace GameDevTV.RTS.MainGame
             if (!IsSiteInhabited(site)) return;
             if (HasWindowFor(site, MainGameEventCardKind.ImmigrationShuttle)) return;
             if (IsOnCooldown(site, MainGameEventCardKind.ImmigrationShuttle)) return;
+            if (!ShuttleHoldOver()) return;
+            if (immigrationShuttleHeld) RememberShuttleHold(); // one ask per change
+            if (immigrationShuttleHeld && Application.isPlaying && GameDevTV.RTS.UI.MainGamePlanetMapUI.IsShowing)
+                GeoscapeCampAlert("IMMIGRATION SHUTTLE", "The shuttle is ready to ask again", "Your camp has changed since you held the shuttle. Answer it at camp.", site);
             EnqueueEventWindow(new MainGameDecisionWindowEntry
             {
                 kind = (int)MainGameEventCardKind.ImmigrationShuttle,

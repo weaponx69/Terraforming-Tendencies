@@ -305,6 +305,7 @@ namespace GameDevTV.RTS.MainGame
         {
             outcome = "";
             burialComplaints++;
+            OnBurialChoice(choice, 0);
             burialExposedDays = 0f;
             if (choice == 0)
             {

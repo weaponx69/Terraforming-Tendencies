@@ -902,8 +902,8 @@ namespace GameDevTV.RTS.UI
             bool dust = title.IndexOf("Dust", StringComparison.OrdinalIgnoreCase) >= 0;
             artImage.texture = LoadArt(dust ? "event_art_dust_storm" : "event_art_colonists");
             kickerText.text = p != null && p.remainingDays <= MainGameColony.SiteTroubleCriticalDays
-                ? "CAMP TROUBLE  ·  DEADLINE CRITICAL"
-                : "CAMP TROUBLE  ·  CONTRACT AT RISK";
+                ? "CAMP TROUBLE  ·  DEADLINE NEAR"
+                : "CAMP TROUBLE  ·  SIDE MISSION";
             titleText.text = MainGameUiText.SanitizeForTmp(title.ToUpperInvariant());
             siteText.text = MainGameUiText.SanitizeForTmp(siteName);
 
@@ -912,12 +912,14 @@ namespace GameDevTV.RTS.UI
             bodyText.text = MainGameUiText.SanitizeForTmp(p != null
                 ? $"Commander, {camp} has trouble: {title}. {col.SiteAgeProblemDetail(p)}\n"
                   + $"Fix: {col.SiteAgeProblemFix(p)}\n"
-                  + $"<b>{left} left.</b> If this is still unresolved when the deadline passes, the corporation cancels the contract."
+                  + $"<b>{left} left.</b> If it is not fixed by then, {MainGameColony.SiteTroubleMissCostText(p.age)}."
                 : "This camp trouble is no longer active.");
             string blocker = col != null ? col.CampTroubleResolveBlocker(entry) : "No active colony.";
             statusText.text = MainGameUiText.SanitizeForTmp(blocker != null
                 ? $"Cannot resolve: {blocker}"
-                : $"{left} left before contract cancelled  ·  Cost: none");
+                : (col != null && col.SideMissionHelpsLine("camp_trouble").Length > 0
+                    ? $"Helps {col.SideMissionHelps("camp_trouble")}  ·  {left} left  ·  Cost: none"
+                    : $"{left} left  ·  Cost: none"));
 
             choices.Add(new ChoiceSpec
             {
@@ -949,7 +951,7 @@ namespace GameDevTV.RTS.UI
                 Label = "NOT NOW",
                 Caption = remind > 0f
                     ? $"The deadline keeps counting. This card returns with {Mathf.CeilToInt(remind)} days left."
-                    : $"The deadline keeps counting. Resolve it on site at {camp} before time runs out, or the contract is cancelled.",
+                    : $"The deadline keeps counting. Fix it on site at {camp}, or {MainGameColony.SiteTroubleMissCostText(p != null ? p.age : 0)}.",
                 Interactable = true,
                 IsDeferWarning = true,
                 OnClick = () =>
@@ -1566,7 +1568,8 @@ namespace GameDevTV.RTS.UI
             kickerText.text = "EARLY WARNING";
             titleText.text = "OXYGEN IS RUNNING LOW";
             siteText.text = MainGameUiText.SanitizeForTmp(siteName);
-            double weeks = isPreviewMode || col == null ? 2.5 : col.O2Runway();
+            bool o2Aligned = !isPreviewMode && col != null && col.EarlyWarningsAligned;
+            double weeks = isPreviewMode || col == null ? 2.5 : o2Aligned ? Mathf.Max(0f, col.EarlyWarningDays(MainGameEventCardKind.OxygenWarning)) / 7.0 : col.O2Runway();
             bodyText.text = MainGameUiText.SanitizeForTmp(
                 $"Commander, the colony has about {weeks * 7.0:0.#} days of breathable oxygen left. "
                 + "If the stores hit zero the crew is in danger.\n\n"
@@ -1576,7 +1579,7 @@ namespace GameDevTV.RTS.UI
                 AddBestPowerRouteChoice(col, choices);
             choices.Add(EarlyBuildChoice(col, MainGameBuildingId.Oxygen, "Atmosphere Processor", "Atmosphere Processor", "BUILD ATMOSPHERE PROCESSOR",
                 "Selects the Atmosphere Processor card from hand to make more oxygen.", choices.Count == 0));
-            choices.Add(EarlyDeferChoice(col, "KEEP WATCHING FOR NOW", "Closes this warning; it returns later if oxygen keeps falling."));
+            choices.Add(EarlyDeferChoice(col, "KEEP WATCHING FOR NOW", o2Aligned ? "Closes this warning. It comes back only if oxygen gets much worse." : "Closes this warning; it returns later if oxygen keeps falling."));
         }
 
         void BuildWaterWarningContent(MainGameColony col, MainGameDecisionWindowEntry entry, string siteName, List<ChoiceSpec> choices)
@@ -1587,6 +1590,8 @@ namespace GameDevTV.RTS.UI
             siteText.text = MainGameUiText.SanitizeForTmp(siteName);
             float weeks = isPreviewMode || col == null ? 2.5f : col.DrinkingWaterRunwayWeeks();
             if (!isPreviewMode && col != null && col.NetDrinkingWaterDays() >= 0f) weeks = col.NetDrinkingWaterDays() / 7f;
+            bool wAligned = !isPreviewMode && col != null && col.EarlyWarningsAligned;
+            if (wAligned) weeks = Mathf.Max(0f, col.EarlyWarningDays(MainGameEventCardKind.WaterWarning)) / 7f;
             string lead = $"Commander, counting the spare ice the crew can melt, there are about {weeks * 7f:0.#} days of drinking water left.\n\n";
             bodyText.text = MainGameUiText.SanitizeForTmp(lead + "Build a Water Ice Aquifer to secure more ice before anyone goes thirsty.");
             statusText.text = MainGameUiText.SanitizeForTmp($"Water: {(col != null ? col.Water : 0)}  ·  Ice: {(col != null ? col.IceStock : 0)}  ·  About {weeks * 7f:0.#} days left");
@@ -1658,7 +1663,7 @@ namespace GameDevTV.RTS.UI
                     }
                 }
             }
-            choices.Add(EarlyDeferChoice(col, "KEEP WATCHING FOR NOW", "Closes this warning; it returns later if water keeps falling."));
+            choices.Add(EarlyDeferChoice(col, "KEEP WATCHING FOR NOW", wAligned ? "Closes this warning. It comes back only if water gets much worse." : "Closes this warning; it returns later if water keeps falling."));
         }
 
         // Brian 2026-12-24: after the Deep-Core Mining Laser, the water reserve is running low again; send a Survey Team.
@@ -1692,7 +1697,8 @@ namespace GameDevTV.RTS.UI
             kickerText.text = "EARLY WARNING";
             titleText.text = "FOOD STORES ARE THINNING";
             siteText.text = MainGameUiText.SanitizeForTmp(siteName);
-            float days = isPreviewMode || col == null ? 8f : col.ActiveFoodRunwayDays();
+            bool aligned = !isPreviewMode && col != null && col.EarlyWarningsAligned;
+            float days = isPreviewMode || col == null ? 8f : aligned ? Mathf.Max(0f, col.EarlyWarningDays(MainGameEventCardKind.HydroponicsWarning)) : col.ActiveFoodRunwayDays();
             int racks = col != null ? col.HydroCompleteCount() : 0;
             int greenhouses = col != null ? col.CountFinished(MainGameBuildingId.Greenhouse) : 0;
             bodyText.text = MainGameUiText.SanitizeForTmp(
@@ -1700,6 +1706,12 @@ namespace GameDevTV.RTS.UI
                 + (greenhouses > 0
                     ? "Fit Hydroponics Racks in the Starship or build another Solar Greenhouse now, before anyone goes hungry."
                     : "Fit Hydroponics Racks in the Starship or build a Solar Greenhouse now, before anyone goes hungry."));
+            if (aligned)
+            {
+                var sh = col.EarlyWarningShortage(MainGameEventCardKind.HydroponicsWarning);
+                kickerText.text = "SHORTAGE WARNING";
+                bodyText.text = MainGameUiText.SanitizeForTmp($"Commander, {sh.Title.ToLowerInvariant()} at today's rate. What the colony grows is not keeping up with what the crew eats.\n\n{sh.Fix}");
+            }
             statusText.text = MainGameUiText.SanitizeForTmp($"Meals: {(col != null ? col.Rations : 0)}  ·  About {days:0.#} days left  ·  Hydroponics Racks: {racks}  ·  Solar Greenhouses: {greenhouses}");
 
             bool hasStarship = isPreviewMode || entry.siteIndex == 0;
@@ -1725,7 +1737,7 @@ namespace GameDevTV.RTS.UI
             {
                 bodyText.text += MainGameUiText.SanitizeForTmp("\n\nA Hydroponics Rack is already being fitted or upgraded in the Starship.");
             }
-            choices.Add(EarlyDeferChoice(col, "KEEP WATCHING FOR NOW", "Closes this warning; it returns later if food keeps falling."));
+            choices.Add(EarlyDeferChoice(col, "KEEP WATCHING FOR NOW", aligned ? "Closes this warning. It comes back only if food gets much worse." : "Closes this warning; it returns later if food keeps falling."));
         }
 
         void BuildDustStormContent(MainGameColony col, MainGameDecisionWindowEntry entry, string siteName, List<ChoiceSpec> choices)
@@ -1916,7 +1928,8 @@ namespace GameDevTV.RTS.UI
             choices.Add(new ChoiceSpec
             {
                 Label = "HOLD SHUTTLE (WAIT UNTIL READY)",
-                Caption = "The shuttle stays in orbit and asks again in about a day and a half.",
+                Caption = ready ? "The shuttle stays in orbit. Call it back anytime from the Objective Box."
+                    : "The shuttle stays in orbit and asks again once you have the beds or food. Call it back anytime from the Objective Box.",
                 Interactable = true,
                 IsPrimary = !ready,
                 OnClick = () => ResolveImmigrationShuttle(col, accept: false, tight: false)
@@ -2240,7 +2253,8 @@ namespace GameDevTV.RTS.UI
             bool doseSick = col != null && col.CosmicSickTotal > 0;
             bool doseAngry = col == null || col.Satisfaction < 60;
             artImage.texture = LoadArt(doseSick ? "event_art_sickness" : "event_art_dust_storm");
-            kickerText.text = "COLONIST COMPLAINT  ·  RADIATION SAFETY";
+            bool burialSide = !isPreviewMode && col != null && col.SideMissionHelpsLine("regolith_burial").Length > 0;
+            kickerText.text = burialSide ? MainGameUiText.SanitizeForTmp("SIDE MISSION  ·  HELPS " + col.SideMissionHelps("regolith_burial").ToUpperInvariant()) : "COLONIST COMPLAINT  ·  RADIATION SAFETY";
             titleText.text = "BURY US UNDER THE REGOLITH";
             siteText.text = MainGameUiText.SanitizeForTmp(siteName);
             string what = col != null ? col.BurialComplaintSummary() : "the Starship and occupied buildings";
@@ -2261,7 +2275,7 @@ namespace GameDevTV.RTS.UI
                 IsPrimary = true,
                 OnClick = () => ResolveBurialComplaintChoice(col, 0)
             });
-            choices.Add(new ChoiceSpec
+            if (isPreviewMode || col == null || !col.BurialPromiseSpent) choices.Add(new ChoiceSpec
             {
                 Label = "PROMISE BURIAL SOON",
                 Caption = $"Commit to burying them within about {(int)MainGameColony.BurialPromiseDays} days. -1 Satisfaction; they will ask again.",
@@ -2272,7 +2286,8 @@ namespace GameDevTV.RTS.UI
             choices.Add(new ChoiceSpec
             {
                 Label = "DEFER THE PROCEDURE",
-                Caption = "Keep the crews on other work. -6 Satisfaction, and the exposure may make a colonist sick.",
+                Caption = burialSide ? "Keep the crews on other work. -6 Satisfaction, and the exposure may make a colonist sick. You can still bury buildings later from their menu."
+                    : "Keep the crews on other work. -6 Satisfaction, and the exposure may make a colonist sick.",
                 Interactable = true,
                 IsDeferWarning = true,
                 OnClick = () => ResolveBurialComplaintChoice(col, 2)

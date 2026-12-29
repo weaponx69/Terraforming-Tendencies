@@ -931,8 +931,10 @@ namespace GameDevTV.RTS.MainGame
                 && RivalClaimProgress(activeRivalContestSector) >= RivalClaimWarnThreshold
                 && !(RivalClaimProgress(activeRivalContestSector) >= 99.5f && WhyCannotContestSector(activeRivalContestSector).Length > 0)
                 && !HasWindowFor(site, MainGameEventCardKind.RivalContest)
-                && !IsOnCooldown(site, MainGameEventCardKind.RivalContest))
+                && !IsOnCooldown(site, MainGameEventCardKind.RivalContest)
+                && RivalContestDue(activeRivalContestSector))
             {
+                NoteRivalContest(activeRivalContestSector);
                 EnqueueEventWindow(new MainGameDecisionWindowEntry
                 {
                     kind = (int)MainGameEventCardKind.RivalContest,

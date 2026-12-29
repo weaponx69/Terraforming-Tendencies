@@ -2496,6 +2496,13 @@ namespace GameDevTV.RTS.UI
             activeGeoscapeEvent = default;
             if (eventBanner != null) eventBanner.SetActive(false);
             if (clean && evt.ActionLabel == "Review Projects") { drawer = 1; Refresh(); return; }
+            if (evt.ActionLabel == "Got It") { Refresh(); RefreshGeoscapeUi(Colony); return; }
+            if (evt.ActionLabel == "View Salvage" && Colony != null && Colony.ActiveSalvageOpportunity() is { } salvage)
+            {
+                SelectAnomaly(salvage.id);
+                RefreshGeoscapeUi(Colony);
+                return;
+            }
             if (clean) { sectorCardOpen = true; selectedAnomalyId = ""; noteText.text = ""; }
             if (evt.SectorIndex >= 0 && Colony != null && evt.SectorIndex < Colony.PlanetSectors.Count)
             {
@@ -2581,9 +2588,10 @@ namespace GameDevTV.RTS.UI
                     // HGW-409: stop Globe time once the mission's next step is ready for the player.
                     var now = c.CriticalNextStep();
                     if (now.Act != MainGameMissionAct.Wait && now.Act != MainGameMissionAct.Materials && now.Act != MainGameMissionAct.None
-                        && now.Act != MainGameMissionAct.HomeCamp)
+                        && now.Act != MainGameMissionAct.HomeCamp && c.TakeMissionReady(now))
                         evt = new MainGameGeoscapeEvent { Kind = MainGameGeoscapeEventKind.Milestone, Header = "MISSION READY",
-                            Title = c.CriticalMission.Title, Detail = now.Text, SectorIndex = c.ActiveCampIndex, ActionLabel = "Return to Camp" };
+                            Title = c.CriticalMission.Title, Detail = now.Text, SectorIndex = c.ActiveCampIndex,
+                            ActionLabel = now.Act == MainGameMissionAct.Sector || now.Act == MainGameMissionAct.Rover || now.Act == MainGameMissionAct.Project ? "Got It" : "Return to Camp" };
                 }
             }
             if (evt.HasEvent || !ok)
@@ -2789,7 +2797,11 @@ namespace GameDevTV.RTS.UI
                         anomalyHeaderText.text = MainGameUiText.SanitizeForTmp($"! TIMED OPPORTUNITY · EXPIRES IN {expDays} DAYS");
                         anomalyHeaderText.color = new Color(1f, 0.44f, 0.40f, 1f);
                         anomalyTitleText.text = MainGameUiText.SanitizeForTmp(selA.name);
-                        anomalyDetailText.text = MainGameUiText.SanitizeForTmp($"Bonus: {selA.rewardSummary} · {secName}");
+                        bool salvageSide = MainGameObjectiveBoxUI.AnomalyGivesIron(selA) && c.SideMissionActive("orbital_salvage");
+                        if (salvageSide) anomalyHeaderText.text = MainGameUiText.SanitizeForTmp($"! SIDE MISSION · EXPIRES IN {expDays} DAYS");
+                        anomalyDetailText.text = MainGameUiText.SanitizeForTmp(salvageSide
+                            ? $"Bonus: {selA.rewardSummary} · Helps {c.SideMissionHelps("orbital_salvage")}"
+                            : $"Bonus: {selA.rewardSummary} · {secName}");
                         anomalyProgressFillRt.anchorMax = new Vector2(selA.Progress01, 1f);
                         anomalyProgressText.text = $"{selA.scanDaysDone:0.#} / {selA.scanDaysTotal:0} days";
                         bool scanningThis = geoscapeScanning && c.ActiveGlobeScanId == selA.id;

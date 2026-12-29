@@ -2962,7 +2962,7 @@ Display only: awards, goal order, unlocks and research locks unchanged. Slice 2 
 - **Left off Globe time:** thaw wear (10% weekly break), round events (every 3 days) and colonist petitions (every 4 days), because each would stop long skips over and over.
 - **Not changed:** rates, durations, research locks, the Prologue, legacy Time Skip buttons.
 
-## Critical Path and Missions for Ages I-V (APPROVED, Brian 2026-12-29) — stage 1 built
+## Critical Path and Missions for Ages I-V (APPROVED, Brian 2026-12-29) — stages 1 and 2 built
 
 ### Decisions (2026-12-29)
 - Missing a critical mission deadline ends the run.
@@ -2980,8 +2980,18 @@ Display only: awards, goal order, unlocks and research locks unchanged. Slice 2 
 - **Flow:** the Objective Box shows the mission and deadline under the next step. Globe time stops with MISSION READY when a waiting step becomes something the player can do.
 - **Not changed:** rates, durations, costs, research locks.
 
+### Stage 2 built (HGW-409)
+- **Camp Trouble** is a non-fatal side mission in every Age. Missing its deadline costs 15 Materials in Age I, plus 5 per later Age (up to 35), for emergency repairs. With no Materials it costs a tenth of the spare meals, at most 40. The card stays, with new text. NOT NOW brings back one reminder at 14 days instead of two. Repeat trouble at the same camp comes less often in later Ages: 3 times the old gap in Age II, doubling each Age after.
+- **Live Age I side missions:** Orbital Salvage Window, Camp Trouble and Bury Us Under the Regolith run through the mission framework. At most two are active, and a new one waits for a 30-day quiet gap after the last one opened (was 120 days in the framework, which kept most of them out of the opening stretch). Each names the critical step it helps, or the current step if that one is done.
+- **Orbital Salvage Window** opens once in Age I, when the Regolith Processor is under way or Pressurized Rover research has started and the colony has less than 10 Iron. Globe time pauses once with SIDE MISSION and a View Salvage button.
+- **Bury Us Under the Regolith** is one mission in Age I at Landing Basin. A promise gets one follow-up card. Deferring ends it for the Age; buildings can still be buried from their menu.
+- **Immigration Shuttle:** after Hold it asks again only when beds or food now cover the new crew, or when Mars Pop 50 becomes the next step. An "Immigration Shuttle (held)" button in the Objective Box reopens it anytime.
+- **Food, oxygen and water cards** in Ages I-V use the same net days and 14-day window as the SHORTAGE WARNING. One warning per shortage: on the Globe the SHORTAGE WARNING, at camp the card. It returns only when the runway has about halved, and resets once the shortage clears.
+- **Other repeats:** the sickness card and MEDICAL ALERT come once per outbreak and return only if more colonists fall sick. Remote dust storm and Colonists on the Way cards come once per event. The rival contest card comes once per sector and once more near 85%.
+- **MISSION READY** stops Globe time once per step and action. For Globe actions its button is Got It instead of Return to Camp.
+- **Not changed:** rates, durations, build costs, research locks.
+
 ### Still to build
-- Stage 2: non-fatal Camp Trouble, live Age I side missions, and the repeating Immigration Shuttle (after Hold) and FOOD STORES ARE THINNING cards.
 - Stages 3+: Age II-V steps and guidance, then thaw wear, round events and petitions as quiet build-ups.
 
 ### The idea

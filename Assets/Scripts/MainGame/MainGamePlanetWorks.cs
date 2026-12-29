@@ -2600,7 +2600,7 @@ namespace GameDevTV.RTS.MainGame
                 var dueTrouble = ContractCancelled ? null : MostUrgentDueCampTrouble();
                 if (dueTrouble != null)
                 {
-                    stopReason = $"Camp trouble at {SiteDisplayName(dueTrouble.siteIndex)}: {SiteAgeProblemTitle(dueTrouble.problemId)} - {SiteTroubleDaysLeft(dueTrouble)} days left before contract cancelled";
+                    stopReason = $"Camp trouble at {SiteDisplayName(dueTrouble.siteIndex)}: {SiteAgeProblemTitle(dueTrouble.problemId)} - {SiteTroubleDaysLeft(dueTrouble)} days left, then {SiteTroubleMissCostText(dueTrouble.age)}";
                     ClearSiteTroubleEvent();
                     break;
                 }
@@ -2608,8 +2608,8 @@ namespace GameDevTV.RTS.MainGame
                 {
                     string tCamp = troubleNow.Site >= 0 && troubleNow.Site < PlanetSectors.Count ? PlanetSectors[troubleNow.Site].Def.Name : "a camp";
                     stopReason = troubleNow.Kind == 2
-                        ? $"{tCamp} trouble deadline critical - {Mathf.CeilToInt(troubleNow.DaysLeft)} days left before contract cancelled"
-                        : $"Camp trouble at {tCamp}: {SiteAgeProblemTitle(troubleNow.ProblemId)} - {Mathf.CeilToInt(troubleNow.DaysLeft)} days left before contract cancelled";
+                        ? $"{tCamp} trouble deadline critical - {Mathf.CeilToInt(troubleNow.DaysLeft)} days left, then {SiteTroubleMissCostText(troubleNow.Age)}"
+                        : $"Camp trouble at {tCamp}: {SiteAgeProblemTitle(troubleNow.ProblemId)} - {Mathf.CeilToInt(troubleNow.DaysLeft)} days left, then {SiteTroubleMissCostText(troubleNow.Age)}";
                     ClearSiteTroubleEvent();
                     break;
                 }

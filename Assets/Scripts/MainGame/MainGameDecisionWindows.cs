@@ -408,10 +408,12 @@ namespace GameDevTV.RTS.MainGame
             // 2. Sickness: any sick crew, or waste backlog alongside offline/unrepaired life-support.
             int sickCount = ActiveSickCount();
             bool repairNeeded = HasPendingRepairSignoffs(out _);
-            if ((sickCount > 0 || (WasteBacklog >= Math.Max(4, Roster.Count) && repairNeeded))
+            bool sickNow = sickCount > 0 || (WasteBacklog >= Math.Max(4, Roster.Count) && repairNeeded);
+            if (SicknessEpisodeDue(site, sickNow, sickCount)
                 && !HasWindowFor(site, MainGameEventCardKind.Sickness) && !IsOnCooldown(site, MainGameEventCardKind.Sickness)
                 && !SicknessHeldByTreatment(site))
             {
+                if (TerraformChapterActive) NoteEpisode(MainGameEventCardKind.Sickness, site, sickCount);
                 EnqueueEventWindow(new MainGameDecisionWindowEntry
                 {
                     kind = (int)MainGameEventCardKind.Sickness,
@@ -457,8 +459,10 @@ namespace GameDevTV.RTS.MainGame
             {
                 float shuttleHours = (float)HoursUntilWeekMark(ShuttleLandWeek);
                 if (shuttleHours > 0.5f && shuttleHours <= 28f * 24f
+                    && OncePerEvent(MainGameEventCardKind.ColonistsOnTheWay, site, ShuttleLandWeek)
                     && !HasWindowFor(site, MainGameEventCardKind.ColonistsOnTheWay) && !IsOnCooldown(site, MainGameEventCardKind.ColonistsOnTheWay))
                 {
+                    NoteOncePerEvent(MainGameEventCardKind.ColonistsOnTheWay, site, ShuttleLandWeek);
                     EnqueueEventWindow(new MainGameDecisionWindowEntry
                     {
                         kind = (int)MainGameEventCardKind.ColonistsOnTheWay,
@@ -626,6 +630,8 @@ namespace GameDevTV.RTS.MainGame
             return urgent;
         }
 
+        static readonly MainGameEventCardKind[] AlignedWarningKinds = { MainGameEventCardKind.OxygenWarning, MainGameEventCardKind.WaterWarning, MainGameEventCardKind.HydroponicsWarning };
+
         void EvaluateEarlyWarningTriggers()
         {
             int site = ActiveCampIndex;
@@ -647,6 +653,21 @@ namespace GameDevTV.RTS.MainGame
             // Brian 2026-12-24 ("Maybe you should combine the two."): the battery-drain early warning is no longer its
             // own card. The single power situation window (Best Power Routing, MainGamePowerAdvisorUI) pops up for it too.
 
+            if (EarlyWarningsAligned)
+            {
+                // HGW-409: Ages I-V early warnings share the SHORTAGE WARNING's figures and come once per shortage.
+                EvaluateWaterReserveSurveyCard(site);
+                foreach (var kind in AlignedWarningKinds)
+                {
+                    if (!AlignedEarlyWarningDue(kind, site)) continue;
+                    if (HasWindowFor(site, kind) || IsOnCooldown(site, kind) || GlobeCarriesShortage(kind, site)) continue;
+                    if (kind == MainGameEventCardKind.HydroponicsWarning && HasWindowFor(site, MainGameEventCardKind.Hunger)) continue;
+                    if (kind == MainGameEventCardKind.WaterWarning && HasWindowFor(site, MainGameEventCardKind.WaterReserveSurvey)) continue;
+                    Offer(kind, -1f);
+                    NoteAlignedEarlyWarning(kind, site);
+                }
+                return;
+            }
             if (EarlyOxygenWarningActive())
                 Offer(MainGameEventCardKind.OxygenWarning, (float)(O2Runway() * 7.0 * 24.0));
             EvaluateWaterReserveSurveyCard(site);
@@ -698,8 +719,10 @@ namespace GameDevTV.RTS.MainGame
                     {
                         float stormHours = (float)HoursUntilWeekMark(rc.stormLandWeek);
                         if (stormHours > 0.5f && stormHours <= 21f * 24f
+                            && OncePerEvent(MainGameEventCardKind.DustStorm, i, rc.stormLandWeek)
                             && !HasWindowFor(i, MainGameEventCardKind.DustStorm) && !IsOnCooldown(i, MainGameEventCardKind.DustStorm))
                         {
+                            NoteOncePerEvent(MainGameEventCardKind.DustStorm, i, rc.stormLandWeek);
                             EnqueueEventWindow(new MainGameDecisionWindowEntry
                             {
                                 kind = (int)MainGameEventCardKind.DustStorm,
@@ -716,8 +739,10 @@ namespace GameDevTV.RTS.MainGame
                     {
                         float shuttleHours = (float)HoursUntilWeekMark(rc.shuttleLandWeek);
                         if (shuttleHours > 0.5f && shuttleHours <= 28f * 24f
+                            && OncePerEvent(MainGameEventCardKind.ColonistsOnTheWay, i, rc.shuttleLandWeek)
                             && !HasWindowFor(i, MainGameEventCardKind.ColonistsOnTheWay) && !IsOnCooldown(i, MainGameEventCardKind.ColonistsOnTheWay))
                         {
+                            NoteOncePerEvent(MainGameEventCardKind.ColonistsOnTheWay, i, rc.shuttleLandWeek);
                             EnqueueEventWindow(new MainGameDecisionWindowEntry
                             {
                                 kind = (int)MainGameEventCardKind.ColonistsOnTheWay,
@@ -732,10 +757,12 @@ namespace GameDevTV.RTS.MainGame
                     }
                 }
 
-                if (RemoteSicknessCondition(i)
+                int remoteSick = RemoteSickCount(s);
+                if (SicknessEpisodeDue(i, RemoteSicknessCondition(i), remoteSick)
                     && !HasWindowFor(i, MainGameEventCardKind.Sickness) && !IsOnCooldown(i, MainGameEventCardKind.Sickness)
                     && !SicknessHeldByTreatment(i))
                 {
+                    if (TerraformChapterActive) NoteEpisode(MainGameEventCardKind.Sickness, i, remoteSick);
                     EnqueueEventWindow(new MainGameDecisionWindowEntry
                     {
                         kind = (int)MainGameEventCardKind.Sickness,
@@ -817,6 +844,7 @@ namespace GameDevTV.RTS.MainGame
             int site = ActiveCampIndex;
             if (HasWindowOfKindAnywhere(MainGameEventCardKind.RegolithBurialComplaint)) return;
             if (openDecisionWindow != null && openDecisionWindow.Kind == MainGameEventCardKind.RegolithBurialComplaint) return;
+            if (!BurialCardMayOpen()) return;
             EnqueueEventWindow(new MainGameDecisionWindowEntry
             {
                 kind = (int)MainGameEventCardKind.RegolithBurialComplaint,
@@ -879,6 +907,9 @@ namespace GameDevTV.RTS.MainGame
             if (MainGameEarlyWarnings.IsEarlyWarning(e.Kind))
             {
                 if (e.siteIndex != ActiveCampIndex) return false;
+                if (EarlyWarningsAligned && ShortageFor(e.Kind) != GeoscapeShortageKind.None)
+                    return AlignedEarlyWarningActive(e.Kind)
+                        && !(e.Kind == MainGameEventCardKind.HydroponicsWarning && HasWindowFor(e.siteIndex, MainGameEventCardKind.Hunger));
                 return e.Kind switch
                 {
                     MainGameEventCardKind.PowerWarning => EarlyPowerWarningActive(out _),
