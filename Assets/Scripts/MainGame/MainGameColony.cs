@@ -587,7 +587,7 @@ namespace GameDevTV.RTS.MainGame
                 reason = GhgOutpostReason;
                 return false;
             }
-            if (id == MainGameBuildingId.GhgFactory && GhgFactoryTotalHere >= MainGameWorksData.GreenhouseFactoryMax)
+            if (id == MainGameBuildingId.GhgFactory && (MainGameRealisticPlanetData.Enabled ? GhgFactoryTotalCount + GhgExpansionQueued : GhgFactoryTotalHere) >= MainGameWorksData.GreenhouseFactoryMax)
             {
                 reason = $"Maximum {MainGameWorksData.GreenhouseFactoryMax} Greenhouse-Gas Factories at Landing Basin. Deploy Remote Warming Rigs to outposts from Plan (G).";
                 return false;

@@ -34,18 +34,22 @@ namespace GameDevTV.RTS.MainGame
                 Next("rC", s.plants, PlantLadder);
                 Next("rS", s.soil, SoilLadder);
                 Next("rM", s.microbes, MicrobeLadder);
+                Next("rD", s.diatoms, DiatomLadder);
+                int domes = c.Built(MainGamePlanetProject.OxygenDome);
+                if (domes > p.DomesFilled) into.Add(new MainGameLongStepThreshold { Key = "rDome", Value = s.domeFill, Target = p.DomesFilled + 1 });
                 // CO2 falls, so it is tracked negated.
                 if (s.co2 >= MainGameRealisticPlanetData.WinCo2Max)
                     into.Add(new MainGameLongStepThreshold { Key = "rCO2", Value = -s.co2, Target = -MainGameRealisticPlanetData.WinCo2Max });
             }
 
-            static readonly double[] TempLadder = { -59, -55, -50, -25, 0, 5, 10, 15 };
+            static readonly double[] TempLadder = { -59, -30, -20, -10, -5 };
             static readonly double[] PressureLadder = { MainGameRealisticPlanetData.AgeTwoPressure, MainGameRealisticPlanetData.ArmstrongPa, MainGameRealisticPlanetData.RadiationSafePa };
-            static readonly double[] O2Ladder = { 100, 1000, 2000, 5000, 10000, 13000 };
-            static readonly double[] WaterLadder = { 0.001, 1, 2, 3, 5, 8 };
+            static readonly double[] O2Ladder = { 100, 1000, 2000, 5000, 6000, 8000, 10000 };
+            static readonly double[] WaterLadder = { 0.001, 0.1, 1, 2, 3, 5 };
             static readonly double[] PlantLadder = { 0.01, 15, 30, 50, 70 };
             static readonly double[] SoilLadder = { 0.01, 70 };
-            static readonly double[] MicrobeLadder = { 20 };
+            static readonly double[] MicrobeLadder = { 5, 10, 20 };
+            static readonly double[] DiatomLadder = { 10 };
         }
 
         MainGameRealisticPlanetInputs RealisticPlanetInputs()
@@ -67,6 +71,9 @@ namespace GameDevTV.RTS.MainGame
                 LichenSeeded = LichenSeeded,
                 PlantsSeeded = PlantsSeeded,
                 Shield = MagneticShieldOnline,
+                SailFleets = Built(MainGamePlanetProject.SolarSailFleet),
+                DiatomsSeeded = DiatomsSeeded,
+                Domes = Built(MainGamePlanetProject.OxygenDome),
             };
         }
 
@@ -122,13 +129,25 @@ namespace GameDevTV.RTS.MainGame
         {
             if (snap == null) { ResetRealisticPlanet(); return; }
             var saved = snap.realisticPlanet;
-            if (saved != null && saved.version >= MainGameRealisticPlanetData.SaveVersion)
+            if (saved != null && saved.version >= 1)
+            {
+                bool upgrade = saved.version < MainGameRealisticPlanetData.SaveVersion;
                 realisticPlanet = new MainGameRealisticPlanet(saved);
+                if (upgrade && MainGameRealisticPlanetData.Enabled)
+                {
+                    // A save from the earlier realistic model: keep its planet, restart the Age clock on the new deadlines.
+                    CreditMigratedDiatoms();
+                    MirrorRealisticPlanet();
+                    RemapRealisticLadder(snap.terraformGoalKey);
+                    StartRealisticAgeClock();
+                }
+            }
             else
             {
                 realisticPlanet = MigrateRealisticPlanet(snap);
                 if (MainGameRealisticPlanetData.Enabled)
                 {
+                    CreditMigratedDiatoms();
                     // An older save starts the new ladder and Age clock from where it stands.
                     MirrorRealisticPlanet();
                     if (TerraformChapterActive && !LivingPlanetWon)
@@ -143,6 +162,24 @@ namespace GameDevTV.RTS.MainGame
                 }
             }
             if (MainGameRealisticPlanetData.Enabled) MirrorRealisticPlanet();
+        }
+
+        void CreditMigratedDiatoms()
+        {
+            if (!PlantsSeeded) return;
+            projectsBuilt[(int)MainGamePlanetProject.SeedDiatoms] = Math.Max(1, projectsBuilt[(int)MainGamePlanetProject.SeedDiatoms]);
+            realisticPlanet.S.diatoms = Math.Max(realisticPlanet.S.diatoms, MainGameRealisticPlanetData.PlantMinDiatoms);
+            if (MicrobesSeeded) realisticPlanet.S.microbes = Math.Max(realisticPlanet.S.microbes, MainGameRealisticPlanetData.DiatomMinMicrobes);
+        }
+
+        void RemapRealisticLadder(string oldKey)
+        {
+            if (!TerraformChapterActive || LivingPlanetWon) return;
+            int k = 0;
+            int mining = MainGameWorksData.GoalIndex("mining");
+            bool pastMining = !string.IsNullOrEmpty(oldKey) && oldKey != "warming" && oldKey != "polar" && oldKey != "mining";
+            while (k < MainGameWorksData.Goals.Length - 1 && (GoalMet(k) || (k == mining && pastMining))) k++;
+            TerraformMilestone = k;
         }
 
         public static MainGameRealisticPlanet MigrateRealisticPlanet(MainGameColonySnapshot snap)

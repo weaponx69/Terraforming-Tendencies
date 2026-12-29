@@ -538,6 +538,7 @@ namespace GameDevTV.RTS.UI
         static float TimelineSkipYears(int slot)
         {
             var col = MainGameController.Instance != null ? MainGameController.Instance.Colony : null;
+            if (MainGameRealisticPlanetData.Enabled) return MainGameLongStepData.RealisticSkip(col != null ? col.CurrentEra : MarsEra.FrontierLanding, slot + 1);
             float scale = col != null && col.CurrentEra >= MarsEra.AtmosphericDawn ? 10f : 1f;
             return 10f * Mathf.Pow(10f, slot) * scale;
         }

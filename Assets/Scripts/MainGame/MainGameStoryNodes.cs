@@ -37,7 +37,7 @@ namespace GameDevTV.RTS.MainGame
             "terraform:air" => "Air pressure has reached 0.30 atm.",
             "terraform:warmth" => "The planet has reached 0°C.",
             "terraform:water" => "Liquid water has reached 5%.",
-            "terraform:plants" => "The planet is at 5°C and the first outdoor plants are growing.",
+            "terraform:plants" => MainGameRealisticPlanetData.Enabled ? "The first outdoor plants are growing on Mars." : "The planet is at 5°C and the first outdoor plants are growing.",
             "terraform:living" => "Mars is a living planet.",
             _ => TerraformGoalTitle(id) is string g ? g + " is reached." : "This section is complete.",
         };
@@ -57,7 +57,7 @@ namespace GameDevTV.RTS.MainGame
             "terraform:thaw" => "Standing water returns to Mars.",
             "terraform:soil" => "The soil is clean enough for life.",
             "terraform:plants" => "The first outdoor plants take root.",
-            "terraform:living" => "Breathable air, warm seas and forests: the storyline is complete.",
+            "terraform:living" => MainGameRealisticPlanetData.Enabled ? "Breathable air, lakes and a green world: the storyline is complete." : "Breathable air, warm seas and forests: the storyline is complete.",
             _ => "One more step on the road to a terraformed Mars.",
         };
 

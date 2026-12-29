@@ -745,7 +745,7 @@ namespace GameDevTV.RTS.UI
                     if (c.Built(MainGamePlanetProject.HigherGround) > 0)
                         info += c.HellasFarmland
                             ? $"<color=#9f9>On higher ground: the camp sits on the rocky rim, safe from the sea. The old low site is farmland (+{MainGameWorksData.HigherGroundFarmRations} rations).</color>\n"
-                            : $"<color=#9f9>On higher ground: the camp sits on the rocky rim, safe from the sea. The old low site becomes farmland at 5°C (+{MainGameWorksData.HigherGroundFarmRations} rations).</color>\n";
+                            : $"<color=#9f9>On higher ground: the camp sits on the rocky rim, safe from the sea. The old low site becomes farmland at {MainGameWorksData.PlantSafeC:0}°C (+{MainGameWorksData.HigherGroundFarmRations} rations).</color>\n";
                     else if (c.Queued(MainGamePlanetProject.HigherGround) > 0)
                         info += "<color=#fc9>Moving to higher ground: crew and key buildings are going up to the rocky rim. No trade until the move is done.</color>\n";
                     else if (c.Built(MainGamePlanetProject.LowlandLevee) == 0 && c.Queued(MainGamePlanetProject.LowlandLevee) == 0 && !c.Flooded)
@@ -1074,6 +1074,7 @@ namespace GameDevTV.RTS.UI
                 }
                 projectsHeader.text = MainGameUiText.SanitizeForTmp($"<b>Next goal:</b> {next}\n<size=85%>Materials here: {c.GetStock(MainGameResourceId.Minerals)}</size>");
             }
+            RefreshLongSkipLabels();
             bool canSkip = c.CanTimeSkip(out _);
             foreach (var sb in mapTimeSkipButtons)
                 if (sb != null) sb.interactable = canSkip;
@@ -1087,7 +1088,7 @@ namespace GameDevTV.RTS.UI
                     int brokenGhg = c.GhgFactoryBrokenHere;
                     int unpowered = Math.Max(0, c.GhgFactoryCount - c.GhgFactoryPoweredCount);
                     string countGhg = $" · {built}/{d.Max} built";
-                    string buildingGhg = queued > 0 ? $" · {queued} building on colony map" : "";
+                    string buildingGhg = queued > 0 ? $" · {queued} building{(MainGameRealisticPlanetData.Enabled ? "" : " on colony map")}" : "";
                     if (brokenGhg > 0) buildingGhg += $" · {brokenGhg} broken";
                     if (MainGameRealisticPlanetData.Enabled && c.GhgCommissioningCount > 0) buildingGhg += $" · {c.GhgCommissioningCount} commissioning, {MainGameWorksData.FormatYears((float)c.GhgCommissioningLeft)} left";
                     if (unpowered > 0) buildingGhg += $" · {unpowered} unpowered";
@@ -1129,6 +1130,8 @@ namespace GameDevTV.RTS.UI
                 }
                 string why = ProjectsRowText(c, p, c.WhyCannotStartProject(p));
                 string count = d.Max == 1 ? "" : d.Max > 1 ? $" · {built}/{d.Max}" : built > 0 ? $" · {built} so far" : "";
+                if (p == MainGamePlanetProject.GhgExpansion) count = $" · {c.GhgExpansionUnits} units added";
+                if (p == MainGamePlanetProject.OxygenDome && built > 0) count = $" · {c.RealisticPlanet.DomesFilled}/{built} filled";
                 string building = "";
                 foreach (var j in c.WorksJobs) if (j.Project == p) { building = $" · building, {MainGameWorksData.FormatYears(j.YearsLeft)} left"; break; }
                 string state = why.Length == 0 ? $"<color=#9f9>Start: {d.Cost} Materials, {MainGameWorksData.FormatYears(d.DurationYears)}</color>" : $"<color=#fc9>{why}</color>";

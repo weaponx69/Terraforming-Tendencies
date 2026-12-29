@@ -168,7 +168,7 @@ namespace GameDevTV.RTS.MainGame
                     bool released = polar > 0 && PolarCo2Left <= 0.00001f;
                     steps.Add(CS("1. Found South Polar Cap and stabilize power, air, and beds", CampStable(f), founded + " · " + StableText(f), f.Founded ? stableNext : foundNext));
                     steps.Add(CS("2. Tap local ice aquifers for self-sufficient air/water", f.Aquifers > 0, "ice aquifers at South Polar Cap " + f.Aquifers, "Build a Water Ice Aquifer on surveyed ice at South Polar Cap."));
-                    steps.Add(CS("3. Wait for Mars > -55°C, then build Polar CO2 Release Stations", polar > 0,
+                    steps.Add(CS(MainGameRealisticPlanetData.Enabled ? "3. Build Polar CO2 Release Stations" : "3. Wait for Mars > -55°C, then build Polar CO2 Release Stations", polar > 0,
                         "now " + F1(temp) + "°C" + (temp < MainGameWorksData.PolarReleaseMinTemperature ? " · needs above -55°C" : " · warm enough") + " · polar release stations " + polar,
                         temp < MainGameWorksData.PolarReleaseMinTemperature ? "Keep Landing Basin warming until Mars passes -55°C." : "Start Polar CO2 Release from the Planet Map projects."));
                     steps.Add(CS("4. Launch and target Orbital Mirrors on the south cap", mirrors > 0, "orbital mirrors " + mirrors + "/" + MainGameWorksData.MirrorMax, "Start an Orbital Mirror from the Planet Map projects."));
@@ -206,9 +206,9 @@ namespace GameDevTV.RTS.MainGame
                     int perma = Built(MainGamePlanetProject.PermafrostDistribution);
                     steps.Add(CS("1. Found North Polar Cap and drill Water Ice Aquifers", f.Founded && f.Aquifers > 0, founded + " · ice aquifers " + f.Aquifers, !f.Founded ? foundNext : "Build a Water Ice Aquifer on surveyed ice at North Polar Cap."));
                     steps.Add(CS("2. Link ice supply routes to dry camps (Tharsis & Equatorial Belt)", iceRoute, "ice route to a dry camp " + Yn(iceRoute, "linked", "not linked"), "On the Planet Map, set the North Polar Cap trade route to Tharsis or Equatorial Belt."));
-                    steps.Add(CS(MainGameRealisticPlanetData.Enabled ? "3. Build Permafrost Water Routing once Mars crosses 0°C" : "3. Build Permafrost Water Routing / Pumps once Mars crosses 0°C and 0.062 atm", perma > 0,
-                        "now " + F1(temp) + "°C · air " + F3(atm) + " atm · permafrost routing " + perma, LiquidWaterPossible ? "Start Permafrost Water Routing from the Planet Map projects." : (MainGameRealisticPlanetData.Enabled ? "Keep warming until 0°C." : "Keep warming and thickening the air until 0°C and 0.062 atm.")));
-                    steps.Add(CS(MainGameRealisticPlanetData.Enabled ? "4. Let polar melt raise standing liquid water to 8%" : "4. Sustain polar melt until standing liquid water reaches 10%+", water + 0.0001f >= (MainGameRealisticPlanetData.Enabled ? 8f : 10f), "standing water " + F1(water) + (MainGameRealisticPlanetData.Enabled ? "% / 8%" : "% / 10%"), "Keep polar melt and water routing running."));
+                    steps.Add(CS(MainGameRealisticPlanetData.Enabled ? "3. Build Permafrost Water Routing once Mars crosses -30°C" : "3. Build Permafrost Water Routing / Pumps once Mars crosses 0°C and 0.062 atm", perma > 0,
+                        "now " + F1(temp) + "°C · air " + F3(atm) + " atm · permafrost routing " + perma, LiquidWaterPossible ? "Start Permafrost Water Routing from the Planet Map projects." : (MainGameRealisticPlanetData.Enabled ? "Keep warming until -30°C." : "Keep warming and thickening the air until 0°C and 0.062 atm.")));
+                    steps.Add(CS(MainGameRealisticPlanetData.Enabled ? "4. Let polar melt raise standing liquid water to 5%" : "4. Sustain polar melt until standing liquid water reaches 10%+", water + 0.0001f >= (MainGameRealisticPlanetData.Enabled ? 5f : 10f), "standing water " + F1(water) + (MainGameRealisticPlanetData.Enabled ? "% / 5%" : "% / 10%"), "Keep polar melt and water routing running."));
                     break;
                 }
                 case 3: // Equatorial Belt
@@ -221,14 +221,21 @@ namespace GameDevTV.RTS.MainGame
                     bool microbes = MicrobesSeeded, lichen = LichenSeeded;
                     int plants = Built(MainGamePlanetProject.SeedPlants);
                     steps.Add(CS("1. Found Equatorial Belt and set up an ice import route (dry band)", f.Founded && ice, founded + " · ice import route " + Yn(ice, "linked", "none"), !f.Founded ? foundNext : "Found a polar cap camp and set its trade route to Equatorial Belt."));
-                    steps.Add(CS("2. Build Greenhouses / Hydroponics to feed the planet (3x yield past 5°C)", f.Greenhouses > 0,
+                    steps.Add(CS(MainGameRealisticPlanetData.Enabled ? "2. Build Greenhouses / Hydroponics to feed the planet (3x yield past -20°C)" : "2. Build Greenhouses / Hydroponics to feed the planet (3x yield past 5°C)", f.Greenhouses > 0,
                         "greenhouses / hydroponics at Equatorial " + f.Greenhouses + " · now " + F1(temp) + "°C", "Build Solar Greenhouses or Hydroponic Racks at Equatorial Belt."));
                     steps.Add(CS("3. Build Soil Treatment Works to strip toxic perchlorates", soil > 0, "soil treatment works " + soil + " · clean soil " + F1(SoilCleaned) + "%", "Start Soil Treatment from the Planet Map projects."));
-                    steps.Add(CS("4. Cascade Microbes -> Lichen -> Plants across the belt", microbes && lichen && plants > 0,
+                    if (MainGameRealisticPlanetData.Enabled)
+                    {
+                        bool dia = DiatomsSeeded;
+                        steps.Add(CS("4. Cascade Microbes -> Diatoms -> Plants across the belt", microbes && dia && plants > 0,
+                            "microbes " + F1((float)realisticPlanet.S.microbes) + "% · diatoms " + F1((float)realisticPlanet.S.diatoms) + "% · plant cover " + F1(PlantCover) + "%",
+                            RealisticLifeHint()));
+                    }
+                    else steps.Add(CS("4. Cascade Microbes -> Lichen -> Plants across the belt", microbes && lichen && plants > 0,
                         "microbes " + Yn(microbes, "seeded", "no") + " · lichen " + Yn(lichen, "seeded", "no") + " · plants " + plants + " · plant cover " + F1(PlantCover) + "%",
                         !microbes ? "Seed microbes from the Planet Map projects." : !lichen ? "Seed lichen from the Planet Map projects." : "Seed plants from the Planet Map projects."));
                     steps.Add(CS("5. Scale plant cover and O2 processing to breathable O2", Breathable,
-                        MainGameRealisticPlanetData.Enabled ? "planet O2 " + MainGameRealisticWorks.Pa(realisticPlanet.S.o2) + " · breathable at 13 kPa" : "planet O2 " + PlanetOxygen.ToString("0.00") + "% · breathable at " + MainGameWorksData.BreathableOxygen.ToString("0") + "%", MainGameRealisticPlanetData.Enabled ? "Build Oxygen Works and let the biosphere grow." : "Spread plant cover and keep biology growing."));
+                        MainGameRealisticPlanetData.Enabled ? "planet O2 " + MainGameRealisticWorks.Pa(realisticPlanet.S.o2) + " · breathable at 10 kPa" : "planet O2 " + PlanetOxygen.ToString("0.00") + "% · breathable at " + MainGameWorksData.BreathableOxygen.ToString("0") + "%", MainGameRealisticPlanetData.Enabled ? "Let the biosphere grow; Oxygen Works can add more." : "Spread plant cover and keep biology growing."));
                     break;
                 }
             }

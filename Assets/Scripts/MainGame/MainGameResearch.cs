@@ -108,9 +108,10 @@ namespace GameDevTV.RTS.MainGame
                 {
                     case MainGameResearchId.GreenhouseGasFactories: return "Greenhouse-Gas Factory building (1 Mt C3F8 a year each) and Polar CO2 release project";
                     case MainGameResearchId.NanorodAerosols: return "Nanorod loft project (+30°C, +8°C more from a second loft)";
-                    case MainGameResearchId.OrbitalEngineering: return "Orbital mirror, Comet import program and optional L1 Magnetic shield projects";
+                    case MainGameResearchId.OrbitalEngineering: return "Solar-sail fleet, Orbital mirror, Comet import program and optional L1 Magnetic shield projects";
                     case MainGameResearchId.SoilTreatment: return "Soil perchlorate treatment works that clean each camp's farmland";
-                    case MainGameResearchId.MicrobeSeeding: return "Seed microbes and Seed lichen projects (clean soil and make oxygen)";
+                    case MainGameResearchId.MicrobeSeeding: return "Pioneer microbes, Seed diatoms, Seed lichen and moss and Oxygen dome projects";
+                    case MainGameResearchId.OutdoorCrops: return "Seed hardy plants project (outdoor plant cover and most of the oxygen)";
                     default: return what;
                 }
             }

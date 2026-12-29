@@ -6,7 +6,7 @@ namespace GameDevTV.RTS.MainGame
     /// <summary>HGW-409: Age I critical mission steps. Guidance only; rates, costs and research locks are unchanged.</summary>
     public static class MainGameAgeOneMission
     {
-        public const float WarmGoal = -50f;
+        public static float WarmGoal => MainGameRealisticPlanetData.Enabled ? (float)MainGameRealisticPlanetData.AgeOneTemperature : -50f;
         public const float AirGoal = 0.015f;
         public const int MinGhgFactories = 3;
 
@@ -226,7 +226,9 @@ namespace GameDevTV.RTS.MainGame
             return MainGameWorksData.GreenhouseFactoryMax;
         }
 
-        static int GhgPlanned(MainGameColony c) => c.GhgFactoryBuiltCount + c.GhgFactorySitesCount;
+        static int GhgPlanned(MainGameColony c) => MainGameRealisticPlanetData.Enabled
+            ? c.Built(MainGamePlanetProject.GreenhouseFactory) + c.Queued(MainGamePlanetProject.GreenhouseFactory)
+            : c.GhgFactoryBuiltCount + c.GhgFactorySitesCount;
 
         static bool GhgDone(MainGameColony c)
         {
@@ -243,6 +245,14 @@ namespace GameDevTV.RTS.MainGame
             if (Fix(c, MainGameBuildingId.GhgFactory, out var f, true)) return f;
             int want = Warmed(c) ? 1 : GhgWanted(c);
             int have = GhgPlanned(c);
+            if (MainGameRealisticPlanetData.Enabled && c.GhgFactoryBuiltCount > 0 && want - have >= MainGameRealisticPlanetData.GhgBatch)
+            {
+                var x = MainGamePlanetProject.GhgExpansion;
+                var d = MainGameWorksData.Def(x);
+                if (c.WhyCannotStartProject(x).Length == 0)
+                    return new MainGameMissionGuide { Act = MainGameMissionAct.Project, Project = x,
+                        Text = $"Expand GHG factories in PROJECTS: +{MainGameRealisticPlanetData.GhgBatch} for {d.Cost} Mat ({have} of {want})" };
+            }
             return Build(c, MainGameBuildingId.GhgFactory, "GHG Factory", $"Build GHG Factory {have + 1} of {want}");
         }
 
@@ -318,7 +328,7 @@ namespace GameDevTV.RTS.MainGame
                 int fleet = c.RealisticGhgOnline + c.GhgCommissioningCount + c.SupportedRemoteRigCount;
                 double y = c.RealisticYearsToWarm(WarmGoal, fleet);
                 string eta = y > 0 ? $", about {y:N0} yrs to go" : "";
-                return Wait($"Warm Mars to -50°C (now {c.PlanetTemperature:0.0}°C{eta}) — advance time on the Globe at 100 yr/s");
+                return Wait($"Warm Mars to -59°C (now {c.PlanetTemperature:0.0}°C{eta}) — advance time on the Globe at 10 yr/s");
             }
             return Wait($"Warm Mars to -50°C (now {c.PlanetTemperature:0.0}°C, heading for {c.TemperatureTarget:0}°C) — advance time on the Globe");
         }

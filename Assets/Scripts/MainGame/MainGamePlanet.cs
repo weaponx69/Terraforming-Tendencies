@@ -39,7 +39,7 @@ namespace GameDevTV.RTS.MainGame
             string blurb;
             public string Blurb
             {
-                get => MainGameRealisticPlanetData.Enabled && blurb != null ? blurb.Replace("floods at 30% water", "floods at 2% water") : blurb;
+                get => MainGameRealisticPlanetData.Enabled && blurb != null ? blurb.Replace("floods at 30% water", "floods at 2% water").Replace("past 5°C", "past −20°C") : blurb;
                 set => blurb = value;
             }
         }

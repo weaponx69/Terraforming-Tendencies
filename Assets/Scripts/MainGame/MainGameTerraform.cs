@@ -23,7 +23,7 @@ namespace GameDevTV.RTS.MainGame
         public int AirProducedThisWeek { get; private set; }
         public string LastTerraformNote { get; private set; } = "";
 
-        public bool PlantSafeLineMet => PlanetTemperature + 0.0001f >= 5f && LiquidWaterPossible && PlanetWater + 0.0001f >= 5f;
+        public bool PlantSafeLineMet => MainGameRealisticPlanetData.Enabled ? realisticPlanet.CanSeedPlants || PlantsSeeded : PlanetTemperature + 0.0001f >= 5f && LiquidWaterPossible && PlanetWater + 0.0001f >= 5f;
 
         public void BeginTerraformChapter()
         {
@@ -36,7 +36,7 @@ namespace GameDevTV.RTS.MainGame
             AwardLedger("contract", MainGameLedger.ContractPoints);
             if (MainGameRealisticPlanetData.Enabled) { MirrorRealisticPlanet(); StartRealisticAgeClock(); }
             LastTerraformNote = MainGameRealisticPlanetData.Enabled ? $"Year {Year}. Terraforming begins: Mars has {MainGameRealisticWorks.Pa(realisticPlanet.Pressure)} of thin CO2 at {PlanetTemperature:0}°C. "
-                + "Open the Planet Map to found camps and start planetary projects. First goal: warm the planet to −50°C."
+                + "Open the Planet Map to found camps and start planetary projects. First goal: a climate test warming the planet to −59°C."
                 : $"Year {Year}. Terraforming begins: Mars has {PlanetAtmosphere:0.000} atm of thin CO2 with {PlanetOxygen:0.00}% oxygen at {PlanetTemperature:0}°C. "
                 + "Open the Planet Map to found camps and start planetary projects. First goal: warm the planet to −50°C.";
             UpdatePlanetLook();
@@ -311,7 +311,7 @@ namespace GameDevTV.RTS.MainGame
                 sb.Append(mark).Append(' ').AppendLine(MainGameWorksData.Goals[i].Title);
             }
             if (to < n - 1 && MainGameRealisticPlanetData.Enabled)
-                sb.AppendLine("· WIN: A living planet — 13 kPa O2, under 1 kPa CO2, 15°C, 8% water, 70% clean soil, 70% plants, 48 crew");
+                sb.AppendLine("· WIN: A living planet — 10 kPa O2, under 1 kPa CO2, −5°C, 5% water, 70% clean soil, 70% plants, 48 crew");
             else if (to < n - 1)
                 sb.Append("· WIN: ").AppendLine(MainGameWorksData.Goals[n - 1].Title
                     + $" — {MainGameWorksData.WinAtmosphere:0.00} atm, breathable {MainGameWorksData.BreathableOxygen:0}% O2, {MainGameWorksData.WinTemperature:0}°C, {MainGameWorksData.WinWater:0}% water, {MainGameWorksData.WinPlantCover:0}% plants, {MainGameWorksData.WinPopulation} people");

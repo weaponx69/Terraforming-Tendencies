@@ -37,7 +37,13 @@ namespace GameDevTV.RTS.MainGame
         /// <summary>Realistic terraforming Stage 7 (approved Brian 2026-12-19): wash toxic perchlorates out of Martian soil around a camp (1 per founded camp).</summary>
         SoilTreatment,
         /// <summary>HGW-409: 1 TW water-electrolysis complex of the realistic planet model.</summary>
-        OxygenWorks
+        OxygenWorks,
+        /// <summary>HGW-409: DeBenedictis model projects.</summary>
+        SolarSailFleet,
+        SeedDiatoms,
+        OxygenDome,
+        /// <summary>HGW-409: adds a batch of Greenhouse-Gas Factory units to an existing factory or remote rig.</summary>
+        GhgExpansion
     }
 
     /// <summary>
@@ -104,7 +110,9 @@ namespace GameDevTV.RTS.MainGame
         public const float PolarReleasePerStationPerYear = 0.00022f;
         public const float PolarReleasePerStation = PolarReleasePerStationPerYear / 52f;
         public const float PolarReleaseSkipPerStation = PolarReleasePerStationPerYear * 10f;
-        public const float PolarReleaseMinTemperature = -55f;
+        public static float PolarReleaseMinTemperature => MainGameRealisticPlanetData.Enabled ? (float)MainGameRealisticPlanetData.PolarMinC : -55f;
+        /// <summary>Planet temperature at which outdoor crops grow.</summary>
+        public static float PlantSafeC => MainGameRealisticPlanetData.Enabled ? (float)MainGameRealisticPlanetData.PlantMinC : 5f;
         public const int PolarStationsPerCamp = 2;
         public const float MirrorPolarBoost = 0.5f;
 
@@ -313,7 +321,7 @@ namespace GameDevTV.RTS.MainGame
             "air75", "water20", "pop36", "oxygen5", "plants30", "temp15", "air100", "water30", "plants50", "pop48", "oxygen10",
             "water40", "plants70", "living"
         };
-        public static int LadderVersion => MainGameRealisticPlanetData.Enabled ? 4 : 3;
+        public static int LadderVersion => MainGameRealisticPlanetData.Enabled ? 5 : 3;
 
         public static int GoalIndex(string key)
         {
@@ -906,7 +914,7 @@ namespace GameDevTV.RTS.MainGame
     /// </summary>
     public sealed partial class MainGameColony
     {
-        readonly int[] projectsBuilt = new int[(int)MainGamePlanetProject.OxygenWorks + 1];
+        readonly int[] projectsBuilt = new int[(int)MainGamePlanetProject.GhgExpansion + 1];
         readonly List<MainGameWorksJob> worksJobs = new();
         readonly Dictionary<string, int> junctureYears = new();
 
@@ -1074,19 +1082,19 @@ namespace GameDevTV.RTS.MainGame
 
         /// <summary>All finished + under-construction + legacy GHG Factories across all camps.</summary>
         public int GhgFactoryTotalCount =>
-            projectsBuilt[(int)MainGamePlanetProject.GreenhouseFactory] + GhgFactoryCount + GhgFactorySitesCount;
+            projectsBuilt[(int)MainGamePlanetProject.GreenhouseFactory] + GhgFactoryCount + GhgFactorySitesCount + GhgExpansionUnits;
 
         /// <summary>Operational (powered) placed GHG Factories across all camps plus legacy off-map projects, capped at max 5 effective heat.</summary>
         public int ActiveGhgFactoryCount =>
             Math.Min(MainGameWorksData.GreenhouseFactoryMax,
-                projectsBuilt[(int)MainGamePlanetProject.GreenhouseFactory] + GhgFactoryPoweredCount);
+                projectsBuilt[(int)MainGamePlanetProject.GreenhouseFactory] + GhgFactoryPoweredCount + GhgExpansionOnline);
 
         public static string GhgFactoryBadgeText() => MainGameRealisticPlanetData.Enabled ? "+1 Mt/yr" : "+6°C WARM";
 
         public static string GhgFactoryCardText() => MainGameRealisticPlanetData.Enabled
             ? $"<b>Greenhouse-Gas Factory</b>\nCosts <b>{MainGameData.GhgFactoryMineralCost} Materials</b>, {MainGameData.BuildTimeText(MainGameBuildingId.GhgFactory)}.\n"
               + $"Draws <b>{MainGameData.GhgFactoryPowerKw} kW</b> for local control. Max {MainGameWorksData.GreenhouseFactoryMax} at Landing Basin (deploy Remote Warming Rigs to outposts from Plan (G)).\n"
-              + "Each powered factory runs a <b>1 GW</b> complex making <b>1 Mt of C3F8 a year</b>. The gas builds up and warms Mars over millennia."
+              + "Each powered factory runs a <b>1 GW</b> complex making <b>1 Mt of C3F8 a year</b>. This is the slow, fluorine-limited way to warm Mars. Expand GHG factories in PROJECTS adds 5 more units at a time."
             : $"<b>Greenhouse-Gas Factory</b>\nCosts <b>{MainGameData.GhgFactoryMineralCost} Materials</b>, {MainGameData.BuildTimeText(MainGameBuildingId.GhgFactory)}.\n"
             + $"Draws <b>{MainGameData.GhgFactoryPowerKw} kW</b> power. Max {MainGameWorksData.GreenhouseFactoryMax} per camp (Landing Basin only; deploy Remote Warming Rigs to outposts from Plan (G)).\n"
             + $"Each powered factory adds <b>+{MainGameWorksData.GreenhouseFactoryHeat:0}°C</b> to Mars's warming target.";
@@ -1095,7 +1103,7 @@ namespace GameDevTV.RTS.MainGame
         {
             if (p == MainGamePlanetProject.GreenhouseFactory)
                 return Math.Min(MainGameWorksData.GreenhouseFactoryMax,
-                    projectsBuilt[(int)p] + GhgFactoryBuiltCount);
+                    projectsBuilt[(int)p] + GhgFactoryBuiltCount + GhgExpansionUnits);
             return projectsBuilt[(int)p];
         }
 
@@ -1104,7 +1112,7 @@ namespace GameDevTV.RTS.MainGame
             int n = 0;
             foreach (var j in worksJobs) if (j.Project == p) n++;
             if (p == MainGamePlanetProject.GreenhouseFactory)
-                n += GhgFactorySitesCount;
+                n += GhgFactorySitesCount + (MainGameRealisticPlanetData.Enabled ? GhgExpansionQueued : 0);
             return n;
         }
 
@@ -1179,7 +1187,7 @@ namespace GameDevTV.RTS.MainGame
             if (stage >= AtmosphereSuitStage.BreatherMaskGear && SuitStageAnnounced < 1)
             {
                 SuitStageAnnounced = 1;
-                string note = MainGameRealisticPlanetData.Enabled ? "Atmosphere milestone: Mars air passed the 6.3 kPa Armstrong limit at 0°C or warmer. Colonists switch from bulky EVA suits to light counter-pressure suits with pressure-breathing oxygen masks (colony O2 drain -45%)." : "Atmosphere milestone: Mars air passed 0.10 atm & -10°C — colonists are transitioning from bulky EVA spacesuits to thermal workwear with compact breather masks (colony O2 drain -45%).";
+                string note = MainGameRealisticPlanetData.Enabled ? "Atmosphere milestone: Mars air passed the 6.3 kPa Armstrong limit at −20°C or warmer. Colonists switch from bulky EVA suits to light counter-pressure suits with pressure-breathing oxygen masks (colony O2 drain -45%)." : "Atmosphere milestone: Mars air passed 0.10 atm & -10°C — colonists are transitioning from bulky EVA spacesuits to thermal workwear with compact breather masks (colony O2 drain -45%).";
                 LastTerraformNote = note;
                 log?.Add(note);
                 parts?.Add("breather-mask habitable");
@@ -1187,7 +1195,7 @@ namespace GameDevTV.RTS.MainGame
             if (stage >= AtmosphereSuitStage.Shirtsleeve && SuitStageAnnounced < 2)
             {
                 SuitStageAnnounced = 2;
-                string note = MainGameRealisticPlanetData.Enabled ? "Atmosphere milestone: Mars air is breathable (13 kPa O2, under 1 kPa CO2). Colonists can work outside in shirtsleeves (colony O2 drain eliminated)." : "Atmosphere milestone: Mars air is now breathable (0.65+ atm, 0°C+, 16%+ O2) — colonists can work outside in shirtsleeve colony clothes with no helmets or spacesuits (colony O2 drain eliminated).";
+                string note = MainGameRealisticPlanetData.Enabled ? "Atmosphere milestone: Mars air is breathable (10 kPa O2, under 1 kPa CO2). Colonists can work outside in outdoor workwear (colony O2 drain eliminated)." : "Atmosphere milestone: Mars air is now breathable (0.65+ atm, 0°C+, 16%+ O2) — colonists can work outside in shirtsleeve colony clothes with no helmets or spacesuits (colony O2 drain eliminated).";
                 LastTerraformNote = note;
                 log?.Add(note);
                 parts?.Add("shirtsleeve breathable");
@@ -1435,7 +1443,7 @@ namespace GameDevTV.RTS.MainGame
 
         /// <summary>0 barren … 1 living, for the sky and ground tint.</summary>
         public float PlanetLook =>
-            Mathf.Clamp01(0.33f * Mathf.Clamp01((PlanetTemperature - MainGameWorksData.BaseTemperature) / 75f)
+            Mathf.Clamp01(0.33f * Mathf.Clamp01((PlanetTemperature - MainGameWorksData.BaseTemperature) / (MainGameRealisticPlanetData.Enabled ? 55f : 75f))
                 + 0.33f * Mathf.Clamp01(PlanetWater / MainGameWorksData.WinWater)
                 + 0.34f * Mathf.Clamp01(PlantCover / MainGameWorksData.WinPlantCover));
 
@@ -1516,7 +1524,8 @@ namespace GameDevTV.RTS.MainGame
             p == MainGamePlanetProject.OrbitalMirror
             || p == MainGamePlanetProject.CometImport
             || p == MainGamePlanetProject.MagneticShield
-            || p == MainGamePlanetProject.EquatorialCables;
+            || p == MainGamePlanetProject.EquatorialCables
+            || p == MainGamePlanetProject.SolarSailFleet;
 
         bool bigStructureGateWaived;
 
@@ -1554,6 +1563,10 @@ namespace GameDevTV.RTS.MainGame
             MainGamePlanetProject.SeedMicrobes => MainGameResearchId.MicrobeSeeding,
             MainGamePlanetProject.SeedLichen => MainGameResearchId.MicrobeSeeding,
             MainGamePlanetProject.SeedPlants => MainGameResearchId.OutdoorCrops,
+            MainGamePlanetProject.SolarSailFleet => MainGameResearchId.OrbitalEngineering,
+            MainGamePlanetProject.SeedDiatoms => MainGameResearchId.MicrobeSeeding,
+            MainGamePlanetProject.OxygenDome => MainGameResearchId.MicrobeSeeding,
+            MainGamePlanetProject.GhgExpansion => MainGameResearchId.GreenhouseGasFactories,
             _ => MainGameResearchId.None
         };
 
@@ -1603,7 +1616,7 @@ namespace GameDevTV.RTS.MainGame
             if ((int)p >= MainGameWorksData.Projects.Length) return "Not available.";
             var d = MainGameWorksData.Def(p);
             int have = Built(p) + Queued(p);
-            bool seed = p == MainGamePlanetProject.SeedMicrobes || p == MainGamePlanetProject.SeedLichen || p == MainGamePlanetProject.SeedPlants;
+            bool seed = p == MainGamePlanetProject.SeedMicrobes || p == MainGamePlanetProject.SeedLichen || p == MainGamePlanetProject.SeedPlants || p == MainGamePlanetProject.SeedDiatoms;
             if (d.Max > 0 && have >= d.Max)
                 return seed ? (Built(p) > 0 ? "Seeded." : "Seeding now.") : (Queued(p) > 0 && Built(p) + Queued(p) >= d.Max ? "Being built." : "Built.");
             string researchLock = ProjectResearchLockReason(p);
@@ -1790,7 +1803,7 @@ namespace GameDevTV.RTS.MainGame
             projectsBuilt[(int)p]++;
             var d = MainGameWorksData.Def(p);
             string line = $"{d.Name} is finished.";
-            if (MainGameRealisticPlanetData.Enabled) { log?.Add(FinishRealisticProject(p, line)); return; }
+            if (MainGameRealisticPlanetData.Enabled) { string done = FinishRealisticProject(p, line); log?.Add(done); return; }
             if (p == MainGamePlanetProject.CometImport)
             {
                 whyCometAtm += MainGameWorksData.CometAtmosphere;
@@ -2059,14 +2072,14 @@ namespace GameDevTV.RTS.MainGame
             {
                 MainGameSectorSpecialty.MineralHighlands => $"{MainGameWorksData.HighlandsMaterials} Materials",
                 MainGameSectorSpecialty.LowlandBasin => HellasFarmland ? $"{MainGameWorksData.LowlandMaterials} Materials and {MainGameWorksData.HigherGroundFarmRations} rations (farmland)" : $"{MainGameWorksData.LowlandMaterials} Materials",
-                MainGameSectorSpecialty.WarmEquator => PlanetTemperature >= 5f ? $"{MainGameWorksData.EquatorRationsWarm} rations (crops)" : $"{MainGameWorksData.EquatorRations} rations",
+                MainGameSectorSpecialty.WarmEquator => PlanetTemperature >= MainGameWorksData.PlantSafeC ? $"{MainGameWorksData.EquatorRationsWarm} rations (crops)" : $"{MainGameWorksData.EquatorRations} rations",
                 MainGameSectorSpecialty.PolarIce => $"{MainGameWorksData.PolarIce} ice",
                 _ => ""
             };
         }
 
         /// <summary>Move to higher ground is built and it is plant-safe (5°C): the old low Hellas site farms.</summary>
-        public bool HellasFarmland => Built(MainGamePlanetProject.HigherGround) > 0 && PlanetTemperature + 0.0001f >= 5f;
+        public bool HellasFarmland => Built(MainGamePlanetProject.HigherGround) > 0 && PlanetTemperature + 0.0001f >= MainGameWorksData.PlantSafeC;
 
         public static int DefaultRouteFor(MainGameSectorSpecialty s) =>
             s == MainGameSectorSpecialty.WarmEquator || s == MainGameSectorSpecialty.HomeCamp ? -1 : 0;
@@ -2132,7 +2145,7 @@ namespace GameDevTV.RTS.MainGame
                     mats = MainGameWorksData.LowlandMaterials;
                     if (HellasFarmland) rations = MainGameWorksData.HigherGroundFarmRations;
                     break;
-                case MainGameSectorSpecialty.WarmEquator: rations = PlanetTemperature >= 5f ? MainGameWorksData.EquatorRationsWarm : MainGameWorksData.EquatorRations; break;
+                case MainGameSectorSpecialty.WarmEquator: rations = PlanetTemperature >= MainGameWorksData.PlantSafeC ? MainGameWorksData.EquatorRationsWarm : MainGameWorksData.EquatorRations; break;
                 case MainGameSectorSpecialty.PolarIce: ice = MainGameWorksData.PolarIce; break;
                 default: return "";
             }

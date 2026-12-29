@@ -3038,8 +3038,21 @@ Display only: awards, goal order, unlocks and research locks unchanged. Slice 2 
 - **Other timers:** the burial complaint comes once per Age after Age I. Orbital Salvage Window and the burial side mission use the Age-scaled expirations.
 - **Timeline HUD skip row:** +10, +100 and +1,000 years, and +100, +1,000 and +10,000 from Age III. This row is hidden while the Globe loop is active.
 
+### Stage 7 built (HGW-409): DeBenedictis planet model
+- **Approved:** Brian 2026-12-29, "Yes. Use hers." The realistic planet model now follows DeBenedictis et al. 2025: warm Mars, seed pioneer microbes and diatoms, green the soil, then let the biosphere build breathable oxygen. Research locks are unchanged. This replaces the Stage 5 numbers.
+- **Warming:** Greenhouse-gas factories go up to 100 at the same 1 Mt of C3F8 a year each. Expand GHG factories adds 5 units at a time (150 Materials, 5 years) to an existing factory or Remote Warming Rig, and those units run while that host is powered or supported. The new Solar-sail fleet (80 Materials, 25 years, Orbital Engineering, big structure) adds up to +30°C and holds Mars at the −4.5°C thermostat. Polar CO2 can be released from −60°C.
+- **Water:** meltwater appears from −30°C as ice-covered lakes and brines, and the liquid share rises to all of the water by −5°C.
+- **Biosphere:** life spreads logistically from a 0.5% seed. Pioneer microbes (0.25/yr, up to 70%), new Seed diatoms (20 Materials, 3 years, needs 5% microbes; 0.20/yr, up to 60%), optional Seed lichen and moss (needs 10% microbes; 0.15/yr, up to 40%) and Seed hardy plants (needs −20°C, 100 Pa O2, 10% diatoms and clean soil; 0.10/yr, up to 80% of clean soil). Microbes clean up to 1.5% of the soil a year and release 65 Pa of O2 from perchlorate.
+- **Oxygen:** the biosphere makes up to 2.2 Pa a year, drawn from CO2 down to 100 Pa, then carbonates (3,600), iron oxides (780) and sulfates (5,620). The win meters show these mineral sources as uncertain. Biological O2 is held at 11 kPa. Oxygen Works is an optional supplement that idles at 10.1 kPa.
+- **Oxygen dome:** 40 Materials, 5 years, one per founded camp, Microbe Seeding. It fills in 2 years and adds 10,000 to planetary carrying capacity.
+- **Age gates:** I −59°C; II 1,200 Pa; III first outdoor plants, 20% microbes and 3% water; IV (Green Mars) 2 kPa O2 and 50% plants. Population and institution requirements stay.
+- **Win:** O2 at least 10 kPa, CO2 under 1 kPa, −5°C, 5% water, 70% plants, 70% clean soil and 48 crew. A 23-step goal ladder (version 5) leads there.
+- **Aligned rules:** light counter-pressure suit from 6.3 kPa and −20°C; outdoor workwear with breathable air from −10°C; Equatorial and Hellas crops from −20°C; radiation eases at 10 kPa; the thaw goal and ground thaw follow −30°C meltwater.
+- **Durations and deadlines:** reference path with 10 factories, 1 polar station, 2 nanorod lofts, the sail fleet and no Oxygen Works: I 54, II 193, III 92, IV 852, V 3,636 years (4,828 total). Deadlines from each Age start are 300, 400, 250, 1,500 and 5,500 years, leaving room for population, institutions and smaller fleets (3 factories take 158 years in Age I).
+- **Time controls:** 1 and 10 yr/s from Age I, 100 yr/s from Age IV, 1,000 yr/s in Age V. Planet Map skips are +1/+5/+10/+25 in Ages I-III, +10/+25/+50/+100 in Age IV and +50/+100/+500/+1,000 in Age V; the timeline HUD shows the top three.
+- **Saves:** model save version 2. Version-1 saves keep their gases and cover, gain the new reservoirs, get the new thermostat and O2 target, restart the Age clock and remap the ladder. Saves that already have plants are credited with diatoms.
+
 ### Still to build
-- Rework the planet model around DeBenedictis et al. 2025 (approved by Brian 2026-12-29).
 - A custom Oxygen Works visual, an ammonia import project, and updating the older automated tests that still expect the old planet meters.
 - Smoother Globe sea edges.
 - Age II-V steps and guidance, then thaw wear, round events and petitions as quiet build-ups.

@@ -74,6 +74,19 @@ namespace GameDevTV.RTS.UI
             if (speedCaption != null) { speedCaption.enableAutoSizing = true; speedCaption.fontSizeMin = 9f; speedCaption.fontSizeMax = 14f; }
         }
 
+        float MapSkipYears(int slot) => MainGameLongStepData.RealisticSkip(Colony != null ? Colony.CurrentEra : MarsEra.FrontierLanding, slot);
+
+        void RefreshLongSkipLabels()
+        {
+            if (!MainGameRealisticPlanetData.Enabled || !MainGameLongStepData.Enabled) return;
+            for (int i = 0; i < MainGameLongStepData.LongSkips.Length && i < mapTimeSkipButtons.Count; i++)
+            {
+                var lbl = mapTimeSkipButtons[i] != null ? mapTimeSkipButtons[i].GetComponentInChildren<TextMeshProUGUI>() : null;
+                string want = "+" + MapSkipYears(i).ToString("N0") + " Yr";
+                if (lbl != null && lbl.text != want) lbl.text = want;
+            }
+        }
+
         void BuildLongSkipButtons(Transform pbox)
         {
             mapTimeSkipButtons.Clear();
@@ -82,10 +95,11 @@ namespace GameDevTV.RTS.UI
             for (int i = 0; i < specs.Length; i++)
             {
                 float yrs = specs[i].years;
+                int slot = i;
                 float w = 108f;
                 var sb = MakeButton(pbox, "PlanetMap TimeSkip " + specs[i].label + " Button", specs[i].label + " Yr",
                     new Vector2(0.5f, 0.5f), new Vector2(x + w / 2f, 263f), new Vector2(w, 34f),
-                    new Color(0.12f, 0.24f, 0.38f, 1f), () => RunMapTimeSkip(yrs, false), 14f, out var t);
+                    new Color(0.12f, 0.24f, 0.38f, 1f), () => RunMapTimeSkip(MainGameRealisticPlanetData.Enabled ? MapSkipYears(slot) : yrs, false), 14f, out var t);
                 t.enableAutoSizing = true; t.fontSizeMin = 9f; t.fontSizeMax = 14f;
                 mapTimeSkipButtons.Add(sb);
                 x += w + 6f;

@@ -66,12 +66,16 @@ namespace GameDevTV.RTS.MainGame
                 var s = p.S;
                 switch (CurrentEra)
                 {
-                    case MarsEra.FrontierLanding: return Share(s.temperature, MainGameRealisticPlanetData.BaseTemperature, -50.0);
+                    case MarsEra.FrontierLanding: return Share(s.temperature, MainGameRealisticPlanetData.BaseTemperature, MainGameRealisticPlanetData.AgeOneTemperature);
                     case MarsEra.IndustrialOutposts: return Share(p.Pressure, MainGameRealisticPlanetData.StartPressure, MainGameRealisticPlanetData.AgeTwoPressure);
                     case MarsEra.AtmosphericDawn:
-                        return 0.5 * Share(s.temperature, -50.0, MainGameRealisticPlanetData.PlantMinC)
-                            + 0.5 * Share(p.WaterCover, 0.0, MainGameRealisticPlanetData.AgeThreeWater);
-                    case MarsEra.GreenFrontier: return Share(s.o2, MainGameRealisticPlanetData.PlantMinO2, MainGameRealisticPlanetData.AgeFourO2);
+                        return 0.3 * Share(s.temperature, MainGameRealisticPlanetData.AgeOneTemperature, MainGameRealisticPlanetData.PlantMinC)
+                            + 0.3 * Share(s.microbes, 0.0, MainGameRealisticPlanetData.AgeThreeMicrobes)
+                            + 0.3 * Share(p.WaterCover, 0.0, MainGameRealisticPlanetData.AgeThreeWater)
+                            + (PlantsSeeded ? 0.1 : 0.0);
+                    case MarsEra.GreenFrontier:
+                        return 0.8 * Share(s.o2, MainGameRealisticPlanetData.PlantMinO2, MainGameRealisticPlanetData.AgeFourO2)
+                            + 0.2 * Share(s.plants, 0.0, MainGameRealisticPlanetData.AgeFourPlants);
                     default: return Share(s.o2, MainGameRealisticPlanetData.AgeFourO2, MainGameRealisticPlanetData.WinO2);
                 }
             }

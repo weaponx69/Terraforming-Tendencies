@@ -1,10 +1,11 @@
 using System;
 using System.Collections.Generic;
 using UnityEngine;
+using RD = GameDevTV.RTS.MainGame.MainGameRealisticPlanetData;
 
 namespace GameDevTV.RTS.MainGame
 {
-    /// <summary>HGW-409 stage 5: projects and goal ladder of the realistic planet model.</summary>
+    /// <summary>HGW-409: projects and goal ladder of the DeBenedictis realistic planet model.</summary>
     public static class MainGameRealisticWorks
     {
         static MainGameWorksData.ProjectDef[] projects;
@@ -13,7 +14,7 @@ namespace GameDevTV.RTS.MainGame
         static MainGameWorksData.ProjectDef[] BuildProjects()
         {
             var old = MainGameWorksData.LegacyProjects;
-            var list = new MainGameWorksData.ProjectDef[(int)MainGamePlanetProject.OxygenWorks + 1];
+            var list = new MainGameWorksData.ProjectDef[(int)MainGamePlanetProject.GhgExpansion + 1];
             void P(MainGamePlanetProject p, double years, string effect, string tag, string meters, int max = -1, string name = null)
             {
                 var o = old[(int)p];
@@ -23,60 +24,66 @@ namespace GameDevTV.RTS.MainGame
                     DurationYears = (float)years, Effect = effect, Tag = tag, Meters = meters
                 };
             }
-            P(MainGamePlanetProject.GreenhouseFactory, MainGameRealisticPlanetData.BuildGhg, "1 GW complex making 1 Mt of C3F8 a year; the gas builds up and warms Mars", "+heat", "T", MainGameRealisticPlanetData.GhgFactoryMax);
-            P(MainGamePlanetProject.NanorodLoft, MainGameRealisticPlanetData.BuildNanorod, "Releases 30 L/s of aluminium nanorods: +30°C, and +8°C more from a second loft", "+heat", "T", MainGameRealisticPlanetData.NanorodMax);
-            P(MainGamePlanetProject.OrbitalMirror, MainGameRealisticPlanetData.BuildMirror, "125 km mirror: speeds polar CO2 release, then melts ice (0.011 m a year); +0.09°C overall", "speeds CO2, melts ice", "PW");
-            P(MainGamePlanetProject.PolarRelease, MainGameRealisticPlanetData.BuildPolar, "Releases the 600 Pa of CO2 frozen at the pole over about 200 years", "+air", "P");
-            P(MainGamePlanetProject.CometImport, MainGameRealisticPlanetData.BuildImport, "Standing program: one 10 Gt comet every 30 years (+0.04 Pa CO2 and a little water each)", "+air, +water", "PW", 0, "Comet import program");
-            P(MainGamePlanetProject.MagneticShield, MainGameRealisticPlanetData.BuildShield, "Optional 1-2 T shield that halves cosmic-ray sickness", "less radiation", "X");
-            P(MainGamePlanetProject.SeedMicrobes, MainGameRealisticPlanetData.BuildMicrobes, "Microbes spread 0.05% a year and clean perchlorate from the soil once they cover 20%", "+O2, cleans soil", "OS");
-            P(MainGamePlanetProject.SeedLichen, MainGameRealisticPlanetData.BuildLichen, "Lichen spreads 0.02% a year and adds a little oxygen", "+O2", "O");
-            P(MainGamePlanetProject.SeedPlants, MainGameRealisticPlanetData.BuildPlants, "Plants spread 0.01% a year over clean soil and turn CO2 into O2", "+plants, +O2", "CO", 1);
-            P(MainGamePlanetProject.LowlandLevee, MainGameRealisticPlanetData.BuildLevee, "Protects the Hellas camp when seas form", old[(int)MainGamePlanetProject.LowlandLevee].Tag, "X");
-            P(MainGamePlanetProject.HigherGround, MainGameRealisticPlanetData.BuildHigherGround, old[(int)MainGamePlanetProject.HigherGround].Effect, old[(int)MainGamePlanetProject.HigherGround].Tag, "X");
-            P(MainGamePlanetProject.BakeSoilCo2, MainGameRealisticPlanetData.BuildBake, "1 GW kiln baking 7.8 Mt of CO2 a year out of rock: only 0.0002 Pa a year", "+trace air", "P");
-            P(MainGamePlanetProject.EquatorialCables, MainGameRealisticPlanetData.BuildCables, "Equatorial magnetic field (instead of the L1 shield) that halves cosmic-ray sickness", "less radiation", "X");
-            P(MainGamePlanetProject.PermafrostDistribution, MainGameRealisticPlanetData.BuildPermafrost, "1 GW melt network for local water; adds only a trace to the seas", "local water", "W");
-            P(MainGamePlanetProject.SoilTreatment, MainGameRealisticPlanetData.BuildSoil, "Cleans 220 km² of farmland a year so Outdoor Farms can grow here", "local farmland", "X");
-            list[(int)MainGamePlanetProject.OxygenWorks] = new MainGameWorksData.ProjectDef
-            {
-                Name = "Oxygen Works", Cost = 60, DurationYears = (float)MainGameRealisticPlanetData.BuildOxygenWorks, Shifts = 4,
-                Max = MainGameRealisticPlanetData.OxygenWorksMax, Tag = "+O2", Meters = "O",
-                Effect = "1 TW electrolysis complex splitting water into 0.036 Pa of O2 a year; idles at 13.1 kPa"
-            };
+            void N(MainGamePlanetProject p, string name, int cost, double years, int shifts, int max, string effect, string tag, string meters) =>
+                list[(int)p] = new MainGameWorksData.ProjectDef { Name = name, Cost = cost, DurationYears = (float)years, Shifts = shifts, Max = max, Effect = effect, Tag = tag, Meters = meters };
+
+            P(MainGamePlanetProject.GreenhouseFactory, RD.BuildGhg, "Slow, fluorine-limited warming: each 1 GW complex makes 1 Mt of C3F8 a year", "+heat", "T", RD.GhgFactoryMax);
+            P(MainGamePlanetProject.NanorodLoft, RD.BuildNanorod, "Releases 30 L/s of aluminium nanorods: +30°C, and +8°C more from a second loft", "+heat", "T", RD.NanorodMax);
+            P(MainGamePlanetProject.OrbitalMirror, RD.BuildMirror, "125 km mirror: speeds polar CO2 release, then melts ice (0.011 m a year); +0.09°C overall", "speeds CO2, melts ice", "PW");
+            P(MainGamePlanetProject.PolarRelease, RD.BuildPolar, "Releases the 600 Pa of CO2 frozen at the pole over about 200 years", "+air", "P");
+            P(MainGamePlanetProject.CometImport, RD.BuildImport, "Standing program: one 10 Gt comet every 30 years (+0.04 Pa CO2 and a little water each)", "+air, +water", "PW", 0, "Comet import program");
+            P(MainGamePlanetProject.MagneticShield, RD.BuildShield, "Optional 1-2 T shield that halves cosmic-ray sickness", "less radiation", "X");
+            P(MainGamePlanetProject.SeedMicrobes, RD.BuildMicrobes, "Engineered microbes spread through meltwater over decades and clean perchlorate from the soil", "+O2, cleans soil", "OS", 1, "Pioneer microbes");
+            P(MainGamePlanetProject.SeedLichen, RD.BuildLichen, "Optional: lichen and moss spread once microbes cover 10% and add a little oxygen", "+O2", "O", 1, "Seed lichen and moss");
+            P(MainGamePlanetProject.SeedPlants, RD.BuildPlants, "Hardy plants green the clean soil over about a century and build most of the oxygen", "+plants, +O2", "CO", 1, "Seed hardy plants");
+            P(MainGamePlanetProject.LowlandLevee, RD.BuildLevee, "Protects the Hellas camp when seas form", old[(int)MainGamePlanetProject.LowlandLevee].Tag, "X");
+            P(MainGamePlanetProject.HigherGround, RD.BuildHigherGround, old[(int)MainGamePlanetProject.HigherGround].Effect.Replace("5°C", "−20°C"), old[(int)MainGamePlanetProject.HigherGround].Tag, "X");
+            P(MainGamePlanetProject.BakeSoilCo2, RD.BuildBake, "1 GW kiln baking 7.8 Mt of CO2 a year out of rock: only 0.0002 Pa a year", "+trace air", "P");
+            P(MainGamePlanetProject.EquatorialCables, RD.BuildCables, "Equatorial magnetic field (instead of the L1 shield) that halves cosmic-ray sickness", "less radiation", "X");
+            P(MainGamePlanetProject.PermafrostDistribution, RD.BuildPermafrost, "1 GW melt network for local water; adds only a trace to the seas", "local water", "W");
+            P(MainGamePlanetProject.SoilTreatment, RD.BuildSoil, "Cleans 220 km² of farmland a year so Outdoor Farms can grow here", "local farmland", "X");
+            N(MainGamePlanetProject.OxygenWorks, "Oxygen Works", 60, RD.BuildOxygenWorks, 4, RD.OxygenWorksMax,
+                "Optional supplement: 1 TW electrolysis complex splitting water into 0.036 Pa of O2 a year; idles at 10.1 kPa", "+O2", "O");
+            N(MainGamePlanetProject.SolarSailFleet, "Solar-sail fleet", 80, RD.BuildSailFleet, 5, RD.SailFleetMax,
+                "A fleet of solar sails adds up to +30°C and holds Mars near −5°C", "+heat", "T");
+            N(MainGamePlanetProject.SeedDiatoms, "Seed diatoms", 20, RD.BuildDiatoms, 2, 1,
+                "Algae spread through the lakes once microbes cover 5%; they make oxygen and prepare the way for plants", "+O2", "O");
+            N(MainGamePlanetProject.OxygenDome, "Oxygen dome", 40, RD.BuildDome, 3, 0,
+                "A 100-m dome fills with breathable oxygen in 2 years and houses 10,000 more people (1 per founded camp)", "+housing", "X");
+            N(MainGamePlanetProject.GhgExpansion, "Expand GHG factories", MainGameData.GhgFactoryMineralCost * RD.GhgBatch, RD.BuildGhg, 3, 0,
+                $"Adds {RD.GhgBatch} more factory units to an existing Greenhouse-Gas Factory or Remote Warming Rig, 1 Mt of C3F8 a year each", "+heat", "T");
             return list;
         }
 
         static MainGameWorksData.GoalDef G(string key, char meter, float target, string title, string narration) =>
             new MainGameWorksData.GoalDef { Key = key, Meter = meter, Target = target, Title = title, Narration = narration };
 
-        /// <summary>Oxygen targets are kPa, matching the PlanetOxygen view.</summary>
+        /// <summary>Oxygen targets are kPa, matching the PlanetOxygen view. B is microbes, D diatoms, H filled domes.</summary>
         public static readonly MainGameWorksData.GoalDef[] Goals =
         {
-            G("warming", 'T', -50f, "First warming: −50°C", "Mars is warming. Next: release the CO2 frozen at the pole."),
-            G("polar", 'P', (float)(MainGameRealisticPlanetData.AgeTwoPressure / MainGameRealisticPlanetData.PaPerAtm), "Polar CO2 released: 1,200 Pa", "Polar CO2 has about doubled the air. Next: build local mining and industry."),
-            G("mining", 'M', MainGameWorksData.MiningGoalMaterials, "Mining & local industry: 100 Materials, EARTH < 50%", "Local industry now feeds terraforming. Next: keep warming Mars."),
-            G("temp-25", 'T', -25f, "Temperature −25°C", "Mars averages −25°C. Nanorod lofts can carry it on toward 0°C."),
-            G("thaw", 'T', 0f, "0°C with standing water", "Liquid water stands on Mars. Seed microbes and build Oxygen Works."),
-            G("oxygen0.1", 'O', 0.1f, "Oxygen 100 Pa", "Oxygen has reached 100 Pa, enough for plants."),
+            G("warming", 'T', -59f, "Climate test: −59°C", "The climate test worked: Mars is 1°C warmer. Next: release the CO2 frozen at the pole."),
+            G("polar", 'P', (float)(RD.AgeTwoPressure / RD.PaPerAtm), "Polar CO2 released: 1,200 Pa", "Polar CO2 has about doubled the air. Next: build local mining and industry."),
+            G("mining", 'M', MainGameWorksData.MiningGoalMaterials, "Mining & local industry: 100 Materials, EARTH < 50%", "Local industry now feeds terraforming. Next: thaw Mars with nanorods and solar sails."),
+            G("thaw", 'T', -30f, "−30°C with meltwater", "Meltwater stands in ice-covered lakes and brines. Seed pioneer microbes."),
+            G("microbes20", 'B', 20f, "Pioneer microbes 20%", "Pioneer microbes cover 20% of Mars and are cleaning the soil."),
+            G("diatoms10", 'D', 10f, "Diatoms 10%", "Diatoms cover 10% of Mars, enough to support the first plants."),
+            G("dome", 'H', 1f, "First oxygen dome filled", "An oxygen dome is filled with breathable air."),
             G("water3", 'W', 3f, "Liquid water 3%", "Liquid water covers 3% of Mars."),
-            G("temp5", 'T', 5f, "Temperature 5°C", "Mars averages 5°C, warm enough for plants to grow."),
-            G("water5", 'W', 5f, "Liquid water 5%", "Liquid water covers 5% of Mars."),
-            G("plants", 'C', 0f, "First outdoor plants", "The first plants grow outdoors and will spread over millennia."),
-            G("oxygen1", 'O', 1f, "Oxygen 1 kPa", "Oxygen has reached 1 kPa."),
-            G("oxygen2", 'O', 2f, "Oxygen 2 kPa", "Oxygen has reached 2 kPa, where plants grow without strain."),
-            G("water8", 'W', 8f, "Liquid water 8%", "Seas cover 8% of Mars, close to all the water it holds."),
-            G("plants15", 'C', 15f, "Plant cover 15%", "Plants cover 15% of Mars."),
+            G("temp-5", 'T', -5f, "Temperature −5°C", "Mars averages −5°C, its alpine end-state climate."),
+            G("oxygen0.1", 'O', 0.1f, "Oxygen 100 Pa", "Oxygen has reached 100 Pa, enough for plants."),
             G("soil", 'S', 70f, "Clean soil 70%", "Microbes have cleared perchlorate from 70% of the soil."),
-            G("oxygen5", 'O', 5f, "Oxygen 5 kPa", "Oxygen has reached 5 kPa."),
-            G("temp10", 'T', 10f, "Temperature 10°C", "Mars averages 10°C."),
-            G("plants30", 'C', 30f, "Plant cover 30%", "Plants cover 30% of Mars."),
+            G("plants", 'C', 0f, "First outdoor plants", "The first hardy plants grow outdoors."),
+            G("plants15", 'C', 15f, "Plant cover 15%", "Plants cover 15% of Mars."),
+            G("water5", 'W', 5f, "Liquid water 5%", "Lakes and seas cover 5% of Mars."),
             G("plants50", 'C', 50f, "Plant cover 50%", "Plants cover half of Mars."),
-            G("temp15", 'T', 15f, "Temperature 15°C", "Mars averages 15°C."),
             G("plants70", 'C', 70f, "Plant cover 70%", "Plants cover 70% of Mars."),
-            G("oxygen10", 'O', 10f, "Oxygen 10 kPa", "Oxygen has reached 10 kPa."),
-            G("oxygen13", 'O', 13f, "Oxygen 13 kPa", "Oxygen has reached 13 kPa, enough to breathe."),
-            G("living", '*', 0f, "A living planet", "Breathable air, 15°C, seas, clean soil, plants and 48 people. Mars is a living world."),
+            G("oxygen1", 'O', 1f, "Oxygen 1 kPa", "Oxygen has reached 1 kPa."),
+            G("oxygen2", 'O', 2f, "Oxygen 2 kPa: ozone shield", "Oxygen has reached 2 kPa, where an ozone shield can soften the UV."),
+            G("oxygen5", 'O', 5f, "Oxygen 5 kPa", "Oxygen has reached 5 kPa."),
+            G("oxygen6", 'O', 6f, "Oxygen 6 kPa: forests possible", "Oxygen has reached 6 kPa, enough for forests."),
+            G("oxygen8", 'O', 8f, "Oxygen 8 kPa", "Oxygen has reached 8 kPa."),
+            G("oxygen10", 'O', 10f, "Oxygen 10 kPa: breathable", "Oxygen has reached 10 kPa, enough to breathe."),
+            G("living", '*', 0f, "A living planet", "Breathable air, −5°C, lakes and seas, clean soil, plants and 48 people. Mars is a living world."),
         };
 
         public static string Pa(double pa) => pa >= 1000 ? $"{pa / 1000.0:0.00} kPa" : pa >= 10 ? $"{pa:0} Pa" : $"{pa:0.0} Pa";
@@ -84,12 +91,27 @@ namespace GameDevTV.RTS.MainGame
 
     public sealed partial class MainGameColony
     {
-        public float AirLook => MainGameRealisticPlanetData.Enabled ? (float)(realisticPlanet.Pressure / 13000.0) : PlanetAtmosphere;
+        public float AirLook => RD.Enabled ? (float)(realisticPlanet.Pressure / 10000.0) : PlanetAtmosphere;
 
         /// <summary>Globe sea level. Real cover stays under 9%, so seas are drawn in the low basins.</summary>
-        public float WaterLook => MainGameRealisticPlanetData.Enabled ? 0.3f * PlanetWater / (float)MainGameRealisticPlanetData.WinWater : PlanetWater / MainGameWorksData.WaterCap;
+        public float WaterLook => RD.Enabled ? 0.3f * PlanetWater / (float)RD.WinWater : PlanetWater / MainGameWorksData.WaterCap;
 
-        public int RealisticGhgOnline => Math.Max(0, projectsBuilt[(int)MainGamePlanetProject.GreenhouseFactory] + GhgFactoryPoweredCount - realisticPlanet.S.ghgCommissioning.Count);
+        public bool DiatomsSeeded => Built(MainGamePlanetProject.SeedDiatoms) > 0;
+
+        public int GhgExpansionUnits => RD.Enabled ? projectsBuilt[(int)MainGamePlanetProject.GhgExpansion] * RD.GhgBatch : 0;
+        int GhgExpansionQueued
+        {
+            get
+            {
+                int n = 0;
+                foreach (var j in worksJobs) if (j.Project == MainGamePlanetProject.GhgExpansion) n += RD.GhgBatch;
+                return n;
+            }
+        }
+        /// <summary>Expansion units run while their host factory is powered or a remote rig is supported.</summary>
+        int GhgExpansionOnline => GhgExpansionUnits > 0 && (GhgFactoryPoweredCount > 0 || SupportedRemoteRigCount > 0) ? GhgExpansionUnits : 0;
+
+        public int RealisticGhgOnline => Math.Min(RD.GhgFactoryMax, Math.Max(0, projectsBuilt[(int)MainGamePlanetProject.GreenhouseFactory] + GhgFactoryPoweredCount + GhgExpansionOnline - realisticPlanet.S.ghgCommissioning.Count));
         public int GhgCommissioningCount => realisticPlanet.S.ghgCommissioning.Count;
         public double GhgCommissioningLeft
         {
@@ -103,8 +125,8 @@ namespace GameDevTV.RTS.MainGame
 
         void BeginGhgCommissioning(MainGameBuildingId id, List<string> log)
         {
-            if (!MainGameRealisticPlanetData.Enabled || id != MainGameBuildingId.GhgFactory) return;
-            realisticPlanet.S.ghgCommissioning.Add(MainGameRealisticPlanetData.BuildGhg);
+            if (!RD.Enabled || id != MainGameBuildingId.GhgFactory) return;
+            realisticPlanet.S.ghgCommissioning.Add(RD.BuildGhg);
             log?.Add("The Greenhouse-Gas Factory's 1 GW complex comes online in 5 years.");
         }
 
@@ -135,8 +157,8 @@ namespace GameDevTV.RTS.MainGame
         AtmosphereSuitStage RealisticSuitStage(float stagger)
         {
             var p = realisticPlanet;
-            if (p.Breathable && p.S.temperature >= 2.0 * stagger) return AtmosphereSuitStage.Shirtsleeve;
-            if (p.Pressure >= MainGameRealisticPlanetData.PressureBreathingPa + 1500.0 * stagger && p.S.temperature >= 3.0 * stagger)
+            if (p.Breathable && p.S.temperature >= RD.WorkwearC + 2.0 * stagger) return AtmosphereSuitStage.Shirtsleeve;
+            if (p.Pressure >= RD.PressureBreathingPa + 1500.0 * stagger && p.S.temperature >= RD.LightSuitC + 3.0 * stagger)
                 return AtmosphereSuitStage.BreatherMaskGear;
             return AtmosphereSuitStage.FullEvaSpacesuit;
         }
@@ -146,11 +168,12 @@ namespace GameDevTV.RTS.MainGame
             var i = RealisticPlanetInputs();
             var p = realisticPlanet;
             double c3f8 = i.GhgFactories > 0 ? Math.Max(p.C3F8Pa, p.C3F8Limit(i)) : p.C3F8Pa;
-            return (float)(MainGameRealisticPlanetData.BaseTemperature
-                + MainGameRealisticPlanetData.C3F8Warming(c3f8)
-                + MainGameRealisticPlanetData.NanorodWarming(Math.Clamp(i.NanorodLofts, 0, MainGameRealisticPlanetData.NanorodMax))
-                + MainGameRealisticPlanetData.MirrorK * i.Mirrors
-                + MainGameRealisticPlanetData.Co2Warming(p.S.co2));
+            double t = RD.BaseTemperature
+                + RD.C3F8Warming(c3f8)
+                + RD.NanorodWarming(Math.Clamp(i.NanorodLofts, 0, RD.NanorodMax))
+                + RD.MirrorK * i.Mirrors
+                + RD.Co2Warming(p.S.co2);
+            return (float)(t + Math.Min(MainGameRealisticPlanet.SailCapacity(i), Math.Max(0, p.S.thermostatC - t)));
         }
 
         /// <summary>Years until the current warming fleet reaches <paramref name="c"/>, or -1 if it never does.</summary>
@@ -158,26 +181,28 @@ namespace GameDevTV.RTS.MainGame
         {
             var p = realisticPlanet;
             var i = RealisticPlanetInputs();
-            double others = MainGameRealisticPlanetData.BaseTemperature
-                + MainGameRealisticPlanetData.NanorodWarming(Math.Clamp(i.NanorodLofts, 0, MainGameRealisticPlanetData.NanorodMax))
-                + MainGameRealisticPlanetData.MirrorK * i.Mirrors + MainGameRealisticPlanetData.Co2Warming(p.S.co2);
+            double others = RD.BaseTemperature
+                + RD.NanorodWarming(Math.Clamp(i.NanorodLofts, 0, RD.NanorodMax))
+                + RD.MirrorK * i.Mirrors + RD.Co2Warming(p.S.co2)
+                + MainGameRealisticPlanet.SailCapacity(i);
             double need = c - others;
             if (need <= 0) return 0;
-            double pa = Math.Pow(need / MainGameRealisticPlanetData.C3F8WarmingAt1Pa, 1.0 / MainGameRealisticPlanetData.C3F8Exponent);
-            if (pa > MainGameRealisticPlanetData.C3F8CapPa) return -1;
-            double kg = pa * MainGameRealisticPlanetData.C3F8KgPerPa - p.S.c3f8Kg;
+            double pa = Math.Pow(need / RD.C3F8WarmingAt1Pa, 1.0 / RD.C3F8Exponent);
+            if (pa > RD.C3F8CapPa) return -1;
+            double kg = pa * RD.C3F8KgPerPa - p.S.c3f8Kg;
             if (kg <= 0) return 0;
             if (factories <= 0) return -1;
-            return kg / (factories * MainGameRealisticPlanetData.C3F8KgPerFactoryYear);
+            return kg / (factories * RD.C3F8KgPerFactoryYear);
         }
 
         string RealisticProjectBlock(MainGamePlanetProject p, int have)
         {
             var r = realisticPlanet;
-            bool polarDone = r.Pressure >= MainGameRealisticPlanetData.AgeTwoPressure || r.S.polarLeft <= 0;
+            bool polarDone = r.Pressure >= RD.AgeTwoPressure || r.S.polarLeft <= 0;
             switch (p)
             {
                 case MainGamePlanetProject.OrbitalMirror:
+                case MainGamePlanetProject.SolarSailFleet:
                     if (TerraformMilestone < 1) return "Needs the first warming goal.";
                     break;
                 case MainGamePlanetProject.PolarRelease:
@@ -207,18 +232,36 @@ namespace GameDevTV.RTS.MainGame
                     break;
                 }
                 case MainGamePlanetProject.SeedMicrobes:
-                    if (!r.CanSeedMicrobes) return "Needs standing liquid water (0°C).";
+                    if (!r.CanSeedMicrobes) return "Needs meltwater (−30°C).";
+                    break;
+                case MainGamePlanetProject.SeedDiatoms:
+                    if (!MicrobesSeeded) return "Seed pioneer microbes first.";
+                    if (!r.WaterStands) return "Needs standing liquid water.";
+                    if (!r.CanSeedDiatoms) return $"Needs 5% microbe cover (now {r.S.microbes:0.0}%).";
                     break;
                 case MainGamePlanetProject.SeedLichen:
-                    if (!MicrobesSeeded) return "Seed microbes first.";
-                    if (!r.CanSeedLichen) return "Needs standing liquid water.";
+                    if (!MicrobesSeeded) return "Seed pioneer microbes first.";
+                    if (!r.WaterStands) return "Needs standing liquid water.";
+                    if (!r.CanSeedLichen) return $"Needs 10% microbe cover (now {r.S.microbes:0.0}%).";
                     break;
                 case MainGamePlanetProject.SeedPlants:
-                    if (!MicrobesSeeded) return "Seed microbes first.";
+                    if (!MicrobesSeeded) return "Seed pioneer microbes first.";
+                    if (!DiatomsSeeded) return "Seed diatoms first.";
                     if (!r.WaterStands) return "Needs standing liquid water.";
-                    if (r.S.temperature < MainGameRealisticPlanetData.PlantMinC) return "Needs 5°C (plant-safe).";
-                    if (r.S.o2 < MainGameRealisticPlanetData.PlantMinO2) return $"Needs 100 Pa of O2 (now {MainGameRealisticWorks.Pa(r.S.o2)}).";
-                    if (r.S.soil <= 0) return $"Needs clean soil: microbes start cleaning at 20% cover (now {r.S.microbes:0.0}%).";
+                    if (r.S.temperature < RD.PlantMinC) return "Needs −20°C (plant-safe).";
+                    if (r.S.diatoms < RD.PlantMinDiatoms) return $"Needs 10% diatom cover (now {r.S.diatoms:0.0}%).";
+                    if (r.S.o2 < RD.PlantMinO2) return $"Needs 100 Pa of O2 (now {MainGameRealisticWorks.Pa(r.S.o2)}).";
+                    if (r.S.soil <= 0) return "Needs clean soil.";
+                    break;
+                case MainGamePlanetProject.OxygenDome:
+                    if (!MicrobesSeeded) return "Seed pioneer microbes first.";
+                    if (!r.WaterStands) return "Needs standing liquid water.";
+                    if (have >= FoundedCampCount) return "Each founded camp runs 1 oxygen dome.";
+                    break;
+                case MainGamePlanetProject.GhgExpansion:
+                    if (GhgFactoryBuiltCount == 0 && OnlineRemoteRigCount == 0) return "Build a Greenhouse-Gas Factory or Remote Warming Rig first.";
+                    if (GhgFactoryTotalCount + GhgExpansionQueued + RD.GhgBatch > RD.GhgFactoryMax)
+                        return $"No room for {RD.GhgBatch} more units (max {RD.GhgFactoryMax}).";
                     break;
                 case MainGamePlanetProject.LowlandLevee:
                 {
@@ -238,7 +281,7 @@ namespace GameDevTV.RTS.MainGame
                 }
                 case MainGamePlanetProject.BakeSoilCo2:
                 {
-                    if (TerraformMilestone < 1) return "Needs the first warming goal (−50°C) first.";
+                    if (TerraformMilestone < 1) return "Needs the first warming goal (−59°C) first.";
                     int mining = FoundedMiningCamps(false);
                     if (mining == 0) return "Found a mining camp (Tharsis Highlands or Hellas) first.";
                     if (have >= mining * MainGameWorksData.CarbonateBakePerMiningCamp)
@@ -247,7 +290,7 @@ namespace GameDevTV.RTS.MainGame
                 }
                 case MainGamePlanetProject.PermafrostDistribution:
                 {
-                    if (!r.LiquidWaterPossible) return "Needs 0°C so liquid water can flow.";
+                    if (!r.LiquidWaterPossible) return "Needs −30°C so meltwater can flow.";
                     int waterCamps = FoundedWaterCamps(false);
                     if (waterCamps == 0) return "Found a polar cap or Hellas Lowland camp first.";
                     if (have >= waterCamps) return "Each polar or lowland camp runs 1 permafrost & water routing network.";
@@ -258,7 +301,7 @@ namespace GameDevTV.RTS.MainGame
                     if (have >= FoundedCampCount) return "Each founded camp runs 1 soil-treatment works.";
                     break;
                 case MainGamePlanetProject.OxygenWorks:
-                    if (!r.WaterStands) return "Needs standing liquid water (0°C) to split into oxygen.";
+                    if (!r.WaterStands) return "Needs standing liquid water (−30°C) to split into oxygen.";
                     break;
             }
             return "";
@@ -268,15 +311,19 @@ namespace GameDevTV.RTS.MainGame
         {
             var o = MainGamePlanetProject.OxygenWorks;
             var mic = MainGamePlanetProject.SeedMicrobes;
+            var dia = MainGamePlanetProject.SeedDiatoms;
             var pl = MainGamePlanetProject.SeedPlants;
             var nano = MainGamePlanetProject.NanorodLoft;
+            var sail = MainGamePlanetProject.SolarSailFleet;
+            var dome = MainGamePlanetProject.OxygenDome;
             switch (meter)
             {
-                case 'T': return new[] { nano, o, mic, MainGamePlanetProject.PolarRelease };
+                case 'T': return new[] { nano, sail, mic, dia, MainGamePlanetProject.PolarRelease, MainGamePlanetProject.GhgExpansion };
                 case 'P': return new[] { MainGamePlanetProject.PolarRelease, MainGamePlanetProject.OrbitalMirror };
-                case 'W': return new[] { MainGamePlanetProject.LowlandLevee, mic, o, nano };
-                case 'O': case 'C': case 'S': return new[] { o, mic, pl, MainGamePlanetProject.SeedLichen, nano };
-                default: return new[] { o, mic, pl, nano };
+                case 'W': return new[] { MainGamePlanetProject.LowlandLevee, mic, dia, nano, sail };
+                case 'H': return new[] { dome, mic, dia, pl };
+                case 'B': case 'D': case 'O': case 'C': case 'S': return new[] { mic, dia, pl, dome, MainGamePlanetProject.SeedLichen, o };
+                default: return new[] { mic, dia, pl, nano, sail };
             }
         }
 
@@ -292,6 +339,16 @@ namespace GameDevTV.RTS.MainGame
                     return "A carbonate kiln is running, baking 0.0002 Pa of CO2 a year.";
                 case MainGamePlanetProject.OxygenWorks:
                     return $"Oxygen Works online ({Built(p)} running): each makes 0.036 Pa of O2 a year.";
+                case MainGamePlanetProject.SolarSailFleet:
+                    return "The solar-sail fleet is deployed and will hold Mars near −5°C.";
+                case MainGamePlanetProject.SeedMicrobes:
+                    return "Pioneer microbes are spreading through the meltwater.";
+                case MainGamePlanetProject.SeedDiatoms:
+                    return "Diatoms are spreading through the lakes.";
+                case MainGamePlanetProject.OxygenDome:
+                    return "An oxygen dome is built and will fill with breathable air over 2 years.";
+                case MainGamePlanetProject.GhgExpansion:
+                    return $"{RD.GhgBatch} more Greenhouse-Gas Factory units are online ({Built(MainGamePlanetProject.GreenhouseFactory)} in all).";
                 case MainGamePlanetProject.SeedPlants:
                     HasOutdoorPlants = true;
                     TrySpawnOutdoorPlants();
@@ -307,9 +364,9 @@ namespace GameDevTV.RTS.MainGame
             var s = r.S;
             switch (g.Key)
             {
-                case "polar": return r.Pressure >= MainGameRealisticPlanetData.AgeTwoPressure || s.polarLeft <= 0;
+                case "polar": return r.Pressure >= RD.AgeTwoPressure || s.polarLeft <= 0;
                 case "mining": return FoundedMiningCamps(false) >= 1 && PlanetMaterialsMined + 0.0001f >= MainGameWorksData.MiningGoalMaterials && !BigStructuresLocked;
-                case "thaw": return r.WaterStands && r.WaterCover >= 1.0;
+                case "thaw": return r.WaterStands && r.WaterCover >= 0.1;
                 case "plants": return PlantsSeeded;
                 case "living": return r.Won && PopulationTotal >= MainGameWorksData.WinPopulation;
             }
@@ -320,6 +377,9 @@ namespace GameDevTV.RTS.MainGame
                 case 'W': return r.WaterCover >= g.Target;
                 case 'C': return s.plants >= g.Target;
                 case 'S': return s.soil >= g.Target;
+                case 'B': return s.microbes >= g.Target;
+                case 'D': return s.diatoms >= g.Target;
+                case 'H': return r.DomesFilled >= g.Target;
                 default: return false;
             }
         }
@@ -327,21 +387,39 @@ namespace GameDevTV.RTS.MainGame
         string RealisticNext(MainGamePlanetProject p, string action) =>
             IsProjectResearchUnlocked(p) ? action : ProjectResearchLockReason(p);
 
+        /// <summary>The next step along the biosphere chain.</summary>
+        string RealisticLifeHint()
+        {
+            var r = realisticPlanet;
+            var s = r.S;
+            string Doing(MainGamePlanetProject p, string action) =>
+                Queued(p) > 0 ? $"{MainGameWorksData.Def(p).Name} is under way." : RealisticNext(p, action);
+            if (!r.WaterStands) return RealisticWarmHint();
+            if (!MicrobesSeeded) return Doing(MainGamePlanetProject.SeedMicrobes, "Start Pioneer microbes in PROJECTS.");
+            if (!DiatomsSeeded)
+                return r.CanSeedDiatoms ? Doing(MainGamePlanetProject.SeedDiatoms, "Start Seed diatoms in PROJECTS.") : $"Diatoms can be seeded at 5% microbe cover (now {s.microbes:0.0}%).";
+            if (!PlantsSeeded)
+            {
+                if (s.temperature < RD.PlantMinC) return "Plants need −20°C. " + RealisticWarmHint();
+                if (s.diatoms < RD.PlantMinDiatoms) return $"Plants need 10% diatom cover (now {s.diatoms:0.0}%).";
+                if (s.o2 < RD.PlantMinO2) return $"Plants need 100 Pa of O2 (now {MainGameRealisticWorks.Pa(s.o2)}); the biosphere is making it.";
+                return Doing(MainGamePlanetProject.SeedPlants, "Start Seed hardy plants in PROJECTS.");
+            }
+            return "The biosphere makes up to 2.2 Pa of O2 a year. Oxygen Works can add more.";
+        }
+
         string RealisticGoalProgress(MainGameWorksData.GoalDef g)
         {
             var r = realisticPlanet;
             var s = r.S;
             string T = $"{s.temperature:0.0}°C";
             string O = MainGameRealisticWorks.Pa(s.o2);
-            string Works() => Built(MainGamePlanetProject.OxygenWorks) > 0
-                ? $"{Built(MainGamePlanetProject.OxygenWorks)} Oxygen Works running; more works add O2 faster."
-                : "Build Oxygen Works in PROJECTS.";
             switch (g.Key)
             {
                 case "warming":
                     if (!IsProjectResearchUnlocked(MainGamePlanetProject.GreenhouseFactory))
-                        return $"Warm the planet to −50°C (now {T}). {ProjectResearchLockReason(MainGamePlanetProject.GreenhouseFactory)}";
-                    return $"Warm the planet to −50°C (now {T}). Build Greenhouse-Gas Factories on the colony map; each adds 1 Mt of C3F8 a year.";
+                        return $"Warm the planet to −59°C (now {T}). {ProjectResearchLockReason(MainGamePlanetProject.GreenhouseFactory)}";
+                    return $"Warm the planet to −59°C (now {T}). Build Greenhouse-Gas Factories; Expand GHG factories in PROJECTS adds {RD.GhgBatch} at a time.";
                 case "polar":
                     return $"Release polar CO2 to 1,200 Pa (now {MainGameRealisticWorks.Pa(r.Pressure)}). "
                         + RealisticNext(MainGamePlanetProject.PolarRelease, "Found a polar camp, then build Polar CO2 release.");
@@ -352,24 +430,29 @@ namespace GameDevTV.RTS.MainGame
                     return $"Local mining & supply: {campPart}; {PlanetMaterialsMined:0}/{MainGameWorksData.MiningGoalMaterials:0} Materials supplied; EARTH {MainGameEarthDependence.DependencePercent(this)}% (needs <{MainGameDependenceContractData.BigStructureMaxPercent}%).";
                 }
                 case "thaw":
-                    return $"Reach 0°C with 1% standing water (now {T}, {r.WaterCover:0.0}%). " + RealisticWarmHint();
+                    return $"Reach −30°C with meltwater (now {T}, {r.WaterCover:0.0}%). " + RealisticWarmHint();
+                case "microbes20":
+                    return $"Pioneer microbes 20% (now {s.microbes:0.0}%). " + (MicrobesSeeded ? "They spread on their own." : RealisticLifeHint());
+                case "diatoms10":
+                    return $"Diatoms 10% (now {s.diatoms:0.0}%). " + (DiatomsSeeded ? "They spread on their own." : RealisticLifeHint());
+                case "dome":
+                    if (Built(MainGamePlanetProject.OxygenDome) > 0) return $"Oxygen dome filling: {Math.Min(100, s.domeFill * 100):0}%.";
+                    if (Queued(MainGamePlanetProject.OxygenDome) > 0) return "An oxygen dome is being built.";
+                    return "Build an oxygen dome. " + RealisticNext(MainGamePlanetProject.OxygenDome, "Start Oxygen dome in PROJECTS.");
                 case "plants":
-                    if (!MicrobesSeeded) return "Seed microbes first. " + RealisticNext(MainGamePlanetProject.SeedMicrobes, "Start Seed microbes in PROJECTS.");
-                    if (s.o2 < MainGameRealisticPlanetData.PlantMinO2) return $"Plants need 100 Pa of O2 (now {O}). {Works()}";
-                    if (s.soil <= 0) return $"Plants need clean soil. Microbes clean it from 20% cover (now {s.microbes:0.0}%).";
-                    return "Seed the first outdoor plants. " + RealisticNext(MainGamePlanetProject.SeedPlants, "Start Seed plants in PROJECTS.");
+                    return "Seed the first outdoor plants. " + RealisticLifeHint();
                 case "living":
-                    return $"A living planet: O2 13 kPa (now {O}), CO2 under 1 kPa (now {MainGameRealisticWorks.Pa(s.co2)}), 15°C (now {T}), "
-                        + $"8% water (now {r.WaterCover:0.0}%), 70% plants (now {s.plants:0.0}%), 70% clean soil (now {s.soil:0.0}%), "
+                    return $"A living planet: O2 10 kPa (now {O}), CO2 under 1 kPa (now {MainGameRealisticWorks.Pa(s.co2)}), −5°C (now {T}), "
+                        + $"5% water (now {r.WaterCover:0.0}%), 70% plants (now {s.plants:0.0}%), 70% clean soil (now {s.soil:0.0}%), "
                         + $"{MainGameWorksData.WinPopulation} crew (now {PopulationTotal}).";
             }
             switch (g.Meter)
             {
                 case 'T': return $"{g.Title} (now {T}). {RealisticWarmHint()}";
-                case 'O': return $"{g.Title} (now {O}). {Works()}";
-                case 'W': return $"{g.Title} (now {r.WaterCover:0.0}%). Ice melts on its own above 0°C.";
-                case 'C': return $"{g.Title} (now {s.plants:0.0}%). Plants spread 0.01% a year.";
-                case 'S': return $"{g.Title} (now {s.soil:0.0}%). " + (MicrobesSeeded ? "Microbes clean the soil over time." : RealisticNext(MainGamePlanetProject.SeedMicrobes, "Seed microbes in PROJECTS."));
+                case 'O': return $"{g.Title} (now {O}). {RealisticLifeHint()}";
+                case 'W': return $"{g.Title} (now {r.WaterCover:0.0}%). " + (s.temperature < RD.MeltFullC ? RealisticWarmHint() : "Ice keeps melting at this temperature.");
+                case 'C': return $"{g.Title} (now {s.plants:0.0}%). " + (PlantsSeeded ? "Plants spread over the clean soil." : RealisticLifeHint());
+                case 'S': return $"{g.Title} (now {s.soil:0.0}%). " + (MicrobesSeeded ? "Microbes clean the soil as they spread." : RealisticLifeHint());
                 default: return g.Title;
             }
         }
@@ -377,9 +460,14 @@ namespace GameDevTV.RTS.MainGame
         string RealisticWarmHint()
         {
             int nano = Built(MainGamePlanetProject.NanorodLoft) + Queued(MainGamePlanetProject.NanorodLoft);
-            if (nano < MainGameRealisticPlanetData.NanorodMax)
-                return RealisticNext(MainGamePlanetProject.NanorodLoft, $"Build a Nanorod loft ({nano}/{MainGameRealisticPlanetData.NanorodMax}).");
-            return "Add Greenhouse-Gas Factories to warm faster.";
+            int sail = Built(MainGamePlanetProject.SolarSailFleet) + Queued(MainGamePlanetProject.SolarSailFleet);
+            if (nano < 1)
+                return RealisticNext(MainGamePlanetProject.NanorodLoft, "Build a Nanorod loft in PROJECTS.");
+            if (sail < RD.SailFleetMax)
+                return RealisticNext(MainGamePlanetProject.SolarSailFleet, "Build the Solar-sail fleet in PROJECTS.");
+            if (nano < RD.NanorodMax && realisticPlanet.S.temperature < RD.WinTemperature - 1)
+                return $"Build a second Nanorod loft ({nano}/{RD.NanorodMax}).";
+            return "The warming fleet is running; Mars warms over decades.";
         }
 
         List<string> RealisticShiftWhy()
@@ -388,10 +476,10 @@ namespace GameDevTV.RTS.MainGame
             if (!TerraformChapterActive) return w;
             var r = realisticPlanet;
             var i = RealisticPlanetInputs();
-            if (i.GhgFactories == 0 && i.NanorodLofts == 0)
+            if (i.GhgFactories == 0 && i.NanorodLofts == 0 && i.SailFleets == 0)
                 w.Add($"Temperature is {r.S.temperature:0}°C: no warming project is running. Build a Greenhouse-Gas Factory.");
             if (!r.LiquidWaterPossible)
-                w.Add($"Water cannot stand yet: it needs 0°C (now {r.S.temperature:0}°C).");
+                w.Add($"Water cannot stand yet: it needs −30°C (now {r.S.temperature:0}°C).");
             return w;
         }
 
@@ -402,19 +490,20 @@ namespace GameDevTV.RTS.MainGame
             var L = new List<WinMeter>();
             void Add(string name, string now, string target, double prog, bool met, string push) =>
                 L.Add(new WinMeter { Name = name, Now = now, Target = target, Progress = Mathf.Clamp01((float)prog), Met = met, Pushers = push });
-            Add("Oxygen", MainGameRealisticWorks.Pa(s.o2), "13 kPa", s.o2 / MainGameRealisticPlanetData.WinO2, s.o2 >= MainGameRealisticPlanetData.WinO2,
-                $"{ProjectState(MainGamePlanetProject.OxygenWorks)} (0.036 Pa a year each) and the biosphere (up to 0.2 Pa a year).");
-            Add("CO2", MainGameRealisticWorks.Pa(s.co2), "under 1 kPa", s.co2 < 1000 ? 1 : 1000 / s.co2, s.co2 < MainGameRealisticPlanetData.WinCo2Max,
-                "Microbes, lichen and plants turn CO2 into oxygen.");
-            Add("Temperature", $"{s.temperature:0.0}°C", "15°C", (s.temperature + 60) / 75, s.temperature >= MainGameRealisticPlanetData.WinTemperature,
-                $"{ProjectState(MainGamePlanetProject.GreenhouseFactory)} (1 Mt C3F8 a year each), {ProjectState(MainGamePlanetProject.NanorodLoft)}.");
-            Add("Water", $"{r.WaterCover:0.0}%", "8%", r.WaterCover / 8, r.WaterCover >= 8, "Ice melts on its own at 0°C or warmer.");
-            Add("Clean soil", $"{s.soil:0.0}%", "70%", s.soil / 70, s.soil >= 70, $"{ProjectState(MainGamePlanetProject.SeedMicrobes)}: microbes clean soil once they cover 20%.");
-            Add("Plants", $"{s.plants:0.0}%", "70%", s.plants / 70, s.plants >= 70, $"{ProjectState(MainGamePlanetProject.SeedPlants)}: plants spread 0.01% a year.");
+            Add("Oxygen", MainGameRealisticWorks.Pa(s.o2), "10 kPa", s.o2 / RD.WinO2, s.o2 >= RD.WinO2,
+                $"The biosphere (up to 2.2 Pa a year) and optional {ProjectState(MainGamePlanetProject.OxygenWorks)} (0.036 Pa a year each). "
+                + $"Mineral O2 sources (uncertain): carbonates {MainGameRealisticWorks.Pa(s.carbonateLeft)}, iron oxides {MainGameRealisticWorks.Pa(s.ironLeft)}, sulfates {MainGameRealisticWorks.Pa(s.sulfateLeft)} left.");
+            Add("CO2", MainGameRealisticWorks.Pa(s.co2), "under 1 kPa", s.co2 < 1000 ? 1 : 1000 / s.co2, s.co2 < RD.WinCo2Max,
+                "Microbes, diatoms, lichen and plants turn CO2 into oxygen.");
+            Add("Temperature", $"{s.temperature:0.0}°C", "−5°C", (s.temperature + 60) / 55, s.temperature >= RD.WinTemperature,
+                $"{ProjectState(MainGamePlanetProject.NanorodLoft)}, {ProjectState(MainGamePlanetProject.SolarSailFleet)}, {ProjectState(MainGamePlanetProject.GreenhouseFactory)} (1 Mt C3F8 a year each).");
+            Add("Water", $"{r.WaterCover:0.0}%", "5%", r.WaterCover / RD.WinWater, r.WaterCover >= RD.WinWater, "Ice melts from −30°C, fully by −5°C.");
+            Add("Clean soil", $"{s.soil:0.0}%", "70%", s.soil / 70, s.soil >= 70, $"{ProjectState(MainGamePlanetProject.SeedMicrobes)}: microbes ({s.microbes:0}% cover) clean soil as they spread.");
+            Add("Plants", $"{s.plants:0.0}%", "70%", s.plants / 70, s.plants >= 70, $"{ProjectState(MainGamePlanetProject.SeedPlants)} after {ProjectState(MainGamePlanetProject.SeedDiatoms)} ({s.diatoms:0}% cover).");
             Add("Air pressure", MainGameRealisticWorks.Pa(r.Pressure), "no target", 1, true,
                 "Breathing depends on O2 and CO2, not total pressure. Nitrogen is scarce on Mars, so fire risk stays high.");
             Add("People", $"{PopulationTotal}", $"{MainGameWorksData.WinPopulation}", PopulationTotal / (double)MainGameWorksData.WinPopulation, PopulationTotal >= MainGameWorksData.WinPopulation,
-                "Colony ships and Mars-born generations need free beds and food.");
+                $"Colony ships and Mars-born generations need free beds and food. Oxygen domes filled: {r.DomesFilled}.");
             return L;
         }
 
@@ -449,7 +538,7 @@ namespace GameDevTV.RTS.MainGame
 
         public double RealisticWarnYears(int i) => RealisticAgeLength * MainGameRealisticPlanetData.DeadlineWarnShares[i];
 
-        string RealisticMissionTitle(MainGameCriticalMissionDef m) => m.Era == MarsEra.GreenFrontier ? "Oxygen for Plants" : m.Title;
+        string RealisticMissionTitle(MainGameCriticalMissionDef m) => m.Era == MarsEra.GreenFrontier ? "Green Mars" : m.Title;
 
         public string RealisticDeadlineLine()
         {

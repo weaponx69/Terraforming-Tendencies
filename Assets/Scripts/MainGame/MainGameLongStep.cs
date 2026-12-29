@@ -35,7 +35,9 @@ namespace GameDevTV.RTS.MainGame
             get
             {
                 int most = 100;
-                foreach (var p in MainGameWorksData.Projects) most = Math.Max(most, p.Cost);
+                var all = MainGameWorksData.Projects;
+                for (int i = 0; i < all.Length; i++)
+                    if (i != (int)MainGamePlanetProject.GhgExpansion) most = Math.Max(most, all[i].Cost);
                 return most * 10;
             }
         }
@@ -47,8 +49,8 @@ namespace GameDevTV.RTS.MainGame
         {
             ("1 yr/s", 365f, MarsEra.FrontierLanding),
             ("10 yr/s", 3650f, MarsEra.FrontierLanding),
-            ("100 yr/s", 36500f, MarsEra.FrontierLanding),
-            ("1,000 yr/s", 365000f, MarsEra.AtmosphericDawn),
+            ("100 yr/s", 36500f, MarsEra.GreenFrontier),
+            ("1,000 yr/s", 365000f, MarsEra.LivingWorld),
         };
 
         static readonly (string label, float daysPerSec, MarsEra from)[] LegacyFastSpeeds =
@@ -63,6 +65,16 @@ namespace GameDevTV.RTS.MainGame
         {
             ("+10", 10f), ("+100", 100f), ("+1,000", 1000f), ("+10,000", 10000f),
         };
+
+        /// <summary>Skips sized to the Age: years and decades in Ages I-III, up to a century in Age IV and a millennium in Age V.</summary>
+        public static float RealisticSkip(MarsEra era, int slot)
+        {
+            float[] row = era >= MarsEra.LivingWorld ? SkipV : era >= MarsEra.GreenFrontier ? SkipIV : SkipEarly;
+            return row[Math.Clamp(slot, 0, row.Length - 1)];
+        }
+        static readonly float[] SkipEarly = { 1f, 5f, 10f, 25f };
+        static readonly float[] SkipIV = { 10f, 25f, 50f, 100f };
+        static readonly float[] SkipV = { 50f, 100f, 500f, 1000f };
 
         public static string YearText(int year) => year >= 10000 ? year.ToString("N0") : year.ToString();
     }
@@ -150,6 +162,7 @@ namespace GameDevTV.RTS.MainGame
         {
             'P' => PlanetAtmosphere, 'T' => PlanetTemperature, 'W' => PlanetWater, 'C' => PlantCover,
             'O' => PlanetOxygen, 'S' => SoilCleaned, 'N' => PopulationTotal, 'M' => PlanetMaterialsMined,
+            'B' => realisticPlanet.S.microbes, 'D' => realisticPlanet.S.diatoms, 'H' => realisticPlanet.S.domeFill,
             _ => double.NaN
         };
 
@@ -797,7 +810,7 @@ namespace GameDevTV.RTS.MainGame
                 if (!s.Founded || s.Index == ActiveCampIndex || s.Crew.Count == 0 || s.Stalled) continue;
                 int to = s.RouteTarget >= 0 && s.RouteTarget < planetSectors.Count && planetSectors[s.RouteTarget].Founded ? s.RouteTarget : s.Index;
                 if (to != target) continue;
-                if (s.Def.Specialty == MainGameSectorSpecialty.WarmEquator) sum += PlanetTemperature >= 5f ? MainGameWorksData.EquatorRationsWarm : MainGameWorksData.EquatorRations;
+                if (s.Def.Specialty == MainGameSectorSpecialty.WarmEquator) sum += PlanetTemperature >= MainGameWorksData.PlantSafeC ? MainGameWorksData.EquatorRationsWarm : MainGameWorksData.EquatorRations;
                 else if (s.Def.Specialty == MainGameSectorSpecialty.LowlandBasin && HellasFarmland) sum += MainGameWorksData.HigherGroundFarmRations;
             }
             return sum;
@@ -851,7 +864,7 @@ namespace GameDevTV.RTS.MainGame
                     mats = MainGameWorksData.LowlandMaterials;
                     if (HellasFarmland) rations = MainGameWorksData.HigherGroundFarmRations;
                     break;
-                case MainGameSectorSpecialty.WarmEquator: rations = PlanetTemperature >= 5f ? MainGameWorksData.EquatorRationsWarm : MainGameWorksData.EquatorRations; break;
+                case MainGameSectorSpecialty.WarmEquator: rations = PlanetTemperature >= MainGameWorksData.PlantSafeC ? MainGameWorksData.EquatorRationsWarm : MainGameWorksData.EquatorRations; break;
                 case MainGameSectorSpecialty.PolarIce: ice = MainGameWorksData.PolarIce; break;
                 default: return;
             }

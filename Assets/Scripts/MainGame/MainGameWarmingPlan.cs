@@ -29,7 +29,7 @@ namespace GameDevTV.RTS.MainGame
 
         public const int HellasSectorIndex = 4;
 
-        public bool WarmingGoalReached => PlanetTemperature + 0.0001f >= 0f
+        public bool WarmingGoalReached => (MainGameRealisticPlanetData.Enabled ? realisticPlanet.WaterStands && realisticPlanet.WaterCover >= 0.1 : PlanetTemperature + 0.0001f >= 0f)
             || (TerraformChapterActive && TerraformMilestone > MainGameWorksData.GoalIndex("thaw"));
         public int WarmingYearsLeft => Math.Max(0, WarmingDeadlineYear - Year);
         public bool WarmingDeadlineMissed => !MainGameRealisticPlanetData.Enabled && TerraformChapterActive && !ContractCancelled && !LivingPlanetWon
@@ -217,7 +217,7 @@ namespace GameDevTV.RTS.MainGame
         {
             "ACT 1 — CORPORATE LIFELINE → INDEPENDENCE",
             "ACT 2 — ZERO → REGOLITH PRODUCTION MACHINE (TURNING POINT)",
-            "ACT 3 — FULL PLANETARY WARMING PUSH (0°C BEFORE THE DEADLINE)",
+            MainGameRealisticPlanetData.Enabled ? "ACT 3 — PLANETARY WARMING (THAW AT −30°C)" : "ACT 3 — FULL PLANETARY WARMING PUSH (0°C BEFORE THE DEADLINE)",
         };
 
         static WarmingPlanStep Step(int act, string title, bool done, string progress, string next) =>
@@ -262,21 +262,21 @@ namespace GameDevTV.RTS.MainGame
                 sources < MainGameColony.HighGearRegolithSources ? "Add powered Regolith Processors or Deep-Core mines." : "Link the Hellas to Landing Basin trade route."));
 
             float t = c.PlanetTemperature;
-            int ghg = c.GhgFactoryPoweredCount;
+            int ghg = MainGameRealisticPlanetData.Enabled ? c.ActiveGhgFactoryCount : c.GhgFactoryPoweredCount;
             bool nanoResearched = c.Research != null && c.Research.IsUnlocked(MainGameResearchId.NanorodAerosols);
             int nano = c.Built(MainGamePlanetProject.NanorodLoft);
             int polar = c.Built(MainGamePlanetProject.PolarRelease);
             int mirrors = c.Built(MainGamePlanetProject.OrbitalMirror);
-            steps.Add(Step(2, "Kickstart warming to -50°C with Landing Basin GHG Factories", t + 0.0001f >= -50f,
+            steps.Add(Step(2, MainGameRealisticPlanetData.Enabled ? "Climate test: warm to -59°C with GHG Factories" : "Kickstart warming to -50°C with Landing Basin GHG Factories", t + 0.0001f >= MainGameAgeOneMission.WarmGoal,
                 "now " + t.ToString("0.0") + "°C · powered GHG Factories " + ghg,
                 "Build and power GHG Factories at Landing Basin."));
-            steps.Add(Step(2, MainGameRealisticPlanetData.Enabled ? "Research and run two Nanorod Lofts (+30°C, then +8°C)" : "Research and run the Nanorod Loft (+30°C), fed by Hellas regolith", MainGameRealisticPlanetData.Enabled ? nano >= 2 : nano > 0,
+            steps.Add(Step(2, MainGameRealisticPlanetData.Enabled ? "Research and run Nanorod Lofts and the Solar-sail fleet" : "Research and run the Nanorod Loft (+30°C), fed by Hellas regolith", MainGameRealisticPlanetData.Enabled ? nano > 0 && c.Built(MainGamePlanetProject.SolarSailFleet) > 0 : nano > 0,
                 "research " + (nanoResearched ? "done" : "not yet") + " · Nanorod Loft " + (nano > 0 ? "running" : "not built"),
-                !nanoResearched ? "Research Nanorod Aerosols at the Science Lab." : "Start the Nanorod Loft from the Planet Map projects."));
-            steps.Add(Step(2, "Run Polar CO2 Release / Orbital Mirrors (once above -55°C)", polar > 0 || mirrors > 0,
+                !nanoResearched ? "Research Nanorod Aerosols at the Science Lab." : (MainGameRealisticPlanetData.Enabled && nano > 0 ? "Start the Solar-sail fleet from the Planet Map projects." : "Start the Nanorod Loft from the Planet Map projects.")));
+            steps.Add(Step(2, MainGameRealisticPlanetData.Enabled ? "Run Polar CO2 Release" : "Run Polar CO2 Release / Orbital Mirrors (once above -55°C)", polar > 0 || mirrors > 0,
                 "now " + t.ToString("0.0") + "°C · polar release " + polar + " · orbital mirrors " + mirrors + (t < MainGameWorksData.PolarReleaseMinTemperature ? " · needs above -55°C" : ""),
                 "Start Polar CO2 Release or an Orbital Mirror from the Planet Map projects."));
-            steps.Add(Step(2, MainGameRealisticPlanetData.Enabled ? "Cross 0°C (liquid water) during Age III" : "Cross 0°C (liquid water) before Year " + MainGameColony.WarmingDeadlineYear, c.WarmingGoalReached,
+            steps.Add(Step(2, MainGameRealisticPlanetData.Enabled ? "Thaw Mars to -30°C with meltwater during Age III" : "Cross 0°C (liquid water) before Year " + MainGameColony.WarmingDeadlineYear, c.WarmingGoalReached,
                 MainGameRealisticPlanetData.Enabled ? "now " + t.ToString("0.0") + "°C · Year " + c.Year.ToString("N0") : "now " + t.ToString("0.0") + "°C · Year " + c.Year + " · " + c.WarmingYearsLeft + " years left",
                 "Keep every warming project running and fed with regolith."));
 

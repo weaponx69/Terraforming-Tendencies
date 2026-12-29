@@ -547,7 +547,7 @@ namespace GameDevTV.RTS.UI
                     float water = Mathf.Clamp01(c.WaterLook);
                     float plants = Mathf.Clamp01(c.PlantCover / 100f);
                     float air = Mathf.Clamp01(c.AirLook / 0.85f);
-                    float ice = Mathf.Clamp01(1f - Mathf.InverseLerp(-45f, 18f, c.PlanetTemperature) * 0.78f);
+                    float ice = Mathf.Clamp01(1f - Mathf.InverseLerp(-45f, MainGameRealisticPlanetData.Enabled ? (float)MainGameRealisticPlanetData.WinTemperature : 18f, c.PlanetTemperature) * 0.78f);
                     globeMat.SetFloat(PropWaterLevel, water);
                     globeMat.SetFloat(PropSeaLevel, MainGameRealisticPlanetData.Enabled ? RealisticSeaLevel(c.PlanetWater) : 0f);
                     globeMat.SetFloat(PropPlantsLevel, plants);

@@ -810,7 +810,7 @@ namespace GameDevTV.RTS.UI
             if (c.FoundedCampCount < 2)
                 return new Task { Phase = 2, Name = "Found a 2nd camp (outpost)", GlobeGoal = true };
             if (c.TerraformMilestone <= MainGameWorksData.GoalIndex("warming"))
-                return new Task { Phase = 2, Name = $"Warm Mars to -50°C (now {c.PlanetTemperature:0.0}°C)", GlobeGoal = true };
+                return new Task { Phase = 2, Name = $"Warm Mars to {MainGameAgeOneMission.WarmGoal:0}°C (now {c.PlanetTemperature:0.0}°C)", GlobeGoal = true };
             return new Task { Phase = 2, Name = $"Reach Age II: {c.NextEraRequirementSummary()}", GlobeGoal = true };
         }
 
@@ -853,14 +853,14 @@ namespace GameDevTV.RTS.UI
                         m.PhaseDone[2] = past("mining");
                         break;
                     case MarsEra.AtmosphericDawn:
-                        m.Phases[0] = "Thaw & Standing Water"; m.Phases[1] = "Oxygen Works"; m.Phases[2] = "First Plants";
+                        m.Phases[0] = "Thaw Mars"; m.Phases[1] = "Microbes & Diatoms"; m.Phases[2] = "First Plants";
                         m.PhaseDone[0] = r.WaterStands;
-                        m.PhaseDone[1] = r.S.o2 >= MainGameRealisticPlanetData.PlantMinO2;
+                        m.PhaseDone[1] = r.S.microbes >= MainGameRealisticPlanetData.AgeThreeMicrobes && r.S.diatoms >= MainGameRealisticPlanetData.PlantMinDiatoms;
                         m.PhaseDone[2] = c.PlantsSeeded;
                         break;
                     case MarsEra.GreenFrontier:
-                        m.Phases[0] = "Oxygen 1 kPa"; m.Phases[1] = "Oxygen 2 kPa"; m.Phases[2] = "Grow Population";
-                        m.PhaseDone[0] = r.S.o2 >= 1000;
+                        m.Phases[0] = "Plants 50%"; m.Phases[1] = "Oxygen 2 kPa"; m.Phases[2] = "Grow Population";
+                        m.PhaseDone[0] = r.S.plants >= MainGameRealisticPlanetData.AgeFourPlants;
                         m.PhaseDone[1] = r.S.o2 >= MainGameRealisticPlanetData.AgeFourO2;
                         m.PhaseDone[2] = c.PlanetaryPopulation >= MainGameEraData.EraMinPopulation(MarsEra.LivingWorld);
                         break;
