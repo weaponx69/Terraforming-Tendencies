@@ -134,7 +134,7 @@ namespace GameDevTV.RTS.MainGame
             int n = UnpiledCount(out int bad);
             if (n == 0) return;
             sb.AppendLine($"{MainGameThawData.Reason}: {n} building{(n == 1 ? "" : "s")} not piled"
-                + (bad > 0 ? $", {bad} drill/pad UNSAFE" : "") + ". Pile foundations from a building's menu.");
+                + (bad > 0 ? $", {bad} drill/pad UNSAFE" : "") + (AgeEventsOn ? $" (strain {Math.Round(ThawStrain * 100)}%)" : "") + ". Pile foundations from a building's menu.");
         }
 
         bool HasGroundLines() => CampFlooded || (GroundThawed && UnpiledCount(out _) > 0) || (GroundSurveyWarns && SurveyCount(out _) > 0);
@@ -158,6 +158,7 @@ namespace GameDevTV.RTS.MainGame
         {
             ApplyCampFlood(log);
             if (!GroundThawed || CampFlooded) return;
+            if (AgeEventsOn) return; // HGW-409 stage 9: thaw wear builds up quietly on Globe time
             if (HazardRoll() >= MainGameThawData.WearChancePerWeek) return;
             var pool = new List<MainGameTile>();
             foreach (var t in Board.Tiles)

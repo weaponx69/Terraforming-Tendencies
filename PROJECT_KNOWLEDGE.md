@@ -3060,9 +3060,17 @@ Display only: awards, goal order, unlocks and research locks unchanged. Slice 2 
 - **Long-step fixes:** one-off Materials spending and auto-convoy food transfers no longer count as daily drain; Landing Basin's food surplus keeps outposts fed during fast-forward when transport exists; the housing and outpost warnings now fire during long steps, before Satisfaction is lost.
 - **Globe seas:** smoother sea edges.
 
+### Stage 9 built (HGW-409): quiet thaw wear, round events and petitions
+- **Quiet build-ups:** thaw wear, round events and colonist petitions build up on Globe time and long steps without cards (MainGameQuietSides.cs). The old 3-day and 4-day timers and the weekly thaw break are off while the realistic model is on.
+- **Inside the Age budget:** a built-up one takes one of the Age's 6 budgeted events, at most one round event, one petition and one Piled Foundations mission per Age. Each stops time once as a SIDE MISSION banner that the player may pass.
+- **Thaw wear:** unpiled buildings build strain after the thaw; the crew patches small shifts for up to 4 Materials an Age. At full strain, Piled Foundations offers to pile the camp's foundations. Ground Survey and Piled Foundations can open before the thaw once both are researched.
+- **Round events and petitions:** each builds from a cause (dust on intakes, low supplies, a Helios claim, digging, radiation; fatigue, research, low Satisfaction, short food). Answering the main choice pays research progress, Iron, Food or Materials toward the next critical step.
+- **Expiry:** letting one run out costs 4 Satisfaction and, for round events and Piled Foundations, some Materials. These costs never end the run.
+- **Per-Age side missions:** the first Camp Trouble of each Age is the named one when that camp exists (Canyon Power Fault, Mine Shaft Collapse, Farm Soil Salinity Spike, Capital Grid Overload, Basin Shoreline Erosion). Age II's first outpost crisis is Labor Unrest. Age III prefers Science Lab Funding. The Last Enclaves of Helios now comes in Age V and adds +40 Materials for the last projects.
+- **Objective Box:** the action button sits lower with a snug guide frame, so the third phase label stays visible.
+
 ### Still to build
 - A custom Oxygen Works visual, an ammonia import project, and updating the older automated tests that still expect the old planet meters.
-- Thaw wear, round events and petitions as quiet build-ups.
 
 ### The idea
 

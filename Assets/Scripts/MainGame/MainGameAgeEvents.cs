@@ -104,6 +104,7 @@ namespace GameDevTV.RTS.MainGame
             cardFlow.ageEventsAnnounced = new List<string>();
             cardFlow.ageEventNextYear = Math.Max(AgeStartYear, CurrentYearExact) + 45.0 / 365.0;
             cardFlow.ageEventNextShare = 0;
+            ResetQuietAge();
         }
 
         public float AgeEventExpiryDays(float atLeast, double share = MainGameAgeEventData.ExpiryShare) =>
@@ -111,6 +112,7 @@ namespace GameDevTV.RTS.MainGame
 
         bool AnyBudgetEventOpen()
         {
+            if (QuietOpen) return true;
             foreach (var p in siteAgeProblems) if (!p.resolved && !p.pending) return true;
             return HasWindowOfKindAnywhere(MainGameEventCardKind.OutpostRaid) || HasWindowOfKindAnywhere(MainGameEventCardKind.OutpostUnrest)
                 || HasWindowOfKindAnywhere(MainGameEventCardKind.OutpostHazard);
@@ -126,6 +128,7 @@ namespace GameDevTV.RTS.MainGame
         {
             if (!TerraformChapterActive || ContractCancelled || days <= 0f) return;
             EnsureAgeEventBudget();
+            AdvanceQuietSides(days);
             siteAgeProblems.RemoveAll(p => p.pending && !p.resolved);
             foreach (var p in siteAgeProblems)
             {
@@ -142,7 +145,7 @@ namespace GameDevTV.RTS.MainGame
             }
             int slot = cardFlow.ageEventsUsed;
             int kind = MainGameAgeEventData.Slots[slot];
-            bool opened = kind switch
+            bool opened = TryOpenQuietSide(slot) || kind switch
             {
                 MainGameAgeEventData.Outpost => OpenBudgetOutpostCrisis(slot),
                 MainGameAgeEventData.Opportunity => OpenBudgetOpportunity(slot),
@@ -166,7 +169,8 @@ namespace GameDevTV.RTS.MainGame
 
         bool OpenBudgetTrouble(int slot)
         {
-            int site = BudgetSite(slot, false);
+            int site = NamedTroubleSite(slot);
+            if (site < 0) site = BudgetSite(slot, false);
             if (site < 0) return false;
             int era = Mathf.Clamp((int)CurrentEra, 0, 4);
             var p = new MainGameSiteAgeProblemSave
@@ -186,6 +190,15 @@ namespace GameDevTV.RTS.MainGame
             var kind = MainGameEventCardKind.OutpostHazard;
             int start = BudgetSite(slot, true);
             if (start < 0) return false;
+            // Age II: Labor Unrest at an outpost.
+            if (CurrentEra == MarsEra.IndustrialOutposts && slot == 2)
+                for (int i = 1; i < planetSectors.Count; i++)
+                    if (planetSectors[i].Founded && IsSiteInhabited(i) && !SiteHasAnyCrisisWindow(i))
+                    {
+                        OutpostState(i).checks++;
+                        RaiseOutpostCrisis(i, MainGameEventCardKind.OutpostUnrest);
+                        return true;
+                    }
             for (int k = 0; k < planetSectors.Count; k++)
             {
                 int i = (start + k) % planetSectors.Count;
@@ -246,12 +259,12 @@ namespace GameDevTV.RTS.MainGame
         // ── Cards that stop time once and then may run out ──
 
         static bool IsExpiringAgeEvent(MainGameEventCardKind k) =>
-            AgeEventsOn && (IsOutpostCrisis(k) || k == MainGameEventCardKind.RivalContest);
+            AgeEventsOn && (IsOutpostCrisis(k) || k == MainGameEventCardKind.RivalContest || IsQuietKind(k));
 
         static string AgeEventKey(MainGameDecisionWindowEntry e) => $"{e.kind}:{e.siteIndex}:{e.createdWeek}:{e.tileIndex}";
 
         bool AgeEventAlreadyAnnounced(MainGameDecisionWindowEntry e) =>
-            IsExpiringAgeEvent(e.Kind) && e.hasDeadline && cardFlow.ageEventsAnnounced != null && cardFlow.ageEventsAnnounced.Contains(AgeEventKey(e));
+            IsExpiringAgeEvent(e.Kind) && e.hasDeadline && ((IsQuietKind(e.Kind) && cardFlow.quietAnnounced) || (cardFlow.ageEventsAnnounced != null && cardFlow.ageEventsAnnounced.Contains(AgeEventKey(e))));
 
         /// <summary>Turns the stop for an expiring event into a one-time stop the player may pass.</summary>
         void AnnounceAgeEvent(ref MainGameGeoscapeEvent evt)
@@ -267,6 +280,18 @@ namespace GameDevTV.RTS.MainGame
             if (hit == null || evt.Title != CrisisStopReason(hit)) return;
             (cardFlow.ageEventsAnnounced ??= new List<string>()).Add(AgeEventKey(hit));
             string left = MainGameAgeEventData.Span(hit.deadlineHoursLeft / 24f);
+            if (IsQuietKind(hit.Kind) && QuietSideCard(out string helps, out string reward, out string expiry))
+            {
+                cardFlow.quietAnnounced = true;
+                bool thaw = hit.Kind == MainGameEventCardKind.RoundEvent && cardFlow.quietId == (int)MainGameRoundEventId.ThawFoundations;
+                evt.Kind = MainGameGeoscapeEventKind.Milestone;
+                evt.Header = "SIDE MISSION";
+                evt.Title = $"{QuietSideTitle()} at {SiteDisplayName(hit.siteIndex)}";
+                evt.Detail = $"{helps} {(thaw ? "Pile the camp's foundations" : "Reward: " + reward)}. Answer within {left}, or {expiry}.";
+                evt.SectorIndex = hit.siteIndex;
+                evt.ActionLabel = hit.siteIndex == ActiveCampIndex ? "Return to Camp" : "Drop into " + SiteDisplayName(hit.siteIndex);
+                return;
+            }
             evt.Header = hit.Kind == MainGameEventCardKind.RivalContest ? "RIVAL CONTEST" : "OUTPOST CRISIS";
             evt.Detail = hit.Kind == MainGameEventCardKind.RivalContest
                 ? $"Contest it within {left}. If time runs out, the Helios claim stands."
@@ -345,7 +370,7 @@ namespace GameDevTV.RTS.MainGame
                     BiosphereBranch.DomeAndGarden => MainGameStoryEventId.BiosphereGardenNetwork,
                     _ => MainGameStoryEventId.None
                 };
-            if (HeliosStage == 1 && AgeReached(MarsEra.GreenFrontier, 0.6))
+            if (HeliosStage == 1 && (ActiveHeliosBranch == HeliosBranch.DefiantContainment ? AgeReached(MarsEra.LivingWorld, 0.15) : AgeReached(MarsEra.GreenFrontier, 0.6)))
                 return ActiveHeliosBranch switch
                 {
                     HeliosBranch.DefiantContainment => MainGameStoryEventId.HeliosLastEnclaves,
@@ -370,7 +395,8 @@ namespace GameDevTV.RTS.MainGame
             At(HeliosStage == 0, MarsEra.IndustrialOutposts, 0.4);
             At(SovereigntyStage == 1, MarsEra.IndustrialOutposts, 0.7);
             At(BiosphereStage == 1, MarsEra.GreenFrontier, 0.2);
-            At(HeliosStage == 1, MarsEra.GreenFrontier, 0.6);
+            if (ActiveHeliosBranch == HeliosBranch.DefiantContainment) At(HeliosStage == 1, MarsEra.LivingWorld, 0.15);
+            else At(HeliosStage == 1, MarsEra.GreenFrontier, 0.6);
             return best;
         }
 

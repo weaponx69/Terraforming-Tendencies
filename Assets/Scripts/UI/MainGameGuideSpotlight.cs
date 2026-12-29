@@ -1349,8 +1349,12 @@ namespace GameDevTV.RTS.UI
                 return;
             }
             frameBl = bl; frameTr = tr;
+            tightFrame = target != null && target == MainGameObjectiveBoxUI.GuideActionRect;
             DrawFrame(bl, tr);
+            tightFrame = false;
         }
+
+        bool tightFrame;
 
         void DrawFrame(Vector2 bl, Vector2 tr)
         {
@@ -1359,6 +1363,24 @@ namespace GameDevTV.RTS.UI
             float time = Time.unscaledTime;
             float pulse = 0.5f + 0.5f * Mathf.Sin(time * 5.2f);
             // Gold inner edge + cyan outer glow (never blended, so it never turns green), both pulsing.
+            if (tightFrame)
+            {
+                // HGW-409 stage 9: a snug frame on the Objective Box button, so it never covers the labels beside it.
+                float k = Mathf.Max(0.5f, Screen.height / 1080f);
+                Vector2 ts = (tr - bl) + Vector2.one * (2f * k);
+                frame.anchoredPosition = (bl + tr) * 0.5f;
+                frame.sizeDelta = ts;
+                Color te = Gold; te.a = 0.8f + 0.2f * pulse;
+                Color tg = Cyan; tg.a = 0.35f + 0.4f * pulse;
+                PlaceRing(edges, ts, 2.5f * k, te);
+                PlaceRing(glow, ts + Vector2.one * (5f * k), 2.5f * k, tg);
+                Color th = Cyan; th.a = 0.1f + 0.1f * pulse;
+                PlaceRing(halo, ts + Vector2.one * (10f * k), 2f * k, th);
+                float tb = Mathf.Repeat(time * 1.1f, 1f);
+                Color to = Gold; to.a = 0.8f * (1f - tb) * (1f - tb) + 0.05f;
+                PlaceRing(outerPulse, ts + Vector2.one * ((6f + 8f * tb) * k), 1.5f * k, to);
+                return;
+            }
             float pad = 4f + 3f * pulse;
             float thick = 3.5f + 1.5f * pulse;
             float glowThick = thick + 7f + 6f * pulse;

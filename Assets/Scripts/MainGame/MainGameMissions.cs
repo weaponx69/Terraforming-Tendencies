@@ -559,6 +559,20 @@ namespace GameDevTV.RTS.MainGame
         public bool ageCrowdWarned;
         public bool ageBurialShown;
         public List<string> ageEventsAnnounced = new();
+        /// <summary>HGW-409 stage 9: quiet build-ups and the one quiet side mission open now.</summary>
+        public int quietKind;
+        public int quietId;
+        public int quietSite;
+        public double quietDeadlineYear;
+        public string quietPetitioner = "";
+        public int quietUsed;
+        public bool quietAnnounced;
+        public int quietLastRound;
+        public int quietLastPetition;
+        public float quietThawStrain;
+        public int quietThawUpkeep;
+        public float[] quietRoundBuild = new float[6];
+        public float[] quietPetitionBuild = new float[5];
     }
 
     [Serializable]

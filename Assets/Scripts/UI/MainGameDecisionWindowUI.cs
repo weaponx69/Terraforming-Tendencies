@@ -1968,13 +1968,29 @@ namespace GameDevTV.RTS.UI
             MainGameColony.GetRoundEventText(id, out string title, out string counter, out string body,
                 out string aLabel, out string aCap, out string bLabel, out string bCap);
 
+            string quietStatus = "", helps = "", reward = "", expiry = "";
+            bool quiet = !isPreviewMode && col != null && col.QuietSideCard(out helps, out reward, out expiry);
+            if (quiet)
+            {
+                body = body.Replace("arriving within hours", "building toward Mars") + "\n" + helps;
+                if (id == MainGameRoundEventId.ThawFoundations)
+                {
+                    title = col.QuietSideTitle().ToUpperInvariant();
+                    if (!col.GroundThawed) body = "The Ground Survey shows which buildings sit on permafrost that will soften. Piling them now keeps the colony's work running through the thaw.\n" + helps;
+                    col.ThawMissionOffer(out int n, out int total, out int cost);
+                    aLabel = $"PILE {n} FOUNDATION{(n == 1 ? "" : "S")} (-{cost} MAT)";
+                    aCap = (n < total ? $"Piles {n} of {total}, key buildings first" : $"Piles all {total}") + ", +4 Satisfaction.";
+                }
+                else aCap += $" Side mission: {reward}.";
+                quietStatus = $"Answer within {MainGameColony.FormatEventCountdown(entry.deadlineHoursLeft)} or {expiry}  ·  ";
+            }
             artImage.texture = LoadArt(id == MainGameRoundEventId.OrbitalSupplyWindow ? "event_art_colonists" : "event_art_dust_storm");
-            kickerText.text = "MARS ROUND EVENT";
+            kickerText.text = quiet ? "SIDE MISSION" : "MARS ROUND EVENT";
             titleText.text = MainGameUiText.SanitizeForTmp(title);
             siteText.text = MainGameUiText.SanitizeForTmp(siteName);
             bodyText.text = MainGameUiText.SanitizeForTmp(body);
             statusText.text = MainGameUiText.SanitizeForTmp(
-                $"Counter-building: {counter}  ·  Materials: {(col != null ? col.GetStock(MainGameResourceId.Minerals) : 42)}  ·  Satisfaction: {(col != null ? col.Satisfaction : 72)}  ·  Faith: {(col != null ? col.Faith : 68)}");
+                quietStatus + $"Counter-building: {counter}  ·  Materials: {(col != null ? col.GetStock(MainGameResourceId.Minerals) : 42)}  ·  Satisfaction: {(col != null ? col.Satisfaction : 72)}  ·  Faith: {(col != null ? col.Faith : 68)}");
 
             string aWhy = "";
             bool canA = isPreviewMode || col == null || col.CanAffordRoundEventChoiceA(id, out aWhy);
@@ -2357,6 +2373,13 @@ namespace GameDevTV.RTS.UI
             MainGameColony.GetPetitionText(id, petitioner, out string title, out string faction, out string body,
                 out string gLabel, out string gCap, out string cLabel, out string cCap, out string dLabel, out string dCap);
 
+            string quietStatus = "";
+            if (!isPreviewMode && col != null && col.QuietSideCard(out string helps, out string reward, out string expiry))
+            {
+                body += "\n" + helps;
+                gCap += $" Side mission: {reward}.";
+                quietStatus = $"Answer within {MainGameColony.FormatEventCountdown(entry.deadlineHoursLeft)} or {expiry}  ·  ";
+            }
             artImage.texture = LoadArt("event_art_colonists");
             kickerText.text = MainGameUiText.SanitizeForTmp(faction);
             titleText.text = MainGameUiText.SanitizeForTmp(title);
@@ -2364,7 +2387,7 @@ namespace GameDevTV.RTS.UI
             bodyText.text = MainGameUiText.SanitizeForTmp(body);
             string loyaltyStr = loyalty >= 0 ? $"+{loyalty}" : loyalty.ToString();
             statusText.text = MainGameUiText.SanitizeForTmp(
-                $"Petitioner: {petitioner}  ·  Crew Loyalty Shift: {loyaltyStr}  ·  Satisfaction: {(col != null ? col.Satisfaction : 74)}  ·  Faith: {(col != null ? col.Faith : 68)}");
+                quietStatus + $"Petitioner: {petitioner}  ·  Crew Loyalty Shift: {loyaltyStr}  ·  Satisfaction: {(col != null ? col.Satisfaction : 74)}  ·  Faith: {(col != null ? col.Faith : 68)}");
 
             string gWhy = "", cWhy = "";
             bool canGrant = isPreviewMode || col == null || col.CanAffordPetitionChoice(id, 0, out gWhy);

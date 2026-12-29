@@ -96,7 +96,7 @@ namespace GameDevTV.RTS.MainGame
                 TickPlanetCamps(log, camps);
                 if (camps.Count > 0) LastCampReport = "Planet camps: " + string.Join("; ", camps) + ".";
                 TickGeoscapeHazards(log);
-                // Thaw wear (TickCampGround) stays off Globe time: a 10% weekly break would stop long skips again and again.
+                // Thaw wear builds up quietly in AdvanceQuietSides (MainGameQuietSides.cs).
                 ApplyCampFlood(log);
             }
             WarnGeoscapeHazards();
@@ -738,8 +738,8 @@ namespace GameDevTV.RTS.MainGame
             }
         }
 
-        /// <summary>M88, M89 and M91 once a Globe day. Round events (M90, every 3 days) and petitions (M92, every 4 days)
-        /// stay off Globe time: each one stops the Globe and would flood long skips.</summary>
+        /// <summary>M88, M89 and M91 once a Globe day. Round events (M90) and petitions (M92)
+        /// build up quietly in AdvanceQuietSides (MainGameQuietSides.cs).</summary>
         void AdvanceGeoscapeComplaints()
         {
             if (ContractCancelled) return;

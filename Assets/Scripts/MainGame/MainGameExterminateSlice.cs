@@ -15,7 +15,8 @@ namespace GameDevTV.RTS.MainGame
         OrbitalSupplyWindow = 2,
         RivalTelemetryPing = 3,
         SubsurfaceTremor = 4,
-        SolarFlareWarning = 5
+        SolarFlareWarning = 5,
+        ThawFoundations = 6 // HGW-409 stage 9: pile foundations across the camp
     }
 
     /// <summary>M92: Post-Keep-Playing colonist petition deck.</summary>
@@ -355,6 +356,7 @@ namespace GameDevTV.RTS.MainGame
 
         void TickRoundEventTimer()
         {
+            if (AgeEventsOn) return; // HGW-409 stage 9: quiet build-ups on Globe time
             if (!RoundEventsEligible) return;
             // HGW-350: drop a pending Helios telemetry event saved from Age I so the round-event deck keeps rolling.
             if (!RivalRoundEventAllowed) { activeRoundEventId = 0; activeRoundEventSite = -1; }
@@ -390,6 +392,15 @@ namespace GameDevTV.RTS.MainGame
         {
             switch (id)
             {
+                case MainGameRoundEventId.ThawFoundations:
+                    title = "PILED FOUNDATIONS";
+                    counterBuilding = "Piled Foundations";
+                    body = "Softening ground is straining the camp's foundations. The crew has patched the small shifts, but the buildings that carry the colony's work need piled foundations.";
+                    choiceALabel = "PILE FOUNDATIONS";
+                    choiceACaption = "Piles the camp's foundations, +4 Satisfaction.";
+                    choiceBLabel = "LEAVE THEM UNPILED";
+                    choiceBCaption = "-3 Satisfaction.";
+                    break;
                 case MainGameRoundEventId.OrbitalSupplyWindow:
                     title = "ORBITAL SUPPLY WINDOW";
                     counterBuilding = "Depot / Solar Array";
@@ -445,6 +456,7 @@ namespace GameDevTV.RTS.MainGame
             MainGameRoundEventId.SubsurfaceTremor => 10,
             MainGameRoundEventId.SolarFlareWarning => 4,
             MainGameRoundEventId.DustCloggedIntake => 8,
+            MainGameRoundEventId.ThawFoundations => MainGameThawData.PileMaterials,
             _ => 0
         };
 
@@ -465,6 +477,7 @@ namespace GameDevTV.RTS.MainGame
 
         public bool ResolveRoundEvent(bool choiceA, int site, out string outcome)
         {
+            if (AgeEventsOn && !quietResolving && cardFlow.quietKind == (int)MainGameEventCardKind.RoundEvent) return ResolveQuietRound(choiceA, site, out outcome);
             var id = (MainGameRoundEventId)activeRoundEventId;
             if (id == MainGameRoundEventId.None) id = MainGameRoundEventId.DustCloggedIntake;
             activeRoundEventId = 0;
@@ -664,6 +677,7 @@ namespace GameDevTV.RTS.MainGame
 
         void TickPetitionTimer()
         {
+            if (AgeEventsOn) return; // HGW-409 stage 9: quiet build-ups on Globe time
             if (!PetitionsEligible) return;
             if (activePetitionId != 0) return;
 
@@ -800,6 +814,7 @@ namespace GameDevTV.RTS.MainGame
 
         public bool ResolveColonistPetition(int choice, int site, out string outcome)
         {
+            if (AgeEventsOn && !quietResolving && cardFlow.quietKind == (int)MainGameEventCardKind.ColonistPetition) return ResolveQuietPetition(choice, site, out outcome);
             var id = (MainGamePetitionId)activePetitionId;
             if (id == MainGamePetitionId.None) id = MainGamePetitionId.ExtraRestShift;
             string who = ActivePetitionerName;
@@ -914,7 +929,8 @@ namespace GameDevTV.RTS.MainGame
             int roundSite = EventSiteOrActive(activeRoundEventSite);
             int petitionSite = EventSiteOrActive(activePetitionSite);
 
-            if (activeRoundEventId != 0 && RoundEventsEligible && RivalRoundEventAllowed
+            if (AgeEventsOn) { SyncQuietSide(); QueueQuietSide(); }
+            else if (activeRoundEventId != 0 && RoundEventsEligible && RivalRoundEventAllowed
                 && !HasWindowOfKindAnywhere(MainGameEventCardKind.RoundEvent)
                 && !IsOnCooldown(roundSite, MainGameEventCardKind.RoundEvent))
             {
@@ -951,7 +967,7 @@ namespace GameDevTV.RTS.MainGame
                 });
             }
 
-            if (activePetitionId != 0 && PetitionsEligible
+            if (!AgeEventsOn && activePetitionId != 0 && PetitionsEligible
                 && !HasWindowOfKindAnywhere(MainGameEventCardKind.ColonistPetition)
                 && !IsOnCooldown(petitionSite, MainGameEventCardKind.ColonistPetition))
             {
@@ -970,6 +986,11 @@ namespace GameDevTV.RTS.MainGame
         bool ExterminateWindowValid(MainGameDecisionWindowEntry e)
         {
             if (e == null || !TerraformChapterActive || ContractCancelled) return false;
+            if (AgeEventsOn && IsQuietKind(e.Kind))
+            {
+                SyncQuietSide();
+                return cardFlow.quietKind == e.kind && e.hasDeadline;
+            }
             return e.Kind switch
             {
                 MainGameEventCardKind.RoundEvent => activeRoundEventId != 0 && RoundEventsEligible && RivalRoundEventAllowed,

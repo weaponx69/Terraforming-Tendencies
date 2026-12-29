@@ -61,6 +61,7 @@ namespace GameDevTV.RTS.UI
 
         const float BoxW = 680f;
         const float BoxH = 76f;
+        const float LineW = 456f;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         static void Boot()
@@ -155,7 +156,7 @@ namespace GameDevTV.RTS.UI
             lineText.color = new Color(0.95f, 0.97f, 1f, 1f);
             lineText.textWrappingMode = TextWrappingModes.Normal;
             lineText.enableAutoSizing = true; lineText.fontSizeMin = 11f; lineText.fontSizeMax = 16f;
-            Place(lineText.rectTransform, 14f, -26f, 470f, 48f);
+            Place(lineText.rectTransform, 14f, -26f, LineW, 48f);
 
             var bgo = new GameObject("Objective Action Button", typeof(RectTransform), typeof(Image), typeof(Button));
             bgo.transform.SetParent(box.transform, false);
@@ -164,7 +165,8 @@ namespace GameDevTV.RTS.UI
             actionBtn = bgo.GetComponent<Button>();
             actionBtn.targetGraphic = actionImg;
             actionBtn.onClick.AddListener(OnAction);
-            Place(bgo.GetComponent<RectTransform>(), BoxW - 190f, -28f, 178f, 44f);
+            // HGW-409 stage 9: sits clear of the phase labels above it, even with the guide frame around it.
+            Place(bgo.GetComponent<RectTransform>(), BoxW - 186f, -36f, 170f, 40f);
             actionLabel = MakeText(bgo.transform, "Label", 15f, TextAlignmentOptions.Center);
             var lrt = actionLabel.rectTransform;
             lrt.anchorMin = Vector2.zero; lrt.anchorMax = Vector2.one;
@@ -330,7 +332,7 @@ namespace GameDevTV.RTS.UI
             // HGW-408: the Globe has one Return to Camp button, which carries this action.
             if (MainGamePlanetMapUI.IsShowing && MainGamePlanetMapUI.CleanGlobe && (m.Act == Action.ReturnToCamp || m.Act == Action.CloseGlobe)) hasBtn = false;
             if (actionBtn.gameObject.activeSelf != hasBtn) actionBtn.gameObject.SetActive(hasBtn);
-            float lw = !hasBtn && MainGamePlanetMapUI.IsShowing && MainGamePlanetMapUI.CleanGlobe ? BoxW - 28f : 470f;
+            float lw = !hasBtn && MainGamePlanetMapUI.IsShowing && MainGamePlanetMapUI.CleanGlobe ? BoxW - 28f : LineW;
             if (!Mathf.Approximately(lineText.rectTransform.sizeDelta.x, lw)) lineText.rectTransform.sizeDelta = new Vector2(lw, 48f);
             if (hasBtn)
             {
@@ -349,19 +351,20 @@ namespace GameDevTV.RTS.UI
             if (on)
             {
                 bool btn = actionBtn.gameObject.activeSelf;
-                float w = btn ? 470f : BoxW - 28f;
+                float w = btn ? LineW : BoxW - 28f;
                 lineText.enableAutoSizing = false;
                 lineText.fontSize = 15f;
                 float need = lineText.GetPreferredValues(lineText.text, w, 0f).y + 4f;
                 float lh = Mathf.Clamp(need, 48f, 170f);
                 lineText.enableAutoSizing = true; lineText.fontSizeMax = 15f; lineText.fontSizeMin = 11f;
                 lineText.rectTransform.sizeDelta = new Vector2(w, lh);
-                h = 28f + lh;
+                h = Mathf.Max(28f + lh, btn ? 88f : 0f);
             }
             else
             {
                 lineText.fontSizeMax = 16f;
                 lineText.rectTransform.sizeDelta = new Vector2(lineText.rectTransform.sizeDelta.x, 48f);
+                if (actionBtn.gameObject.activeSelf) h = 88f;
             }
             if (!Mathf.Approximately(boxRt.sizeDelta.y, h)) boxRt.sizeDelta = new Vector2(BoxW, h);
         }

@@ -197,6 +197,7 @@ namespace GameDevTV.RTS.MainGame
             c.lastTerraformNote = LastTerraformNote ?? "";
             c.faith = Faith;
             ShareAcrossCamps(current.colony, c);
+            if (AgeEventsOn) c.petitionLoyaltyShift = petitionLoyaltyShift;
             ShareDecisionWindowsAcrossCamps(current.colony, c);
             ShareOutpostCrisesAcrossCamps(current.colony, c);
             ShareSiteAgeProblemsAcrossCamps(current.colony, c); // HGW-387

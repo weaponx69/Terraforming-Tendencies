@@ -689,13 +689,13 @@ namespace GameDevTV.RTS.MainGame
                             new StoryChoiceInfo
                             {
                                 Label = "GRANT SAFE PASSAGE & RECLAIM LEASES",
-                                Caption = "+20 Materials, +12 Satisfaction, +10 Faith, major permanent reduction in Helios claim speed.",
+                                Caption = "+20 Materials, +12 Satisfaction, +10 Faith, major permanent reduction in Helios claim speed." + HeliosBonusCaption,
                                 IsPrimary = true
                             },
                             new StoryChoiceInfo
                             {
                                 Label = "WELCOME DEFECTORS AS CITIZENS",
-                                Caption = "+14 Satisfaction, +10 Food, +15 loyalty everywhere, permanently slows Helios claims.",
+                                Caption = "+14 Satisfaction, +10 Food, +15 loyalty everywhere, permanently slows Helios claims." + HeliosBonusCaption,
                                 IsPrimary = false
                             }
                         }
@@ -985,6 +985,11 @@ namespace GameDevTV.RTS.MainGame
                         AdjustSiteRations(ActiveCampIndex, 10);
                         BoostAllLoyalty(15);
                         outcome = "Welcomed Helios enclave crews as Martian citizens (+14 Satisfaction, +15 loyalty everywhere).";
+                    }
+                    if (AgeEventsOn)
+                    {
+                        AddStock(MainGameResourceId.Minerals, MainGameQuietSideData.HeliosRewardMaterials);
+                        outcome += $" Reclaimed Helios stores add +{MainGameQuietSideData.HeliosRewardMaterials} Materials for the last projects.";
                     }
                     RecordChronicle("Helios", card.Title, outcome);
                     break;

@@ -550,7 +550,8 @@ namespace GameDevTV.RTS.MainGame
         string CrisisStopReason(MainGameDecisionWindowEntry e)
         {
             string name = SiteDisplayName(e.siteIndex);
-            string label = IsOutpostCrisis(e.Kind) ? OutpostCrisisTitle(e.Kind) : CrisisShortLabel(e.Kind);
+            string label = IsOutpostCrisis(e.Kind) ? OutpostCrisisTitle(e.Kind)
+                : AgeEventsOn && IsQuietKind(e.Kind) && cardFlow.quietKind == e.kind ? QuietSideTitle() : CrisisShortLabel(e.Kind);
             return $"[{name}] {label}";
         }
 

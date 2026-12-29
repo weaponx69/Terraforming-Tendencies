@@ -325,6 +325,7 @@ namespace GameDevTV.RTS.MainGame
             SetCooldown(e.siteIndex, e.Kind, ExpireCooldownHours);
             string site = string.IsNullOrEmpty(e.siteName) ? SiteDisplayName(e.siteIndex) : e.siteName;
 
+            if (AgeEventsOn && IsQuietKind(e.Kind)) { ExpireQuietSide(e); return; }
             if (AgeEventsOn && e.Kind == MainGameEventCardKind.RivalContest)
             {
                 if (activeRivalContestSector == e.tileIndex) activeRivalContestSector = -1;
