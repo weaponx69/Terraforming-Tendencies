@@ -134,7 +134,7 @@ namespace GameDevTV.RTS.MainGame
                 }
                 if (c.HasNextEra)
                     into.Add(new MainGameLongStepThreshold { Key = "pop", Value = c.planetaryPopExact, Target = MainGameEraData.EraMinPopulation(c.NextEra) });
-                if (!c.longStepCrowdWarned && c.DistrictHousingHere > 0)
+                if (!(AgeEventsOn ? c.cardFlow.ageCrowdWarned : c.longStepCrowdWarned) && c.DistrictHousingHere > 0)
                     into.Add(new MainGameLongStepThreshold { Key = "housing", Value = c.DistrictPopulationHere, Target = c.DistrictHousingHere + 1 });
             }
         }
@@ -491,11 +491,27 @@ namespace GameDevTV.RTS.MainGame
                 }
             }
 
+            if (AgeEventsOn)
+            {
+                double story = NextAgeStoryYear();
+                if (story > 0) YearAt(story, "story");
+                if (AgeEventBudgetOpen)
+                {
+                    double due = Math.Max(cardFlow.ageEventNextYear, AgeProgress >= cardFlow.ageEventNextShare ? 0 : AgeYearAt(cardFlow.ageEventNextShare));
+                    At(Math.Max(0.05, (due - CurrentYearExact) * 365.0 + 0.01), "side event");
+                }
+                if (CurrentEra >= MarsEra.AtmosphericDawn && rebellionSite < 0 && cardFlow.ageRebellions < MainGameAgeEventData.RebellionsPerAge)
+                    YearAt(AgeYearAt(0.4), "rebellion");
+                if (AgeCrowdPauseDue) At(0.05, "overcrowding");
+            }
+            else
+            {
             if (SovereigntyStage == 0) YearAt(MainGameWorksData.LandingYear + 20, "story");
             else if (SovereigntyStage == 1) YearAt(sovereigntyStage1Year + 45, "story");
             if (BiosphereStage == 1) YearAt(biosphereStage1Year + 35, "story");
             if (HeliosStage == 1) YearAt(heliosStage1Year + 40, "story");
             if (!longStepCrowdWarned && DistrictExpansionUnlocked && DistrictCrowdingLevel > 0) At(0.05, "overcrowding");
+            }
 
             // Rival claims stop at their warning.
             if (RivalClaimsEligible)
@@ -871,14 +887,20 @@ namespace GameDevTV.RTS.MainGame
                 return true;
             }
             int crowd = DistrictExpansionUnlocked ? DistrictCrowdingLevel : 0;
+            if (AgeEventsOn)
+            {
+                EnsureAgeEventBudget();
+                longStepCrowdWarned = cardFlow.ageCrowdWarned;
+            }
             if (crowd <= 0) longStepCrowdWarned = false;
             else if (!longStepCrowdWarned)
             {
                 longStepCrowdWarned = true;
+                if (AgeEventsOn) cardFlow.ageCrowdWarned = true;
                 evt = new MainGameGeoscapeEvent
                 {
                     Kind = MainGameGeoscapeEventKind.ColonyCrisis, Header = "OVERCROWDING",
-                    Title = "The colony needs more housing", Detail = DistrictWarningText(),
+                    Title = "The colony needs more housing", Detail = DistrictWarningText() + (AgeEventsOn ? " If you keep advancing, colony builders open districts themselves with Materials." : ""),
                     SectorIndex = ActiveCampIndex, ActionLabel = "Return to Camp"
                 };
                 return true;

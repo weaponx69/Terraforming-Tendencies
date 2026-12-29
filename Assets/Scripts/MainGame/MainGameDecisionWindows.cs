@@ -325,6 +325,14 @@ namespace GameDevTV.RTS.MainGame
             SetCooldown(e.siteIndex, e.Kind, ExpireCooldownHours);
             string site = string.IsNullOrEmpty(e.siteName) ? SiteDisplayName(e.siteIndex) : e.siteName;
 
+            if (AgeEventsOn && e.Kind == MainGameEventCardKind.RivalContest)
+            {
+                if (activeRivalContestSector == e.tileIndex) activeRivalContestSector = -1;
+                string left = $"[{e.siteName}] The rival contest ran out. The Helios claim stands.";
+                Note(left);
+                ToastAgeEventExpired(e, left);
+                return;
+            }
             if (IsOutpostCrisis(e.Kind))
             {
                 ExpireOutpostCrisis(e);
@@ -1232,6 +1240,7 @@ namespace GameDevTV.RTS.MainGame
         public static string FormatEventCountdown(float hours)
         {
             if (hours <= 0.5f) return "imminent";
+            if (hours >= 365f * 24f) return MainGameAgeEventData.Span(hours / 24f);
             if (hours < 24f)
             {
                 int h = Mathf.Max(1, Mathf.CeilToInt(hours));

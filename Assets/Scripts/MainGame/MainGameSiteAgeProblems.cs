@@ -164,6 +164,7 @@ namespace GameDevTV.RTS.MainGame
         public void EnsureSiteAgeProblems()
         {
             if (!TerraformChapterActive || ContractCancelled) return;
+            if (AgeEventsOn) { EnsureSiteTroubleSchedule(); return; }
             int era = Mathf.Clamp((int)CurrentEra, 0, 4);
             for (int i = 0; i < PlanetSectors.Count && i < MainGamePlanetData.Sectors.Length; i++)
             {
@@ -349,6 +350,7 @@ namespace GameDevTV.RTS.MainGame
         public static float NextCampTroubleReminderDays(MainGameSiteAgeProblemSave p)
         {
             if (p == null) return 0f;
+            if (AgeEventsOn) return 0f; // one stop when it opens; the pin and Objective Box carry the rest
             if (p.remainingDays > SiteTroubleCriticalDays) return SiteTroubleCriticalDays;
             return 0f; // HGW-409: one reminder is enough for a side mission
         }
@@ -425,7 +427,7 @@ namespace GameDevTV.RTS.MainGame
                 Kind = MainGameGeoscapeEventKind.SiteAgeProblem,
                 Header = "CAMP TROUBLE",
                 Title = $"{SiteDisplayName(p.siteIndex)}: {SiteAgeProblemTitle(p.problemId)}",
-                Detail = $"{SiteTroubleDaysLeft(p)} days left. If it is not fixed by then, {SiteTroubleMissCostText(p.age)}." + CampTroubleHelpsSuffix(),
+                Detail = $"{MainGameAgeEventData.Span(p.remainingDays)} left. If it is not fixed by then, {SiteTroubleMissCostText(p.age)}." + CampTroubleHelpsSuffix(),
                 SectorIndex = p.siteIndex,
                 ActionLabel = $"Drop into {SiteDisplayName(p.siteIndex)}"
             };
@@ -523,7 +525,7 @@ namespace GameDevTV.RTS.MainGame
 
         void ArmSiteTroubleDeadline(MainGameSiteAgeProblemSave p)
         {
-            p.totalDays = SiteTroubleDeadlineDays(p.age);
+            p.totalDays = AgeEventExpiryDays(SiteTroubleDeadlineDays(p.age));
             p.remainingDays = p.totalDays;
             p.deadlineSet = true;
             p.criticalWarned = false;
@@ -564,6 +566,7 @@ namespace GameDevTV.RTS.MainGame
                 if (p.resolved || p.pending) continue;
                 if (!p.deadlineSet || p.totalDays <= 0f) ArmSiteTroubleDeadline(p);
             }
+            if (AgeEventsOn) return;
             for (int i = 0; i < PlanetSectors.Count && i < MainGamePlanetData.Sectors.Length; i++)
             {
                 if (!PlanetSectors[i].Founded) continue;
@@ -586,7 +589,7 @@ namespace GameDevTV.RTS.MainGame
             p.troubleCardReminderDays = 0f;
             ArmSiteTroubleDeadline(p);
             BeginCampTroubleMission(p);
-            Note($"[{SiteDisplayName(p.siteIndex)}] Camp trouble: {SiteAgeProblemTitle(p.problemId)}. Fix it within {Mathf.CeilToInt(p.totalDays)} days or {SiteTroubleMissCostText(p.age)}.");
+            Note($"[{SiteDisplayName(p.siteIndex)}] Camp trouble: {SiteAgeProblemTitle(p.problemId)}. Fix it within {MainGameAgeEventData.Span(p.totalDays)} or {SiteTroubleMissCostText(p.age)}.");
         }
 
         void RaiseSiteTroubleEvent(int kind, MainGameSiteAgeProblemSave p)
@@ -608,6 +611,7 @@ namespace GameDevTV.RTS.MainGame
         public void AdvanceSiteTroubleDays(float days)
         {
             if (days <= 0f || !TerraformChapterActive || ContractCancelled) return;
+            if (AgeEventsOn) { if (!HasDueCampTroubleCard) AdvanceAgeEvents(days); return; }
             EnsureSiteAgeProblems();
             EnsureSiteTroubleSchedule();
             float left = days;
@@ -659,13 +663,21 @@ namespace GameDevTV.RTS.MainGame
         /// <summary>Whole days left before this active trouble cancels the contract.</summary>
         public int SiteTroubleDaysLeft(MainGameSiteAgeProblemSave p) => p == null ? 0 : Mathf.Max(0, Mathf.CeilToInt(p.remainingDays));
 
-        public bool SiteTroubleIsCritical(MainGameSiteAgeProblemSave p) => p != null && !p.pending && !p.resolved && p.remainingDays < 15f;
+        public bool SiteTroubleIsCritical(MainGameSiteAgeProblemSave p) => p != null && !p.pending && !p.resolved && p.remainingDays < (AgeEventsOn ? Math.Max(15f, p.totalDays * 0.15f) : 15f);
 
         /// <summary>Debug/verification: pop a scheduled trouble at a site right now (or schedule and pop one).</summary>
         public bool DebugPopSiteTrouble(int site)
         {
             if (site < 0 || site >= PlanetSectors.Count || !PlanetSectors[site].Founded) return false;
             if (ActiveSiteAgeProblem(site) != null) return true;
+            if (AgeEventsOn)
+            {
+                int era = Mathf.Clamp((int)CurrentEra, 0, 4);
+                var dbg = new MainGameSiteAgeProblemSave { siteIndex = site, age = era, problemId = SiteAgeProblemGroup(site) * 5 + era, wave = SiteTroubleWaveCount(site), pending = true };
+                siteAgeProblems.Add(dbg);
+                PopSiteTrouble(dbg);
+                return true;
+            }
             EnsureSiteTroubleSchedule();
             for (int k = 0; k < siteAgeProblems.Count; k++)
             {

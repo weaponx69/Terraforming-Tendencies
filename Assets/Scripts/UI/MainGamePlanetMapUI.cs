@@ -2504,6 +2504,12 @@ namespace GameDevTV.RTS.UI
             if (eventBanner != null) eventBanner.SetActive(false);
             if (clean && evt.ActionLabel == "Review Projects") { drawer = 1; Refresh(); return; }
             if (evt.ActionLabel == "Got It") { Refresh(); RefreshGeoscapeUi(Colony); return; }
+            if (evt.ActionLabel == "View Opportunity" && Colony != null && !string.IsNullOrEmpty(Colony.OpportunityAlertId))
+            {
+                SelectAnomaly(Colony.OpportunityAlertId);
+                RefreshGeoscapeUi(Colony);
+                return;
+            }
             if (evt.ActionLabel == "View Salvage" && Colony != null && Colony.ActiveSalvageOpportunity() is { } salvage)
             {
                 SelectAnomaly(salvage.id);
@@ -2802,7 +2808,7 @@ namespace GameDevTV.RTS.UI
                     else if (selA.isTimedOpportunity)
                     {
                         int expDays = Mathf.Max(1, Mathf.CeilToInt(selA.expiresDaysRemaining));
-                        anomalyHeaderText.text = MainGameUiText.SanitizeForTmp($"! TIMED OPPORTUNITY · EXPIRES IN {expDays} DAYS");
+                        anomalyHeaderText.text = MainGameUiText.SanitizeForTmp($"! TIMED OPPORTUNITY · EXPIRES IN {MainGameAgeEventData.Span(expDays).ToUpperInvariant()}");
                         anomalyHeaderText.color = new Color(1f, 0.44f, 0.40f, 1f);
                         anomalyTitleText.text = MainGameUiText.SanitizeForTmp(selA.name);
                         bool salvageSide = MainGameObjectiveBoxUI.AnomalyGivesIron(selA) && c.SideMissionActive("orbital_salvage");

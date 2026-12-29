@@ -3027,9 +3027,21 @@ Display only: awards, goal order, unlocks and research locks unchanged. Slice 2 
 - **Guidance and speed:** Age I guidance asks for enough GHG factories to reach −50°C in 80% of the time left and points to 100 yr/s. 100 yr/s is open from Age I and 1,000 yr/s from Age III. The Objective Box shows the new later-Age goals and the deadline.
 - **Globe:** seas are drawn at the actual share of Mars under water, and the sky color follows pressure toward 13 kPa.
 
+### Stage 6 built (HGW-409): per-Age event budgets and re-anchored timing
+- **Age progress:** event timing follows MainGameColony.AgeProgress in Assets/Scripts/MainGame/MainGameAgeEvents.cs. It is the larger of progress toward the current Age's planet gate and the share of two thirds of that Age's deadline that has passed, so it follows any change to the gates or deadlines.
+- **Per-Age budget:** each Age opens at most 6 non-critical events: 2 Camp Trouble, 2 outpost crises and 2 timed opportunities. They are spread across Age progress and also open during long steps. None open once the critical deadline is within its last 10%.
+- **Expirations:** each event stops Globe time once when it opens. Camp Trouble and outpost crises stay open for 5% of the Age's pace and opportunities for 8%. If one runs out, its cost applies with a notice and play goes on. An unanswered outpost raid or life-support emergency costs 5 Satisfaction and emergency-repair Materials. Critical mission expiry still loses the game.
+- **Story:** the chronicle beats fire at set points of Age progress: Sovereignty Charter in Age I; Biosphere Doctrine, the Helios Question and the Sovereignty follow-up through Age II; the Biosphere follow-up with outdoor plants in Age III or early Age IV; the Helios follow-up in Age IV.
+- **Rival:** Helios pushes one sector per Age, taking 45% of the Age's pace for a full claim, with one expiring rival contest card per Age.
+- **Rebellion:** at most one Martian Autonomy Rebellion per Age from Age III, after 40% Age progress.
+- **Overcrowding:** districts unlock at 60 people or in Age II. Overcrowding stops time once per Age; after that, colony builders open districts with Materials during long steps. Satisfaction drain stops at a floor.
+- **Other timers:** the burial complaint comes once per Age after Age I. Orbital Salvage Window and the burial side mission use the Age-scaled expirations.
+- **Timeline HUD skip row:** +10, +100 and +1,000 years, and +100, +1,000 and +10,000 from Age III. This row is hidden while the Globe loop is active.
+
 ### Still to build
+- Rework the planet model around DeBenedictis et al. 2025 (approved by Brian 2026-12-29).
 - A custom Oxygen Works visual, an ammonia import project, and updating the older automated tests that still expect the old planet meters.
-- Per-Age budgets and expirations for non-critical events; re-anchored story, rival and rebellion timing.
+- Smoother Globe sea edges.
 - Age II-V steps and guidance, then thaw wear, round events and petitions as quiet build-ups.
 
 ### The idea

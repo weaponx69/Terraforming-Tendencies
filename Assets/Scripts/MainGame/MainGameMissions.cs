@@ -252,7 +252,7 @@ namespace GameDevTV.RTS.MainGame
             if (MainGameRealisticPlanetData.Enabled)
             {
                 missionLegacyLoad = false;
-                if (m != null)
+                if (TerraformChapterActive && !ContractCancelled)
                 {
                     AdvanceLiveSideMissions(dtYears * MainGameWorksData.DaysPerYear);
                     AdvanceSideMissions(dtYears * MainGameWorksData.DaysPerYear, log);
@@ -352,7 +352,7 @@ namespace GameDevTV.RTS.MainGame
             {
                 var s = sideMissions[i];
                 var d = MainGameMissionData.SideById(s.id);
-                if (d == null || d.Era != CurrentEra) { sideMissions.RemoveAt(i); continue; }
+                if (d == null || (d.Era != CurrentEra && !(AgeEventsOn && s.id == "camp_trouble"))) { sideMissions.RemoveAt(i); continue; }
                 if (s.queued) continue;
                 s.daysLeft -= days;
                 if (s.daysLeft > 0f) continue;
@@ -392,7 +392,8 @@ namespace GameDevTV.RTS.MainGame
             {
                 if (s.queued) continue;
                 var d = MainGameMissionData.SideById(s.id);
-                if (d == null || s.daysLeft > Math.Max(10f, d.Days * 0.3f)) continue;
+                float near = AgeEventsOn ? Math.Max(10f, AgeEventExpiryDays(d.Days) * 0.3f) : Math.Max(10f, d.Days * 0.3f);
+                if (d == null || s.daysLeft > near) continue;
                 if (best == null || s.daysLeft < best.daysLeft) best = s;
             }
             return best != null ? SideMissionLine(best) : "";
@@ -468,6 +469,7 @@ namespace GameDevTV.RTS.MainGame
             missionAlertSerial = -1;
             cardFlow = new MainGameCardFlowSave();
             sideMissionAlert = default;
+            opportunityAlert = default;
             liveSideCheckDays = 0f;
         }
 
@@ -503,6 +505,7 @@ namespace GameDevTV.RTS.MainGame
                 cardFlow = JsonUtility.FromJson<MainGameCardFlowSave>(JsonUtility.ToJson(snap.cardFlow));
                 cardFlow.episodes ??= new List<MainGameCardEpisodeSave>();
                 cardFlow.missionReadyShown ??= new List<string>();
+                cardFlow.ageEventsAnnounced ??= new List<string>();
             }
             if (snap.sideMissions != null)
                 foreach (var s in snap.sideMissions)
@@ -525,6 +528,17 @@ namespace GameDevTV.RTS.MainGame
         public int shuttleHoldCamp;
         public List<MainGameCardEpisodeSave> episodes = new();
         public List<string> missionReadyShown = new();
+        /// <summary>HGW-409 stage 6: the Age (index + 1) this event budget belongs to.</summary>
+        public int ageEventEra;
+        public int ageEventsUsed;
+        public double ageEventNextYear;
+        public double ageEventNextShare;
+        public int ageRivalUsed;
+        public int ageRivalSector;
+        public int ageRebellions;
+        public bool ageCrowdWarned;
+        public bool ageBurialShown;
+        public List<string> ageEventsAnnounced = new();
     }
 
     [Serializable]
@@ -592,6 +606,7 @@ namespace GameDevTV.RTS.MainGame
         {
             var d = MainGameMissionData.SideById(id);
             if (d == null) return "";
+            if (AgeEventsOn && d.Era != CurrentEra) return RealisticMissionTitle(MainGameMissionData.For(CurrentEra));
             var step = MainGameMissionData.StepById(d.Era, d.HelpsStep);
             if (step != null && ActiveCampIndex == 0 && step.Done(this) && CriticalMission != null)
             {
@@ -603,7 +618,7 @@ namespace GameDevTV.RTS.MainGame
 
         public string SideMissionHelpsLine(string id)
         {
-            if (!AgeOneSideMissionsLive || MainGameMissionData.SideById(id) == null) return "";
+            if ((!AgeOneSideMissionsLive && !(AgeEventsOn && id == "camp_trouble" && TerraformChapterActive)) || MainGameMissionData.SideById(id) == null) return "";
             return $"Side mission · helps {SideMissionHelps(id)}";
         }
 
@@ -617,7 +632,7 @@ namespace GameDevTV.RTS.MainGame
 
         void BeginCampTroubleMission(MainGameSiteAgeProblemSave p)
         {
-            if (!AgeOneSideMissionsLive) return;
+            if (!AgeOneSideMissionsLive) { if (AgeEventsOn) AdoptSideMission("camp_trouble", p.remainingDays); return; }
             if (!TryBeginSideMission("camp_trouble", p.remainingDays)) AdoptSideMission("camp_trouble", p.remainingDays);
         }
 
@@ -671,21 +686,23 @@ namespace GameDevTV.RTS.MainGame
             bool roverKnown = Research != null && (Research.IsUnlocked(MainGameResearchId.PressurizedRover) || Research.Active == MainGameResearchId.PressurizedRover);
             if (!roverKnown && (regolith == null || !regolith.Done(this))) return;
             var o = TimedOpportunityPool[1];
-            if (!TryBeginSideMission("orbital_salvage", o.expireDays)) return;
+            if (AgeEventsOn && longStepSampling) return;
+            float life = AgeEventExpiryDays(o.expireDays, MainGameAgeEventData.OpportunityShare);
+            if (!TryBeginSideMission("orbital_salvage", life)) return;
             cardFlow.salvageOffered = true;
             string id = $"{o.key}_y{Math.Max(1, Year / 10)}";
             if (FindGlobeAnomaly(id) != null) id += "_m";
             globeAnomalies.Add(new MainGameGlobeAnomalySave
             {
                 id = id, sectorIndex = 0, type = (int)o.type, name = o.name, latDeg = o.lat, lonDeg = o.lon,
-                scanDaysTotal = o.scanDays, isTimedOpportunity = true, expiresDaysRemaining = o.expireDays, rewardSummary = o.reward
+                scanDaysTotal = o.scanDays, isTimedOpportunity = true, expiresDaysRemaining = life, rewardSummary = o.reward
             });
             sideMissionAlert = new MainGameGeoscapeEvent
             {
                 Kind = MainGameGeoscapeEventKind.Milestone,
                 Header = "SIDE MISSION",
                 Title = o.name,
-                Detail = $"{o.reward} for the {SideMissionHelps("orbital_salvage")}. Scan the ! pin within {o.expireDays:0} days.",
+                Detail = $"{o.reward} for the {SideMissionHelps("orbital_salvage")}. Scan the ! pin within {MainGameAgeEventData.Span(life)}.",
                 SectorIndex = -1,
                 ActionLabel = "View Salvage"
             };
@@ -696,12 +713,19 @@ namespace GameDevTV.RTS.MainGame
         /// <summary>Whether the burial complaint card may be queued now.</summary>
         bool BurialCardMayOpen()
         {
-            if (!AgeOneSideMissionsLive) return true;
+            if (!AgeOneSideMissionsLive)
+            {
+                if (!AgeEventsOn) return true;
+                EnsureAgeEventBudget();
+                if (cardFlow.ageBurialShown || longStepSampling) return false;
+                cardFlow.ageBurialShown = true;
+                return true;
+            }
             if (ActiveCampIndex != 0) return false;
             if (cardFlow.burialState == 3) return false;
             if (cardFlow.burialState == 2) return true; // the one follow-up after a promise
             if (cardFlow.burialState == 1) return false;
-            if (!TryBeginSideMission("regolith_burial", MainGameMissionData.SideById("regolith_burial").Days)) return false;
+            if (!TryBeginSideMission("regolith_burial", AgeEventExpiryDays(MainGameMissionData.SideById("regolith_burial").Days))) return false;
             cardFlow.burialState = 1;
             return true;
         }
@@ -719,7 +743,7 @@ namespace GameDevTV.RTS.MainGame
             {
                 cardFlow.burialState = 2;
                 var s = FindSideMission("regolith_burial");
-                if (s != null) s.daysLeft = BurialPromiseDays + BurialComplaintAfterDays + 2f;
+                if (s != null) s.daysLeft = AgeEventExpiryDays(BurialPromiseDays + BurialComplaintAfterDays + 2f);
                 return;
             }
             cardFlow.burialState = 1;
@@ -747,7 +771,16 @@ namespace GameDevTV.RTS.MainGame
 
         void AdvanceLiveSideMissions(float days)
         {
-            if (!AgeOneSideMissionsLive) return;
+            if (!AgeOneSideMissionsLive)
+            {
+                if (!AgeEventsOn) return;
+                var other = FindSideMission("camp_trouble");
+                if (other == null) return;
+                float most = 0f;
+                foreach (var p in siteAgeProblems) if (!p.resolved && !p.pending) most = Math.Max(most, p.remainingDays);
+                if (most <= 0f) EndSideMission("camp_trouble"); else other.daysLeft = most;
+                return;
+            }
             liveSideCheckDays += days;
             if (liveSideCheckDays < 0.25f) return;
             liveSideCheckDays = 0f;

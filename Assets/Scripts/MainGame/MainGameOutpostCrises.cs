@@ -71,6 +71,7 @@ namespace GameDevTV.RTS.MainGame
         internal void AdvanceOutpostCrisisHours(float dh)
         {
             if (dh <= 0f || ContractCancelled || !TerraformChapterActive) return;
+            if (AgeEventsOn) return; // opened by the per-Age event budget
             for (int i = 0; i < PlanetSectors.Count; i++)
             {
                 var s = PlanetSectors[i];
@@ -213,7 +214,7 @@ namespace GameDevTV.RTS.MainGame
                 siteIndex = site,
                 siteName = name,
                 hasDeadline = true,
-                deadlineHoursLeft = OutpostCrisisDeadlineHours,
+                deadlineHoursLeft = AgeEventExpiryDays(OutpostCrisisDeadlineHours / 24f) * 24f,
                 priority = 0,
                 createdWeek = Week
             });
@@ -474,6 +475,17 @@ namespace GameDevTV.RTS.MainGame
             string name = string.IsNullOrEmpty(e.siteName) ? SiteDisplayName(site) : e.siteName;
             var st = OutpostState(site);
             string outcome;
+            if (AgeEventsOn && e.Kind != MainGameEventCardKind.OutpostUnrest)
+            {
+                // A cost the player pays, without opening a second blocking card.
+                int cost = SiteTroubleMissCost((int)CurrentEra);
+                int paid = TrySpendMaterialsForSite(site, cost) ? cost : 0;
+                AdjustSiteSatisfaction(site, -5);
+                outcome = $"[{name}] {OutpostCrisisTitle(e.Kind)} went unanswered (-5 Satisfaction{(paid > 0 ? $", -{paid} Materials for emergency repairs" : "")}).";
+                Note(outcome);
+                ToastAgeEventExpired(e, outcome);
+                return;
+            }
             switch (e.Kind)
             {
                 case MainGameEventCardKind.OutpostRaid:
@@ -491,13 +503,14 @@ namespace GameDevTV.RTS.MainGame
                     break;
             }
             Note(outcome);
+            ToastAgeEventExpired(e, outcome);
         }
 
         /// <summary>Time Skip: true with a tagged reason when any founded camp has an open or queued crisis / situation.</summary>
         internal bool AnyCampCrisisPending(out string reason)
         {
             reason = "";
-            if (openDecisionWindow != null && (openDecisionWindow.IsCrisis || IsOutpostCrisis(openDecisionWindow.Kind)
+            if (openDecisionWindow != null && !AgeEventAlreadyAnnounced(openDecisionWindow) && (openDecisionWindow.IsCrisis || IsOutpostCrisis(openDecisionWindow.Kind)
                 || openDecisionWindow.Kind == MainGameEventCardKind.RoundEvent || openDecisionWindow.Kind == MainGameEventCardKind.RivalContest
                 || openDecisionWindow.Kind == MainGameEventCardKind.ColonistPetition
                 || openDecisionWindow.Kind == MainGameEventCardKind.MartianRebellion || openDecisionWindow.Kind == MainGameEventCardKind.RivalIntroduction
@@ -512,10 +525,10 @@ namespace GameDevTV.RTS.MainGame
                 foreach (var e in kv.Value)
                 {
                     if (e == null) continue;
-                    if (e.IsCrisis || IsOutpostCrisis(e.Kind) || e.Kind == MainGameEventCardKind.RoundEvent
+                    if (!AgeEventAlreadyAnnounced(e) && (e.IsCrisis || IsOutpostCrisis(e.Kind) || e.Kind == MainGameEventCardKind.RoundEvent
                         || e.Kind == MainGameEventCardKind.RivalContest || e.Kind == MainGameEventCardKind.ColonistPetition
                         || e.Kind == MainGameEventCardKind.MartianRebellion || e.Kind == MainGameEventCardKind.RivalIntroduction
-                        || e.Kind == MainGameEventCardKind.StoryTurningPoint)
+                        || e.Kind == MainGameEventCardKind.StoryTurningPoint))
                     {
                         reason = CrisisStopReason(e);
                         return true;

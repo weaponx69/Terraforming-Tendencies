@@ -944,7 +944,8 @@ namespace GameDevTV.RTS.MainGame
                     siteIndex = site,
                     siteName = planetSectors[activeRivalContestSector].Def.Name,
                     tileIndex = activeRivalContestSector,
-                    hasDeadline = false,
+                    hasDeadline = AgeEventsOn,
+                    deadlineHoursLeft = AgeEventsOn ? AgeEventExpiryDays(7f) * 24f : -1f,
                     priority = 1,
                     createdWeek = Week
                 });

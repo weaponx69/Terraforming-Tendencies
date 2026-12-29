@@ -109,6 +109,7 @@ namespace GameDevTV.RTS.MainGame
         /// </summary>
         public float RivalClaimPercentPerYear(int sector)
         {
+            if (AgeEventsOn) return AgeRivalClaimRate(sector);
             float remote, border;
             switch (CurrentEra)
             {
@@ -131,6 +132,17 @@ namespace GameDevTV.RTS.MainGame
         internal void AdvanceRivalClaimsYears(float dtYears)
         {
             if (!RivalClaimsEligible || dtYears <= 0f) return;
+            if (AgeEventsOn)
+            {
+                EnsureAgeEventBudget();
+                int push = RivalPushSector();
+                if (push < 0) return;
+                cardFlow.ageRivalSector = push;
+                float r = RivalClaimPercentPerYear(push) * EraOverdueRivalClaimMultiplier * ChronicleRivalClaimMultiplier;
+                rivalClaimProgress[push] = Mathf.Min(100f, rivalClaimProgress[push] + r * dtYears);
+                CheckRivalClaimWarnings(push);
+                return;
+            }
             for (int i = 1; i < planetSectors.Count && i < rivalClaimProgress.Length; i++)
             {
                 var s = planetSectors[i];
@@ -147,13 +159,13 @@ namespace GameDevTV.RTS.MainGame
             if (rivalClaimProgress[i] >= RivalClaimWarnThreshold && (rivalWarnedMask & (1 << i)) == 0)
             {
                 rivalWarnedMask |= 1 << i;
-                activeRivalContestSector = i;
+                if (!AgeEventsOn || TakeRivalContestBudget()) activeRivalContestSector = i;
                 Debug.Log($"[M91] Rival claim warning triggered for {s.Def.Name} ({rivalClaimProgress[i]:0}%).");
             }
             else if (rivalClaimProgress[i] >= 100f && (rivalLockedNotifiedMask & (1 << i)) == 0)
             {
                 rivalLockedNotifiedMask |= 1 << i;
-                if (WhyCannotContestSector(i).Length == 0)
+                if (WhyCannotContestSector(i).Length == 0 && (!AgeEventsOn || TakeRivalContestBudget()))
                     activeRivalContestSector = i;
                 Debug.Log($"[M91] Rival claim reached 100% for {s.Def.Name}.");
             }
@@ -282,7 +294,7 @@ namespace GameDevTV.RTS.MainGame
         {
             if (rebellionSite >= 0) return;                       // one rebellion at a time
             if (rebellionCooldownYears > 0f) return;
-            if (YearsSinceLanding < RebellionMinYearsAfterLanding) return;
+            if (AgeEventsOn ? !AgeRebellionAllowed() : YearsSinceLanding < RebellionMinYearsAfterLanding) return;
             if (CurrentEra < MarsEra.AtmosphericDawn) return;
             if (FoundedInhabitedCount() < 2) return;
             bool generations = BornOnMars > 0 || CurrentGeneration >= 3 || PlanetaryPopulation >= 1000;
@@ -297,6 +309,7 @@ namespace GameDevTV.RTS.MainGame
             rebellionRivalFomented = site != 0 && RivalActiveAnywhere() && SiteSatisfaction(site) >= 55
                 && ActiveGovernanceLaw != GovernanceLaw.CorporateMandate;
             rebellionCount++;
+            if (AgeEventsOn) cardFlow.ageRebellions++;
             rebellionProductionMult = 0.85f;   // strikes and slowdowns while the rebellion is unresolved
             rebellionProductionYearsLeft = 999f;
             string name = SiteDisplayName(site);

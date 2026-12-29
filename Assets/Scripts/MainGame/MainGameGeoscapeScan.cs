@@ -277,6 +277,7 @@ namespace GameDevTV.RTS.MainGame
 
         void EnsureTimedOpportunities()
         {
+            if (AgeEventsOn) return; // opened by the per-Age event budget
             int activeTimed = 0;
             for (int i = 0; i < globeAnomalies.Count; i++)
             {
@@ -406,6 +407,7 @@ namespace GameDevTV.RTS.MainGame
                     SectorIndex = ActiveCampIndex,
                     ActionLabel = "Go to Site"
                 };
+                AnnounceAgeEvent(ref pauseEvent);
                 return false;
             }
 
@@ -476,7 +478,12 @@ namespace GameDevTV.RTS.MainGame
             CheckTerraformMilestones(log);
             EnsureSiteAgeProblems();
             ClearSiteTroubleEvent();
-            if (longStepping)
+            if (AgeEventsOn)
+            {
+                AdvanceLongStepOutposts(stepYears * MainGameWorksData.HoursPerYear);
+                AdvanceAgeEvents(days);
+            }
+            else if (longStepping)
             {
                 AdvanceLongStepTrouble(days);
                 AdvanceLongStepOutposts(stepYears * MainGameWorksData.HoursPerYear * 0.035f);
@@ -494,8 +501,11 @@ namespace GameDevTV.RTS.MainGame
                 var opp = globeAnomalies[i];
                 if (opp == null || !opp.isTimedOpportunity || opp.completed || opp.expired) continue;
                 opp.expiresDaysRemaining -= days;
+                if (AgeEventsOn && activeGlobeScanId == opp.id) opp.expiresDaysRemaining = Mathf.Max(opp.expiresDaysRemaining, 0.01f);
                 if (opp.expiresDaysRemaining <= 0f)
                 {
+                    if (AgeEventsOn) QueueGeoscapeToast(new MainGameGeoscapeEvent { Kind = MainGameGeoscapeEventKind.Milestone, Header = "EXPIRED",
+                        Title = $"{opp.name} expired", Detail = opp.rewardSummary, SectorIndex = opp.sectorIndex, ActionLabel = "Continue" });
                     opp.expiresDaysRemaining = 0f;
                     opp.expired = true;
                     if (activeGlobeScanId == opp.id) activeGlobeScanId = "";
@@ -667,8 +677,8 @@ namespace GameDevTV.RTS.MainGame
                     Header = critical ? "TROUBLE DEADLINE CRITICAL" : "CAMP TROUBLE",
                     Title = $"{camp}: {trouble}{more}",
                     Detail = critical
-                        ? $"Only {left} days left, then {SiteTroubleMissCostText(troubleEvt.Age)}. Drop into {camp} and resolve it on site."
-                        : $"New trouble at {camp}. {left} days left, then {SiteTroubleMissCostText(troubleEvt.Age)}. Drop into {camp} and resolve it on site.",
+                        ? $"Only {MainGameAgeEventData.Span(left)} left, then {SiteTroubleMissCostText(troubleEvt.Age)}. Drop into {camp} and resolve it on site."
+                        : $"New trouble at {camp}. {MainGameAgeEventData.Span(left)} left, then {SiteTroubleMissCostText(troubleEvt.Age)}. Drop into {camp} and resolve it on site.",
                     SectorIndex = troubleEvt.Site,
                     ActionLabel = $"Drop into {camp}"
                 };
@@ -709,6 +719,7 @@ namespace GameDevTV.RTS.MainGame
                     SectorIndex = ActiveCampIndex,
                     ActionLabel = "Go to Site"
                 };
+                AnnounceAgeEvent(ref pauseEvent);
                 return true;
             }
 
@@ -775,7 +786,12 @@ namespace GameDevTV.RTS.MainGame
                 return true;
             }
 
-            if (TryTakeSideMissionAlert(out var sideAlert) && !longStepping)
+            if (TakeOpportunityAlert(out var oppAlert))
+            {
+                pauseEvent = oppAlert;
+                return true;
+            }
+            if (TryTakeSideMissionAlert(out var sideAlert) && (!longStepping || AgeEventsOn))
             {
                 pauseEvent = sideAlert;
                 return true;

@@ -901,14 +901,14 @@ namespace GameDevTV.RTS.UI
             string title = p != null ? MainGameColony.SiteAgeProblemTitle(p.problemId) : "Camp Trouble";
             bool dust = title.IndexOf("Dust", StringComparison.OrdinalIgnoreCase) >= 0;
             artImage.texture = LoadArt(dust ? "event_art_dust_storm" : "event_art_colonists");
-            kickerText.text = p != null && p.remainingDays <= MainGameColony.SiteTroubleCriticalDays
+            kickerText.text = p != null && (MainGameRealisticPlanetData.Enabled ? col != null && col.SiteTroubleIsCritical(p) : p.remainingDays <= MainGameColony.SiteTroubleCriticalDays)
                 ? "CAMP TROUBLE  ·  DEADLINE NEAR"
                 : "CAMP TROUBLE  ·  SIDE MISSION";
             titleText.text = MainGameUiText.SanitizeForTmp(title.ToUpperInvariant());
             siteText.text = MainGameUiText.SanitizeForTmp(siteName);
 
             int days = col != null && p != null ? col.SiteTroubleDaysLeft(p) : 0;
-            string left = days == 1 ? "1 day" : $"{days} days";
+            string left = MainGameAgeEventData.Span(days);
             bodyText.text = MainGameUiText.SanitizeForTmp(p != null
                 ? $"Commander, {camp} has trouble: {title}. {col.SiteAgeProblemDetail(p)}\n"
                   + $"Fix: {col.SiteAgeProblemFix(p)}\n"
@@ -2122,7 +2122,8 @@ namespace GameDevTV.RTS.UI
                 + "\n\n" + MainGameRivalFaction.DoctrineText
                 + (col != null ? "\n" + col.RivalEscalationLine() + "." : "");
             statusText.text = MainGameUiText.SanitizeForTmp(
-                $"Rival claim: {pct:0}%  ·  Contest cost: {mat} Materials, {faith} Faith" + (why.Length > 0 ? $"  ·  {why}" : ""));
+                $"Rival claim: {pct:0}%  ·  Contest cost: {mat} Materials, {faith} Faith" + (why.Length > 0 ? $"  ·  {why}" : "")
+                + (entry.hasDeadline ? "  ·  " + MainGameColony.FormatEventCountdown(entry.deadlineHoursLeft) + " left" : ""));
 
             choices.Add(new ChoiceSpec
             {

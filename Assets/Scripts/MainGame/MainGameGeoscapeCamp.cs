@@ -708,6 +708,7 @@ namespace GameDevTV.RTS.MainGame
             void Check(MainGameDecisionWindowEntry e)
             {
                 if (e == null || !e.hasDeadline || MainGameEarlyWarnings.IsEarlyWarning(e.Kind) || geoscapeCampAlert.HasEvent) return;
+                if (IsExpiringAgeEvent(e.Kind)) return;
                 if (e.deadlineHoursLeft - hours > 24f) return;
                 long key = CooldownKey(e.siteIndex, e.Kind);
                 if (!geoscapeDeadlinesWarned.Add(key)) return;

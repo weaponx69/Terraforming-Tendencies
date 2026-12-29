@@ -40,7 +40,7 @@ namespace GameDevTV.RTS.MainGame
                 if (!TerraformChapterActive || ContractCancelled) return false;
                 var s = ActiveDistrictSector();
                 if (s == null) return false;
-                return CurrentEra >= MarsEra.IndustrialOutposts || s.SettlementPopulation >= 60 || Year >= 2194;
+                return CurrentEra >= MarsEra.IndustrialOutposts || s.SettlementPopulation >= 60 || (!AgeEventsOn && Year >= 2194);
             }
         }
 
@@ -196,6 +196,8 @@ namespace GameDevTV.RTS.MainGame
             }
 
             int level = DistrictCrowdingLevel;
+            if (level > 0 && AgeEventsOn && AutoHouseDuringLongStep(log)) level = 0;
+            else if (level > 0 && AgeEventsOn) level = DistrictCrowdingLevel;
             if (level <= 0)
             {
                 districtDrainAccum = 0;
@@ -213,7 +215,7 @@ namespace GameDevTV.RTS.MainGame
             }
 
             if (LivingPlanetWon || Satisfaction <= 0) return;
-            if (longStepping || longStepSampling)
+            if (longStepping || longStepSampling || AgeEventsOn)
             {
                 // Long steps: overcrowding settles Satisfaction down to a floor instead of ending the run unseen.
                 districtDrainAccum += DistrictSatisfactionDrainPerYear * dtYears;

@@ -345,6 +345,7 @@ namespace GameDevTV.RTS.MainGame
 
         MainGameStoryEventId PickNextStoryEvent()
         {
+            if (AgeEventsOn) return PickAgeStoryEvent();
             // Arc 1: Earth Ties vs. Martian Sovereignty
             if (SovereigntyStage == 0 && (YearsSinceLanding >= 20.0 || CurrentEra >= MarsEra.IndustrialOutposts))
                 return MainGameStoryEventId.SovereigntyCharter;

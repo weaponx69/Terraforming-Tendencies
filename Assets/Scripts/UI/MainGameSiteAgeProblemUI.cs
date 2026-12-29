@@ -308,7 +308,7 @@ namespace GameDevTV.RTS.UI
                 badges[i].transform.SetAsLastSibling();
                 jumpButtons[i].transform.SetAsLastSibling();
                 int dLeft = c.SiteTroubleDaysLeft(p);
-                badgeTexts[i].text = MainGameUiText.SanitizeForTmp($"TROUBLE · {dLeft}d · {MainGameColony.SiteAgeProblemTitle(p.problemId).ToUpperInvariant()}");
+                badgeTexts[i].text = MainGameUiText.SanitizeForTmp($"TROUBLE · {MainGameAgeEventData.Short(dLeft)} · {MainGameColony.SiteAgeProblemTitle(p.problemId).ToUpperInvariant()}");
                 badgeTexts[i].color = c.SiteTroubleIsCritical(p) ? new Color(1f, 1f, 1f, 1f) : new Color(1f, 0.93f, 0.78f, 1f);
                 string here = i == c.ActiveCampIndex ? " (you are here)" : "";
                 jumpLabels[i].text = MainGameUiText.SanitizeForTmp($"Go to {c.SiteDisplayName(i)}{here}");
@@ -407,7 +407,7 @@ namespace GameDevTV.RTS.UI
                 int rLeft = c.SiteTroubleDaysLeft(rp);
                 bool rCrit = c.SiteTroubleIsCritical(rp);
                 bannerTitle.text = MainGameUiText.SanitizeForTmp($"SITE PROBLEM AT {name.ToUpperInvariant()} — {MainGameColony.SiteAgeProblemTitle(rp.problemId).ToUpperInvariant()}");
-                bannerSub.text = MainGameUiText.SanitizeForTmp($"Age {MainGameColony.AgeRoman(rp.age)} problem · {rLeft} days left, then {MainGameColony.SiteTroubleMissCostText(rp.age)} · go there and resolve it on site");
+                bannerSub.text = MainGameUiText.SanitizeForTmp($"Age {MainGameColony.AgeRoman(rp.age)} problem · {MainGameAgeEventData.Span(rLeft)} left, then {MainGameColony.SiteTroubleMissCostText(rp.age)} · go there and resolve it on site");
                 bannerSub.color = rCrit ? new Color(1f, 0.28f, 0.22f, 1f) : new Color(0.9f, 0.93f, 1f, 1f);
                 bannerGoLabel.text = MainGameUiText.SanitizeForTmp("GO TO " + name.ToUpperInvariant());
                 // Sit below the Cross-Site Crisis Alert Banner when that one is showing.
@@ -434,7 +434,7 @@ namespace GameDevTV.RTS.UI
                 onsiteTitle.text = MainGameUiText.SanitizeForTmp($"SITE PROBLEM — {name.ToUpperInvariant()}\nAGE {MainGameColony.AgeRoman(here.age)}: {MainGameColony.SiteAgeProblemTitle(here.problemId).ToUpperInvariant()}");
                 int hLeft = c.SiteTroubleDaysLeft(here);
                 string hCol = c.SiteTroubleIsCritical(here) ? "#FF3B30" : "#FFB347";
-                onsiteBody.text = MainGameUiText.SanitizeForTmp($"<color={hCol}><b>{hLeft} days left, then {MainGameColony.SiteTroubleMissCostText(here.age)}</b></color>\n{c.SiteAgeProblemDetail(here)}\n<color=#FFD67A>On-site fix:</color> {c.SiteAgeProblemFix(here)}");
+                onsiteBody.text = MainGameUiText.SanitizeForTmp($"<color={hCol}><b>{MainGameAgeEventData.Span(hLeft)} left, then {MainGameColony.SiteTroubleMissCostText(here.age)}</b></color>\n{c.SiteAgeProblemDetail(here)}\n<color=#FFD67A>On-site fix:</color> {c.SiteAgeProblemFix(here)}");
             }
             if (onsite.gameObject.activeSelf != showOnsite) onsite.gameObject.SetActive(showOnsite);
             LayoutOnsite();

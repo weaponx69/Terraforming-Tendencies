@@ -283,12 +283,17 @@ namespace GameDevTV.RTS.UI
             }
             if (!prologue && model.Mission)
             {
-                string side = c.UrgentSideMissionLine();
+                string side = MainGameRealisticPlanetData.Enabled ? c.ExpiringAgeEventLine() : "";
+                if (side.Length == 0) side = c.UrgentSideMissionLine();
                 if (side.Length > 0) model.Line += "\n" + side;
                 model.Line += "\n<size=85%><color=" + (c.CriticalDeadlineNear ? "#ff8a7a" : "#ffc73d") + ">" + c.CriticalMissionLine() + "</color></size>";
             }
             else if (!prologue && MainGameRealisticPlanetData.Enabled && c.CriticalDeadlineYear > 0)
+            {
+                string side = c.ExpiringAgeEventLine();
+                if (side.Length > 0 && !(model.Line ?? "").Contains("TROUBLE ·")) model.Line += "\n" + side;
                 model.Line += "\n<size=85%><color=" + (c.CriticalDeadlineNear ? "#ff8a7a" : "#ffc73d") + ">" + c.RealisticDeadlineLine() + "</color></size>";
+            }
             return model;
         }
 
@@ -622,6 +627,7 @@ namespace GameDevTV.RTS.UI
             {
                 var p = c.ActiveSiteAgeProblem(i);
                 if (p == null || !c.PlanetSectors[i].Founded) continue;
+                if (MainGameRealisticPlanetData.Enabled && !c.SiteTroubleIsCritical(p)) continue;
                 if (p.remainingDays < troubleDays) { troubleDays = p.remainingDays; troubleSite = i; }
             }
 
@@ -635,7 +641,7 @@ namespace GameDevTV.RTS.UI
             if (troubleSite >= 0)
             {
                 string camp = c.PlanetSectors[troubleSite].Def.Name;
-                m.Line += $"\nTROUBLE · {Mathf.Max(0, Mathf.CeilToInt(troubleDays))}d · {camp}";
+                m.Line += $"\nTROUBLE · {MainGameAgeEventData.Short(troubleDays)} · {camp}";
                 m.Act = Action.DropIntoCamp;
                 m.Sector = troubleSite;
                 m.Button = $"Drop into {camp}";

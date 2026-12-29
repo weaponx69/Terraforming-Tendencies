@@ -474,6 +474,18 @@ namespace GameDevTV.RTS.UI
                 ("+10 Yr", 10f, false, 56f),
                 ("Next Event", 0f, true, 76f),
             };
+            bool longRow = MainGameLongStepData.Enabled;
+            if (longRow)
+            {
+                cap.text = "YRS";
+                specs = new (string label, float yrs, bool nextEvent, float w)[]
+                {
+                    ("+10", 10f, false, 50f),
+                    ("+100", 100f, false, 50f),
+                    ("+1,000", 1000f, false, 56f),
+                    ("Next Event", 0f, true, 76f),
+                };
+            }
             float x = 48f;
             timeSkipButtons.Clear();
             foreach (var sp in specs)
@@ -510,10 +522,24 @@ namespace GameDevTV.RTS.UI
 
                 float yrs = sp.yrs;
                 bool ne = sp.nextEvent;
-                btn.onClick.AddListener(() => TriggerTimeSkip(yrs, ne));
+                int slot = timeSkipButtons.Count;
+                if (longRow && !ne)
+                {
+                    t.fontSizeMin = 8f;
+                    btn.onClick.AddListener(() => TriggerTimeSkip(TimelineSkipYears(slot), ne));
+                }
+                else btn.onClick.AddListener(() => TriggerTimeSkip(yrs, ne));
                 timeSkipButtons.Add(btn);
             }
             row.SetActive(false);
+        }
+
+        /// <summary>Skips that suit the Age: +10/+100/+1,000 years, and ten times that from Age III.</summary>
+        static float TimelineSkipYears(int slot)
+        {
+            var col = MainGameController.Instance != null ? MainGameController.Instance.Colony : null;
+            float scale = col != null && col.CurrentEra >= MarsEra.AtmosphericDawn ? 10f : 1f;
+            return 10f * Mathf.Pow(10f, slot) * scale;
         }
 
         void TriggerTimeSkip(float years, bool nextEvent)
@@ -680,7 +706,7 @@ namespace GameDevTV.RTS.UI
                         string camp = col.ActiveCamp != null ? col.ActiveCamp.Def.Name : "Colony";
                         string scanHint = scans > 0 ? $" · {scans} ? anomalies ready to scan on Mars Globe" : "";
                         buildModeStatusText.text = MainGameUiText.SanitizeForTmp(
-                            $"Year {col.Year} · Age {MainGameColony.AgeRoman((int)col.CurrentEra)} · {camp}{scanHint}");
+                            $"Year {MainGameLongStepData.YearText(col.Year)} · Age {MainGameColony.AgeRoman((int)col.CurrentEra)} · {camp}{scanHint}");
                     }
                     if (timeSkipRowRt != null && timeSkipRowRt.gameObject.activeSelf)
                         timeSkipRowRt.gameObject.SetActive(false);
@@ -703,6 +729,13 @@ namespace GameDevTV.RTS.UI
             bool can = col.CanTimeSkip(out _);
             foreach (var b in timeSkipButtons)
                 if (b != null) b.interactable = can;
+            if (MainGameLongStepData.Enabled)
+                for (int i = 0; i < 3 && i < timeSkipButtons.Count; i++)
+                {
+                    var lbl = timeSkipButtons[i] != null ? timeSkipButtons[i].GetComponentInChildren<TextMeshProUGUI>() : null;
+                    string want = "+" + TimelineSkipYears(i).ToString("N0");
+                    if (lbl != null && lbl.text != want) lbl.text = want;
+                }
         }
 
         void BuildTargetMarker()

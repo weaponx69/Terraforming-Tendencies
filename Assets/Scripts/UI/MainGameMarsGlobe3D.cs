@@ -929,7 +929,7 @@ namespace GameDevTV.RTS.UI
                     int daysLeft = Mathf.Max(1, Mathf.CeilToInt(a.expiresDaysRemaining));
                     pin.Rt.sizeDelta = CleanLayout ? new Vector2(84f, 40f) : new Vector2(54f, 28f);
                     pin.Glyph.fontSize = CleanLayout ? 19f : 13f;
-                    pin.Glyph.text = $"! {daysLeft}d";
+                    pin.Glyph.text = $"! {MainGameAgeEventData.Short(daysLeft)}";
                     if (isScanning)
                     {
                         pin.Bg.color = new Color(0.28f, 0.10f, 0.34f, 0.98f);
