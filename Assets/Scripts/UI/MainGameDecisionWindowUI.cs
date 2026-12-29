@@ -1609,7 +1609,7 @@ namespace GameDevTV.RTS.UI
                     else
                     {
                         bodyText.text = MainGameUiText.SanitizeForTmp(lead
-                            + "Scan the ? pin on the Globe to locate another subsurface ice deposit. Once the team marks it, a Water Ice Aquifer can be drilled beside it.");
+                            + "Scan the ? pin in Landing Basin on the Globe to locate another subsurface ice deposit. Once the team marks it, a Water Ice Aquifer can be drilled beside it.");
                         choices.Add(SurveyChoice(col));
                     }
                 }
@@ -1626,14 +1626,14 @@ namespace GameDevTV.RTS.UI
             siteText.text = MainGameUiText.SanitizeForTmp(siteName);
             float weeks = isPreviewMode || col == null ? 3f : col.DrinkingWaterRunwayWeeks();
             bodyText.text = MainGameUiText.SanitizeForTmp(
-                "Commander, the Deep-Core crew's ground readings picked up a new subsurface ice signature, and a new ? pin is now showing on the Globe.\n\n"
+                "Commander, the Deep-Core crew's ground readings picked up a new subsurface ice signature, and a new ? pin is now showing in Landing Basin on the Globe.\n\n"
                 + "Our water reserve is running low again. Scan that ? pin on the Globe to confirm the ice, so we can drill another Water Ice Aquifer before anyone goes thirsty.");
             statusText.text = MainGameUiText.SanitizeForTmp($"Water: {(col != null ? col.Water : 0)}  ·  Ice: {(col != null ? col.IceStock : 0)}  ·  About {weeks * 7f:0.#} days left");
             if (!isPreviewMode && col != null && col.NetDrinkingWaterDays() < 0f)
             {
                 titleText.text = "NEW ICE SIGNATURE FOUND";
                 bodyText.text = MainGameUiText.SanitizeForTmp(
-                    "Commander, the Deep-Core crew's ground readings picked up a new subsurface ice signature, and a new ? pin is now showing on the Globe.\n\n"
+                    "Commander, the Deep-Core crew's ground readings picked up a new subsurface ice signature, and a new ? pin is now showing in Landing Basin on the Globe.\n\n"
                     + "Our water holds for now, but the shuttle crew is coming. Scan that ? pin on the Globe to confirm the ice, so we can drill another Water Ice Aquifer before they land.");
                 statusText.text = MainGameUiText.SanitizeForTmp($"Water: {col.Water}  ·  Ice: {col.IceStock}  ·  Supply covers today's crew");
             }

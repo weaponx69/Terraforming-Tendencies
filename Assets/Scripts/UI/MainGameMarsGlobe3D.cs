@@ -866,6 +866,8 @@ namespace GameDevTV.RTS.UI
             {
                 var a = list[i];
                 if (a == null || !a.IsActiveOnGlobe) continue;
+                if (CleanLayout && (prologue || MainGameRegionScan.HidesGlobePin(c, a))) continue;
+                if (MainGameRegionScan.IsRegionScan(a)) continue;
                 Vector3 localPt = LatLonToLocal(a.latDeg, a.lonDeg);
                 Vector3 vp = localToView * localPt;
                 float facing = -vp.z - (1f / camDist);

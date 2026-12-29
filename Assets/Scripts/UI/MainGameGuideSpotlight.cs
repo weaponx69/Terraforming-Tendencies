@@ -293,7 +293,7 @@ namespace GameDevTV.RTS.UI
             : IsTimePaused() ? TimeBar(customCue) : default;
 
         static Target Globe(int what, string cue) => new Target { Kind = Kind.PrologueGlobe, Sector = what, CustomCue = cue };
-        const int GOpen = 0, GPin = 1, GAction = 2, GClose = 3, GEvent = 4, GResume = 5, GRun = 6;
+        const int GOpen = 0, GPin = 1, GAction = 2, GClose = 3, GEvent = 4, GResume = 5, GRun = 6, GRegion = 7;
 
         /// <summary>HGW-408: one Prologue control at a time across camp and Globe.</summary>
         static Target ChoosePrologueGlobe(MainGameColony c)
@@ -312,13 +312,16 @@ namespace GameDevTV.RTS.UI
                 if (ui.EventBannerVisible)
                 {
                     if (campJob || (ui.EventKind == MainGameGeoscapeEventKind.ScanComplete && !surveyCard)) return Globe(GEvent, "Return to Camp");
-                    if (surveyCard && !searching) return Globe(GResume, "Scan the next ?");
+                    if (surveyCard && !searching) return Globe(GResume, "Find the next ?");
                     return Globe(GResume, "Keep advancing time");
                 }
                 if (campJob) return Globe(GClose, "Return to Camp (M)");
                 if (searching && !wait) return Globe(GClose, "Return to Camp (M)");
                 if (survey != MainGamePrologueGlobe.Survey.None && !searching)
-                    return ui.PrologueSurveySelected ? Globe(GAction, "Press SCAN") : Globe(GPin, "Click the ? pin");
+                {
+                    if (!ui.RegionViewOpen) return Globe(GRegion, "Click Landing Basin to zoom in");
+                    return ui.PrologueSurveySelected ? Globe(GAction, "Press SCAN") : Globe(GPin, "Click a ?");
+                }
                 if (searching) return Globe(GAction, "Continue the scan");
                 if (wait || MainGamePrologueGlobe.WorkPending(c)) return Globe(GAction, "Advance Time");
                 return Globe(GClose, "Return to Camp (M)");
@@ -1018,7 +1021,11 @@ namespace GameDevTV.RTS.UI
                 {
                     if (!MainGamePlanetMapUI.IsShowing || MainGameResearchPickerUI.IsOpen) return null;
                     var rt = MainGamePlanetMapUI.Instance?.GuideGeoscapeActionButton;
-                    CurrentTargetLabel = rt != null ? "geoscape action" : "";
+                    string lbl = "geoscape action";
+                    var gc = MainGameController.Instance?.Colony;
+                    if (t.CardKey == "Pressurized Rover" && gc != null && MainGamePlanetMapUI.Instance != null)
+                        rt = MainGamePlanetMapUI.Instance.GuideIronScanTarget(gc, out lbl);
+                    CurrentTargetLabel = rt != null ? lbl : "";
                     return rt;
                 }
                 case Kind.PrologueGlobe:
@@ -1028,6 +1035,7 @@ namespace GameDevTV.RTS.UI
                     {
                         GOpen => ui?.GuideOpenButton,
                         GPin => ui?.GuideProloguePin ?? ui?.GuideGeoscapeActionButton,
+                        GRegion => ui?.GuideRegionEntry,
                         GAction => ui?.GuideGeoscapeActionButton,
                         GClose => ui?.GuideCloseButton,
                         GEvent => ui?.GuideEventPrimary,

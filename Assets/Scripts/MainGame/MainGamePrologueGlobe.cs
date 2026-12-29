@@ -68,6 +68,27 @@ namespace GameDevTV.RTS.MainGame
             owner = c;
             ExtraRequested = false;
             runningKind = Survey.None;
+            RunningTile = -1;
+            cachedTargetAt = -10f;
+        }
+
+        /// <summary>Tile the running survey was sent to (-1 when unknown, e.g. after a load).</summary>
+        public static int RunningTile { get; private set; } = -1;
+        static int cachedTarget = -1;
+        static float cachedTargetAt = -10f;
+        static Survey cachedTargetKind;
+
+        public static int CachedTargetTile()
+        {
+            var c = MainGameController.Instance?.Colony;
+            var k = c != null ? Current(c) : Survey.None;
+            if (k != cachedTargetKind || Time.unscaledTime < cachedTargetAt || Time.unscaledTime >= cachedTargetAt + 0.5f)
+            {
+                cachedTargetKind = k;
+                cachedTargetAt = Time.unscaledTime;
+                cachedTarget = k == Survey.None ? -1 : TargetTile();
+            }
+            return cachedTarget;
         }
 
         public static Survey Current(MainGameColony c)
@@ -191,6 +212,7 @@ namespace GameDevTV.RTS.MainGame
                         break;
                     }
             var kind = Current(c);
+            RunningTile = -1;
             mission.BeginFromCard(tiles, days);
             var scan = MainGameDroneScan.Instance;
             if (scan == null || !scan.AwaitingMarkPick)
@@ -199,9 +221,11 @@ namespace GameDevTV.RTS.MainGame
                 return false;
             }
             runningKind = kind == Survey.None ? Survey.Other : kind;
+            RunningTile = tile;
             if (!scan.SendTeamToGlobeTarget(tile))
             {
                 scan.SetScanMode(false);
+                RunningTile = -1;
                 why = "The Survey Team can't reach that site from camp.";
                 return false;
             }

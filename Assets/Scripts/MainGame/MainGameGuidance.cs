@@ -215,7 +215,7 @@ namespace GameDevTV.RTS.MainGame
             if (colony == null) return "";
             return colony.MainGameStep switch
             {
-                0 => "FIND ICE FIRST — open the Globe (M), click the ? pin and press SCAN.",
+                0 => "FIND ICE FIRST — open the Globe (M), click Landing Basin, pick a ? pin and press SCAN.",
                 1 => "Finish an Ice Aquifer that can reach ice.",
                 2 => colony.AsksForMaterialsMine()
                     ? "Deep-Core Mining Laser finished on a surveyed Minerals pad."
@@ -292,7 +292,7 @@ namespace GameDevTV.RTS.MainGame
             // HGW-195: the card header already reads "Mara Voss / FIRST: FIND ICE"; don't repeat it in the body.
             return
                 "No ice means no water and no air. The Atmosphere Processor and Ice Aquifer cards stay locked until you find ice.\n\n"
-                + "Open the Globe (M), click the ? pin and press SCAN to send out a Survey Team. "
+                + "Open the Globe (M), click Landing Basin, pick a ? pin and press SCAN to send out a Survey Team. "
                 + "For food: Click the Starship to open it, then click a glowing Hydroponics bay. Extra bunks are fitted the same way, not from these cards.";
         }
 
@@ -390,7 +390,7 @@ namespace GameDevTV.RTS.MainGame
             {
                 if (needMine)
                 {
-                    message = "Search complete — second ice stays locked until you finish a Deep-Core Mining Laser, then reach " + MainGameData.BedsGoal + " beds (Habitat Domes or Crew Quarters). If you're still looking for Minerals, scan another ? pin on the Globe.";
+                    message = "Search complete — second ice stays locked until you finish a Deep-Core Mining Laser, then reach " + MainGameData.BedsGoal + " beds (Habitat Domes or Crew Quarters). If you're still looking for Minerals, scan another ? pin in Landing Basin on the Globe.";
                     return true;
                 }
                 message = "Search complete — second ice stays locked until you have " + MainGameData.BedsGoal + " beds (Habitat Domes or Crew Quarters; have "

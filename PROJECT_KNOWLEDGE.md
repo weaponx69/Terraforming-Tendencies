@@ -2905,3 +2905,11 @@ Display only: awards, goal order, unlocks and research locks unchanged. Slice 2 
 - **Held cards:** early warnings and similar cards with nothing to do wait until there is an action; urgent ones show one clear dismiss.
 - **Working clicks:** build choices match cards by building and return to camp view first, Apply Best Power Route only shows when it will do something, failed choices report why, and the guide spotlight and site alerts stay off open cards. The Supply Drop panel hides unusable buttons.
 - **Not changed:** the Camp Trouble card, costs, balance numbers, timelines and research locks.
+
+### Regional scan view on the Globe (HGW-408 stage 3, approved, Brian 2026-12-29)
+- **Zoom into your region:** the active camp's region on the Globe shows how many ? it has. Clicking it zooms into a map of that camp's board, with the camp marked and one ? per hidden local deposit at its real position (neighbouring tiles of one deposit are grouped). BACK TO GLOBE returns; REGION ACTIONS opens the region's other actions.
+- **Scan one deposit:** clicking a ? and pressing the central SCAN runs a scan of that exact deposit. When it finishes, the ? becomes the deposit type and that deposit is revealed and buildable at camp. Scan lengths reuse the region's existing Globe scan lengths.
+- **Saves and other pins:** regional scans are stored as ordinary Globe scan records. Completed scans stay completed. An unfinished fixed scan of the active camp moves onto a matching hidden deposit, When no matching deposit is left, a fixed ice scan shows as its own ? near camp and adds its ice there; other fixed scans keep their Globe pin. Timed opportunities and unowned regions keep their Globe pins. Other owned camps keep their Globe pins until you go there; once you are at that camp, its regional map works the same way.
+- **Prologue:** uses the same regional view and shows the deposits the current step allows. The guide lights OPEN GLOBE, Landing Basin, a ?, SCAN and RETURN TO CAMP one at a time. Long Objective Box lines are trimmed.
+- **Age I Iron:** while no Iron deposit is known at this camp, the Iron guidance points into the regional view.
+- **Not changed:** timelines, rates, balance numbers, research locks and Prologue step order.

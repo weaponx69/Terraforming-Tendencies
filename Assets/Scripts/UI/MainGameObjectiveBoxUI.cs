@@ -270,6 +270,41 @@ namespace GameDevTV.RTS.UI
             if (!Mathf.Approximately(boxRt.sizeDelta.y, h)) boxRt.sizeDelta = new Vector2(BoxW, h);
         }
 
+        /// <summary>Keeps the Prologue Objective Box to its first instructions.</summary>
+        static string ShortPrologueLine(string line)
+        {
+            if (string.IsNullOrEmpty(line) || line.Length <= 150) return line;
+            int paren = line.IndexOf(" (", System.StringComparison.Ordinal);
+            while (paren > 0)
+            {
+                int end = -1, depth = 0;
+                for (int j = paren + 1; j < line.Length; j++)
+                {
+                    if (line[j] == '(') depth++;
+                    else if (line[j] == ')' && --depth == 0) { end = j; break; }
+                }
+                if (end < 0) break;
+                if (end - paren > 24)
+                {
+                    line = line.Remove(paren, end - paren + 1);
+                    if (paren < line.Length && line[paren] == ' ' && paren + 1 < line.Length && char.IsUpper(line[paren + 1])) line = line.Insert(paren, ".");
+                    else if (paren < line.Length && line[paren] == '\n') line = line.Insert(paren, ".");
+                }
+                paren = line.IndexOf(" (", end - paren > 24 ? paren : end, System.StringComparison.Ordinal);
+            }
+            if (line.Length <= 150) return line;
+            int cut = line.LastIndexOf(". ", 150, System.StringComparison.Ordinal);
+            if (cut < 50) cut = line.IndexOf(". ", 50, System.StringComparison.Ordinal);
+            if (cut > 0 && cut < line.Length - 2)
+            {
+                string head = line.Substring(0, cut + 1);
+                foreach (var tail in new[] { MainGameGuidance.RunTimeHint, "Press ADVANCE TIME.", "Time is running." })
+                    if (line.Contains(tail) && !head.Contains(tail)) return head + " " + tail;
+                return head;
+            }
+            return line;
+        }
+
         public static Model ComputePrologue(MainGameColony c, bool globe)
         {
             int step = c.MainGameStep;
@@ -292,7 +327,7 @@ namespace GameDevTV.RTS.UI
                 string adv = running ? "Time is running." : "Press ADVANCE TIME.";
                 line = line.Replace(MainGameGuidance.RunTimeHint, adv).Replace("open the Globe (M), ", "").Replace("Open the Globe (M), c", "C").Replace(" on the Globe (M)", "");
             }
-            m.Line = line;
+            m.Line = ShortPrologueLine(line);
             MainGameGuideSpotlight.PrologueNext(c, out string card, out bool toGlobe, out bool survey, out _);
             var map = MainGamePlanetMapUI.Instance;
             if (globe)
@@ -419,6 +454,7 @@ namespace GameDevTV.RTS.UI
             {
                 if (scanning) { m.Act = Action.None; m.Button = ""; }
                 else if (scan != null) { m.Act = Action.ContinueScan; m.Button = "Continue Scan"; }
+                else if (IronScanWanted(c)) { m.Act = Action.ScanAnomaly; m.Button = "Scan for Iron"; }
                 else if (FindIronAnomaly(c) != null) { m.Act = Action.ScanAnomaly; m.Button = "Scan ? Anomaly"; }
                 else if (CanGuideIronExtractor(c))
                 {
@@ -626,6 +662,7 @@ namespace GameDevTV.RTS.UI
             foreach (var a in c.GlobeAnomalies)
             {
                 if (a == null || a.completed || a.expired) continue;
+                if (MainGameRegionScan.HidesGlobePin(c, a)) continue;
                 int rank;
                 if (AnomalyGivesIron(a)) rank = 0;
                 else if (!a.isTimedOpportunity && a.AnomalyType == MainGameGlobeAnomalyType.OreVein) rank = 2;
@@ -636,10 +673,20 @@ namespace GameDevTV.RTS.UI
             return best;
         }
 
+        /// <summary>HGW-408 stage 3: point the player into the regional view while no Iron deposit is known here.</summary>
+        public static bool IronScanWanted(MainGameColony c)
+        {
+            if (c == null || !MainGamePlanetMapUI.CleanGlobe || !c.TerraformChapterActive) return false;
+            if (MainGameRegionScan.NearestHidden(c, MainGameRegionDepositKind.Iron) == null) return false;
+            return !MainGameRegionScan.AnyFound(c, MainGameRegionDepositKind.Iron) || !CanGuideIronExtractor(c);
+        }
+
         public static string IronGuideText(MainGameColony c)
         {
             int need = Mathf.Max(0, MainGameMobilityData.RoverIronCost - c.GetStock(MainGameResourceId.Iron));
             string prefix = $"Need {need} more Iron for Pressurized Rover — ";
+            if (IronScanWanted(c))
+                return prefix + "scan the ? sites in your region on the Globe to find Iron";
             if (AnomalyGivesIron(FindIronAnomaly(c)))
                 return prefix + "Scan Orbital Salvage ! (+40 Iron) or Advance Time";
             if (c.CountFinished(MainGameBuildingId.RegolithProcessor) > 0)

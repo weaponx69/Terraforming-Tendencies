@@ -524,6 +524,11 @@ namespace GameDevTV.RTS.MainGame
                     SectorIndex = completedScan.sectorIndex,
                     ActionLabel = secFounded ? $"Drop into {secName}" : $"Inspect {secName}"
                 };
+                if (MainGameRegionScan.IsRegionScan(completedScan))
+                {
+                    pauseEvent.Title = $"{completedScan.name} Found!";
+                    pauseEvent.Detail = $"Revealed in {secName}. It is ready to build on at camp.";
+                }
                 LastSkipNote = $"Scan complete: {completedScan.name} discovered in {secName}.";
                 return true;
             }
@@ -796,12 +801,14 @@ namespace GameDevTV.RTS.MainGame
 
         void UnlockAnomalyDepositOnActiveBoard(MainGameController ctrl, MainGameGlobeAnomalySave anomaly)
         {
+            if (MainGameRegionScan.IsRegionScan(anomaly)) { UnlockRegionDeposit(ctrl, anomaly); return; }
             var t = anomaly.AnomalyType;
             int homeTile = FindCommandPostTile();
 
             if (t == MainGameGlobeAnomalyType.SubsurfaceIceAquifer || t == MainGameGlobeAnomalyType.LavaTubeCavern)
             {
                 int iceTile = FindNearestUnrevealedIceTile(ctrl, homeTile);
+                if (iceTile < 0) iceTile = LegacyIceSite(anomaly);
                 if (iceTile < 0) iceTile = SeedRichIceDepositNearCamp(ctrl, homeTile);
                 if (iceTile >= 0)
                 {

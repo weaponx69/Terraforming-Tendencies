@@ -21,7 +21,7 @@ namespace GameDevTV.RTS.UI
         readonly Dictionary<string, int> pAlerts = new();
 
         public bool PrologueSurveySelected => selectedAnomalyId == MainGamePrologueGlobe.PinId;
-        public RectTransform GuideProloguePin => marsGlobe != null ? marsGlobe.AnomalyRect(MainGamePrologueGlobe.PinId) : null;
+        public RectTransform GuideProloguePin => GuideRegionPin;
         public RectTransform GuideEventPrimary => EventBannerVisible && eventPrimaryBtn != null ? (RectTransform)eventPrimaryBtn.transform : null;
         public RectTransform GuideEventResume => EventBannerVisible && eventResumeBtn != null ? (RectTransform)eventResumeBtn.transform : null;
         public MainGameGeoscapeEventKind EventKind => activeGeoscapeEvent.Kind;
@@ -39,17 +39,22 @@ namespace GameDevTV.RTS.UI
             surveyLaunching = false;
             activeGeoscapeEvent = default;
             if (eventBanner != null) eventBanner.SetActive(false);
+            HideRegionView();
             ResetCleanGlobe();
+            prologueTile = -1;
             selectedAnomalyId = MainGamePrologueGlobe.Scanning(c) ? MainGamePrologueGlobe.PinId : "";
             MainGameTimeLapse.Instance?.StopGlobeRun();
             marsGlobe?.FocusSector(0, true);
             MainGameCameraTeach.NoteGlobeOpened();
             RefreshPrologue(c);
             TickPrologueGlobe(c);
+            if (MainGamePrologueGlobe.Scanning(c)) OpenRegionView();
         }
 
         void ClosePrologue()
         {
+            HideRegionView();
+            prologueTile = -1;
             prologueMode = false;
             geoscapeScanning = false;
             surveyLaunching = false;
@@ -95,10 +100,27 @@ namespace GameDevTV.RTS.UI
             noteText.text = "";
             var kind = MainGamePrologueGlobe.Current(c);
             if (kind != MainGamePrologueGlobe.Survey.None && !MainGamePrologueGlobe.Searching
+                && MainGamePrologueGlobe.Wanted(c) != MainGamePrologueGlobe.Survey.None
+                && (!regionOpen || selectedAnomalyId != MainGamePrologueGlobe.PinId)
+                && MainGameRegionScan.PrologueAllowed(c).Count > 0)
+            {
+                if (!regionOpen) OpenRegionView();
+                else { noteText.text = "Pick a ? on the map first."; RefreshPrologue(c); }
+                return;
+            }
+            if (kind != MainGamePrologueGlobe.Survey.None && !MainGamePrologueGlobe.Searching
                 && (selectedAnomalyId == MainGamePrologueGlobe.PinId || MainGamePrologueGlobe.Wanted(c) != MainGamePrologueGlobe.Survey.None))
             {
+                if (!regionOpen) OpenRegionView();
+                var allowed = MainGameRegionScan.PrologueAllowed(c);
+                int tile = -1;
+                foreach (var d in allowed) if (prologueTile >= 0 && d.Has(prologueTile)) tile = prologueTile;
+                if (tile < 0 && allowed.Count > 0) tile = allowed[0].Tile;
+                // The step's own target stays the exact tile the survey flow has always used.
+                if (allowed.Count > 0 && allowed[0].Has(tile)) tile = MainGamePrologueGlobe.TargetTile();
+                prologueTile = tile;
                 selectedAnomalyId = MainGamePrologueGlobe.PinId;
-                if (!MainGamePrologueGlobe.StartSurvey(c, out string why))
+                if (!MainGamePrologueGlobe.StartSurvey(c, out string why, tile))
                 {
                     noteText.text = MainGameUiText.SanitizeForTmp(why);
                     RefreshPrologue(c);
@@ -267,9 +289,11 @@ namespace GameDevTV.RTS.UI
             {
                 Kind = kind, Header = header, Title = title, Detail = Clip(detail ?? ""), SectorIndex = 0, ActionLabel = "Return to Camp"
             };
+            MainGameRegionScan.Invalidate();
             ShowGeoscapeEventBanner(activeGeoscapeEvent);
+            if (regionOpen) RefreshRegionView(Colony);
             eventResumeBtnLabel.text = MainGamePrologueGlobe.Scanning(Colony) ? "Continue Scan"
-                : MainGamePrologueGlobe.Wanted(Colony) != MainGamePrologueGlobe.Survey.None ? "Scan" : "Keep Advancing";
+                : MainGamePrologueGlobe.Wanted(Colony) != MainGamePrologueGlobe.Survey.None ? "Find the ?" : "Keep Advancing";
             RefreshPrologue(Colony);
         }
 
@@ -288,7 +312,10 @@ namespace GameDevTV.RTS.UI
             if (geoscapeToast != null) geoscapeToast.SetActive(false);
             if (tiles.Count > 0)
             {
-                tiles[0].label.text = MainGameUiText.SanitizeForTmp($"<b>Landing Basin\n<size=75%><color=#8CFFA0>HOME · {c.Colonists} crew</color></size></b>");
+                int q = MainGameRegionScan.PrologueAllowed(c).Count;
+                tiles[0].label.text = MainGameUiText.SanitizeForTmp(q > 0
+                    ? $"<b>Landing Basin\n<size=80%><color=#FFC73D>{q} ?</color> <color=#8CFFA0>· HOME</color></size></b>"
+                    : $"<b>Landing Basin\n<size=75%><color=#8CFFA0>HOME · {c.Colonists} crew</color></size></b>");
                 tiles[0].bg.color = new Color(0.06f, 0.22f, 0.20f, 0.96f);
                 tiles[0].ring.effectColor = new Color(0.4f, 1f, 0.5f, 0.8f);
                 if (claimFrames.Count > 0) claimFrames[0].color = new Color(0f, 0f, 0f, 0f);
@@ -316,6 +343,8 @@ namespace GameDevTV.RTS.UI
             else
             {
                 geoscapeScanBtnLabel.text = searching ? "CONTINUE SCAN\n<size=55%>Time runs while scanning</size>"
+                    : canScan && !regionOpen ? "ZOOM INTO REGION\n<size=55%>Pick a ? to scan</size>"
+                    : canScan && selectedAnomalyId != MainGamePrologueGlobe.PinId ? "PICK A ?\n<size=55%>Then press SCAN</size>"
                     : canScan ? "SCAN\n<size=55%>Time runs while scanning</size>"
                     : "ADVANCE TIME\n<size=55%>Stops when something happens</size>";
                 geoscapeScanBtnImg.color = GGold;
@@ -328,7 +357,7 @@ namespace GameDevTV.RTS.UI
             }
 
             bool ev = activeGeoscapeEvent.HasEvent;
-            bool card = kind != MainGamePrologueGlobe.Survey.None && selectedAnomalyId == MainGamePrologueGlobe.PinId && !ev;
+            bool card = kind != MainGamePrologueGlobe.Survey.None && selectedAnomalyId == MainGamePrologueGlobe.PinId && !ev && regionOpen;
             anomalyCard.SetActive(card);
             if (card)
             {

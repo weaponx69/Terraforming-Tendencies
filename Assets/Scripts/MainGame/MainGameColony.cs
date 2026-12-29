@@ -990,7 +990,7 @@ namespace GameDevTV.RTS.MainGame
             {
                 case 0:
                     wantDrone = true;
-                    return "FIND ICE FIRST: open the Globe (M), click the ? pin and press SCAN to send a Survey Team"
+                    return "FIND ICE FIRST: open the Globe (M), click Landing Basin, pick a ? pin and press SCAN to send a Survey Team"
                         + $" (on foot: {MainGameSurveyMission.TripSummary(MainGameSurveyMission.DefaultTileBudget)})."
                         ;
                 case 1:
@@ -1016,7 +1016,7 @@ namespace GameDevTV.RTS.MainGame
                         if (!HasSurveyedMineralsDeposit())
                         {
                             wantDrone = true;
-                            return "Find the Minerals deposit: scan the ? pin on the Globe (M). Then place a Deep-Core Mining Laser on that pad.";
+                            return "Find the Minerals deposit: scan a ? pin in Landing Basin on the Globe (M). Then place a Deep-Core Mining Laser on that pad.";
                         }
                         return $"Build a Deep-Core Mining Laser on the Minerals pad ({MainGameData.MineMineralCost} materials, then about +{MainGameColony.PerDay(MainGameData.MineHarvestPerWeek)} materials a day).";
                     }
@@ -1079,7 +1079,7 @@ namespace GameDevTV.RTS.MainGame
                     if (!SecondIceObjectiveFound)
                     {
                         wantDrone = true;
-                        return "Find more ice: scan the ? pin on the Globe (M).";
+                        return "Find more ice: scan the ? pin in Landing Basin on the Globe (M).";
                     }
                     suggestBuild = MainGameBuildingId.Aquifer;
                     return "Build a second Ice Aquifer on a lit pad by the new ice (not the first deposit).";

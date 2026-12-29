@@ -229,6 +229,7 @@ namespace GameDevTV.RTS.UI
                 var pk = Keyboard.current;
                 if (pk != null && pk.mKey.wasPressedThisFrame && !PauseMenuUI.IsOpen && !MainMenuUI.IsOpen && !MainGameDecisionWindowUI.IsOpen) { Close(); return; }
                 UpdatePrologue(c);
+                if (prologueMode) TickRegionView(c);
                 return;
             }
             bool canOpen = MainGamePrologueGlobe.GlobeLoopActive(c);
@@ -271,6 +272,7 @@ namespace GameDevTV.RTS.UI
                     marsGlobe.Tick(c, selected);
                 }
                 else TickConvoyDots(c);
+                TickRegionView(c);
             }
             // t1484u: lower-right cluster bottom row stays aligned with the card bottoms as the timeline auto-hides/expands.
             if (openButton != null)
@@ -311,6 +313,8 @@ namespace GameDevTV.RTS.UI
             noteText.text = "";
             geoscapeScanning = false;
             Colony?.EnsureGlobeAnomalies();
+            HideRegionView();
+            if (clean) Colony?.AdoptLegacyRegionScans();
             ResetCleanGlobe();
             if (!clean && string.IsNullOrEmpty(selectedAnomalyId) && Colony != null)
             {
@@ -328,11 +332,14 @@ namespace GameDevTV.RTS.UI
                 marsGlobe.SetGeoscapeState(geoscapeScanning, GeoscapeSpeedMults[geoscapeSpeedIdx], selectedAnomalyId, Colony.ActiveGlobeScanId);
                 marsGlobe.Tick(Colony, selected);
             }
+            var running = Colony?.ActiveGlobeAnomaly;
+            if (clean && running != null && running.sectorIndex == Colony.ActiveCampIndex && MainGameRegionScan.ViewTile(Colony, running) >= 0) OpenRegionView();
         }
 
         public void Close()
         {
             if (!IsShowing) return;
+            HideRegionView();
             if (prologueMode) { ClosePrologue(); return; }
             geoscapeScanning = false;
             if (winPanel != null && winPanel.activeSelf) { winPanel.SetActive(false); if (winToggleLabel != null) winToggleLabel.text = "How to win"; }
@@ -357,6 +364,7 @@ namespace GameDevTV.RTS.UI
                 if (eventBanner != null) eventBanner.SetActive(false);
                 regionsTab.gameObject.SetActive(true); moreTab.gameObject.SetActive(true);
             }
+            HideRegionView();
             geoscapeScanning = false;
             activeGeoscapeEvent = default;
             bannerScanContext = false;
@@ -383,9 +391,23 @@ namespace GameDevTV.RTS.UI
             return true;
         }
 
+        void ClickSector(int index)
+        {
+            if (prologueMode) { if (index == 0 && !regionOpen) OpenRegionView(); return; }
+            if (clean && Colony != null && Colony.TerraformChapterActive && !Colony.ContractCancelled && index == Colony.ActiveCampIndex)
+            {
+                Colony.MarkSectorSurveyed(index);
+                noteText.text = "";
+                OpenRegionView();
+                return;
+            }
+            Select(index);
+        }
+
         void Select(int index)
         {
             if (prologueMode) return;
+            if (regionOpen) CloseRegionView();
             selected = index;
             OnCleanSelect();
             marsGlobe?.FocusSectorIfNeeded(index);
@@ -1638,7 +1660,7 @@ namespace GameDevTV.RTS.UI
                 frameImg.color = new Color(0f, 0f, 0f, 0f);
                 claimFrames.Add(frameImg);
                 var b = MakeButton(map.transform, "Sector " + def.Name, def.Name, new Vector2(0.5f, 0.5f), def.MapPos,
-                    new Vector2(290f, 104f), SpecialtyColor(def.Specialty), () => Select(idx), 19f, out var label);
+                    new Vector2(290f, 104f), SpecialtyColor(def.Specialty), () => ClickSector(idx), 19f, out var label);
                 var ring = b.gameObject.AddComponent<Outline>();
                 tiles.Add((b.GetComponent<Image>(), label, ring));
 
@@ -2311,12 +2333,23 @@ namespace GameDevTV.RTS.UI
             if (prologueMode)
             {
                 if (MainGamePrologueGlobe.Current(c) == MainGamePrologueGlobe.Survey.None) return;
-                selectedAnomalyId = MainGamePrologueGlobe.PinId;
+                if (!regionOpen) OpenRegionView();
+                var allowed = MainGameRegionScan.PrologueAllowed(c);
+                if (allowed.Count > 0) SelectRegionDeposit(allowed[0].Tile);
+                else selectedAnomalyId = MainGamePrologueGlobe.PinId;
                 RefreshPrologue(c);
                 return;
             }
             var a = c.FindGlobeAnomaly(id);
             if (a == null || !a.IsActiveOnGlobe) return;
+            if (clean && a.sectorIndex == c.ActiveCampIndex && MainGameRegionScan.ViewTile(c, a) >= 0)
+            {
+                if (!regionOpen) OpenRegionView();
+                selectedAnomalyId = a.id;
+                RefreshGeoscapeUi(c);
+                RefreshRegionView(c);
+                return;
+            }
             selectedAnomalyId = a.id;
             sectorCardOpen = false;
             selected = a.sectorIndex;
@@ -2382,6 +2415,7 @@ namespace GameDevTV.RTS.UI
             if (a == null) return;
             if (a.completed)
             {
+                if (MainGameRegionScan.IsRegionScan(a) && a.sectorIndex == c.ActiveCampIndex) { Close(); return; }
                 selected = a.sectorIndex;
                 GoToCamp();
                 return;
@@ -2463,6 +2497,7 @@ namespace GameDevTV.RTS.UI
                 // HGW-399: an expired camp trouble deadline runs the real Contract Cancelled end-of-run flow.
                 if (c.ContractCancelled)
                     MainGameController.Instance?.TryTriggerMainGameContractGameOver();
+                if (regionOpen) { MainGameRegionScan.Invalidate(); RefreshRegionView(c); }
                 Refresh();
                 RefreshGeoscapeUi(c);
                 return;
@@ -2478,6 +2513,7 @@ namespace GameDevTV.RTS.UI
         void ShowGeoscapeEventBanner(MainGameGeoscapeEvent evt)
         {
             if (eventBanner == null) return;
+            PlaceEventBanner(regionOpen);
             eventBanner.SetActive(true);
             eventBanner.transform.SetAsLastSibling();
             eventHeaderText.text = MainGameUiText.SanitizeForTmp($"{evt.Header} · TIME AUTO-PAUSED");
@@ -2535,6 +2571,7 @@ namespace GameDevTV.RTS.UI
             var c = Colony;
             if (c == null) return;
             c.EnsureGlobeAnomalies();
+            if (clean && (!MainGameObjectiveBoxUI.NeedsIronForRover(c) || MainGameObjectiveBoxUI.IronScanWanted(c)) && FocusRegionScan(c)) return;
             if (MainGameObjectiveBoxUI.NeedsIronForRover(c))
             {
                 var ironAnomaly = MainGameObjectiveBoxUI.FindIronAnomaly(c);
@@ -2549,6 +2586,7 @@ namespace GameDevTV.RTS.UI
             foreach (var a in c.GlobeAnomalies)
             {
                 if (a == null || a.completed || a.expired) continue;
+                if (clean && MainGameRegionScan.HidesGlobePin(c, a)) continue;
                 if (best == null) { best = a; continue; }
                 bool aHere = a.sectorIndex == c.ActiveCampIndex, bHere = best.sectorIndex == c.ActiveCampIndex;
                 if (aHere && !bHere) best = a;
@@ -2671,6 +2709,7 @@ namespace GameDevTV.RTS.UI
             if (eventBanner != null && activeGeoscapeEvent.HasEvent)
                 eventBanner.transform.SetAsLastSibling();
             RefreshCleanClock(c, selA);
+            RefreshRegionCard(c, selA);
         }
 
         public RectTransform GuideSectorTile(int index) =>
@@ -2911,7 +2950,7 @@ namespace GameDevTV.RTS.UI
             {
                 int idx = i;
                 var rb = GButton(regionsDrawer.transform, "Region Row " + i, "", new Vector2(0.5f, 1f), new Vector2(0f, -50f - i * 58f), new Vector2(392f, 52f), GBlue,
-                    () => { drawer = 0; marsGlobe?.FocusSector(idx); Select(idx); }, 17f, out var rl);
+                    () => { drawer = 0; marsGlobe?.FocusSector(idx); ClickSector(idx); }, 17f, out var rl);
                 rl.alignment = TextAlignmentOptions.MidlineLeft;
                 regionRows.Add((rb, rl));
             }
@@ -2975,6 +3014,11 @@ namespace GameDevTV.RTS.UI
                 string crisis = c.GetSiteCrisisMarker(i);
                 string line = s.Founded ? $"{name}\n<size=75%><color=#8CFFA0>{(s.IsHome ? "HOME" : "OUTPOST")} · {c.CampCrewCount(i)} crew</color></size>"
                     : s.TravelShiftsLeft > 0 ? $"{name} <size=75%>· ON THE WAY</size>" : name;
+                if (s.Founded && i == c.ActiveCampIndex)
+                {
+                    int q = MainGameRegionScan.HiddenCount(c);
+                    if (q > 0) line = $"{name}\n<size=80%><color=#FFC73D>{q} ?</color> <color=#8CFFA0>· {(s.IsHome ? "HOME" : "OUTPOST")}</color></size>";
+                }
                 if (!string.IsNullOrEmpty(crisis)) line += " <color=#FF7A6A>!</color>";
                 tiles[i].label.text = MainGameUiText.SanitizeForTmp($"<b>{line}</b>");
                 tiles[i].bg.color = s.Founded ? new Color(0.06f, 0.22f, 0.20f, 0.96f) : new Color(0.05f, 0.09f, 0.18f, 0.9f);
@@ -2986,6 +3030,7 @@ namespace GameDevTV.RTS.UI
                 {
                     string st = s.Founded ? (s.IsHome ? "Home camp" : "Outpost") : s.TravelShiftsLeft > 0 ? "Crew on the way"
                         : c.WhyCannotFoundCamp(i).Length == 0 ? "Ready to found" : c.FoundCampShortWhy(i);
+                    if (s.Founded && i == c.ActiveCampIndex) st += $" · {MainGameRegionScan.HiddenCount(c)} ?";
                     if (c.ActiveSiteAgeProblem(i) != null) st = "<color=#FF7A6A>TROUBLE</color>";
                     regionRows[i].t.text = MainGameUiText.SanitizeForTmp($"{s.Def.Name}\n<size=75%><color=#B8C8E0>{st}</color></size>");
                 }
@@ -3016,6 +3061,7 @@ namespace GameDevTV.RTS.UI
                     string crisis = c.GetSiteCrisisMarker(selected);
                     if (!string.IsNullOrEmpty(crisis)) body += $"\n<color=#FF7A6A>{crisis}</color>";
                     if (s.FloodShifts > 0) body += "\n<color=#f99>Flooded.</color>";
+                    if (!here) body += "\n<size=85%><color=#B8C8E0>Go to this camp to open its regional scan map.</color></size>";
                 }
                 else
                 {
@@ -3056,6 +3102,13 @@ namespace GameDevTV.RTS.UI
                 crt.anchoredPosition = new Vector2(-20f, h > 600f ? 40f : 120f);
                 float avail = ((RectTransform)panel.transform).rect.height - 260f;
                 crt.localScale = Vector3.one * Mathf.Min(1f, avail > 0f ? avail / h : 1f);
+                if (regionOpen)
+                {
+                    float room = ((RectTransform)panel.transform).rect.height - 320f;
+                    float sc = Mathf.Min(1f, room > 0f ? room / h : 1f);
+                    crt.localScale = Vector3.one * sc;
+                    crt.anchoredPosition = new Vector2(-20f, ((RectTransform)panel.transform).rect.height / 2f - 215f - h * sc / 2f);
+                }
             }
             if (crewPanel.activeSelf) crewPanel.transform.SetAsLastSibling();
 
@@ -3155,6 +3208,7 @@ namespace GameDevTV.RTS.UI
         {
             var tile = GuideSectorTile(index);
             if (!clean || tile == null) return tile;
+            if (RegionViewOpen) return GuideRegionBack;
             if (marsGlobe != null && marsGlobe.PinVisible(index)) return tile;
             if (drawer == 2 && index < regionRows.Count) return (RectTransform)regionRows[index].b.transform;
             return (RectTransform)regionsTab.transform;
