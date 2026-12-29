@@ -92,7 +92,7 @@ namespace GameDevTV.RTS.MainGame
                     return $"Right-click the Outpost Landing Pad and deploy the Inflatable Command Center ({MainGameOutpostHub.CommandCenterCost} Materials) to anchor this camp.";
                 case 2:
                     if (AnySite(c, IsGenerator))
-                        return "Waiting for crew to finish your power generator — hold Space to speed up time.";
+                        return "Waiting for crew to finish your power generator. " + MainGameGuidance.RunTimeHint;
                     return "Choose how to power this camp: place a Solar Array (steady sun), a Windmill (works in storms), or a Reactor (high output).";
                 case 3:
                 {
@@ -100,13 +100,13 @@ namespace GameDevTV.RTS.MainGame
                     for (int i = 0; i < c.Board.Tiles.Count; i++)
                         if (c.Board.Tiles[i].Building == MainGameBuildingId.CommandPost) { home = i; break; }
                     if (c.CableJobActive && c.CableJobTarget == home)
-                        return "Crew is laying the power cable to the Command Center — hold Space to speed up time.";
+                        return "Crew is laying the power cable to the Command Center. " + MainGameGuidance.RunTimeHint;
                     return "Right-click the Command Center and click Connect Power (or click Apply Best Power Route) to put the outpost on generator power.";
                 }
                 default:
                 {
                     if (HydroBuilding(c) || AnySite(c, id => id == MainGameBuildingId.Greenhouse))
-                        return "Crew is setting up your food source — hold Space to speed up time.";
+                        return "Crew is setting up your food source. " + MainGameGuidance.RunTimeHint;
                     foreach (var t in c.Board.Tiles)
                         if (t.Building == MainGameBuildingId.Greenhouse && !t.Broken && !c.IsPowered(t.Index))
                             return "Right-click your Solar Greenhouse and click Connect Power so crops can grow.";

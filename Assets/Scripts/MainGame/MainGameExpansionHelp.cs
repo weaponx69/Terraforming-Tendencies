@@ -28,7 +28,7 @@ namespace GameDevTV.RTS.MainGame
                     ? "build a Regolith Processor from your hand"
                     : "research Regolith Processing (Research card, after a Science Lab) to get the Regolith Processor card");
             }
-            sb.Append(". They add a little every game hour; hold Space to speed up time.");
+            sb.Append(". They add a little every game hour; hold Space or the timeline to run time.");
             return sb.ToString();
         }
 

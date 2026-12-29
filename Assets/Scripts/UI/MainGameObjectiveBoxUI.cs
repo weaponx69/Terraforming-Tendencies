@@ -646,6 +646,18 @@ namespace GameDevTV.RTS.UI
             return true;
         }
 
+        /// <summary>HGW-407 pass 3: the visible Open Research button, for the guide spotlight.</summary>
+        public static RectTransform GuideResearchButton
+        {
+            get
+            {
+                var i = Instance;
+                if (i == null || i.box == null || !i.box.activeInHierarchy || i.actionBtn == null) return null;
+                if (i.model.Act != Action.OpenResearch || !i.actionBtn.gameObject.activeInHierarchy) return null;
+                return (RectTransform)i.actionBtn.transform;
+            }
+        }
+
         public float CanvasScale => canvas != null ? canvas.scaleFactor : 1f;
 
         /// <summary>Verification: current rendered text.</summary>

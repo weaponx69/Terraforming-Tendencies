@@ -19,7 +19,7 @@ namespace GameDevTV.RTS.MainGame
                 sb.Append("To finish this step: ").AppendLine(colony.TerraformObjectiveText());
                 sb.AppendLine(colony.TerraformMetersLine());
                 colony.AppendExpansionGuide(sb); // Brian t718u-t720u
-                sb.AppendLine("Loop: keep the Atmosphere Processor and Windmills running, and let time pass (Space or 1x).");
+                sb.AppendLine("Loop: keep the Atmosphere Processor and Windmills running, and hold Space or the timeline to run time.");
                 sb.AppendLine();
                 return;
             }
@@ -38,21 +38,26 @@ namespace GameDevTV.RTS.MainGame
             string watch = WatchLine(colony);
             if (!string.IsNullOrEmpty(watch))
                 sb.AppendLine(watch);
-            sb.AppendLine("Loop: play a card → place on ground → let time run (Space or 1x) so builds & life-support tick.");
+            sb.AppendLine("Loop: play a card → place on ground → hold Space or the timeline to run time.");
             sb.AppendLine();
         }
+
+        /// <summary>HGW-407 pass 3: one wording for running and fast-forwarding time.</summary>
+        public const string RunTimeHint = "Hold Space or the timeline to run time.";
+        public const string FastForwardHint = "Fast-forward: click 1000x (key 4).";
 
         public static string ActionHint(MainGameColony colony, out MainGameBuildingId suggest, out bool wantDrone)
         {
             suggest = MainGameBuildingId.None;
             wantDrone = false;
-            if (colony == null) return "Play a card from the hand, click the ground, then let time run (Space or 1x).";
+            if (colony == null) return "Play a card from the hand, click the ground, then hold Space or the timeline to run time.";
 
             // Always lead with the single next prologue step, in the same words as the objective.
             string objective = colony.ObjectiveText(out suggest, out wantDrone);
             if (string.IsNullOrEmpty(objective)) return "";
             // HGW-407: early Age I says the same next step as the Objective Box.
             string ageOne = AgeOneLead(colony);
+            if (string.IsNullOrEmpty(ageOne) && colony.ActiveCampIndex == 0) ageOne = AgeOneResearchLead(colony);
             if (!string.IsNullOrEmpty(ageOne)) objective = ageOne;
             string lead = objective.StartsWith("DO THIS:", StringComparison.Ordinal)
                 ? objective
@@ -73,9 +78,15 @@ namespace GameDevTV.RTS.MainGame
             // Skip appending if power guidance already includes a Connect Power instruction so we never duplicate it.
             string ahead = colony.PowerAheadLine();
             if (!string.IsNullOrEmpty(ahead))
+            {
+                // HGW-407 pass 3: the advance warning replaces the passive "cables itself" notes.
+                if (extra.Contains("cord crew lays its cable on its own") || extra.Contains("the cord crew cables it"))
+                    extra = "";
                 extra += (extra.Contains("POWER: ") ? " " : " POWER: ") + ahead;
+            }
 
             string kilo = KilopowerDayOneLine(colony);
+            if (!string.IsNullOrEmpty(ahead) && kilo.Contains("is being set up")) kilo = "";
             if (!string.IsNullOrEmpty(kilo) && !extra.Contains("Connect Power"))
             {
                 // HGW-195: the POWER: lead is printed once, not again in front of the Kilopower day-1 line.
@@ -110,7 +121,7 @@ namespace GameDevTV.RTS.MainGame
             {
                 string left = colony.SecondAquiferProgressText() ?? "";
                 if (!lead.Contains(left))
-                    return lead + $" Run 10x/100x/1000x so work hours pass — {left} (pause freezes progress)." + extra;
+                    return lead + $" ({left})" + extra;
             }
 
             return lead + extra;
@@ -134,8 +145,8 @@ namespace GameDevTV.RTS.MainGame
             }
             foreach (var s in colony.Board.Sites)
                 if (s.Id == MainGameBuildingId.Kilopower)
-                    return "POWER: The Kilopower is being set up (" + MainGameData.BuildTimeText(MainGameBuildingId.Kilopower)
-                        + "). Once it is online, the cord crew cables it to the Starship.";
+                    return "POWER: Kilopower Unit being set up (" + MainGameData.BuildTimeText(MainGameBuildingId.Kilopower)
+                        + "); the cord crew cables it after.";
             if (!colony.KilopowerInCargo) return "";
             return "POWER: Day 1, deploy the Kilopower Unit from the cargo hold near the ship (at least 4 tiles from the ship and homes). "
                 + "Once it is online, the cord crew cables it to the Starship.";
@@ -153,6 +164,31 @@ namespace GameDevTV.RTS.MainGame
                 return "The Science Lab is being built. Advance time on the Globe (M) so the crew finishes it.";
             if (colony.CountStanding(MainGameBuildingId.ScienceLab) > 0) return "";
             return $"Build a Science Lab ({colony.BuildCostNote(MainGameBuildingId.ScienceLab)}) to start research.";
+        }
+
+        /// <summary>HGW-407 pass 3: the research step the Objective Box shows in Age I, or None.</summary>
+        public static MainGameResearchId AgeOneResearchStep(MainGameColony c)
+        {
+            if (c == null || !c.TerraformChapterActive || c.ContractCancelled || c.Research == null) return MainGameResearchId.None;
+            if (c.CurrentEra != MarsEra.FrontierLanding) return MainGameResearchId.None;
+            if (!c.IsBuiltOrBuilding(MainGameBuildingId.WasteRecycler)) return MainGameResearchId.None;
+            if (c.ScienceLabCount <= 0 && c.CountStanding(MainGameBuildingId.ScienceLab) <= 0) return MainGameResearchId.None;
+            if (!c.IsBuiltOrBuilding(MainGameBuildingId.RegolithProcessor))
+                return c.Research.IsUnlocked(MainGameResearchId.RegolithProcessing) ? MainGameResearchId.None : MainGameResearchId.RegolithProcessing;
+            if (c.Research.IsUnlocked(MainGameResearchId.PressurizedRover) && !c.HasRover && c.FoundedCampCount < 2) return MainGameResearchId.None;
+            bool ghg = c.ActiveGhgFactoryCount > 0 || c.GhgFactoryBuiltCount > 0 || c.GhgFactorySitesCount > 0;
+            if (!ghg && !c.Research.IsUnlocked(MainGameResearchId.GreenhouseGasFactories)) return MainGameResearchId.GreenhouseGasFactories;
+            return MainGameResearchId.None;
+        }
+
+        public static string AgeOneResearchLead(MainGameColony c)
+        {
+            var id = AgeOneResearchStep(c);
+            if (id == MainGameResearchId.None) return "";
+            string name = MainGameResearch.DisplayName(id);
+            return c.Research.Active == id
+                ? $"Researching {name}. The Science Lab is working; advance time on the Globe (M)."
+                : $"Research {name} in the Science Lab (Open Research).";
         }
 
         /// <summary>Ship fit-out with nobody on it: say why in the GUIDE box.</summary>
@@ -219,7 +255,7 @@ namespace GameDevTV.RTS.MainGame
             {
                 sb.Append("Second aquifer ")
                     .Append(colony.SecondAquiferProgressText() ?? "")
-                    .Append(" — crews build 08:00-17:00 (10x/100x/1000x). ");
+                    .Append(" — crews build 08:00-17:00. " + FastForwardHint + " ");
                 if (colony.Research != null
                     && !colony.Research.IsUnlocked(MainGameResearchId.FasterBuild)
                     && colony.Research.Active != MainGameResearchId.FasterBuild)
@@ -252,7 +288,7 @@ namespace GameDevTV.RTS.MainGame
             // HGW-195: the card header already reads "Mara Voss / FIRST: FIND ICE"; don't repeat it in the body.
             return
                 "No ice means no water and no air. The Atmosphere Processor and Ice Aquifer cards stay locked until you find ice.\n\n"
-                + "Play Survey Team, click a yellow ?, then unpause (Space or 1x) so the search can run. "
+                + "Play Survey Team, click a yellow ?, then hold Space or the timeline so the search can run. "
                 + "For food: Click the Starship to open it, then click a glowing Hydroponics bay. Extra bunks are fitted the same way, not from these cards.";
         }
 

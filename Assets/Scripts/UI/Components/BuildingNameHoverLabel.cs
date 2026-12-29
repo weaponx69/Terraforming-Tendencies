@@ -103,6 +103,16 @@ namespace GameDevTV.RTS.UI.Components
             order.Sort((a, b) => cam.WorldToScreenPoint(a.position).y.CompareTo(cam.WorldToScreenPoint(b.position).y));
             placedRects.Clear();
             bool hasCallout = MainGameGuideSpotlight.TryGetCalloutScreenRect(out Rect calloutRect);
+            bool hasFrame = MainGameGuideSpotlight.TryGetFrameScreenRect(out Rect frameRect);
+            if (hasFrame && hasCallout && frameRect.yMax >= calloutRect.yMin - 60f && frameRect.yMin <= calloutRect.yMax + 60f
+                && frameRect.xMax >= calloutRect.xMin && frameRect.xMin <= calloutRect.xMax)
+            {
+                frameRect = Rect.MinMaxRect(Mathf.Min(frameRect.xMin, calloutRect.xMin), Mathf.Min(frameRect.yMin, calloutRect.yMin),
+                    Mathf.Max(frameRect.xMax, calloutRect.xMax), Mathf.Max(frameRect.yMax, calloutRect.yMax));
+                hasCallout = false;
+            }
+            float sw = Screen.width, sh = Screen.height;
+            const float edge = 8f;
             foreach (var t in order)
             {
                 var p = plates[t];
@@ -125,26 +135,39 @@ namespace GameDevTV.RTS.UI.Components
                 float th = tb.size.y > 0f ? Mathf.Max(tb.size.y, p.Height * 0.8f) : p.Height;
                 float w = tw * px + 12f, h = th * px + 6f;
                 var r = new Rect(sp.x - w * 0.5f, sp.y - h * 0.5f, w, h);
-                float lift = 0f;
-                for (int pass = 0; pass < 6; pass++)
+                // HGW-407 pass 3: keep a visible label fully on screen and off the guide frame.
+                bool onScreen = sp.x >= -w * 0.5f && sp.x <= sw + w * 0.5f && sp.y >= 0f && sp.y <= sh;
+                if (onScreen)
+                {
+                    r.x = Mathf.Clamp(r.x, edge, Mathf.Max(edge, sw - w - edge));
+                    r.y = Mathf.Clamp(r.y, edge, Mathf.Max(edge, sh - h - edge));
+                }
+                for (int pass = 0; pass < 8; pass++)
                 {
                     bool moved = false;
                     foreach (var o in placedRects)
                     {
                         if (!r.Overlaps(o)) continue;
-                        float d = o.yMax - r.yMin + 1f;
-                        r.y += d; lift += d; moved = true;
+                        r.y = o.yMax + 1f; moved = true;
                     }
-                    if (hasCallout && r.Overlaps(calloutRect))
+                    if (hasCallout && r.Overlaps(calloutRect)) { r.y = calloutRect.yMax + 1f; moved = true; }
+                    if (hasFrame && r.Overlaps(frameRect))
                     {
-                        float d = calloutRect.yMax - r.yMin + 1f;
-                        r.y += d; lift += d; moved = true;
+                        // Step beside the frame when there is room, otherwise below it.
+                        float leftX = frameRect.xMin - w - 1f, rightX = frameRect.xMax + 1f;
+                        bool leftOk = leftX >= edge, rightOk = rightX + w <= sw - edge;
+                        if (leftOk && (!rightOk || r.center.x <= frameRect.center.x)) r.x = leftX;
+                        else if (rightOk) r.x = rightX;
+                        else r.y = frameRect.yMin - h - 1f;
+                        moved = true;
                     }
                     if (!moved) break;
                 }
+                if (onScreen && r.yMax > sh - edge) r.y = Mathf.Max(edge, sh - h - edge);
                 placedRects.Add(r);
-                if (lift > 0f)
-                    t.position += cam.transform.up * (lift / px * unit);
+                float dx = r.center.x - sp.x, dy = r.center.y - sp.y;
+                if (Mathf.Abs(dx) > 0.01f || Mathf.Abs(dy) > 0.01f)
+                    t.position += (cam.transform.right * dx + cam.transform.up * dy) * (unit / px);
             }
         }
         private const float MainGameLabelFontSize = 10f;

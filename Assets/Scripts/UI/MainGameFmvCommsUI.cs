@@ -159,6 +159,7 @@ namespace GameDevTV.RTS.UI
             // Fallback when loopPointReached is missed: the clip stopped on its own after it started.
             if (!captionOnly && started && endAt < 0f && vp != null && !vp.isPlaying && !vp.isPaused) endAt = Time.unscaledTime + EndLinger;
             if (endAt > 0f && Time.unscaledTime >= endAt) Finish();
+            if (!captionOnly && started && vp != null && view != null && view.texture != rt && vp.frame > 0) view.texture = rt;
             ApplyVolume(); // follows the pause-menu SFX slider while a clip plays
             if (liveDot != null) liveDot.alpha = 0.45f + 0.55f * Mathf.Abs(Mathf.Sin(Time.unscaledTime * 3f));
         }
@@ -171,9 +172,18 @@ namespace GameDevTV.RTS.UI
             float top = def;
             var parent = panelRt.parent as RectTransform;
             if (parent != null && MainGameObjectiveBoxUI.TryGetVisibleBounds(out Vector3 bl, out _))
-                top = Mathf.Min(def, parent.InverseTransformPoint(bl).y - parent.rect.yMax - 12f);
+            {
+                float scale = parent.lossyScale.y > 0.0001f ? parent.lossyScale.y : 1f;
+                float fromTop = (Screen.height - bl.y) / scale;
+                top = Mathf.Min(def, -fromTop - 12f);
+            }
             if (Mathf.Abs(panelRt.anchoredPosition.y - top) > 0.01f)
                 panelRt.anchoredPosition = new Vector2(panelRt.anchoredPosition.x, top);
+        }
+
+        void LateUpdate()
+        {
+            if (panelRt != null && panelRt.gameObject.activeSelf) LayoutPanel();
         }
 
         public static bool TryGetPanelBottom(out Vector3 bottomLeft)
@@ -226,6 +236,8 @@ namespace GameDevTV.RTS.UI
                 // PK item 52: the Terraforming chapter starts after Earth Independence / Keep Playing.
                 case MainGameFmvBriefingData.WarmingMars:
                     // HGW-407: play once the Science Lab stands, so it doesn't talk over the Waste Recycler / Science Lab steps.
+                    // HGW-407 pass 3: wait until the Objective Box reaches the Greenhouse Gas Factory step.
+                    if (col.CurrentEra == MarsEra.FrontierLanding && !col.IsBuiltOrBuilding(MainGameBuildingId.RegolithProcessor)) return false;
                     return col.TerraformChapterActive && (col.ScienceLabCount > 0 || col.CurrentEra != MarsEra.FrontierLanding);
             }
             return false;
@@ -280,11 +292,19 @@ namespace GameDevTV.RTS.UI
             endAt = -1f;
             prepareDeadline = Time.unscaledTime + PrepareTimeout;
             ClearTexture();
-            caption.text = MainGameUiText.SanitizeForTmp(b.Caption);
+            caption.text = MainGameUiText.SanitizeForTmp(CaptionFor(b));
             offline.gameObject.SetActive(false);
             panelRt.gameObject.SetActive(true);
+            LayoutPanel();
             ApplyMute();
             vp.Stop();
+            // HGW-407 pass 3: the recorded Science Lab line names Sabatier fuel; while the Objective Box asks for
+            // another research step, show the matching caption over the speaker portrait instead.
+            if (b.Id == MainGameFmvBriefingData.ScienceLabResearch && CaptionFor(b) != b.Caption)
+            {
+                GoCaptionOnly();
+                return;
+            }
             vp.url = UrlFor(b);
             vp.Prepare();
         }
@@ -316,7 +336,8 @@ namespace GameDevTV.RTS.UI
             prepareDeadline = -1f;
             if (vp != null) vp.Stop();
             ClearTexture();
-            offline.gameObject.SetActive(true);
+            ShowPoster();
+            offline.gameObject.SetActive(poster == null);
             endAt = Time.unscaledTime + CaptionOnlySeconds;
         }
 
@@ -361,6 +382,24 @@ namespace GameDevTV.RTS.UI
             if (vp.audioOutputMode == VideoAudioOutputMode.Direct && vp.controlledAudioTrackCount > 0) vp.SetDirectAudioVolume(0, vol);
         }
 
+        Texture2D poster;
+
+        static string CaptionFor(MainGameFmvBriefingData.Briefing b)
+        {
+            if (b.Id != MainGameFmvBriefingData.ScienceLabResearch) return b.Caption;
+            var col = MainGameController.Instance != null ? MainGameController.Instance.Colony : null;
+            var step = MainGameGuidance.AgeOneResearchStep(col);
+            if (step == MainGameResearchId.None) return b.Caption;
+            string name = MainGameResearch.DisplayName(step);
+            return $"The Science Lab is online. Open Research and start {name} to grow this colony.";
+        }
+
+        void ShowPoster()
+        {
+            if (poster == null) poster = Resources.Load<Texture2D>("UI/comms_portrait");
+            if (view != null && poster != null) view.texture = poster;
+        }
+
         void ClearTexture()
         {
             if (rt == null) return;
@@ -368,6 +407,7 @@ namespace GameDevTV.RTS.UI
             RenderTexture.active = rt;
             GL.Clear(true, true, new Color(0.02f, 0.04f, 0.08f, 1f));
             RenderTexture.active = prev;
+            ShowPoster(); // HGW-407 pass 3: never a blank portrait while the clip loads
         }
 
         // ── Build ────────────────────────────────────────────────────────

@@ -994,8 +994,8 @@ namespace GameDevTV.RTS.UI
             currentEntry = entry;
             if (entry.Kind == MainGameEventCardKind.CampTrouble)
                 MainGamePlanetMapUI.Instance?.PauseGeoscapeForCampTroubleCard();
-            RefreshOpenWindow(col, entry);
             modalRoot.SetActive(true);
+            RefreshOpenWindow(col, entry);
             HoldClock();
         }
 
@@ -1670,6 +1670,36 @@ namespace GameDevTV.RTS.UI
             string kiloReason = "";
             if (!isPreviewMode && col != null && !canKilopower)
                 col.CanStartBuildingCardFromEvent(MainGameBuildingId.Kilopower, "Kilopower", out kiloReason);
+
+            // HGW-407 pass 3: a covered grid gets a calm ready choice first and no power-fix push.
+            if (stormKw >= demandKw)
+            {
+                kickerText.text = "STORM WATCH";
+                bodyText.text = MainGameUiText.SanitizeForTmp(
+                    "Commander, a planetary dust front is rolling across the basin. Solar arrays will go dark, but our storm-proof power covers the camp.\n\n"
+                    + "The crew is ready to ride it out.");
+                choices.Add(new ChoiceSpec
+                {
+                    Label = "READY FOR THE STORM: RIDE IT OUT",
+                    Caption = "Closes this card. Your storm-proof power covers the camp.",
+                    Interactable = true,
+                    IsPrimary = true,
+                    OnClick = () =>
+                    {
+                        col?.CompleteOpenDecisionWindow(deferred: true);
+                        CloseModal(releaseClock: true);
+                    }
+                });
+                if (canKilopower)
+                    choices.Add(new ChoiceSpec
+                    {
+                        Label = "ADD A SPARE KILOPOWER UNIT",
+                        Caption = "Optional: selects the Kilopower Unit card (+10 kW spare).",
+                        Interactable = true,
+                        OnClick = () => ExecuteCardChoice(col, "Kilopower", "Kilopower Unit")
+                    });
+                return;
+            }
 
             AddBestPowerRouteChoice(col, choices);
 
@@ -2476,11 +2506,8 @@ namespace GameDevTV.RTS.UI
         {
             bool light = style == MainGameEventWindowStyle.LightDispatch;
 
-            float blockH = choices.Count > 3 ? 46f : 54f;
             for (int i = 0; i < choiceBlocks.Length; i++)
             {
-                var ble = choiceBlocks[i].GetComponent<LayoutElement>();
-                if (ble != null && ble.preferredHeight != blockH) ble.preferredHeight = blockH;
                 bool active = i < choices.Count;
                 choiceBlocks[i].SetActive(active);
                 if (!active)
@@ -2519,6 +2546,81 @@ namespace GameDevTV.RTS.UI
                     choiceCaptions[i].color = light ? CaptionSecondaryLight : CaptionSecondaryDark;
                 }
             }
+            FitDecisionLayout(Mathf.Min(choices.Count, choiceBlocks.Length));
+        }
+
+        // HGW-407 pass 3: size every row to its own text so the body never runs under the status strip and each
+        // caption sits below its own button. The artwork gives up height first, then the whole card scales to fit.
+        static void SetRowHeight(Component c, float h)
+        {
+            var le = c.GetComponent<LayoutElement>();
+            if (le == null) return;
+            le.minHeight = h;
+            le.preferredHeight = h;
+            le.flexibleHeight = 0f;
+        }
+
+        static float TextHeight(TextMeshProUGUI t, float width)
+        {
+            if (t == null || string.IsNullOrEmpty(t.text)) return 0f;
+            return Mathf.Ceil(t.GetPreferredValues(t.text, width, 0f).y);
+        }
+
+        void FitDecisionLayout(int count)
+        {
+            if (cardBorderImg == null || bodyText == null) return;
+            var borderRt = cardBorderImg.rectTransform;
+            var contentRt = (RectTransform)bodyText.transform.parent;
+            var canvasRt = (RectTransform)canvas.transform;
+            float viewH = canvasRt.rect.height > 100f ? canvasRt.rect.height : 720f;
+            float maxH = Mathf.Min(700f, viewH - 20f);
+            const float cardW = 500f;
+            const float innerW = cardW - 2f - 56f;
+
+            float total = 0f;
+            int rows = 0;
+            void Row(Component c, float h) { SetRowHeight(c, h); total += h; rows++; }
+
+            Row(kickerText, 16f);
+            Row(titleText, 28f);
+            Row(siteText, 16f);
+            Row(dividerImg, 1f);
+            float bodyH = TextHeight(bodyText, innerW) + 4f;
+            if (campTroubleLayout) bodyH = Mathf.Max(bodyH, 60f);
+            Row(bodyText, bodyH);
+            statusText.textWrappingMode = TextWrappingModes.Normal;
+            Row(statusBgImg, Mathf.Max(30f, TextHeight(statusText, innerW - 18f) + 10f));
+            var spacer = contentRt.Find("Spacer");
+            if (spacer != null) Row(spacer, 2f);
+
+            float btnH = count > 3 ? 30f : 34f;
+            for (int i = 0; i < count; i++)
+            {
+                var lbl = choiceLabels[i];
+                lbl.enableAutoSizing = true;
+                lbl.fontSizeMin = 9f;
+                lbl.fontSizeMax = 12.5f;
+                lbl.textWrappingMode = TextWrappingModes.NoWrap;
+                SetRowHeight(choiceBorderImgs[i], btnH);
+                var cap = choiceCaptions[i];
+                cap.alignment = TextAlignmentOptions.Top;
+                float capH = TextHeight(cap, innerW) + 2f;
+                SetRowHeight(cap, capH);
+                Row(choiceBlocks[i].transform, btnH + 3f + capH);
+            }
+            total += Mathf.Max(0, rows - 1) * 5f + 16f;
+
+            float artH = Mathf.Clamp(maxH - total, 96f, 206f);
+            var artRt = artImage.rectTransform;
+            artRt.sizeDelta = new Vector2(0f, artH);
+            float vis = artH / 206f;
+            artImage.uvRect = new Rect(0f, (1f - vis) * 0.6f, 1f, vis);
+            contentRt.offsetMax = new Vector2(-28f, -(artH + 6f));
+
+            float cardH = Mathf.Max(360f, artH + total);
+            borderRt.sizeDelta = new Vector2(cardW, cardH);
+            float scale = Mathf.Min(1f, maxH / cardH);
+            borderRt.localScale = new Vector3(scale, scale, 1f);
         }
 
         // ── Visual Verification Preview API (read-only UI preview for Play-mode screenshots) ──
@@ -2538,8 +2640,8 @@ namespace GameDevTV.RTS.UI
                 priority = kind == MainGameEventCardKind.ColonistsOnTheWay ? 2 : (kind == MainGameEventCardKind.ScientificDiscovery ? 1 : 0)
             };
             currentEntry = entry;
-            RefreshOpenWindow(MainGameController.Instance?.Colony, entry);
             modalRoot.SetActive(true);
+            RefreshOpenWindow(MainGameController.Instance?.Colony, entry);
         }
 
         public void PreviewRemoteAlertForScreenshot(string siteName = "Tharsis Highlands", MainGameEventCardKind kind = MainGameEventCardKind.Hunger, float deadlineHours = 62f)

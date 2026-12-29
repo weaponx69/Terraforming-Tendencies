@@ -2879,3 +2879,10 @@ Display only: awards, goal order, unlocks and research locks unchanged. Slice 2 
 - **Layout:** construction and building name labels stack instead of overlapping and stay off the guide callout. The time-bar callout sits beside the hand. The ship spotlight aims at the hull. The controls tutorial grows to fit its text. Steps are numbered 1 to 6.
 - **Wording:** power prompts describe the cord crew. Locked buildings say "finish your current objective first".
 - **Not changed:** balance numbers, durations, timelines, and research locks.
+
+### Prologue playtest loop, pass 3 (HGW-407, approved, Brian 2026-12-29)
+- **Decision windows:** body text, status strip and choice captions are sized to their text, and the card shrinks to fit the screen. When storm-proof power is covered, the dust storm card leads with "Ready for the storm: ride it out"; when short, power fixes stay first.
+- **Layout:** name labels stay on screen and off the highlighted pad. The DO THIS bar wraps and fits on screen.
+- **Age I research:** DO THIS, the Planet Map next-step button, the Science Lab comms caption and the guide spotlight follow the Objective Box's research step. The Warming Mars comms waits for the GHG Factory step. Comms shows a speaker portrait while loading.
+- **Waits:** long Prologue waits offer one optional prep build from already-unlocked cards and point to 1000x. Time-control wording is consistent. The Commons complaint shows only when the player can build and power one.
+- **Not changed:** balance numbers, durations, timelines, and research locks.

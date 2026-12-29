@@ -936,7 +936,7 @@ namespace GameDevTV.RTS.MainGame
             }
             return CurrentSpeed switch
             {
-                Speed.Pause => "PAUSED (press Space or 1x to resume)",
+                Speed.Pause => "PAUSED (hold Space or the timeline, or click 1x)",
                 Speed.Slow => "1x",
                 Speed.Normal => "1x",
                 Speed.Fast => "JOG 10x",

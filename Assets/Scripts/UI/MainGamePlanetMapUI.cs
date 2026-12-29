@@ -1968,6 +1968,15 @@ namespace GameDevTV.RTS.UI
                 else
                     SetAction(1, "Build a Science Lab first\n<size=80%>Back to Base</size>", ActionGrey, true);
             }
+            else if ((cur == 1 || cur == 2) && MainGameGuidance.AgeOneResearchStep(c) != MainGameResearchId.None)
+            {
+                // HGW-407 pass 3: follow the Objective Box's current Age I research step.
+                var step = MainGameGuidance.AgeOneResearchStep(c);
+                string stepName = MainGameResearch.DisplayName(step);
+                SetAction(2, research != null && research.Active == step
+                    ? $"Open Research: {stepName}\n<size=80%>in progress</size>"
+                    : $"Open Research > {stepName}", ActionBlue, true);
+            }
             else if (cur == 1)
                 SetAction(2, research != null && research.Active == MainGameResearchId.SabatierFuel ? "Open Research: Sabatier Fuel\n<size=80%>in progress</size>" : "Open Research > Sabatier Fuel", ActionBlue, true);
             else if (cur == 2)

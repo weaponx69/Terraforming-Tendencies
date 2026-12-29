@@ -990,7 +990,7 @@ namespace GameDevTV.RTS.MainGame
             {
                 case 0:
                     wantDrone = true;
-                    return "FIND ICE FIRST: play Survey Team, click a yellow ? and unpause (Space or 1x) so the search runs"
+                    return "FIND ICE FIRST: play Survey Team, click a yellow ? and hold Space or the timeline so the search runs"
                         + $" (on foot: {MainGameSurveyMission.TripSummary(MainGameSurveyMission.DefaultTileBudget)})."
                         + (WantsOrbitalScanCard() ? " Orbital Scan points to the nearest ice." : "");
                 case 1:
@@ -998,7 +998,7 @@ namespace GameDevTV.RTS.MainGame
                     if (IsUnderConstruction(MainGameBuildingId.Aquifer))
                     {
                         suggestBuild = MainGameBuildingId.None;
-                        return "The Ice Aquifer is being built. Let time run (hold Space to speed it up) so the crew finishes it.";
+                        return "Ice Aquifer being built. " + MainGameGuidance.RunTimeHint;
                     }
                     if (BuildPresence(MainGameBuildingId.Aquifer) == MainGameBuildPresence.Built)
                     {
@@ -1012,7 +1012,7 @@ namespace GameDevTV.RTS.MainGame
                     {
                         suggestBuild = MainGameBuildingId.None;
                         if (MaterialsMineUnderConstruction)
-                            return "Deep-Core Mining Laser is building — let time run (hold Space to speed it up). Then about +1 material a day.";
+                            return "Deep-Core Mining Laser being built (+1 material a day after). " + MainGameGuidance.FastForwardHint + ProloguePrepLine();
                         if (!HasSurveyedMineralsDeposit())
                         {
                             wantDrone = true;
@@ -1024,7 +1024,7 @@ namespace GameDevTV.RTS.MainGame
                     if (CountFinished(MainGameBuildingId.Oxygen) == 0 && IsUnderConstruction(MainGameBuildingId.Oxygen))
                     {
                         suggestBuild = MainGameBuildingId.None;
-                        return "The Atmosphere Processor is being built. Let time run (hold Space to speed it up); the cord crew cables it once it is finished.";
+                        return "Atmosphere Processor being built; the cord crew cables it after. " + MainGameGuidance.RunTimeHint;
                     }
                     if (CountFinished(MainGameBuildingId.Oxygen) > 0 && !AnyPoweredOxygen())
                     {
@@ -1034,7 +1034,7 @@ namespace GameDevTV.RTS.MainGame
                         string kiloHint = AtmosphereProcessorCabledBatteryEmptyHint();
                         if (kiloHint != null) return kiloHint;
                         if (CableWorkPendingFor(MainGameBuildingId.Oxygen))
-                            return "The cord crew is cabling the Atmosphere Processor. Let time run so it gets power.";
+                            return "The cord crew is cabling the Atmosphere Processor. " + MainGameGuidance.RunTimeHint;
                         return "Hook the Atmosphere Processor up to power: right-click it and choose Connect Power (a crew lays cable from the Starship).";
                     }
                     return $"Build Atmosphere Processor ({BuildCostNote(MainGameBuildingId.Oxygen)}, {MainGameData.BuildTimeText(MainGameBuildingId.Oxygen)})";
@@ -1044,7 +1044,7 @@ namespace GameDevTV.RTS.MainGame
                         int beds = TotalBeds();
                         int goal = MainGameData.BedsGoal;
                         string bedsLine = CrewQuartersJobActive
-                            ? $"Reach {goal} beds ({beds} ready): Crew Quarters are being fitted in the Starship. Let time run (hold Space to speed it up)."
+                            ? $"Reach {goal} beds ({beds} ready): Crew Quarters are being fitted in the Starship. " + MainGameGuidance.RunTimeHint
                             : $"Reach {goal} beds ({beds} ready): click the Starship to open it, then click a glowing Crew Quarters bay to fit it ({MainGameData.CrewQuartersPowerKw} kW each from the ship).";
                         if (ShuttleLandWeek >= 0)
                             return bedsLine + $" Shuttle lands in {SpanText(HoursUntilWeekMark(ShuttleLandWeek))}.";
@@ -1059,11 +1059,11 @@ namespace GameDevTV.RTS.MainGame
                         {
                             string left = SecondAquiferProgressText() ?? "";
                             string pace = ColonistsWorking
-                                ? "Crews build 08:00-17:00; 10x/100x/1000x speed the clock. PAUSE freezes it."
+                                ? MainGameGuidance.FastForwardHint + ProloguePrepLine()
                                 : "Crew stopped — raise Satisfaction so builds advance.";
                             return $"Second Ice Aquifer — {left}. {pace}";
                         }
-                        return "Second Ice Aquifer is building — let time run (hold Space to speed it up).";
+                        return "Second Ice Aquifer being built. " + MainGameGuidance.FastForwardHint + ProloguePrepLine();
                     }
                     if (SecondIceDrill())
                     {
@@ -1073,8 +1073,8 @@ namespace GameDevTV.RTS.MainGame
                             return StormPowerObjective(out suggestBuild);
                         }
                         if (IsSecondAquiferUnderConstruction())
-                            return "One aquifer is online; the second is still building — run 10x/100x/1000x until the pad finishes.";
-                        return "Storm power ready — let time run to begin the dust storm countdown.";
+                            return "Second aquifer still building. " + MainGameGuidance.FastForwardHint + ProloguePrepLine();
+                        return "Storm power ready. " + MainGameGuidance.FastForwardHint + ProloguePrepLine();
                     }
                     if (!SecondIceObjectiveFound)
                     {
@@ -1087,10 +1087,10 @@ namespace GameDevTV.RTS.MainGame
                 case 5:
                 {
                     if (PowerBesideOxygen())
-                        if (DustStormActive) return "Dust storm in progress: keep the Atmosphere Processor powered and AIR above 0";
+                        if (DustStormActive) return "Dust storm in progress. " + MainGameGuidance.FastForwardHint + ProloguePrepLine();
                         if (StormLandWeek >= 0 && HoursUntilWeekMark(StormLandWeek) > 0)
-                            return $"Dust storm in {SpanText(HoursUntilWeekMark(StormLandWeek))}: store oxygen and keep the Atmosphere Processor powered";
-                        return "Store oxygen and ride out the dust storm";
+                            return $"Dust storm in {SpanText(HoursUntilWeekMark(StormLandWeek))}. " + MainGameGuidance.FastForwardHint + ProloguePrepLine();
+                        return "Ride out the dust storm. " + MainGameGuidance.FastForwardHint + ProloguePrepLine();
                     int windCost = MainGameData.MineralCost(MainGameBuildingId.WindTurbine);
                     int solarCost = MainGameData.MineralCost(MainGameBuildingId.Solar);
                     int minerals = GetStock(MainGameResourceId.Minerals);
@@ -1102,7 +1102,7 @@ namespace GameDevTV.RTS.MainGame
                     {
                         suggestBuild = MainGameBuildingId.None;
                         int need = Mathf.Min(windCost, solarCost);
-                        return $"Need {need} materials for storm power (have {minerals}) — let time run while a mine works.";
+                        return $"Need {need} materials for storm power (have {minerals}). " + MainGameGuidance.FastForwardHint;
                     }
                     if (!padWind && !padSolar)
                     {
@@ -2534,7 +2534,7 @@ namespace GameDevTV.RTS.MainGame
                 return "The Atmosphere Processor is cabled to the Starship, but the ship battery is empty. Cable the Kilopower to the Starship so it powers the ship grid again.";
             foreach (var site in Board.Sites)
                 if (site.Id == MainGameBuildingId.Kilopower)
-                    return "The Atmosphere Processor is cabled to the Starship, but the ship battery is empty. The Kilopower is being set up; let time run until it powers the ship grid.";
+                    return "The Atmosphere Processor is cabled to the Starship, but the ship battery is empty. The Kilopower is being set up. " + MainGameGuidance.RunTimeHint;
             if (KilopowerInCargo)
                 return "The Atmosphere Processor is cabled to the Starship, but the ship battery is empty. Deploy the Kilopower Unit from the cargo hold near the ship (at least 4 tiles from the ship and homes).";
             return null;

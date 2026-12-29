@@ -1488,6 +1488,7 @@ namespace GameDevTV.RTS.MainGame
         {
             alertsShown.Clear();
             complaintsShown.Clear();
+            restComplaintWeek = int.MinValue;
             materialsWarnAffordable = -1;
         }
 
@@ -1860,6 +1861,15 @@ namespace GameDevTV.RTS.MainGame
             return CanSuggestBuilding(MainGameBuildingId.Commons)
                 ? "A Commons would make our days off count."
                 : "";
+        }
+
+        int restComplaintWeek = int.MinValue;
+
+        bool CanActOnCommons()
+        {
+            if (ContractCancelled || DustStormActive) return false;
+            if (GetStock(MainGameResourceId.Minerals) < PlacementCost(MainGameBuildingId.Commons)) return false;
+            return SpareKwAfterBuilds() >= LoadKwFor(MainGameBuildingId.Commons);
         }
 
         bool CanSuggestBuilding(MainGameBuildingId id)
@@ -2309,7 +2319,8 @@ namespace GameDevTV.RTS.MainGame
             if (needers > CommonsDayOffSeats)
             {
                 string restFix = RestFix();
-                if (!string.IsNullOrEmpty(restFix))
+                // HGW-407 pass 3: only complain about a Commons when the player can build and power one now.
+                if (!string.IsNullOrEmpty(restFix) && CanActOnCommons())
                     list.Add(MakeComplaint("rest", 1, BedSpeaker(), restFix));
             }
 
@@ -2820,6 +2831,12 @@ namespace GameDevTV.RTS.MainGame
                 {
                     if (c.Level == seen.level) continue;
                     if (c.Level < seen.level && seen.week == Week) continue;
+                }
+                if (c.Key == "rest")
+                {
+                    // The day-off count flickers as crew rest; don't repeat this complaint every week.
+                    if (restComplaintWeek != int.MinValue && Week - restComplaintWeek < 8 && Week >= restComplaintWeek) continue;
+                    restComplaintWeek = Week;
                 }
                 complaintsShown[c.Key] = (c.Level, Week);
                 // The plain corner alert would say the same thing; the colonist already did.

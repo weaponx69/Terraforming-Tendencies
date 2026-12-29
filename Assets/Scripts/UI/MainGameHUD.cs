@@ -1029,7 +1029,7 @@ namespace GameDevTV.RTS.UI
                     string prog = mission.ProgressLine();
                     string next = mission.StepAdvancedSinceStart(colony) ? " " + MainGameGuidance.ActionHint(colony, out _, out _) : "";
                     hintText.text = HintWithTag(paused
-                        ? $"{prog} — time is PAUSED. Hold the timeline at the bottom (or hold Space) to let the days run.{next}"
+                        ? $"{prog} — time is PAUSED. {MainGameGuidance.RunTimeHint}{next}"
                         : $"{prog}.{next}");
                 }
                 else
@@ -1083,7 +1083,32 @@ namespace GameDevTV.RTS.UI
                 while (body.StartsWith("DO THIS: DO THIS:", System.StringComparison.Ordinal))
                     body = body.Substring("DO THIS: ".Length);
             }
-            return (string.IsNullOrEmpty(hintTag) ? "" : $"<color=#7FD8FF>{hintTag}</color>   ") + MainGameUiText.SanitizeForTmp(PowerOnOwnLine(body));
+            string tag = string.IsNullOrEmpty(hintTag) ? "" : $"<color=#7FD8FF>{hintTag}</color>   ";
+            string shown = MainGameUiText.SanitizeForTmp(PowerOnOwnLine(body));
+            if (hintText != null && !string.IsNullOrEmpty(shown))
+            {
+                var rt = hintText.rectTransform.rect;
+                if (rt.width > 100f && rt.height > 10f)
+                {
+                    // Measure at the smallest size; if even that overflows, drop the forced line break first.
+                    bool auto = hintText.enableAutoSizing;
+                    float fs = hintText.fontSize;
+                    hintText.enableAutoSizing = false;
+                    hintText.fontSize = hintText.fontSizeMin;
+                    bool Fits(string s) => hintText.GetPreferredValues(tag + s, rt.width, 0f).y <= rt.height + 1f;
+                    if (!Fits(shown)) shown = shown.Replace("\n", " ");
+                    // Still too long: trim trailing sentences of the longest part.
+                    for (int guard = 0; guard < 8 && !Fits(shown); guard++)
+                    {
+                        int cut = shown.LastIndexOf(". ", shown.Length - 2, System.StringComparison.Ordinal);
+                        if (cut < 40) break;
+                        shown = shown.Substring(0, cut + 1);
+                    }
+                    hintText.fontSize = fs;
+                    hintText.enableAutoSizing = auto;
+                }
+            }
+            return tag + shown;
         }
 
         /// <summary>v2 2026-12-16: start the POWER instruction on its own line so it is never cut off at the end of the hint.</summary>
@@ -1104,6 +1129,7 @@ namespace GameDevTV.RTS.UI
         }
 
         public RectTransform GuideTimelineRect => timelineUi != null ? timelineUi.GuideRect : null;
+        public RectTransform GuideFastForwardRect => timelineUi != null ? timelineUi.GuideFastForwardRect : null;
         public RectTransform GuideHintRect => hintBarGo != null && hintBarGo.activeInHierarchy ? (RectTransform)hintBarGo.transform : null;
         public RectTransform GuideAdvanceTimeOnGlobeRect => timelineUi != null ? timelineUi.GuideAdvanceTimeOnGlobeRect : null;
 
@@ -1975,10 +2001,15 @@ namespace GameDevTV.RTS.UI
             doThisJumpLabel.fontStyle = FontStyles.Bold;
             doThisJumpLabel.enableAutoSizing = true; doThisJumpLabel.fontSizeMin = 10f; doThisJumpLabel.fontSizeMax = 14f;
             doThisJumpGo.SetActive(false);
-            hintText.maxVisibleLines = 2;
+            // HGW-407 pass 3: wrap and shrink to fit, and never draw past the bar.
+            hintText.maxVisibleLines = 3;
             hintText.enableAutoSizing = true;
             hintText.fontSizeMax = 17f;
-            hintText.fontSizeMin = 12f;
+            hintText.fontSizeMin = 10f;
+            hintText.lineSpacing = -12f;
+            hintText.overflowMode = TextOverflowModes.Ellipsis;
+            hintText.textWrappingMode = TextWrappingModes.Normal;
+            hintBarGo.AddComponent<RectMask2D>();
 
             // First-run camera teaching bar (middle-mouse pan, right-mouse look); Brian t406u, 2026-12-10.
             var camTeachGo = new GameObject("CameraTeach", typeof(RectTransform));

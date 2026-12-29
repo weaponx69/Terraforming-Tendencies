@@ -76,6 +76,17 @@ namespace GameDevTV.RTS.UI
             return true;
         }
 
+        /// <summary>HGW-407 pass 3: the highlighted pad / guide frame, so world labels keep off it.</summary>
+        public static bool TryGetFrameScreenRect(out Rect r)
+        {
+            r = default;
+            if (instance == null || instance.frame == null || !instance.frame.gameObject.activeInHierarchy) return false;
+            const float m = 22f;
+            Vector2 bl = instance.frameBl, tr = instance.frameTr;
+            r = Rect.MinMaxRect(bl.x - m, bl.y - m, tr.x + m, tr.y + m);
+            return r.width > 0f && r.height > 0f;
+        }
+
         static readonly Color Gold = new(1f, 0.80f, 0.20f, 1f);
         static readonly Color Cyan = new(0.25f, 0.95f, 1f, 1f);
         static readonly Color Navy = new(0.035f, 0.07f, 0.16f, 0.96f);
@@ -277,7 +288,7 @@ namespace GameDevTV.RTS.UI
         static bool BuiltOrQueued(MainGameColony c, MainGameBuildingId id) => c.IsBuiltOrBuilding(id);
 
         static Target Card(string key, string customCue = null) => new Target { Kind = Kind.HandCard, CardKey = key, CustomCue = customCue };
-        static Target TimeBar(string customCue) => new Target { Kind = Kind.TimeBar, CustomCue = customCue };
+        static Target TimeBar(string customCue) => new Target { Kind = Kind.TimeBar, CustomCue = customCue.Replace("Hold bar", "Hold Space or timeline") };
         static Target WorldBldg(MainGameBuildingId id, string customCue) => new Target { Kind = Kind.WorldBuilding, Building = id, CustomCue = customCue };
 
         static bool IsTimePaused()
@@ -361,7 +372,7 @@ namespace GameDevTV.RTS.UI
                     if (!c.HasFinishedMaterialsMine())
                     {
                         if (c.MaterialsMineUnderConstruction)
-                            return IsTimePaused() ? TimeBar("Hold bar to build Mine") : default;
+                            return IsTimePaused() ? TimeBar("Fast-forward: click 1000x") : default;
                         if (!c.HasSurveyedMineralsDeposit())
                             return Card("Survey Team", "Survey for Minerals");
                         return Card("Deep-Core Mining Laser", "Build Mining Laser");
@@ -382,13 +393,13 @@ namespace GameDevTV.RTS.UI
                     {
                         if (c.PrologueWantsWasteRecycler())
                             return Card("Waste Recycler", "Build Waste Recycler");
-                        return IsTimePaused() ? TimeBar("Hold bar to build 2nd Aquifer") : default;
+                        return IsTimePaused() ? TimeBar("Fast-forward: click 1000x") : default;
                     }
                     if (!c.SecondIceDrill())
                         return Card("Water Ice Aquifer", "Build 2nd Ice Aquifer");
                     if (!c.PowerBesideOxygen())
                         return PrologueStormPowerTarget(c);
-                    return IsTimePaused() ? TimeBar("Hold bar to start storm") : default;
+                    return IsTimePaused() ? TimeBar("Fast-forward: click 1000x") : default;
 
                 case 5:
                     if (!c.PowerBesideOxygen())
@@ -396,8 +407,8 @@ namespace GameDevTV.RTS.UI
                     if (c.PrologueWantsWasteRecycler())
                         return Card("Waste Recycler", "Build Waste Recycler");
                     if (c.IsUnderConstruction(MainGameBuildingId.WasteRecycler))
-                        return IsTimePaused() ? TimeBar("Hold bar to build Waste Recycler") : default;
-                    return IsTimePaused() ? TimeBar("Hold bar to ride out storm") : default;
+                        return IsTimePaused() ? TimeBar("Fast-forward: click 1000x") : default;
+                    return IsTimePaused() ? TimeBar("Fast-forward: click 1000x") : default;
             }
             return default;
         }
@@ -607,7 +618,11 @@ namespace GameDevTV.RTS.UI
 
             if (c.ScienceLabCount > 0 && r != null)
             {
-                MainGameResearchId next = MainGameResearchId.None;
+                // HGW-407 pass 3: the Objective Box's research step comes first.
+                MainGameResearchId next = MainGameGuidance.AgeOneResearchStep(c);
+                bool boxBuildStep = next == MainGameResearchId.None && r.IsUnlocked(MainGameResearchId.RegolithProcessing)
+                    && !BuiltOrQueued(c, MainGameBuildingId.RegolithProcessor);
+                if (next == MainGameResearchId.None && !boxBuildStep)
                 foreach (var id in new[] { MainGameResearchId.RegolithProcessing, MainGameResearchId.SabatierFuel,
                                            MainGameResearchId.PressurizedRover, MainGameResearchId.GreenhouseGasFactories })
                 {
@@ -857,6 +872,11 @@ namespace GameDevTV.RTS.UI
                         return closeRt;
                     }
                     if (MainGameResearchPickerUI.IsOpen) return null;
+                    if (t.Kind == Kind.ResearchCard)
+                    {
+                        var ob = MainGameObjectiveBoxUI.GuideResearchButton;
+                        if (ob != null) { CurrentTargetLabel = "objective research"; return ob; }
+                    }
                     var bar = BottomBarActionsUI.GuideInstance;
                     if (bar == null || !bar.GuideHandVisible) return null;
                     if (!bar.GuideFindHandCard(t.CardKey, out var rt, out int side)) return null;
@@ -905,6 +925,11 @@ namespace GameDevTV.RTS.UI
                 case Kind.TimeBar:
                 {
                     var rt = MainGameHUD.Instance?.GuideTimelineRect;
+                    if (t.CustomCue != null && t.CustomCue.StartsWith("Fast-forward"))
+                    {
+                        var ff = MainGameHUD.Instance?.GuideFastForwardRect;
+                        if (ff != null) rt = ff;
+                    }
                     CurrentTargetLabel = rt != null ? "timeline bar" : "";
                     return rt;
                 }
@@ -1010,7 +1035,7 @@ namespace GameDevTV.RTS.UI
                 case Kind.TimeBar:
                     MainGameHUD.Instance?.ShowNote(new System.Collections.Generic.List<string>
                     {
-                        "Hold the bottom timeline bar (or hold Space) to run time."
+                        MainGameGuidance.RunTimeHint + " " + MainGameGuidance.FastForwardHint
                     });
                     break;
                 case Kind.AdvanceGlobe:
@@ -1123,8 +1148,14 @@ namespace GameDevTV.RTS.UI
             float gap = 44f;
             int side = 0; // 0 above, 1 below, 2 right, 3 left
             Vector2 pos;
-            bool handTarget = !worldTarget && (shown.Kind == Kind.HandCard || shown.Kind == Kind.ResearchCard);
-            if (shown.Kind == Kind.ResearchNode && !worldTarget)
+            bool objResearch = !worldTarget && CurrentTargetLabel == "objective research";
+            bool handTarget = !worldTarget && !objResearch && (shown.Kind == Kind.HandCard || shown.Kind == Kind.ResearchCard);
+            if (objResearch)
+            {
+                side = 1;
+                pos = new Vector2(c.x + w * 0.5f - 20f, frameBl.y - gap - h * 0.5f);
+            }
+            else if (shown.Kind == Kind.ResearchNode && !worldTarget)
             {
                 // Research rows are thin and stacked: sit inside the right end of the SAME row (row text is left-aligned).
                 side = 4;
@@ -1161,7 +1192,20 @@ namespace GameDevTV.RTS.UI
             {
                 // Always above the hand so the pill never covers cards or the DO THIS bar.
                 side = 0;
-                pos = new Vector2(c.x, frameTr.y + gap + h * 0.5f);
+                float top = frameTr.y;
+                // HGW-407 pass 3: a scroll arrow is shorter than the cards, so clear the tallest card.
+                var hbar = BottomBarActionsUI.GuideInstance;
+                if (hbar != null)
+                {
+                    hbar.GuideCollectHandRects(handRects);
+                    foreach (var hr in handRects)
+                    {
+                        Rect rr = ScreenRectOf(hr);
+                        if (rr.xMin > sw || rr.xMax < 0f || rr.yMax > sh * 0.6f) continue;
+                        top = Mathf.Max(top, rr.yMax);
+                    }
+                }
+                pos = new Vector2(c.x, top + gap + h * 0.5f);
             }
             else if (frameTr.y + gap + h + 8f <= sh - 60f)
             {

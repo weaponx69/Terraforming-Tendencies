@@ -297,9 +297,62 @@ namespace GameDevTV.RTS.MainGame
                 if (n > 1) add = $"Deploy {n} more Kilopower Units";
             }
             string what = now > supply
-                ? $"The camp needs {now} kW once current builds finish, but generators make {supply} kW."
-                : $"The next builds will need about {ahead} kW, but generators make {supply} kW.";
-            return $"{what} {add} now so the battery doesn't drain.";
+                ? $"Camp will need {now} kW; generators make {supply} kW."
+                : $"Next builds need about {ahead} kW; generators make {supply} kW.";
+            return $"{what} {add} now.";
+        }
+
+        /// <summary>HGW-407 pass 3: spare kW once current and guided builds are done.</summary>
+        public int SpareKwAfterBuilds() => ProjectedSupplyKw() - ProjectedLoadKw() - UpcomingGuidedLoadKw();
+
+        bool PrepCardReady(MainGameBuildingId id)
+        {
+            if (!Unlocked.Contains(id) || IsBuiltOrBuilding(id)) return false;
+            var req = RequiredResearchForBuilding(id);
+            if (req != MainGameResearchId.None && (Research == null || !Research.IsUnlocked(req))) return false;
+            return GetStock(MainGameResourceId.Minerals) >= PlacementCost(id);
+        }
+
+        /// <summary>
+        /// HGW-407 pass 3: optional prep during Prologue waits, using only cards already unlocked. Display only.
+        /// </summary>
+        public string ProloguePrepLine()
+        {
+            if (ContractCancelled || ActiveCampIndex != 0 || MainGameStep >= MainGameData.MainGameSteps) return "";
+            if (!string.IsNullOrEmpty(PowerAheadLine())) return "";
+            int spare = SpareKwAfterBuilds();
+            bool genComing = GeneratorKwUnderConstruction() > 0;
+            if (MainGameStep <= 3)
+            {
+                if (genComing) return "";
+                if (KilopowerInCargo && Unlocked.Contains(MainGameBuildingId.Kilopower) && spare < 12)
+                    return " Optional prep: add a spare Kilopower Unit for the builds ahead.";
+                if (PrepCardReady(MainGameBuildingId.WindTurbine) && spare < 12)
+                    return " Optional prep: add a Windmill for spare power.";
+                return "";
+            }
+            foreach (var (id, why) in new[]
+            {
+                (MainGameBuildingId.Commons, "for the crew's days off"),
+                (MainGameBuildingId.ScienceLab, "to be ready for Age I research"),
+                (MainGameBuildingId.Greenhouse, "for extra food"),
+            })
+            {
+                // One optional prep building is enough for the Prologue.
+                if (IsBuiltOrBuilding(id)) return "";
+                if (!PrepCardReady(id)) continue;
+                int kw = LoadKwFor(id);
+                string name = MainGameData.Get(id).DisplayName;
+                // Leave a little headroom on the grid.
+                if (spare >= kw + 4) return $" Optional prep: build {name} ({BuildCostNote(id)}, {kw} kW) {why}.";
+                if (genComing) return "";
+                if (KilopowerInCargo && Unlocked.Contains(MainGameBuildingId.Kilopower))
+                    return $" Optional prep: add a spare Kilopower Unit, then build {name} {why}.";
+                if (PrepCardReady(MainGameBuildingId.WindTurbine))
+                    return $" Optional prep: add a Windmill, then build {name} {why}.";
+                return "";
+            }
+            return "";
         }
     }
 }

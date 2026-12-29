@@ -105,6 +105,10 @@ namespace GameDevTV.RTS.UI
         public bool Holding => holding;
         public double HoldTargetAbsolute => holdTargetAbs;
         public RectTransform GuideRect => root;
+        /// <summary>HGW-407 pass 3: the 1000x button on the minimal speed row.</summary>
+        public RectTransform GuideFastForwardRect =>
+            minimalSpeedButtons.TryGetValue(MainGameTimeLapse.Speed.Fastest, out var b) && b != null && b.gameObject.activeInHierarchy
+                ? (RectTransform)b.transform : null;
 
         /// <summary>HGW-400/403: the Ages I-V "OPEN GLOBE (M)" button, or null when the simple colony bar is hidden.</summary>
         public RectTransform GuideAdvanceTimeOnGlobeRect =>

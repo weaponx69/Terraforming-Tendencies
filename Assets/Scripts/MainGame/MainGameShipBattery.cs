@@ -893,7 +893,7 @@ namespace GameDevTV.RTS.MainGame
                     {
                         // HGW-407: don't tell the player to build what is already being built.
                         if (IsUnderConstruction(MainGameBuildingId.Oxygen))
-                            return "The Atmosphere Processor is being built. Once it is finished, the cord crew cables it to the ship.";
+                            return "The cord crew cables the processor once it is finished.";
                         if (CountFinished(MainGameBuildingId.Aquifer) > 0)
                             return "Build the Atmosphere Processor near the ship; the cord crew cables it once it is finished.";
                         return IsUnderConstruction(MainGameBuildingId.Aquifer)
@@ -913,20 +913,21 @@ namespace GameDevTV.RTS.MainGame
                         return "Put the Atmosphere Processor on the same grid as the Kilopower before the battery runs low. (Right-click a building, Connect Power.)";
                     }
                     if (MaterialsMineUnderConstruction)
-                        return "The Deep-Core Mining Laser is being built on the Minerals pad. It does not need power yet.";
+                        return "The Deep-Core needs no power yet.";
                     if (HasFinishedMaterialsMine()) return "";
                     return "Build the Deep-Core on the Minerals pad. It does not need power yet.";
                 }
                 case 3:
                     if (CrewQuartersJobActive && TotalBeds() < MainGameData.BedsGoal)
-                        return "Crew Quarters are being fitted in the ship. Let time run so the bunks are ready.";
+                        return "Crew Quarters draw power from the ship.";
                     return $"Fit Crew Quarters in the ship to reach 20 beds, or build a Modular Habitat Dome (needs {MainGameData.PowerLoadKw(MainGameBuildingId.Habitat)} kW — deploy another Kilopower if the grid is full).";
                 case 4:
-                    return "Keep the processor on the Kilopower or a Windmill. Solar Arrays and the ship battery go dark in the storm.";
+                    return "Keep the processor on Kilopower or a Windmill; Solar and the ship battery go dark in the storm.";
                 default:
+                    if (PowerBesideOxygen()) return ProjectedLoadKw() > ProjectedSupplyKw() ? "" : "Processor has storm-proof power.";
                     return DustStormActive
-                        ? "Storm: Solar Arrays and the ship battery are dark. Keep the processor on the Kilopower or a Windmill."
-                        : "Before the storm, make sure the processor is on the Kilopower or a Windmill. Solar Arrays and the ship battery go dark in the storm.";
+                        ? "Storm: Solar and the ship battery are dark. Put the processor on Kilopower or a Windmill."
+                        : "Put the processor on Kilopower or a Windmill before the storm.";
             }
         }
 
