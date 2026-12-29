@@ -519,7 +519,9 @@ namespace GameDevTV.RTS.MainGame
         }
 
         /// <summary>Card / tooltip build time for a building at its normal crew size.</summary>
-        public static string BuildTimeText(MainGameBuildingId id) => BuildTimeText(CrewHoursFor(id), MainGameColony.BuildCrewSize(id));
+        public static string BuildTimeText(MainGameBuildingId id) => MainGameRealisticPlanetData.Enabled && id == MainGameBuildingId.GhgFactory
+            ? BuildTimeText(CrewHoursFor(id), MainGameColony.BuildCrewSize(id)) + ", then 5 yrs for the 1 GW complex"
+            : BuildTimeText(CrewHoursFor(id), MainGameColony.BuildCrewSize(id));
 
         /// <summary>Minerals spent when starting construction (0 = free / not buildable via hand).</summary>
         public static int MineralCost(MainGameBuildingId id) => id switch

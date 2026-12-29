@@ -47,6 +47,7 @@ Shader "Hidden/TT/MarsGlobe3D"
             float _CamDist;
             float _FovTan;
             float _WaterLevel;
+            float _SeaLevel;
             float _PlantsLevel;
             float _AirLevel;
             float _IceLevel;
@@ -202,6 +203,13 @@ Shader "Hidden/TT/MarsGlobe3D"
                 float seaLevel = lerp(0.02, 0.54, pow(saturate(_WaterLevel), 0.78));
                 float waterDepth = saturate((seaLevel - elev) / max(0.001, seaLevel));
                 float oceanMask = (_WaterLevel > 0.008) ? smoothstep(0.0, 0.045, seaLevel - elev) : 0.0;
+                if (_SeaLevel > 0.0)
+                {
+                    // Realistic model: sea level matches the actual share of Mars under water.
+                    seaLevel = _SeaLevel;
+                    waterDepth = saturate((seaLevel - elev) / 0.012);
+                    oceanMask = smoothstep(-0.0008, 0.0008, seaLevel - elev);
+                }
 
                 float3 deepOcean = float3(0.04, 0.16, 0.36);
                 float3 midOcean = float3(0.10, 0.36, 0.62);

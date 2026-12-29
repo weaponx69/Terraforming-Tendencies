@@ -3005,17 +3005,30 @@ Display only: awards, goal order, unlocks and research locks unchanged. Slice 2 
 - **Controls:** press 20x again on the Globe for 1 yr/s and 10 yr/s, then 100 yr/s from Age II and 1,000 yr/s from Age III. The PROJECTS skip row offers +10, +100, +1,000 and +10,000 years and Next Event with no 50-year cap. MainGameLongStepData.Enabled switches these off. 1x, 5x and 20x are unchanged.
 - **Not changed:** planetary rates, Age gates, win conditions, deadlines.
 
-### Stage 4 built (HGW-409): realistic planet model (switched off)
+### Stage 4 built (HGW-409): realistic planet model
 - **Model:** Assets/Scripts/MainGame/MainGameRealisticPlanet.cs holds Mars in double precision: CO2, N2, O2 and Ar partial pressures, a C3F8 stock under a thermostat, nanorod loading, mirrors, CO2 greenhouse and release, escape, comet and ammonia imports, water as metres of global layer, microbes, lichen, plants, soil cleanup, biological O2 that uses up CO2, and Oxygen Works. Short and long steps give the same result.
-- **Switch:** MainGameRealisticPlanetData.Enabled is off, so the live game is unchanged. When on, both the daily and long-step paths run the new model (MainGameRealisticPlanet.Colony.cs).
+- **Switch:** MainGameRealisticPlanetData.Enabled was off in this stage and is on since stage 5. Both the daily and long-step paths run the new model (MainGameRealisticPlanet.Colony.cs).
 - **Saves:** the model is saved in realisticPlanet. Older saves are migrated by carrying over the same share of each old win line. While the model is off nothing is stored, so switching on later migrates from the current meters.
 - **Win goals checked together:** O2 at least 13 kPa, CO2 under 1 kPa, 15°C, 8% water, 70% plants and 70% clean soil are all reached at once. Biology draws CO2 below 1 kPa. Splitting water for 13 kPa of O2 uses about 3.9 m of the 34 m, leaving about 8.3% cover. 15°C needs two nanorod lofts and about 1.36 Pa of C3F8, past the published 1 Pa.
 - **Handling added:** Oxygen Works idle at 13.1 kPa so they don't drain the seas. The thermostat holds 15.5°C so 15°C is actually crossed. Photosynthesis stops at 10 Pa CO2, near the compensation point. The CO2 greenhouse is measured from today's CO2 so the start is -60°C. Plants keep the 5°C line the reference timeline assumes. Comet CO is counted as CO2.
 - **Reference path:** Age I 7,228 years, II 113, III 7,587, IV 1,284, V 25,402, about 41,600 years in all. Age II is short because passive regolith CO2 starts at -50°C; its population and institution goals may take longer.
-- **Open for integration:** the 19 kPa breather-mask stage can't be reached, since the winning air is only about 13 kPa.
+- **Open for integration:** the 19 kPa breather-mask stage can't be reached, since the winning air is only about 13 kPa. Replaced in stage 5.
+
+### Stage 5 built (HGW-409): realistic planet model live
+- **Live:** MainGameRealisticPlanetData.Enabled is on. Every change below is gated on it, so turning it off restores the old game. Integration code is in Assets/Scripts/MainGame/MainGameRealisticPlanet.Integration.cs. No rates were sped up and no research locks were added.
+- **Projects:** new Oxygen Works (60 Materials, 20 years, up to 20, 1 TW each making 0.036 Pa of O2 a year, idles at 13.1 kPa). Comet import is now a standing program with no limit, bringing one 10 Gt comet every 30 years. Greenhouse-gas factories go up to 20 and nanorod lofts up to 2. Seed plants is built once.
+- **Build times:** GHG factory and remote rig 5 years, nanorod loft 10, orbital mirror 25, polar release 5, import program 30, L1 shield 20, equatorial cables 40, microbes 2, lichen 3, plants 5, levee and higher ground 5, Bake CO2 5, permafrost network 10, soil treatment 3, Oxygen Works 20. A GHG building is still crew-built and then commissions its 1 GW complex for 5 years. Remote rigs run on calendar time. Project, research and cutscene text describes the real effects.
+- **Old meter payouts removed:** chronicle rewards, harvested ice, comet and Bake CO2 no longer add to the planet meters; Bio-Seed Corridors gives +6 Faith instead. The heater is local comfort (+1 Satisfaction a week, +1 per tier, below 0°C). The pump gives +12 camp water a week (+6 per tier). Outdoor Farms are local and can use a Soil Treatment works.
+- **Rules:** liquid water needs 0°C and the 611 Pa triple point. Breathable air is O2 at least 13 kPa and CO2 under 1 kPa. The warming target comes from the model. Hellas is warned at 1% water and floods at 2%. Radiation eases at 0.1 atm, and a magnetic shield halves cosmic-ray sickness.
+- **Suits:** the unreachable 19 kPa breather-mask stage is replaced by a light counter-pressure suit with a pressure-breathing oxygen mask, used past the 6.3 kPa Armstrong limit at 0°C or warmer. Shirtsleeves need breathable air at 0°C or warmer.
+- **Age gates:** I −50°C; II 1,200 Pa of air; III first outdoor plants and 5% water; IV 2 kPa of O2. Population and institution requirements stay.
+- **Win:** O2 at least 13 kPa, CO2 under 1 kPa, 15°C, 8% water, 70% plants, 70% clean soil and 48 crew. A 24-step goal ladder leads there. The win meters show air pressure for information, noting the scarce nitrogen and the fire risk of near-pure oxygen.
+- **Deadlines:** each Age gets a deadline from its start: I 11,000 years, II 1,500, III 11,500, IV 2,500, V 38,000. Warnings come at 30%, 10% and 2% of the time left, and expiry loses the game. The separate 0°C deadline is folded into the Age deadline. Side missions stop being offered in the last 10% of an Age.
+- **Guidance and speed:** Age I guidance asks for enough GHG factories to reach −50°C in 80% of the time left and points to 100 yr/s. 100 yr/s is open from Age I and 1,000 yr/s from Age III. The Objective Box shows the new later-Age goals and the deadline.
+- **Globe:** seas are drawn at the actual share of Mars under water, and the sky color follows pressure toward 13 kPa.
 
 ### Still to build
-- Switch on the realistic planet model together with: the Oxygen Works project, standing import programs, higher GHG and nanorod limits, new build times and project text, removal of the other code that changes the old planet meters, new liquid-water, breathable, suit, flood and radiation rules, Age gates, win condition, goal ladder, and deadlines for all five Ages including Age V.
+- A custom Oxygen Works visual, an ammonia import project, and updating the older automated tests that still expect the old planet meters.
 - Per-Age budgets and expirations for non-critical events; re-anchored story, rival and rebellion timing.
 - Age II-V steps and guidance, then thaw wear, round events and petitions as quiet build-ups.
 

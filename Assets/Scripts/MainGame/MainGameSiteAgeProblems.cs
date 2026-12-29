@@ -443,7 +443,7 @@ namespace GameDevTV.RTS.MainGame
         float CampTroubleHoldDays()
         {
             if (CampTroubleMayOpen()) return 0f;
-            if (CriticalYearsLeft <= MainGameMissionData.SideMissionCutoffYears) return 365f;
+            if (CriticalYearsLeft <= SideMissionCutoff) return 365f;
             var ct = FindSideMission("camp_trouble");
             float wait = sideMissionQuietDays;
             if (ct != null) wait = Mathf.Max(wait, ct.daysLeft);

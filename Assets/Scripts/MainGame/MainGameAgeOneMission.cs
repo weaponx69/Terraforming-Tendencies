@@ -43,7 +43,7 @@ namespace GameDevTV.RTS.MainGame
             Step("rover", "Pressurized Rover", 2, c => c.HasRover || Mining(c), Rover),
             Step("mining", "Mining Camp", 2, Mining, MiningCamp),
             Step("warm", "First Warming", 2, c => c.TerraformMilestone >= 1, Warm),
-            Step("bake", "Bake CO2", 2, c => c.PlanetAtmosphere >= AirGoal, Bake),
+            Step("bake", "Bake CO2", 2, c => MainGameRealisticPlanetData.Enabled || c.PlanetAtmosphere >= AirGoal, Bake),
             Step("population", "Mars Pop 50", 2, c => c.PlanetaryPopulation >= MainGameEraData.EraMinPopulation(MarsEra.IndustrialOutposts), Population),
         };
 
@@ -198,6 +198,18 @@ namespace GameDevTV.RTS.MainGame
         /// <summary>How many Greenhouse-Gas Factories reach -50°C in time to still finish Bake CO2 before the deadline.</summary>
         public static int GhgWanted(MainGameColony c)
         {
+            if (MainGameRealisticPlanetData.Enabled)
+            {
+                // Aim to finish warming with a fifth of the remaining time to spare.
+                double room = Math.Max(1.0, c.CriticalYearsLeft * 0.8);
+                int rigs = c.SupportedRemoteRigCount;
+                for (int n = MinGhgFactories; n <= MainGameWorksData.GreenhouseFactoryMax; n++)
+                {
+                    double y = c.RealisticYearsToWarm(WarmGoal, n + rigs);
+                    if (y >= 0 && y <= room) return n;
+                }
+                return MainGameWorksData.GreenhouseFactoryMax;
+            }
             float rate = MainGameWorksData.TempApproachPerYear * c.GhgWarmingSpeedFactor;
             float extra = c.RemoteRigHeat + c.ModerateHeaterHeatTotal;
             double years = Math.Max(1.0, c.CriticalYearsLeft - 5.0);
@@ -299,6 +311,15 @@ namespace GameDevTV.RTS.MainGame
         {
             if (c.ActiveCampIndex == 0 && Fix(c, MainGameBuildingId.GhgFactory, out var f, true)) return f;
             if (c.GhgFactorySitesCount > 0 && c.ActiveGhgFactoryCount == 0) return Wait("GHG Factories are being built — advance time on the Globe");
+            if (MainGameRealisticPlanetData.Enabled)
+            {
+                if (c.RealisticGhgOnline == 0 && c.GhgCommissioningCount > 0)
+                    return Wait($"GHG Factories come online in {MainGameWorksData.FormatYears((float)c.GhgCommissioningLeft)} — advance time on the Globe");
+                int fleet = c.RealisticGhgOnline + c.GhgCommissioningCount + c.SupportedRemoteRigCount;
+                double y = c.RealisticYearsToWarm(WarmGoal, fleet);
+                string eta = y > 0 ? $", about {y:N0} yrs to go" : "";
+                return Wait($"Warm Mars to -50°C (now {c.PlanetTemperature:0.0}°C{eta}) — advance time on the Globe at 100 yr/s");
+            }
             return Wait($"Warm Mars to -50°C (now {c.PlanetTemperature:0.0}°C, heading for {c.TemperatureTarget:0}°C) — advance time on the Globe");
         }
 

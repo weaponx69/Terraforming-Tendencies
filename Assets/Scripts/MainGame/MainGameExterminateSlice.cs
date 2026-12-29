@@ -331,7 +331,7 @@ namespace GameDevTV.RTS.MainGame
                 envComplaintCooldownHours = Mathf.Max(0f, envComplaintCooldownHours - 1f);
             if (envComplaintCooldownHours > 0f) return;
 
-            bool thinAir = PlanetAtmosphere < 0.15f;
+            bool thinAir = MainGameRealisticPlanetData.Enabled ? CurrentSuitStage == AtmosphereSuitStage.FullEvaSpacesuit : PlanetAtmosphere < 0.15f;
             bool bitterCold = PlanetTemperature < -40f;
             if (!thinAir && !bitterCold) return;
 
@@ -342,6 +342,9 @@ namespace GameDevTV.RTS.MainGame
             string line = reportCold
                 ? $"It is {PlanetTemperature:0}°C outside and habitat heaters are straining — build a Moderate Heater or Greenhouse to warm the planet."
                 : $"Air pressure is still thin ({PlanetAtmosphere:0.00} atm), so every shift requires full pressure suits — build CO2/O2 release or a Reservoir.";
+            if (MainGameRealisticPlanetData.Enabled) line = reportCold
+                ? $"It is {PlanetTemperature:0}°C outside. Greenhouse-Gas Factories will warm Mars over time."
+                : $"Air pressure is only {MainGameRealisticWorks.Pa(realisticPlanet.Pressure)}, so every shift needs a full pressure suit.";
             lastEnvComplaint = $"{speaker}: {line}";
             envComplaintCooldownHours = EnvComplaintCooldownHours;
             MainGameRadioChatter.OnComplaint(speaker, role, line);

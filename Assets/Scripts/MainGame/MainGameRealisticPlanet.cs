@@ -8,8 +8,8 @@ namespace GameDevTV.RTS.MainGame
     /// </summary>
     public static class MainGameRealisticPlanetData
     {
-        /// <summary>The one switch for the realistic planet model. Off until the Age gates, win condition and deadlines are moved over.</summary>
-        public static bool Enabled = false;
+        /// <summary>The one switch for the realistic planet model.</summary>
+        public static bool Enabled = true;
 
         public const int SaveVersion = 1;
 
@@ -121,6 +121,12 @@ namespace GameDevTV.RTS.MainGame
         public const double AgeThreeWater = 5.0;
         public const double AgeFourO2 = 2000.0;
         public const double RadiationSafePa = 0.1 * PaPerAtm;
+        /// <summary>Past the Armstrong limit body fluids no longer boil, so a light counter-pressure suit with a pressure-breathing oxygen mask replaces the full EVA suit.</summary>
+        public const double PressureBreathingPa = ArmstrongPa;
+        public const int GhgFactoryMax = 20;
+        public const int OxygenWorksMax = 20;
+        /// <summary>Share of an Age's allotted time left when each deadline warning fires.</summary>
+        public static readonly double[] DeadlineWarnShares = { 0.30, 0.10, 0.02 };
 
         /// <summary>Deadlines in years from the start of each Age (about 50% over the reference durations).</summary>
         public static readonly double[] AgeDeadlineYears = { 11000, 1500, 11500, 2500, 38000 };
@@ -187,8 +193,20 @@ namespace GameDevTV.RTS.MainGame
         public double thermostatC;
         public double o2TargetPa;
         public int oxygenWorks;
+        /// <summary>Calendar year the current Age began; 0 until the Age deadline clock starts.</summary>
+        public bool ageClockStarted;
+        public int ageStartYear;
+        public int ageIndex;
+        public int ageWarnMask;
+        /// <summary>Years left before each newly built Greenhouse-Gas Factory's 1 GW complex comes online.</summary>
+        public System.Collections.Generic.List<double> ghgCommissioning = new();
 
-        public MainGameRealisticPlanetSave Clone() => (MainGameRealisticPlanetSave)MemberwiseClone();
+        public MainGameRealisticPlanetSave Clone()
+        {
+            var c = (MainGameRealisticPlanetSave)MemberwiseClone();
+            c.ghgCommissioning = ghgCommissioning != null ? new System.Collections.Generic.List<double>(ghgCommissioning) : new System.Collections.Generic.List<double>();
+            return c;
+        }
     }
 
     /// <summary>HGW-409 stage 4: double-precision Mars climate, air, water and biosphere.</summary>

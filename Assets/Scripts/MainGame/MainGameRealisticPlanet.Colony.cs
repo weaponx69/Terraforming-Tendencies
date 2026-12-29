@@ -39,10 +39,10 @@ namespace GameDevTV.RTS.MainGame
                     into.Add(new MainGameLongStepThreshold { Key = "rCO2", Value = -s.co2, Target = -MainGameRealisticPlanetData.WinCo2Max });
             }
 
-            static readonly double[] TempLadder = { -55, -50, -25, 0, 5, 10, 15 };
+            static readonly double[] TempLadder = { -59, -55, -50, -25, 0, 5, 10, 15 };
             static readonly double[] PressureLadder = { MainGameRealisticPlanetData.AgeTwoPressure, MainGameRealisticPlanetData.ArmstrongPa, MainGameRealisticPlanetData.RadiationSafePa };
             static readonly double[] O2Ladder = { 100, 1000, 2000, 5000, 10000, 13000 };
-            static readonly double[] WaterLadder = { 1, 2, 3, 5, 8 };
+            static readonly double[] WaterLadder = { 0.001, 1, 2, 3, 5, 8 };
             static readonly double[] PlantLadder = { 0.01, 15, 30, 50, 70 };
             static readonly double[] SoilLadder = { 0.01, 70 };
             static readonly double[] MicrobeLadder = { 20 };
@@ -53,14 +53,15 @@ namespace GameDevTV.RTS.MainGame
             int mirrors = Built(MainGamePlanetProject.OrbitalMirror);
             return new MainGameRealisticPlanetInputs
             {
-                GhgFactories = projectsBuilt[(int)MainGamePlanetProject.GreenhouseFactory] + GhgFactoryPoweredCount + SupportedRemoteRigCount,
+                GhgFactories = RealisticGhgOnline + SupportedRemoteRigCount,
                 NanorodLofts = Built(MainGamePlanetProject.NanorodLoft),
                 Mirrors = mirrors,
                 MirrorsOnIce = realisticPlanet.S.polarLeft <= 0 ? mirrors : 0,
                 PolarStations = Built(MainGamePlanetProject.PolarRelease),
                 BakeKilns = Built(MainGamePlanetProject.BakeSoilCo2),
                 CometPrograms = Built(MainGamePlanetProject.CometImport),
-                OxygenWorks = realisticPlanet.S.oxygenWorks,
+                OxygenWorks = Built(MainGamePlanetProject.OxygenWorks),
+                MeltGw = Built(MainGamePlanetProject.PermafrostDistribution),
                 SoilWorks = Built(MainGamePlanetProject.SoilTreatment),
                 MicrobesSeeded = MicrobesSeeded,
                 LichenSeeded = LichenSeeded,
@@ -72,6 +73,8 @@ namespace GameDevTV.RTS.MainGame
         void AdvanceRealisticPlanet(double years, List<string> log, List<string> parts, bool isTimeSkip)
         {
             if (years <= 0) return;
+            AdvanceRealisticConstruction(years, log);
+            realisticPlanet.S.oxygenWorks = Built(MainGamePlanetProject.OxygenWorks);
             realisticPlanet.Advance(years, RealisticPlanetInputs());
             MirrorRealisticPlanet();
             if (TerraformChapterActive && isTimeSkip)
@@ -99,9 +102,15 @@ namespace GameDevTV.RTS.MainGame
             PlanetOxygen = (float)(p.S.o2 / 1000.0);
             PlantCover = (float)p.S.plants;
             SoilCleaned = (float)p.S.soil;
+            PolarCo2Left = (float)(p.S.polarLeft / MainGameRealisticPlanetData.PolarCo2 * MainGameWorksData.PolarCo2Reservoir);
+            FrozenWaterReserve = 0f;
         }
 
-        void ResetRealisticPlanet() => realisticPlanet = new MainGameRealisticPlanet();
+        void ResetRealisticPlanet()
+        {
+            realisticPlanet = new MainGameRealisticPlanet();
+            longStepPlanet = null;
+        }
 
         void CaptureRealisticPlanet(MainGameColonySnapshot snap)
         {
@@ -116,7 +125,23 @@ namespace GameDevTV.RTS.MainGame
             if (saved != null && saved.version >= MainGameRealisticPlanetData.SaveVersion)
                 realisticPlanet = new MainGameRealisticPlanet(saved);
             else
+            {
                 realisticPlanet = MigrateRealisticPlanet(snap);
+                if (MainGameRealisticPlanetData.Enabled)
+                {
+                    // An older save starts the new ladder and Age clock from where it stands.
+                    MirrorRealisticPlanet();
+                    if (TerraformChapterActive && !LivingPlanetWon)
+                    {
+                        int k = 0;
+                        while (k < MainGameWorksData.Goals.Length - 1 && GoalMet(k)) k++;
+                        TerraformMilestone = k;
+                    }
+                    StartRealisticAgeClock();
+                    for (int i = 1; i < planetSectors.Count; i++)
+                        if (planetSectors[i].RemoteRig == 1) planetSectors[i].RemoteRigHoursLeft = RemoteRigBuildHours;
+                }
+            }
             if (MainGameRealisticPlanetData.Enabled) MirrorRealisticPlanet();
         }
 

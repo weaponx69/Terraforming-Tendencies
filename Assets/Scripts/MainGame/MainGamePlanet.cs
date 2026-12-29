@@ -36,7 +36,12 @@ namespace GameDevTV.RTS.MainGame
             public MainGameSectorSpecialty Specialty;
             public Vector2 MapPos;
             public int[] Neighbors;
-            public string Blurb;
+            string blurb;
+            public string Blurb
+            {
+                get => MainGameRealisticPlanetData.Enabled && blurb != null ? blurb.Replace("floods at 30% water", "floods at 2% water") : blurb;
+                set => blurb = value;
+            }
         }
 
         public static readonly SectorDef[] Sectors =
@@ -203,6 +208,7 @@ namespace GameDevTV.RTS.MainGame
             LastCampReport = "";
             FreshCampPending = false;
             ResetWorksForNewRun();
+            if (MainGameRealisticPlanetData.Enabled) MirrorRealisticPlanet();
             ResetMobilityForNewRun();
             ResetExploreForNewRun();
             ResetExpandSliceForNewRun();
@@ -387,7 +393,7 @@ namespace GameDevTV.RTS.MainGame
                 }
                 // PK 25 (a): the camp's Regolith Processors keep running; the Materials wait for the next visit.
                 if (s.BgMaterials > 0) s.InboxMaterials += s.BgMaterials;
-                if (s.BgIce > 0 && LiquidWaterPossible)
+                if (s.BgIce > 0 && LiquidWaterPossible && !MainGameRealisticPlanetData.Enabled)
                     PlanetWater = Math.Min(MainGameWorksData.WaterCap, PlanetWater + s.BgIce * MainGameWorksData.WaterPerHarvestedIce);
                 string trade = TickTrade(s);
                 if (trade.Length > 0) parts.Add(trade);

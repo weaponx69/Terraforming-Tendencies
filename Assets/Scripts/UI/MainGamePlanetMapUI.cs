@@ -649,7 +649,7 @@ namespace GameDevTV.RTS.UI
             if (c == null || panel == null) return;
             if (prologueMode) { RefreshPrologue(c); return; }
             metersText.text = MainGameUiText.SanitizeForTmp(
-                $"Year {c.Year} · Air {c.PlanetAtmosphere:0.000} atm · O2 {c.PlanetOxygen:0.00}% ({(c.Breathable ? "breathable" : "not breathable")}) · Temp {c.PlanetTemperature:0.0}°C · Water {c.PlanetWater:0.0}% · Soil {c.SoilCleaned:0.0}% · Plants {c.PlantCover:0.0}% · Shield {(c.MagneticShieldOnline ? "ON" : "OFF")}");
+                $"Year {c.Year} · Air {c.PlanetAtmosphere:0.000} atm · O2 {(MainGameRealisticPlanetData.Enabled ? MainGameRealisticWorks.Pa(c.RealisticPlanet.S.o2) : c.PlanetOxygen.ToString("0.00") + "%")} ({(c.Breathable ? "breathable" : "not breathable")}) · Temp {c.PlanetTemperature:0.0}°C · Water {c.PlanetWater:0.0}% · Soil {c.SoilCleaned:0.0}% · Plants {c.PlantCover:0.0}% · Shield {(c.MagneticShieldOnline ? "ON" : "OFF")}");
             RefreshLook(c);
             RefreshCityLights(c);
             RefreshGeoscapeUi(c);
@@ -1060,6 +1060,10 @@ namespace GameDevTV.RTS.UI
                 + $"<b>{c.ColonyLegacyTitle}</b> · {c.PopulationLine()} · {MainGameEraData.EraShortName(c.CurrentEra)} · Districts {c.TotalCivicDistricts} · Ledger {MainGameLedger.Points}"
                 + $"\nLaws: {c.ActiveLawsSummary()}" + (c.EarthDropsPhasedOut ? $" · Self-sufficient (Yr {c.EarthDropsPhasedOutYear})" : "")
                 + (c.HasNextEra ? $"\n{c.NextEraRequirementSummary()}\n{c.NextEraDeadlineLine()}" : "") + "</size>");
+            if (MainGameRealisticPlanetData.Enabled && !clean)
+                projectsHeader.text = MainGameUiText.SanitizeForTmp(
+                    $"<b>Goal {Math.Min(g + 1, n)} of {n}:</b> {next}\n<size=85%>Warming target {c.TemperatureTarget:0}°C · CO2 {MainGameRealisticWorks.Pa(c.RealisticPlanet.S.co2)} · Materials here {c.GetStock(MainGameResourceId.Minerals)}\n"
+                    + $"{c.NextEraRequirementSummary()}\n{c.NextEraDeadlineLine()}</size>");
             if (clean)
             {
                 // HGW-407 pass 7: in Age I the PROJECTS header names the same next step as the Objective Box, from the same source.
@@ -1085,6 +1089,7 @@ namespace GameDevTV.RTS.UI
                     string countGhg = $" · {built}/{d.Max} built";
                     string buildingGhg = queued > 0 ? $" · {queued} building on colony map" : "";
                     if (brokenGhg > 0) buildingGhg += $" · {brokenGhg} broken";
+                    if (MainGameRealisticPlanetData.Enabled && c.GhgCommissioningCount > 0) buildingGhg += $" · {c.GhgCommissioningCount} commissioning, {MainGameWorksData.FormatYears((float)c.GhgCommissioningLeft)} left";
                     if (unpowered > 0) buildingGhg += $" · {unpowered} unpowered";
                     string lockReason = ProjectsRowText(c, p, c.ProjectResearchLockReason(p));
                     bool canPlace = false;
@@ -1103,7 +1108,7 @@ namespace GameDevTV.RTS.UI
                     }
                     else if (built + queued >= d.Max)
                     {
-                        stateGhg = built >= d.Max ? "<color=#fc9>Built (max 5).</color>" : "<color=#fc9>Being built on colony map.</color>";
+                        stateGhg = built >= d.Max ? $"<color=#fc9>Built (max {d.Max}).</color>" : "<color=#fc9>Being built on colony map.</color>";
                     }
                     else
                     {
@@ -1494,7 +1499,7 @@ namespace GameDevTV.RTS.UI
             northCap.color = capCol;
             southCap.color = capCol;
             var srt = sea.rectTransform;
-            float h = Mathf.Lerp(0f, 190f, Mathf.Clamp01(c.PlanetWater / MainGameWorksData.WaterCap));
+            float h = Mathf.Lerp(0f, 190f, Mathf.Clamp01(c.WaterLook));
             srt.sizeDelta = new Vector2(srt.sizeDelta.x, h);
             sea.color = new Color(0.10f, 0.36f, 0.78f, h > 0.5f ? Mathf.Lerp(0.55f, 0.85f, Mathf.Clamp01(c.PlanetWater / MainGameWorksData.WinWater)) : 0f);
             var cam = Camera.main;

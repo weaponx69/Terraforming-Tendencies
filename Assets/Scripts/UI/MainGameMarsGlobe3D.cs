@@ -131,6 +131,16 @@ namespace GameDevTV.RTS.UI
         static readonly int PropCamDist = Shader.PropertyToID("_CamDist");
         static readonly int PropFovTan = Shader.PropertyToID("_FovTan");
         static readonly int PropWaterLevel = Shader.PropertyToID("_WaterLevel");
+        static readonly int PropSeaLevel = Shader.PropertyToID("_SeaLevel");
+        // MarsGlobeHeight elevation (linear) that leaves each percent of the planet below it, 0% to 12%.
+        static readonly float[] SeaLevelByCover = { 0.0052f, 0.0094f, 0.0138f, 0.0172f, 0.0189f, 0.0201f, 0.0212f, 0.0222f, 0.0233f, 0.0246f, 0.0262f, 0.0279f, 0.0297f };
+        static float RealisticSeaLevel(float cover)
+        {
+            if (cover <= 0.01f) return 0f;
+            float f = Mathf.Clamp(cover, 0f, SeaLevelByCover.Length - 1.001f);
+            int i = (int)f;
+            return Mathf.Lerp(SeaLevelByCover[i], SeaLevelByCover[i + 1], f - i);
+        }
         static readonly int PropPlantsLevel = Shader.PropertyToID("_PlantsLevel");
         static readonly int PropAirLevel = Shader.PropertyToID("_AirLevel");
         static readonly int PropIceLevel = Shader.PropertyToID("_IceLevel");
@@ -534,11 +544,12 @@ namespace GameDevTV.RTS.UI
 
                 if (c != null)
                 {
-                    float water = Mathf.Clamp01(c.PlanetWater / MainGameWorksData.WaterCap);
+                    float water = Mathf.Clamp01(c.WaterLook);
                     float plants = Mathf.Clamp01(c.PlantCover / 100f);
-                    float air = Mathf.Clamp01(c.PlanetAtmosphere / 0.85f);
+                    float air = Mathf.Clamp01(c.AirLook / 0.85f);
                     float ice = Mathf.Clamp01(1f - Mathf.InverseLerp(-45f, 18f, c.PlanetTemperature) * 0.78f);
                     globeMat.SetFloat(PropWaterLevel, water);
+                    globeMat.SetFloat(PropSeaLevel, MainGameRealisticPlanetData.Enabled ? RealisticSeaLevel(c.PlanetWater) : 0f);
                     globeMat.SetFloat(PropPlantsLevel, plants);
                     globeMat.SetFloat(PropAirLevel, air);
                     globeMat.SetFloat(PropIceLevel, ice);

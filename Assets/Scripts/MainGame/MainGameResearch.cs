@@ -98,7 +98,24 @@ namespace GameDevTV.RTS.MainGame
         public bool NeedsLab;
         /// <summary>Buildings this node puts in the hand.</summary>
         public MainGameBuildingId[] Unlocks = System.Array.Empty<MainGameBuildingId>();
-        public string What = "";
+        string what = "";
+        public string What
+        {
+            get
+            {
+                if (!MainGameRealisticPlanetData.Enabled) return what;
+                switch (Id)
+                {
+                    case MainGameResearchId.GreenhouseGasFactories: return "Greenhouse-Gas Factory building (1 Mt C3F8 a year each) and Polar CO2 release project";
+                    case MainGameResearchId.NanorodAerosols: return "Nanorod loft project (+30°C, +8°C more from a second loft)";
+                    case MainGameResearchId.OrbitalEngineering: return "Orbital mirror, Comet import program and optional L1 Magnetic shield projects";
+                    case MainGameResearchId.SoilTreatment: return "Soil perchlorate treatment works that clean each camp's farmland";
+                    case MainGameResearchId.MicrobeSeeding: return "Seed microbes and Seed lichen projects (clean soil and make oxygen)";
+                    default: return what;
+                }
+            }
+            set => what = value;
+        }
         /// <summary>
         /// t607u: non-empty = the node is listed in the tree but cannot be researched yet, because its building or effect would have
         /// no producer or no consumer in the game (Brian's rule). The text is the dev reason (kept out of the player's row).

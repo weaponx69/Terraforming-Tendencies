@@ -253,7 +253,7 @@ namespace GameDevTV.RTS.Environment
                     ? GameDevTV.RTS.MainGame.MainGameController.Instance.Colony : null;
                 if (colony != null)
                 {
-                    air01 = Mathf.Clamp01(colony.PlanetAtmosphere);
+                    air01 = Mathf.Clamp01(colony.AirLook);
                     water01 = Mathf.Clamp01(colony.PlanetWater / GameDevTV.RTS.MainGame.MainGameWorksData.WinWater);
                 }
                 float sky = SkyProgress(live, air01, water01);

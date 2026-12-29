@@ -1909,6 +1909,7 @@ namespace GameDevTV.RTS.MainGame
             Board.At(s.Tile).Building = s.Id;
             StampNewBuildingEra(Board.At(s.Tile));
             log?.Add($"Completed {MainGameData.Get(s.Id).DisplayName}");
+            BeginGhgCommissioning(s.Id, log);
             Board.Sites.RemoveAll(x => x.Tile == s.Tile);
             MainGameConstruction.CompleteVisualAtTile(s.Tile);
             if (s.Id != MainGameBuildingId.CommandPost && MainGameController.Instance != null
@@ -2167,7 +2168,7 @@ namespace GameDevTV.RTS.MainGame
             bool anyoneHungry = false;
             foreach (var c in Roster) if (c.Hungry) { anyoneHungry = true; break; }
             if (!airCritical && bedsCovered && !anyoneHungry)
-                delta += MainGameData.NeedsMetSatisfactionGain;
+                delta += MainGameData.NeedsMetSatisfactionGain + RealisticHeaterComfort();
             // Temperament and Sociability (item 13) adjust each colonist's own pending morale.
             ApplyAttributeMoods();
             // Satisfaction = average colonist morale (each clamped 0–100). PK item 44: a weekly amount, sliced per day.

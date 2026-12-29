@@ -220,6 +220,7 @@ namespace GameDevTV.RTS.MainGame
                 MainGamePlanetProject.BakeSoilCo2 => (MainGameHazard.EquipmentBreakdown, 0.15f),
                 MainGamePlanetProject.PermafrostDistribution => (MainGameHazard.EquipmentBreakdown, 0.15f),
                 MainGamePlanetProject.SoilTreatment => (MainGameHazard.EquipmentBreakdown, 0.10f),
+                MainGamePlanetProject.OxygenWorks => (MainGameHazard.EquipmentBreakdown, 0.15f),
                 _ => (MainGameHazard.CropWilt, 0.10f) // seeding microbes, lichen, plants: greenhouse contamination
             };
             return new MainGameCardRisk { Category = MainGameRiskCategory.Project, Hazard = h, Chance = c, Strong = true };

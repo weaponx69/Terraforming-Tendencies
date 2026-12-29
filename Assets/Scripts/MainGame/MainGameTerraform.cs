@@ -34,7 +34,10 @@ namespace GameDevTV.RTS.MainGame
             StartPopulationClock();
             EnsureDependenceDeadline();
             AwardLedger("contract", MainGameLedger.ContractPoints);
-            LastTerraformNote = $"Year {Year}. Terraforming begins: Mars has {PlanetAtmosphere:0.000} atm of thin CO2 with {PlanetOxygen:0.00}% oxygen at {PlanetTemperature:0}°C. "
+            if (MainGameRealisticPlanetData.Enabled) { MirrorRealisticPlanet(); StartRealisticAgeClock(); }
+            LastTerraformNote = MainGameRealisticPlanetData.Enabled ? $"Year {Year}. Terraforming begins: Mars has {MainGameRealisticWorks.Pa(realisticPlanet.Pressure)} of thin CO2 at {PlanetTemperature:0}°C. "
+                + "Open the Planet Map to found camps and start planetary projects. First goal: warm the planet to −50°C."
+                : $"Year {Year}. Terraforming begins: Mars has {PlanetAtmosphere:0.000} atm of thin CO2 with {PlanetOxygen:0.00}% oxygen at {PlanetTemperature:0}°C. "
                 + "Open the Planet Map to found camps and start planetary projects. First goal: warm the planet to −50°C.";
             UpdatePlanetLook();
         }
@@ -177,9 +180,11 @@ namespace GameDevTV.RTS.MainGame
         /// </summary>
         void CheckTerraformMilestones(List<string> log)
         {
-            if (PlanetOxygen >= MainGameWorksData.BreathableOxygen && PlanetAtmosphere >= 0.65f && !HasSeenCutscene(MilestoneCutsceneFlag.BreathableAir))
+            if ((MainGameRealisticPlanetData.Enabled ? Breathable : PlanetOxygen >= MainGameWorksData.BreathableOxygen && PlanetAtmosphere >= 0.65f) && !HasSeenCutscene(MilestoneCutsceneFlag.BreathableAir))
                 QueueBreathableAirCutscene();
             if (TerraformMilestone < 0 || TerraformMilestone >= MainGameWorksData.Goals.Length) return;
+            if (MainGameRealisticPlanetData.Enabled && TerraformMilestone < MainGameWorksData.Goals.Length - 1 && GoalMet(MainGameWorksData.Goals.Length - 1))
+                TerraformMilestone = MainGameWorksData.Goals.Length - 1;
             if (!GoalMet(TerraformMilestone)) return;
             var g = MainGameWorksData.Goals[TerraformMilestone];
             ShiftsSinceGoal = 0;
@@ -229,7 +234,7 @@ namespace GameDevTV.RTS.MainGame
                 string next;
                 if (!HasFinishedMaterialsMine() && CountFinished(MainGameBuildingId.RegolithProcessor) == 0)
                     next = "Mine here: play Survey Team to find a Minerals pad and build a Deep-Core Mining Laser on it, or build a Regolith Processor.";
-                else if (TerraformMilestone >= MainGameWorksData.GoalIndex("polar") + 1 && Built(MainGamePlanetProject.BakeSoilCo2) + Queued(MainGamePlanetProject.BakeSoilCo2) < FoundedMiningCamps(false) * MainGameWorksData.CarbonateBakePerMiningCamp)
+                else if (!MainGameRealisticPlanetData.Enabled && TerraformMilestone >= MainGameWorksData.GoalIndex("polar") + 1 && Built(MainGamePlanetProject.BakeSoilCo2) + Queued(MainGamePlanetProject.BakeSoilCo2) < FoundedMiningCamps(false) * MainGameWorksData.CarbonateBakePerMiningCamp)
                     next = LockOr(MainGamePlanetProject.BakeSoilCo2, "Open the Planet Map and start Bake CO2 from soil & carbonates to thicken the air.");
                 else
                     next = "Keep the mines and Regolith Processors powered and crewed, and set this camp's trade route to Landing Basin on the Planet Map.";
@@ -245,7 +250,7 @@ namespace GameDevTV.RTS.MainGame
                     string water;
                     if (Built(MainGamePlanetProject.LowlandLevee) + Built(MainGamePlanetProject.HigherGround) == 0
                         && Queued(MainGamePlanetProject.LowlandLevee) + Queued(MainGamePlanetProject.HigherGround) == 0)
-                        water = $"Seas collect here first (water {W}, floods at 30%): open the Planet Map and build the Lowland levee or Move to higher ground.";
+                        water = $"Seas collect here first (water {W}, floods at {MainGameWorksData.FloodWater:0}%): open the Planet Map and build the Lowland levee or Move to higher ground.";
                     else if (WhyCannotStartProjectCore(MainGamePlanetProject.PermafrostDistribution).Length == 0)
                         water = "Open the Planet Map and start Permafrost & water routing.";
                     else if (WhyCannotStartProjectCore(MainGamePlanetProject.SoilTreatment).Length == 0)
@@ -274,7 +279,7 @@ namespace GameDevTV.RTS.MainGame
                     if (CountFinished(MainGameBuildingId.Greenhouse) == 0)
                         next = "Play the Solar Greenhouse card and connect it to power so crops grow.";
                     else if (WhyCannotStartProjectCore(MainGamePlanetProject.EquatorialCables).Length == 0)
-                        next = LockOr(MainGamePlanetProject.EquatorialCables, "Open the Planet Map and start Equatorial superconducting cables to shield the atmosphere.");
+                        next = LockOr(MainGamePlanetProject.EquatorialCables, (MainGameRealisticPlanetData.Enabled ? "Optional: start Equatorial superconducting cables on the Planet Map to cut cosmic-ray sickness." : "Open the Planet Map and start Equatorial superconducting cables to shield the atmosphere."));
                     else
                         next = "Keep the greenhouses powered and crewed, and set this camp's trade route on the Planet Map to ship rations to camps that need food.";
                     return $"Equatorial Belt food job: grow crops on the warmest ground and supply rations. Now {T}.{goalNow} {next}";
@@ -287,7 +292,7 @@ namespace GameDevTV.RTS.MainGame
         public string TerraformMetersLine()
         {
             EnsurePlanetaryPopulationFloor();
-            return $"Year {Year} · {MainGameEraData.EraShortName(CurrentEra)} · Gen {CurrentGeneration} · Air {PlanetAtmosphere:0.000} atm · O2 {PlanetOxygen:0.00}% · Temp {PlanetTemperature:0.0}°C"
+            return $"Year {Year} · {MainGameEraData.EraShortName(CurrentEra)} · Gen {CurrentGeneration} · Air {PlanetAtmosphere:0.000} atm · O2 {(MainGameRealisticPlanetData.Enabled ? MainGameRealisticWorks.Pa(realisticPlanet.S.o2) : PlanetOxygen.ToString("0.00") + "%")} · Temp {PlanetTemperature:0.0}°C"
                 + $" · Water {PlanetWater:0.0}% · Soil {SoilCleaned:0.0}% · Plants {PlantCover:0.0}% · Pop {MainGameEraData.FormatPopulation(PlanetaryPopulation)} (Crew {PopulationTotal})"
                 + (TerraformChapterActive ? " · " + WarmingDeadlineChip() : "");
         }
@@ -305,7 +310,9 @@ namespace GameDevTV.RTS.MainGame
                 string mark = TerraformMilestone > i ? "[OK]" : TerraformChapterActive && TerraformMilestone == i ? ">" : "·";
                 sb.Append(mark).Append(' ').AppendLine(MainGameWorksData.Goals[i].Title);
             }
-            if (to < n - 1)
+            if (to < n - 1 && MainGameRealisticPlanetData.Enabled)
+                sb.AppendLine("· WIN: A living planet — 13 kPa O2, under 1 kPa CO2, 15°C, 8% water, 70% clean soil, 70% plants, 48 crew");
+            else if (to < n - 1)
                 sb.Append("· WIN: ").AppendLine(MainGameWorksData.Goals[n - 1].Title
                     + $" — {MainGameWorksData.WinAtmosphere:0.00} atm, breathable {MainGameWorksData.BreathableOxygen:0}% O2, {MainGameWorksData.WinTemperature:0}°C, {MainGameWorksData.WinWater:0}% water, {MainGameWorksData.WinPlantCover:0}% plants, {MainGameWorksData.WinPopulation} people");
         }

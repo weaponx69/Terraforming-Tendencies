@@ -118,7 +118,7 @@ namespace GameDevTV.RTS.MainGame
                 if (CurrentEra >= MarsEra.LivingWorld) MarkCutsceneSeen(MilestoneCutsceneFlag.AgeLiving);
                 if (PlanetTemperature >= 0f && PlanetWater >= 0.5f) MarkCutsceneSeen(MilestoneCutsceneFlag.FirstLiquidWater);
                 if (PlantCover > 0.01f) MarkCutsceneSeen(MilestoneCutsceneFlag.FirstOutdoorPlants);
-                if (PlanetOxygen >= MainGameWorksData.BreathableOxygen && PlanetAtmosphere >= 0.65f)
+                if (MainGameRealisticPlanetData.Enabled ? Breathable : PlanetOxygen >= MainGameWorksData.BreathableOxygen && PlanetAtmosphere >= 0.65f)
                     MarkCutsceneSeen(MilestoneCutsceneFlag.BreathableAir);
                 if (LivingPlanetWon) MarkCutsceneSeen(MilestoneCutsceneFlag.LivingPlanet);
             }
@@ -229,7 +229,7 @@ namespace GameDevTV.RTS.MainGame
                         Badge = $"YEAR {Year}  ·  PLANETARY BREAKTHROUGH",
                         AccentTag = "HYDROSPHERE ONLINE",
                         Title = "FIRST LIQUID WATER",
-                        Subtitle = $"Mars has crossed {PlanetTemperature:0.0}°C at {PlanetAtmosphere:0.000} atm — meltwater now stands in open basins.\nDetoxify perchlorate soil next so outdoor ecosystems can take root.",
+                        Subtitle = $"Mars has crossed {PlanetTemperature:0.0}°C at {PlanetAtmosphere:0.000} atm — meltwater now stands in open basins.\n{(MainGameRealisticPlanetData.Enabled ? "Seed microbes and build Oxygen Works next." : "Detoxify perchlorate soil next so outdoor ecosystems can take root.")}",
                         AccentColor = new Color(0.38f, 0.84f, 1f, 1f),
                         Repeatable = false
                     });
@@ -242,7 +242,7 @@ namespace GameDevTV.RTS.MainGame
                         Badge = $"YEAR {Year}  ·  PLANETARY BREAKTHROUGH",
                         AccentTag = "BIOSPHERE IGNITED",
                         Title = "FIRST OUTDOOR PLANTS",
-                        Subtitle = $"Hardy crops and pioneer flora now grow under open Martian skies ({PlanetTemperature:0.0}°C).\nOxygen will climb across decades as your planetary biosphere expands.",
+                        Subtitle = $"Hardy crops and pioneer flora now grow under open Martian skies ({PlanetTemperature:0.0}°C).\n{(MainGameRealisticPlanetData.Enabled ? "Oxygen will climb over millennia as the biosphere and Oxygen Works grow." : "Oxygen will climb across decades as your planetary biosphere expands.")}",
                         AccentColor = new Color(0.42f, 0.90f, 0.56f, 1f),
                         Repeatable = false
                     });
@@ -255,7 +255,7 @@ namespace GameDevTV.RTS.MainGame
                         Badge = $"YEAR {Year}  ·  VICTORY",
                         AccentTag = "A LIVING PLANET",
                         Title = "MARS IS ALIVE",
-                        Subtitle = $"{ColonyLegacyTitle} ({ColonyLegacyEpithet}) has forged a breathing second home.\n{PlanetAtmosphere:0.00} atm · {PlanetOxygen:0.0}% O2 · {PlanetTemperature:0.0}°C · Pop {MainGameEraData.FormatPopulation(PlanetaryPopulation)}.",
+                        Subtitle = $"{ColonyLegacyTitle} ({ColonyLegacyEpithet}) has forged a breathing second home.\n{PlanetAtmosphere:0.00} atm · {PlanetOxygen:0.0}{(MainGameRealisticPlanetData.Enabled ? " kPa" : "%")} O2 · {PlanetTemperature:0.0}°C · Pop {MainGameEraData.FormatPopulation(PlanetaryPopulation)}.",
                         AccentColor = new Color(0.50f, 0.95f, 0.72f, 1f),
                         Repeatable = false
                     });
@@ -272,7 +272,7 @@ namespace GameDevTV.RTS.MainGame
                 Badge = $"YEAR {Year}  ·  PLANETARY BREAKTHROUGH",
                 AccentTag = "SHIRTSLEEVE ATMOSPHERE",
                 Title = "BREATHABLE MARTIAN AIR",
-                Subtitle = $"Open-sky air reached {PlanetAtmosphere:0.00} atm and {PlanetOxygen:0.0}% O2 under the magnetic shield.\nColonists can step outside without EVA suits for the first time in history.",
+                Subtitle = MainGameRealisticPlanetData.Enabled ? $"Open-sky air reached {MainGameRealisticWorks.Pa(realisticPlanet.S.o2)} of O2 with CO2 under 1 kPa.\nColonists can step outside without EVA suits for the first time in history." : $"Open-sky air reached {PlanetAtmosphere:0.00} atm and {PlanetOxygen:0.0}% O2 under the magnetic shield.\nColonists can step outside without EVA suits for the first time in history.",
                 AccentColor = new Color(0.52f, 0.92f, 1f, 1f),
                 Repeatable = false
             });
@@ -751,7 +751,7 @@ namespace GameDevTV.RTS.MainGame
             if (telemetryLabel != null && col != null)
             {
                 telemetryLabel.text = MainGameUiText.SanitizeForTmp(
-                    $"TEMP {col.PlanetTemperature:0.0}°C   ·   AIR {col.PlanetAtmosphere:0.000} ATM   ·   O2 {col.PlanetOxygen:0.0}%   ·   POP {MainGameEraData.FormatPopulation(col.PlanetaryPopulation)}");
+                    $"TEMP {col.PlanetTemperature:0.0}°C   ·   AIR {col.PlanetAtmosphere:0.000} ATM   ·   O2 {col.PlanetOxygen:0.0}{(MainGameRealisticPlanetData.Enabled ? " KPA" : "%")}   ·   POP {MainGameEraData.FormatPopulation(col.PlanetaryPopulation)}");
             }
         }
 

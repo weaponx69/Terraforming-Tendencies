@@ -32,7 +32,7 @@ namespace GameDevTV.RTS.MainGame
         public bool WarmingGoalReached => PlanetTemperature + 0.0001f >= 0f
             || (TerraformChapterActive && TerraformMilestone > MainGameWorksData.GoalIndex("thaw"));
         public int WarmingYearsLeft => Math.Max(0, WarmingDeadlineYear - Year);
-        public bool WarmingDeadlineMissed => TerraformChapterActive && !ContractCancelled && !LivingPlanetWon
+        public bool WarmingDeadlineMissed => !MainGameRealisticPlanetData.Enabled && TerraformChapterActive && !ContractCancelled && !LivingPlanetWon
             && Year >= WarmingDeadlineYear && !WarmingGoalReached;
 
         /// <summary>Colony is independent of Earth: EARTH dependence under 50%.</summary>
@@ -43,6 +43,7 @@ namespace GameDevTV.RTS.MainGame
         public string WarmingDeadlineChip()
         {
             if (!TerraformChapterActive) return "";
+            if (MainGameRealisticPlanetData.Enabled) return RealisticDeadlineYear > 0 ? $"Age deadline Yr {RealisticDeadlineYear:N0} ({Math.Max(0, RealisticDeadlineYear - Year):N0} yrs left)" : "";
             if (WarmingGoalReached) return "0°C reached!";
             int left = WarmingYearsLeft;
             return "Deadline Yr " + WarmingDeadlineYear + " (" + left + " yr" + (left == 1 ? "" : "s") + " left)";
@@ -269,14 +270,14 @@ namespace GameDevTV.RTS.MainGame
             steps.Add(Step(2, "Kickstart warming to -50°C with Landing Basin GHG Factories", t + 0.0001f >= -50f,
                 "now " + t.ToString("0.0") + "°C · powered GHG Factories " + ghg,
                 "Build and power GHG Factories at Landing Basin."));
-            steps.Add(Step(2, "Research and run the Nanorod Loft (+30°C), fed by Hellas regolith", nano > 0,
+            steps.Add(Step(2, MainGameRealisticPlanetData.Enabled ? "Research and run two Nanorod Lofts (+30°C, then +8°C)" : "Research and run the Nanorod Loft (+30°C), fed by Hellas regolith", MainGameRealisticPlanetData.Enabled ? nano >= 2 : nano > 0,
                 "research " + (nanoResearched ? "done" : "not yet") + " · Nanorod Loft " + (nano > 0 ? "running" : "not built"),
                 !nanoResearched ? "Research Nanorod Aerosols at the Science Lab." : "Start the Nanorod Loft from the Planet Map projects."));
             steps.Add(Step(2, "Run Polar CO2 Release / Orbital Mirrors (once above -55°C)", polar > 0 || mirrors > 0,
                 "now " + t.ToString("0.0") + "°C · polar release " + polar + " · orbital mirrors " + mirrors + (t < MainGameWorksData.PolarReleaseMinTemperature ? " · needs above -55°C" : ""),
                 "Start Polar CO2 Release or an Orbital Mirror from the Planet Map projects."));
-            steps.Add(Step(2, "Cross 0°C (liquid water) before Year " + MainGameColony.WarmingDeadlineYear, c.WarmingGoalReached,
-                "now " + t.ToString("0.0") + "°C · Year " + c.Year + " · " + c.WarmingYearsLeft + " years left",
+            steps.Add(Step(2, MainGameRealisticPlanetData.Enabled ? "Cross 0°C (liquid water) during Age III" : "Cross 0°C (liquid water) before Year " + MainGameColony.WarmingDeadlineYear, c.WarmingGoalReached,
+                MainGameRealisticPlanetData.Enabled ? "now " + t.ToString("0.0") + "°C · Year " + c.Year.ToString("N0") : "now " + t.ToString("0.0") + "°C · Year " + c.Year + " · " + c.WarmingYearsLeft + " years left",
                 "Keep every warming project running and fed with regolith."));
 
             bool nextSet = false;

@@ -170,6 +170,7 @@ namespace GameDevTV.RTS.MainGame
         {
             get
             {
+                if (MainGameRealisticPlanetData.Enabled) return ContractCancelled ? 0 : RealisticDeadlineYear;
                 var m = CriticalMission;
                 if (m == null || m.DeadlineYear <= 0) return 0;
                 int o = missionDeadlineOverride[(int)m.Era];
@@ -182,12 +183,15 @@ namespace GameDevTV.RTS.MainGame
         bool NeedsLegacyGrace(MainGameCriticalMissionDef m) =>
             m.DeadlineYear > 0 && m.DeadlineYear - Year < MainGameMissionData.LegacyGraceYears / 2;
 
+        double SideMissionCutoff => MainGameRealisticPlanetData.Enabled ? RealisticWarnYears(1) : MainGameMissionData.SideMissionCutoffYears;
+
         public double CriticalYearsLeft => CriticalDeadlineYear <= 0 ? double.MaxValue : CriticalDeadlineYear - CurrentYearExact;
 
         public bool CriticalDeadlineNear
         {
             get
             {
+                if (MainGameRealisticPlanetData.Enabled) return CriticalDeadlineYear > 0 && CriticalYearsLeft <= RealisticWarnYears(0);
                 var m = CriticalMission;
                 return m != null && m.WarnYears.Length > 0 && CriticalYearsLeft <= m.WarnYears[0];
             }
@@ -234,6 +238,7 @@ namespace GameDevTV.RTS.MainGame
         {
             var m = CriticalMission;
             if (m == null) return "";
+            if (MainGameRealisticPlanetData.Enabled) return RealisticDeadlineLine();
             int dl = CriticalDeadlineYear;
             if (dl <= 0) return "MISSION: " + m.Title;
             double left = Math.Max(0, CriticalYearsLeft);
@@ -244,6 +249,17 @@ namespace GameDevTV.RTS.MainGame
         void AdvanceMissions(float dtYears, List<string> bits, List<string> log)
         {
             var m = CriticalMission;
+            if (MainGameRealisticPlanetData.Enabled)
+            {
+                missionLegacyLoad = false;
+                if (m != null)
+                {
+                    AdvanceLiveSideMissions(dtYears * MainGameWorksData.DaysPerYear);
+                    AdvanceSideMissions(dtYears * MainGameWorksData.DaysPerYear, log);
+                }
+                AdvanceRealisticDeadline(bits, log);
+                return;
+            }
             if (missionLegacyLoad && TerraformChapterActive)
             {
                 missionLegacyLoad = false;
@@ -313,7 +329,7 @@ namespace GameDevTV.RTS.MainGame
 
         void OpenQueuedSideMissions()
         {
-            if (CriticalYearsLeft <= MainGameMissionData.SideMissionCutoffYears) return;
+            if (CriticalYearsLeft <= SideMissionCutoff) return;
             if (sideMissionQuietDays > 0f || ActiveSideMissionCount >= MainGameMissionData.MaxActiveSideMissions) return;
             foreach (var s in sideMissions)
             {
@@ -541,7 +557,7 @@ namespace GameDevTV.RTS.MainGame
 
         /// <summary>True when a new side mission may open now: a free slot, the quiet gap over, and no deadline near.</summary>
         public bool SideMissionSlotFree =>
-            CriticalMission != null && CriticalYearsLeft > MainGameMissionData.SideMissionCutoffYears
+            CriticalMission != null && CriticalYearsLeft > SideMissionCutoff
             && sideMissionQuietDays <= 0f && ActiveSideMissionCount < MainGameMissionData.MaxActiveSideMissions;
 
         /// <summary>Opens a live side mission now, only when a slot is free. The live system waits otherwise.</summary>

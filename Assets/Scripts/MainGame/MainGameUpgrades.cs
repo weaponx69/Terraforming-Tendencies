@@ -547,9 +547,9 @@ namespace GameDevTV.RTS.MainGame
                 MainGameBuildingId.Solar or MainGameBuildingId.WindTurbine => $"{PowerFor(t)} power",
                 MainGameBuildingId.Oxygen => $"{MainGameColony.PerDay(OxygenProducedFor(t))} air a day (ice use stays {MainGameColony.PerDay(IceConsumedFor(t))} a day)",
                 MainGameBuildingId.WasteRecycler => $"+{MainGameData.WasteRecyclerPerDay} waste a day while powered", // PK item 67
-                MainGameBuildingId.ModerateHeater => $"+{ModerateHeaterHeatFor(t):0.0}°C warming target while powered ({MainGameData.ModerateHeaterPowerKw} kW)", // M85
-                MainGameBuildingId.WaterPump => $"+{WaterPumpMeltFor(t):0.00}% meltwater/shift while staffed & powered", // M86
-                MainGameBuildingId.OutdoorFarm => $"{MainGameData.OutdoorFarmRationsPerWeek + MainGameData.OutdoorFarmUpgradeMeals * ClampedTier(t.UpgradeTier)} meals at Trained baseline (0 kW, +{MainGameData.OutdoorFarmPlantCoverPerYear:0.00}% plants/yr)", // HGW-340
+                MainGameBuildingId.ModerateHeater => MainGameRealisticPlanetData.Enabled ? $"+{1 + Math.Clamp(t.UpgradeTier, 0, MainGameData.BuildingUpgradeTierCap)} Satisfaction a week while powered ({MainGameData.ModerateHeaterPowerKw} kW)" : $"+{ModerateHeaterHeatFor(t):0.0}°C warming target while powered ({MainGameData.ModerateHeaterPowerKw} kW)", // M85
+                MainGameBuildingId.WaterPump => MainGameRealisticPlanetData.Enabled ? $"+{12 + 6 * Math.Clamp(t.UpgradeTier, 0, MainGameData.BuildingUpgradeTierCap)} camp water a week while staffed & powered" : $"+{WaterPumpMeltFor(t):0.00}% meltwater/shift while staffed & powered", // M86
+                MainGameBuildingId.OutdoorFarm => $"{MainGameData.OutdoorFarmRationsPerWeek + MainGameData.OutdoorFarmUpgradeMeals * ClampedTier(t.UpgradeTier)} meals at Trained baseline (0 kW{(MainGameRealisticPlanetData.Enabled ? "" : $", +{MainGameData.OutdoorFarmPlantCoverPerYear:0.00}% plants/yr")})", // HGW-340
                 _ => "tier " + t.UpgradeTier
             };
         }

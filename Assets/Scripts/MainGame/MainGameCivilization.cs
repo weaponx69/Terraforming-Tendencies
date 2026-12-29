@@ -483,11 +483,11 @@ namespace GameDevTV.RTS.MainGame
             // Carrying capacity scales realistically with terraforming progress & infrastructure.
             double cap = 40.0 + foundedCamps * 60.0 + TotalBeds() * 4.0;
             if (CurrentEra >= MarsEra.IndustrialOutposts) cap = Math.Max(cap, 450.0 + foundedCamps * 250.0);
-            if (PlanetAtmosphere >= MainGameWorksData.ArmstrongAtm || PlanetTemperature >= -25f || CurrentEra >= MarsEra.AtmosphericDawn)
+            if ((MainGameRealisticPlanetData.Enabled ? realisticPlanet.Pressure >= MainGameRealisticPlanetData.AgeTwoPressure : PlanetAtmosphere >= MainGameWorksData.ArmstrongAtm || PlanetTemperature >= -25f) || CurrentEra >= MarsEra.AtmosphericDawn)
                 cap = Math.Max(cap, 12_000.0 + foundedCamps * 4_000.0 + TotalCivicDistricts * 1_500.0);
             if (HasOutdoorPlants || PlantCover >= 5f || CurrentEra >= MarsEra.GreenFrontier)
                 cap = Math.Max(cap, 350_000.0 + PlantCover * 6_000.0 + TotalCivicDistricts * 12_000.0);
-            if (PlanetOxygen >= MainGameWorksData.BreathableOxygen || LivingPlanetWon || CurrentEra >= MarsEra.LivingWorld)
+            if ((MainGameRealisticPlanetData.Enabled ? realisticPlanet.S.o2 >= MainGameRealisticPlanetData.AgeFourO2 : PlanetOxygen >= MainGameWorksData.BreathableOxygen) || LivingPlanetWon || CurrentEra >= MarsEra.LivingWorld)
                 cap = Math.Max(cap, 10_000_000.0);
 
             // Base realistic compound growth rate: ~4-9%/yr in frontier/boom eras (immigration + Mars-born), tapering cleanly as pop approaches cap.
@@ -720,10 +720,10 @@ namespace GameDevTV.RTS.MainGame
                         && FoundedSiteCount() >= 2
                         && HasWarmingFacilityOnline()
                         && PlanetTemperature >= -50f
-                        && PlanetAtmosphere >= 0.015f;
+                        && (MainGameRealisticPlanetData.Enabled || PlanetAtmosphere >= 0.015f);
                 case MarsEra.AtmosphericDawn:
                     return PlanetaryPopulation >= MainGameEraData.EraMinPopulation(era)
-                        && (PlanetAtmosphere >= MainGameWorksData.ArmstrongAtm || PlanetTemperature >= -25f)
+                        && (MainGameRealisticPlanetData.Enabled ? realisticPlanet.Pressure >= MainGameRealisticPlanetData.AgeTwoPressure : PlanetAtmosphere >= MainGameWorksData.ArmstrongAtm || PlanetTemperature >= -25f)
                         && (HasInstitution(MartianInstitutionFlags.FirstMarsBorn) || HasInstitution(MartianInstitutionFlags.MartianCalendar));
                 case MarsEra.GreenFrontier:
                     return PlanetaryPopulation >= MainGameEraData.EraMinPopulation(era)
@@ -732,7 +732,7 @@ namespace GameDevTV.RTS.MainGame
                             || EarthDropsPhasedOut);
                 case MarsEra.LivingWorld:
                     return PlanetaryPopulation >= MainGameEraData.EraMinPopulation(era)
-                        && (PlanetOxygen >= MainGameWorksData.BreathableOxygen || LivingPlanetWon)
+                        && (MainGameRealisticPlanetData.Enabled ? realisticPlanet.S.o2 >= MainGameRealisticPlanetData.AgeFourO2 || LivingPlanetWon : PlanetOxygen >= MainGameWorksData.BreathableOxygen || LivingPlanetWon)
                         && (HasInstitution(MartianInstitutionFlags.TharsisAgriGuilds) || HasInstitution(MartianInstitutionFlags.VallesCulturalRenaissance));
                 default:
                     return true;
@@ -745,6 +745,7 @@ namespace GameDevTV.RTS.MainGame
             while (CurrentEra < MarsEra.LivingWorld && EraGateMet((MarsEra)((int)CurrentEra + 1)))
             {
                 CurrentEra = (MarsEra)((int)CurrentEra + 1);
+                if (MainGameRealisticPlanetData.Enabled) StartRealisticAgeClock();
                 string note = $"Year {Year} — {MainGameEraData.EraName(CurrentEra)} begins! Architecture evolves to {MainGameEraData.ArchitectureStyle(CurrentEra)}.";
                 LastCivilizationNote = note;
                 bits?.Add($"entered {MainGameEraData.EraName(CurrentEra)}");
@@ -758,14 +759,14 @@ namespace GameDevTV.RTS.MainGame
 
         public bool HasNextEra => CurrentEra < MarsEra.LivingWorld;
         public MarsEra NextEra => HasNextEra ? (MarsEra)((int)CurrentEra + 1) : MarsEra.LivingWorld;
-        public int NextEraDeadlineYear => HasNextEra ? MainGameEraData.EraDeadlineYear(NextEra) : 0;
+        public int NextEraDeadlineYear => MainGameRealisticPlanetData.Enabled ? RealisticDeadlineYear : HasNextEra ? MainGameEraData.EraDeadlineYear(NextEra) : 0;
 
         double CurrentYearExact => Year + Math.Clamp(YearFraction, 0f, 1f);
 
         /// <summary>Years past the next Age's target year while still not in that Age (0 if on schedule or all Ages reached).</summary>
-        public double EraYearsOverdue => HasNextEra && TerraformChapterActive ? Math.Max(0.0, CurrentYearExact - NextEraDeadlineYear) : 0.0;
+        public double EraYearsOverdue => !MainGameRealisticPlanetData.Enabled && HasNextEra && TerraformChapterActive ? Math.Max(0.0, CurrentYearExact - NextEraDeadlineYear) : 0.0;
         public bool EraOverdue => EraYearsOverdue > 0.0;
-        public bool EraDeadlineApproaching => HasNextEra && TerraformChapterActive && !EraOverdue
+        public bool EraDeadlineApproaching => MainGameRealisticPlanetData.Enabled ? RealisticDeadlineYear > 0 && RealisticDeadlineYear - CurrentYearExact <= RealisticWarnYears(0) : HasNextEra && TerraformChapterActive && !EraOverdue
             && CurrentYearExact >= NextEraDeadlineYear - MainGameEraData.EraDeadlineWarnYears;
 
         /// <summary>Rival consortium claims on unclaimed sectors advance 50% faster while the colony is overdue for its next Age.</summary>
@@ -773,6 +774,7 @@ namespace GameDevTV.RTS.MainGame
 
         public string NextEraDeadlineLine()
         {
+            if (MainGameRealisticPlanetData.Enabled && TerraformChapterActive) return RealisticDeadlineLine();
             if (!HasNextEra) return "All Mars Ages reached.";
             if (CriticalMission != null) return CriticalMissionLine();
             int dl = NextEraDeadlineYear;
@@ -802,10 +804,11 @@ namespace GameDevTV.RTS.MainGame
                     sb.Append($" · Founded sites {founded}/2 ({Mark(founded >= 2)})");
                     sb.Append($" · Warming facility ({Mark(warmFacility)})");
                     sb.Append($" · Temp {PlanetTemperature:0.0}/-50.0C ({Mark(PlanetTemperature >= -50f)})");
-                    sb.Append($" · Air {PlanetAtmosphere:0.000}/0.015 atm ({Mark(PlanetAtmosphere >= 0.015f)})");
+                    if (!MainGameRealisticPlanetData.Enabled) sb.Append($" · Air {PlanetAtmosphere:0.000}/0.015 atm ({Mark(PlanetAtmosphere >= 0.015f)})");
                     break;
                 case MarsEra.AtmosphericDawn:
-                    sb.Append($" · Air >= {MainGameWorksData.ArmstrongAtm:0.000} atm or Temp >= -25C ({Mark(PlanetAtmosphere >= MainGameWorksData.ArmstrongAtm || PlanetTemperature >= -25f)})");
+                    if (MainGameRealisticPlanetData.Enabled) sb.Append($" · Air {MainGameRealisticWorks.Pa(realisticPlanet.Pressure)}/1,200 Pa ({Mark(realisticPlanet.Pressure >= MainGameRealisticPlanetData.AgeTwoPressure)})");
+                    else sb.Append($" · Air >= {MainGameWorksData.ArmstrongAtm:0.000} atm or Temp >= -25C ({Mark(PlanetAtmosphere >= MainGameWorksData.ArmstrongAtm || PlanetTemperature >= -25f)})");
                     sb.Append($" · First Mars-Born or Martian Calendar ({Mark(HasInstitution(MartianInstitutionFlags.FirstMarsBorn) || HasInstitution(MartianInstitutionFlags.MartianCalendar))})");
                     break;
                 case MarsEra.GreenFrontier:
@@ -813,7 +816,8 @@ namespace GameDevTV.RTS.MainGame
                     sb.Append($" · Olympus Institute, Charter of Rights or self-sufficiency ({Mark(HasInstitution(MartianInstitutionFlags.OlympusTechInstitute) || HasInstitution(MartianInstitutionFlags.MartianCharterOfRights) || EarthDropsPhasedOut)})");
                     break;
                 case MarsEra.LivingWorld:
-                    sb.Append($" · Breathable air, O2 >= {MainGameWorksData.BreathableOxygen:0}% ({Mark(PlanetOxygen >= MainGameWorksData.BreathableOxygen || LivingPlanetWon)})");
+                    if (MainGameRealisticPlanetData.Enabled) sb.Append($" · O2 {MainGameRealisticWorks.Pa(realisticPlanet.S.o2)}/2 kPa ({Mark(realisticPlanet.S.o2 >= MainGameRealisticPlanetData.AgeFourO2 || LivingPlanetWon)})");
+                    else sb.Append($" · Breathable air, O2 >= {MainGameWorksData.BreathableOxygen:0}% ({Mark(PlanetOxygen >= MainGameWorksData.BreathableOxygen || LivingPlanetWon)})");
                     sb.Append($" · Tharsis Agri Guilds or Valles Renaissance ({Mark(HasInstitution(MartianInstitutionFlags.TharsisAgriGuilds) || HasInstitution(MartianInstitutionFlags.VallesCulturalRenaissance))})");
                     break;
             }
@@ -822,7 +826,7 @@ namespace GameDevTV.RTS.MainGame
 
         void CheckEraDeadlines(float dtYears, List<string> bits, List<string> log, bool isTimeSkip)
         {
-            if (!HasNextEra || !TerraformChapterActive) return;
+            if (MainGameRealisticPlanetData.Enabled || !HasNextEra || !TerraformChapterActive) return;
             if (CriticalMission != null) return; // HGW-409: the critical mission owns this deadline
             var next = NextEra;
             int bit = 1 << (int)next;
@@ -1002,15 +1006,15 @@ namespace GameDevTV.RTS.MainGame
             // HGW-343: institutions unlock on population + planetary milestones (never on already being in the Age they gate).
             TryUnlockInstitution(MartianInstitutionFlags.MartianCalendar, TerraformChapterActive && PlanetaryPopulation >= 100, bits, log);
             TryUnlockInstitution(MartianInstitutionFlags.OlympusTechInstitute,
-                PlanetaryPopulation >= 1_000 && (PlanetAtmosphere >= MainGameWorksData.ArmstrongAtm || PlanetTemperature >= -25f), bits, log);
+                PlanetaryPopulation >= 1_000 && (MainGameRealisticPlanetData.Enabled ? realisticPlanet.Pressure >= MainGameRealisticPlanetData.AgeTwoPressure : PlanetAtmosphere >= MainGameWorksData.ArmstrongAtm || PlanetTemperature >= -25f), bits, log);
             TryUnlockInstitution(MartianInstitutionFlags.MartianCharterOfRights,
-                PlanetaryPopulation >= 5_000 && (PlanetAtmosphere >= MainGameWorksData.ArmstrongAtm || PlanetTemperature >= -25f), bits, log);
+                PlanetaryPopulation >= 5_000 && (MainGameRealisticPlanetData.Enabled ? realisticPlanet.Pressure >= MainGameRealisticPlanetData.AgeTwoPressure : PlanetAtmosphere >= MainGameWorksData.ArmstrongAtm || PlanetTemperature >= -25f), bits, log);
             TryUnlockInstitution(MartianInstitutionFlags.TharsisAgriGuilds,
                 PlanetaryPopulation >= 25_000 && (HasOutdoorPlants || PlantCover >= 5f), bits, log);
             TryUnlockInstitution(MartianInstitutionFlags.VallesCulturalRenaissance,
                 PlanetaryPopulation >= 100_000 && (HasOutdoorPlants || PlantCover >= 5f), bits, log);
             TryUnlockInstitution(MartianInstitutionFlags.PlanetaryParliament,
-                PlanetaryPopulation >= 500_000 && (PlanetOxygen >= MainGameWorksData.BreathableOxygen || LivingPlanetWon), bits, log);
+                PlanetaryPopulation >= 500_000 && ((MainGameRealisticPlanetData.Enabled ? Breathable : PlanetOxygen >= MainGameWorksData.BreathableOxygen) || LivingPlanetWon), bits, log);
         }
 
         void TryUnlockInstitution(MartianInstitutionFlags flag, bool condition, List<string> bits, List<string> log)
@@ -1087,7 +1091,7 @@ namespace GameDevTV.RTS.MainGame
             sb.AppendLine($"CIVILIZATION · {MainGameEraData.EraName(CurrentEra)}");
             sb.AppendLine($"  Mars Pop: {MainGameEraData.FormatPopulation(PlanetaryPopulation)} (Local Crew {PopulationTotal}) · Gen {CurrentGeneration} · Born on Mars: {BornOnMars}");
             sb.AppendLine($"  Architecture: {MainGameEraData.ArchitectureStyle(CurrentEra)}");
-            if (HasNextEra)
+            if (HasNextEra || (MainGameRealisticPlanetData.Enabled && RealisticDeadlineYear > 0))
             {
                 sb.AppendLine($"  {NextEraRequirementSummary()}");
                 sb.AppendLine($"  {NextEraDeadlineLine()}");

@@ -287,6 +287,8 @@ namespace GameDevTV.RTS.UI
                 if (side.Length > 0) model.Line += "\n" + side;
                 model.Line += "\n<size=85%><color=" + (c.CriticalDeadlineNear ? "#ff8a7a" : "#ffc73d") + ">" + c.CriticalMissionLine() + "</color></size>";
             }
+            else if (!prologue && MainGameRealisticPlanetData.Enabled && c.CriticalDeadlineYear > 0)
+                model.Line += "\n<size=85%><color=" + (c.CriticalDeadlineNear ? "#ff8a7a" : "#ffc73d") + ">" + c.RealisticDeadlineLine() + "</color></size>";
             return model;
         }
 
@@ -833,7 +835,38 @@ namespace GameDevTV.RTS.UI
             int Goal(string key) => MainGameWorksData.GoalIndex(key);
             int ms = c.TerraformMilestone;
             bool past(string key) => ms > Goal(key);
-            switch (c.CurrentEra)
+            if (MainGameRealisticPlanetData.Enabled)
+            {
+                var r = c.RealisticPlanet;
+                switch (c.CurrentEra)
+                {
+                    case MarsEra.IndustrialOutposts:
+                        m.Phases[0] = "Expand Outposts"; m.Phases[1] = "Release Polar CO2"; m.Phases[2] = "Local Industry";
+                        m.PhaseDone[0] = c.FoundedCampCount >= 3;
+                        m.PhaseDone[1] = r.Pressure >= MainGameRealisticPlanetData.AgeTwoPressure;
+                        m.PhaseDone[2] = past("mining");
+                        break;
+                    case MarsEra.AtmosphericDawn:
+                        m.Phases[0] = "Thaw & Standing Water"; m.Phases[1] = "Oxygen Works"; m.Phases[2] = "First Plants";
+                        m.PhaseDone[0] = r.WaterStands;
+                        m.PhaseDone[1] = r.S.o2 >= MainGameRealisticPlanetData.PlantMinO2;
+                        m.PhaseDone[2] = c.PlantsSeeded;
+                        break;
+                    case MarsEra.GreenFrontier:
+                        m.Phases[0] = "Oxygen 1 kPa"; m.Phases[1] = "Oxygen 2 kPa"; m.Phases[2] = "Grow Population";
+                        m.PhaseDone[0] = r.S.o2 >= 1000;
+                        m.PhaseDone[1] = r.S.o2 >= MainGameRealisticPlanetData.AgeFourO2;
+                        m.PhaseDone[2] = c.PlanetaryPopulation >= MainGameEraData.EraMinPopulation(MarsEra.LivingWorld);
+                        break;
+                    default:
+                        m.Phases[0] = "Breathable Air"; m.Phases[1] = "Seas & Plant Cover"; m.Phases[2] = "Living Planet";
+                        m.PhaseDone[0] = r.Breathable;
+                        m.PhaseDone[1] = r.WaterCover >= MainGameRealisticPlanetData.WinWater && r.S.plants >= MainGameRealisticPlanetData.WinPlants;
+                        m.PhaseDone[2] = c.LivingPlanetWon;
+                        break;
+                }
+            }
+            else switch (c.CurrentEra)
             {
                 case MarsEra.IndustrialOutposts:
                     m.Phases[0] = "Expand Outposts"; m.Phases[1] = "Local Industry"; m.Phases[2] = "Thicken Air";
@@ -864,6 +897,7 @@ namespace GameDevTV.RTS.UI
             if (c.CurrentEra == MarsEra.IndustrialOutposts && phase == 0 && c.FoundedCampCount < 3)
                 return new Task { Phase = 0, Name = $"Found outposts ({c.FoundedCampCount}/3 camps)", GlobeGoal = true };
             string goal = ms < MainGameWorksData.Goals.Length ? MainGameWorksData.Goals[ms].Title : "Mars is a living planet";
+            if (MainGameRealisticPlanetData.Enabled && ms < MainGameWorksData.Goals.Length) goal = c.GoalProgress(ms);
             if (c.ActiveCampIndex > 0)
             {
                 string campSteps = c.TerraformObjectiveText();

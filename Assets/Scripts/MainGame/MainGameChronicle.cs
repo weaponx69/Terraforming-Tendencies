@@ -553,7 +553,7 @@ namespace GameDevTV.RTS.MainGame
                             new StoryChoiceInfo
                             {
                                 Label = "WILD GREEN MARS",
-                                Caption = "+6 Satisfaction, +4 Faith, +1.5% Plant Cover & Clean Soil. Open-sky ecological stewardship.",
+                                Caption = (MainGameRealisticPlanetData.Enabled ? "+6 Satisfaction, +4 Faith. Open-sky ecological stewardship." : "+6 Satisfaction, +4 Faith, +1.5% Plant Cover & Clean Soil. Open-sky ecological stewardship."),
                                 IsPrimary = true
                             },
                             new StoryChoiceInfo
@@ -584,13 +584,13 @@ namespace GameDevTV.RTS.MainGame
                             new StoryChoiceInfo
                             {
                                 Label = "DECLARE PLANETARY PARKS",
-                                Caption = "+12 Satisfaction, +8 Faith, +1.5% Plant Cover, +1.5% Clean Soil.",
+                                Caption = (MainGameRealisticPlanetData.Enabled ? "+12 Satisfaction, +8 Faith." : "+12 Satisfaction, +8 Faith, +1.5% Plant Cover, +1.5% Clean Soil."),
                                 IsPrimary = true
                             },
                             new StoryChoiceInfo
                             {
                                 Label = "EXPAND BIO-SEED CORRIDORS",
-                                Caption = "+6 Satisfaction, +3.0% Plant Cover, +2.0% Clean Soil.",
+                                Caption = (MainGameRealisticPlanetData.Enabled ? "+6 Satisfaction, +6 Faith." : "+6 Satisfaction, +3.0% Plant Cover, +2.0% Clean Soil."),
                                 IsPrimary = false
                             }
                         }
@@ -609,14 +609,14 @@ namespace GameDevTV.RTS.MainGame
                             new StoryChoiceInfo
                             {
                                 Label = "FUND SCRUBBERS & CIVIC GRANTS",
-                                Caption = "-12 Materials, +12 Satisfaction, +6 Faith, +2.0% Clean Soil.",
+                                Caption = (MainGameRealisticPlanetData.Enabled ? "-12 Materials, +12 Satisfaction, +6 Faith." : "-12 Materials, +12 Satisfaction, +6 Faith, +2.0% Clean Soil."),
                                 IsPrimary = true,
                                 DisabledReason = mats < 12 ? $"Need 12 Materials (have {mats})." : ""
                             },
                             new StoryChoiceInfo
                             {
                                 Label = "DOUBLE DOWN ON MEGAPROJECTS",
-                                Caption = "+25 Materials, -6 Satisfaction, +0.015 atm air, +1.5°C warming.",
+                                Caption = (MainGameRealisticPlanetData.Enabled ? "+25 Materials, -6 Satisfaction." : "+25 Materials, -6 Satisfaction, +0.015 atm air, +1.5°C warming."),
                                 IsPrimary = false
                             }
                         }
@@ -635,7 +635,7 @@ namespace GameDevTV.RTS.MainGame
                             new StoryChoiceInfo
                             {
                                 Label = "OPEN THE SKY-TERRACES",
-                                Caption = "+10 Satisfaction, +8 Faith, +15 Food, +1.5% Plant Cover.",
+                                Caption = (MainGameRealisticPlanetData.Enabled ? "+10 Satisfaction, +8 Faith, +15 Food." : "+10 Satisfaction, +8 Faith, +15 Food, +1.5% Plant Cover."),
                                 IsPrimary = true
                             },
                             new StoryChoiceInfo
@@ -860,9 +860,9 @@ namespace GameDevTV.RTS.MainGame
                         ActiveBiosphereBranch = BiosphereBranch.WildGreenMars;
                         Satisfaction = Math.Clamp(Satisfaction + 6, 0, 100);
                         Faith = Math.Clamp(Faith + 4, 0, 100);
-                        PlantCover = Mathf.Min(100f, PlantCover + 1.5f);
-                        SoilCleaned = Mathf.Min(100f, SoilCleaned + 1.5f);
-                        outcome = "Committed to Wild Green Mars (+6 Satisfaction, +1.5% Plant Cover & Clean Soil).";
+                        if (!MainGameRealisticPlanetData.Enabled) PlantCover = Mathf.Min(100f, PlantCover + 1.5f);
+                        if (!MainGameRealisticPlanetData.Enabled) SoilCleaned = Mathf.Min(100f, SoilCleaned + 1.5f);
+                        outcome = (MainGameRealisticPlanetData.Enabled ? "Committed to Wild Green Mars (+6 Satisfaction, +4 Faith)." : "Committed to Wild Green Mars (+6 Satisfaction, +1.5% Plant Cover & Clean Soil).");
                     }
                     else if (choice == 1)
                     {
@@ -889,16 +889,17 @@ namespace GameDevTV.RTS.MainGame
                     {
                         Satisfaction = Math.Clamp(Satisfaction + 12, 0, 100);
                         Faith = Math.Clamp(Faith + 8, 0, 100);
-                        PlantCover = Mathf.Min(100f, PlantCover + 1.5f);
-                        SoilCleaned = Mathf.Min(100f, SoilCleaned + 1.5f);
-                        outcome = "Declared Mars's first Planetary Parks (+12 Satisfaction, +8 Faith, +1.5% Plant Cover & Soil).";
+                        if (!MainGameRealisticPlanetData.Enabled) PlantCover = Mathf.Min(100f, PlantCover + 1.5f);
+                        if (!MainGameRealisticPlanetData.Enabled) SoilCleaned = Mathf.Min(100f, SoilCleaned + 1.5f);
+                        outcome = (MainGameRealisticPlanetData.Enabled ? "Declared Mars's first Planetary Parks (+12 Satisfaction, +8 Faith)." : "Declared Mars's first Planetary Parks (+12 Satisfaction, +8 Faith, +1.5% Plant Cover & Soil).");
                     }
                     else
                     {
                         Satisfaction = Math.Clamp(Satisfaction + 6, 0, 100);
-                        PlantCover = Mathf.Min(100f, PlantCover + 3.0f);
-                        SoilCleaned = Mathf.Min(100f, SoilCleaned + 2.0f);
-                        outcome = "Expanded Bio-Seed Corridors across the valleys (+3% Plant Cover, +2% Clean Soil).";
+                        if (MainGameRealisticPlanetData.Enabled) Faith = Math.Clamp(Faith + 6, 0, 100);
+                        if (!MainGameRealisticPlanetData.Enabled) PlantCover = Mathf.Min(100f, PlantCover + 3.0f);
+                        if (!MainGameRealisticPlanetData.Enabled) SoilCleaned = Mathf.Min(100f, SoilCleaned + 2.0f);
+                        outcome = (MainGameRealisticPlanetData.Enabled ? "Expanded Bio-Seed Corridors across the valleys (+6 Satisfaction, +6 Faith)." : "Expanded Bio-Seed Corridors across the valleys (+3% Plant Cover, +2% Clean Soil).");
                     }
                     RecordChronicle("Biosphere", card.Title, outcome);
                     break;
@@ -910,16 +911,16 @@ namespace GameDevTV.RTS.MainGame
                         TrySpendStock(MainGameResourceId.Minerals, 12);
                         Satisfaction = Math.Clamp(Satisfaction + 12, 0, 100);
                         Faith = Math.Clamp(Faith + 6, 0, 100);
-                        SoilCleaned = Mathf.Min(100f, SoilCleaned + 2.0f);
-                        outcome = "Funded atmospheric scrubbers and civic grants (-12 Materials, +12 Satisfaction, +2% Clean Soil).";
+                        if (!MainGameRealisticPlanetData.Enabled) SoilCleaned = Mathf.Min(100f, SoilCleaned + 2.0f);
+                        outcome = (MainGameRealisticPlanetData.Enabled ? "Funded atmospheric scrubbers and civic grants (-12 Materials, +12 Satisfaction, +6 Faith)." : "Funded atmospheric scrubbers and civic grants (-12 Materials, +12 Satisfaction, +2% Clean Soil).");
                     }
                     else
                     {
                         AddStock(MainGameResourceId.Minerals, 25);
                         Satisfaction = Math.Clamp(Satisfaction - 6, 0, 100);
-                        PlanetAtmosphere = Mathf.Min(1.5f, PlanetAtmosphere + 0.015f);
-                        PlanetTemperature = Mathf.Min(35f, PlanetTemperature + 1.5f);
-                        outcome = "Doubled down on industrial megaprojects (+25 Materials, +0.015 atm, +1.5°C warming).";
+                        if (!MainGameRealisticPlanetData.Enabled) PlanetAtmosphere = Mathf.Min(1.5f, PlanetAtmosphere + 0.015f);
+                        if (!MainGameRealisticPlanetData.Enabled) PlanetTemperature = Mathf.Min(35f, PlanetTemperature + 1.5f);
+                        outcome = (MainGameRealisticPlanetData.Enabled ? "Doubled down on industrial megaprojects (+25 Materials, -6 Satisfaction)." : "Doubled down on industrial megaprojects (+25 Materials, +0.015 atm, +1.5°C warming).");
                     }
                     RecordChronicle("Biosphere", card.Title, outcome);
                     break;
@@ -931,8 +932,8 @@ namespace GameDevTV.RTS.MainGame
                         Satisfaction = Math.Clamp(Satisfaction + 10, 0, 100);
                         Faith = Math.Clamp(Faith + 8, 0, 100);
                         AdjustSiteRations(ActiveCampIndex, 15);
-                        PlantCover = Mathf.Min(100f, PlantCover + 1.5f);
-                        outcome = "Opened the Sky-Terraces to Martian families (+10 Satisfaction, +15 Food, +1.5% Plant Cover).";
+                        if (!MainGameRealisticPlanetData.Enabled) PlantCover = Mathf.Min(100f, PlantCover + 1.5f);
+                        outcome = (MainGameRealisticPlanetData.Enabled ? "Opened the Sky-Terraces to Martian families (+10 Satisfaction, +8 Faith, +15 Food)." : "Opened the Sky-Terraces to Martian families (+10 Satisfaction, +15 Food, +1.5% Plant Cover).");
                     }
                     else
                     {

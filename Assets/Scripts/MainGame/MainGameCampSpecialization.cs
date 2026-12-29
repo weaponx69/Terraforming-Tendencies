@@ -23,7 +23,7 @@ namespace GameDevTV.RTS.MainGame
         public const int RemoteRigCost = MainGameData.GhgFactoryMineralCost;
         public const float RemoteRigHeatEach = MainGameWorksData.GreenhouseFactoryHeat;
         /// <summary>Construction length in continuous game hours (2 days).</summary>
-        public const float RemoteRigBuildHours = 48f;
+        public static float RemoteRigBuildHours => MainGameRealisticPlanetData.Enabled ? (float)(MainGameRealisticPlanetData.BuildRemoteRig * MainGameWorksData.HoursPerYear) : 48f;
         public const string GhgOutpostReason =
             "Greenhouse-Gas Factories are Landing Basin's job. Landing Basin deploys Remote Warming Rigs to outposts from Plan (G).";
 
@@ -182,6 +182,7 @@ namespace GameDevTV.RTS.MainGame
         /// <summary>Called once per continuous game hour.</summary>
         public void TickRemoteWarmingRigs()
         {
+            if (MainGameRealisticPlanetData.Enabled) return; // advanced with the realistic planet
             for (int i = 1; i < planetSectors.Count; i++)
             {
                 var s = planetSectors[i];
@@ -199,6 +200,18 @@ namespace GameDevTV.RTS.MainGame
         public string RemoteRigStatusText(int camp)
         {
             var s = SectorOrNull(camp);
+            if (MainGameRealisticPlanetData.Enabled)
+            {
+                if (s == null || camp == 0)
+                    return "Remote Warming Rigs at outposts: " + OnlineRemoteRigCount + " online, " + SupportedRemoteRigCount + " supported (" + SupportedRemoteRigCount + " Mt C3F8/yr). Deploy from each outpost's tab.";
+                if (s.RemoteRig == 1) return "Remote Warming Rig: building, " + MainGameWorksData.FormatYears(s.RemoteRigHoursLeft / MainGameWorksData.HoursPerYear) + " left.";
+                if (s.RemoteRig == 2) return RemoteRigSupported(camp)
+                    ? "Remote Warming Rig: online, supported (1 Mt C3F8/yr)."
+                    : "Remote Warming Rig: online, paused — " + s.Def.Name + " must be crewed, running and powered.";
+                string block = WhyCannotDeployRemoteRig(camp);
+                return block.Length == 0 ? "Remote Warming Rig from Landing Basin: " + RemoteRigCost + " Materials, 5 yrs, 1 Mt C3F8/yr when supported."
+                    : "Remote Warming Rig from Landing Basin: " + block;
+            }
             if (s == null || camp == 0)
             {
                 int online = OnlineRemoteRigCount, sup = SupportedRemoteRigCount;

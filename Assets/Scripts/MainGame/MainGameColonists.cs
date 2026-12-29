@@ -1390,7 +1390,7 @@ namespace GameDevTV.RTS.MainGame
             }
 
             int recycled = wasteProcessed / Math.Max(1, MainGameData.WastePerRecycledWater);
-            int made = Slice("water:cp", MainGameData.CommandPostWaterPerWeek) + recycled;
+            int made = Slice("water:cp", MainGameData.CommandPostWaterPerWeek + RealisticPumpWaterPerWeek()) + recycled;
             int need = Slice("water:need", Roster.Count * MainGameData.WaterPerColonistPerWeek);
             int start = Water;
             Water += made;

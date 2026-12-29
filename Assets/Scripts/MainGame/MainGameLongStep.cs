@@ -41,7 +41,17 @@ namespace GameDevTV.RTS.MainGame
         }
 
         /// <summary>Faster Globe speeds in real units, unlocked as the Ages lengthen.</summary>
-        public static readonly (string label, float daysPerSec, MarsEra from)[] FastSpeeds =
+        public static (string label, float daysPerSec, MarsEra from)[] FastSpeeds => MainGameRealisticPlanetData.Enabled ? RealisticFastSpeeds : LegacyFastSpeeds;
+
+        static readonly (string label, float daysPerSec, MarsEra from)[] RealisticFastSpeeds =
+        {
+            ("1 yr/s", 365f, MarsEra.FrontierLanding),
+            ("10 yr/s", 3650f, MarsEra.FrontierLanding),
+            ("100 yr/s", 36500f, MarsEra.FrontierLanding),
+            ("1,000 yr/s", 365000f, MarsEra.AtmosphericDawn),
+        };
+
+        static readonly (string label, float daysPerSec, MarsEra from)[] LegacyFastSpeeds =
         {
             ("1 yr/s", 365f, MarsEra.FrontierLanding),
             ("10 yr/s", 3650f, MarsEra.FrontierLanding),
@@ -317,7 +327,7 @@ namespace GameDevTV.RTS.MainGame
             if (Math.Abs(PlanetWater - w0) >= 0.05f) bits.Add($"water {w0:0.0}→{PlanetWater:0.0}%");
             if (Math.Abs(SoilCleaned - s0) >= 0.05f) bits.Add($"soil {s0:0.0}→{SoilCleaned:0.0}%");
             if (Math.Abs(PlantCover - c0) >= 0.05f) bits.Add($"plants {c0:0.0}→{PlantCover:0.0}%");
-            if (Math.Abs(PlanetOxygen - o0) >= 0.005f) bits.Add($"O2 {o0:0.00}→{PlanetOxygen:0.00}%");
+            if (Math.Abs(PlanetOxygen - o0) >= 0.005f) bits.Add($"O2 {o0:0.00}→{PlanetOxygen:0.00}{(MainGameRealisticPlanetData.Enabled ? " kPa" : "%")}");
             if (PopulationTotal != pop0) bits.Add($"pop {pop0}→{PopulationTotal}");
             string stop = evt.HasEvent ? (string.IsNullOrEmpty(evt.Title) ? evt.Header : evt.Title) : "";
             float years = (float)(advanced / 365.0);
@@ -332,7 +342,7 @@ namespace GameDevTV.RTS.MainGame
         {
             double horizon = MainGameLongStepData.OpenHorizonYears;
             if (CriticalDeadlineYear > 0) horizon = Math.Min(horizon, Math.Max(1.0, CriticalYearsLeft + 1.0));
-            if (!WarmingGoalReached && Year < WarmingDeadlineYear) horizon = Math.Min(horizon, WarmingDeadlineYear - CurrentYearExact + 1.0);
+            if (!MainGameRealisticPlanetData.Enabled && !WarmingGoalReached && Year < WarmingDeadlineYear) horizon = Math.Min(horizon, WarmingDeadlineYear - CurrentYearExact + 1.0);
             return horizon;
         }
 
@@ -367,7 +377,23 @@ namespace GameDevTV.RTS.MainGame
 
             // Deadlines and their warnings.
             var m = CriticalMission;
-            if (m != null && CriticalDeadlineYear > 0)
+            if (MainGameRealisticPlanetData.Enabled)
+            {
+                int rdl = CriticalDeadlineYear;
+                if (rdl > 0)
+                {
+                    for (int i = 0; i < MainGameRealisticPlanetData.DeadlineWarnShares.Length; i++)
+                        if ((realisticPlanet.S.ageWarnMask & (1 << i)) == 0)
+                        {
+                            double y = rdl - RealisticWarnYears(i);
+                            if (y <= CurrentYearExact) At(0.05, "deadline warning");
+                            else YearAt(y, "deadline warning");
+                        }
+                    YearAt(rdl, "critical deadline");
+                }
+                foreach (double y in realisticPlanet.S.ghgCommissioning) At(Math.Max(0.05, y * 365.0 + 0.01), "ghg commissioning");
+            }
+            else if (m != null && CriticalDeadlineYear > 0)
             {
                 int dl = CriticalDeadlineYear;
                 for (int i = 0; i < m.WarnYears.Length; i++)
@@ -385,7 +411,7 @@ namespace GameDevTV.RTS.MainGame
                 if ((EraDeadlineWarnMask & bit) == 0) YearAt(NextEraDeadlineYear - MainGameEraData.EraDeadlineWarnYears, "era warning");
                 if ((EraDeadlineMissedMask & bit) == 0) YearAt(NextEraDeadlineYear, "era deadline");
             }
-            if (!WarmingGoalReached) YearAt(WarmingDeadlineYear, "0°C deadline");
+            if (!MainGameRealisticPlanetData.Enabled && !WarmingGoalReached) YearAt(WarmingDeadlineYear, "0°C deadline");
             if (DependenceTermPending && DependenceDeadlineWeek >= 0)
                 At(Math.Max(0.05, (DependenceDeadlineWeek - Week - skipWeekFrac) * DaysPerOldWeek + 0.01), "dependence deadline");
 
@@ -413,7 +439,7 @@ namespace GameDevTV.RTS.MainGame
             if (scan != null) At(Math.Max(0.05, scan.DaysRemaining + 0.01), "scan");
             foreach (var s in planetSectors)
             {
-                if (s.RemoteRig == 1) At(Math.Max(0.05, s.RemoteRigHoursLeft / workPerDay + 0.01), "remote rig");
+                if (s.RemoteRig == 1) At(Math.Max(0.05, s.RemoteRigHoursLeft / (MainGameRealisticPlanetData.Enabled ? 24.0 : workPerDay) + 0.01), "remote rig");
                 if (!s.Founded && s.TravelShiftsLeft > 0) At(Math.Max(0.05, (s.TravelShiftsLeft - geoscapeCampWeekFrac) * DaysPerOldWeek + 0.01), "travel");
             }
             if (reconShiftsLeft > 0) At(Math.Max(0.05, (reconShiftsLeft - geoscapeCampWeekFrac) * DaysPerOldWeek + 0.01), "recon");
@@ -792,7 +818,7 @@ namespace GameDevTV.RTS.MainGame
                 s.FloodShifts = Math.Max(0, s.FloodShifts - weeks);
                 if (working <= 0) continue;
                 if (s.BgMaterials > 0) s.InboxMaterials = Grow(s.InboxMaterials, (int)Math.Min(int.MaxValue, (long)s.BgMaterials * working), cap);
-                if (s.BgIce > 0 && LiquidWaterPossible)
+                if (s.BgIce > 0 && LiquidWaterPossible && !MainGameRealisticPlanetData.Enabled)
                     PlanetWater = Math.Min(MainGameWorksData.WaterCap, PlanetWater + s.BgIce * MainGameWorksData.WaterPerHarvestedIce * working);
                 LongStepTrade(s, working, cap);
             }

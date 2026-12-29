@@ -12,7 +12,7 @@ namespace GameDevTV.RTS.MainGame
     public sealed partial class MainGameColony
     {
         /// <summary>Atmosphere (atm) that, together with the magnetic shield, cuts surface cosmic-ray dose enough.</summary>
-        public const float RadiationSafeAtmosphereAtm = 0.5f;
+        public static float RadiationSafeAtmosphereAtm => MainGameRealisticPlanetData.Enabled ? 0.1f : 0.5f;
         /// <summary>Burial crew: colonists assigned to the regolith burial detail (crew-hours per work hour).</summary>
         public const float BurialCrewSize = 3f;
         /// <summary>Exposed colony-days of dose before one more colonist falls sick with cosmic-ray exposure sickness.</summary>
@@ -54,8 +54,9 @@ namespace GameDevTV.RTS.MainGame
             _ => 144f
         };
 
-        public bool RadiationShieldingEased =>
-            CurrentEra == MarsEra.LivingWorld || LivingPlanetWon
+        public bool RadiationShieldingEased => MainGameRealisticPlanetData.Enabled
+            ? LivingPlanetWon || realisticPlanet.Pressure >= MainGameRealisticPlanetData.RadiationSafePa
+            : CurrentEra == MarsEra.LivingWorld || LivingPlanetWon
             || (MagneticShieldOnline && PlanetAtmosphere + 1e-4f >= RadiationSafeAtmosphereAtm);
 
         /// <summary>Cosmic rays are still hazardous for people living and working in unburied structures.</summary>
@@ -63,6 +64,12 @@ namespace GameDevTV.RTS.MainGame
 
         public string RadiationShieldingLine()
         {
+            if (MainGameRealisticPlanetData.Enabled)
+            {
+                string air = MainGameRealisticWorks.Pa(realisticPlanet.Pressure);
+                if (RadiationShieldingEased) return $"Air {air}: cosmic-ray dose is low";
+                return $"Cosmic rays hazardous (air {air}, safe at 0.1 atm{(MagneticShieldOnline ? ", magnetic shield halves sickness" : "")})";
+            }
             if (CurrentEra == MarsEra.LivingWorld || LivingPlanetWon) return "Age V living world: open-sky living, burial no longer required";
             if (MagneticShieldOnline && PlanetAtmosphere + 1e-4f >= RadiationSafeAtmosphereAtm)
                 return $"Magnetic shield online, air {PlanetAtmosphere:0.00} atm: cosmic-ray dose is low";
@@ -210,7 +217,7 @@ namespace GameDevTV.RTS.MainGame
             }
             float frac = unburied.Count / (float)total;
             burialExposedDays += 1f;
-            cosmicDoseDays += frac;
+            cosmicDoseDays += MainGameRealisticPlanetData.Enabled && MagneticShieldOnline ? frac * 0.5f : frac;
             while (cosmicDoseDays >= CosmicSickDoseDays)
             {
                 cosmicDoseDays -= CosmicSickDoseDays;

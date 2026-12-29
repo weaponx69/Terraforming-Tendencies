@@ -566,7 +566,7 @@ namespace GameDevTV.RTS.UI
         {
             var c = MainGameController.Instance != null ? MainGameController.Instance.Colony : null;
             if (c == null) return;
-            string deadline = c.WarmingGoalReached
+            string deadline = MainGameRealisticPlanetData.Enabled ? c.WarmingDeadlineChip() : c.WarmingGoalReached
                 ? "0°C reached!"
                 : "Warming deadline: Yr " + MainGameColony.WarmingDeadlineYear + " (" + c.WarmingYearsLeft + " yrs left)";
             headerLine.text = "Year " + c.Year + "  ·  Mars " + c.PlanetTemperature.ToString("0.0") + "°C  ·  " + deadline
@@ -626,7 +626,7 @@ namespace GameDevTV.RTS.UI
             List<WarmingPlanStep> steps;
             if (selectedSector == 0)
             {
-                campLine.text = "LANDING BASIN — COMMAND, INDEPENDENCE & WARMING  ·  Founded  ·  Deadline: Yr " + MainGameColony.WarmingDeadlineYear + " (0°C)";
+                campLine.text = "LANDING BASIN — COMMAND, INDEPENDENCE & WARMING  ·  Founded  ·  " + (MainGameRealisticPlanetData.Enabled ? c.WarmingDeadlineChip() : "Deadline: Yr " + MainGameColony.WarmingDeadlineYear + " (0°C)");
                 LayoutLanding();
                 steps = MainGameWarmingPlan.Build(c);
                 for (int i = 0; i < rows.Count; i++)

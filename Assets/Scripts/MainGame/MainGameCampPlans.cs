@@ -153,9 +153,9 @@ namespace GameDevTV.RTS.MainGame
                         "nuclear " + Yn(f.Nuclear, "online", "none") + " · Deep-Core upgrade tier " + tier + " · deep vein " + Yn(vein, "tapped", "not yet"),
                         !f.Nuclear ? "Build a Kilopower Unit at Hellas (reactors stay behind their research)." : "Upgrade the Deep-Core Mining Laser so deep veins yield more."));
                     steps.Add(CS("5. Link automated Materials trade route to Landing Basin", route, route ? "Hellas ships to Landing Basin" : "Hellas is not shipping to Landing Basin", "On the Planet Map, set the Hellas trade route to Landing Basin."));
-                    steps.Add(CS("6. Build the Sea Levee before Mars water reaches 30%", levee,
+                    steps.Add(CS("6. Build the Sea Levee before Mars water reaches " + MainGameWorksData.FloodWater.ToString("0") + "%", levee,
                         "levee " + Yn(Built(MainGamePlanetProject.LowlandLevee) > 0, "built", "not built") + (Built(MainGamePlanetProject.HigherGround) > 0 ? " · camp moved to higher ground" : "") + " · Mars water " + F1(water) + "%",
-                        "Start the Sea Levee for Hellas from the Planet Map projects before water reaches 30%."));
+                        "Start the Sea Levee for Hellas from the Planet Map projects before water reaches " + MainGameWorksData.FloodWater.ToString("0") + "%."));
                     break;
                 }
                 case 5: // South Polar Cap
@@ -190,10 +190,10 @@ namespace GameDevTV.RTS.MainGame
                         founded + " · ice import route " + Yn(ice, "linked", "none"), !f.Founded ? foundNext : "Found a polar cap camp and set its trade route to Tharsis."));
                     steps.Add(CS("2. Stabilize nuclear power, air, and beds", CampStable(f) && f.Nuclear,
                         StableText(f) + " · nuclear " + Yn(f.Nuclear, "online", "none"), !f.Nuclear && CampStable(f) ? "Build a Kilopower Unit at Tharsis (reactors stay behind their research)." : stableNext));
-                    steps.Add(CS("3. Build and launch the Mars L1 Magnetic Shield (cuts solar-wind loss 10x)", shield,
+                    steps.Add(CS(MainGameRealisticPlanetData.Enabled ? "3. Optional: launch the Mars L1 Magnetic Shield (halves cosmic-ray sickness)" : "3. Build and launch the Mars L1 Magnetic Shield (cuts solar-wind loss 10x)", shield,
                         "magnetic shield " + Yn(shield, "online", "not built"), "Start the Magnetic Shield from the Planet Map projects (after the polar CO2 goal)."));
                     steps.Add(CS("4. Build and power Carbonate Baking plants", bake > 0, "carbonate baking plants " + bake, "Start Carbonate Baking from the Planet Map projects."));
-                    steps.Add(CS("5. Run comet / ammonia volatile imports until Mars passes 0.062 atm to 0.50+ atm", atm + 0.00001f >= 0.5f,
+                    steps.Add(CS(MainGameRealisticPlanetData.Enabled ? "5. Optional: run a comet import program" : "5. Run comet / ammonia volatile imports until Mars passes 0.062 atm to 0.50+ atm", MainGameRealisticPlanetData.Enabled ? comets > 0 : atm + 0.00001f >= 0.5f,
                         "air " + F3(atm) + " atm · comet imports " + comets, "Start comet / ammonia imports from the Planet Map projects."));
                     break;
                 }
@@ -206,9 +206,9 @@ namespace GameDevTV.RTS.MainGame
                     int perma = Built(MainGamePlanetProject.PermafrostDistribution);
                     steps.Add(CS("1. Found North Polar Cap and drill Water Ice Aquifers", f.Founded && f.Aquifers > 0, founded + " · ice aquifers " + f.Aquifers, !f.Founded ? foundNext : "Build a Water Ice Aquifer on surveyed ice at North Polar Cap."));
                     steps.Add(CS("2. Link ice supply routes to dry camps (Tharsis & Equatorial Belt)", iceRoute, "ice route to a dry camp " + Yn(iceRoute, "linked", "not linked"), "On the Planet Map, set the North Polar Cap trade route to Tharsis or Equatorial Belt."));
-                    steps.Add(CS("3. Build Permafrost Water Routing / Pumps once Mars crosses 0°C and 0.062 atm", perma > 0,
-                        "now " + F1(temp) + "°C · air " + F3(atm) + " atm · permafrost routing " + perma, LiquidWaterPossible ? "Start Permafrost Water Routing from the Planet Map projects." : "Keep warming and thickening the air until 0°C and 0.062 atm."));
-                    steps.Add(CS("4. Sustain polar melt until standing liquid water reaches 10%+", water + 0.0001f >= 10f, "standing water " + F1(water) + "% / 10%", "Keep polar melt and water routing running."));
+                    steps.Add(CS(MainGameRealisticPlanetData.Enabled ? "3. Build Permafrost Water Routing once Mars crosses 0°C" : "3. Build Permafrost Water Routing / Pumps once Mars crosses 0°C and 0.062 atm", perma > 0,
+                        "now " + F1(temp) + "°C · air " + F3(atm) + " atm · permafrost routing " + perma, LiquidWaterPossible ? "Start Permafrost Water Routing from the Planet Map projects." : (MainGameRealisticPlanetData.Enabled ? "Keep warming until 0°C." : "Keep warming and thickening the air until 0°C and 0.062 atm.")));
+                    steps.Add(CS(MainGameRealisticPlanetData.Enabled ? "4. Let polar melt raise standing liquid water to 8%" : "4. Sustain polar melt until standing liquid water reaches 10%+", water + 0.0001f >= (MainGameRealisticPlanetData.Enabled ? 8f : 10f), "standing water " + F1(water) + (MainGameRealisticPlanetData.Enabled ? "% / 8%" : "% / 10%"), "Keep polar melt and water routing running."));
                     break;
                 }
                 case 3: // Equatorial Belt
@@ -228,10 +228,11 @@ namespace GameDevTV.RTS.MainGame
                         "microbes " + Yn(microbes, "seeded", "no") + " · lichen " + Yn(lichen, "seeded", "no") + " · plants " + plants + " · plant cover " + F1(PlantCover) + "%",
                         !microbes ? "Seed microbes from the Planet Map projects." : !lichen ? "Seed lichen from the Planet Map projects." : "Seed plants from the Planet Map projects."));
                     steps.Add(CS("5. Scale plant cover and O2 processing to breathable O2", Breathable,
-                        "planet O2 " + PlanetOxygen.ToString("0.00") + "% · breathable at " + MainGameWorksData.BreathableOxygen.ToString("0") + "%", "Spread plant cover and keep biology growing."));
+                        MainGameRealisticPlanetData.Enabled ? "planet O2 " + MainGameRealisticWorks.Pa(realisticPlanet.S.o2) + " · breathable at 13 kPa" : "planet O2 " + PlanetOxygen.ToString("0.00") + "% · breathable at " + MainGameWorksData.BreathableOxygen.ToString("0") + "%", MainGameRealisticPlanetData.Enabled ? "Build Oxygen Works and let the biosphere grow." : "Spread plant cover and keep biology growing."));
                     break;
                 }
             }
+            if (MainGameRealisticPlanetData.Enabled) v.Deadline = RealisticDeadlineYear > 0 ? "Age deadline: Yr " + RealisticDeadlineYear.ToString("N0") : "";
             v.Mission = v.Mission ?? "";
             MarkNext(steps);
             return v;
