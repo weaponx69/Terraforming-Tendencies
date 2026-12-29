@@ -768,9 +768,9 @@ namespace GameDevTV.RTS.MainGame
                 pauseEvent = new MainGameGeoscapeEvent
                 {
                     Kind = MainGameGeoscapeEventKind.EraDeadline,
-                    Header = EraOverdue ? "ERA DEADLINE MISSED" : "ERA DEADLINE",
-                    Title = NextEraDeadlineLine(),
-                    Detail = "Review planetary progress and active terraforming projects.",
+                    Header = MissionAlertIsCurrent ? "CRITICAL MISSION DEADLINE" : EraOverdue ? "ERA DEADLINE MISSED" : "ERA DEADLINE",
+                    Title = MissionAlertIsCurrent ? MissionAlertTitle : NextEraDeadlineLine(),
+                    Detail = MissionAlertIsCurrent ? MissionAlertDetail : "Review planetary progress and active terraforming projects.",
                     SectorIndex = -1,
                     ActionLabel = "Acknowledge"
                 };

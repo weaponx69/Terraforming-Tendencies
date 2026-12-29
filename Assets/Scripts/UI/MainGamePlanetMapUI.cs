@@ -2196,6 +2196,29 @@ namespace GameDevTV.RTS.UI
         public RectTransform GuideFoundButton => foundButton != null && foundButton.gameObject.activeInHierarchy ? (RectTransform)foundButton.transform
             : clean && IsShowing && foundButton != null && foundButton.gameObject.activeSelf ? GuideSectorTarget(selected) : null;
         public int GuideSelected => selected;
+
+        /// <summary>HGW-409: opens PROJECTS scrolled to one project.</summary>
+        public void GuideOpenProject(MainGamePlanetProject p)
+        {
+            if (clean && drawer != 1) ToggleDrawer(1);
+            Refresh();
+            int i = (int)p;
+            if (projectsContent == null || i < 0 || i >= projectButtons.Count) return;
+            var rt = (RectTransform)projectButtons[i].button.transform;
+            var vp = projectsContent.parent as RectTransform;
+            float max = Mathf.Max(0f, projectsContent.rect.height - (vp != null ? vp.rect.height : ProjectsViewportH));
+            projectsContent.anchoredPosition = new Vector2(projectsContent.anchoredPosition.x, Mathf.Clamp(-rt.anchoredPosition.y, 0f, max));
+        }
+
+        public RectTransform GuideProjectTarget(MainGamePlanetProject p)
+        {
+            if (!IsShowing) return null;
+            if (clean && drawer != 1) return projectsTab != null && projectsTab.gameObject.activeInHierarchy ? (RectTransform)projectsTab.transform : null;
+            int i = (int)p;
+            if (i < 0 || i >= projectButtons.Count) return null;
+            var b = projectButtons[i].button;
+            return b != null && b.gameObject.activeInHierarchy ? (RectTransform)b.transform : null;
+        }
         /// <summary>HGW-400: Geoscape SCAN ANOMALY / ADVANCE TIME button on the 3D globe bar.</summary>
         public RectTransform GuideGeoscapeActionButton =>
             geoscapeScanBtn != null && geoscapeScanBtn.gameObject.activeInHierarchy
@@ -2536,6 +2559,7 @@ namespace GameDevTV.RTS.UI
             int scramsBefore = c.ScramsAwaitingRestartCount();
             bool labBefore = c.ScienceLabCount > 0 || c.CountStanding(MainGameBuildingId.ScienceLab) > 0;
             var researchBefore = MainGameGuidance.AgeOneResearchStep(c);
+            var missionBefore = c.CriticalMission != null ? c.CriticalNextStep() : default;
             bool ok = c.AdvanceGeoscapeDays(days, out var evt);
             DrainGeoscapeToasts(c);
             // HGW-407 pass 4: stop for a reactor scram and for the guided early Age I steps.
@@ -2551,6 +2575,16 @@ namespace GameDevTV.RTS.UI
                 else if (researchBefore != MainGameResearchId.None && c.Research != null && c.Research.IsUnlocked(researchBefore))
                     evt = new MainGameGeoscapeEvent { Kind = MainGameGeoscapeEventKind.ResearchComplete, Header = "RESEARCH COMPLETE",
                         Title = MainGameResearch.DisplayName(researchBefore), Detail = "The next step is in the Objective Box.", SectorIndex = c.ActiveCampIndex, ActionLabel = "Return to Camp" };
+                else if (missionBefore.StepId != null && c.CriticalMission != null
+                    && (missionBefore.Act == MainGameMissionAct.Wait || missionBefore.Act == MainGameMissionAct.Materials))
+                {
+                    // HGW-409: stop Globe time once the mission's next step is ready for the player.
+                    var now = c.CriticalNextStep();
+                    if (now.Act != MainGameMissionAct.Wait && now.Act != MainGameMissionAct.Materials && now.Act != MainGameMissionAct.None
+                        && now.Act != MainGameMissionAct.HomeCamp)
+                        evt = new MainGameGeoscapeEvent { Kind = MainGameGeoscapeEventKind.Milestone, Header = "MISSION READY",
+                            Title = c.CriticalMission.Title, Detail = now.Text, SectorIndex = c.ActiveCampIndex, ActionLabel = "Return to Camp" };
+                }
             }
             if (evt.HasEvent || !ok)
             {
@@ -3198,6 +3232,9 @@ namespace GameDevTV.RTS.UI
             roverBtn.gameObject.SetActive(build && drawer == 0);
             if (build)
             {
+                var ob = MainGameObjectiveBoxUI.BoxRect;
+                var rrt = (RectTransform)roverBtn.transform;
+                rrt.anchoredPosition = new Vector2(rrt.anchoredPosition.x, ob != null ? Mathf.Min(-96f, -(ob.sizeDelta.y + 20f)) : -96f);
                 roverLabel.text = stepActionLabel.text;
                 roverBtn.GetComponent<Image>().color = stepActionBg.color;
             }

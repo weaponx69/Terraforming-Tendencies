@@ -18,7 +18,7 @@ namespace GameDevTV.RTS.UI
     {
         public static MainGameObjectiveBoxUI Instance { get; private set; }
 
-        public enum Action { None, GoToGlobe, BuildCard, ScanAnomaly, ContinueScan, ReturnToCamp, DropIntoCamp, OpenResearch, CloseGlobe, RestartReactor, AdvanceTime, CableLab }
+        public enum Action { None, GoToGlobe, BuildCard, ScanAnomaly, ContinueScan, ReturnToCamp, DropIntoCamp, OpenResearch, CloseGlobe, RestartReactor, AdvanceTime, CableLab, MissionRover, MissionSector, MissionProject, MissionRepair, MissionCable }
 
         public struct Model
         {
@@ -33,6 +33,8 @@ namespace GameDevTV.RTS.UI
             public int Sector;
             public bool Urgent;
             public bool Crisis;
+            public bool Mission;
+            public MainGameMissionGuide Guide;
         }
 
         Canvas canvas;
@@ -215,7 +217,7 @@ namespace GameDevTV.RTS.UI
             nextRefresh = Time.unscaledTime + 0.2f;
             model = ShownModel(c, prologue, globe);
             Render(model);
-            FitPrologue(prologue || model.Crisis);
+            FitPrologue(prologue || model.Crisis || model.Mission);
         }
 
         /// <summary>The Objective Box model exactly as shown: the Age task, plus a crisis or scrammed reactor when one takes over.</summary>
@@ -243,6 +245,12 @@ namespace GameDevTV.RTS.UI
                 model.Button = n > 1 ? "Restart Reactors" : "Restart Reactor";
                 model.CardKey = null;
                 model.Urgent = true;
+            }
+            if (!prologue && model.Mission)
+            {
+                string side = c.UrgentSideMissionLine();
+                if (side.Length > 0) model.Line += "\n" + side;
+                model.Line += "\n<size=85%><color=" + (c.CriticalDeadlineNear ? "#ff8a7a" : "#ffc73d") + ">" + c.CriticalMissionLine() + "</color></size>";
             }
             return model;
         }
@@ -505,6 +513,8 @@ namespace GameDevTV.RTS.UI
             public bool IronGuide;
             public bool CableLab;
             public string Plain;
+            public Action MissionAct;
+            public string MissionButton;
         }
 
         static Task BuildTask(int phase, string name, string cardKey, MainGameBuildingId id) =>
@@ -521,12 +531,13 @@ namespace GameDevTV.RTS.UI
                 case MarsEra.FrontierLanding: t = AgeOne(c, m); break;
                 default: t = LaterAge(c, m); break;
             }
+            if (c.CriticalMission != null) { m.Mission = true; m.Guide = c.CriticalNextStep(); }
             if (RoverPending(c))
             {
                 bool earlier = !BuiltOrQueued(c, MainGameBuildingId.WasteRecycler)
                     || !(c.ScienceLabCount > 0 || BuiltOrQueued(c, MainGameBuildingId.ScienceLab))
                     || (!BuiltOrQueued(c, MainGameBuildingId.RegolithProcessor) && ResearchDone(c, MainGameResearchId.RegolithProcessing));
-                if (!earlier)
+                if (!earlier || c.CriticalMission != null)
                 {
                     int iron = c.GetStock(MainGameResourceId.Iron);
                     if (NeedsIronForRover(c))
@@ -544,6 +555,7 @@ namespace GameDevTV.RTS.UI
                         && c.GetStock(MainGameResourceId.Minerals) >= MainGameMobilityData.RoverMaterialsCost)
                     {
                         t = new Task { Phase = 2, Name = "Build Pressurized Rover", Plain = "Build Pressurized Rover (10 Iron + 20 Mat ready)", GlobeGoal = true };
+                        if (c.CriticalMission != null) { t.MissionAct = Action.MissionRover; t.MissionButton = "Build Rover"; }
                     }
                     else if (iron >= MainGameMobilityData.RoverIronCost)
                     {
@@ -609,6 +621,15 @@ namespace GameDevTV.RTS.UI
             }
 
             if (t.CableLab) { m.Act = Action.CableLab; m.Button = "Cable Science Lab"; return m; }
+            if (t.MissionAct != Action.None)
+            {
+                bool onGlobe = t.MissionAct == Action.MissionRover || t.MissionAct == Action.MissionSector || t.MissionAct == Action.MissionProject;
+                if (onGlobe && scanning) { m.Act = Action.None; m.Button = ""; return m; }
+                if (onGlobe && !globe) { m.Act = Action.GoToGlobe; m.Button = "Go to Globe"; return m; }
+                if (globe && t.MissionAct == Action.MissionRover) { m.Act = Action.None; m.Button = ""; return m; }
+                if (globe && t.MissionAct == Action.MissionSector && map != null && map.GuideSelected == m.Guide.Sector && map.GuideFoundButton != null) { m.Act = Action.None; m.Button = ""; return m; }
+                m.Act = t.MissionAct; m.Button = t.MissionButton; m.Sector = m.Guide.Sector; return m;
+            }
             if (globe)
             {
                 if (t.NeedsMaterials && !shortMats)
@@ -657,6 +678,53 @@ namespace GameDevTV.RTS.UI
         }
 
         static Task AgeOne(MainGameColony c, Model m)
+        {
+            var cm = c.CriticalMission;
+            if (cm == null) return LegacyAgeOne(c, m);
+            for (int i = 0; i < 3; i++)
+            {
+                m.Phases[i] = cm.Phases[i];
+                m.PhaseDone[i] = c.ActiveCampIndex == 0 && c.CriticalPhaseDone(i);
+            }
+            var g = c.CriticalNextStep();
+            int ph = g.Phase;
+            switch (g.Act)
+            {
+                case MainGameMissionAct.Build:
+                {
+                    var t = BuildTask(ph, g.Text, g.CardKey, g.Building);
+                    int cost = c.PlacementCost(g.Building), mats = c.GetStock(MainGameResourceId.Minerals);
+                    if (cost > 0 && mats < cost) t.Plain = $"{g.Text} — need {cost - mats} more Materials, advance time on the Globe";
+                    return t;
+                }
+                case MainGameMissionAct.Research:
+                {
+                    var t = ResearchTask(c, ph, g.Research);
+                    if (t.Research && g.Text.Contains("(needed for")) t.Plain = g.Text;
+                    return t;
+                }
+                case MainGameMissionAct.Wait:
+                    return new Task { Phase = ph, Name = g.Text, Plain = g.Text, GlobeGoal = true, WaitGoal = true };
+                case MainGameMissionAct.Materials:
+                    return new Task { Phase = ph, Name = g.Text, Plain = g.Text, GlobeGoal = true, WaitGoal = true };
+                case MainGameMissionAct.Rover:
+                    return new Task { Phase = ph, Name = g.Text, Plain = g.Text, MissionAct = Action.MissionRover, MissionButton = "Build Rover" };
+                case MainGameMissionAct.Sector:
+                    return new Task { Phase = ph, Name = g.Text, Plain = g.Text, MissionAct = Action.MissionSector, MissionButton = "Show " + c.PlanetSectors[g.Sector].Def.Name };
+                case MainGameMissionAct.Project:
+                    return new Task { Phase = ph, Name = g.Text, Plain = g.Text, MissionAct = Action.MissionProject, MissionButton = "Open PROJECTS" };
+                case MainGameMissionAct.Repair:
+                    return new Task { Phase = ph, Name = g.Text, Plain = g.Text, MissionAct = Action.MissionRepair, MissionButton = "Approve Repair" };
+                case MainGameMissionAct.Cable:
+                    return new Task { Phase = ph, Name = g.Text, Plain = g.Text, MissionAct = Action.MissionCable, MissionButton = "Cable " + MainGameData.Get(g.Building).DisplayName };
+                case MainGameMissionAct.HomeCamp:
+                    return new Task { Phase = ph, Name = g.Text, Plain = g.Text, MissionAct = Action.DropIntoCamp, MissionButton = "Go to Landing Basin" };
+                default:
+                    return new Task { Phase = ph, Name = g.Text, Plain = g.Text };
+            }
+        }
+
+        static Task LegacyAgeOne(MainGameColony c, Model m)
         {
             m.Phases[0] = "Stabilize Camp";
             m.Phases[1] = "Start Warming";
@@ -775,13 +843,13 @@ namespace GameDevTV.RTS.UI
         public static bool RoverPending(MainGameColony c) =>
             c != null && c.TerraformChapterActive && c.CurrentEra == MarsEra.FrontierLanding
             && ResearchDone(c, MainGameResearchId.PressurizedRover)
-            && !c.HasRover && c.FoundedCampCount < 2;
+            && !c.HasRover && (c.CriticalMission != null ? c.CriticalNextStep().Act == MainGameMissionAct.Rover : c.FoundedCampCount < 2);
 
         public static bool NeedsIronForRover(MainGameColony c)
         {
             if (!RoverPending(c) || c.GetStock(MainGameResourceId.Iron) >= MainGameMobilityData.RoverIronCost) return false;
             // The Regolith Processor still comes first when it is unlocked and not built or queued.
-            if (ResearchDone(c, MainGameResearchId.RegolithProcessing)
+            if (c.CriticalMission == null && ResearchDone(c, MainGameResearchId.RegolithProcessing)
                 && !BuiltOrQueued(c, MainGameBuildingId.RegolithProcessor)) return false;
             return true;
         }
@@ -921,6 +989,29 @@ namespace GameDevTV.RTS.UI
                 case Action.AdvanceTime:
                     map?.StartGeoscapeScan();
                     break;
+                case Action.MissionRover:
+                    map?.GuidePressBuildRover();
+                    break;
+                case Action.MissionSector:
+                    MainGamePlanetMapUI.OpenAt(model.Guide.Sector);
+                    break;
+                case Action.MissionProject:
+                    map?.GuideOpenProject(model.Guide.Project);
+                    break;
+                case Action.MissionRepair:
+                {
+                    string done = c.MissionRepair(model.Guide.Tile);
+                    if (!string.IsNullOrEmpty(done)) MainGameHUD.Instance?.PrependNote(done);
+                    break;
+                }
+                case Action.MissionCable:
+                {
+                    string done = c.MissionCable(model.Guide.Tile);
+                    if (!string.IsNullOrEmpty(done)) MainGameHUD.Instance?.PrependNote(done);
+                    MainGamePowerCableVisuals.Refresh(MainGameController.Instance);
+                    MainGamePowerPanelUI.RefreshNow();
+                    break;
+                }
                 case Action.DropIntoCamp:
                     DropIntoCamp(c, model.Sector);
                     break;

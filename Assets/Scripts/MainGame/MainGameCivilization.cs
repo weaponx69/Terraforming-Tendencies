@@ -416,6 +416,7 @@ namespace GameDevTV.RTS.MainGame
             ResetMilestoneCutscenesForNewRun();
             eraOverdueFaithAccum = 0;
             eraOverdueSatAccum = 0;
+            ResetMissions();
             foreach (var s in planetSectors)
             {
                 s.SettlementPopulation = s.IsHome ? Math.Max(Roster.Count, 6) : 0;
@@ -442,6 +443,7 @@ namespace GameDevTV.RTS.MainGame
             CheckMartianInstitutions(bits, log);
             EvaluateEraProgression(bits, log);
             CheckEarthDropsPhaseOut(bits, log);
+            AdvanceMissions(dtYears, bits, log); // HGW-409
             CheckEraDeadlines(dtYears, bits, log, isTimeSkip);
             AdvanceOrganicCivicDistricts(dtYears, bits, log);
             AdvanceDistrictCrowdingYears(dtYears, bits, log); // HGW-359: player-opened districts + overcrowding pressure
@@ -760,6 +762,7 @@ namespace GameDevTV.RTS.MainGame
         public string NextEraDeadlineLine()
         {
             if (!HasNextEra) return "All Mars Ages reached.";
+            if (CriticalMission != null) return CriticalMissionLine();
             int dl = NextEraDeadlineYear;
             if (!TerraformChapterActive) return $"Target: enter {MainGameEraData.EraRoman(NextEra)} by Year {dl}";
             if (EraOverdue) return $"OVERDUE: {MainGameEraData.EraRoman(NextEra)} was due by Year {dl} ({Math.Floor(EraYearsOverdue):0} yrs late) — Faith/Satisfaction slipping, rival claims +50%";
@@ -808,6 +811,7 @@ namespace GameDevTV.RTS.MainGame
         void CheckEraDeadlines(float dtYears, List<string> bits, List<string> log, bool isTimeSkip)
         {
             if (!HasNextEra || !TerraformChapterActive) return;
+            if (CriticalMission != null) return; // HGW-409: the critical mission owns this deadline
             var next = NextEra;
             int bit = 1 << (int)next;
             int dl = NextEraDeadlineYear;
@@ -1114,6 +1118,7 @@ namespace GameDevTV.RTS.MainGame
             snap.lastCivilizationNote = LastCivilizationNote ?? "";
             snap.eraDeadlineWarnMask = EraDeadlineWarnMask;
             snap.eraDeadlineMissedMask = EraDeadlineMissedMask;
+            CaptureMissions(snap);
         }
 
         internal void RestoreCivilization(MainGameColonySnapshot snap)
@@ -1126,6 +1131,7 @@ namespace GameDevTV.RTS.MainGame
                 CheckEarthDropsPhaseOut(null, null);
                 EraDeadlineWarnMask = 0;
                 EraDeadlineMissedMask = 0;
+                RestoreMissions(snap);
                 return;
             }
             CurrentEra = (MarsEra)Math.Clamp(snap.currentEra, 0, (int)MarsEra.LivingWorld);
@@ -1145,6 +1151,7 @@ namespace GameDevTV.RTS.MainGame
             EraDeadlineMissedMask = snap.eraDeadlineMissedMask;
             eraOverdueFaithAccum = 0;
             eraOverdueSatAccum = 0;
+            RestoreMissions(snap);
         }
     }
 

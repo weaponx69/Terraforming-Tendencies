@@ -171,6 +171,11 @@ namespace GameDevTV.RTS.MainGame
         {
             if (c == null || !c.TerraformChapterActive || c.ContractCancelled || c.Research == null) return MainGameResearchId.None;
             if (c.CurrentEra != MarsEra.FrontierLanding) return MainGameResearchId.None;
+            if (c.CriticalMission != null)
+            {
+                var step = c.CriticalNextStep();
+                return step.Act == MainGameMissionAct.Research ? step.Research : MainGameResearchId.None;
+            }
             if (!c.IsBuiltOrBuilding(MainGameBuildingId.WasteRecycler)) return MainGameResearchId.None;
             if (c.ScienceLabCount <= 0 && c.CountStanding(MainGameBuildingId.ScienceLab) <= 0) return MainGameResearchId.None;
             bool ghgBuilt = c.ActiveGhgFactoryCount > 0 || c.GhgFactoryBuiltCount > 0 || c.GhgFactorySitesCount > 0;

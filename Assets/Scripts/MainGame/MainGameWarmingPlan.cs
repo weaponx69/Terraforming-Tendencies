@@ -15,7 +15,8 @@ namespace GameDevTV.RTS.MainGame
     public sealed partial class MainGameColony
     {
         /// <summary>Years after landing by which Mars must reach 0 C (liquid water).</summary>
-        public const int WarmingDeadlineYears = 100;
+        // HGW-409 (Brian 2026-12-29): 2404, 90 years after the 2314 Age III target, so Age III warming tech has time to work.
+        public const int WarmingDeadlineYears = 220;
         public const int WarmingDeadlineYear = MainGameWorksData.LandingYear + WarmingDeadlineYears;
 
         /// <summary>Corporate drop volume after Independence (EARTH under 50%).</summary>
@@ -51,7 +52,7 @@ namespace GameDevTV.RTS.MainGame
         void CheckWarmingDeadline(List<string> log)
         {
             if (!WarmingDeadlineMissed) return;
-            CancelContract("Mars failed to reach 0°C before the 100-year terraforming deadline (Year " + WarmingDeadlineYear + ") — corporate pulled the plug.");
+            CancelContract("Mars failed to reach 0°C before the terraforming deadline (Year " + WarmingDeadlineYear + ") — corporate pulled the plug.");
             log?.Add(ContractMessage);
         }
 

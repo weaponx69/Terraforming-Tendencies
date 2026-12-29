@@ -162,7 +162,7 @@ namespace GameDevTV.RTS.MainGame
                 {
                     v.TabLabel = "South Pole";
                     v.Mission = "SOUTH POLAR CAP — POLAR CO2 RELEASE & ORBITAL MIRRORS";
-                    v.Deadline = "Deadline: Yr 2284 cap sublimation";
+                    v.Deadline = "Deadline: Yr " + WarmingDeadlineYear + " cap sublimation";
                     int polar = Built(MainGamePlanetProject.PolarRelease);
                     int mirrors = Built(MainGamePlanetProject.OrbitalMirror);
                     bool released = polar > 0 && PolarCo2Left <= 0.00001f;

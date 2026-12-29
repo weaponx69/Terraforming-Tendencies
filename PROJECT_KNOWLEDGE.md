@@ -2961,3 +2961,190 @@ Display only: awards, goal order, unlocks and research locks unchanged. Slice 2 
 - **Warnings:** one HAZARD WARNING up to 7 days before an impending hazard; one DEADLINE WARNING about a day before a costly decision deadline.
 - **Left off Globe time:** thaw wear (10% weekly break), round events (every 3 days) and colonist petitions (every 4 days), because each would stop long skips over and over.
 - **Not changed:** rates, durations, research locks, the Prologue, legacy Time Skip buttons.
+
+## Critical Path and Missions for Ages I-V (APPROVED, Brian 2026-12-29) — stage 1 built
+
+### Decisions (2026-12-29)
+- Missing a critical mission deadline ends the run.
+- The 0°C warming deadline moves from 2284 to **2404**, 90 years after the 2314 Age III target and 50 years before the 2454 Age IV target. Why: warming closes 4.5% of the gap to its target each year. Five Greenhouse-Gas Factories, the Nanorod loft and two Orbital mirrors give a +10°C target, and going from about −40°C to 0°C takes about 36 years at that rate. Adding about 15 years to research and build that tech and a fair margin for setbacks gives 90 years.
+- Camp Trouble becomes a non-fatal side mission that costs time or supplies.
+- Age V's final deadline stays undecided.
+- Brian: "Do what you need to do to get the game flowing good." Flow and pacing choices are recorded here. Timelines stay uncompressed and research locks stay.
+
+### Stage 1 built (HGW-409)
+- **Framework:** Assets/Scripts/MainGame/MainGameMissions.cs. Each Age has one critical mission with ordered steps, a deadline, warnings at 15, 5 and 1 years, and a game over. Side missions: at most 2 active, the rest queue, each names the critical step it helps, a quiet gap between openings, none open in the last 5 years before a deadline, and a warning if one would spend Materials the critical step needs. Saved with the colony. An older save with fewer than 12 years left gets 25 years.
+- Only Age I is switched on. Ages II-V keep their old behavior until their steps are built.
+- **Age I guidance:** Assets/Scripts/MainGame/MainGameAgeOneMission.cs drives the Objective Box and the guide highlight through Waste Recycler, Science Lab, Sabatier Fuel, CO2 Collector and Sabatier Plant, Regolith Processor, Earth Independence, Greenhouse-Gas Factories, Pressurized Rover, mining camp, −50°C, Bake CO2 and Mars Pop 50. Steps can be done in any order; finished ones are skipped.
+- **Enough factories:** the box asks for at least 3 Greenhouse-Gas Factories, more if time is short. Two factories take about 40 years to reach −50°C; three take about 18.
+- **Safeguards:** power before a new build, repair or cable for broken or dark key buildings, Materials, Iron, fuel, crew and rations for the mining camp, research prerequisites named, Contest Sector for a Helios-held mining sector, and a return to Landing Basin from an outpost.
+- **Flow:** the Objective Box shows the mission and deadline under the next step. Globe time stops with MISSION READY when a waiting step becomes something the player can do.
+- **Not changed:** rates, durations, costs, research locks.
+
+### Still to build
+- Stage 2: non-fatal Camp Trouble, live Age I side missions, and the repeating Immigration Shuttle (after Hold) and FOOD STORES ARE THINNING cards.
+- Stages 3+: Age II-V steps and guidance, then thaw wear, round events and petitions as quiet build-ups.
+
+### The idea
+
+Brian: one critical path to the end of the game; each event is a mission; every mission converges on that path. Modeled on Star Wars Zero Company: open play that eventually funnels into a critical mission, and failing a critical mission is a game over.
+
+Each Age has the same shape (**NEW** structure around existing goals):
+
+1. **Open play.** The player builds, scans ? sites, researches optional techs, founds camps and takes side missions in any order.
+2. **Funnel.** The Objective Box names the Age's critical mission and its preparation. Side missions pay toward it.
+3. **Critical mission.** Finishing it opens the next Age (or wins the game). Failing it ends the run.
+
+Rules that stay:
+- No timeline, rate or duration is compressed.
+- No research lock is removed or bypassed.
+- Globe loop, one Objective Box, teaching by highlighting.
+- Player freedom: the Objective Box suggests an order; the player may do the steps in another order or use an alternate route where one exists.
+- The existing always-on losses stay in every Age until Mars is a living planet: air at 0, 5 days of blackout, 10 days bankrupt, Satisfaction 0, Faith 0.
+
+### Age I · Frontier Landing
+
+**Critical mission: Establish the Outpost Network** (existing Age II gate: Mars Pop 50, 2 founded sites, a warming facility online, −50°C, 0.015 atm).
+
+Suggested order:
+1. Waste Recycler, then Science Lab (existing Age I chain).
+2. Research Sabatier Fuel; build the CO2 Collector and Sabatier Plant. **NEW guidance:** the build step for fuel is not in the Objective Box today.
+3. Research Regolith Processing; build a Regolith Processor.
+4. Reach Independence: EARTH under 50% within 140 days of the chapter start (existing contract term). **NEW guidance:** show it in the Objective Box.
+5. Research Greenhouse Gas Factories; build and power enough Greenhouse-Gas Factories (at least 3, see stage 1). **NEW guidance:** today the box stops after one, and one factory only warms toward about −54°C.
+6. Research Pressurized Rover, gather 10 Iron and 20 Materials, build it on the Globe.
+7. Found a mining camp: Tharsis Highlands or Hellas Lowland. **NEW guidance:** today the box says any 2nd camp.
+8. First warming: −50°C.
+9. Start Bake CO2 from soil & carbonates (35 Materials, 3 years, +0.035 atm) to pass 0.015 atm. **NEW guidance:** this is the only Age I way to 0.015 atm, since polar caps need the Age II Hopper.
+10. Mars Pop 50.
+
+**Failure (game over):**
+- Existing: Earth Dependence still 50% or higher after the 140-day term and its 21-day CONTRACT AT RISK grace.
+- **NEW:** the Age II gate is still unmet at the existing target year 2234. Today a missed era deadline only lowers Faith and Satisfaction.
+
+Side missions:
+- **Orbital Salvage Window** (existing ! opportunity, +40 Iron): pays for the Pressurized Rover. Missed: Iron still comes from the Regolith Processor or an Iron Ore Extractor, more slowly.
+- **Dust-Choked Solar Array** (existing Camp Trouble): clear it to keep power for the Greenhouse-Gas Factories. **NEW:** failing costs output and repair time instead of cancelling the contract.
+- **Bury Us Under the Regolith** (existing complaint): burying the habs stops the recurring cosmic-ray sickness, so Satisfaction and population growth hold. Deferred: sickness and slower growth.
+
+### Age II · Industrial Outposts
+
+**Critical mission: Thicken the Air** (existing Age III gate: Mars Pop 1,000, 0.062 atm or −25°C, First Mars-Born Generation or Martian Calendar & Timekeeping).
+
+Suggested order:
+1. Research and build the Hopper (20 Iron, 30 Materials).
+2. Found the North Polar Cap camp and start Polar CO2 release. (If Bake CO2 already pushed air past 0.012 atm, the Polar CO2 released goal is already met; the polar camp still matters for water later.)
+3. Mining & local industry: 100 Materials supplied by outposts and EARTH under 50%.
+4. Past the Armstrong limit: 0.062 atm, using Bake CO2 from soil & carbonates at the mining camps (2 per camp). Alternate: warm to −25°C with Greenhouse-Gas Factories and Remote Warming Rigs.
+5. Mars Pop 1,000. Martian Calendar & Timekeeping unlocks on its own at 100.
+
+**Failure (game over):** **NEW:** the Age III gate is still unmet at a hard deadline. The existing target year 2314.
+
+Side missions:
+- **Contest Sector** against the Helios Extraction Combine: keeps a needed sector open. Failed: the sector is claimed until contested again, costing Materials and Faith.
+- **Canyon Power Fault** at Tharsis Highlands: restores the mining camp that feeds the 100 Materials and Bake CO2. Failed: lost output until repaired.
+- **Labor Unrest** at an outpost: settling it keeps that camp working and its Remote Warming Rig supported. Failed: stalled camp and slower growth.
+
+### Age III · Atmospheric Dawn
+
+**Critical mission: Thaw and Seed** (existing Age IV gate: Mars Pop 25,000, outdoor plants, 5% water, and Olympus Technical Institute, Martian Charter of Rights or self-sufficiency).
+
+Suggested order:
+1. Research Orbital Engineering and build the Magnetic shield (L1), or Equatorial superconducting cables from the Equatorial Belt with Mars Rail / Maglev Line.
+2. Research Nanorod Aerosols and build the Nanorod loft; add Orbital mirrors and Comet / ammonia imports as needed.
+3. 0°C with standing water.
+4. Research Soil Perchlorate Treatment and build Soil perchlorate treatment at camps; start Permafrost & water routing.
+5. Research Microbe Seeding: Seed microbes, then Seed lichen.
+6. Research Outdoor Crops and Seed plants (5°C, 5% water, 10% clean soil).
+7. Mars Pop 25,000.
+
+**Failure (game over):**
+- Mars below 0°C in Year 2404 (moved from 2284, see decisions).
+- **NEW:** the Age IV gate still unmet at the existing target year 2454.
+
+Side missions:
+- **Ground Survey and Piled Foundations**: pile foundations before the thaw so the factories and labs that carry the path stay up. Skipped: thaw wear builds up afterward.
+- **Science Lab Funding** petition: **NEW** reward of progress on the research the next step needs. Declined: a Satisfaction cost and normal research pace.
+- **Mine Shaft Collapse**: keeps Materials flowing for the 120-Material shield. Failed: lost output.
+
+### Age IV · Green Frontier
+
+**Critical mission: Breathable Air** (existing Age V gate: Mars Pop 250,000, O2 16%, Tharsis Agricultural Guilds or Valles Marineris Cultural Renaissance).
+
+Suggested order:
+1. Soil detoxified: 50% clean, then on toward 70%.
+2. Seed plants from more camps and add Outdoor Farms to speed oxygen.
+3. Keep Comet / ammonia imports coming for air and water.
+4. Grow water and plant cover through the existing ladder steps.
+5. O2 16% and Mars Pop 250,000.
+
+**Failure (game over):** **NEW:** the Age V gate still unmet at the existing target year 2684.
+
+Side missions:
+- **Hellas flood warning** at 20% water: build the Lowland levee or Move to higher ground before 30%. Failed: Hellas floods and its work stops for a while.
+- **Farm Soil Salinity Spike** at the Equatorial Belt: keeps food and Outdoor Farms running. Failed: lost food and slower biosphere growth.
+- **Martian Autonomy Rebellion**: settling it keeps that settlement's output and Satisfaction. A crackdown costs output for 15 years.
+
+### Age V · Living World
+
+**Critical mission: A Living Planet** (existing win: 1.00 atm, 15°C, 40% water, 70% plants, 16% O2, 70% clean soil, magnetic shield online, 48 crew).
+
+Suggested order:
+1. Finish the remaining Comet / ammonia imports to 1.00 atm.
+2. Hold 15°C.
+3. Finish 40% water, 70% plants and 70% clean soil.
+4. Have 48 crew across the camps.
+
+**Failure (game over):** No Age V deadline yet; the final deadline is still undecided. The always-on colony losses also still apply.
+
+Side missions:
+- **Capital Grid Overload**: keeps the Greenhouse-Gas Factories powered so temperature holds. Failed: temperature slips while offline.
+- **Basin Shoreline Erosion**: protects the lowland settlement. Failed: repairs and lost output.
+- **The Last Enclaves of Helios** (story turning point): **NEW** reward toward the last projects.
+
+### How side missions work (**NEW**)
+
+- Every side mission names the critical goal it helps and what it pays: Materials, Iron, fuel, food, research progress on the next needed tech, or restored output.
+- Rewards are supplies and upkeep, not faster planetary rates.
+- Failing a side mission costs time or supplies and leaves another route open. It never ends the run.
+- Camp Trouble becomes a side mission. **NEW:** missing its deadline no longer cancels the contract. Approved 2026-12-29, replacing the 2026-12-28 cancel rule.
+- Only one or two side missions are active at once. Others wait in a queue.
+- Side missions appear as Globe pins. The Objective Box keeps the critical goal and shows the side mission on a second line only when it is close to expiring.
+- Survival shortages and imminent hazards stay as the existing one-time warnings.
+
+### Pacing (**NEW**)
+
+- A minimum quiet stretch between side missions, measured in game time and growing in later Ages so centuries don't fill with cards.
+- Globe time pauses when a side mission opens only if it matters to the critical path; lesser ones appear as a pin without pausing.
+- When the critical mission is near its deadline, new side missions stop opening.
+
+### Thaw wear, round events and petitions (**NEW**)
+
+All three run on Globe time again, but quietly.
+- **Thaw wear:** unpiled buildings accumulate strain. The crew handles small shifts on its own at a small Materials cost. When strain is high, one mission opens to pile foundations across the camp. Ignoring it breaks buildings that the critical path depends on.
+- **Round events** (Dust-Clogged Intake, Orbital Supply Window, Rival Telemetry Ping, Subsurface Tremor, Solar Flare Warning): no longer every 3 days. Each becomes an occasional side mission tied to a real cause, such as a dust storm or a Helios claim.
+- **Colonist petitions** (Science Lab Funding, Memorial & Morale Rally, Fresh Hydroponics Rations, Extra Habitat Rest Shift): grievances build up from real conditions such as fatigue or low food. A petition opens only when a grievance is high, and granting it helps the next critical goal.
+
+### Safeguards
+
+Safeguards prepare the player and prevent soft-locks. They do not save a failed critical mission.
+- The Objective Box always shows the critical mission, the next step and the deadline.
+- Clear warnings well before each deadline, reusing the existing 15-year era warning and CONTRACT AT RISK pattern.
+- Before a deadline, the box checks what the next step needs (power, Materials, Iron, fuel, crew, research) and points to how to get it.
+- If a key building breaks, the box offers repair or a rebuild.
+- If a needed sector is claimed by Helios, Contest Sector stays available.
+- Research locks are never skipped; the box names the prerequisite instead.
+- No side mission can spend the last of what the critical mission needs without saying so.
+
+### Gaps and dead ends found
+
+1. **Warming deadline vs era deadlines.** The 0°C game over is in 2284, but the Age III target is 2314, and Nanorod Aerosols and Orbital Engineering are Age III. A player on the era schedule can lose before reaching Age III.
+2. **Age I guidance stops short.** The Objective Box stops after one Greenhouse-Gas Factory, doesn't guide Pressurized Rover research, fuel production, a mining camp, or Bake CO2, and ends on a long requirement list. One factory can't reach −50°C. Founding the Equatorial Belt first leaves no way to 0.015 atm until a mining camp is founded.
+3. **Ages II–V have no step guidance.** The Objective Box shows only the goal title, the guide highlight is Age I only, and the old DO THIS bar still shows. The Age phases don't match the Age gates, and the clean Globe hides the next-Age requirements.
+4. **Age II Armstrong hint points at Age III research.** It says to research Orbital Engineering instead of using Bake CO2.
+5. **Camp Trouble frequency.** Each camp gets new trouble about every 150–270 days, and missing one ends the run. Over centuries that is hundreds of game-over timers. Recurrences also rotate into other Ages' problems.
+6. **Outpost view.** Several systems read only the camp in view: the Age I Objective Box asks for a Waste Recycler and Science Lab again at an outpost, research progress, Earth Dependence, Moderate Heater heat, Water Pump melt and Outdoor Farm oxygen.
+7. **Two populations.** The goal ladder uses crew (24, 36, 48) and caps colony ships at the next crew goal, while Ages use Mars Pop (50 to 250,000). Crew stays near 24 for most of the game.
+8. **Long waits.** Comet / ammonia import runs one at a time, 6 years each, so about a dozen are needed for 1.00 atm. Oxygen takes well over a century. Globe speed tops out at 160 days per second, and the Skip buttons sit inside PROJECTS and don't run the new Globe survival.
+9. **No new research in Ages IV and V.** Every Age IV and V tech is still planned.
+10. **Ecology laws do nothing.** LawEcologyMultiplier is never used.
+11. **Age V is thin.** It opens only once O2 is already 16%, so little may remain.

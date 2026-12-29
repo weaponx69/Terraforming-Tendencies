@@ -432,6 +432,12 @@ namespace GameDevTV.RTS.MainGame
         // HGW-343: era deadline warning/missed alert masks (bit = target Age). Older saves default to 0.
         public int eraDeadlineWarnMask;
         public int eraDeadlineMissedMask;
+        // HGW-409: critical path missions. Older saves have missionsSaved false.
+        public bool missionsSaved;
+        public List<int> missionDeadlineOverride = new();
+        public List<int> missionWarnMask = new();
+        public List<MainGameSideMissionSave> sideMissions = new();
+        public float sideMissionQuietDays;
 
         // Research
         public List<int> researchUnlocked = new();

@@ -293,7 +293,7 @@ namespace GameDevTV.RTS.UI
             : IsTimePaused() ? TimeBar(customCue) : default;
 
         static Target Globe(int what, string cue) => new Target { Kind = Kind.PrologueGlobe, Sector = what, CustomCue = cue };
-        const int GOpen = 0, GPin = 1, GAction = 2, GClose = 3, GEvent = 4, GResume = 5, GRun = 6, GRegion = 7, GObjective = 8;
+        const int GOpen = 0, GPin = 1, GAction = 2, GClose = 3, GEvent = 4, GResume = 5, GRun = 6, GRegion = 7, GObjective = 8, GProject = 9;
 
         /// <summary>HGW-408: one Prologue control at a time across camp and Globe.</summary>
         static Target ChoosePrologueGlobe(MainGameColony c)
@@ -724,8 +724,87 @@ namespace GameDevTV.RTS.UI
             return default;
         }
 
+        /// <summary>HGW-409: the highlight follows the same critical mission step as the Objective Box.</summary>
+        static Target MissionChoice(MainGameColony c)
+        {
+            var g = c.CriticalNextStep();
+            bool map = MainGamePlanetMapUI.IsShowing;
+            var pm = MainGamePlanetMapUI.Instance;
+            bool running = map && pm != null && pm.IsGeoscapeScanning;
+            if (MainGameResearchPickerUI.IsOpen && g.Act != MainGameMissionAct.Research) return default;
+            switch (g.Act)
+            {
+                case MainGameMissionAct.Build:
+                    return AffordOrMaterialsGuide(c, Card(g.CardKey, "Build " + g.CardKey), g.Building, g.CardKey);
+                case MainGameMissionAct.Research:
+                {
+                    var r = c.Research;
+                    if (r == null) return default;
+                    var next = g.Research;
+                    if ((r.Active == MainGameResearchId.None || r.Active == next) && !MainGameResearchPickerUI.IsOpen && c.ResearchStallLine().Length > 0)
+                    {
+                        var box = MainGameObjectiveBoxUI.Compute(c, map);
+                        if (box.Act == MainGameObjectiveBoxUI.Action.CableLab) return Globe(GObjective, box.Button);
+                        if (box.CardKey == "Windmill") return Card("Windmill", "Build more power");
+                        if (box.Act == MainGameObjectiveBoxUI.Action.ReturnToCamp) return Globe(GClose, "Return to Camp (M)");
+                        if (box.Act == MainGameObjectiveBoxUI.Action.GoToGlobe || box.Act == MainGameObjectiveBoxUI.Action.AdvanceTime)
+                            return new Target { Kind = Kind.AdvanceGlobe, CustomCue = "Advance time on the Globe while the lab is cabled", CardKey = "Research" };
+                        return default;
+                    }
+                    if (r.Active == MainGameResearchId.None)
+                        return MainGameResearchPickerUI.IsOpen ? new Target { Kind = Kind.ResearchNode, Node = next } : new Target { Kind = Kind.ResearchCard, CardKey = "Research" };
+                    if (r.Active == next && !running)
+                        return new Target { Kind = Kind.AdvanceGlobe, CustomCue = $"Advance time on the Globe while {MainGameResearch.DisplayName(next)} is researched", CardKey = "Research" };
+                    return default;
+                }
+                case MainGameMissionAct.Wait:
+                    return running ? default : new Target { Kind = Kind.AdvanceGlobe, CustomCue = "Advance time on the Globe", CardKey = g.StepId };
+                case MainGameMissionAct.Materials:
+                    return running ? default : MaterialsGuide(c, g.CardKey, g.Cost);
+                case MainGameMissionAct.Rover:
+                {
+                    int iron = c.GetStock(MainGameResourceId.Iron);
+                    if (iron < MainGameMobilityData.RoverIronCost)
+                    {
+                        int need = MainGameMobilityData.RoverIronCost - iron;
+                        if (map) return new Target { Kind = Kind.GeoscapeAction, CustomCue = MainGameObjectiveBoxUI.IronGuideText(c), CardKey = "Pressurized Rover" };
+                        if (MainGameObjectiveBoxUI.CanGuideIronExtractor(c))
+                            return Card(MainGameObjectiveBoxUI.IronCardKey, $"Build Iron Ore Extractor — need {need} more Iron for Pressurized Rover");
+                        return new Target { Kind = Kind.AdvanceGlobe, CustomCue = MainGameObjectiveBoxUI.IronGuideText(c), CardKey = "Pressurized Rover" };
+                    }
+                    if (c.GetStock(MainGameResourceId.Minerals) < MainGameMobilityData.RoverMaterialsCost)
+                        return MaterialsGuide(c, "Pressurized Rover", MainGameMobilityData.RoverMaterialsCost);
+                    if (!map) return new Target { Kind = Kind.PlanetMapButton };
+                    return running ? default : new Target { Kind = Kind.MapBuildRover };
+                }
+                case MainGameMissionAct.Sector:
+                {
+                    if (!map) return new Target { Kind = Kind.PlanetMapButton };
+                    if (running) return default;
+                    string name = c.PlanetSectors[g.Sector].Def.Name;
+                    if (pm != null && pm.GuideSelected == g.Sector && pm.GuideFoundButton != null)
+                        return new Target { Kind = Kind.MapFound, Sector = g.Sector, CustomCue = "Found camp at " + name };
+                    return new Target { Kind = Kind.MapSector, Sector = g.Sector, CustomCue = "Pick " + name };
+                }
+                case MainGameMissionAct.Project:
+                    if (!map) return new Target { Kind = Kind.PlanetMapButton };
+                    if (running) return default;
+                    return new Target { Kind = Kind.PrologueGlobe, Sector = GProject, CardKey = ((int)g.Project).ToString(), CustomCue = "Start Bake CO2" };
+                case MainGameMissionAct.Repair:
+                case MainGameMissionAct.Cable:
+                case MainGameMissionAct.HomeCamp:
+                {
+                    var box = MainGameObjectiveBoxUI.Compute(c, map);
+                    return string.IsNullOrEmpty(box.Button) ? default : Globe(GObjective, box.Button);
+                }
+                default:
+                    return g.Building != MainGameBuildingId.None && !map ? WorldBldg(g.Building, g.Text) : default;
+            }
+        }
+
         static Target ProgressionChoice(MainGameColony c)
         {
+            if (c.CriticalMission != null) return MissionChoice(c);
             // 2. Age I progression & research chain.
             if (c.CurrentEra != MarsEra.FrontierLanding) return default;
             var r = c.Research;
@@ -1114,6 +1193,7 @@ namespace GameDevTV.RTS.UI
                         GPin => ui?.GuideProloguePin ?? ui?.GuideGeoscapeActionButton,
                         GRegion => ui?.GuideRegionEntry,
                         GObjective => MainGameObjectiveBoxUI.GuideActionRect,
+                        GProject => int.TryParse(t.CardKey, out int pi) ? ui?.GuideProjectTarget((MainGamePlanetProject)pi) : null,
                         GAction => ui?.GuideGeoscapeActionButton,
                         GClose => ui?.GuideCloseButton,
                         GEvent => ui?.GuideEventPrimary,
@@ -1209,6 +1289,7 @@ namespace GameDevTV.RTS.UI
                 case Kind.PrologueGlobe:
                     if (t.Sector == GOpen && !MainGamePlanetMapUI.IsShowing) MainGamePlanetMapUI.Open();
                     else if (t.Sector == GClose && MainGamePlanetMapUI.IsShowing) MainGamePlanetMapUI.Instance.Close();
+                    else if (t.Sector == GProject && MainGamePlanetMapUI.IsShowing && int.TryParse(t.CardKey, out int pj)) MainGamePlanetMapUI.Instance.GuideOpenProject((MainGamePlanetProject)pj);
                     break;
             }
         }
