@@ -125,7 +125,29 @@ namespace GameDevTV.RTS.MainGame
         {
             int g = Mathf.Clamp(problemId / 5, 0, 4);
             int a = Mathf.Clamp(problemId % 5, 0, 4);
+            if (g == 0 && a == 0 && Application.isPlaying && MainGameController.IsActive && MainGameController.Instance.Colony != null)
+                return MainGameController.Instance.Colony.HomePowerTrouble();
             return SiteAgeProblemCatalog[g, a];
+        }
+
+        /// <summary>HGW-407 pass 4: the home camp's Age I trouble names a generator that camp actually has.</summary>
+        SiteAgeProblemDef HomePowerTrouble()
+        {
+            bool Has(MainGameBuildingId id)
+            {
+                if (ActiveCampIndex == 0) return CountFinished(id) > 0;
+                if (planetSectors == null || planetSectors.Count == 0) return false;
+                var tiles = ParseCamp(planetSectors[0])?.colony?.tiles;
+                if (tiles == null) return false;
+                foreach (var t in tiles) if (t != null && t.building == (int)id) return true;
+                return false;
+            }
+            if (Has(MainGameBuildingId.Solar)) return SiteAgeProblemCatalog[0, 0];
+            if (Has(MainGameBuildingId.WindTurbine))
+                return new SiteAgeProblemDef("Dust-Jammed Windmill", "Wind-blown dust has jammed the home camp's Windmill; power output is falling.", "Send the crew out to clear the Windmill's hub and blades.");
+            if (Has(MainGameBuildingId.Kilopower) || Has(MainGameBuildingId.SmallReactor) || Has(MainGameBuildingId.ColonyReactor))
+                return new SiteAgeProblemDef("Dust-Caked Reactor Radiator", "Wind-blown dust has caked the home camp's reactor radiator; power output is falling.", "Send the crew out to brush and clear the radiator fins.");
+            return new SiteAgeProblemDef("Dust-Choked Power Feed", "Wind-blown dust has buried the home camp's power feed; power output is falling.", "Send the crew out to dig out and clear the power feed.");
         }
 
         public static string SiteAgeProblemTitle(int problemId) => SiteAgeProblemDefFor(problemId).Title;

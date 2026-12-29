@@ -99,7 +99,7 @@ namespace GameDevTV.RTS.MainGame
                 if (runningKind == Survey.None)
                 {
                     var w = Wanted(c);
-                    runningKind = w != Survey.None ? w : c.MainGameStep <= 1 ? Survey.Ice : c.MainGameStep == 2 ? Survey.Minerals : c.MainGameStep >= 4 ? Survey.SecondIce : Survey.Other;
+                    runningKind = w != Survey.None ? w : c.MainGameStep <= 1 ? Survey.Ice : SecondIceEarly(c) ? Survey.SecondIce : c.MainGameStep == 2 ? Survey.Minerals : c.MainGameStep >= 4 ? Survey.SecondIce : Survey.Other;
                 }
                 // Once the deposit is found the team is only walking home.
                 return Found(c, runningKind) ? Survey.None : runningKind;
@@ -107,8 +107,13 @@ namespace GameDevTV.RTS.MainGame
             runningKind = Survey.None;
             var want = Wanted(c);
             if (want != Survey.None) return want;
-            return ExtraRequested ? Survey.Other : Survey.None;
+            if (!ExtraRequested) return Survey.None;
+            return SecondIceEarly(c) ? Survey.SecondIce : Survey.Other;
         }
+
+        /// <summary>HGW-407 pass 4: the second ice survey can open before step 4 (New Ice Signature card).</summary>
+        static bool SecondIceEarly(MainGameColony c) =>
+            c.MainGameStep < 4 && c.SecondIceSurveyOpen && !c.SecondIceObjectiveFound && !c.SecondIceDrill();
 
         public static string Title(Survey s) => s switch
         {
@@ -239,7 +244,8 @@ namespace GameDevTV.RTS.MainGame
             Sync(c);
             if (Wanted(c) == Survey.None && !Searching) ExtraRequested = true;
             MainGamePlanetMapUI.Open();
-            MainGamePlanetMapUI.Instance?.SelectAnomaly(PinId);
+            // The player picks the ? on the regional map.
+            MainGamePlanetMapUI.Instance?.OpenRegionView();
         }
 
         public static string ClockText(MainGameColony c)

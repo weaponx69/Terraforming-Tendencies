@@ -414,7 +414,7 @@ namespace GameDevTV.RTS.MainGame
                     t.ScrammedThisStorm = true;
                     t.RepairApproved = false; // repair sign-off: waits for the player
                     string rName = MainGameData.Get(t.Building).DisplayName;
-                    string scramMsg = $"REACTOR SCRAM: dust fouled the {rName}'s radiator — 0 kW until an Engineer restarts it.";
+                    string scramMsg = $"REACTOR SCRAM: dust fouled the {rName}'s radiator — 0 kW until you choose Restart Reactor.";
                     log?.Add(scramMsg);
                     PowerNote(scramMsg);
                     MainGameRadioChatter.Push(MainGameRadioChatter.Priority.Warning, "reactor-scram-" + t.Index, null, null, scramMsg);
@@ -504,7 +504,7 @@ namespace GameDevTV.RTS.MainGame
             $"<b>Kilopower Unit</b> · reactor tier 1\nFrom the landing cargo hold: <b>0 Materials</b>, {MainGameData.BuildTimeText(MainGameBuildingId.Kilopower)} to haul out and berm.\n"
             + $"<b>Power {MainGameData.KilopowerPowerOutput}</b>, storm-proof and night-proof. Outdoors only. The hold carries {KilopowerCargoUnits} units.\n"
             + RingLine(MainGameBuildingId.Kilopower)
-            + $"The cord crew cables it to the Starship when it is placed nearby. Rare dust-storm scram ({MainGameData.KilopowerScramPercent}%); an Engineer restarts it.\n"
+            + $"The cord crew cables it to the Starship when it is placed nearby. Rare dust-storm scram ({MainGameData.KilopowerScramPercent}%); you choose Restart Reactor and an Engineer restarts it.\n"
             + "The Starship's 1,200 kWh battery runs down as buildings draw power; build this before it does.";
 
         public static string ColonyReactorCardText() =>

@@ -998,7 +998,7 @@ namespace GameDevTV.RTS.MainGame
             }
             return CurrentSpeed switch
             {
-                Speed.Pause => MainGamePrologueGlobe.Active ? "PAUSED" : "PAUSED (hold Space or the timeline, or click 1x)",
+                Speed.Pause => MainGamePrologueGlobe.Active || GameDevTV.RTS.UI.MainGamePlanetMapUI.CleanGlobe ? "PAUSED" : "PAUSED (hold Space or the timeline, or click 1x)",
                 Speed.Slow => "1x",
                 Speed.Normal => "1x",
                 Speed.Fast => "JOG 10x",

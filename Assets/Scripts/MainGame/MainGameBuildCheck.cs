@@ -302,6 +302,28 @@ namespace GameDevTV.RTS.MainGame
             return $"{what} {add} now.";
         }
 
+        /// <summary>HGW-407 pass 4: the generator the Prologue guide should point at now, or None.</summary>
+        public MainGameBuildingId PrologueGeneratorWanted()
+        {
+            if (ContractCancelled || ActiveCampIndex != 0 || MainGameStep >= MainGameData.MainGameSteps) return MainGameBuildingId.None;
+            if (AnyReactorScrammed()) return MainGameBuildingId.None;
+            if (!string.IsNullOrEmpty(PowerAheadLine()))
+            {
+                var gen = NextGeneratorToSuggest();
+                if (gen == MainGameBuildingId.WindTurbine)
+                {
+                    var req = RequiredResearchForBuilding(gen);
+                    if (req != MainGameResearchId.None && (Research == null || !Research.IsUnlocked(req))) return MainGameBuildingId.None;
+                    if (GetStock(MainGameResourceId.Minerals) < PlacementCost(gen)) return MainGameBuildingId.None;
+                }
+                return gen;
+            }
+            if (MainGameStep >= 1 && MainGameStep <= 2 && KilopowerInCargo && Unlocked.Contains(MainGameBuildingId.Kilopower)
+                && !IsBuiltOrBuilding(MainGameBuildingId.Kilopower) && ProjectedSupplyKw() <= 0)
+                return MainGameBuildingId.Kilopower;
+            return MainGameBuildingId.None;
+        }
+
         /// <summary>HGW-407 pass 3: spare kW once current and guided builds are done.</summary>
         public int SpareKwAfterBuilds() => ProjectedSupplyKw() - ProjectedLoadKw() - UpcomingGuidedLoadKw();
 
@@ -320,11 +342,13 @@ namespace GameDevTV.RTS.MainGame
         {
             if (ContractCancelled || ActiveCampIndex != 0 || MainGameStep >= MainGameData.MainGameSteps) return "";
             if (!string.IsNullOrEmpty(PowerAheadLine())) return "";
-            int spare = SpareKwAfterBuilds();
+            // HGW-407 pass 4: only where the player can build, never in the storm, and only on power already running.
+            if (MainGamePrologueGlobe.GlobeOpen || DustStormActive || AnyReactorScrammed()) return "";
             bool genComing = GeneratorKwUnderConstruction() > 0;
+            if (genComing || GeneratorKwBeingCabled() > 0) return "";
+            int spare = SpareKwAfterBuilds();
             if (MainGameStep <= 3)
             {
-                if (genComing) return "";
                 if (KilopowerInCargo && Unlocked.Contains(MainGameBuildingId.Kilopower) && spare < 12)
                     return " Optional prep: add a spare Kilopower Unit for the builds ahead.";
                 if (PrepCardReady(MainGameBuildingId.WindTurbine) && spare < 12)
@@ -345,7 +369,6 @@ namespace GameDevTV.RTS.MainGame
                 string name = MainGameData.Get(id).DisplayName;
                 // Leave a little headroom on the grid.
                 if (spare >= kw + 4) return $" Optional prep: build {name} ({BuildCostNote(id)}, {kw} kW) {why}.";
-                if (genComing) return "";
                 if (KilopowerInCargo && Unlocked.Contains(MainGameBuildingId.Kilopower))
                     return $" Optional prep: add a spare Kilopower Unit, then build {name} {why}.";
                 if (PrepCardReady(MainGameBuildingId.WindTurbine))

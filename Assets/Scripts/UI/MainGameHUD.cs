@@ -261,10 +261,12 @@ namespace GameDevTV.RTS.UI
                 MainGameWarmingPlanUI.Instance?.Close(); // Plan (G) stays tucked away; only G or the Plan button opens it
         }
 
+        bool hintInObjectiveBox;
+
         void SyncHintBarVisibility()
         {
             if (hintBarGo == null) return;
-            bool hide = chromeRetracted || BriefingBlocksClicks || PauseMenuUI.IsOpen || MainGamePrologueGlobe.Active;
+            bool hide = chromeRetracted || BriefingBlocksClicks || PauseMenuUI.IsOpen || MainGamePrologueGlobe.Active || hintInObjectiveBox;
             if (hintBarGo.activeSelf == hide) hintBarGo.SetActive(!hide);
         }
 
@@ -1019,6 +1021,7 @@ namespace GameDevTV.RTS.UI
             string outpostOnline = MainGameOutpostSetupGuide.TakeOnlineNote(colony);
             if (!string.IsNullOrEmpty(outpostOnline)) ShowNote(new List<string> { outpostOnline });
 
+            hintInObjectiveBox = false;
             if (hintText != null)
             {
                 var mission = MainGameSurveyMission.Instance;
@@ -1070,6 +1073,14 @@ namespace GameDevTV.RTS.UI
                     if (hintText != null)
                         hintText.rectTransform.offsetMax = new Vector2(showJump ? -226f : -12f, -4f);
                     hintText.text = HintWithTag(baseHint);
+                    // HGW-407 pass 4: drop the bar only when the Objective Box already says exactly this.
+                    if (colony != null && colony.TerraformChapterActive && MainGamePlanetMapUI.CleanGlobe && !outpostGuide && hintOverride == null
+                        && colony.ActiveCampIndex == 0 && !MainGameSpectate.IsActive)
+                    {
+                        string same = MainGameGuidance.AgeOneLead(colony);
+                        if (string.IsNullOrEmpty(same)) same = MainGameGuidance.AgeOneResearchLead(colony);
+                        hintInObjectiveBox = !string.IsNullOrEmpty(same) && baseHint == "DO THIS: " + same;
+                    }
                 }
             }
 
@@ -1155,7 +1166,7 @@ namespace GameDevTV.RTS.UI
                 if (clock != null)
                 {
                     int w = MainGameController.Instance?.Colony?.Week ?? 0;
-                    string plays = clock.RunEnded ? ""
+                    string plays = clock.RunEnded || MainGamePlanetMapUI.CleanGlobe ? ""
                         : clock.DayStepActive ? "  ·  Plays: one hour passes"
                         : clock.IsPaused ? $"  ·  Plays {clock.PlaysLeft}/{MainGamePlayBudget.Max}"
                         : "  ·  Plays free";

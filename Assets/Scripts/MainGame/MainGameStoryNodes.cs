@@ -14,6 +14,12 @@ namespace GameDevTV.RTS.MainGame
             if (string.IsNullOrEmpty(id)) return "";
             string recap = StoryNodeRecap(id);
             string beat = StoryNodeBeat(id);
+            bool shortPower = id == "prologue:5" && (GetPowerSummary().ColonyShortKw > 0 || ProjectedLoadKw() > ProjectedSupplyKw() - GeneratorKwUnderConstruction());
+            if (shortPower)
+            {
+                recap = "The second ice field is drilled and the Atmosphere Processor has storm power.";
+                beat = "More water is flowing, but the camp still needs more power before the storm.";
+            }
             string next = StoryNodeNext(id);
             string panels = StoryNodePanels(id);
             string s = "<b>Section recap:</b> " + recap + "\n<i>" + beat + "</i>\n<b>Next:</b> " + next;
@@ -74,9 +80,9 @@ namespace GameDevTV.RTS.MainGame
                     : "Keep Playing to start terraforming Mars. First builds: a Waste Recycler and a Science Lab.";
             else
                 next = ObjectiveText(out _, out _);
-            if (string.IsNullOrEmpty(next)) next = "Follow the DO THIS bar.";
+            if (string.IsNullOrEmpty(next)) next = "Follow the Objective Box.";
             if (next.StartsWith("DO THIS:", StringComparison.Ordinal)) next = next.Substring("DO THIS:".Length).Trim();
-            return next + " (same step as the DO THIS bar)";
+            return next;
         }
 
         static string StoryNodePanels(string id) => id switch

@@ -138,7 +138,7 @@ namespace GameDevTV.RTS.MainGame
             if (cableJob != null)
                 a.Why.Add($"A cable crew is busy laying a line to the {CableJobTargetName()}; new cable fixes open once it finishes.");
             foreach (int rTile in sum.ScrammedReactors)
-                a.Why.Add($"<b>{BuildingNameOn(rTile)}</b> is SCRAMMED (0 kW) from the dust storm until an Engineer restarts it.");
+                a.Why.Add($"<b>{BuildingNameOn(rTile)}</b> is SCRAMMED (0 kW) from the dust storm " + (Board.At(rTile).RepairApproved ? "while an Engineer restarts it." : "until you choose Restart Reactor."));
             if (totalShort > 0)
                 a.Why.Add($"<b>Whole colony</b>: {sum.ColonySupplyKw} kW supply vs {sum.ColonyLoadKw} kW demand ({totalShort} kW short). Linking alone can't cover that: add power or switch something off.");
 

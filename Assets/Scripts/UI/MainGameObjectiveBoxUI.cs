@@ -18,7 +18,7 @@ namespace GameDevTV.RTS.UI
     {
         public static MainGameObjectiveBoxUI Instance { get; private set; }
 
-        public enum Action { None, GoToGlobe, BuildCard, ScanAnomaly, ContinueScan, ReturnToCamp, DropIntoCamp, OpenResearch, CloseGlobe }
+        public enum Action { None, GoToGlobe, BuildCard, ScanAnomaly, ContinueScan, ReturnToCamp, DropIntoCamp, OpenResearch, CloseGlobe, RestartReactor, AdvanceTime }
 
         public struct Model
         {
@@ -213,6 +213,18 @@ namespace GameDevTV.RTS.UI
             if (Time.unscaledTime < nextRefresh) return;
             nextRefresh = Time.unscaledTime + 0.2f;
             model = prologue ? ComputePrologue(c, globe) : Compute(c, globe);
+            int scram = c.ScramAwaitingRestart();
+            if (scram >= 0 && !(globe && MainGamePlanetMapUI.Instance != null && MainGamePlanetMapUI.Instance.IsGeoscapeScanning)
+                && model.Act != Action.DropIntoCamp)
+            {
+                int n = c.ScramsAwaitingRestartCount();
+                string rn = MainGameColony.BuildingDisplayName(c.Board.At(scram));
+                model.Line = (n > 1 ? $"{n} reactors are scrammed" : $"{rn} is scrammed") + " (0 kW). Restart to bring the power back.";
+                model.Act = Action.RestartReactor;
+                model.Button = n > 1 ? "Restart Reactors" : "Restart Reactor";
+                model.CardKey = null;
+                model.Urgent = true;
+            }
             Render(model);
             FitPrologue(prologue);
         }
@@ -257,7 +269,7 @@ namespace GameDevTV.RTS.UI
                 lineText.enableAutoSizing = false;
                 lineText.fontSize = 15f;
                 float need = lineText.GetPreferredValues(lineText.text, w, 0f).y + 4f;
-                float lh = Mathf.Clamp(need, 48f, 150f);
+                float lh = Mathf.Clamp(need, 48f, 170f);
                 lineText.enableAutoSizing = true; lineText.fontSizeMax = 15f; lineText.fontSizeMin = 11f;
                 lineText.rectTransform.sizeDelta = new Vector2(w, lh);
                 h = 28f + lh;
@@ -274,6 +286,51 @@ namespace GameDevTV.RTS.UI
         static string ShortPrologueLine(string line)
         {
             if (string.IsNullOrEmpty(line) || line.Length <= 150) return line;
+            // HGW-407 pass 4: the POWER instruction is never trimmed away; only the lead is shortened.
+            int pw = line.IndexOf("POWER: ", StringComparison.Ordinal);
+            if (pw > 0)
+            {
+                string lead = line.Substring(0, pw).Trim();
+                string power = line.Substring(pw).Trim();
+                int prep = power.IndexOf(" Optional prep:", StringComparison.Ordinal);
+                if (prep > 0) power = power.Substring(0, prep);
+                power = power.Replace("The ship battery powers the camp for now. The Kilopower Unit is in the cargo hold. ", "")
+                    .Replace(" Once it is online, the cord crew cables it to the Starship.", "");
+                int setup = power.IndexOf(" Kilopower Unit being set up", StringComparison.Ordinal);
+                if (setup > 0 && power.Contains("now.")) power = power.Substring(0, setup);
+                int day1 = power.IndexOf("Day 1, deploy the Kilopower", StringComparison.Ordinal);
+                if (day1 > 0) power = "POWER: " + power.Substring(day1);
+                if (power.Length > 170)
+                {
+                    int dep = power.IndexOf("Deploy ", StringComparison.Ordinal);
+                    if (dep < 0) dep = power.IndexOf("Build a Windmill now", StringComparison.Ordinal);
+                    if (dep > 0)
+                    {
+                        int from = power.LastIndexOf(". ", dep - 2, StringComparison.Ordinal);
+                        power = "POWER: " + power.Substring(from > 0 ? from + 2 : dep);
+                    }
+                    else power = TrimLead(power, 150);
+                }
+                string shortLead = TrimLead(lead, 110);
+                if (shortLead.Length > 130)
+                {
+                    int first = shortLead.IndexOf(". ", StringComparison.Ordinal);
+                    if (first > 15)
+                    {
+                        string head = shortLead.Substring(0, first + 1);
+                        foreach (var tail in new[] { MainGameGuidance.RunTimeHint, "Press ADVANCE TIME.", "Time is running." })
+                            if (lead.Contains(tail) && !head.Contains(tail)) { head += " " + tail; break; }
+                        shortLead = head;
+                    }
+                }
+                return shortLead + "\n" + power;
+            }
+            return TrimLead(line, 150);
+        }
+
+        static string TrimLead(string line, int max)
+        {
+            if (string.IsNullOrEmpty(line) || line.Length <= max) return line;
             int paren = line.IndexOf(" (", System.StringComparison.Ordinal);
             while (paren > 0)
             {
@@ -292,8 +349,8 @@ namespace GameDevTV.RTS.UI
                 }
                 paren = line.IndexOf(" (", end - paren > 24 ? paren : end, System.StringComparison.Ordinal);
             }
-            if (line.Length <= 150) return line;
-            int cut = line.LastIndexOf(". ", 150, System.StringComparison.Ordinal);
+            if (line.Length <= max) return line;
+            int cut = line.LastIndexOf(". ", max, System.StringComparison.Ordinal);
             if (cut < 50) cut = line.IndexOf(". ", 50, System.StringComparison.Ordinal);
             if (cut > 0 && cut < line.Length - 2)
             {
@@ -320,6 +377,10 @@ namespace GameDevTV.RTS.UI
             if (line.StartsWith("DO THIS:", System.StringComparison.Ordinal)) line = line.Substring(8).Trim();
             if (MainGamePrologueGlobe.Searching && MainGamePrologueGlobe.Wanted(c) != MainGamePrologueGlobe.Survey.None)
                 line = MainGameSurveyMission.Instance.ProgressLine() + ".";
+            else if (globe && MainGamePrologueGlobe.Wanted(c) == MainGamePrologueGlobe.Survey.None
+                && MainGamePrologueGlobe.Current(c) == MainGamePrologueGlobe.Survey.SecondIce)
+                line = MainGamePrologueGlobe.Searching ? MainGameSurveyMission.Instance.ProgressLine() + "."
+                    : "Scan for the second ice deposit: click a ? on the map and press SCAN.";
             if (globe)
             {
                 var gm = MainGamePlanetMapUI.Instance;
@@ -359,6 +420,7 @@ namespace GameDevTV.RTS.UI
             public bool NeedsMaterials;
             public bool Research;
             public bool GlobeGoal;
+            public bool WaitGoal;
             public bool IronGuide;
             public string Plain;
         }
@@ -482,6 +544,10 @@ namespace GameDevTV.RTS.UI
                 {
                     m.Act = Action.ContinueScan; m.Button = "Continue Scan";
                 }
+                else if (t.WaitGoal)
+                {
+                    m.Act = Action.AdvanceTime; m.Button = "Advance Time";
+                }
                 else if (shortMats || t.GlobeGoal)
                 {
                     m.Act = Action.ScanAnomaly; m.Button = "Scan ? Anomaly";
@@ -501,6 +567,7 @@ namespace GameDevTV.RTS.UI
             if (t.Research) { m.Act = Action.OpenResearch; m.Button = "Open Research"; }
             else if (shortMats) { m.Act = Action.GoToGlobe; m.Button = "Go to Globe"; }
             else if (t.NeedsMaterials) { m.Act = Action.BuildCard; m.Button = "Build " + t.CardKey; m.CardKey = t.CardKey; }
+            else if (t.WaitGoal) { m.Act = Action.GoToGlobe; m.Button = "Advance Time"; }
             else if (t.GlobeGoal) { m.Act = Action.GoToGlobe; m.Button = "Go to Globe"; }
             else { m.Act = Action.None; m.Button = ""; }
             return m;
@@ -525,7 +592,7 @@ namespace GameDevTV.RTS.UI
             if (!lab)
             {
                 if (c.CountSitesOf(MainGameBuildingId.ScienceLab) > 0)
-                    return new Task { Phase = 0, Name = "Science Lab is being built", Plain = "Science Lab is being built — advance time on the Globe", GlobeGoal = true };
+                    return new Task { Phase = 0, Name = "Science Lab is being built", Plain = "Science Lab is being built — advance time on the Globe", GlobeGoal = true, WaitGoal = true };
                 return BuildTask(0, "Build Science Lab", "Science Lab", MainGameBuildingId.ScienceLab);
             }
             // HGW-408: Sabatier Fuel comes first; Greenhouse Gas Factories and the Pressurized Rover both need it.
@@ -557,8 +624,8 @@ namespace GameDevTV.RTS.UI
         {
             string name = MainGameResearch.DisplayName(id);
             bool active = c.Research != null && c.Research.Active == id;
-            return new Task { Phase = phase, Name = "Research " + name, Research = !active,
-                Plain = active ? $"Researching {name} — Science Lab working" : $"Research {name} (Science Lab)" };
+            return new Task { Phase = phase, Name = "Research " + name, Research = !active, WaitGoal = active,
+                Plain = active ? $"Researching {name} — advance time on the Globe" : $"Research {name} (Science Lab)" };
         }
 
         static Task LaterAge(MainGameColony c, Model m)
@@ -698,6 +765,9 @@ namespace GameDevTV.RTS.UI
 
         // ── Actions ─────────────────────────────────────────────────────────────
 
+        public static RectTransform GuideActionRect =>
+            Instance != null && Instance.actionBtn != null && Instance.actionBtn.gameObject.activeInHierarchy ? (RectTransform)Instance.actionBtn.transform : null;
+
         void OnAction()
         {
             var c = MainGameController.Instance != null ? MainGameController.Instance.Colony : null;
@@ -732,6 +802,16 @@ namespace GameDevTV.RTS.UI
                 case Action.OpenResearch:
                     if (MainGamePlanetMapUI.IsShowing) MainGamePlanetMapUI.Instance.Close();
                     MainGameResearchPickerUI.Instance?.Open();
+                    break;
+                case Action.RestartReactor:
+                {
+                    string done = c.RestartWaitingReactors();
+                    if (!string.IsNullOrEmpty(done)) MainGameHUD.Instance?.PrependNote(done);
+                    MainGamePowerPanelUI.RefreshNow();
+                    break;
+                }
+                case Action.AdvanceTime:
+                    map?.StartGeoscapeScan();
                     break;
                 case Action.DropIntoCamp:
                     DropIntoCamp(c, model.Sector);

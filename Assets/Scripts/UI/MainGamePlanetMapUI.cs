@@ -220,6 +220,22 @@ namespace GameDevTV.RTS.UI
             if (Instance == this) Instance = null;
         }
 
+        CanvasGroup geoscapeBarGroup;
+
+        /// <summary>HGW-407 pass 4: the Globe time bar steps aside while a decision card is open.</summary>
+        void LateUpdate()
+        {
+            if (geoscapeBar == null) return;
+            if (geoscapeBarGroup == null)
+            {
+                geoscapeBarGroup = geoscapeBar.GetComponent<CanvasGroup>();
+                if (geoscapeBarGroup == null) geoscapeBarGroup = geoscapeBar.AddComponent<CanvasGroup>();
+            }
+            bool hide = MainGameDecisionWindowUI.IsOpen;
+            geoscapeBarGroup.alpha = hide ? 0f : 1f;
+            geoscapeBarGroup.blocksRaycasts = !hide;
+        }
+
         void Update()
         {
             var c = Colony;
@@ -2480,8 +2496,25 @@ namespace GameDevTV.RTS.UI
             if (!string.IsNullOrEmpty(scanBefore)) lastRunningScanId = scanBefore;
             float dt = Mathf.Min(0.05f, Time.unscaledDeltaTime);
             float days = dt * GeoscapeDaysPerSec[geoscapeSpeedIdx];
+            int scramsBefore = c.ScramsAwaitingRestartCount();
+            bool labBefore = c.ScienceLabCount > 0 || c.CountStanding(MainGameBuildingId.ScienceLab) > 0;
+            var researchBefore = MainGameGuidance.AgeOneResearchStep(c);
             bool ok = c.AdvanceGeoscapeDays(days, out var evt);
             DrainGeoscapeToasts(c);
+            // HGW-407 pass 4: stop for a reactor scram and for the guided early Age I steps.
+            if (ok && !evt.HasEvent)
+            {
+                if (c.ScramsAwaitingRestartCount() > scramsBefore)
+                    evt = new MainGameGeoscapeEvent { Kind = MainGameGeoscapeEventKind.CampCrisis, Header = "REACTOR SCRAMMED",
+                        Title = MainGameColony.BuildingDisplayName(c.Board.At(c.ScramAwaitingRestart())) + " shut down",
+                        Detail = "Choose Restart Reactor in the Objective Box to bring its power back.", SectorIndex = c.ActiveCampIndex, ActionLabel = "Return to Camp" };
+                else if (!labBefore && c.CurrentEra == MarsEra.FrontierLanding && (c.ScienceLabCount > 0 || c.CountStanding(MainGameBuildingId.ScienceLab) > 0))
+                    evt = new MainGameGeoscapeEvent { Kind = MainGameGeoscapeEventKind.ProjectComplete, Header = "BUILD COMPLETE",
+                        Title = "Science Lab finished", Detail = "Return to camp to start research.", SectorIndex = c.ActiveCampIndex, ActionLabel = "Return to Camp" };
+                else if (researchBefore != MainGameResearchId.None && c.Research != null && c.Research.IsUnlocked(researchBefore))
+                    evt = new MainGameGeoscapeEvent { Kind = MainGameGeoscapeEventKind.ResearchComplete, Header = "RESEARCH COMPLETE",
+                        Title = MainGameResearch.DisplayName(researchBefore), Detail = "The next step is in the Objective Box.", SectorIndex = c.ActiveCampIndex, ActionLabel = "Return to Camp" };
+            }
             if (evt.HasEvent || !ok)
             {
                 geoscapeScanning = false;
@@ -2911,7 +2944,7 @@ namespace GameDevTV.RTS.UI
             // Event banner and toast.
             Place(eventBanner.transform, root, mid, new Vector2(0f, 60f), new Vector2(520f, 204f));
             eventBanner.transform.localScale = Vector3.one * 1.15f;
-            Place(geoscapeToast.transform, root, new Vector2(0.5f, 1f), new Vector2(0f, -100f), new Vector2(520f, 50f));
+            Place(geoscapeToast.transform, root, new Vector2(0f, 0f), new Vector2(16f, 80f), new Vector2(466f, 50f));
 
             globeNoteBg = Card(root, "Globe Note", new Vector2(0.5f, 0f), new Vector2(0f, 178f), new Vector2(620f, 64f));
             globeNoteBg.GetComponent<Image>().raycastTarget = false;

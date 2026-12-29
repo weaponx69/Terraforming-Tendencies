@@ -2913,3 +2913,13 @@ Display only: awards, goal order, unlocks and research locks unchanged. Slice 2 
 - **Prologue:** uses the same regional view and shows the deposits the current step allows. The guide lights OPEN GLOBE, Landing Basin, a ?, SCAN and RETURN TO CAMP one at a time. Long Objective Box lines are trimmed.
 - **Age I Iron:** while no Iron deposit is known at this camp, the Iron guidance points into the regional view.
 - **Not changed:** timelines, rates, balance numbers, research locks and Prologue step order.
+
+### HGW-407 pass 4: Prologue and Age I handoff fixes — 2026-12-29
+- **Power guidance:** the Prologue Objective Box keeps the POWER instruction on its own line. From step 2 the guide points at the Kilopower Unit or Windmill card while more power is needed.
+- **Saves:** unfinished construction, including the Deep-Core Mining Laser, is saved and restored. A save that lost its Deep-Core build gets the cost refunded.
+- **Reactor scram:** keeps the player's Restart Reactor sign-off (#64). Messages say so, Restart Reactor is on the power card and the Objective Box, and the Globe pauses on a scram.
+- **Second ice:** an early second-ice survey is the New Ice Signature scan; the player picks the ?. A finished scan cues Keep Advancing when the next step is a wait.
+- **Optional prep:** only at camp, not in the storm, and only on power already running.
+- **Age I:** build and research waits use Advance Time; the Globe pauses when the Science Lab or the guided research finishes. The DO THIS bar hides only when it repeats the Objective Box.
+- **Cards and map:** Camp Trouble names a generator the home camp has; the burial complaint matches actual sickness and Satisfaction; the regional view is a hex survey map with spaced pins.
+- **Not changed:** timelines, rates, balance numbers, research locks, Camp Trouble deadlines.

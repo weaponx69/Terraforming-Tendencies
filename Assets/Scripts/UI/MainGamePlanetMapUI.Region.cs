@@ -188,7 +188,7 @@ namespace GameDevTV.RTS.UI
             HideRegionView();
             var c = Colony;
             if (c == null) return;
-            if (prologueMode) { if (!MainGamePrologueGlobe.Scanning(c)) selectedAnomalyId = ""; prologueTile = -1; }
+            if (prologueMode) { if (!MainGamePrologueGlobe.Scanning(c)) { selectedAnomalyId = ""; MainGamePrologueGlobe.ExtraRequested = false; } prologueTile = -1; }
             else
             {
                 sectorCardOpen = false; sectorMore = false; pickingCrewRoles = false;
@@ -229,7 +229,7 @@ namespace GameDevTV.RTS.UI
             float sy = (RegionH - 120f) / Mathf.Max(size.y, span * 0.5f);
             regionScale = Mathf.Min(sx, sy);
 
-            const int tw = 450, th = 280;
+            const int tw = 900, th = 560;
             if (regionTex == null) { regionTex = new Texture2D(tw, th, TextureFormat.RGBA32, false) { filterMode = FilterMode.Bilinear, wrapMode = TextureWrapMode.Clamp }; regionBoardImg.texture = regionTex; }
             var px = new Color32[tw * th];
             float k = tw / RegionW;
@@ -239,15 +239,31 @@ namespace GameDevTV.RTS.UI
             if (ctrl.TryGetCell(MainGameRegionScan.HomeTile(c), out Vector2Int c0))
                 cell = Vector3.Distance(GameDevTV.RTS.Player.ColonyTileGrid.CellToWorld(c0, 0f), GameDevTV.RTS.Player.ColonyTileGrid.CellToWorld(c0 + Vector2Int.right, 0f));
             float ringStep = Mathf.Max(12f, cell * 4f * regionScale * k);
+            // HGW-407 pass 4: a crisp hex survey map with contour lines.
+            const float hr = 18f;
+            float hw = hr * 1.7320508f;
+            Color low = new Color(0.07f, 0.10f, 0.19f), high = new Color(0.30f, 0.17f, 0.13f);
+            Color grid = new Color(0.45f, 0.62f, 0.85f);
             for (int yy = 0; yy < th; yy++)
                 for (int xx = 0; xx < tw; xx++)
                 {
-                    float n = Mathf.PerlinNoise(xx * 0.025f + 3.1f, yy * 0.025f + 7.7f);
-                    Color col = Color.Lerp(new Color(0.20f, 0.11f, 0.10f), new Color(0.36f, 0.19f, 0.13f), n);
-                    col = Color.Lerp(col, new Color(0.05f, 0.09f, 0.18f), 0.35f);
+                    float n = Mathf.PerlinNoise(xx * 0.008f + 3.1f, yy * 0.008f + 7.7f) * 0.75f + Mathf.PerlinNoise(xx * 0.03f + 1.3f, yy * 0.03f + 2.9f) * 0.25f;
+                    float band = Mathf.Floor(n * 8f) / 8f;
+                    Color col = Color.Lerp(low, high, Mathf.Clamp01((band - 0.25f) * 2f));
+                    float edge = Mathf.Repeat(n * 8f, 1f);
+                    if (edge < 0.04f) col = Color.Lerp(col, new Color(0.85f, 0.62f, 0.45f), 0.18f);
+                    float q = (xx * 0.5773503f - yy / 3f) / hr, r = (yy * 2f / 3f) / hr;
+                    float s = -q - r;
+                    float rq = Mathf.Round(q), rr = Mathf.Round(r), rs = Mathf.Round(s);
+                    float dq = Mathf.Abs(rq - q), dr = Mathf.Abs(rr - r), ds = Mathf.Abs(rs - s);
+                    if (dq > dr && dq > ds) rq = -rr - rs; else if (dr > ds) rr = -rq - rs;
+                    float cx = hw * (rq + rr * 0.5f), cy = hr * 1.5f * rr;
+                    float ax = Mathf.Abs(xx - cx), ay = Mathf.Abs(yy - cy);
+                    float hd = Mathf.Max(ax, ax * 0.5f + ay * 0.8660254f);
+                    if (hd > hw * 0.5f - 0.8f) col = Color.Lerp(col, grid, 0.22f);
                     float dist = Mathf.Sqrt((xx - hx) * (xx - hx) + (yy - hy) * (yy - hy));
                     float m = Mathf.Repeat(dist, ringStep);
-                    if (dist > 4f && m < 1.2f) col = Color.Lerp(col, GGold, 0.22f);
+                    if (dist > 4f && m < 1.5f) col = Color.Lerp(col, GGold, 0.3f);
                     px[yy * tw + xx] = col;
                 }
             regionTex.SetPixels32(px);
@@ -356,7 +372,7 @@ namespace GameDevTV.RTS.UI
             if (hidden > 0 && geoscapeScanning && (prologueMode ? MainGamePrologueGlobe.Scanning(c) : MainGameRegionScan.IsRegionScan(c.ActiveGlobeAnomaly))) regionHint.text = "Scanning...";
 
             regionPinByTile.Clear();
-            var placed = new List<Rect> { new Rect(regionCamp.anchoredPosition - new Vector2(48f, 19f), new Vector2(96f, 38f)) };
+            var placed = new List<Rect> { new Rect(regionCamp.anchoredPosition - new Vector2(56f, 27f), new Vector2(112f, 54f)) };
             var selA = prologueMode ? null : c.FindGlobeAnomaly(selectedAnomalyId);
             int selTile = prologueMode ? (selectedAnomalyId == MainGamePrologueGlobe.PinId ? prologueTile : -1) : MainGameRegionScan.ViewTile(c, selA);
             int runTile = prologueMode ? (MainGamePrologueGlobe.Scanning(c) ? (MainGamePrologueGlobe.RunningTile >= 0 ? MainGamePrologueGlobe.RunningTile : MainGamePrologueGlobe.CachedTargetTile()) : -1) : MainGameRegionScan.ViewTile(c, c.ActiveGlobeAnomaly);
@@ -375,18 +391,19 @@ namespace GameDevTV.RTS.UI
                 pos.x = Mathf.Clamp(pos.x, -RegionW / 2f + size.x / 2f, RegionW / 2f - size.x / 2f);
                 pos.y = Mathf.Clamp(pos.y, -RegionH / 2f + size.y / 2f, RegionH / 2f - size.y / 2f);
                 Vector2 origin = pos;
-                for (int tries = 0; tries < 24; tries++)
+                Vector2 pad = size + new Vector2(14f, 14f);
+                for (int tries = 0; tries < 120; tries++)
                 {
-                    var r = new Rect(pos - size / 2f, size);
+                    var r = new Rect(pos - pad / 2f, pad);
                     bool hit = false;
                     foreach (var o in placed) if (o.Overlaps(r)) { hit = true; break; }
                     if (!hit) break;
-                    float ang = tries * 0.9f, rad = 14f + tries * 5f;
+                    float ang = tries * 0.7f, rad = 12f + tries * 2.5f;
                     pos = origin + new Vector2(Mathf.Cos(ang), Mathf.Sin(ang)) * rad;
-                    pos.x = Mathf.Clamp(pos.x, -RegionW / 2f + size.x / 2f, RegionW / 2f - size.x / 2f);
-                    pos.y = Mathf.Clamp(pos.y, -RegionH / 2f + size.y / 2f, RegionH / 2f - size.y / 2f);
+                    pos.x = Mathf.Clamp(pos.x, -RegionW / 2f + size.x / 2f + 6f, RegionW / 2f - size.x / 2f - 6f);
+                    pos.y = Mathf.Clamp(pos.y, -RegionH / 2f + size.y / 2f + 6f, RegionH / 2f - size.y / 2f - 6f);
                 }
-                placed.Add(new Rect(pos - size / 2f, size));
+                placed.Add(new Rect(pos - pad / 2f, pad));
                 prt.anchoredPosition = pos;
                 prt.sizeDelta = size;
                 if (d.Hidden)

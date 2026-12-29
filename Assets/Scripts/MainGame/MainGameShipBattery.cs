@@ -297,6 +297,8 @@ namespace GameDevTV.RTS.MainGame
             string name = BuildingNameOn(idx);
             int days = CycleDays(Board.At(idx).ScramLeft);
             string extra = sum.ScrammedReactors.Count > 1 ? $" (+{sum.ScrammedReactors.Count - 1} more)" : "";
+            if (ScramAwaitingRestart() >= 0)
+                return $"REACTOR SCRAMMED: {name}{extra} shut down in dust storm (0 kW) — choose Restart Reactor.";
             return $"REACTOR SCRAMMED: {name}{extra} shut down in dust storm (0 kW) — Engineer restarting (~{days}d).";
         }
 
@@ -783,7 +785,9 @@ namespace GameDevTV.RTS.MainGame
             if (sum.ScrammedReactors.Count > 0)
             {
                 string rName = BuildingNameOn(sum.ScrammedReactors[0]);
-                fix = $"{rName} is SCRAMMED (0 kW) — an Engineer will restart it; link another generator or shed non-essential load.";
+                fix = ScramAwaitingRestart() >= 0
+                    ? $"{rName} is SCRAMMED (0 kW) — choose Restart Reactor."
+                    : $"{rName} is SCRAMMED (0 kW) — restart approved; link another generator or shed non-essential load.";
             }
             else if (!sum.ShipHasGenerator)
             {
@@ -924,7 +928,7 @@ namespace GameDevTV.RTS.MainGame
                 case 4:
                     return "Keep the processor on Kilopower or a Windmill; Solar and the ship battery go dark in the storm.";
                 default:
-                    if (PowerBesideOxygen()) return ProjectedLoadKw() > ProjectedSupplyKw() ? "" : "Processor has storm-proof power.";
+                    if (PowerBesideOxygen()) return ProjectedLoadKw() > ProjectedSupplyKw() - GeneratorKwUnderConstruction() || GetPowerSummary().ColonyShortKw > 0 ? "" : "Processor has storm-proof power.";
                     return DustStormActive
                         ? "Storm: Solar and the ship battery are dark. Put the processor on Kilopower or a Windmill."
                         : "Put the processor on Kilopower or a Windmill before the storm.";

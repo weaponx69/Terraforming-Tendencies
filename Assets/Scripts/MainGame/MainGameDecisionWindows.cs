@@ -561,6 +561,7 @@ namespace GameDevTV.RTS.MainGame
             if (WaterReserveSurveyCardOffered) return;
             if (!HasFinishedMaterialsMine() || MainGameStep < 2) return;
             if (SecondIceObjectiveFound || SecondIceDrill() || !SecondIceSurveyOpen) { WaterReserveSurveyCardOffered = true; return; }
+            if (MainGamePrologueGlobe.Active && MainGamePrologueGlobe.Scanning(this)) { WaterReserveSurveyCardOffered = true; return; }
             if (HasWindowFor(site, MainGameEventCardKind.WaterReserveSurvey)) return;
             WaterReserveSurveyCardOffered = true;
             EnqueueEventWindow(new MainGameDecisionWindowEntry

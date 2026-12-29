@@ -57,7 +57,9 @@ namespace GameDevTV.RTS.MainGame
                 f.Headline = shortKw > 0
                     ? $"POWER FORECAST: {rName} SCRAMMED (short {shortKw} kW)"
                     : $"POWER FORECAST: {rName} SCRAMMED";
-                f.Detail = $"{rName} shut down in the dust storm (0 kW). An Engineer will restart it automatically.";
+                f.Detail = ScramAwaitingRestart() >= 0
+                    ? $"{rName} shut down in the dust storm (0 kW). Choose Restart Reactor to bring it back."
+                    : $"{rName} shut down in the dust storm (0 kW). Restart approved; an Engineer is bringing it back.";
             }
             else if (shortKw > 0)
             {

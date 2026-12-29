@@ -1579,7 +1579,10 @@ namespace GameDevTV.RTS.MainGame
 
         void CaptureWorldBuildings(List<MainGameWorldBuildingSave> list)
         {
-            foreach (var b in BaseBuilding.ActiveBuildings)
+            var all = new List<BaseBuilding>(BaseBuilding.ActiveBuildings);
+            foreach (var u in MainGameConstruction.UnfinishedBuildings())
+                if (!all.Contains(u)) all.Add(u);
+            foreach (var b in all)
             {
                 if (b == null || b.Owner != Owner.Player1) continue;
                 if (commandPostVisual != null && b.gameObject == commandPostVisual) continue;
@@ -1642,7 +1645,11 @@ namespace GameDevTV.RTS.MainGame
 
         void RestoreWorldBuildings(List<MainGameWorldBuildingSave> list)
         {
-            if (list == null || list.Count == 0) return;
+            if (list == null || list.Count == 0)
+            {
+                if (Colony != null && Colony.Board.Sites.Count > 0) RestoreMissingSiteVisuals(CollectBuildingDefinitions());
+                return;
+            }
             var defs = CollectBuildingDefinitions();
             foreach (var w in list)
             {
@@ -1655,6 +1662,8 @@ namespace GameDevTV.RTS.MainGame
                 // Item 50: loaded buildings snap to their aligned grid cell and a square heading too.
                 var pos = ColonyTileGrid.SnapToCellCenterXZ(new Vector3(w.x, w.y, w.z));
                 if (HasPlayerBuildingNear(w.definition, pos)) continue;
+                if (!w.finished && MainGameCardMap.TryGetMainGameId(def, out var pendingId) && pendingId != MainGameBuildingId.PowerCable
+                    && TryGetTileIndex(pos, out int pendingTile) && !HasSiteOrBuilding(pendingTile)) continue;
                 float loadYaw = Mathf.Round(w.rotationY / 90f) * 90f;
                 var go = Object.Instantiate(def.Prefab, pos, Quaternion.Euler(0f, loadYaw, 0f));
                 if (!go.TryGetComponent(out BaseBuilding building))
@@ -1672,6 +1681,7 @@ namespace GameDevTV.RTS.MainGame
                 BlueprintDraftManager.LockBuilding(def.Name);
             }
             ReconcileMissingTileBuildingVisuals(defs);
+            RestoreMissingSiteVisuals(defs);
             MainGameConstruction.ReconcileActiveJobs();
             MainGameBuildingRegistry.Invalidate();
             MainGamePowerCableVisuals.Refresh(this);
@@ -1740,7 +1750,63 @@ namespace GameDevTV.RTS.MainGame
                 if (DefinitionKey(b.ResolvedBuildingSO) != key) continue;
                 if ((b.transform.position - pos).sqrMagnitude < 4f) return true;
             }
+            foreach (var b in MainGameConstruction.UnfinishedBuildings())
+            {
+                if (b == null || b.Owner != Owner.Player1 || b.ResolvedBuildingSO == null) continue;
+                if (DefinitionKey(b.ResolvedBuildingSO) != key) continue;
+                if ((b.transform.position - pos).sqrMagnitude < 4f) return true;
+            }
             return false;
+        }
+
+        bool HasSiteOrBuilding(int tile)
+        {
+            if (Colony == null || tile < 0 || tile >= Colony.Board.Tiles.Count) return false;
+            if (Colony.Board.At(tile).Building != MainGameBuildingId.None) return true;
+            foreach (var s in Colony.Board.Sites) if (s.Tile == tile) return true;
+            return false;
+        }
+
+        /// <summary>HGW-407 pass 4: older saves lost unfinished sites' scaffolds; put one back per site.</summary>
+        void RestoreMissingSiteVisuals(Dictionary<string, BuildingSO> defs)
+        {
+            if (Colony == null || defs == null) return;
+            foreach (var s in Colony.Board.Sites)
+            {
+                if (s == null || s.Id == MainGameBuildingId.None || s.Id == MainGameBuildingId.CommandPost || s.Id == MainGameBuildingId.PowerCable) continue;
+                if (!TryGetCell(s.Tile, out var cell)) continue;
+                bool have = false;
+                foreach (var b in MainGameConstruction.UnfinishedBuildings())
+                    if (b != null && TryGetTileIndex(b.transform.position, out int ti) && ti == s.Tile) { have = true; break; }
+                if (have) continue;
+                BuildingSO def = null;
+                foreach (var kv in defs)
+                    if (kv.Value != null && kv.Value.Prefab != null && MainGameCardMap.TryGetMainGameId(kv.Value, out var bid) && bid == s.Id) { def = kv.Value; break; }
+                if (def == null) continue;
+                Vector3 pos = ColonyTileGrid.SnapToCellCenterXZ(ColonyTileGrid.CellToWorldOnGround(cell));
+                if (HasPlayerBuildingNear(DefinitionKey(def), pos)) continue;
+                var go = Object.Instantiate(def.Prefab, pos, Quaternion.identity);
+                if (!go.TryGetComponent(out BaseBuilding building)) { Destroy(go); continue; }
+                building.BindBuildingDefinition(def);
+                var job = go.AddComponent<MainGameConstruction>();
+                job.Begin(Owner.Player1, Mathf.Max(1, MainGameData.Get(s.Id).BuildWeeks));
+                job.RestoreFromSave(false, 0);
+                BlueprintDraftManager.LockBuilding(def.Name);
+            }
+        }
+
+        /// <summary>HGW-407 pass 4: a save that says the Deep-Core is being built but has no such job gets its cost back.</summary>
+        void RecoverLostMaterialsMine()
+        {
+            if (Colony == null || !Colony.MaterialsMineUnderConstruction) return;
+            foreach (var b in MainGameConstruction.UnfinishedBuildings())
+            {
+                if (b == null || b.ResolvedBuildingSO == null) continue;
+                if (DiscoverySystem.TryGetMineResourceType(b.ResolvedBuildingSO, out string type)
+                    && MainGameResourceIdUtil.NamesMatch(MainGameResourceId.Minerals, type)) return;
+            }
+            Colony.RecoverLostMaterialsMine();
+            Debug.Log("[MainGameController] Load: the Deep-Core Mining Laser site was missing; refunded its cost.");
         }
 
         /// <summary>Continue from a slot with a snapshot: restore once the board exists, then leave the clock paused.</summary>
@@ -1823,6 +1889,7 @@ namespace GameDevTV.RTS.MainGame
 
             // Finishing restored buildings can touch colony state (mine discovery, ice checks). Put the save back on top.
             Colony.ApplySnapshot(snap.colony, TileFor);
+            RecoverLostMaterialsMine();
             RestoreSurveyInProgress(world.survey);
             loadedDiscoveredTypes = new List<string>(world.discoveredTypes ?? new List<string>());
             loadedDiscoveredFeatures = new List<int>(world.discoveredFeatures ?? new List<int>());

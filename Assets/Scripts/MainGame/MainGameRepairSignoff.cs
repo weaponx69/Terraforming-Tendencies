@@ -51,6 +51,42 @@ namespace GameDevTV.RTS.MainGame
             return IsRepairableBroken(tile) || IsBypassed(tile) || IsScrammed(tile);
         }
 
+        /// <summary>HGW-407 pass 4: first scrammed reactor waiting for the player's Restart Reactor, or -1.</summary>
+        public int ScramAwaitingRestart()
+        {
+            for (int i = 0; i < Board.Tiles.Count; i++)
+            {
+                var t = Board.At(i);
+                if (t.ScramLeft > 0 && !t.RepairApproved && !t.Broken && IsScrammed(i)) return i;
+            }
+            return -1;
+        }
+
+        public int ScramsAwaitingRestartCount()
+        {
+            int n = 0;
+            for (int i = 0; i < Board.Tiles.Count; i++)
+            {
+                var t = Board.At(i);
+                if (t.ScramLeft > 0 && !t.RepairApproved && !t.Broken && IsScrammed(i)) n++;
+            }
+            return n;
+        }
+
+        /// <summary>Approves the restart of every scrammed reactor still waiting for sign-off.</summary>
+        public string RestartWaitingReactors()
+        {
+            string msg = "";
+            int n = 0;
+            for (int i = 0; i < Board.Tiles.Count; i++)
+            {
+                var t = Board.At(i);
+                if (t.ScramLeft <= 0 || t.RepairApproved || t.Broken || !IsScrammed(i)) continue;
+                if (ApproveRepair(i, out string m)) { msg = m; n++; }
+            }
+            return n > 1 ? $"Restart approved for {n} reactors: an Engineer (or Generalist) will restart them." : msg;
+        }
+
         /// <summary>Repair / restart work may go ahead (not waiting for sign-off).</summary>
         public bool RepairCleared(int tile) => !NeedsRepairSignoff(tile);
 

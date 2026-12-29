@@ -251,7 +251,7 @@ namespace GameDevTV.RTS.UI
             return new ChoiceSpec
             {
                 Label = "SEND SURVEY TEAM",
-                Caption = can ? "Opens the Globe: press SCAN to send the Survey Team out." : why,
+                Caption = can ? "Opens the Globe: click a ? and press SCAN to send the Survey Team out." : why,
                 Interactable = can,
                 IsPrimary = true,
                 OnClick = () => SurveyForEvent(col)

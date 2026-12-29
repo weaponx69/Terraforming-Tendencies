@@ -293,25 +293,29 @@ namespace GameDevTV.RTS.UI
             : IsTimePaused() ? TimeBar(customCue) : default;
 
         static Target Globe(int what, string cue) => new Target { Kind = Kind.PrologueGlobe, Sector = what, CustomCue = cue };
-        const int GOpen = 0, GPin = 1, GAction = 2, GClose = 3, GEvent = 4, GResume = 5, GRun = 6, GRegion = 7;
+        const int GOpen = 0, GPin = 1, GAction = 2, GClose = 3, GEvent = 4, GResume = 5, GRun = 6, GRegion = 7, GObjective = 8;
 
         /// <summary>HGW-408: one Prologue control at a time across camp and Globe.</summary>
         static Target ChoosePrologueGlobe(MainGameColony c)
         {
-            var t = ChoosePrologue(c);
+            var t = ChoosePrologueWithPower(c);
             bool map = MainGamePlanetMapUI.IsShowing;
             var ui = MainGamePlanetMapUI.Instance;
             var survey = MainGamePrologueGlobe.Current(c);
             bool searching = MainGamePrologueGlobe.Scanning(c);
             bool surveyCard = t.Kind == Kind.HandCard && t.CardKey == "Survey Team";
             bool wait = t.Kind == Kind.TimeBar;
+            if (c.ScramAwaitingRestart() >= 0 && t.Kind != Kind.ZonedPad && t.Kind != Kind.None
+                && !(map && ui.IsGeoscapeScanning) && MainGameObjectiveBoxUI.GuideActionRect != null)
+                return Globe(GObjective, "Restart Reactor");
             if (map)
             {
                 if (ui.IsGeoscapeScanning) return default;
                 bool campJob = t.Kind == Kind.HandCard && !surveyCard || t.Kind == Kind.WorldBuilding;
                 if (ui.EventBannerVisible)
                 {
-                    if (campJob || (ui.EventKind == MainGameGeoscapeEventKind.ScanComplete && !surveyCard)) return Globe(GEvent, "Return to Camp");
+                    // HGW-407 pass 4: a finished scan only sends the player to camp when the next step is there.
+                    if (campJob || (ui.EventKind == MainGameGeoscapeEventKind.ScanComplete && !surveyCard && !wait)) return Globe(GEvent, "Return to Camp");
                     if (surveyCard && !searching) return Globe(GResume, "Find the next ?");
                     return Globe(GResume, "Keep advancing time");
                 }
@@ -339,11 +343,25 @@ namespace GameDevTV.RTS.UI
         /// <summary>HGW-408: what the Prologue guide wants next, for the Objective Box.</summary>
         public static void PrologueNext(MainGameColony c, out string card, out bool globe, out bool survey, out bool waiting)
         {
-            var t = ChoosePrologue(c);
+            var t = ChoosePrologueWithPower(c);
             card = t.Kind == Kind.HandCard && t.CardKey != "Survey Team" ? t.CardKey : null;
             survey = t.Kind == Kind.HandCard && t.CardKey == "Survey Team";
             waiting = t.Kind == Kind.TimeBar && !MainGamePrologueGlobe.ShortWait(c);
             globe = survey || waiting;
+        }
+
+        /// <summary>HGW-407 pass 4: more power comes before the next build or wait.</summary>
+        static Target ChoosePrologueWithPower(MainGameColony c)
+        {
+            var t = ChoosePrologue(c);
+            if (t.Kind != Kind.HandCard && t.Kind != Kind.TimeBar && t.Kind != Kind.WorldBuilding) return t;
+            if (t.Kind == Kind.HandCard && (t.CardKey == "Kilopower" || t.CardKey == "Windmill")) return t;
+            // A survey already under way or waiting on the Globe finishes first.
+            if (MainGamePlanetMapUI.IsShowing && MainGamePrologueGlobe.Current(c) != MainGamePrologueGlobe.Survey.None) return t;
+            var gen = c.PrologueGeneratorWanted();
+            if (gen == MainGameBuildingId.Kilopower) return Card("Kilopower", "Deploy Kilopower Unit");
+            if (gen == MainGameBuildingId.WindTurbine) return Card("Windmill", "Build Windmill");
+            return t;
         }
 
         static Target TimeBar(string customCue) => new Target { Kind = Kind.TimeBar, CustomCue = customCue.Replace("Hold bar", "Hold Space or timeline") };
@@ -898,7 +916,7 @@ namespace GameDevTV.RTS.UI
         {
             bool arrow = label != null && label.StartsWith("arrow");
             if (label != null && label.StartsWith("close map for "))
-                return t.Kind == Kind.ResearchCard ? "Return to Camp (M) to open Research" : $"Materials ready! Return to Camp (M) to build {t.CardKey}";
+                return t.Kind == Kind.ResearchCard ? "Return to Camp (M) to open Research" : $"Return to Camp (M) to build {t.CardKey}";
             if (!arrow && !string.IsNullOrEmpty(t.CustomCue)) return t.CustomCue;
             switch (t.Kind)
             {
@@ -1036,6 +1054,7 @@ namespace GameDevTV.RTS.UI
                         GOpen => ui?.GuideOpenButton,
                         GPin => ui?.GuideProloguePin ?? ui?.GuideGeoscapeActionButton,
                         GRegion => ui?.GuideRegionEntry,
+                        GObjective => MainGameObjectiveBoxUI.GuideActionRect,
                         GAction => ui?.GuideGeoscapeActionButton,
                         GClose => ui?.GuideCloseButton,
                         GEvent => ui?.GuideEventPrimary,

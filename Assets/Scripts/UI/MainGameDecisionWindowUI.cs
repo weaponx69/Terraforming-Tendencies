@@ -218,6 +218,25 @@ namespace GameDevTV.RTS.UI
             statusText.text = MainGameUiText.SanitizeForTmp(routingWindowNote.Length > 0 ? routingWindowNote
                 : "The cord crew walks out and lays every new cable in continuous real time.");
 
+            int scrams = col != null ? col.ScramsAwaitingRestartCount() : 0;
+            if (scrams > 0)
+            {
+                titleText.text = "REACTOR SCRAMMED";
+                choices.Add(new ChoiceSpec
+                {
+                    Label = scrams > 1 ? $"RESTART {scrams} REACTORS" : "RESTART REACTOR",
+                    Caption = "Approves the restart. An Engineer or Generalist brings the power back.",
+                    Interactable = true,
+                    IsPrimary = true,
+                    OnClick = () =>
+                    {
+                        string done = col.RestartWaitingReactors();
+                        if (!string.IsNullOrEmpty(done)) MainGameHUD.Instance?.PrependNote(done);
+                        MainGamePowerPanelUI.RefreshNow();
+                        CloseRoutingWindow();
+                    }
+                });
+            }
             bool has = col != null && col.HasBestPowerRouteFix(routingWindowFocus);
             var routeGen = MainGameBuildingId.None;
             string routeWhy = "";
@@ -238,7 +257,7 @@ namespace GameDevTV.RTS.UI
                         ? "Picks up a generator card so you can place it near the grid that is short."
                         : "Sends the cord crew to cable idle generators, unpowered buildings and split grids to the grid that needs them.",
                     Interactable = true,
-                    IsPrimary = true,
+                    IsPrimary = scrams == 0,
                     OnClick = () => RoutingApply(-1)
                 });
             }
@@ -2193,15 +2212,18 @@ namespace GameDevTV.RTS.UI
         // HGW-357: Frostpunk 2-style complaint about skipping the radiation burial procedure.
         void BuildRegolithBurialComplaintContent(MainGameColony col, MainGameDecisionWindowEntry entry, string siteName, List<ChoiceSpec> choices)
         {
-            artImage.texture = LoadArt("event_art_colonists");
+            bool doseSick = col != null && col.CosmicSickTotal > 0;
+            bool doseAngry = col == null || col.Satisfaction < 60;
+            artImage.texture = LoadArt(doseSick ? "event_art_sickness" : "event_art_dust_storm");
             kickerText.text = "COLONIST COMPLAINT  ·  RADIATION SAFETY";
             titleText.text = "BURY US UNDER THE REGOLITH";
             siteText.text = MainGameUiText.SanitizeForTmp(siteName);
             string what = col != null ? col.BurialComplaintSummary() : "the Starship and occupied buildings";
             bodyText.text = MainGameUiText.SanitizeForTmp(
-                "Commander, the crew is angry. We keep putting off the strict radiation burial procedure: " + what
+                (doseAngry ? "Commander, the crew is angry. " : "Commander, the crew is worried. ") + "We keep putting off the strict radiation burial procedure: " + what
                 + " still stand exposed on the surface. Without a magnetic shield and a thick atmosphere, cosmic rays pass straight through the hulls and dome skins. "
-                + "People sleeping and working inside are soaking up the dose, and some are already feeling sick. Pile the Martian regolith over our shelters.");
+                + (doseSick ? "People sleeping and working inside are soaking up the dose, and some are already feeling sick. " : "People sleeping and working inside are soaking up the dose and could get sick. ")
+                + "Pile the Martian regolith over our shelters.");
             int unburied = col != null ? col.UnburiedOccupiedTiles().Count : 0;
             statusText.text = MainGameUiText.SanitizeForTmp(
                 $"Unburied occupied structures: {unburied}  ·  {(col != null ? col.RadiationShieldingLine() : "")}  ·  Cosmic-ray sickness cases: {(col != null ? col.CosmicSickTotal : 0)}  ·  Satisfaction: {(col != null ? col.Satisfaction : 0)}");

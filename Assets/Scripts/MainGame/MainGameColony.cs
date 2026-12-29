@@ -148,6 +148,14 @@ namespace GameDevTV.RTS.MainGame
         public bool MaterialsMineUnderConstruction =>
             materialsMinePending && !HasFinishedMaterialsMine();
 
+        /// <summary>HGW-407 pass 4: clears a lost Deep-Core build and refunds it.</summary>
+        public void RecoverLostMaterialsMine()
+        {
+            if (!materialsMinePending) return;
+            materialsMinePending = false;
+            AddStock(MainGameResourceId.Minerals, MainGameData.MineMineralCost);
+        }
+
         public void NotifyMineConstructionStarted(MainGameResourceId type)
         {
             if (type == MainGameResourceId.Minerals)

@@ -176,6 +176,7 @@ namespace GameDevTV.RTS.MainGame
             }
             var colony = MainGameController.Instance?.Colony;
             float dayCost = colony?.Research?.SurveyOverageDaysPerHex() ?? 1f;
+            if (MainGamePrologueGlobe.GlobeOpen) return;
             ShowHint(
                 "Survey Team ready — click a yellow ? to send the team out (near the on-screen icon if a hill blocks the ray). " +
                 $"Up to {maxPaintTiles} hexes are included; extra hexes cost {dayCost:0.##} colony day{(dayCost == 1f ? "" : "s")} each." +

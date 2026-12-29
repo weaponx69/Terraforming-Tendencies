@@ -18,6 +18,7 @@ namespace GameDevTV.RTS.UI
         int pStep, pSites;
         bool pSearching, pShip, pCable, pMine, pStorm, pShuttle, pFound;
         MainGamePrologueGlobe.Survey pKind;
+        int pScrams;
         readonly Dictionary<string, int> pAlerts = new();
 
         public bool PrologueSurveySelected => selectedAnomalyId == MainGamePrologueGlobe.PinId;
@@ -55,6 +56,7 @@ namespace GameDevTV.RTS.UI
         {
             HideRegionView();
             prologueTile = -1;
+            MainGamePrologueGlobe.ExtraRequested = false;
             prologueMode = false;
             geoscapeScanning = false;
             surveyLaunching = false;
@@ -100,7 +102,7 @@ namespace GameDevTV.RTS.UI
             noteText.text = "";
             var kind = MainGamePrologueGlobe.Current(c);
             if (kind != MainGamePrologueGlobe.Survey.None && !MainGamePrologueGlobe.Searching
-                && MainGamePrologueGlobe.Wanted(c) != MainGamePrologueGlobe.Survey.None
+                && (MainGamePrologueGlobe.Wanted(c) != MainGamePrologueGlobe.Survey.None || kind == MainGamePrologueGlobe.Survey.SecondIce || regionOpen)
                 && (!regionOpen || selectedAnomalyId != MainGamePrologueGlobe.PinId)
                 && MainGameRegionScan.PrologueAllowed(c).Count > 0)
             {
@@ -165,6 +167,7 @@ namespace GameDevTV.RTS.UI
             pShuttle = c.ShuttleLanded;
             pKind = MainGamePrologueGlobe.Current(c);
             pFound = SurveyFound(c, pKind);
+            pScrams = c.ScramsAwaitingRestartCount();
             pAlerts.Clear();
             foreach (var a in c.ForecastAlerts()) pAlerts[a.Key] = a.Severity;
         }
@@ -215,6 +218,15 @@ namespace GameDevTV.RTS.UI
         void CheckPrologueEvents(MainGameColony c)
         {
             bool searching = MainGamePrologueGlobe.Searching;
+            int scrams = c.ScramsAwaitingRestartCount();
+            if (scrams > pScrams)
+            {
+                PrologueEvent(MainGameGeoscapeEventKind.CampCrisis, "REACTOR SCRAMMED",
+                    MainGameColony.BuildingDisplayName(c.Board.At(c.ScramAwaitingRestart())) + " shut down",
+                    "Choose Restart Reactor in the Objective Box to bring its power back.");
+                return;
+            }
+            pScrams = scrams;
             if (pSearching && ((!pFound && SurveyFound(c, pKind)) || !searching))
             {
                 bool found = SurveyFound(c, pKind);
@@ -238,7 +250,7 @@ namespace GameDevTV.RTS.UI
                 PrologueEvent(MainGameGeoscapeEventKind.ProjectComplete, "BUILD COMPLETE", "Construction finished", NextLine(c));
                 return;
             }
-            if (pCable && !c.CableJobActive && !pSearching && c.Board.Sites.Count == 0)
+            if (pCable && !c.CableJobActive && !pSearching && c.Board.Sites.Count == 0 && !c.MaterialsMineUnderConstruction)
             {
                 PrologueEvent(MainGameGeoscapeEventKind.ProjectComplete, "POWER CABLED", "The cord crew finished", NextLine(c));
                 return;
@@ -327,7 +339,8 @@ namespace GameDevTV.RTS.UI
             var kind = MainGamePrologueGlobe.Current(c);
             bool searching = MainGamePrologueGlobe.Scanning(c);
             bool canScan = kind != MainGamePrologueGlobe.Survey.None && !searching
-                && (selectedAnomalyId == MainGamePrologueGlobe.PinId || MainGamePrologueGlobe.Wanted(c) != MainGamePrologueGlobe.Survey.None);
+                && (selectedAnomalyId == MainGamePrologueGlobe.PinId || MainGamePrologueGlobe.Wanted(c) != MainGamePrologueGlobe.Survey.None
+                    || kind == MainGamePrologueGlobe.Survey.SecondIce || regionOpen);
             float prog = MainGamePrologueGlobe.Progress01();
             geoscapeClockText.text = MainGameUiText.SanitizeForTmp($"{MainGamePrologueGlobe.ClockText(c)}  ·  {c.GetStock(MainGameResourceId.Minerals)} MAT");
             geoscapeClockText.color = geoscapeScanning ? new Color(0.45f, 1f, 0.75f, 1f) : GGold;

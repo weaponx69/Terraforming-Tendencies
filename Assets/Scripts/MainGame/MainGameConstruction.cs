@@ -107,6 +107,15 @@ namespace GameDevTV.RTS.MainGame
         public int SavedLocalWeeks => localWeeks;
 
         /// <summary>Mine cards and other pads without a colony <see cref="MainGameSite"/> still run week-based jobs here.</summary>
+        /// <summary>HGW-407 pass 4: unfinished jobs, whose BaseBuilding is still disabled and so missing from ActiveBuildings.</summary>
+        public static List<BaseBuilding> UnfinishedBuildings()
+        {
+            var list = new List<BaseBuilding>();
+            foreach (var job in Active)
+                if (job != null && !job.finished && job.building != null) list.Add(job.building);
+            return list;
+        }
+
         public static bool AnyUnfinishedJobs()
         {
             for (int i = Active.Count - 1; i >= 0; i--)
