@@ -1862,6 +1862,7 @@ namespace GameDevTV.RTS.MainGame
         void SimulatePlanetPhysicsYears(float dtYears, List<string> log, List<string> parts, bool isTimeSkip)
         {
             if (dtYears <= 0f) return;
+            if (MainGameRealisticPlanetData.Enabled) { AdvanceRealisticPlanet(dtYears, log, parts, isTimeSkip); return; }
             whyRelease = whyLoss = whyDT = whyWaterGain = whyMeltBase = whyHarvest = whyThaw = whyCoverGain = whyGrowth = whyO2 = 0f;
             whyCapsCold = false;
             whyTempBefore = PlanetTemperature; whyAirBefore = PlanetAtmosphere;

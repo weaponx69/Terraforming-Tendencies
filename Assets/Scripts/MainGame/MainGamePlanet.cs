@@ -197,6 +197,7 @@ namespace GameDevTV.RTS.MainGame
             planetSectors.Clear();
             planetSectors.AddRange(NewPlanetSectors());
             PlanetOxygen = MainGamePlanetData.OxygenStartPercent;
+            ResetRealisticPlanet();
             LastPlanetNote = "";
             ActiveCampIndex = 0;
             LastCampReport = "";
@@ -478,6 +479,7 @@ namespace GameDevTV.RTS.MainGame
                 snap.planetSectors.Add(save);
             }
             CaptureWorks(snap);
+            CaptureRealisticPlanet(snap);
             CaptureMobility(snap);
         }
 
@@ -485,7 +487,7 @@ namespace GameDevTV.RTS.MainGame
         {
             ResetPlanetForNewRun();
             RestoreWorks(snap);
-            if (snap == null || !snap.planetSaved) return; // older saves: default map, home camp only
+            if (snap == null || !snap.planetSaved) { RestoreRealisticPlanet(snap); return; } // older saves: default map, home camp only
             PlanetOxygen = snap.planetOxygen;
             ActiveCampIndex = snap.activeCamp >= 0 && snap.activeCamp < planetSectors.Count ? snap.activeCamp : 0;
             FreshCampPending = snap.freshCampPending;
@@ -523,6 +525,7 @@ namespace GameDevTV.RTS.MainGame
                 if (save.crew != null) s.Crew.AddRange(save.crew);
             }
             RestoreMobility(snap);
+            RestoreRealisticPlanet(snap);
             MergeFmvBriefingsPlayedAtOtherCamps(); // HGW-236: briefings play once per playthrough, not once per camp
         }
     }

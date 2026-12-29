@@ -2962,7 +2962,7 @@ Display only: awards, goal order, unlocks and research locks unchanged. Slice 2 
 - **Left off Globe time:** thaw wear (10% weekly break), round events (every 3 days) and colonist petitions (every 4 days), because each would stop long skips over and over.
 - **Not changed:** rates, durations, research locks, the Prologue, legacy Time Skip buttons.
 
-## Critical Path and Missions for Ages I-V (APPROVED, Brian 2026-12-29) — stages 1 to 3 built
+## Critical Path and Missions for Ages I-V (APPROVED, Brian 2026-12-29) — stages 1 to 4 built
 
 ### Decisions (2026-12-29)
 - Missing a critical mission deadline ends the run.
@@ -3005,8 +3005,17 @@ Display only: awards, goal order, unlocks and research locks unchanged. Slice 2 
 - **Controls:** press 20x again on the Globe for 1 yr/s and 10 yr/s, then 100 yr/s from Age II and 1,000 yr/s from Age III. The PROJECTS skip row offers +10, +100, +1,000 and +10,000 years and Next Event with no 50-year cap. MainGameLongStepData.Enabled switches these off. 1x, 5x and 20x are unchanged.
 - **Not changed:** planetary rates, Age gates, win conditions, deadlines.
 
+### Stage 4 built (HGW-409): realistic planet model (switched off)
+- **Model:** Assets/Scripts/MainGame/MainGameRealisticPlanet.cs holds Mars in double precision: CO2, N2, O2 and Ar partial pressures, a C3F8 stock under a thermostat, nanorod loading, mirrors, CO2 greenhouse and release, escape, comet and ammonia imports, water as metres of global layer, microbes, lichen, plants, soil cleanup, biological O2 that uses up CO2, and Oxygen Works. Short and long steps give the same result.
+- **Switch:** MainGameRealisticPlanetData.Enabled is off, so the live game is unchanged. When on, both the daily and long-step paths run the new model (MainGameRealisticPlanet.Colony.cs).
+- **Saves:** the model is saved in realisticPlanet. Older saves are migrated by carrying over the same share of each old win line. While the model is off nothing is stored, so switching on later migrates from the current meters.
+- **Win goals checked together:** O2 at least 13 kPa, CO2 under 1 kPa, 15°C, 8% water, 70% plants and 70% clean soil are all reached at once. Biology draws CO2 below 1 kPa. Splitting water for 13 kPa of O2 uses about 3.9 m of the 34 m, leaving about 8.3% cover. 15°C needs two nanorod lofts and about 1.36 Pa of C3F8, past the published 1 Pa.
+- **Handling added:** Oxygen Works idle at 13.1 kPa so they don't drain the seas. The thermostat holds 15.5°C so 15°C is actually crossed. Photosynthesis stops at 10 Pa CO2, near the compensation point. The CO2 greenhouse is measured from today's CO2 so the start is -60°C. Plants keep the 5°C line the reference timeline assumes. Comet CO is counted as CO2.
+- **Reference path:** Age I 7,228 years, II 113, III 7,587, IV 1,284, V 25,402, about 41,600 years in all. Age II is short because passive regolith CO2 starts at -50°C; its population and institution goals may take longer.
+- **Open for integration:** the 19 kPa breather-mask stage can't be reached, since the winning air is only about 13 kPa.
+
 ### Still to build
-- Realistic terraforming model, reachable goals and matching deadlines for all five Ages, including Age V.
+- Switch on the realistic planet model together with: the Oxygen Works project, standing import programs, higher GHG and nanorod limits, new build times and project text, removal of the other code that changes the old planet meters, new liquid-water, breathable, suit, flood and radiation rules, Age gates, win condition, goal ladder, and deadlines for all five Ages including Age V.
 - Per-Age budgets and expirations for non-critical events; re-anchored story, rival and rebellion timing.
 - Age II-V steps and guidance, then thaw wear, round events and petitions as quiet build-ups.
 

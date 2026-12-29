@@ -439,6 +439,8 @@ namespace GameDevTV.RTS.MainGame
         public List<MainGameSideMissionSave> sideMissions = new();
         public float sideMissionQuietDays;
         public MainGameCardFlowSave cardFlow = new();
+        // HGW-409 stage 4: realistic planet model. version 0 in older saves, which are migrated.
+        public MainGameRealisticPlanetSave realisticPlanet = new();
 
         // Research
         public List<int> researchUnlocked = new();

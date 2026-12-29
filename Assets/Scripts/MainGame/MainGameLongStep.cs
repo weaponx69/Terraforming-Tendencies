@@ -132,7 +132,7 @@ namespace GameDevTV.RTS.MainGame
         IMainGameLongStepPlanet longStepPlanet;
         public IMainGameLongStepPlanet LongStepPlanet
         {
-            get => longStepPlanet ??= new CurrentPlanetLongStep(this);
+            get => longStepPlanet ??= MainGameRealisticPlanetData.Enabled ? new RealisticPlanetLongStep(this) : new CurrentPlanetLongStep(this);
             set { longStepPlanet = value; longStepRates.Clear(); }
         }
 
