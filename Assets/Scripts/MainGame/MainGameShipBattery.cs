@@ -922,6 +922,7 @@ namespace GameDevTV.RTS.MainGame
                     return "Build the Deep-Core on the Minerals pad. It does not need power yet.";
                 }
                 case 3:
+                    if (!CrewQuartersJobActive && (DarkDomeBeds() > 0 || CountSitesOf(MainGameBuildingId.Habitat) > 0) && BedsReadyOrComing() >= MainGameData.BedsGoal) return "";
                     if (CrewQuartersJobActive && TotalBeds() < MainGameData.BedsGoal)
                         return "Crew Quarters draw power from the ship.";
                     return $"Fit Crew Quarters in the ship to reach 20 beds, or build a Modular Habitat Dome (needs {MainGameData.PowerLoadKw(MainGameBuildingId.Habitat)} kW — deploy another Kilopower if the grid is full).";

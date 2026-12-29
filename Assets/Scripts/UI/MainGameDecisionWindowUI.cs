@@ -1382,9 +1382,12 @@ namespace GameDevTV.RTS.UI
                 }
             });
 
-            choices.Add(new ChoiceSpec
+            // HGW-407 pass 5: only offer a recycler when this camp needs one.
+            bool recyclerWanted = isPreviewMode || col == null || entry == null || entry.siteIndex != col.ActiveCampIndex || col.NeedsAnotherWasteRecycler();
+            if (recyclerWanted) choices.Add(new ChoiceSpec
             {
-                Label = "BUILD WASTE RECYCLER",
+                Label = !isPreviewMode && col != null && entry != null && entry.siteIndex == col.ActiveCampIndex && col.IsBuiltOrBuilding(MainGameBuildingId.WasteRecycler)
+                    ? "BUILD ANOTHER WASTE RECYCLER" : "BUILD WASTE RECYCLER",
                 Caption = canRecycler ? "Selects the Waste Recycler card from your hand to clear waste buildup." : recReason,
                 Interactable = canRecycler,
                 IsPrimary = false,

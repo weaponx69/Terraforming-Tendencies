@@ -244,7 +244,7 @@ namespace GameDevTV.RTS.UI
                 var t = inPrologue ? (MainGamePrologueGlobe.Active ? ChoosePrologueGlobe(colony) : ChoosePrologue(colony)) : Choose(colony);
                 if (!inPrologue && !string.IsNullOrEmpty(forcedHandCard) && Time.unscaledTime < forcedHandCardUntil
                     && !MainGamePlanetMapUI.IsShowing && !PlayerInput.PlacementGhostActive)
-                    t = Card(forcedHandCard, "Build " + forcedHandCard);
+                    t = Card(forcedHandCard, forcedHandCard == "Outbreak Protocol" ? "Play Outbreak Protocol" : "Build " + forcedHandCard);
                 shown = t;
                 if (t.Kind == Kind.ZonedPad || t.Kind == Kind.RemoteSickCamp || t.Kind == Kind.RemoteSiteAgeProblem
                     || t.Kind == Kind.SurveyMark || t.Kind == Kind.SurveyConfirm || t.Kind == Kind.WorldBuilding)
@@ -348,6 +348,19 @@ namespace GameDevTV.RTS.UI
             survey = t.Kind == Kind.HandCard && t.CardKey == "Survey Team";
             waiting = t.Kind == Kind.TimeBar && !MainGamePrologueGlobe.ShortWait(c);
             globe = survey || waiting;
+        }
+
+        /// <summary>HGW-407 pass 5: the Objective Box button uses the guide's words for the next card.</summary>
+        public static string PrologueCardCue(MainGameColony c, string card)
+        {
+            var t = ChoosePrologueWithPower(c);
+            if (t.Kind == Kind.HandCard && t.CardKey == card && !string.IsNullOrEmpty(t.CustomCue))
+            {
+                string cue = t.CustomCue;
+                int paren = cue.IndexOf(" (");
+                return paren > 0 ? cue.Substring(0, paren) : cue;
+            }
+            return card == "Kilopower" ? "Deploy Kilopower Unit" : card == "Habitat" ? "Build Habitat Dome" : "Build " + card;
         }
 
         /// <summary>HGW-407 pass 4: more power comes before the next build or wait.</summary>
@@ -459,6 +472,10 @@ namespace GameDevTV.RTS.UI
                 case 3:
                     if (c.ShipJobActive || HasSite(c, MainGameBuildingId.Habitat))
                         return Wait("Hold bar to finish beds");
+                    if (c.DarkDomeBeds() > 0 && c.TotalBeds() + c.DarkDomeBeds() >= MainGameData.BedsGoal)
+                        return c.CableWorkPendingFor(MainGameBuildingId.Habitat)
+                            ? Wait("Hold bar to cable Habitat Dome")
+                            : WorldBldg(MainGameBuildingId.Habitat, "Right-click: Connect Power");
                     if (HasReadyCrewQuarters(c))
                         return WorldBldg(MainGameBuildingId.CommandPost, "Click Ship: Enter & fit beds");
                     return Card("Habitat", "Build Habitat Dome");
@@ -653,6 +670,14 @@ namespace GameDevTV.RTS.UI
         static Target CrisisChoice(MainGameColony c)
         {
             // 1. Crisis / recovery (highest priority). Sickness and waste rules are untouched; this only points.
+            // HGW-407 pass 5: follow the same crisis the Objective Box shows.
+            if (MainGameObjectiveBoxUI.CrisisInBox(c) && !MainGameObjectiveBoxUI.ShowsTrouble && c.TryGetAgeOneCrisis(out var box))
+            {
+                if (!box.Actionable) return default;
+                if (box.RemoteSector >= 0)
+                    return box.Button == "Open Globe" && MainGamePlanetMapUI.IsShowing ? default : Globe(GObjective, box.Button);
+                return Card(box.CardKey, box.Button);
+            }
             int sick = c.CountState(ColonistState.Sick);
             if (sick > 0 && c.WantsOutbreakProtocolCard())
                 return Card("Outbreak Protocol");
@@ -916,7 +941,9 @@ namespace GameDevTV.RTS.UI
         {
             bool arrow = label != null && label.StartsWith("arrow");
             if (label != null && label.StartsWith("close map for "))
-                return t.Kind == Kind.ResearchCard ? "Return to Camp (M) to open Research" : $"Return to Camp (M) to build {t.CardKey}";
+                return t.Kind == Kind.ResearchCard ? "Return to Camp (M) to open Research"
+                    : t.CardKey == "Outbreak Protocol" || t.CardKey == "Survey Team" ? $"Return to Camp (M) to play {t.CardKey}"
+                    : $"Return to Camp (M) to build {t.CardKey}";
             if (!arrow && !string.IsNullOrEmpty(t.CustomCue)) return t.CustomCue;
             switch (t.Kind)
             {
@@ -1348,6 +1375,19 @@ namespace GameDevTV.RTS.UI
                 pos = new Vector2(c.x, frameBl.y - gap - h * 0.5f);
             }
 
+            // HGW-407 pass 5: keep the callout clear of an open Globe event card.
+            var banner = !worldTarget && MainGamePlanetMapUI.IsShowing ? MainGamePlanetMapUI.Instance?.GuideEventBanner : null;
+            if (banner != null)
+            {
+                Rect br = ScreenRectOf(banner);
+                Rect pill = new Rect(pos.x - w * 0.5f, pos.y - h * 0.5f, w + 26f, h);
+                if (pill.Overlaps(br) || br.Contains(c))
+                {
+                    if (br.Contains(c) || pos.y < br.center.y) { side = 1; pos.y = Mathf.Min(pos.y, br.yMin - 14f - h * 0.5f); }
+                    else { side = 0; pos.y = Mathf.Max(pos.y, br.yMax + 14f + h * 0.5f); }
+                }
+            }
+
             float muteW = 26f;
             pos.x = Mathf.Clamp(pos.x, w * 0.5f + 8f, sw - w * 0.5f - muteW - 8f);
             pos.y = Mathf.Clamp(pos.y, h * 0.5f + 8f, sh - h * 0.5f - 8f);
@@ -1369,14 +1409,22 @@ namespace GameDevTV.RTS.UI
             mute.anchoredPosition = new Vector2(pos.x + w * 0.5f + 14f, pos.y);
         }
 
-        static void PlaceRing(Image[] ring, Vector2 size, float thick, Color col)
+        void PlaceRing(Image[] ring, Vector2 size, float thick, Color col)
         {
-            float w = size.x, h = size.y;
-            // 0 left, 1 right, 2 bottom, 3 top (outer edges flush with size + thick)
-            Set(ring[0], new Vector2(-w * 0.5f - thick * 0.5f, 0f), new Vector2(thick, h + thick * 2f), col);
-            Set(ring[1], new Vector2(w * 0.5f + thick * 0.5f, 0f), new Vector2(thick, h + thick * 2f), col);
-            Set(ring[2], new Vector2(0f, -h * 0.5f - thick * 0.5f), new Vector2(w, thick), col);
-            Set(ring[3], new Vector2(0f, h * 0.5f + thick * 0.5f), new Vector2(w, thick), col);
+            // HGW-407 pass 5: keep every ring inside the screen edges.
+            Vector2 o = frame.anchoredPosition;
+            const float edge = 2f;
+            float x0 = Mathf.Max(-size.x * 0.5f - thick, edge - o.x);
+            float x1 = Mathf.Min(size.x * 0.5f + thick, Screen.width - edge - o.x);
+            float y0 = Mathf.Max(-size.y * 0.5f - thick, edge - o.y);
+            float y1 = Mathf.Min(size.y * 0.5f + thick, Screen.height - edge - o.y);
+            float cx = (x0 + x1) * 0.5f, cy = (y0 + y1) * 0.5f;
+            float w = Mathf.Max(0f, x1 - x0), h = Mathf.Max(0f, y1 - y0);
+            // 0 left, 1 right, 2 bottom, 3 top
+            Set(ring[0], new Vector2(x0 + thick * 0.5f, cy), new Vector2(thick, h), col);
+            Set(ring[1], new Vector2(x1 - thick * 0.5f, cy), new Vector2(thick, h), col);
+            Set(ring[2], new Vector2(cx, y0 + thick * 0.5f), new Vector2(Mathf.Max(0f, w - thick * 2f), thick), col);
+            Set(ring[3], new Vector2(cx, y1 - thick * 0.5f), new Vector2(Mathf.Max(0f, w - thick * 2f), thick), col);
         }
 
         static void Set(Image img, Vector2 pos, Vector2 size, Color col)

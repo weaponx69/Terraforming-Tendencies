@@ -32,6 +32,7 @@ namespace GameDevTV.RTS.UI
             public string CardKey;
             public int Sector;
             public bool Urgent;
+            public bool Crisis;
         }
 
         Canvas canvas;
@@ -213,6 +214,7 @@ namespace GameDevTV.RTS.UI
             if (Time.unscaledTime < nextRefresh) return;
             nextRefresh = Time.unscaledTime + 0.2f;
             model = prologue ? ComputePrologue(c, globe) : Compute(c, globe);
+            if (!prologue) ApplyCrisis(c, globe, ref model);
             int scram = c.ScramAwaitingRestart();
             if (scram >= 0 && !(globe && MainGamePlanetMapUI.Instance != null && MainGamePlanetMapUI.Instance.IsGeoscapeScanning)
                 && model.Act != Action.DropIntoCamp)
@@ -226,7 +228,7 @@ namespace GameDevTV.RTS.UI
                 model.Urgent = true;
             }
             Render(model);
-            FitPrologue(prologue);
+            FitPrologue(prologue || model.Crisis);
         }
 
         void Render(Model m)
@@ -398,8 +400,36 @@ namespace GameDevTV.RTS.UI
                 return m;
             }
             if (toGlobe) { m.Act = Action.GoToGlobe; m.Button = survey ? "Go to Globe" : "Advance Time"; }
-            else if (!string.IsNullOrEmpty(card)) { m.Act = Action.BuildCard; m.Button = "Show " + card; m.CardKey = card; }
+            else if (!string.IsNullOrEmpty(card)) { m.Act = Action.BuildCard; m.Button = MainGameGuideSpotlight.PrologueCardCue(c, card); m.CardKey = card; }
             return m;
+        }
+
+        /// <summary>HGW-407 pass 5: Age I crises show here instead of on a second DO THIS bar.</summary>
+        public static bool CrisisInBox(MainGameColony c) =>
+            c != null && MainGamePlanetMapUI.CleanGlobe && !MainGameSpectate.IsActive
+            && c.TerraformChapterActive && c.CurrentEra == MarsEra.FrontierLanding && c.ActiveCampIndex == 0;
+
+        public static bool ShowsTrouble => Instance != null && Instance.model.Act == Action.DropIntoCamp && (Instance.model.Line ?? "").Contains("TROUBLE");
+
+        static void ApplyCrisis(MainGameColony c, bool globe, ref Model m)
+        {
+            if (!CrisisInBox(c) || !c.TryGetAgeOneCrisis(out var cr)) return;
+            m.Crisis = true;
+            if (!cr.Actionable || m.Act == Action.DropIntoCamp)
+            {
+                m.Line += "\n" + cr.Line;
+                return;
+            }
+            m.Line = cr.Line;
+            m.Urgent = true;
+            m.CardKey = cr.CardKey;
+            if (cr.RemoteSector >= 0)
+            {
+                if (cr.Button == "Open Globe") { m.Act = globe ? Action.None : Action.GoToGlobe; m.Button = globe ? "" : cr.Button; }
+                else { m.Act = Action.DropIntoCamp; m.Sector = cr.RemoteSector; m.Button = cr.Button; }
+            }
+            else if (globe) { m.Act = Action.ReturnToCamp; m.Button = "Return to Camp"; }
+            else { m.Act = Action.BuildCard; m.Button = cr.Button; }
         }
 
         // ── Objective model ─────────────────────────────────────────────────────

@@ -1054,6 +1054,12 @@ namespace GameDevTV.RTS.MainGame
                         string bedsLine = CrewQuartersJobActive
                             ? $"Reach {goal} beds ({beds} ready): Crew Quarters are being fitted in the Starship. " + MainGameGuidance.RunTimeHint
                             : $"Reach {goal} beds ({beds} ready): click the Starship to open it, then click a glowing Crew Quarters bay to fit it ({MainGameData.CrewQuartersPowerKw} kW each from the ship).";
+                        if (!CrewQuartersJobActive && CountSitesOf(MainGameBuildingId.Habitat) > 0 && BedsReadyOrComing() >= goal)
+                            bedsLine = $"Reach {goal} beds ({beds} ready): the Habitat Dome is being built. " + MainGameGuidance.RunTimeHint;
+                        int darkBeds = DarkDomeBeds();
+                        if (!CrewQuartersJobActive && darkBeds > 0 && beds + darkBeds >= goal)
+                            bedsLine = $"Reach {goal} beds ({beds} ready): {DarkDomeLine()}"
+                                + (CableWorkPendingFor(MainGameBuildingId.Habitat) ? " " + MainGameGuidance.RunTimeHint : "");
                         if (ShuttleLandWeek >= 0)
                             return bedsLine + $" Shuttle lands in {SpanText(HoursUntilWeekMark(ShuttleLandWeek))}.";
                         return bedsLine;

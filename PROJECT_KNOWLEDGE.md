@@ -2923,3 +2923,11 @@ Display only: awards, goal order, unlocks and research locks unchanged. Slice 2 
 - **Age I:** build and research waits use Advance Time; the Globe pauses when the Science Lab or the guided research finishes. The DO THIS bar hides only when it repeats the Objective Box.
 - **Cards and map:** Camp Trouble names a generator the home camp has; the burial complaint matches actual sickness and Satisfaction; the regional view is a hex survey map with spaced pins.
 - **Not changed:** timelines, rates, balance numbers, research locks, Camp Trouble deadlines.
+
+### HGW-407 pass 5: Age I crisis guidance and HUD fixes — 2026-12-29
+- **Age I crises:** a live crisis at the home camp shows in the Objective Box, and the guide points at the same action. The DO THIS bar stays hidden for it. While Outbreak Protocol runs, the box notes the treatment and keeps the next step.
+- **Sickness on Globe time:** Outbreak Protocol and sick recovery now advance while time runs on the Globe, at their usual rates.
+- **Research wording:** the Greenhouse Gas Factories lock message names Sabatier Fuel until that is researched.
+- **Layout and guide:** hand cards sit above the colony clock bar; the Prologue Objective Box button uses the guide's words; guide callouts stay below Globe event cards; guide highlights stay inside the screen.
+- **Beds and sickness card:** beds prompts account for a Habitat Dome being built or waiting for power. The sickness card offers a Waste Recycler only when the camp needs one.
+- **Not changed:** timelines, rates, balance numbers, research locks, spoken comms.

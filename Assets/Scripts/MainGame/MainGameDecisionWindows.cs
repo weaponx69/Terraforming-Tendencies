@@ -2019,6 +2019,38 @@ namespace GameDevTV.RTS.MainGame
         }
 
         /// <summary>Removes sick-days from sick crew at a camp; on the last tick anyone with a day or less left recovers.</summary>
+        public float OutbreakCooldownHoursLeft(int siteIndex) =>
+            outbreakCooldownHours.TryGetValue(siteIndex, out float h) ? Mathf.Max(0f, h) : 0f;
+
+        public bool CanStartOutbreakAt(int siteIndex) => !ContractCancelled && OutbreakSiteCanStart(siteIndex);
+
+        float geoscapeSickFrac;
+
+        /// <summary>HGW-407 pass 5: Outbreak Protocol and sick recovery run on Globe time at their usual rates.</summary>
+        void AdvanceGeoscapeSickness(float days)
+        {
+            float hours = days * 24f;
+            float before = OutbreakTreatmentHoursLeft(ActiveCampIndex);
+            AdvanceOutbreakProtocolHours(hours);
+            // Cooldown starts when treatment ends, even inside one long step.
+            if (before > 0f && hours > before && outbreakCooldownHours.ContainsKey(ActiveCampIndex))
+            {
+                float left = outbreakCooldownHours[ActiveCampIndex] - (hours - before);
+                if (left <= 0.01f) outbreakCooldownHours.Remove(ActiveCampIndex);
+                else outbreakCooldownHours[ActiveCampIndex] = left;
+            }
+            geoscapeSickFrac += RealtimeClock ? days : days / DaysPerOldWeek;
+            int whole = Mathf.FloorToInt(geoscapeSickFrac);
+            if (whole <= 0) return;
+            geoscapeSickFrac -= whole;
+            foreach (var c in Roster)
+            {
+                if (c == null || c.State != ColonistState.Sick) continue;
+                c.SickWeeksLeft = Mathf.Max(0, c.SickWeeksLeft - whole);
+                if (c.SickWeeksLeft <= 0) c.TrySetState(ColonistState.Idle, Week);
+            }
+        }
+
         void ApplyOutbreakRecovery(int site, int sickDays, bool finishing)
         {
             int sickState = (int)ColonistState.Sick;

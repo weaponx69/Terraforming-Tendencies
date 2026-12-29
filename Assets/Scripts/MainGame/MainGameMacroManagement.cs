@@ -194,6 +194,94 @@ namespace GameDevTV.RTS.MainGame
         ///   5. Founding the next staggered camp on Planet Map
         ///   6. Fallback milestone on a founded AUTO camp, or calm steady-state line
         /// </summary>
+        /// <summary>HGW-407 pass 5: the live crisis the Age I Objective Box and guide share. Display only.</summary>
+        public struct AgeOneCrisis
+        {
+            public string Line;
+            public string CardKey;
+            public string Button;
+            public int RemoteSector;
+            public bool Actionable;
+        }
+
+        public bool TryGetAgeOneCrisis(out AgeOneCrisis cr)
+        {
+            cr = new AgeOneCrisis { RemoteSector = -1 };
+            if (!TerraformChapterActive || ContractCancelled || CurrentEra != MarsEra.FrontierLanding || ActiveCampIndex != 0) return false;
+            var ga = GetGlobalNextAction();
+            if (!ga.HasAction || !ga.IsCrisis) return false;
+            string label = ga.ShortLabel ?? "";
+            int colon = label.IndexOf("]: ", StringComparison.Ordinal);
+            string body = colon >= 0 ? label.Substring(colon + 3) : label;
+            if (ga.TargetSector != ActiveCampIndex)
+            {
+                cr.Line = $"{ga.CampName}: {body}.";
+                cr.RemoteSector = ga.TargetSector;
+                cr.Button = ga.OpenPlanetMap ? "Open Globe" : $"Go to {ga.CampName}";
+                cr.Actionable = true;
+                return true;
+            }
+            string marker = GetSiteCrisisMarker(ActiveCampIndex);
+            if (!string.IsNullOrEmpty(marker) && !marker.StartsWith("sickness", StringComparison.Ordinal))
+            {
+                cr.Line = "Crisis: " + marker + ".";
+                return true;
+            }
+            int sick = CountState(ColonistState.Sick);
+            if (sick > 0)
+            {
+                string who = sick == 1 ? "1 colonist is sick" : $"{sick} colonists are sick";
+                if (CanStartOutbreakAt(ActiveCampIndex))
+                {
+                    cr.Line = $"{who}. Play Outbreak Protocol to treat them.";
+                    cr.CardKey = "Outbreak Protocol";
+                    cr.Button = "Play Outbreak Protocol";
+                    cr.Actionable = true;
+                }
+                else if (OutbreakTreatmentActiveAt(ActiveCampIndex))
+                    cr.Line = $"Treating {sick} sick colonist{(sick == 1 ? "" : "s")} ({SpanText(OutbreakTreatmentHoursLeft(ActiveCampIndex))} left).";
+                else if (OutbreakCooldownHoursLeft(ActiveCampIndex) > 0f)
+                    cr.Line = $"{who}. Outbreak Protocol is ready again in {SpanText(OutbreakCooldownHoursLeft(ActiveCampIndex))}.";
+                else cr.Line = $"{who} and recovering.";
+                return true;
+            }
+            int wasteNeed = Roster.Count * MainGameData.WastePerColonistPerDay;
+            bool waste = body.StartsWith("Waste", StringComparison.Ordinal);
+            if (waste)
+            {
+                var st = BuildPresence(MainGameBuildingId.WasteRecycler);
+                if (st == MainGameBuildPresence.Missing && PlacementCost(MainGameBuildingId.WasteRecycler) <= GetStock(MainGameResourceId.Minerals))
+                {
+                    cr.Line = "Waste is piling up. Build a Waste Recycler.";
+                    cr.CardKey = "Waste Recycler";
+                    cr.Button = "Build Waste Recycler";
+                    cr.Actionable = true;
+                    return true;
+                }
+                cr.Line = "Waste is piling up: " + WasteFix();
+                return true;
+            }
+            if (Satisfaction < 70)
+            {
+                if (WasteCapacityPerDay < wasteNeed && NeedsAnotherWasteRecycler()
+                    && PlacementCost(MainGameBuildingId.WasteRecycler) <= GetStock(MainGameResourceId.Minerals))
+                {
+                    cr.Line = $"Satisfaction is low ({Satisfaction}%). Build a Waste Recycler.";
+                    cr.CardKey = "Waste Recycler"; cr.Button = "Build Waste Recycler"; cr.Actionable = true;
+                }
+                else if (TotalBeds() < Roster.Count && BedsReadyOrComing() < Roster.Count
+                    && PlacementCost(MainGameBuildingId.Habitat) <= GetStock(MainGameResourceId.Minerals))
+                {
+                    cr.Line = $"Satisfaction is low ({Satisfaction}%). Build a Habitat Dome for more beds.";
+                    cr.CardKey = "Modular Habitat Dome"; cr.Button = "Build Habitat Dome"; cr.Actionable = true;
+                }
+                else cr.Line = $"Satisfaction is low ({Satisfaction}%): {body.Substring(body.IndexOf('—') + 1).Trim().TrimEnd('.')}.";
+                return true;
+            }
+            cr.Line = "Crisis: " + body.TrimEnd('.') + ".";
+            return true;
+        }
+
         public MainGameGlobalAction GetGlobalNextAction()
         {
             var result = new MainGameGlobalAction
@@ -271,6 +359,13 @@ namespace GameDevTV.RTS.MainGame
                     string fix = wasteTrouble
                         ? "play Outbreak Protocol and " + WasteFix()
                         : "play Outbreak Protocol and keep power, beds & waste covered";
+                    // HGW-407 pass 5: don't ask for a treatment that is already running or cooling down.
+                    if (!CanStartOutbreakAt(ActiveCampIndex))
+                        fix = OutbreakTreatmentActiveAt(ActiveCampIndex)
+                            ? $"Outbreak Protocol is treating them ({SpanText(OutbreakTreatmentHoursLeft(ActiveCampIndex))} left)"
+                            : OutbreakCooldownHoursLeft(ActiveCampIndex) > 0f
+                                ? $"recovering; Outbreak Protocol ready in {SpanText(OutbreakCooldownHoursLeft(ActiveCampIndex))}"
+                                : "recovering";
                     return new MainGameGlobalAction
                     {
                         HasAction = true,

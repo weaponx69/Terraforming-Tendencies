@@ -1555,6 +1555,9 @@ namespace GameDevTV.RTS.MainGame
             var req = RequiredResearchForProject(p);
             if (req == MainGameResearchId.None || (Research != null && Research.IsUnlocked(req))) return "";
             string name = MainGameResearch.DisplayName(req);
+            // HGW-407 pass 5: name the research the player can start now (Sabatier Fuel comes before Greenhouse Gas Factories).
+            if (req == MainGameResearchId.GreenhouseGasFactories && Research != null && !Research.IsUnlocked(MainGameResearchId.SabatierFuel))
+                name = MainGameResearch.DisplayName(MainGameResearchId.SabatierFuel);
             if (ScienceLabCount == 0)
                 return $"Build a Science Lab and research {name} first.";
             WireResearchGate();

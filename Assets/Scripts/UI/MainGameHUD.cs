@@ -1080,6 +1080,9 @@ namespace GameDevTV.RTS.UI
                         string same = MainGameGuidance.AgeOneLead(colony);
                         if (string.IsNullOrEmpty(same)) same = MainGameGuidance.AgeOneResearchLead(colony);
                         hintInObjectiveBox = !string.IsNullOrEmpty(same) && baseHint == "DO THIS: " + same;
+                        // HGW-407 pass 5: a live Age I crisis is shown in the Objective Box.
+                        if (!hintInObjectiveBox && MainGameObjectiveBoxUI.CrisisInBox(colony) && colony.GetGlobalNextAction().IsCrisis)
+                            hintInObjectiveBox = true;
                     }
                 }
             }

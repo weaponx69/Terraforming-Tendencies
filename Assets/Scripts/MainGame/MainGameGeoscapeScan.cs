@@ -423,6 +423,7 @@ namespace GameDevTV.RTS.MainGame
             // Advance real calendar & parallel planetary/colony systems at exact uncompressed rates.
             AdvanceCalendarYears(stepYears);
             AdvanceTimeSkipCalendarWeeks(stepYears, log);
+            AdvanceGeoscapeSickness(days);
 
             var doneProjects = AdvancePlanetWorksYears(stepYears, log);
             float calWeeks = days / (float)DaysPerOldWeek;

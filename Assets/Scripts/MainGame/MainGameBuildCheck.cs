@@ -244,7 +244,7 @@ namespace GameDevTV.RTS.MainGame
         /// <summary>Beds ready now plus beds being fitted or built.</summary>
         public int BedsReadyOrComing()
         {
-            int beds = TotalBeds();
+            int beds = TotalBeds() + DarkDomeBeds();
             if (CrewQuartersJobActive) beds += MainGameData.CrewQuartersBunksPerBay;
             beds += CountSitesOf(MainGameBuildingId.Habitat) * MainGameData.Get(MainGameBuildingId.Habitat).Beds;
             return beds;
@@ -269,6 +269,37 @@ namespace GameDevTV.RTS.MainGame
         }
 
         public bool BedsBeingAdded() => CrewQuartersJobActive || CountSitesOf(MainGameBuildingId.Habitat) > 0;
+
+        /// <summary>HGW-407 pass 5: beds in finished Habitat Domes that have no power yet.</summary>
+        public int DarkDomeBeds()
+        {
+            int beds = 0;
+            if (Board == null) return 0;
+            foreach (var t in Board.Tiles)
+                if (t.Building == MainGameBuildingId.Habitat && !t.Broken && !SiteOnTile(t.Index) && !IsPowered(t.Index))
+                    beds += MainGameData.Get(MainGameBuildingId.Habitat).Beds;
+            return beds;
+        }
+
+        /// <summary>HGW-407 pass 5: what to do about a finished Habitat Dome with no power.</summary>
+        public string DarkDomeLine()
+        {
+            int beds = DarkDomeBeds();
+            if (beds <= 0) return "";
+            return CableWorkPendingFor(MainGameBuildingId.Habitat)
+                ? $"The cord crew is cabling the Habitat Dome. Its {beds} beds open once it has power."
+                : $"The Habitat Dome has no power. Right-click it and choose Connect Power to open its {beds} beds.";
+        }
+
+        /// <summary>HGW-407 pass 5: true when no Waste Recycler exists, or the ones here can't handle the crew's waste.</summary>
+        public bool NeedsAnotherWasteRecycler()
+        {
+            if (BuildPresence(MainGameBuildingId.WasteRecycler) == MainGameBuildPresence.Missing) return true;
+            int need = Roster.Count * MainGameData.WastePerColonistPerDay;
+            int capacity = MainGameData.CommandPostWastePerDay + CountFinished(MainGameBuildingId.Habitat) * MainGameData.HabitatWastePerDay
+                + (CountStanding(MainGameBuildingId.WasteRecycler) + CountSitesOf(MainGameBuildingId.WasteRecycler)) * MainGameData.WasteRecyclerPerDay;
+            return capacity < need;
+        }
 
         /// <summary>The generator the player can add next from hand, or None. Never bypasses a research lock.</summary>
         public MainGameBuildingId NextGeneratorToSuggest()

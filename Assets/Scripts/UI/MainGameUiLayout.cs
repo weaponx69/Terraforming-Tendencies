@@ -39,7 +39,7 @@ namespace GameDevTV.RTS.UI
         /// <summary>Bottom of the card dock: above the live timeline, plus the DO THIS bar when it is shown.</summary>
         public static float LiveCardBottomMargin => ObjectiveStripShown
             ? ObjectiveStripBottomY + ObjectiveUnderCardsHeight + BottomDockGap
-            : LiveTimelineHeight + CardAboveTimelineGap;
+            : LiveTimelineHeight + MainGameTimelineUI.BuildBarOverhang + CardAboveTimelineGap;
 
         /// <summary>Top of the card dock (live).</summary>
         public static float LiveCardDockTopY => LiveCardBottomMargin + CardHeight + CardDockPadding;

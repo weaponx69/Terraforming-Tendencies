@@ -1895,6 +1895,11 @@ namespace GameDevTV.RTS.MainGame
             int extra = MainGameData.CrewQuartersBunksPerBay;
             if (CrewQuartersJobActive)
                 return "Crew Quarters are still being fitted (click the Starship to go inside).";
+            // HGW-407 pass 5: a dome that is coming or waiting for power is the answer, not another dome.
+            if (CountSitesOf(MainGameBuildingId.Habitat) > 0)
+                return $"The Habitat Dome is being built (+{hab.Beds} beds).";
+            string dark = DarkDomeLine();
+            if (dark.Length > 0) return dark;
             bool quarters = CanFitMoreCrewQuarters();
             bool habitat = CanSuggestBuilding(MainGameBuildingId.Habitat);
             if (quarters && habitat)

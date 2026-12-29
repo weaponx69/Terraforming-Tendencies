@@ -23,6 +23,7 @@ namespace GameDevTV.RTS.UI
 
         public bool PrologueSurveySelected => selectedAnomalyId == MainGamePrologueGlobe.PinId;
         public RectTransform GuideProloguePin => GuideRegionPin;
+        public RectTransform GuideEventBanner => EventBannerVisible && eventBanner != null ? (RectTransform)eventBanner.transform : null;
         public RectTransform GuideEventPrimary => EventBannerVisible && eventPrimaryBtn != null ? (RectTransform)eventPrimaryBtn.transform : null;
         public RectTransform GuideEventResume => EventBannerVisible && eventResumeBtn != null ? (RectTransform)eventResumeBtn.transform : null;
         public MainGameGeoscapeEventKind EventKind => activeGeoscapeEvent.Kind;

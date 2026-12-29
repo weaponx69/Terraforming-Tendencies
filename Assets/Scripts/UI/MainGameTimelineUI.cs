@@ -1255,13 +1255,18 @@ namespace GameDevTV.RTS.UI
             if (!Mathf.Approximately(root.sizeDelta.y, visualHeight))
                 root.sizeDelta = new Vector2(root.sizeDelta.x, visualHeight);
             CurrentVisualHeight = visualHeight;
+            BuildBarOverhang = buildModeBar != null && buildModeBar.activeSelf ? 30f : 0f;
             // Clip the full strip content while the strip is shorter than full height.
             bool clip = minimal || visualHeight < MainGameUiLayout.TimelineStripHeight - 0.5f;
             if (minimalMask != null && minimalMask.enabled != clip) minimalMask.enabled = clip;
         }
 
+        /// <summary>How far the colony clock bar reaches above the timeline strip.</summary>
+        public static float BuildBarOverhang { get; private set; }
+
         void OnDisable()
         {
+            BuildBarOverhang = 0f;
             CurrentVisualHeight = MainGameUiLayout.TimelineStripHeight;
         }
 
