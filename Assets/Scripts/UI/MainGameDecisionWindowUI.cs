@@ -752,6 +752,10 @@ namespace GameDevTV.RTS.UI
                 return;
             }
 
+            // HGW-407 pass 2: Colonists on the Way steps aside while the player is inside the Starship.
+            if (IsOpen && !routingWindowOpen && currentEntry != null && currentEntry.Kind == MainGameEventCardKind.ColonistsOnTheWay
+                && (MainGameStarshipInteriorUI.IsOpen || MainGameShipView3D.IsOpen))
+                CloseModal(releaseClock: true);
             if (blockedByOtherModal) return;
 
             if (IsOpen && currentEntry == null) CloseModal(releaseClock: true);
@@ -1729,26 +1733,30 @@ namespace GameDevTV.RTS.UI
             if (!isPreviewMode && col != null && !canHabitat)
                 col.CanStartBuildingCardFromEvent(MainGameBuildingId.Habitat, "Habitat", out habReason);
 
-            choices.Add(new ChoiceSpec
+            bool hasStarship = isPreviewMode || entry.siteIndex == 0;
+            bool bayFree = isPreviewMode || col == null || col.HasCrewQuartersBayToFit();
+            // HGW-407 pass 2: a free Crew Quarters bay is the first choice, matching the DO THIS line.
+            bool quartersFirst = hasStarship && bayFree;
+            var dome = new ChoiceSpec
             {
                 Label = "BUILD MODULAR HABITAT DOME",
                 Caption = canHabitat ? $"Selects the Modular Habitat Dome card from hand (+{MainGameData.Get(MainGameBuildingId.Habitat).Beds} beds, 6 kW)." : habReason,
                 Interactable = canHabitat,
-                IsPrimary = true,
+                IsPrimary = !quartersFirst,
                 OnClick = () => ExecuteCardChoice(col, "Habitat", "Modular Habitat Dome")
-            });
-
-            bool hasStarship = isPreviewMode || entry.siteIndex == 0;
-            bool bayFree = isPreviewMode || col == null || col.HasCrewQuartersBayToFit();
-            choices.Add(new ChoiceSpec
+            };
+            var quarters = new ChoiceSpec
             {
                 Label = "FIT CREW QUARTERS IN STARSHIP",
                 Caption = !hasStarship ? "No Starship at this outpost — build a Modular Habitat Dome."
                     : !bayFree ? "No Crew Quarters bay is free right now."
                     : $"Opens Starship interior to fit +{MainGameData.CrewQuartersBunksPerBay} bunks ({MainGameData.CrewQuartersPowerKw} kW from ship grid).",
-                Interactable = hasStarship && bayFree,
+                Interactable = quartersFirst,
+                IsPrimary = quartersFirst,
                 OnClick = () => OpenStarshipForEvent(col)
-            });
+            };
+            choices.Add(quartersFirst ? quarters : dome);
+            choices.Add(quartersFirst ? dome : quarters);
 
             choices.Add(new ChoiceSpec
             {

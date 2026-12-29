@@ -18,6 +18,25 @@ namespace GameDevTV.RTS.MainGame
     {
         static readonly List<MainGameConstruction> Active = new();
 
+        // HGW-407 pass 2: the name label over each construction site, so the HUD can keep labels from overlapping.
+        Transform siteNameplate;
+        bool siteNameplateSearched;
+        public static void CollectSiteNameplates(List<Transform> into)
+        {
+            into.Clear();
+            foreach (var job in Active)
+            {
+                if (job == null) continue;
+                if (!job.siteNameplateSearched)
+                {
+                    job.siteNameplateSearched = true;
+                    foreach (var cv in job.GetComponentsInChildren<Canvas>(true))
+                        if (cv.name == "Label Canvas") { job.siteNameplate = cv.transform; break; }
+                }
+                if (job.siteNameplate != null && job.siteNameplate.gameObject.activeInHierarchy) into.Add(job.siteNameplate);
+            }
+        }
+
         BaseBuilding building;
         int weeks = 1;
         int baseWeeks = 1;

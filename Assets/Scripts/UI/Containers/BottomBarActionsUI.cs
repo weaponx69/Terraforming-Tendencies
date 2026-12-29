@@ -1179,5 +1179,25 @@ namespace GameDevTV.RTS.UI.Containers
         }
 
         public bool GuideHandVisible => containerRt != null && containerRt.gameObject.activeInHierarchy && !ShipHudDeclutter.Active;
+
+        /// <summary>HGW-407 pass 2: the hand's visible rects (cards and scroll arrows), for keeping callouts off them.</summary>
+        public void GuideCollectHandRects(System.Collections.Generic.List<RectTransform> into)
+        {
+            into.Clear();
+            if (!GuideHandVisible || actionButtons == null) return;
+            var v = new Vector3[4];
+            var c = new Vector3[4];
+            containerRt.GetWorldCorners(v);
+            foreach (var slot in actionButtons)
+            {
+                if (slot == null || !slot.IsActive || !slot.gameObject.activeInHierarchy || !(slot.transform is RectTransform rt)) continue;
+                rt.GetWorldCorners(c);
+                float mid = (c[0].x + c[2].x) * 0.5f;
+                if (mid < v[0].x || mid > v[2].x) continue; // scrolled out of view
+                into.Add(rt);
+            }
+            var l = GuideScrollArrow(-1); if (l != null) into.Add(l);
+            var r = GuideScrollArrow(1); if (r != null) into.Add(r);
+        }
 }
 }

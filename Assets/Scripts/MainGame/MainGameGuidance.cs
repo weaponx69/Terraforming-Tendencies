@@ -65,7 +65,9 @@ namespace GameDevTV.RTS.MainGame
             if (!string.IsNullOrEmpty(power))
                 extra = " POWER: " + power;
             else if (colony.ReactorNeedsCablesToColony())
-                extra = " Right-click the Atmosphere Processor and choose Connect Power: a crew lays the cable from the reactor.";
+                extra = colony.CableWorkPendingFor(MainGameBuildingId.Oxygen)
+                    ? " The cord crew is cabling the Atmosphere Processor."
+                    : " Right-click the Atmosphere Processor and choose Connect Power: a crew lays the cable from the reactor.";
 
             // Brian 2026-12-16 (t731u): day-1 Kilopower deploy + Starship hookup, in the top hint too.
             // Skip appending if power guidance already includes a Connect Power instruction so we never duplicate it.
@@ -102,6 +104,7 @@ namespace GameDevTV.RTS.MainGame
                 return lead + " Stuck? Orbital Scan pings the nearest ice." + extra;
 
             if (colony.MainGameStep == 4
+                && suggest != MainGameBuildingId.WasteRecycler
                 && colony.IsSecondAquiferUnderConstruction()
                 && colony.TryGetSecondAquiferBuildWeeks(out int aquiferDone, out int aquiferTotal))
             {
@@ -179,7 +182,7 @@ namespace GameDevTV.RTS.MainGame
                     : "Atmosphere Processor finished and powered.",
                 3 => $"{MainGameData.BedsGoal} beds (ship bunks plus Habitat Domes or Crew Quarters) ready before the shuttle.",
                 4 => colony.SecondIceDrill()
-                    ? "Storm power for the Atmosphere Processor: cable a Windmill, Solar Array or the Kilopower to it (right-click the processor: Connect Power or Link to another grid)."
+                    ? "Storm power for the Atmosphere Processor: keep it on the Kilopower or a Windmill (the cord crew cables generators built nearby)."
                     : "Second aquifer finished on new ice.",
                 5 => "Storm: keep AIR > 0 for 14 days; a stockpile helps Faith recover while life support stays steady.",
                 _ => "Hold the corporation contract."

@@ -66,6 +66,16 @@ namespace GameDevTV.RTS.UI
         /// <summary>Debug/verification: callout cue currently shown ("" when hidden).</summary>
         public static string CurrentCalloutCue { get; private set; } = "";
 
+        /// <summary>HGW-407 pass 2: screen rect of the visible callout (with its x), so world labels keep clear of it.</summary>
+        public static bool TryGetCalloutScreenRect(out Rect r)
+        {
+            r = default;
+            if (instance == null || instance.callout == null || !instance.callout.gameObject.activeInHierarchy) return false;
+            Vector2 c = instance.callout.anchoredPosition, s = instance.callout.sizeDelta;
+            r = new Rect(c.x - s.x * 0.5f - 6f, c.y - s.y * 0.5f - 10f, s.x + 38f, s.y + 16f);
+            return true;
+        }
+
         static readonly Color Gold = new(1f, 0.80f, 0.20f, 1f);
         static readonly Color Cyan = new(0.25f, 0.95f, 1f, 1f);
         static readonly Color Navy = new(0.035f, 0.07f, 0.16f, 0.96f);
@@ -369,7 +379,11 @@ namespace GameDevTV.RTS.UI
                     if (!c.SecondIceObjectiveFound)
                         return Card("Survey Team", "Survey for 2nd ice");
                     if (c.SecondAquiferConstructionOnNewIce())
+                    {
+                        if (c.PrologueWantsWasteRecycler())
+                            return Card("Waste Recycler", "Build Waste Recycler");
                         return IsTimePaused() ? TimeBar("Hold bar to build 2nd Aquifer") : default;
+                    }
                     if (!c.SecondIceDrill())
                         return Card("Water Ice Aquifer", "Build 2nd Ice Aquifer");
                     if (!c.PowerBesideOxygen())
@@ -379,6 +393,10 @@ namespace GameDevTV.RTS.UI
                 case 5:
                     if (!c.PowerBesideOxygen())
                         return PrologueStormPowerTarget(c);
+                    if (c.PrologueWantsWasteRecycler())
+                        return Card("Waste Recycler", "Build Waste Recycler");
+                    if (c.IsUnderConstruction(MainGameBuildingId.WasteRecycler))
+                        return IsTimePaused() ? TimeBar("Hold bar to build Waste Recycler") : default;
                     return IsTimePaused() ? TimeBar("Hold bar to ride out storm") : default;
             }
             return default;
@@ -402,7 +420,7 @@ namespace GameDevTV.RTS.UI
             if (ctrl == null || c == null) return false;
             if (id == MainGameBuildingId.CommandPost)
             {
-                world = ctrl.CampCameraWorld() + Vector3.up * 5f;
+                world = TryGetShipBounds(out Bounds hull) ? hull.center : ctrl.CampCameraWorld() + Vector3.up * 5f;
                 return true;
             }
             foreach (var t in c.Board.Tiles)
@@ -425,6 +443,75 @@ namespace GameDevTV.RTS.UI
                 }
             }
             return false;
+        }
+
+        // HGW-407 pass 2: aim at the Starship hull itself, not a point above its pivot.
+        static GameObject hullOwner;
+        static Bounds hullBounds;
+        static float hullRefreshAt;
+        static readonly System.Collections.Generic.List<Vector3> hullPoints = new();
+        static bool TryGetShipBounds(out Bounds b)
+        {
+            b = default;
+            var ship = MainGameController.Instance?.CommandPostObject;
+            if (ship == null) return false;
+            if (ship != hullOwner || Time.unscaledTime >= hullRefreshAt)
+            {
+                hullOwner = ship;
+                hullRefreshAt = Time.unscaledTime + 2f;
+                bool any = false;
+                hullPoints.Clear();
+                foreach (var r in ship.GetComponentsInChildren<MeshRenderer>())
+                {
+                    if (!r.enabled || r.GetComponent<TMP_Text>() != null) continue;
+                    Bounds rb = r.bounds;
+                    if (rb.size.sqrMagnitude < 0.01f || rb.size.magnitude > 400f) continue;
+                    if (rb.size.magnitude > 2f) hullPoints.Add(rb.center);
+                    if (!any) { hullBounds = rb; any = true; }
+                    else hullBounds.Encapsulate(rb);
+                }
+                if (!any) hullBounds = new Bounds(ship.transform.position + Vector3.up * 5f, Vector3.one * 10f);
+            }
+            b = hullBounds;
+            return true;
+        }
+
+        /// <summary>The play area clear of the top HUD, the SUPPLY DROP chip and the hand.</summary>
+        static Rect PlayArea()
+        {
+            float sw = Screen.width, sh = Screen.height, k = sh / 1080f;
+            return Rect.MinMaxRect(80f * k, 360f * k, sw - 80f * k, sh - 200f * k);
+        }
+
+        bool offscreenWorld;
+        bool ProjectWorldBuilding(Vector3 world, bool ship, out Vector2 screen)
+        {
+            screen = default;
+            offscreenWorld = false;
+            var cam = Camera.main;
+            if (cam == null) return false;
+            Rect area = PlayArea();
+            Vector3 sp = cam.WorldToScreenPoint(world);
+            Vector2 p = new Vector2(sp.x, sp.y);
+            if (sp.z > 0f && area.Contains(p)) { screen = p; return true; }
+            // The hull centre may be outside, but part of the hull can still be in view.
+            if (ship && TryGetShipBounds(out Bounds hb))
+            {
+                float best = float.MaxValue;
+                foreach (var q in hullPoints)
+                {
+                    Vector3 qs = cam.WorldToScreenPoint(q);
+                    Vector2 qp = new Vector2(qs.x, qs.y);
+                    if (qs.z <= 0f || !area.Contains(qp)) continue;
+                    float d = (q - hb.center).sqrMagnitude;
+                    if (d < best) { best = d; screen = qp; }
+                }
+                if (best < float.MaxValue) return true;
+            }
+            offscreenWorld = true;
+            if (sp.z <= 0f) p = new Vector2(Screen.width - sp.x, area.yMin);
+            screen = new Vector2(Mathf.Clamp(p.x, area.xMin, area.xMax), Mathf.Clamp(p.y, area.yMin, area.yMax));
+            return true;
         }
 
         static bool ProjectWorldToSafeScreen(Vector3 world, out Vector2 screen)
@@ -491,7 +578,9 @@ namespace GameDevTV.RTS.UI
             var wasteState = c.BuildPresence(MainGameBuildingId.WasteRecycler);
             if (wasteTrouble && wasteState == MainGameBuildPresence.Missing)
                 return AffordOrMaterialsGuide(c, Card("Waste Recycler"), MainGameBuildingId.WasteRecycler, "Waste Recycler");
-            if (wasteTrouble && wasteState == MainGameBuildPresence.UnderConstruction)
+            // HGW-407 pass 2: once a recycler is under way, early Age I moves on to the Science Lab.
+            if (wasteTrouble && wasteState == MainGameBuildPresence.UnderConstruction
+                && string.IsNullOrEmpty(MainGameGuidance.AgeOneLead(c)))
                 return WorldBldg(MainGameBuildingId.WasteRecycler, "Waste Recycler is being built");
 
             // Crisis at another founded camp: offer to switch there.
@@ -684,10 +773,13 @@ namespace GameDevTV.RTS.UI
             if (t.Kind == Kind.WorldBuilding)
             {
                 if (!TryGetBuildingWorld(c, t.Building, out Vector3 w)) return;
-                if (!ProjectWorldToSafeScreen(w, out var sp)) return;
+                bool isShip = t.Building == MainGameBuildingId.CommandPost;
+                if (!ProjectWorldBuilding(w, isShip, out var sp)) return;
                 worldTarget = true;
                 worldTargetScreen = sp;
                 cue = string.IsNullOrEmpty(t.CustomCue) ? "Click " + t.Building : t.CustomCue;
+                if (offscreenWorld)
+                    cue = isShip ? "Click to find the Starship" : "Click to find " + MainGameData.Get(t.Building).DisplayName;
                 CurrentTargetLabel = "world building " + t.Building;
                 return;
             }
@@ -908,7 +1000,9 @@ namespace GameDevTV.RTS.UI
                     break;
                 }
                 case Kind.WorldBuilding:
-                    if (t.Building == MainGameBuildingId.CommandPost && colony.MainGameStep == 3)
+                    if (offscreenWorld && TryGetBuildingWorld(colony, t.Building, out Vector3 ow))
+                        PlayerInput.FocusCameraOnWorldPosition(ow);
+                    else if (t.Building == MainGameBuildingId.CommandPost && colony.MainGameStep == 3)
                         MainGameStarshipInteriorUI.Open();
                     else if (TryGetBuildingWorld(colony, t.Building, out Vector3 bw))
                         PlayerInput.FocusCameraOnWorldPosition(bw);
@@ -931,6 +1025,18 @@ namespace GameDevTV.RTS.UI
         // ── Drawing: outline sits just OUTSIDE the target so it never covers its text ──
         readonly Vector3[] corners = new Vector3[4];
         Vector2 frameBl, frameTr;
+
+        readonly System.Collections.Generic.List<RectTransform> handRects = new();
+
+        Rect ScreenRectOf(RectTransform target)
+        {
+            target.GetWorldCorners(corners);
+            var srcCanvas = target.GetComponentInParent<Canvas>();
+            Camera cam = srcCanvas != null && srcCanvas.renderMode != RenderMode.ScreenSpaceOverlay ? srcCanvas.worldCamera : null;
+            Vector2 bl = RectTransformUtility.WorldToScreenPoint(cam, corners[0]);
+            Vector2 tr = RectTransformUtility.WorldToScreenPoint(cam, corners[2]);
+            return Rect.MinMaxRect(Mathf.Min(bl.x, tr.x), Mathf.Min(bl.y, tr.y), Mathf.Max(bl.x, tr.x), Mathf.Max(bl.y, tr.y));
+        }
 
         void DrawWorldMarker(Vector2 screen)
         {
@@ -1026,10 +1132,30 @@ namespace GameDevTV.RTS.UI
             }
             else if (shown.Kind == Kind.TimeBar && !worldTarget)
             {
-                // Sit above the left side of the timeline bar so it never overlaps the centered DO THIS bar or card hand.
+                // HGW-407 pass 2: sit in the open space right of the hand, above the DO THIS bar.
                 side = 0;
-                float tx = Mathf.Clamp(sw * 0.16f, w * 0.5f + 16f, Mathf.Max(w * 0.5f + 16f, sw * 0.28f));
-                pos = new Vector2(tx, frameTr.y + gap + h * 0.5f);
+                float baseY = frameTr.y;
+                var hintRt = MainGameHUD.Instance?.GuideHintRect;
+                if (hintRt != null) baseY = Mathf.Max(baseY, ScreenRectOf(hintRt).yMax);
+                float handRight = 0f, handTop = baseY;
+                var bar = BottomBarActionsUI.GuideInstance;
+                if (bar != null)
+                {
+                    bar.GuideCollectHandRects(handRects);
+                    foreach (var hr in handRects)
+                    {
+                        Rect rr = ScreenRectOf(hr);
+                        if (rr.xMin > sw || rr.xMax < 0f) continue;
+                        handRight = Mathf.Max(handRight, rr.xMax);
+                        handTop = Mathf.Max(handTop, rr.yMax);
+                    }
+                }
+                float rightLimit = sw - 360f * sh / 1080f; // Plan (G) / Details / Hide UI cluster
+                float tx = handRight + 24f + w * 0.5f;
+                if (tx + w * 0.5f + 30f <= rightLimit)
+                    pos = new Vector2(tx, baseY + 18f + h * 0.5f);
+                else
+                    pos = new Vector2(Mathf.Min(sw - w * 0.5f - 40f, rightLimit - w * 0.5f), handTop + 18f + h * 0.5f);
             }
             else if (handTarget)
             {

@@ -302,7 +302,7 @@ namespace GameDevTV.RTS.MainGame
             if (id == MainGameBuildingId.CommandPost && !site) return StarshipPowerMenuLine(tile);
             if (id == MainGameBuildingId.None || !MainGameData.Get(id).NeedsPower) return "";
             if (site || Board.At(tile).Building == MainGameBuildingId.None)
-                return "Finish construction first, then choose Connect Power.";
+                return "Finish construction first; the cord crew cables it once it is built.";
             if (cableJob != null && cableJob.Target == tile)
                 return CableProgressTextFor(tile);
             if (NeedsPowerConnection(tile)) return "";

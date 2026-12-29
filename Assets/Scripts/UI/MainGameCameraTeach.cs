@@ -117,7 +117,7 @@ namespace GameDevTV.RTS.UI
             label.color = new Color(1f, 0.96f, 0.45f, 1f);
             label.alignment = TextAlignmentOptions.MidlineLeft;
             label.textWrappingMode = TextWrappingModes.Normal;
-            label.overflowMode = TextOverflowModes.Ellipsis;
+            label.overflowMode = TextOverflowModes.Overflow;
             label.raycastTarget = false;
             var lrt = label.rectTransform;
             lrt.anchorMin = Vector2.zero;
@@ -211,7 +211,14 @@ namespace GameDevTV.RTS.UI
             if (show && label != null)
             {
                 string t = MainGameUiText.SanitizeForTmp(text);
-                if (label.text != t) label.text = t;
+                if (label.text != t)
+                {
+                    label.text = t;
+                    // HGW-407 pass 2: grow the bar to fit every line instead of cutting the text off.
+                    var bar = (RectTransform)panel.transform;
+                    float need = label.GetPreferredValues(t, bar.sizeDelta.x - 86f, 0f).y + 14f;
+                    bar.sizeDelta = new Vector2(bar.sizeDelta.x, Mathf.Max(52f, Mathf.Ceil(need)));
+                }
             }
         }
 

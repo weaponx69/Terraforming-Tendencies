@@ -101,6 +101,15 @@ namespace GameDevTV.RTS.MainGame
             return false;
         }
 
+        public bool LooseGeneratorsBeingCabled()
+        {
+            var loose = GetPowerSummary().UnconnectedGenerators;
+            if (loose.Count == 0) return false;
+            foreach (int g in loose)
+                if (!CableWorkPending(g)) return false;
+            return true;
+        }
+
         public bool CableWorkPendingFor(MainGameBuildingId id)
         {
             foreach (var t in Board.Tiles)
@@ -192,7 +201,44 @@ namespace GameDevTV.RTS.MainGame
             if (MainGameStep <= 4 && CountStanding(MainGameBuildingId.Aquifer) + CountSitesOf(MainGameBuildingId.Aquifer) < 2
                 && !SecondIceDrill())
                 kw += LoadKwFor(MainGameBuildingId.Aquifer);
+            // HGW-407 pass 2: the guided Waste Recycler is part of the Prologue load.
+            if (PrologueWasteRecyclerPlanned()) kw += LoadKwFor(MainGameBuildingId.WasteRecycler);
             return kw;
+        }
+
+        /// <summary>HGW-407 pass 2: crew once the shuttle has landed.</summary>
+        public int PrologueCrewAfterShuttle() => Colonists + (ShuttleLanded ? 0 : MainGameData.MainGameShuttleSize);
+
+        /// <summary>True while the Prologue still plans one Waste Recycler for the shuttle-sized crew.</summary>
+        public bool PrologueWasteRecyclerPlanned()
+        {
+            if (ActiveCampIndex != 0 || MainGameStep < 1 || MainGameStep >= MainGameData.MainGameSteps) return false;
+            if (BuildPresence(MainGameBuildingId.WasteRecycler) != MainGameBuildPresence.Missing) return false;
+            return PrologueCrewAfterShuttle() * MainGameData.WastePerColonistPerDay > WasteCapacityPerDay;
+        }
+
+        /// <summary>
+        /// HGW-407 pass 2: guide the Waste Recycler during the Prologue's waiting stretches (second aquifer building,
+        /// or the storm countdown), before the shuttle crew makes waste pile up. Never bypasses an unlock.
+        /// </summary>
+        public bool PrologueWantsWasteRecycler()
+        {
+            if (ContractCancelled || !PrologueWasteRecyclerPlanned()) return false;
+            if (!Unlocked.Contains(MainGameBuildingId.WasteRecycler)) return false;
+            if (MainGameStep == 4) { if (!SecondAquiferConstructionOnNewIce()) return false; }
+            else if (MainGameStep != 5) return false;
+            if (!PowerBesideOxygen()) return false;
+            return GetStock(MainGameResourceId.Minerals) >= PlacementCost(MainGameBuildingId.WasteRecycler);
+        }
+
+        public string PrologueWasteRecyclerLine()
+        {
+            int crew = PrologueCrewAfterShuttle();
+            int made = crew * MainGameData.WastePerColonistPerDay;
+            string why = ShuttleLanded
+                ? $"{crew} colonists make {made} waste a day and the camp handles {WasteCapacityPerDay}."
+                : $"Once the shuttle lands, {crew} colonists make {made} waste a day and the camp handles {WasteCapacityPerDay}.";
+            return $"Build a Waste Recycler now ({BuildCostNote(MainGameBuildingId.WasteRecycler)}, {MainGameData.WasteRecyclerPowerKw} kW). {why}";
         }
 
         /// <summary>Beds ready now plus beds being fitted or built.</summary>

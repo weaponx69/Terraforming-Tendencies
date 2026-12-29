@@ -586,7 +586,7 @@ namespace GameDevTV.RTS.MainGame
             }
             if (!ignoreUnlock && !Unlocked.Contains(id))
             {
-                reason = "Not yet: finish the objective at the bottom of the screen first";
+                reason = "Not yet: finish your current objective first";
                 return false;
             }
             // Refuse only when no one in the colony could ever staff this job; busy crews just mean the pad waits.
@@ -966,6 +966,24 @@ namespace GameDevTV.RTS.MainGame
 
         public string ObjectiveText(out MainGameBuildingId suggestBuild, out bool wantDrone)
         {
+            string step = StepObjectiveText(out suggestBuild, out wantDrone);
+            // HGW-407 pass 2: use the waiting stretch to get the Waste Recycler up before the shuttle.
+            if (suggestBuild == MainGameBuildingId.None && !wantDrone && PrologueWantsWasteRecycler())
+            {
+                suggestBuild = MainGameBuildingId.WasteRecycler;
+                string meanwhile = MainGameStep == 4 ? "The second Ice Aquifer keeps building meanwhile."
+                    : DustStormActive ? "Keep the Atmosphere Processor powered through the storm."
+                    : "Do it before the dust storm.";
+                return PrologueWasteRecyclerLine() + " " + meanwhile;
+            }
+            if (MainGameStep >= 4 && MainGameStep < MainGameData.MainGameSteps
+                && IsUnderConstruction(MainGameBuildingId.WasteRecycler))
+                return step + " The Waste Recycler is being built.";
+            return step;
+        }
+
+        string StepObjectiveText(out MainGameBuildingId suggestBuild, out bool wantDrone)
+        {
             suggestBuild = MainGameBuildingId.None;
             wantDrone = false;
             switch (MainGameStep)
@@ -1097,7 +1115,7 @@ namespace GameDevTV.RTS.MainGame
                         suggestBuild = MainGameBuildingId.Solar;
                     else
                         suggestBuild = affordWind ? MainGameBuildingId.WindTurbine : MainGameBuildingId.Solar;
-                    return "Place a Windmill or Solar Array anywhere and cable it to the Atmosphere Processor: right-click the processor, then Connect Power or Link to another grid (only wind works in the dust storm)";
+                    return "Place a Windmill near the Atmosphere Processor; the cord crew cables it once it is finished (only wind works in the dust storm)";
                 }
                 default:
                     return TerraformChapterActive ? TerraformObjectiveText() : "Prologue complete";
@@ -1473,7 +1491,9 @@ namespace GameDevTV.RTS.MainGame
             {
                 sb.AppendLine(SolarDarkened
                     ? "Atmosphere Processor has no power. The ship battery is offline in the storm: it needs a Windmill or the Kilopower on its line."
-                    : "Atmosphere Processor has no power. Right-click it and choose Connect Power.");
+                    : CableWorkPendingFor(MainGameBuildingId.Oxygen)
+                        ? "Atmosphere Processor has no power yet. The cord crew is cabling it."
+                        : "Atmosphere Processor has no power. Right-click it and choose Connect Power.");
                 return;
             }
             sb.AppendLine(SolarDarkened
@@ -1813,7 +1833,7 @@ namespace GameDevTV.RTS.MainGame
         public bool ExtraAquiferCardHidden() =>
             (FinishedAquiferCount() > 0 || AquiferUnderConstruction() || AnyAquiferTile()) && !HasOpenSurveyedAquiferDeposit();
 
-        public const string ExtraAquiferHeldReason = "Not yet: finish the objective at the bottom of the screen first";
+        public const string ExtraAquiferHeldReason = "Not yet: finish your current objective first";
 
         /// <summary>HGW-318: a Water Ice Aquifer is under construction anywhere on the board.</summary>
         public bool AquiferUnderConstruction()

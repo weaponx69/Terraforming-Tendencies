@@ -2872,3 +2872,10 @@ Display only: awards, goal order, unlocks and research locks unchanged. Slice 2 
 - **Guidance:** power prompts say the cord crew cables new buildings. Early Age I DO THIS, guide spotlight, and Objective Box agree on Waste Recycler, then Science Lab, and wait for the lab before offering Research. The Warming Mars comms plays once the Science Lab stands.
 - **Layout:** the lower deck always uses the wide view with staggered bay labels. Comms and the controls tutorial stack under the Objective Box. The Objective Box hides behind decision windows.
 - **Not changed:** balance numbers, durations, timelines, and research locks.
+
+### Prologue playtest loop, pass 2 (HGW-407, approved, Brian 2026-12-29)
+- **Waste Recycler in the Prologue:** while the second Ice Aquifer builds or during the storm wait, DO THIS and the guide spotlight ask for a Waste Recycler before the shuttle crew arrives. Power-ahead guidance counts its 4 kW. In Age I, once a recycler exists or is being built, guidance moves on to the Science Lab.
+- **Colonists on the Way:** waits a day after bed work ends, steps aside while the Starship view is open, and makes Fit Crew Quarters the first choice when a bay is free.
+- **Layout:** construction and building name labels stack instead of overlapping and stay off the guide callout. The time-bar callout sits beside the hand. The ship spotlight aims at the hull. The controls tutorial grows to fit its text. Steps are numbered 1 to 6.
+- **Wording:** power prompts describe the cord crew. Locked buildings say "finish your current objective first".
+- **Not changed:** balance numbers, durations, timelines, and research locks.

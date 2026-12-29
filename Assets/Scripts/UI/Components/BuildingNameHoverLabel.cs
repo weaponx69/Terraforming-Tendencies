@@ -31,7 +31,8 @@ namespace GameDevTV.RTS.UI.Components
         /// <summary>Called by the MainGame HUD every few frames (these components stay disabled for FPS).</summary>
         public static void TickMainGameNameplates()
         {
-            if (mainGamePlates.Count == 0) return;
+            MainGameConstruction.CollectSiteNameplates(sitePlates);
+            if (mainGamePlates.Count == 0 && sitePlates.Count == 0) return;
             bool hideIndoor = MainGameSpectate.IsInsideEnclosedInterior;
             if (hideIndoor != indoorHidden)
             {
@@ -57,6 +58,93 @@ namespace GameDevTV.RTS.UI.Components
                 // Normalize against actual parent lossyScale so world size stays uniform across all prefabs.
                 float parentScale = (t.parent != null && t.parent.lossyScale.x > 0.0005f) ? t.parent.lossyScale.x : 1f;
                 t.localScale = Vector3.one * (s / parentScale);
+            }
+            DeclutterMainGameNameplates(cam);
+        }
+
+        // HGW-407 pass 2: stack nameplates that collide and keep them off the guide callout.
+        sealed class Plate
+        {
+            public Vector3 Home;
+            public TextMeshProUGUI Text;
+            public float Width, Height;
+            public string Measured;
+        }
+        static readonly System.Collections.Generic.Dictionary<Transform, Plate> plates = new();
+        static readonly System.Collections.Generic.List<Transform> order = new();
+        static readonly System.Collections.Generic.List<Rect> placedRects = new();
+
+        static readonly System.Collections.Generic.List<Transform> sitePlates = new();
+
+        static void DeclutterMainGameNameplates(Camera cam)
+        {
+            if (plates.Count > mainGamePlates.Count + sitePlates.Count + 16)
+            {
+                var dead = new System.Collections.Generic.List<Transform>();
+                foreach (var k in plates.Keys) if (k == null) dead.Add(k);
+                foreach (var k in dead) plates.Remove(k);
+            }
+            order.Clear();
+            int total = mainGamePlates.Count + sitePlates.Count;
+            for (int i = 0; i < total; i++)
+            {
+                var t = i < mainGamePlates.Count ? mainGamePlates[i] : sitePlates[i - mainGamePlates.Count];
+                if (i >= mainGamePlates.Count && order.Contains(t)) continue;
+                if (t == null || !t.gameObject.activeInHierarchy) continue;
+                if (!plates.TryGetValue(t, out var p))
+                {
+                    p = new Plate { Home = t.localPosition, Text = t.GetComponentInChildren<TextMeshProUGUI>(true) };
+                    plates[t] = p;
+                }
+                t.localPosition = p.Home;
+                if (p.Text != null) order.Add(t);
+            }
+            // Lowest on screen first, so the others stack upward above it.
+            order.Sort((a, b) => cam.WorldToScreenPoint(a.position).y.CompareTo(cam.WorldToScreenPoint(b.position).y));
+            placedRects.Clear();
+            bool hasCallout = MainGameGuideSpotlight.TryGetCalloutScreenRect(out Rect calloutRect);
+            foreach (var t in order)
+            {
+                var p = plates[t];
+                var tmp = p.Text;
+                Bounds tb = tmp.textBounds;
+                Vector3 mid = tb.size.x > 0f ? tmp.transform.TransformPoint(tb.center) : tmp.transform.position;
+                Vector3 sp = cam.WorldToScreenPoint(mid);
+                if (sp.z <= 0f) continue;
+                if (p.Measured != tmp.text)
+                {
+                    Vector2 pref = tmp.GetPreferredValues(tmp.text);
+                    p.Width = pref.x; p.Height = Mathf.Max(pref.y, tmp.fontSize);
+                    p.Measured = tmp.text;
+                }
+                float unit = tmp.transform.lossyScale.y;
+                Vector3 top = cam.WorldToScreenPoint(mid + cam.transform.up * unit);
+                float px = Mathf.Abs(top.y - sp.y);
+                if (px <= 0.0001f) continue;
+                float tw = tb.size.x > 0f ? tb.size.x : p.Width;
+                float th = tb.size.y > 0f ? Mathf.Max(tb.size.y, p.Height * 0.8f) : p.Height;
+                float w = tw * px + 12f, h = th * px + 6f;
+                var r = new Rect(sp.x - w * 0.5f, sp.y - h * 0.5f, w, h);
+                float lift = 0f;
+                for (int pass = 0; pass < 6; pass++)
+                {
+                    bool moved = false;
+                    foreach (var o in placedRects)
+                    {
+                        if (!r.Overlaps(o)) continue;
+                        float d = o.yMax - r.yMin + 1f;
+                        r.y += d; lift += d; moved = true;
+                    }
+                    if (hasCallout && r.Overlaps(calloutRect))
+                    {
+                        float d = calloutRect.yMax - r.yMin + 1f;
+                        r.y += d; lift += d; moved = true;
+                    }
+                    if (!moved) break;
+                }
+                placedRects.Add(r);
+                if (lift > 0f)
+                    t.position += cam.transform.up * (lift / px * unit);
             }
         }
         private const float MainGameLabelFontSize = 10f;

@@ -716,7 +716,7 @@ namespace GameDevTV.RTS.MainGame
             }
             sb.Append(AnyGeneratorOnBoard()
                 ? "\nNot on generator power yet: choose Connect Power to run a cable to a generator."
-                : "\nDeploy the Kilopower Unit from the cargo hold, then Connect Power here to run the ship off it.");
+                : "\nDeploy the Kilopower Unit from the cargo hold; the cord crew cables it to the ship.");
             return sb.ToString();
         }
 
@@ -788,8 +788,10 @@ namespace GameDevTV.RTS.MainGame
             else if (!sum.ShipHasGenerator)
             {
                 fix = AnyGeneratorOnBoard()
-                    ? "Right-click the Starship and choose Connect Power to cable it to the Kilopower or another generator."
-                    : "Deploy the Kilopower Unit from the cargo hold, then right-click the Starship and choose Connect Power.";
+                    ? (GeneratorKwBeingCabled() > 0 || CableWorkPending(ShipTile())
+                        ? "The cord crew is cabling a generator to the Starship."
+                        : "Right-click the Starship and choose Connect Power to cable it to the Kilopower or another generator.")
+                    : "Deploy the Kilopower Unit from the cargo hold; the cord crew cables it to the Starship.";
             }
             else if (sum.UnconnectedGenerators.Count > 0)
             {

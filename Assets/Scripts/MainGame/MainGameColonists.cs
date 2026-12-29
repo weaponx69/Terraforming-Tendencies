@@ -365,7 +365,7 @@ namespace GameDevTV.RTS.MainGame
             + $"Processes <b>+{MainGameData.WasteRecyclerPerDay} waste a day</b> while finished and powered ({MainGameData.WasteRecyclerPowerKw} kW).\n"
             + $"The Command Post handles {MainGameData.CommandPostWastePerDay} a day; each Habitat Dome adds {MainGameData.HabitatWastePerDay}.\n"
             + $"Processed waste returns water: 1 water per {MainGameData.WastePerRecycledWater} waste.\n"
-            + "Place it on an empty hex and Connect Power to it.";
+            + "Place it on a lit pad; the cord crew cables it once it is finished.";
 
         // ── Roster ───────────────────────────────────────────────────────────────
 
@@ -1909,7 +1909,9 @@ namespace GameDevTV.RTS.MainGame
                     ? $"let the Waste Recyclers keep running (+{MainGameData.WasteRecyclerPerDay} a day each)."
                     : $"keep the Waste Recycler running, or build another Waste Recycler (+{MainGameData.WasteRecyclerPerDay} a day).";
             if (WasteRecyclerOfflineCount > 0 && WasteRecyclerSitesCount == 0)
-                return $"Connect Power to the Waste Recycler (+{MainGameData.WasteRecyclerPerDay} a day), or build another Waste Recycler.";
+                return CableWorkPendingFor(MainGameBuildingId.WasteRecycler)
+                    ? $"the cord crew is cabling the Waste Recycler (+{MainGameData.WasteRecyclerPerDay} a day)."
+                    : $"Connect Power to the Waste Recycler (+{MainGameData.WasteRecyclerPerDay} a day), or build another Waste Recycler.";
             if (WasteRecyclerSitesCount > 0)
                 return $"the Waste Recycler is being built (+{MainGameData.WasteRecyclerPerDay} a day once it is finished and powered).";
             if (CanSuggestBuilding(MainGameBuildingId.WasteRecycler))

@@ -437,6 +437,11 @@ namespace GameDevTV.RTS.MainGame
 
             // 4. Colonists on the Way: lighter heads-up before corporate shuttle lands when beds < goal.
             // HGW-407: wait while beds are being fitted or built, and skip it when those beds cover the goal.
+            // HGW-407 pass 2: finishing one Crew Quarters bay used to pop this card in the gap before the next bay.
+            // While beds are being added, hold it off for a day after that work ends.
+            if (BedsBeingAdded() && ShuttleLandWeek >= 0 && !ShuttleLanded)
+                SetCooldown(site, MainGameEventCardKind.ColonistsOnTheWay, Mathf.Max(24f,
+                    siteEventCooldownHours.TryGetValue(CooldownKey(site, MainGameEventCardKind.ColonistsOnTheWay), out float held) ? held : 0f));
             if (ShuttleLandWeek >= 0 && !ShuttleLanded && TotalBeds() < MainGameData.BedsGoal && !BedsBeingAdded())
             {
                 float shuttleHours = (float)HoursUntilWeekMark(ShuttleLandWeek);

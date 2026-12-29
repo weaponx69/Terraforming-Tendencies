@@ -281,6 +281,11 @@ namespace GameDevTV.RTS.MainGame
                     };
                 }
 
+                // HGW-407 pass 2: a recycler that is built or coming and will cover the crew lets early Age I move on.
+                if (wasteTrouble && IsBuiltOrBuilding(MainGameBuildingId.WasteRecycler)
+                    && !string.IsNullOrEmpty(MainGameGuidance.AgeOneLead(this))
+                    && (IsUnderConstruction(MainGameBuildingId.WasteRecycler) || WasteCapacityPerDay >= wasteNeed))
+                    wasteTrouble = false;
                 if (wasteTrouble)
                 {
                     return new MainGameGlobalAction

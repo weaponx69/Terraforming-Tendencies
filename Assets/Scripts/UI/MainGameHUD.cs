@@ -373,8 +373,19 @@ namespace GameDevTV.RTS.UI
             // t771u / HGW-197: always show the ship grid's supply vs use from the shared PowerSummary.
             string gridLine = colony.ShipGridSupplyText();
             if (!string.IsNullOrEmpty(gridLine))
-                text += "\n<color=#9FD8FF>" + gridLine + "</color>"
-                    + (gridLine.Contains("NOT CONNECTED") ? "  <color=#FF8A7A>(right-click it to Connect Power)</color>" : "");
+            {
+                // HGW-407 pass 2: the loose-generator note gets its own line and says what the cord crew is doing.
+                int cut = gridLine.IndexOf(" · ", System.StringComparison.Ordinal);
+                if (cut > 0 && gridLine.Contains("NOT CONNECTED"))
+                {
+                    string rest = gridLine.Substring(cut + 3);
+                    bool cabling = colony.LooseGeneratorsBeingCabled();
+                    text += "\n<color=#9FD8FF>" + gridLine.Substring(0, cut) + "</color>\n<color=#FF8A7A>" + rest
+                        + (cabling ? " · cord crew is cabling" : " · use Apply Best Power Route") + "</color>";
+                }
+                else
+                    text += "\n<color=#9FD8FF>" + gridLine + "</color>";
+            }
             text = MainGameOutpostHub.Relabel(text); // outpost camps: no Starship wording
             var brt = (RectTransform)batteryBox.transform;
             if (text != lastBatteryText || showLvl != lastBatteryShowLvl)
@@ -820,6 +831,7 @@ namespace GameDevTV.RTS.UI
                 case MainGameBuildingId.Solar: return "Solar Array";
                 case MainGameBuildingId.Greenhouse: return "Greenhouse";
                 case MainGameBuildingId.Commons: return "Commons";
+                case MainGameBuildingId.WasteRecycler: return "Waste Recycler";
             }
             if (colony != null && colony.AsksForMaterialsMine() && !colony.HasFinishedMaterialsMine()
                 && !colony.MaterialsMineUnderConstruction)
@@ -857,7 +869,7 @@ namespace GameDevTV.RTS.UI
                     ? "TERRAFORMING\n" + MainGameUiText.TrimBannerObjective(obj)
                     : won
                     ? "PROLOGUE COMPLETE\nContract held. The corporation signs off on the opening mission."
-                    : $"PROLOGUE - Step {colony.MainGameStep}\n{MainGameUiText.TrimBannerObjective(obj)}");
+                    : $"PROLOGUE - Step {colony.MainGameStep + 1}\n{MainGameUiText.TrimBannerObjective(obj)}");
             // t559u: the objective shows in ONE place, the hint pill above the cards. The banner row above stays
             // (hidden) so bots / diagnostics that read it keep working.
             bool dependenceRisk = chapter && colony.DependenceContractAtRisk;
@@ -865,7 +877,7 @@ namespace GameDevTV.RTS.UI
                 : dependenceRisk ? "CONTRACT AT RISK"
                 : chapter ? "TERRAFORMING"
                 : won ? "PROLOGUE COMPLETE"
-                : $"STEP {colony.MainGameStep}";
+                : $"STEP {colony.MainGameStep + 1}";
             hintOverride = colony.ContractCancelled ? colony.ContractMessage
                 : dependenceRisk ? colony.DependenceRiskLine()
                 : won && !chapter ? "Contract held. The corporation signs off on the opening mission."
@@ -1092,6 +1104,7 @@ namespace GameDevTV.RTS.UI
         }
 
         public RectTransform GuideTimelineRect => timelineUi != null ? timelineUi.GuideRect : null;
+        public RectTransform GuideHintRect => hintBarGo != null && hintBarGo.activeInHierarchy ? (RectTransform)hintBarGo.transform : null;
         public RectTransform GuideAdvanceTimeOnGlobeRect => timelineUi != null ? timelineUi.GuideAdvanceTimeOnGlobeRect : null;
 
         public bool BriefingBlocksClicks =>
@@ -1667,7 +1680,7 @@ namespace GameDevTV.RTS.UI
             if (processors == 0)
                 return colony.SolarDarkened ? "storm (camp dark)" : $"camp · {colony.Energy} energy";
             if (powered == 0)
-                return colony.SolarDarkened ? "processor DARK: needs a Windmill or the Kilopower on its line" : "processor NO POWER: Connect Power";
+                return colony.SolarDarkened ? "processor DARK: needs a Windmill or the Kilopower on its line" : (colony.CableWorkPendingFor(MainGameBuildingId.Oxygen) ? "processor: cord crew cabling" : "processor NO POWER");
             var ship = colony.ShipGrid();
             var g = colony.ShipGrid();
             foreach (var t in colony.Board.Tiles)

@@ -1963,8 +1963,6 @@ namespace GameDevTV.RTS.UI
                 // Science Lab, so the Planet Map says the same thing instead of "Build a Science Lab first".
                 if (!c.IsBuiltOrBuilding(MainGameBuildingId.WasteRecycler))
                     SetAction(1, "Build a Waste Recycler first\n<size=80%>Back to Base</size>", ActionGrey, true);
-                else if (c.IsUnderConstruction(MainGameBuildingId.WasteRecycler))
-                    SetAction(1, "Waste Recycler is being built\n<size=80%>Back to Base</size>", ActionGrey, true);
                 else if (c.IsUnderConstruction(MainGameBuildingId.ScienceLab))
                     SetAction(1, "Science Lab is being built\n<size=80%>Back to Base</size>", ActionGrey, true);
                 else

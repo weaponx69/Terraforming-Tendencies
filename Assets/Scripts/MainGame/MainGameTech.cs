@@ -254,7 +254,7 @@ namespace GameDevTV.RTS.MainGame
             $"<b>Small Nuclear Reactor</b> · reactor tier 2\nCosts <b>{MainGameData.SmallReactorMineralCost} Materials</b>, {MainGameData.BuildTimeText(MainGameBuildingId.SmallReactor)}.\n"
             + $"<b>Power {MainGameData.SmallReactorPowerOutput}</b>: a compact fission plant that keeps working in dust storms and at night. No crew.\n"
             + RingLine(MainGameBuildingId.SmallReactor)
-            + $"Power reaches 2 tiles (right-click a building, Connect Power, and a crew cables it). Rare dust-storm scram ({MainGameData.SmallReactorScramPercent}%); an Engineer restarts it.";
+            + $"The cord crew cables it when it is placed near the grid. Rare dust-storm scram ({MainGameData.SmallReactorScramPercent}%); an Engineer restarts it.";
 
         public static string ScienceLabBadgeText() => $"1 pt per\n{MainGameData.LabHoursPerResearchPoint:0} lab-h\na Scientist";
         public static string SabatierBadgeText() => $"+{MainGameColony.PerDay(MainGameData.SabatierMethanePerWeek)} CH4\n+{MainGameColony.PerDay(MainGameData.SabatierOxidizerPerWeek)} O2 fuel\n/day";

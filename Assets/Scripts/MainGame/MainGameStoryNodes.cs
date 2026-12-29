@@ -69,7 +69,9 @@ namespace GameDevTV.RTS.MainGame
             else if (MainGameStep >= MainGameData.MainGameSteps && TerraformChapterActive)
                 next = TerraformObjectiveText();
             else if (MainGameStep >= MainGameData.MainGameSteps)
-                return "Keep Playing to start terraforming Mars. First builds: a Waste Recycler and a Science Lab.";
+                return IsBuiltOrBuilding(MainGameBuildingId.WasteRecycler)
+                    ? "Keep Playing to start terraforming Mars. Next build: a Science Lab."
+                    : "Keep Playing to start terraforming Mars. First builds: a Waste Recycler and a Science Lab.";
             else
                 next = ObjectiveText(out _, out _);
             if (string.IsNullOrEmpty(next)) next = "Follow the DO THIS bar.";
