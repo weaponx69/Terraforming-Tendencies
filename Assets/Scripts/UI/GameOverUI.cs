@@ -358,6 +358,14 @@ namespace GameDevTV.RTS.UI
             img.color = color;
             var btn = go.GetComponent<Button>();
             btn.targetGraphic = img;
+            img.raycastTarget = true;
+            // The victory stack uses a VerticalLayoutGroup with childControlHeight. Without a LayoutElement
+            // these buttons collapse to height 0, so the labels stay visible but clicks hit nothing.
+            var le = go.AddComponent<LayoutElement>();
+            le.minHeight = 48f;
+            le.preferredHeight = 48f;
+            le.minWidth = 260f;
+            le.preferredWidth = 260f;
             var rt = go.GetComponent<RectTransform>();
             if (restartButton != null)
             {

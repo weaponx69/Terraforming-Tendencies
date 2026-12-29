@@ -61,6 +61,9 @@ namespace GameDevTV.RTS.Commands
             bool wind = (mapped && id == GameDevTV.RTS.MainGame.MainGameBuildingId.WindTurbine)
                 || WindTurbineMeshBuilder.IsWindBuilding(Building);
             Vector3 center = ColonyTileGrid.CellToWorld(ColonyTileGrid.WorldToCell(world), 0f);
+            if (GameDevTV.RTS.MainGame.MainGameZonedPlacementPads.OverlapsFoundationDressing(center)
+                || GameDevTV.RTS.MainGame.MainGameZonedPlacementPads.OverlapsFoundationDressing(world))
+                return "That spot is on a floodlight or HESCO barrier.";
             if (!ctrl.IsTooCloseToStarship(center, wind) && !ctrl.IsTooCloseToStarship(world, wind)) return null;
             return wind ? GameDevTV.RTS.MainGame.MainGameColony.StarshipWindClearanceReason
                         : GameDevTV.RTS.MainGame.MainGameColony.StarshipClearanceReason;

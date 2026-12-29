@@ -36,7 +36,7 @@ namespace GameDevTV.RTS.MainGame
 
             var canvas = canvasGo.AddComponent<Canvas>();
             canvas.renderMode = RenderMode.ScreenSpaceOverlay;
-            canvas.sortingOrder = 600;
+            canvas.sortingOrder = 1600; // above objective/upgrade/pause overlays so Prologue Complete buttons receive clicks
 
             var scaler = canvasGo.AddComponent<CanvasScaler>();
             scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;

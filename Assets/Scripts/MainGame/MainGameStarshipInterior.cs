@@ -428,7 +428,7 @@ namespace GameDevTV.RTS.MainGame
 
         public static void SetEnclosed(bool on)
         {
-            // HGW-329 (Brian 2026-12-24): "3rd person should show an enclosed ship also." The Starship is always enclosed.
+            // Ride-along cameras stay enclosed. Enter Ship uses the cutaway (OpenCutaway sets Enclosed from bySpectate).
             Enclosed = true;
             if (Current != null && Current.open) Current.SetOpen(true);
         }
@@ -615,7 +615,9 @@ namespace GameDevTV.RTS.MainGame
             me.PickSide();
             if (!me.open) OpenedBySpectate = bySpectate;
             else if (!bySpectate) OpenedBySpectate = false;
-            Enclosed = true; // HGW-329 (Brian 2026-12-24): no cutaways; 3rd person and Enter Ship show the enclosed ship too
+            // Brian 2026-12-28: restore the Starship cutaway for Enter Ship so the lower deck and hold are reachable.
+            // Ride-along (bySpectate) stays enclosed.
+            Enclosed = bySpectate;
             me.SetOpen(true);
             if (bySpectate) HoldSide = true;
             return true;

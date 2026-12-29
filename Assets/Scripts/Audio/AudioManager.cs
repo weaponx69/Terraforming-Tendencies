@@ -237,6 +237,7 @@ namespace GameDevTV.RTS.Audio
         /// </summary>
         public static MusicMood DetectMusicMood()
         {
+            if (GameDevTV.RTS.UI.MainMenuUI.IsOpen) return MusicMood.Calm;
             var controller = GameDevTV.RTS.MainGame.MainGameController.Instance;
             if (controller == null || !controller.isActiveAndEnabled) return MusicMood.Calm;
             return ChooseMood(controller.Colony);
@@ -247,6 +248,15 @@ namespace GameDevTV.RTS.Audio
         {
             if (colony == null) return MusicMood.Calm;
             if (colony.DustStormActive) return MusicMood.DustStorm;
+            // Prologue: crisis music only for an announced impending disaster or the storm-power contract grace.
+            // Starting water and ship-battery shortfalls are normal prologue conditions, not a disaster.
+            bool prologue = !colony.TerraformChapterActive && colony.MainGameStep < GameDevTV.RTS.MainGame.MainGameData.MainGameSteps;
+            if (prologue)
+            {
+                if (colony.ImpendingHazards != null && colony.ImpendingHazards.Count > 0) return MusicMood.Crisis;
+                if (colony.StormPowerGraceLeft >= 0) return MusicMood.Crisis;
+                return MusicMood.Calm;
+            }
             return IsCrisis(colony, out _) ? MusicMood.Crisis : MusicMood.Calm;
         }
 
@@ -353,7 +363,9 @@ namespace GameDevTV.RTS.Audio
 
         private void ApplyMusicMix()
         {
-            float dynamicLevel = masterLevel * (1f - Mathf.Clamp01(openingWeight + endCreditsWeight));
+            // Never play the opening/credits theme and a mood track together. Ducking left both audible during the fade.
+            float themeWeight = Mathf.Clamp01(openingWeight + endCreditsWeight);
+            float dynamicLevel = themeWeight > 0.001f ? 0f : masterLevel;
             if (musicSource != null) musicSource.volume = dynamicLevel * moodWeights[0];
             if (crisisSource != null) crisisSource.volume = dynamicLevel * moodWeights[1];
             if (dustStormSource != null) dustStormSource.volume = dynamicLevel * moodWeights[2];

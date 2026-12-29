@@ -293,7 +293,9 @@ namespace GameDevTV.RTS.MainGame
 
             bool wind = id == MainGameBuildingId.WindTurbine || WindTurbineMeshBuilder.IsWindBuilding(building);
             cachedPads.RemoveAll(p => ctrl.IsTooCloseToStarship(ColonyTileGrid.CellToWorld(p.Cell, 0f), wind)
-                || ctrl.IsTooCloseToStarship(p.WorldPos, wind));
+                || ctrl.IsTooCloseToStarship(p.WorldPos, wind)
+                || OverlapsFoundationDressing(p.WorldPos)
+                || OverlapsFoundationDressing(ColonyTileGrid.CellToWorld(p.Cell, 0f)));
             return cachedPads;
         }
 
@@ -835,5 +837,28 @@ namespace GameDevTV.RTS.MainGame
                 if (visualPool[i].Root != null && visualPool[i].Root.activeSelf)
                     visualPool[i].Root.SetActive(false);
         }
-    }
+    
+        /// <summary>Starship foundation HESCO blocks and floodlight poles are obstacles, not build spots.</summary>
+        public static bool OverlapsFoundationDressing(Vector3 world)
+        {
+            var dressing = GameObject.Find(GameDevTV.RTS.Units.ColonyBuildingFmvVisuals.DressingName);
+            if (dressing == null) return false;
+            const float floodClear = 3.2f;
+            const float hescoClear = 2.6f;
+            foreach (Transform child in dressing.transform)
+            {
+                if (child == null) continue;
+                string n = child.name;
+                float clear = n.StartsWith("FloodPole_", System.StringComparison.Ordinal) ? floodClear
+                    : n.StartsWith("Hesco_", System.StringComparison.Ordinal) ? hescoClear
+                    : -1f;
+                if (clear < 0f) continue;
+                Vector3 d = child.position - world;
+                d.y = 0f;
+                if (d.sqrMagnitude <= clear * clear) return true;
+            }
+            return false;
+        }
+
+}
 }
