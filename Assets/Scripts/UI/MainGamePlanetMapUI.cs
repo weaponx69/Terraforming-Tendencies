@@ -1034,6 +1034,21 @@ namespace GameDevTV.RTS.UI
             }
         }
 
+        /// <summary>HGW-407 pass 7: in Age I a locked PROJECTS row keeps its real requirement but reads as a requirement, not a competing instruction.</summary>
+        string ProjectsRowText(MainGameColony c, MainGamePlanetProject p, string text)
+        {
+            if (!clean || string.IsNullOrEmpty(text) || !c.TerraformChapterActive || c.CurrentEra != MarsEra.FrontierLanding) return text;
+            string lockReason = c.ProjectResearchLockReason(p);
+            if (lockReason.Length == 0 || text != lockReason) return text;
+            var req = MainGameColony.RequiredResearchForProject(p);
+            if (req == MainGameResearchId.None) return text;
+            string name = MainGameResearch.DisplayName(req);
+            if (c.Research != null && c.Research.Active == req) return $"Requires {name} research (under way now).";
+            if (c.ScienceLabCount == 0) return $"Requires a Science Lab and {name} research.";
+            if (lockReason.StartsWith("Advance to ", StringComparison.Ordinal)) return $"Requires {name} research: " + char.ToLowerInvariant(lockReason[0]) + lockReason.Substring(1);
+            return $"Requires {name} research.";
+        }
+
         void RefreshProjects(MainGameColony c, MainGamePlanetSector sel, bool outpost)
         {
             int g = c.TerraformMilestone;
@@ -1046,7 +1061,15 @@ namespace GameDevTV.RTS.UI
                 + $"\nLaws: {c.ActiveLawsSummary()}" + (c.EarthDropsPhasedOut ? $" · Self-sufficient (Yr {c.EarthDropsPhasedOutYear})" : "")
                 + (c.HasNextEra ? $"\n{c.NextEraRequirementSummary()}\n{c.NextEraDeadlineLine()}" : "") + "</size>");
             if (clean)
+            {
+                // HGW-407 pass 7: in Age I the PROJECTS header names the same next step as the Objective Box, from the same source.
+                if (c.TerraformChapterActive && c.CurrentEra == MarsEra.FrontierLanding)
+                {
+                    string boxStep = MainGameObjectiveBoxUI.ShownNextStepOnGlobe(c);
+                    if (!string.IsNullOrEmpty(boxStep)) next = boxStep;
+                }
                 projectsHeader.text = MainGameUiText.SanitizeForTmp($"<b>Next goal:</b> {next}\n<size=85%>Materials here: {c.GetStock(MainGameResourceId.Minerals)}</size>");
+            }
             bool canSkip = c.CanTimeSkip(out _);
             foreach (var sb in mapTimeSkipButtons)
                 if (sb != null) sb.interactable = canSkip;
@@ -1063,7 +1086,7 @@ namespace GameDevTV.RTS.UI
                     string buildingGhg = queued > 0 ? $" · {queued} building on colony map" : "";
                     if (brokenGhg > 0) buildingGhg += $" · {brokenGhg} broken";
                     if (unpowered > 0) buildingGhg += $" · {unpowered} unpowered";
-                    string lockReason = c.ProjectResearchLockReason(p);
+                    string lockReason = ProjectsRowText(c, p, c.ProjectResearchLockReason(p));
                     bool canPlace = false;
                     string stateGhg;
                     if (!c.TerraformChapterActive)
@@ -1099,7 +1122,7 @@ namespace GameDevTV.RTS.UI
                     projectButtons[i].label.text = MainGameUiText.SanitizeForTmp($"<b>{d.Name}</b> <color=#8fe3a0><b>[{d.Tag}]</b></color>{countGhg}{buildingGhg}\n<size={ProjectBodySize:0}>{d.Effect}. {stateGhg}</size>");
                     continue;
                 }
-                string why = c.WhyCannotStartProject(p);
+                string why = ProjectsRowText(c, p, c.WhyCannotStartProject(p));
                 string count = d.Max == 1 ? "" : d.Max > 1 ? $" · {built}/{d.Max}" : built > 0 ? $" · {built} so far" : "";
                 string building = "";
                 foreach (var j in c.WorksJobs) if (j.Project == p) { building = $" · building, {MainGameWorksData.FormatYears(j.YearsLeft)} left"; break; }

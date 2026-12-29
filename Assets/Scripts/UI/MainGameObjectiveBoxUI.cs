@@ -213,7 +213,15 @@ namespace GameDevTV.RTS.UI
 
             if (Time.unscaledTime < nextRefresh) return;
             nextRefresh = Time.unscaledTime + 0.2f;
-            model = prologue ? ComputePrologue(c, globe) : Compute(c, globe);
+            model = ShownModel(c, prologue, globe);
+            Render(model);
+            FitPrologue(prologue || model.Crisis);
+        }
+
+        /// <summary>The Objective Box model exactly as shown: the Age task, plus a crisis or scrammed reactor when one takes over.</summary>
+        static Model ShownModel(MainGameColony c, bool prologue, bool globe)
+        {
+            Model model = prologue ? ComputePrologue(c, globe) : Compute(c, globe);
             if (!prologue) ApplyCrisis(c, globe, ref model);
             if (!prologue && !globe && CrisisInBox(c))
             {
@@ -235,8 +243,23 @@ namespace GameDevTV.RTS.UI
                 model.CardKey = null;
                 model.Urgent = true;
             }
-            Render(model);
-            FitPrologue(prologue || model.Crisis);
+            return model;
+        }
+
+        /// <summary>HGW-407 pass 7: the next step the Objective Box shows on the Globe, for the Globe PROJECTS "Next goal" line.</summary>
+        public static string ShownNextStepOnGlobe(MainGameColony c)
+        {
+            if (c == null) return "";
+            string line = ShownModel(c, MainGamePrologueGlobe.Active, true).Line ?? "";
+            int nl = line.IndexOf('\n');
+            if (nl >= 0) line = line.Substring(0, nl);
+            if (line.StartsWith("Next: ", StringComparison.Ordinal)) line = line.Substring(6);
+            else if (line.StartsWith("Scanning ", StringComparison.Ordinal))
+            {
+                int arrow = line.IndexOf(" \u2192 ", StringComparison.Ordinal);
+                if (arrow >= 0) line = line.Substring(arrow + 3);
+            }
+            return line.Trim();
         }
 
         void Render(Model m)

@@ -2939,3 +2939,8 @@ Display only: awards, goal order, unlocks and research locks unchanged. Slice 2 
 - **Prologue events:** BUILD COMPLETE names the building and does not pause while the player only has to wait. The scram card updates once Restart Reactor is chosen. The storm card says a reactor can still shut down.
 - **Power routing card:** with spare power and a cable route ready, it asks only for cabling.
 - **Not changed:** timelines, rates, balance numbers, scram chance, research locks, spoken comms.
+
+### HGW-407 pass 7: PROJECTS and the Objective Box name the same Age I next step — 2026-12-29
+- **Globe PROJECTS:** in Age I the "Next goal" line shows the next step the Objective Box shows, read from the same Objective Box source, for the whole Age I guided chain (including a crisis or scrammed reactor when that takes over the box).
+- **PROJECTS rows:** a locked row keeps its real research requirement but reads "Requires ... research" instead of "Research ... first", so it does not read as a competing instruction.
+- **Not changed:** timelines, rates, balance numbers, research locks, frozen Globe-time upkeep systems.
