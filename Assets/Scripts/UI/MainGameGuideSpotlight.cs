@@ -681,6 +681,14 @@ namespace GameDevTV.RTS.UI
         {
             // 1. Crisis / recovery (highest priority). Sickness and waste rules are untouched; this only points.
             // HGW-407 pass 5: follow the same crisis the Objective Box shows.
+            // HGW-407: follow the shortage the Objective Box shows.
+            bool boxCrisis = MainGameObjectiveBoxUI.CrisisInBox(c) && c.TryGetAgeOneCrisis(out var bc) && bc.Actionable;
+            if (!boxCrisis && !MainGameObjectiveBoxUI.ShowsTrouble && c.ScramAwaitingRestart() < 0 && c.TryGetGeoscapeShortage(out var sh))
+            {
+                if (MainGamePlanetMapUI.IsShowing && MainGamePlanetMapUI.Instance.IsGeoscapeScanning) return default;
+                if (!string.IsNullOrEmpty(sh.CardKey)) return Card(sh.CardKey, sh.Button);
+                return MainGamePlanetMapUI.IsShowing ? Globe(GClose, "Return to Camp (M)") : default;
+            }
             if (MainGameObjectiveBoxUI.CrisisInBox(c) && !MainGameObjectiveBoxUI.ShowsTrouble && c.TryGetAgeOneCrisis(out var box))
             {
                 if (!box.Actionable) return default;

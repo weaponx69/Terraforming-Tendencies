@@ -373,7 +373,7 @@ namespace GameDevTV.RTS.MainGame
             float remaining = days;
             while (remaining > 1e-5f)
             {
-                float chunk = Mathf.Min(MaxChunkDays, remaining);
+                float chunk = Mathf.Min(Mathf.Min(MaxChunkDays, GeoscapeChunkLimit()), remaining);
                 remaining -= chunk;
                 bool ok = AdvanceGeoscapeDaysChunk(chunk, out pauseEvent);
                 if (!ContractCancelled && HasDueCampTroubleCard)
@@ -737,7 +737,13 @@ namespace GameDevTV.RTS.MainGame
                 return true;
             }
 
-            if (IsShipGridBlackout() || Satisfaction <= 15 || Faith <= 15)
+            if (TryGeoscapeShortagePause(out var shortage))
+            {
+                pauseEvent = shortage;
+                return true;
+            }
+
+            if (GeoscapeStabilityAlertDue())
             {
                 pauseEvent = new MainGameGeoscapeEvent
                 {

@@ -399,7 +399,8 @@ namespace GameDevTV.RTS.MainGame
             int sickCount = ActiveSickCount();
             bool repairNeeded = HasPendingRepairSignoffs(out _);
             if ((sickCount > 0 || (WasteBacklog >= Math.Max(4, Roster.Count) && repairNeeded))
-                && !HasWindowFor(site, MainGameEventCardKind.Sickness) && !IsOnCooldown(site, MainGameEventCardKind.Sickness))
+                && !HasWindowFor(site, MainGameEventCardKind.Sickness) && !IsOnCooldown(site, MainGameEventCardKind.Sickness)
+                && !SicknessHeldByTreatment(site))
             {
                 EnqueueEventWindow(new MainGameDecisionWindowEntry
                 {
@@ -720,7 +721,8 @@ namespace GameDevTV.RTS.MainGame
                 }
 
                 if (RemoteSicknessCondition(i)
-                    && !HasWindowFor(i, MainGameEventCardKind.Sickness) && !IsOnCooldown(i, MainGameEventCardKind.Sickness))
+                    && !HasWindowFor(i, MainGameEventCardKind.Sickness) && !IsOnCooldown(i, MainGameEventCardKind.Sickness)
+                    && !SicknessHeldByTreatment(i))
                 {
                     EnqueueEventWindow(new MainGameDecisionWindowEntry
                     {
@@ -1966,6 +1968,26 @@ namespace GameDevTV.RTS.MainGame
             return targets.Count > 0;
         }
 
+        /// <summary>HGW-407: no new sickness card while Outbreak Protocol is treating or cooling down.</summary>
+        readonly HashSet<int> treatedSick = new();
+
+        bool SicknessHeldByTreatment(int site)
+        {
+            if (!TerraformChapterActive) return false;
+            if (OutbreakTreatmentActiveAt(site) || OutbreakCooldownHoursLeft(site) > 0.01f) return true;
+            if (site != ActiveCampIndex || treatedSick.Count == 0) return false;
+            int sick = 0;
+            foreach (var c in Roster)
+            {
+                if (c == null) continue;
+                if (c.SickWeeksLeft <= 0) { treatedSick.Remove(c.Id); continue; }
+                if (!treatedSick.Contains(c.Id)) return false;
+                sick++;
+            }
+            if (sick == 0) treatedSick.Clear();
+            return sick > 0;
+        }
+
         void CloseSicknessWindowForSite(int siteIndex)
         {
             if (openDecisionWindow != null && openDecisionWindow.siteIndex == siteIndex && openDecisionWindow.Kind == MainGameEventCardKind.Sickness)
@@ -2007,6 +2029,13 @@ namespace GameDevTV.RTS.MainGame
                     outbreakTreatmentHours.Remove(site);
                     outbreakRecoveryAccum.Remove(site);
                     outbreakCooldownHours[site] = OutbreakCooldownHours;
+                    // HGW-407: a long illness (cosmic-ray sickness lasts 14 days) outlasts one treatment; don't re-raise it at once.
+                    if (TerraformChapterActive && SickCountAtSite(site) > 0)
+                    {
+                        SetCooldown(site, MainGameEventCardKind.Sickness, DeferCooldownHours);
+                        if (site == ActiveCampIndex)
+                            foreach (var c in Roster) if (c != null && c.SickWeeksLeft > 0) treatedSick.Add(c.Id);
+                    }
                     if (SickCountAtSite(site) <= 0)
                         GameDevTV.RTS.UI.MainGameHUD.Instance?.PrependNote(SiteDisplayName(site) + ": Outbreak Protocol complete - sick crew recovered.");
                 }
@@ -2039,13 +2068,19 @@ namespace GameDevTV.RTS.MainGame
                 if (left <= 0.01f) outbreakCooldownHours.Remove(ActiveCampIndex);
                 else outbreakCooldownHours[ActiveCampIndex] = left;
             }
+            if (treatedSick.Count > 0 && ActiveSickCount() == 0) treatedSick.Clear();
             geoscapeSickFrac += RealtimeClock ? days : days / DaysPerOldWeek;
             int whole = Mathf.FloorToInt(geoscapeSickFrac);
             if (whole <= 0) return;
             geoscapeSickFrac -= whole;
             foreach (var c in Roster)
             {
-                if (c == null || c.State != ColonistState.Sick) continue;
+                if (c == null) continue;
+                if (c.State != ColonistState.Sick)
+                {
+                    if (c.SickWeeksLeft > 0) c.SickWeeksLeft = Mathf.Max(0, c.SickWeeksLeft - whole);
+                    continue;
+                }
                 c.SickWeeksLeft = Mathf.Max(0, c.SickWeeksLeft - whole);
                 if (c.SickWeeksLeft <= 0) c.TrySetState(ColonistState.Idle, Week);
             }

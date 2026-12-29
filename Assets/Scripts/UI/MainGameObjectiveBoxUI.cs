@@ -223,12 +223,13 @@ namespace GameDevTV.RTS.UI
         {
             Model model = prologue ? ComputePrologue(c, globe) : Compute(c, globe);
             if (!prologue) ApplyCrisis(c, globe, ref model);
+            if (!prologue) ApplyShortage(c, globe, ref model);
             if (!prologue && !globe && CrisisInBox(c))
             {
                 string extra = c.CableNoticeGuideLine();
                 if (string.IsNullOrEmpty(extra) && c.ReactorNeedsCablesToColony() && !c.CableWorkPendingFor(MainGameBuildingId.Oxygen))
                     extra = "CABLE: Right-click the Atmosphere Processor and choose Connect Power.";
-                if (c.NeedsGreenhouseForFood()) extra = (MainGameColony.StarvingGreenhouseLine + " " + extra).Trim();
+                if (c.NeedsGreenhouseForFood() && !c.GeoscapeShortageShown(MainGameColony.GeoscapeShortageKind.Food)) extra = (MainGameColony.StarvingGreenhouseLine + " " + extra).Trim();
                 if (!string.IsNullOrEmpty(extra)) { model.Line += "\n" + extra; model.Crisis = true; }
             }
             int scram = c.ScramAwaitingRestart();
@@ -441,6 +442,25 @@ namespace GameDevTV.RTS.UI
             && c.TerraformChapterActive && c.CurrentEra == MarsEra.FrontierLanding && c.ActiveCampIndex == 0;
 
         public static bool ShowsTrouble => Instance != null && Instance.model.Act == Action.DropIntoCamp && (Instance.model.Line ?? "").Contains("TROUBLE");
+
+        /// <summary>HGW-407: a coming shortage and its fix, in every Age.</summary>
+        static void ApplyShortage(MainGameColony c, bool globe, ref Model m)
+        {
+            if (MainGameSpectate.IsActive || !c.TryGetGeoscapeShortage(out var s)) return;
+            bool scanning = globe && MainGamePlanetMapUI.Instance != null && MainGamePlanetMapUI.Instance.IsGeoscapeScanning;
+            m.Crisis = true;
+            if (scanning || m.Act == Action.DropIntoCamp || (m.Urgent && !string.IsNullOrEmpty(m.CardKey)))
+            {
+                m.Line += "\n" + s.Line;
+                return;
+            }
+            m.Line = s.Line;
+            m.Urgent = true;
+            m.CardKey = s.CardKey;
+            if (globe) { m.Act = Action.ReturnToCamp; m.Button = "Return to Camp"; }
+            else if (!string.IsNullOrEmpty(s.CardKey)) { m.Act = Action.BuildCard; m.Button = s.Button; }
+            else { m.Act = Action.None; m.Button = ""; }
+        }
 
         static void ApplyCrisis(MainGameColony c, bool globe, ref Model m)
         {

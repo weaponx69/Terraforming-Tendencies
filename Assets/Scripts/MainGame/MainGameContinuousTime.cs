@@ -96,7 +96,10 @@ namespace GameDevTV.RTS.MainGame
         }
 
         /// <summary>Every midnight (real-time clock): the colonist side of the old week, at weekly / 7.</summary>
-        public void SettleDay()
+        public void SettleDay() => SettleDayCore(false);
+
+        /// <summary>HGW-407: on Globe time (<paramref name="geoscape"/>) the systems Globe time already runs are skipped.</summary>
+        void SettleDayCore(bool geoscape)
         {
             if (!RealtimeClock || ContractCancelled) return;
             if (MainGameStep >= MainGameData.MainGameSteps && !TerraformChapterActive) return;
@@ -105,13 +108,25 @@ namespace GameDevTV.RTS.MainGame
             try
             {
                 bool crewWorking = ColonistsWorking;
-                AssignJobs(log);
-                SettleSites(log, advance: false);
-                TickCableJob(log, crewWorking);
-                SettleRepairs(log, false);
-                TickHydroRack(log, advance: false);
-                TickCrewQuarters(log, advance: false);
-                SettleReactors(log, crewWorking);
+                if (geoscape)
+                {
+                    AssignJobs(null);
+                    TickCableJob(log, false);
+                    bool scrammed = AnyReactorScrammed();
+                    SettleReactors(log, crewWorking, restartsOnly: true);
+                    if (scrammed) MarkPowerDirty();
+                    QueueReactorCaution(log);
+                }
+                else
+                {
+                    AssignJobs(log);
+                    SettleSites(log, advance: false);
+                    TickCableJob(log, crewWorking);
+                    SettleRepairs(log, false);
+                    TickHydroRack(log, advance: false);
+                    TickCrewQuarters(log, advance: false);
+                    SettleReactors(log, crewWorking);
+                }
 
                 // Waste and hunger since the last midnight settle (TickHour eats and makes waste at each midnight).
                 rtWasteForWeek = Math.Max(0, rtWasteProcessed - lastDayWaste);
@@ -125,7 +140,9 @@ namespace GameDevTV.RTS.MainGame
                     hungryDaysSettled.TryGetValue(c.Id, out int done);
                     c.HungryDaysThisWeek = Math.Max(0, c.HungryDaysThisWeek - done);
                 }
-                SettleNeeds(log, crewWorking);
+                geoscapeSettling = geoscape;
+                try { SettleNeeds(log, crewWorking); }
+                finally { geoscapeSettling = false; }
                 foreach (var c in Roster)
                 {
                     if (!cumulative.TryGetValue(c.Id, out int all)) continue;
@@ -133,8 +150,11 @@ namespace GameDevTV.RTS.MainGame
                     hungryDaysSettled[c.Id] = all;
                 }
 
-                Research?.AddCuriosityProgress(Slice("curiosity", CuriosityResearchBonus()));
-                TickResearch(log);
+                if (!geoscape)
+                {
+                    Research?.AddCuriosityProgress(Slice("curiosity", CuriosityResearchBonus()));
+                    TickResearch(log);
+                }
 
                 bool airCritical = rtAirCriticalDay;
                 ApplySatisfaction(airCritical);
@@ -171,7 +191,7 @@ namespace GameDevTV.RTS.MainGame
                     insolventDays = 0;
                 }
 
-                if (TerraformChapterActive) TickTerraformDay(log); // HGW-339: daily continuous milestone, ship & deadline checks
+                if (TerraformChapterActive && !geoscape) TickTerraformDay(log); // HGW-339: daily continuous milestone, ship & deadline checks
 
                 // Brian 2026-12-23: loss conditions apply in every stage until Mars is a living planet.
                 if (!LivingPlanetWon)

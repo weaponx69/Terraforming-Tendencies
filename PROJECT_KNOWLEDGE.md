@@ -2944,3 +2944,11 @@ Display only: awards, goal order, unlocks and research locks unchanged. Slice 2 
 - **Globe PROJECTS:** in Age I the "Next goal" line shows the next step the Objective Box shows, read from the same Objective Box source, for the whole Age I guided chain (including a crisis or scrammed reactor when that takes over the box).
 - **PROJECTS rows:** a locked row keeps its real research requirement but reads "Requires ... research" instead of "Research ... first", so it does not read as a competing instruction.
 - **Not changed:** timelines, rates, balance numbers, research locks, frozen Globe-time upkeep systems.
+
+### HGW-407: colony survival on Globe time, stage 1 (approved, Brian 2026-12-29)
+- **Decision:** "Yes, run food, water, air, waste and the other frozen systems on Globe time, and auto-pause before a shortage hits" (Ages I-V).
+- **On Globe time now:** ice pumping, air making and breathing, the ship battery, the energy pool, sulfate-to-water, and the daily colonist settle (food harvest and eating, water, waste, fatigue, Satisfaction, Faith, reactor caution morale, blackout and bankruptcy counters). Same settlement code and rates as the colony clock. Industry, sickness, research and building keep their existing Globe paths.
+- **Shortage warning:** Globe time pauses about 14 days before air, food or water runs out or waste overflows, and 3 days before the ship battery empties (or at 60%). The SHORTAGE WARNING card, the Objective Box and the guide give the next action. Each shortage pauses once and can warn again only after it clears. The blackout / low stability alert also pauses once per episode.
+- **Sickness:** the sickness card no longer comes back while Outbreak Protocol is treating or cooling down, or for crew that treatment already covered (cosmic-ray sickness lasts 14 days).
+- **Stage 2:** decision deadlines, hazards, thaw wear, remote camp economy and AUTO upkeep, complaint/round/rival/petition timers, storm scrams, curiosity research bonus, role experience, cosmic-ray exposure on short Globe steps.
+- **Not changed:** rates, durations, research locks, the Prologue, legacy Time Skip buttons.

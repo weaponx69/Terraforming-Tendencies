@@ -69,6 +69,59 @@ namespace GameDevTV.RTS.MainGame
         {
             if (!RealtimeClock || ContractCancelled) return false;
             if (MainGameStep >= MainGameData.MainGameSteps && !TerraformChapterActive) return false;
+            bool crewWorking = TickLifeSupportHour();
+
+            bool finished = false;
+            // HGW-233: while the crew is stopped (Satisfaction under the work threshold), emergency survival pads
+            // (food, water, power) and a Hydroponics Rack fit still advance, so a colony can build its way out.
+            if (MainGameWorkday.IsWorkHour(hourEnded + 0.5f) && !OutdoorWorkPaused)
+            {
+                // Idle crew claim waiting pads during the workday too. Before, job assignment only ran at midnight,
+                // placement, or when a build finished, so pads left waiting overnight (or loaded from a save) sat
+                // "Waiting for crew" through the whole workday while builders stood idle.
+                if (Board.Sites.Count > 0) AssignJobs(null);
+                for (int i = Board.Sites.Count - 1; i >= 0; i--)
+                {
+                    var s = Board.Sites[i];
+                    if (!crewWorking && !SiteWorksDuringStrike(s)) continue;
+                    if (!SiteCrewed(s)) continue;
+                    // Part C: one crew-hour per builder on the pad. Dust storm: outdoor builds run at 0.5x (Brian t907u).
+                    s.WorkHours += SiteCrewWorkRate(s) * OutdoorStormBuildMult; // substitutes work at 25% (Brian 2026-12-20)
+                    if (s.WorkHours + 1e-3f < SiteWorkHoursTotal(s)) continue;
+                    s.WeeksDone = s.WeeksTotal;
+                    CompleteSite(s, rtLog);
+                    finished = true;
+                }
+                // Part C: ship fits, repairs and research also run hour by hour in work hours.
+                if (crewWorking)
+                {
+                    if (TickShipFitsHour(rtLog)) finished = true;
+                    else NoteShipFitWaiting(rtLog);
+                    TickRepairsHour(rtLog);
+                    TickResearchHour(rtLog);
+                    TickRegolithBurialWorkHour(rtLog); // HGW-357: regolith burial crews, continuous work hours
+                    TickCampPathWorkHour(rtLog); // HGW-358: camp path crew grades ordered tiles, continuous work hours
+                    CreditRoleExperienceHour(rtLog); // Brian 2026-12-20: substitutes learn the role they cover
+                }
+                else if (HydroJobActive && TickShipFitsHour(rtLog)) finished = true; // HGW-233: hydro fit is a food build
+                if (finished) AssignJobs(null);
+                AnnounceFinishedBuilds();
+            }
+
+            if (hourEnded == 23)
+            {
+                var order = new List<MainGameColonist>(Roster);
+                EatAndWasteDay(order, ref rtWasteProcessed, ref rtDaysOverWaste);
+            }
+            // PK item 44: the old weekly lump now runs continuously (hourly production, the colonist side at midnight).
+            SettleProductionHour();
+            if (hourEnded == 23) { SettleDay(); TickRegolithBurialDay(rtLog); } // HGW-357: daily cosmic-ray dose
+            return finished;
+        }
+
+        /// <summary>One game hour of ice pumping, air making and breathing. Shared by the colony clock and Globe time.</summary>
+        bool TickLifeSupportHour()
+        {
             if (rtWeekRolled) ResetRealtimeWeek();
             rtHours = Math.Min(HoursPerWeek, rtHours + 1);
             bool crewWorking = ColonistsWorking;
@@ -147,53 +200,7 @@ namespace GameDevTV.RTS.MainGame
                     MainGameRadioChatter.OnLowAir(this);
                 }
             }
-
-            bool finished = false;
-            // HGW-233: while the crew is stopped (Satisfaction under the work threshold), emergency survival pads
-            // (food, water, power) and a Hydroponics Rack fit still advance, so a colony can build its way out.
-            if (MainGameWorkday.IsWorkHour(hourEnded + 0.5f) && !OutdoorWorkPaused)
-            {
-                // Idle crew claim waiting pads during the workday too. Before, job assignment only ran at midnight,
-                // placement, or when a build finished, so pads left waiting overnight (or loaded from a save) sat
-                // "Waiting for crew" through the whole workday while builders stood idle.
-                if (Board.Sites.Count > 0) AssignJobs(null);
-                for (int i = Board.Sites.Count - 1; i >= 0; i--)
-                {
-                    var s = Board.Sites[i];
-                    if (!crewWorking && !SiteWorksDuringStrike(s)) continue;
-                    if (!SiteCrewed(s)) continue;
-                    // Part C: one crew-hour per builder on the pad. Dust storm: outdoor builds run at 0.5x (Brian t907u).
-                    s.WorkHours += SiteCrewWorkRate(s) * OutdoorStormBuildMult; // substitutes work at 25% (Brian 2026-12-20)
-                    if (s.WorkHours + 1e-3f < SiteWorkHoursTotal(s)) continue;
-                    s.WeeksDone = s.WeeksTotal;
-                    CompleteSite(s, rtLog);
-                    finished = true;
-                }
-                // Part C: ship fits, repairs and research also run hour by hour in work hours.
-                if (crewWorking)
-                {
-                    if (TickShipFitsHour(rtLog)) finished = true;
-                    else NoteShipFitWaiting(rtLog);
-                    TickRepairsHour(rtLog);
-                    TickResearchHour(rtLog);
-                    TickRegolithBurialWorkHour(rtLog); // HGW-357: regolith burial crews, continuous work hours
-                    TickCampPathWorkHour(rtLog); // HGW-358: camp path crew grades ordered tiles, continuous work hours
-                    CreditRoleExperienceHour(rtLog); // Brian 2026-12-20: substitutes learn the role they cover
-                }
-                else if (HydroJobActive && TickShipFitsHour(rtLog)) finished = true; // HGW-233: hydro fit is a food build
-                if (finished) AssignJobs(null);
-                AnnounceFinishedBuilds();
-            }
-
-            if (hourEnded == 23)
-            {
-                var order = new List<MainGameColonist>(Roster);
-                EatAndWasteDay(order, ref rtWasteProcessed, ref rtDaysOverWaste);
-            }
-            // PK item 44: the old weekly lump now runs continuously (hourly production, the colonist side at midnight).
-            SettleProductionHour();
-            if (hourEnded == 23) { SettleDay(); TickRegolithBurialDay(rtLog); } // HGW-357: daily cosmic-ray dose
-            return finished;
+            return crewWorking;
         }
 
         int rtAnnounced;

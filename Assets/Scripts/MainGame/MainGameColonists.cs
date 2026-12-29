@@ -1293,6 +1293,7 @@ namespace GameDevTV.RTS.MainGame
                         if (c.RestWeeksLeft <= 0) c.TrySetState(ColonistState.Idle, Week);
                         break;
                     case ColonistState.Sick:
+                        if (geoscapeSettling) break; // AdvanceGeoscapeSickness already counts sick recovery on Globe time
                         c.SickWeeksLeft--;
                         if (c.SickWeeksLeft <= 0) c.TrySetState(ColonistState.Idle, Week);
                         break;
