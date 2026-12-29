@@ -185,15 +185,17 @@ namespace GameDevTV.RTS.UI
                 sb.Append($"Ship battery {pct}%");
                 if (bh >= 0) sb.Append($", about {MainGameColony.FormatEventCountdown((float)bh)} left at the current draw");
                 sb.Append('.');
-                if (batteryWarning && !string.IsNullOrEmpty(batteryWhy)) sb.Append(' ').Append(batteryWhy);
+                if (batteryWarning && !string.IsNullOrEmpty(batteryWhy) && !batteryWhy.StartsWith("Ship battery")) sb.Append(' ').Append(batteryWhy);
                 if (col.SolarDarkened) sb.Append(" Dust storm: Solar Arrays make 0 kW until it passes.");
                 var fc = col.BuildPowerForecast();
-                if (fc.Show && !string.IsNullOrEmpty(fc.Detail)) sb.Append(' ').Append(fc.Detail);
+                if (fc.Show && !string.IsNullOrEmpty(fc.Detail) && !fc.Detail.Contains("runs out in about")) sb.Append(' ').Append(fc.Detail);
+                int coming = col.GeneratorKwUnderConstruction();
+                if (coming > 0) sb.Append($" +{coming} kW of generation is being built.");
                 sb.Append("\n\n");
             }
             if (advice != null)
             {
-                if (!string.IsNullOrEmpty(advice.Headline)) sb.Append(advice.Headline.Replace("BEST POWER ROUTING: ", "")).Append("\n\n");
+                if (!string.IsNullOrEmpty(advice.Headline)) sb.Append(advice.Headline.Replace("BEST POWER ROUTING: ", "")).Append("\n");
                 int shown = 0;
                 foreach (var w in advice.Why)
                 {
@@ -215,10 +217,13 @@ namespace GameDevTV.RTS.UI
             if (has)
             {
                 string label = col.BestPowerRouteButtonLabel(routingWindowFocus);
+                bool addsGen = !string.IsNullOrEmpty(label) && label.StartsWith("Apply Best Route: Add ");
                 choices.Add(new ChoiceSpec
                 {
                     Label = (string.IsNullOrEmpty(label) ? "Apply Best Power Route" : label).ToUpperInvariant(),
-                    Caption = "Sends the cord crew to cable idle generators, unpowered buildings and split grids to the grid that needs them.",
+                    Caption = addsGen
+                        ? "Picks up a generator card so you can place it near the grid that is short."
+                        : "Sends the cord crew to cable idle generators, unpowered buildings and split grids to the grid that needs them.",
                     Interactable = true,
                     IsPrimary = true,
                     OnClick = () => RoutingApply(-1)
@@ -237,7 +242,7 @@ namespace GameDevTV.RTS.UI
                     choices.Add(ch);
                 }
                 Gen(MainGameBuildingId.WindTurbine, "Windmill", "Windmill", "BUILD WINDMILL GENERATOR",
-                    "Selects the Windmill card from hand (storm-proof power). Cable it to the grid that needs it.");
+                    "Selects the Windmill card from hand (storm-proof power). Place it near the grid that needs it.");
                 Gen(MainGameBuildingId.Kilopower, "Kilopower", "Kilopower Unit", "DEPLOY KILOPOWER UNIT",
                     "Selects your Kilopower Unit card from ship cargo (storm-proof power).");
                 if (!col.SolarDarkened)
@@ -1459,6 +1464,7 @@ namespace GameDevTV.RTS.UI
             titleText.text = "WATER IS RUNNING LOW";
             siteText.text = MainGameUiText.SanitizeForTmp(siteName);
             float weeks = isPreviewMode || col == null ? 2.5f : col.DrinkingWaterRunwayWeeks();
+            if (!isPreviewMode && col != null && col.NetDrinkingWaterDays() >= 0f) weeks = col.NetDrinkingWaterDays() / 7f;
             string lead = $"Commander, counting the spare ice the crew can melt, there are about {weeks * 7f:0.#} days of drinking water left.\n\n";
             bodyText.text = MainGameUiText.SanitizeForTmp(lead + "Build a Water Ice Aquifer to secure more ice before anyone goes thirsty.");
             statusText.text = MainGameUiText.SanitizeForTmp($"Water: {(col != null ? col.Water : 0)}  ·  Ice: {(col != null ? col.IceStock : 0)}  ·  About {weeks * 7f:0.#} days left");
@@ -1486,16 +1492,21 @@ namespace GameDevTV.RTS.UI
                     int goal = MainGameData.BedsGoal;
                     if (col.MainGameStep <= 2)
                     {
+                        string next = col.MainGameStep == 0 ? "send a Survey Team to find ice."
+                            : !col.AnyPoweredOxygen() ? (col.IsBuiltOrBuilding(MainGameBuildingId.Oxygen)
+                                ? "get the Atmosphere Processor finished and powered."
+                                : "build the Atmosphere Processor and power it.")
+                            : col.MaterialsMineUnderConstruction ? "let the Deep-Core Mining Laser finish."
+                            : "get the Deep-Core Mining Laser cutting.";
                         bodyText.text = MainGameUiText.SanitizeForTmp(lead
-                            + "Water discipline will stretch the stores for now. Keep the colony moving on the objective at the bottom of the screen: "
-                            + "bring the Atmosphere Processor online and get the Deep-Core Mining Laser cutting, so materials keep coming in for everything we build next.");
+                            + "Water discipline will stretch the stores for now. Keep the colony moving on the objective at the bottom of the screen: " + next);
                     }
                     else
                     {
                         bodyText.text = MainGameUiText.SanitizeForTmp(lead
                             + "Water discipline will stretch the stores for now. The shuttle crew is on its way, so keep quarters on schedule: "
                             + $"fit Crew Quarters in the Starship or raise Habitat Domes until {goal} beds are ready ({beds} ready).");
-                        if (beds < goal)
+                        if (beds < goal && !col.BedsBeingAdded())
                         {
                             choices.Add(new ChoiceSpec
                             {
@@ -1512,8 +1523,36 @@ namespace GameDevTV.RTS.UI
                 }
                 else
                 {
-                    bodyText.text = MainGameUiText.SanitizeForTmp(lead
-                        + "Send a Survey Team out toward a yellow ? to locate another subsurface ice deposit. Once the team marks it, a Water Ice Aquifer can be drilled beside it.");
+                    bool surveying = MainGameSurveyMission.Instance != null && MainGameSurveyMission.Instance.IsSearching;
+                    if (col.SecondIceObjectiveFound || col.MainGameStep >= MainGameData.MainGameSteps)
+                    {
+                        bodyText.text = MainGameUiText.SanitizeForTmp(lead
+                            + "Keep every Ice Aquifer powered so spare ice can be melted into water.");
+                    }
+                    else if (surveying)
+                    {
+                        bodyText.text = MainGameUiText.SanitizeForTmp(lead
+                            + "The Survey Team is already out. Once they mark new ice, a Water Ice Aquifer can be drilled beside it.");
+                    }
+                    else
+                    {
+                        bodyText.text = MainGameUiText.SanitizeForTmp(lead
+                            + "Send a Survey Team out toward a yellow ? to locate another subsurface ice deposit. Once the team marks it, a Water Ice Aquifer can be drilled beside it.");
+                        choices.Add(new ChoiceSpec
+                        {
+                            Label = "SEND SURVEY TEAM",
+                            Caption = "Arms the Survey Team: click a yellow ? marker to send them out.",
+                            Interactable = true,
+                            IsPrimary = true,
+                            OnClick = () =>
+                            {
+                                col.CompleteOpenDecisionWindow(deferred: false);
+                                CloseModal(releaseClock: true);
+                                MainGameIceMarkers.Instance?.EnsureMarkersForActiveObjectives();
+                                MainGameHUD.Instance?.BeginDroneScanFromUi();
+                            }
+                        });
+                    }
                 }
             }
             choices.Add(EarlyDeferChoice(col, "KEEP WATCHING FOR NOW", "Closes this warning; it returns later if water keeps falling."));
@@ -1531,10 +1570,18 @@ namespace GameDevTV.RTS.UI
                 "Commander, the Deep-Core crew's ground readings picked up a new subsurface ice signature, and a survey marker (?) is now showing on the ridge.\n\n"
                 + "Our water reserve is running low again. Send a Survey Team toward that marker to confirm the ice, so we can drill another Water Ice Aquifer before anyone goes thirsty.");
             statusText.text = MainGameUiText.SanitizeForTmp($"Water: {(col != null ? col.Water : 0)}  ·  Ice: {(col != null ? col.IceStock : 0)}  ·  About {weeks * 7f:0.#} days left");
+            if (!isPreviewMode && col != null && col.NetDrinkingWaterDays() < 0f)
+            {
+                titleText.text = "NEW ICE SIGNATURE FOUND";
+                bodyText.text = MainGameUiText.SanitizeForTmp(
+                    "Commander, the Deep-Core crew's ground readings picked up a new subsurface ice signature, and a survey marker (?) is now showing on the ridge.\n\n"
+                    + "Our water holds for now, but the shuttle crew is coming. Send a Survey Team toward that marker to confirm the ice, so we can drill another Water Ice Aquifer before they land.");
+                statusText.text = MainGameUiText.SanitizeForTmp($"Water: {col.Water}  ·  Ice: {col.IceStock}  ·  Supply covers today's crew");
+            }
             choices.Add(new ChoiceSpec
             {
                 Label = "SEND SURVEY TEAM",
-                Caption = "Arms the Survey Team: click the new ? marker, then press OK.",
+                Caption = "Arms the Survey Team: click the new ? marker to send them out.",
                 Interactable = true,
                 IsPrimary = true,
                 OnClick = () =>
@@ -1611,7 +1658,8 @@ namespace GameDevTV.RTS.UI
             string countdown = MainGameColony.FormatEventCountdown(entry.deadlineHoursLeft);
             int stormKw = 10, demandKw = 25;
             if (!isPreviewMode && col != null) col.GetStormProofPowerSummary(out stormKw, out demandKw);
-            statusText.text = MainGameUiText.SanitizeForTmp($"Dust storm hits in {countdown}  ·  Storm-proof power: {stormKw} / {demandKw} kW");
+            statusText.text = MainGameUiText.SanitizeForTmp($"Dust storm hits in {countdown}  ·  Storm-proof power: {stormKw} / {demandKw} kW"
+                + (stormKw < demandKw ? $" ({demandKw - stormKw} kW short)" : " (covered)"));
 
             // STRICT RESEARCH LOCK & CARGO CHECK: Kilopower only if actually in cargo & hand. Never unlocks research-locked reactors!
             bool canKilopower = isPreviewMode || (col != null && col.CanStartBuildingCardFromEvent(MainGameBuildingId.Kilopower, "Kilopower", out _));
@@ -1646,7 +1694,9 @@ namespace GameDevTV.RTS.UI
             choices.Add(new ChoiceSpec
             {
                 Label = "RIDE IT OUT ON CURRENT GRID",
-                Caption = "Solar output will collapse; non-essential buildings may lose power.",
+                Caption = stormKw < demandKw
+                    ? $"Your grid will be {demandKw - stormKw} kW short in the storm; buildings may lose power."
+                    : "Your storm-proof power covers the camp.",
                 Interactable = true,
                 IsDeferWarning = true,
                 OnClick = () =>
@@ -1689,13 +1739,14 @@ namespace GameDevTV.RTS.UI
             });
 
             bool hasStarship = isPreviewMode || entry.siteIndex == 0;
+            bool bayFree = isPreviewMode || col == null || col.HasCrewQuartersBayToFit();
             choices.Add(new ChoiceSpec
             {
                 Label = "FIT CREW QUARTERS IN STARSHIP",
-                Caption = hasStarship
-                    ? "Opens Starship interior to fit extra bunks (3 kW each from ship grid)."
-                    : "No Starship at this outpost — build a Modular Habitat Dome.",
-                Interactable = hasStarship,
+                Caption = !hasStarship ? "No Starship at this outpost — build a Modular Habitat Dome."
+                    : !bayFree ? "No Crew Quarters bay is free right now."
+                    : $"Opens Starship interior to fit +{MainGameData.CrewQuartersBunksPerBay} bunks ({MainGameData.CrewQuartersPowerKw} kW from ship grid).",
+                Interactable = hasStarship && bayFree,
                 OnClick = () => OpenStarshipForEvent(col)
             });
 

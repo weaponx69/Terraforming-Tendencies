@@ -185,7 +185,8 @@ namespace GameDevTV.RTS.UI
             }
             if (expandHint != null)
             {
-                bool hintOn = founded < 2;
+                // HGW-407: only once the Pressurized Rover is researched, when a second camp is the next goal.
+                bool hintOn = founded < 2 && c.Research != null && c.Research.IsUnlocked(MainGameResearchId.PressurizedRover);
                 if (expandHint.activeSelf != hintOn) expandHint.SetActive(hintOn);
                 if (hintOn)
                 {

@@ -192,6 +192,22 @@ namespace GameDevTV.RTS.UI
                 }
             }
             if (panel != null && panel.activeSelf != show) panel.SetActive(show);
+            if (show && panel != null)
+            {
+                // HGW-407: sit under the comms panel or the Objective Box instead of behind them.
+                var prt = (RectTransform)panel.transform;
+                var parent = prt.parent as RectTransform;
+                float top = -(MainGameUiLayout.BannerHeight + 16f);
+                if (parent != null)
+                {
+                    if (MainGameObjectiveBoxUI.TryGetVisibleBounds(out Vector3 ob, out _))
+                        top = Mathf.Min(top, parent.InverseTransformPoint(ob).y - parent.rect.yMax - 10f);
+                    if (MainGameFmvCommsUI.TryGetPanelBottom(out Vector3 fb))
+                        top = Mathf.Min(top, parent.InverseTransformPoint(fb).y - parent.rect.yMax - 10f);
+                }
+                if (Mathf.Abs(prt.anchoredPosition.y - top) > 0.01f)
+                    prt.anchoredPosition = new Vector2(prt.anchoredPosition.x, top);
+            }
             if (show && label != null)
             {
                 string t = MainGameUiText.SanitizeForTmp(text);

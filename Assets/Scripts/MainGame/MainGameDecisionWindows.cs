@@ -436,7 +436,8 @@ namespace GameDevTV.RTS.MainGame
             }
 
             // 4. Colonists on the Way: lighter heads-up before corporate shuttle lands when beds < goal.
-            if (ShuttleLandWeek >= 0 && !ShuttleLanded && TotalBeds() < MainGameData.BedsGoal)
+            // HGW-407: wait while beds are being fitted or built, and skip it when those beds cover the goal.
+            if (ShuttleLandWeek >= 0 && !ShuttleLanded && TotalBeds() < MainGameData.BedsGoal && !BedsBeingAdded())
             {
                 float shuttleHours = (float)HoursUntilWeekMark(ShuttleLandWeek);
                 if (shuttleHours > 0.5f && shuttleHours <= 28f * 24f
@@ -577,6 +578,37 @@ namespace GameDevTV.RTS.MainGame
             return DrinkingWaterRunwayWeeks() < EarlyWaterRunwayWeeks;
         }
 
+        /// <summary>HGW-407: days of drinking water left counting what the Command Post and powered aquifers make. -1 = covered.</summary>
+        public float NetDrinkingWaterDays()
+        {
+            int perIce = Math.Max(1, MainGameData.WaterPerIce);
+            int need = Roster.Count * MainGameData.WaterPerColonistPerWeek;
+            int ice = 0;
+            foreach (var t in Board.Tiles)
+                if (t.Building == MainGameBuildingId.Aquifer && !t.Broken && IsPowered(t.Index))
+                    ice += MainGameData.Get(MainGameBuildingId.Aquifer).IceHarvestPerWeek;
+            int spare = Math.Max(0, ice - IceReservedForProcessors());
+            int made = MainGameData.CommandPostWaterPerWeek + spare * perIce;
+            int drain = need - made;
+            if (drain <= 0) return -1f;
+            int drinkable = Water + Math.Max(0, IceStock - IceReservedForProcessors()) * perIce;
+            return drinkable / (float)drain * 7f;
+        }
+
+        /// <summary>HGW-407: the water card only pops when water is really falling and the player can act on it.</summary>
+        public bool WaterWarningCardDue()
+        {
+            if (!EarlyWaterWarningActive()) return false;
+            float days = NetDrinkingWaterDays();
+            if (days < 0f || days >= EarlyWaterRunwayWeeks * 7f) return false;
+            bool urgent = days < 4f;
+            if (AquiferUnderConstruction()) return false;
+            if (MainGameStep == 0) return urgent;
+            if (HasOpenSurveyedAquiferDeposit()) return true;
+            if (SecondIceSurveyOpen && !SecondIceObjectiveFound && MainGameStep < MainGameData.MainGameSteps) return true;
+            return urgent;
+        }
+
         void EvaluateEarlyWarningTriggers()
         {
             int site = ActiveCampIndex;
@@ -600,9 +632,9 @@ namespace GameDevTV.RTS.MainGame
 
             if (EarlyOxygenWarningActive())
                 Offer(MainGameEventCardKind.OxygenWarning, (float)(O2Runway() * 7.0 * 24.0));
-            if (EarlyWaterWarningActive())
-                Offer(MainGameEventCardKind.WaterWarning, DrinkingWaterRunwayWeeks() * 7f * 24f);
             EvaluateWaterReserveSurveyCard(site);
+            if (WaterWarningCardDue() && !HasWindowFor(site, MainGameEventCardKind.WaterReserveSurvey))
+                Offer(MainGameEventCardKind.WaterWarning, NetDrinkingWaterDays() * 24f);
             // HGW-318: only before the hunger crisis card takes over (under 4 days or anyone hungry).
             if (EarlyHydroponicsWarningActive() && !HasWindowFor(site, MainGameEventCardKind.Hunger))
                 Offer(MainGameEventCardKind.HydroponicsWarning, ActiveFoodRunwayDays() * 24f);
@@ -831,7 +863,7 @@ namespace GameDevTV.RTS.MainGame
                 {
                     MainGameEventCardKind.PowerWarning => EarlyPowerWarningActive(out _),
                     MainGameEventCardKind.OxygenWarning => EarlyOxygenWarningActive(),
-                    MainGameEventCardKind.WaterWarning => EarlyWaterWarningActive(),
+                    MainGameEventCardKind.WaterWarning => WaterWarningCardDue(),
                     MainGameEventCardKind.HydroponicsWarning => EarlyHydroponicsWarningActive() && !HasWindowFor(e.siteIndex, MainGameEventCardKind.Hunger),
                     MainGameEventCardKind.WaterReserveSurvey => !SecondIceObjectiveFound && !SecondIceDrill(),
                     _ => false
@@ -845,7 +877,7 @@ namespace GameDevTV.RTS.MainGame
                     MainGameEventCardKind.Hunger => ActiveFoodRunwayDays() < 5.0f || AnyColonistHungry(),
                     MainGameEventCardKind.Sickness => ActiveSickCount() > 0 || (WasteBacklog >= Math.Max(4, Roster.Count) && HasPendingRepairSignoffs(out _)),
                     MainGameEventCardKind.DustStorm => StormLandWeek >= 0 && !DustStormActive && HoursUntilWeekMark(StormLandWeek) > 0f,
-                    MainGameEventCardKind.ColonistsOnTheWay => ShuttleLandWeek >= 0 && !ShuttleLanded && TotalBeds() < MainGameData.BedsGoal,
+                    MainGameEventCardKind.ColonistsOnTheWay => ShuttleLandWeek >= 0 && !ShuttleLanded && TotalBeds() < MainGameData.BedsGoal && !BedsBeingAdded(),
                     _ => false
                 };
             }
@@ -984,7 +1016,7 @@ namespace GameDevTV.RTS.MainGame
             if (e.Kind != MainGameEventCardKind.ScientificDiscovery && e.Kind != MainGameEventCardKind.Breakdown
                 && e.Kind != MainGameEventCardKind.CampTrouble)
             {
-                float cd = ActionCooldownHours;
+                float cd = e.Kind == MainGameEventCardKind.ColonistsOnTheWay ? 48f : ActionCooldownHours;
                 if (deferred)
                 {
                     cd = e.Kind switch
@@ -1212,6 +1244,16 @@ namespace GameDevTV.RTS.MainGame
                 int use = MainGameData.PowerLoadKw(t.Building);
                 if (use > 0) demandKw += use;
             }
+            // HGW-407: count ship rooms and everything still being built, so the storm check matches the real load.
+            foreach (var s in Board.Sites)
+            {
+                if (s == null) continue;
+                if (s.Id == MainGameBuildingId.Kilopower) stormProofKw += MainGameData.KilopowerPowerOutput;
+                else if (s.Id == MainGameBuildingId.WindTurbine) stormProofKw += Math.Max(1, MainGameData.Get(MainGameBuildingId.WindTurbine).PowerOutput);
+                int use = MainGameData.PowerLoadKw(s.Id);
+                if (use > 0) demandKw += use;
+            }
+            if (ShipTile() >= 0) demandKw += ShipRoomsKw() + ShipRoomsKwPending();
             if (demandKw <= 0) demandKw = 10;
         }
 

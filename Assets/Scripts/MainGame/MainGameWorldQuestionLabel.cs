@@ -147,6 +147,9 @@ namespace GameDevTV.RTS.MainGame
             var canvas = GetComponent<Canvas>();
             if (canvas != null && canvas.worldCamera == null)
                 canvas.worldCamera = cam;
+            // HGW-407: outdoor ? markers stay hidden while the Starship cutaway is open.
+            bool showLabel = !GameDevTV.RTS.UI.MainGameShipView3D.IsOpen;
+            if (canvas != null && canvas.enabled != showLabel) canvas.enabled = showLabel;
 
             if (!hasBaseLocalPos)
             {

@@ -186,6 +186,7 @@ namespace GameDevTV.RTS.UI
             bool show = c != null && c.TerraformChapterActive && !c.ContractCancelled
                 && !MainMenuUI.IsOpen && !PauseMenuUI.IsOpen && !GameOverUI.AnyVisible
                 && !MainGameMilestoneCutsceneUI.IsOpen
+                && !MainGameDecisionWindowUI.IsOpen && !MainGameWarmingPlanUI.IsOpen
                 && !MainGameShipView3D.IsOpen && !MainGameStarshipInteriorUI.IsOpen;
             if (box.activeSelf != show) box.SetActive(show);
             if (!show) return;
@@ -309,9 +310,10 @@ namespace GameDevTV.RTS.UI
             m.ActivePhase = Mathf.Clamp(t.Phase, 0, 2);
 
             int mats = c.GetStock(MainGameResourceId.Minerals);
-            int cost = t.NeedsMaterials ? MainGameData.MineralCost(t.Building) : 0;
+            int cost = t.NeedsMaterials ? c.PlacementCost(t.Building) : 0;
             bool shortMats = t.NeedsMaterials && cost > 0 && mats < cost;
-            string goal = t.NeedsMaterials && cost > 0 ? $"{t.Name} ({mats}/{cost} Mat)" : t.Name;
+            string goal = t.NeedsMaterials && cost > 0 ? $"{t.Name} ({mats}/{cost} Mat)"
+                : t.NeedsMaterials && c.ShipCargoLeft(t.Building) > 0 ? $"{t.Name} (free from ship cargo)" : t.Name;
             if (!string.IsNullOrEmpty(t.Plain)) goal = t.Plain;
 
             var map = MainGamePlanetMapUI.Instance;
@@ -406,7 +408,7 @@ namespace GameDevTV.RTS.UI
             m.Phases[1] = "Start Warming";
             m.Phases[2] = "Grow Colony";
             bool waste = BuiltOrQueued(c, MainGameBuildingId.WasteRecycler);
-            bool lab = c.ScienceLabCount > 0 || BuiltOrQueued(c, MainGameBuildingId.ScienceLab);
+            bool lab = c.ScienceLabCount > 0 || c.CountStanding(MainGameBuildingId.ScienceLab) > 0;
             bool regolith = BuiltOrQueued(c, MainGameBuildingId.RegolithProcessor);
             bool ghg = c.ActiveGhgFactoryCount > 0 || c.GhgFactoryBuiltCount > 0 || c.GhgFactorySitesCount > 0;
             long pop = Math.Max(c.PlanetaryPopulation, c.Colonists);
@@ -418,8 +420,8 @@ namespace GameDevTV.RTS.UI
             if (!waste) return BuildTask(0, "Build Waste Recycler", "Waste Recycler", MainGameBuildingId.WasteRecycler);
             if (!lab)
             {
-                if (c.IsUnderConstruction(MainGameBuildingId.ScienceLab))
-                    return new Task { Phase = 0, Name = "Science Lab is being built", Plain = "Science Lab is being built" };
+                if (c.CountSitesOf(MainGameBuildingId.ScienceLab) > 0)
+                    return new Task { Phase = 0, Name = "Science Lab is being built", Plain = "Science Lab is being built — advance time on the Globe", GlobeGoal = true };
                 return BuildTask(0, "Build Science Lab", "Science Lab", MainGameBuildingId.ScienceLab);
             }
             if (!regolith)

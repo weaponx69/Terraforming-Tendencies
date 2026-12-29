@@ -202,6 +202,8 @@ namespace GameDevTV.RTS.UI
                 powerSituationDismissed = false;
             if (powerSituationDismissed || powerSituationShown) return;
             if (MainGameDecisionWindowUI.IsOpen) return; // wait for the open situation window to close
+            // HGW-407: hold the popup while a generator being built or cabled will cover the shortfall.
+            if (col.PowerFixAlreadyUnderway()) return;
             MainGameDecisionWindowUI.OpenBestPowerRouting(-1, autoPopup: true);
             powerSituationShown = MainGameDecisionWindowUI.IsOpen;
         }

@@ -1037,8 +1037,8 @@ namespace GameDevTV.RTS.MainGame
             int day = Mathf.Clamp(Mathf.FloorToInt(DaysElapsed * MainGameWorkday.WorkHoursPerShift) + 1, 1, total);
             switch (brk)
             {
-                case BreakPhase.GoingAboard: return "Survey Team heading back to the ship for the break";
-                case BreakPhase.Aboard: return "Survey Team aboard the ship for the break — they head back out when work starts";
+                case BreakPhase.GoingAboard: return "Survey Team heading back to the ship until the next work hours";
+                case BreakPhase.Aboard: return "Survey Team resting aboard the ship — they head back out when work hours resume";
                 case BreakPhase.ComingBack: return "Survey Team heading back out to finish the scan";
             }
             var phase = CurrentPhase(out int k);

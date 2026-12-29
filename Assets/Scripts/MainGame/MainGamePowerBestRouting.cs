@@ -115,13 +115,15 @@ namespace GameDevTV.RTS.MainGame
                 a.Why.Add("Dust storm: the Starship battery (up to 100 kW) is offline and Solar Arrays make 0 kW until it passes, so a grid that leaned on the battery comes up short.");
             foreach (var g in deficit)
             {
-                int avail = GridAvailKw(g);
+                // HGW-407: show generator supply; the ship battery only covers the gap for a while.
+                int avail = g.GeneratorKw;
                 var names = new List<string>();
                 foreach (int i in UnpoweredLoads(g)) names.Add(BuildingNameOn(i) + " " + LoadKwFor(Board.At(i).Building) + " kW");
                 if (ShipRoomsShort(g)) names.Add("ship rooms " + ShipRoomsKw() + " kW");
                 string gap = g.WantedKw > avail ? $"{g.WantedKw - avail} kW short" : "too little left for the next load";
-                a.Why.Add($"<b>{name[g]}</b>: {avail} kW supply vs {g.WantedKw} kW demand ({gap}). {(names.Count > 0 ? "No power: " + string.Join(", ", names) + ". " : "")}"
-                    + "Every source on one grid feeds one shared pool, so cabling a building to more of them adds no kW.");
+                if (g.HasShip && ShipBatteryOnline && g.WantedKw > avail) gap += ", covered by the battery for now";
+                a.Why.Add($"<b>{name[g]}</b>: {avail} kW from generators vs {g.WantedKw} kW demand ({gap}). {(names.Count > 0 ? "No power: " + string.Join(", ", names) + ". " : "")}"
+                    + "Add a generator to this grid to cover it.");
             }
             foreach (var s in surplus)
                 a.Why.Add(s.g.Consumers.Count == 0 && !s.g.HasShip

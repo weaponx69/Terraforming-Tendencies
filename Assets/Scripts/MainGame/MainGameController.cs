@@ -210,6 +210,19 @@ namespace GameDevTV.RTS.MainGame
         }
 
         float nextHandAuditTime;
+        int lastHandUnlockSig;
+
+        int HandUnlockSignature()
+        {
+            unchecked
+            {
+                int h = Colony.MainGameStep * 31 + Colony.Unlocked.Count;
+                h = h * 31 + Colony.KnownResources.Count;
+                h = h * 31 + (Colony.SecondIceObjectiveFound ? 1 : 0);
+                h = h * 31 + (Colony.HasSurveyedMineralsDeposit() ? 1 : 0);
+                return h;
+            }
+        }
 
         void TrySeedHand()
         {
@@ -220,6 +233,15 @@ namespace GameDevTV.RTS.MainGame
             {
                 if (Time.unscaledTime < nextHandAuditTime) return;
                 nextHandAuditTime = Time.unscaledTime + 0.5f;
+                // HGW-407: a find made mid-survey (ice, Minerals) seats its card right away instead of at the next refresh.
+                int sig = HandUnlockSignature();
+                if (sig != lastHandUnlockSig)
+                {
+                    lastHandUnlockSig = sig;
+                    RefreshHandUnlocks();
+                    lastHandUnlockSig = HandUnlockSignature();
+                    return;
+                }
                 if (!HandLooksWrongForMainGame()) return;
                 // Wrong hand usually means Acts deck wiring caught up once — not every frame.
                 if (Time.frameCount == lastHandWrongFrame) return;

@@ -126,6 +126,7 @@ namespace GameDevTV.RTS.UI
             }
 
             var col = MainGameController.Instance.Colony;
+            LayoutPanel();
             if (activeSince < 0f) activeSince = Time.unscaledTime;
             if (col != seenColony) { seenColony = col; nextPoll = 0f; }
 
@@ -148,7 +149,8 @@ namespace GameDevTV.RTS.UI
 
             if (current == null)
             {
-                if (queue.Count > 0) Begin(queue.Dequeue());
+                // HGW-407: wait for a cutscene to close before the comms panel starts.
+                if (queue.Count > 0 && !MainGameMilestoneCutsceneUI.IsOpen) Begin(queue.Dequeue());
                 return;
             }
 
@@ -159,6 +161,29 @@ namespace GameDevTV.RTS.UI
             if (endAt > 0f && Time.unscaledTime >= endAt) Finish();
             ApplyVolume(); // follows the pause-menu SFX slider while a clip plays
             if (liveDot != null) liveDot.alpha = 0.45f + 0.55f * Mathf.Abs(Mathf.Sin(Time.unscaledTime * 3f));
+        }
+
+        /// <summary>HGW-407: stack the comms panel under the Objective Box.</summary>
+        void LayoutPanel()
+        {
+            if (panelRt == null) return;
+            float def = -(MainGameUiLayout.BannerHeight + 14f);
+            float top = def;
+            var parent = panelRt.parent as RectTransform;
+            if (parent != null && MainGameObjectiveBoxUI.TryGetVisibleBounds(out Vector3 bl, out _))
+                top = Mathf.Min(def, parent.InverseTransformPoint(bl).y - parent.rect.yMax - 12f);
+            if (Mathf.Abs(panelRt.anchoredPosition.y - top) > 0.01f)
+                panelRt.anchoredPosition = new Vector2(panelRt.anchoredPosition.x, top);
+        }
+
+        public static bool TryGetPanelBottom(out Vector3 bottomLeft)
+        {
+            bottomLeft = Vector3.zero;
+            if (!IsPanelVisible) return false;
+            var corners = new Vector3[4];
+            Instance.panelRt.GetWorldCorners(corners);
+            bottomLeft = corners[0];
+            return true;
         }
 
         // ── Triggers (read-only polling of colony state) ─────────────────
@@ -200,7 +225,8 @@ namespace GameDevTV.RTS.UI
                     return MainGameEarthDependence.EarthNeedCount(col) == 0;
                 // PK item 52: the Terraforming chapter starts after Earth Independence / Keep Playing.
                 case MainGameFmvBriefingData.WarmingMars:
-                    return col.TerraformChapterActive;
+                    // HGW-407: play once the Science Lab stands, so it doesn't talk over the Waste Recycler / Science Lab steps.
+                    return col.TerraformChapterActive && (col.ScienceLabCount > 0 || col.CurrentEra != MarsEra.FrontierLanding);
             }
             return false;
         }

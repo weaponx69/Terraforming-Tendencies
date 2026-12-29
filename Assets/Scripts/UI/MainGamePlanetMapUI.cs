@@ -2335,7 +2335,8 @@ namespace GameDevTV.RTS.UI
                 selected = evt.SectorIndex;
                 if (Colony.PlanetSectors[selected].Founded)
                 {
-                    GoToCamp();
+                    if (selected == Colony.ActiveCampIndex) Close();
+                    else GoToCamp();
                     return;
                 }
             }

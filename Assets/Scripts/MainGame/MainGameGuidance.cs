@@ -51,6 +51,9 @@ namespace GameDevTV.RTS.MainGame
             // Always lead with the single next prologue step, in the same words as the objective.
             string objective = colony.ObjectiveText(out suggest, out wantDrone);
             if (string.IsNullOrEmpty(objective)) return "";
+            // HGW-407: early Age I says the same next step as the Objective Box.
+            string ageOne = AgeOneLead(colony);
+            if (!string.IsNullOrEmpty(ageOne)) objective = ageOne;
             string lead = objective.StartsWith("DO THIS:", StringComparison.Ordinal)
                 ? objective
                 : "DO THIS: " + objective;
@@ -66,6 +69,10 @@ namespace GameDevTV.RTS.MainGame
 
             // Brian 2026-12-16 (t731u): day-1 Kilopower deploy + Starship hookup, in the top hint too.
             // Skip appending if power guidance already includes a Connect Power instruction so we never duplicate it.
+            string ahead = colony.PowerAheadLine();
+            if (!string.IsNullOrEmpty(ahead))
+                extra += (extra.Contains("POWER: ") ? " " : " POWER: ") + ahead;
+
             string kilo = KilopowerDayOneLine(colony);
             if (!string.IsNullOrEmpty(kilo) && !extra.Contains("Connect Power"))
             {
@@ -117,14 +124,32 @@ namespace GameDevTV.RTS.MainGame
             if (colony.MainGameStep >= MainGameData.MainGameSteps) return "";
             if (colony.KilopowerOnShipGrid()) return "";
             if (colony.CountFinished(MainGameBuildingId.Kilopower) > 0)
+            {
+                if (colony.CableWorkPendingFor(MainGameBuildingId.Kilopower) || colony.CableWorkPending(colony.ShipTile()))
+                    return "POWER: The cord crew is cabling the Kilopower to the Starship.";
                 return "POWER: Right-click the Starship and choose Connect Power to cable it to the Kilopower.";
+            }
             foreach (var s in colony.Board.Sites)
                 if (s.Id == MainGameBuildingId.Kilopower)
                     return "POWER: The Kilopower is being set up (" + MainGameData.BuildTimeText(MainGameBuildingId.Kilopower)
-                        + "). Once it is online, right-click the Starship and choose Connect Power to cable it to the Kilopower.";
+                        + "). Once it is online, the cord crew cables it to the Starship.";
             if (!colony.KilopowerInCargo) return "";
             return "POWER: Day 1, deploy the Kilopower Unit from the cargo hold near the ship (at least 4 tiles from the ship and homes). "
-                + "Once it is online, right-click the Starship and choose Connect Power to cable it to the Kilopower.";
+                + "Once it is online, the cord crew cables it to the Starship.";
+        }
+
+        /// <summary>HGW-407: the early Age I next step, matching the Objective Box order. "" once the lab is finished.</summary>
+        public static string AgeOneLead(MainGameColony colony)
+        {
+            if (colony == null || !colony.TerraformChapterActive || colony.ContractCancelled) return "";
+            if (colony.CurrentEra != MarsEra.FrontierLanding || colony.ActiveCampIndex != 0) return "";
+            if (!colony.IsBuiltOrBuilding(MainGameBuildingId.WasteRecycler))
+                return $"Build a Waste Recycler ({colony.BuildCostNote(MainGameBuildingId.WasteRecycler)}) to stabilize the camp.";
+            if (colony.ScienceLabCount > 0) return "";
+            if (colony.CountSitesOf(MainGameBuildingId.ScienceLab) > 0)
+                return "The Science Lab is being built. Advance time on the Globe (M) so the crew finishes it.";
+            if (colony.CountStanding(MainGameBuildingId.ScienceLab) > 0) return "";
+            return $"Build a Science Lab ({colony.BuildCostNote(MainGameBuildingId.ScienceLab)}) to start research.";
         }
 
         /// <summary>Ship fit-out with nobody on it: say why in the GUIDE box.</summary>
@@ -147,7 +172,7 @@ namespace GameDevTV.RTS.MainGame
             if (colony == null) return "";
             return colony.MainGameStep switch
             {
-                0 => "FIND ICE FIRST — reveal ice on the map (Survey Team, click a yellow ?, then OK, then unpause).",
+                0 => "FIND ICE FIRST — reveal ice on the map (Survey Team, click a yellow ?, then unpause).",
                 1 => "Finish an Ice Aquifer that can reach ice.",
                 2 => colony.AsksForMaterialsMine()
                     ? "Deep-Core Mining Laser finished on a surveyed Minerals pad."
@@ -224,7 +249,7 @@ namespace GameDevTV.RTS.MainGame
             // HGW-195: the card header already reads "Mara Voss / FIRST: FIND ICE"; don't repeat it in the body.
             return
                 "No ice means no water and no air. The Atmosphere Processor and Ice Aquifer cards stay locked until you find ice.\n\n"
-                + "Play Survey Team, click a yellow ?, press the green [OK], then unpause (Space or 1x) so the search can run. "
+                + "Play Survey Team, click a yellow ?, then unpause (Space or 1x) so the search can run. "
                 + "For food: Click the Starship to open it, then click a glowing Hydroponics bay. Extra bunks are fitted the same way, not from these cards.";
         }
 

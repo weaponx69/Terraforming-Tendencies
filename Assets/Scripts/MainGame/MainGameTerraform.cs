@@ -198,7 +198,7 @@ namespace GameDevTV.RTS.MainGame
         public string TerraformObjectiveText()
         {
             if (!TerraformChapterActive)
-                return "MainGame complete";
+                return "Prologue complete";
             if (TerraformMilestone >= MainGameWorksData.Goals.Length)
                 return $"Mars is a living planet (Year {Year}). Keep playing as long as you like.";
             // Brian 2026-12-20 (t1400u/t1401u): each outpost shows the steps for its own job from PK "How multiple camps fit".

@@ -398,10 +398,8 @@ namespace GameDevTV.RTS.UI
             {
                 // Brian t651u: the hold sits under the lower deck slab, so look at it side-on and low, in the clear area above the bottom bar.
                 // Close on the bunk rooms when one is selected / is what the prompt points at; otherwise wide enough to keep Hydroponics in shot.
-                int bay = SelectedBay;
-                if (bay < 0) StarshipBayActions.Prompt(Colony, out bay);
-                bool bunks = bay >= 0 && StarshipBayMap3D.IsHoldBay(bay) && StarshipBayMap3D.TryGet(bay, out var hz) && hz.X0 >= -6f;
-                float fx = bunks ? HoldCloseX : HoldFrameX, zoom = bunks ? HoldCloseZoom : HoldFrameZoom, mid = bunks ? 1.5f : -3.75f;
+                // HGW-407: the bunk close-up cropped the hull and left empty ground, so the lower deck always uses the wide view.
+                float fx = HoldFrameX, zoom = HoldFrameZoom, mid = -3.75f;
                 // The crew lift cage stands on one side of the hull and would hide the middle bunk room, so look from the other side.
                 Vector3 across = me.transform.TransformDirection(Vector3.forward);
                 var cage = GameObject.Find(StarshipCommandPostMesh.CrewLiftCageName);
@@ -439,7 +437,7 @@ namespace GameDevTV.RTS.UI
 
         // HGW-407 (Brian 2026-12-29): the old 5 degree side-on hold view looked into the dark hull side / past the HESCO
         // barriers, so the lower deck read as a dark wall with floating buttons. Look down into the open cutaway instead.
-        const float HoldFrameX = -5.5f, HoldFrameY = 0.3f, HoldFrameZoom = 96f, HoldFrameElevationDeg = 38f, HoldCloseX = 2.5f, HoldCloseZoom = 56f;
+        const float HoldFrameX = -5.5f, HoldFrameY = 0.3f, HoldFrameZoom = 96f, HoldFrameElevationDeg = 38f;
 
         void LateUpdate() => TickInsideCamera();
 
@@ -576,10 +574,25 @@ namespace GameDevTV.RTS.UI
         /// close together; nudge overlapping badges apart sideways, then stack any that still overlap.</summary>
         void SeparateBadges()
         {
-            const float gap = 8f;
+            const float gap = 12f;
             shownBadges.Sort((a, b) => a.anchoredPosition.x.CompareTo(b.anchoredPosition.x));
             float halfW = canvasRt.rect.width * 0.5f;
-            for (int pass = 0; pass < 3; pass++)
+            // HGW-407: a tight row of bays staggers every other badge one row up so labels never run together.
+            int row = 0;
+            for (int i = 1; i < shownBadges.Count; i++)
+            {
+                var prev = shownBadges[i - 1]; var cur = shownBadges[i];
+                float need = (prev.rect.width + cur.rect.width) * 0.5f + gap;
+                Vector2 pp = prev.anchoredPosition, cp = cur.anchoredPosition;
+                float prevBase = row == 1 ? pp.y - (cur.rect.height + 6f) : pp.y;
+                if (cp.x - pp.x < need && Mathf.Abs(cp.y - prevBase) < cur.rect.height + 6f)
+                {
+                    row = 1 - row;
+                    cur.anchoredPosition = new Vector2(cp.x, prevBase + (row == 1 ? cur.rect.height + 6f : 0f));
+                }
+                else row = 0;
+            }
+            for (int pass = 0; pass < 6; pass++)
             for (int i = 0; i < shownBadges.Count; i++)
                 for (int j = i + 1; j < shownBadges.Count; j++)
                 {
@@ -628,6 +641,16 @@ namespace GameDevTV.RTS.UI
             if (allBg == null) return;
             allBg.color = View == DeckView.AllDecks ? Orange : CardNavy;
             lowerBg.color = View == DeckView.LowerAndHold ? Orange : CardNavy;
+            RefreshPrompt();
+        }
+
+        void RefreshPrompt()
+        {
+            if (promptText == null) return;
+            string prompt = StarshipBayActions.Prompt(Colony, out promptBay);
+            if (promptBay >= 0 && View == DeckView.AllDecks && StarshipBayMap3D.TryGet(promptBay, out var pz) && pz.Level != 1)
+                prompt = prompt.Replace("click the glowing bay", "open LOWER DECK & HOLD").Replace("click the rack", "open LOWER DECK & HOLD");
+            promptText.text = promptBay >= 0 ? "<color=#3DF08C>></color> " + prompt : prompt;
         }
 
         /// <summary>Current prompt line (tests / diagnostics).</summary>
@@ -638,8 +661,7 @@ namespace GameDevTV.RTS.UI
         {
             if (title == null) return;
             var colony = Colony;
-            string prompt = StarshipBayActions.Prompt(colony, out promptBay);
-            promptText.text = promptBay >= 0 ? "<color=#3DF08C>></color> " + prompt : prompt;
+            RefreshPrompt();
             int index = SelectedBay;
             cardRt.gameObject.SetActive(index >= 0);
             if (index < 0) return;

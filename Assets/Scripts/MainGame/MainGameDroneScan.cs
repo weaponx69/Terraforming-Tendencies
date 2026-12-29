@@ -177,9 +177,9 @@ namespace GameDevTV.RTS.MainGame
             var colony = MainGameController.Instance?.Colony;
             float dayCost = colony?.Research?.SurveyOverageDaysPerHex() ?? 1f;
             ShowHint(
-                $"Survey Team ready — click a yellow ? (near the on-screen icon if a hill blocks the ray), then paint from camp " +
-                $"({maxPaintTiles} included; extra hexes cost {dayCost:0.##} colony day{(dayCost == 1f ? "" : "s")} each). Play Orbital Scan to find or pan to a target. " +
-                $"~{missionDays} colony days to search a {maxPaintTiles}-hex trail (scales with your path after [OK]).");
+                "Survey Team ready — click a yellow ? to send the team out (near the on-screen icon if a hill blocks the ray). " +
+                $"Up to {maxPaintTiles} hexes are included; extra hexes cost {dayCost:0.##} colony day{(dayCost == 1f ? "" : "s")} each." +
+                (colony != null && colony.WantsOrbitalScanCard() ? " Play Orbital Scan to find or pan to a target." : ""));
         }
 
         /// <summary>Enter paint mode with the card's tile budget and day cost (playtests / legacy).</summary>

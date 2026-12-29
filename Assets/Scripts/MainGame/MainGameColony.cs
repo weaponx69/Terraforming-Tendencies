@@ -586,7 +586,7 @@ namespace GameDevTV.RTS.MainGame
             }
             if (!ignoreUnlock && !Unlocked.Contains(id))
             {
-                reason = "Not yet: finish the objective at the top first";
+                reason = "Not yet: finish the objective at the bottom of the screen first";
                 return false;
             }
             // Refuse only when no one in the colony could ever staff this job; busy crews just mean the pad waits.
@@ -972,7 +972,7 @@ namespace GameDevTV.RTS.MainGame
             {
                 case 0:
                     wantDrone = true;
-                    return "FIND ICE FIRST: play Survey Team, click a yellow ?, then [OK] and unpause (Space or 1x) so the search runs"
+                    return "FIND ICE FIRST: play Survey Team, click a yellow ? and unpause (Space or 1x) so the search runs"
                         + $" (on foot: {MainGameSurveyMission.TripSummary(MainGameSurveyMission.DefaultTileBudget)})."
                         + (WantsOrbitalScanCard() ? " Orbital Scan points to the nearest ice." : "");
                 case 1:
@@ -998,7 +998,7 @@ namespace GameDevTV.RTS.MainGame
                         if (!HasSurveyedMineralsDeposit())
                         {
                             wantDrone = true;
-                            return "Find the Minerals deposit: play Survey Team, click a yellow ?, then [OK]. Then place a Deep-Core Mining Laser on that pad.";
+                            return "Find the Minerals deposit: play Survey Team, click a yellow ?. Then place a Deep-Core Mining Laser on that pad.";
                         }
                         return $"Build a Deep-Core Mining Laser on the Minerals pad ({MainGameData.MineMineralCost} materials, then about +{MainGameColony.PerDay(MainGameData.MineHarvestPerWeek)} materials a day).";
                     }
@@ -1006,7 +1006,7 @@ namespace GameDevTV.RTS.MainGame
                     if (CountFinished(MainGameBuildingId.Oxygen) == 0 && IsUnderConstruction(MainGameBuildingId.Oxygen))
                     {
                         suggestBuild = MainGameBuildingId.None;
-                        return "The Atmosphere Processor is being built. Let time run (hold Space to speed it up), then hook it up to power.";
+                        return "The Atmosphere Processor is being built. Let time run (hold Space to speed it up); the cord crew cables it once it is finished.";
                     }
                     if (CountFinished(MainGameBuildingId.Oxygen) > 0 && !AnyPoweredOxygen())
                     {
@@ -1015,6 +1015,8 @@ namespace GameDevTV.RTS.MainGame
                         // Tell the player to bring the Kilopower online (Brian 2026-12-23).
                         string kiloHint = AtmosphereProcessorCabledBatteryEmptyHint();
                         if (kiloHint != null) return kiloHint;
+                        if (CableWorkPendingFor(MainGameBuildingId.Oxygen))
+                            return "The cord crew is cabling the Atmosphere Processor. Let time run so it gets power.";
                         return "Hook the Atmosphere Processor up to power: right-click it and choose Connect Power (a crew lays cable from the Starship).";
                     }
                     return $"Build Atmosphere Processor ({BuildCostNote(MainGameBuildingId.Oxygen)}, {MainGameData.BuildTimeText(MainGameBuildingId.Oxygen)})";
@@ -1053,13 +1055,13 @@ namespace GameDevTV.RTS.MainGame
                             return StormPowerObjective(out suggestBuild);
                         }
                         if (IsSecondAquiferUnderConstruction())
-                            return "One aquifer is online; the second is still building — run 2x/4x until the pad finishes.";
+                            return "One aquifer is online; the second is still building — run 10x/100x/1000x until the pad finishes.";
                         return "Storm power ready — let time run to begin the dust storm countdown.";
                     }
                     if (!SecondIceObjectiveFound)
                     {
                         wantDrone = true;
-                        return "Find more ice: play Survey Team, click a yellow ?, then [OK]";
+                        return "Find more ice: play Survey Team, click a yellow ?";
                     }
                     suggestBuild = MainGameBuildingId.Aquifer;
                     return "Build a second Ice Aquifer on a lit pad by the new ice (not the first deposit).";
@@ -1067,6 +1069,9 @@ namespace GameDevTV.RTS.MainGame
                 case 5:
                 {
                     if (PowerBesideOxygen())
+                        if (DustStormActive) return "Dust storm in progress: keep the Atmosphere Processor powered and AIR above 0";
+                        if (StormLandWeek >= 0 && HoursUntilWeekMark(StormLandWeek) > 0)
+                            return $"Dust storm in {SpanText(HoursUntilWeekMark(StormLandWeek))}: store oxygen and keep the Atmosphere Processor powered";
                         return "Store oxygen and ride out the dust storm";
                     int windCost = MainGameData.MineralCost(MainGameBuildingId.WindTurbine);
                     int solarCost = MainGameData.MineralCost(MainGameBuildingId.Solar);
@@ -1095,7 +1100,7 @@ namespace GameDevTV.RTS.MainGame
                     return "Place a Windmill or Solar Array anywhere and cable it to the Atmosphere Processor: right-click the processor, then Connect Power or Link to another grid (only wind works in the dust storm)";
                 }
                 default:
-                    return TerraformChapterActive ? TerraformObjectiveText() : "MainGame complete";
+                    return TerraformChapterActive ? TerraformObjectiveText() : "Prologue complete";
             }
         }
 
@@ -1348,7 +1353,7 @@ namespace GameDevTV.RTS.MainGame
             {
                 sb.AppendLine(TerraformChapterActive
                     ? "The contract is held. Terraforming is underway."
-                    : "MainGame complete. The contract is held.");
+                    : "Prologue complete. The contract is held.");
             }
             else
             {
@@ -1808,7 +1813,7 @@ namespace GameDevTV.RTS.MainGame
         public bool ExtraAquiferCardHidden() =>
             (FinishedAquiferCount() > 0 || AquiferUnderConstruction() || AnyAquiferTile()) && !HasOpenSurveyedAquiferDeposit();
 
-        public const string ExtraAquiferHeldReason = "Not yet: finish the objective at the top first";
+        public const string ExtraAquiferHeldReason = "Not yet: finish the objective at the bottom of the screen first";
 
         /// <summary>HGW-318: a Water Ice Aquifer is under construction anywhere on the board.</summary>
         public bool AquiferUnderConstruction()
@@ -1907,7 +1912,7 @@ namespace GameDevTV.RTS.MainGame
             if (MainGameStep >= MainGameData.MainGameSteps && !TerraformChapterActive)
             {
                 Week++;
-                log.Add("MainGame complete");
+                log.Add("Prologue complete");
                 return log;
             }
 

@@ -344,6 +344,8 @@ namespace GameDevTV.RTS.UI
                                 return IsTimePaused() ? TimeBar("Hold bar for Kilopower") : default;
                             return WorldBldg(MainGameBuildingId.CommandPost, "Right-click Ship: Connect Power");
                         }
+                        if (c.CableWorkPendingFor(MainGameBuildingId.Oxygen))
+                            return IsTimePaused() ? TimeBar("Hold bar to cable Processor") : default;
                         return WorldBldg(MainGameBuildingId.Oxygen, "Right-click: Connect Power");
                     }
                     if (!c.HasFinishedMaterialsMine())
@@ -508,6 +510,9 @@ namespace GameDevTV.RTS.UI
             if (c.CurrentEra != MarsEra.FrontierLanding) return default;
             var r = c.Research;
 
+            // HGW-407: same order as the Objective Box (Waste Recycler, then Science Lab).
+            if (c.ActiveCampIndex == 0 && !BuiltOrQueued(c, MainGameBuildingId.WasteRecycler))
+                return AffordOrMaterialsGuide(c, Card("Waste Recycler"), MainGameBuildingId.WasteRecycler, "Waste Recycler");
             if (!BuiltOrQueued(c, MainGameBuildingId.ScienceLab))
                 return AffordOrMaterialsGuide(c, Card("Science Lab"), MainGameBuildingId.ScienceLab, "Science Lab");
 
@@ -567,7 +572,7 @@ namespace GameDevTV.RTS.UI
         // Guide them to Materials first, then switch back the instant Materials >= cost.
         static Target AffordOrMaterialsGuide(MainGameColony c, Target build, MainGameBuildingId id, string goalName)
         {
-            int cost = MainGameData.MineralCost(id);
+            int cost = c.PlacementCost(id);
             if (cost <= 0 || c.GetStock(MainGameResourceId.Minerals) >= cost) return build;
             return MaterialsGuide(c, goalName, cost);
         }
@@ -652,8 +657,10 @@ namespace GameDevTV.RTS.UI
             if (t.Kind == Kind.SurveyMark)
             {
                 if (MainGameIceMarkers.Instance == null
-                    || !MainGameIceMarkers.Instance.TryGetNearestSurveyBoardTile(out _, out Vector3 w)) return;
-                if (!ProjectWorldToSafeScreen(w + Vector3.up * 4.5f, out var sp)) return;
+                    || !MainGameIceMarkers.Instance.TryGetNearestSurveyBoardTile(out int markTile, out Vector3 w)) return;
+                // HGW-407: frame the ? itself, not the ground under it.
+                Vector3 at = MainGameIceMarkers.Instance.TryGetSurveyMarkGlyphWorld(markTile, out Vector3 glyph) ? glyph : w + Vector3.up * 4.5f;
+                if (!ProjectWorldToSafeScreen(at, out var sp)) return;
                 worldTarget = true;
                 worldTargetScreen = sp;
                 cue = string.IsNullOrEmpty(t.CustomCue) ? "Click yellow ? to survey" : t.CustomCue;

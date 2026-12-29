@@ -219,9 +219,9 @@ namespace GameDevTV.RTS.MainGame
             string dir = Compass(delta);
             float rise = ice.y - camp.y;
             string elev = rise > 1.5f
-                ? $" It sits about {rise:F0}m higher — paint up the slope; [OK] follows your last hex."
+                ? $" It sits about {rise:F0}m higher up the slope."
                 : rise < -1.5f
-                    ? $" It is lower in the valley — paint downhill toward the ?."
+                    ? $" It is lower in the valley."
                     : "";
             string label = secondIceObjective ? "Second ice" : "Ice";
             return $"{label} {bestDist} tiles {dir} of camp. Yellow ? pulsing — Survey Team toward it.{elev}";
@@ -353,6 +353,20 @@ namespace GameDevTV.RTS.MainGame
 
             tileIndex = pick;
             return TryGetSurveyMarkWorld(pick, out world);
+        }
+
+        /// <summary>Where the ? glyph of a survey tile is drawn.</summary>
+        public bool TryGetSurveyMarkGlyphWorld(int tileIndex, out Vector3 world)
+        {
+            if (!TryGetSurveyMarkWorld(tileIndex, out world)) return false;
+            Transform root = markers.TryGetValue(tileIndex, out GameObject iceMark) && iceMark != null ? iceMark.transform : null;
+            if (root == null && SectorManager.Instance?.Sectors != null && SectorManager.Instance.Sectors.Count > 0)
+                foreach (var node in SectorManager.Instance.Sectors[0].Nodes)
+                    if (node != null && node.questionMarkGO != null && node.questionMarkGO.transform.position == world)
+                    { root = node.questionMarkGO.transform; break; }
+            var label = root != null ? root.GetComponentInChildren<MainGameWorldQuestionLabel>() : null;
+            if (label != null) world = label.transform.position;
+            return true;
         }
 
         /// <summary>Live ? world position for a survey tile (ice marker or deposit ?).</summary>

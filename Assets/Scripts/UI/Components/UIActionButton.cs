@@ -468,9 +468,21 @@ namespace GameDevTV.RTS.UI.Components
                 && pcc.HandIndex >= 0 && pcc.HandIndex < CardDeckController.Instance.Hand.Count
                 && CardDeckController.Instance.Hand[pcc.HandIndex] is PlanetProjectCardSO projectCard)
                 tag = MainGameWorksData.Def(projectCard.project).Tag;
+            if (effectLabel == null)
+            {
+                for (int ci = transform.childCount - 1; ci >= 0; ci--)
+                {
+                    var child = transform.GetChild(ci);
+                    if (child.name != "Effect Tag") continue;
+                    var tmp = child.GetComponentInChildren<TextMeshProUGUI>(true);
+                    if (effectLabel == null && tmp != null) { effectLabel = tmp; continue; }
+                    child.gameObject.SetActive(false);
+                    Destroy(child.gameObject);
+                }
+            }
             if (string.IsNullOrEmpty(tag))
             {
-                if (effectLabel != null) effectLabel.gameObject.SetActive(false);
+                if (effectLabel != null) effectLabel.transform.parent.gameObject.SetActive(false);
                 return;
             }
             if (effectLabel == null)
@@ -760,6 +772,22 @@ namespace GameDevTV.RTS.UI.Components
         private void EnsureGoalBadge()
         {
             if (goalBadge != null) return;
+
+            // HGW-407: a cloned card slot carries the old badge; reuse it so a stale label never sits under the new one.
+            for (int ci = transform.childCount - 1; ci >= 0; ci--)
+            {
+                var child = transform.GetChild(ci);
+                if (child.name != "Goal Badge") continue;
+                var tmp = child.GetComponent<TextMeshProUGUI>();
+                if (goalBadge == null && tmp != null) { goalBadge = tmp; continue; }
+                child.gameObject.SetActive(false);
+                Destroy(child.gameObject);
+            }
+            if (goalBadge != null)
+            {
+                goalBadge.gameObject.SetActive(false);
+                return;
+            }
 
             GameObject badgeGO = new GameObject("Goal Badge", typeof(TextMeshProUGUI));
             badgeGO.transform.SetParent(transform, false);

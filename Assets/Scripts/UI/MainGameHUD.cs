@@ -937,7 +937,7 @@ namespace GameDevTV.RTS.UI
                 var mission = MainGameSurveyMission.Instance;
                 if (mission != null && mission.IsSearching)
                     activity = mission.TeamOnBreak
-                        ? "Surveying · on break aboard the ship"
+                        ? "Surveying · resting until work starts"
                         : mission.TeamWalking
                         ? "Surveying · on foot"
                         : $"Surveying · scanning {Mathf.Min(mission.DaysElapsed, mission.DaysRequired) * MainGameWorkday.WorkHoursPerShift:0.#}/{mission.DaysRequired * MainGameWorkday.WorkHoursPerShift:0.#} work h";
@@ -1029,7 +1029,8 @@ namespace GameDevTV.RTS.UI
                         var ga = colony.GetGlobalNextAction();
                         if (ga.HasAction)
                         {
-                            showJump = true;
+                            // HGW-407: the Plan (G) button already sits right above this bar.
+                            showJump = ga.OpenPlanetMap || ga.TargetSector != colony.ActiveCampIndex;
                             if (ga.IsCrisis || ga.TargetSector != colony.ActiveCampIndex || colony.IsCampAutoMode(colony.ActiveCampIndex))
                                 baseHint = ga.ShortLabel != null && ga.ShortLabel.StartsWith("DO THIS:", System.StringComparison.Ordinal)
                                     ? ga.ShortLabel
