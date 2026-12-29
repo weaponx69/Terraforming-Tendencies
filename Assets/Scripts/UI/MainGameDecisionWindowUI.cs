@@ -729,14 +729,16 @@ namespace GameDevTV.RTS.UI
             RefreshRemoteCrisisBanner(col);
 
             // Wait politely for higher-priority full-screen modals (Upgrade screen, Planet Map, Starship Interior, Research Picker, Pause, Briefing)
+            // HGW-408: Prologue decision cards open over the Globe.
+            bool overGlobe = MainGamePrologueGlobe.GlobeOpen;
             bool blockedByOtherModal =
                 MainGameHUD.UpgradeScreenOpen
-                || MainGamePlanetMapUI.IsShowing
+                || (MainGamePlanetMapUI.IsShowing && !overGlobe)
                 || MainGameStarshipInteriorUI.IsOpen
                 || MainGameShipView3D.IsOpen
                 || MainGameResearchPickerUI.IsOpen
                 || PauseMenuUI.IsOpen
-                || (MainGameHUD.Instance != null && MainGameHUD.Instance.BriefingBlocksClicks && !IsOpen);
+                || (MainGameHUD.Instance != null && (overGlobe ? MainGameHUD.Instance.BriefingPanelBlocking : MainGameHUD.Instance.BriefingBlocksClicks && !IsOpen));
 
             // Camp trouble cards also appear over the 3D Mars Globe, including during fast-forward.
             bool campTroubleGlobe = MainGamePlanetMapUI.IsShowing && col.TerraformChapterActive
@@ -992,6 +994,7 @@ namespace GameDevTV.RTS.UI
         void PresentWindow(MainGameColony col, MainGameDecisionWindowEntry entry)
         {
             currentEntry = entry;
+            if (MainGamePrologueGlobe.GlobeOpen) MainGamePlanetMapUI.Instance.PauseGeoscapeScan();
             if (entry.Kind == MainGameEventCardKind.CampTrouble)
                 MainGamePlanetMapUI.Instance?.PauseGeoscapeForCampTroubleCard();
             modalRoot.SetActive(true);
@@ -1028,6 +1031,7 @@ namespace GameDevTV.RTS.UI
             if (!heldClock) return;
             heldClock = false;
             MainGameTimeLapse.Instance?.HoldForBriefing(false);
+            if (MainGamePrologueGlobe.GlobeOpen) MainGameTimeLapse.Instance?.StopGlobeRun();
         }
 
         void OnChoiceClicked(int idx)
@@ -1541,11 +1545,11 @@ namespace GameDevTV.RTS.UI
                     else
                     {
                         bodyText.text = MainGameUiText.SanitizeForTmp(lead
-                            + "Send a Survey Team out toward a yellow ? to locate another subsurface ice deposit. Once the team marks it, a Water Ice Aquifer can be drilled beside it.");
+                            + "Scan the ? pin on the Globe to locate another subsurface ice deposit. Once the team marks it, a Water Ice Aquifer can be drilled beside it.");
                         choices.Add(new ChoiceSpec
                         {
                             Label = "SEND SURVEY TEAM",
-                            Caption = "Arms the Survey Team: click a yellow ? marker to send them out.",
+                            Caption = "Opens the Globe: press SCAN to send the Survey Team out.",
                             Interactable = true,
                             IsPrimary = true,
                             OnClick = () =>
@@ -1571,21 +1575,21 @@ namespace GameDevTV.RTS.UI
             siteText.text = MainGameUiText.SanitizeForTmp(siteName);
             float weeks = isPreviewMode || col == null ? 3f : col.DrinkingWaterRunwayWeeks();
             bodyText.text = MainGameUiText.SanitizeForTmp(
-                "Commander, the Deep-Core crew's ground readings picked up a new subsurface ice signature, and a survey marker (?) is now showing on the ridge.\n\n"
-                + "Our water reserve is running low again. Send a Survey Team toward that marker to confirm the ice, so we can drill another Water Ice Aquifer before anyone goes thirsty.");
+                "Commander, the Deep-Core crew's ground readings picked up a new subsurface ice signature, and a new ? pin is now showing on the Globe.\n\n"
+                + "Our water reserve is running low again. Scan that ? pin on the Globe to confirm the ice, so we can drill another Water Ice Aquifer before anyone goes thirsty.");
             statusText.text = MainGameUiText.SanitizeForTmp($"Water: {(col != null ? col.Water : 0)}  ·  Ice: {(col != null ? col.IceStock : 0)}  ·  About {weeks * 7f:0.#} days left");
             if (!isPreviewMode && col != null && col.NetDrinkingWaterDays() < 0f)
             {
                 titleText.text = "NEW ICE SIGNATURE FOUND";
                 bodyText.text = MainGameUiText.SanitizeForTmp(
-                    "Commander, the Deep-Core crew's ground readings picked up a new subsurface ice signature, and a survey marker (?) is now showing on the ridge.\n\n"
-                    + "Our water holds for now, but the shuttle crew is coming. Send a Survey Team toward that marker to confirm the ice, so we can drill another Water Ice Aquifer before they land.");
+                    "Commander, the Deep-Core crew's ground readings picked up a new subsurface ice signature, and a new ? pin is now showing on the Globe.\n\n"
+                    + "Our water holds for now, but the shuttle crew is coming. Scan that ? pin on the Globe to confirm the ice, so we can drill another Water Ice Aquifer before they land.");
                 statusText.text = MainGameUiText.SanitizeForTmp($"Water: {col.Water}  ·  Ice: {col.IceStock}  ·  Supply covers today's crew");
             }
             choices.Add(new ChoiceSpec
             {
                 Label = "SEND SURVEY TEAM",
-                Caption = "Arms the Survey Team: click the new ? marker to send them out.",
+                Caption = "Opens the Globe: press SCAN to send the Survey Team out.",
                 Interactable = true,
                 IsPrimary = true,
                 OnClick = () =>
@@ -1596,7 +1600,7 @@ namespace GameDevTV.RTS.UI
                     MainGameHUD.Instance?.BeginDroneScanFromUi();
                 }
             });
-            choices.Add(EarlyDeferChoice(col, "KEEP WATCHING FOR NOW", "Closes this card; the survey marker stays on the ridge for a Survey Team."));
+            choices.Add(EarlyDeferChoice(col, "KEEP WATCHING FOR NOW", "Closes this card; the ? pin stays on the Globe."));
         }
 
         // HGW-318 (Brian 2026-12-24): hydroponics / food heads-up before the hunger crisis card.

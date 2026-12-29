@@ -223,7 +223,17 @@ namespace GameDevTV.RTS.UI
         void Update()
         {
             var c = Colony;
-            bool canOpen = c != null && c.TerraformChapterActive && !c.ContractCancelled;
+            if (prologueMode && IsShowing && c != null)
+            {
+                if (openButton != null && openButton.activeSelf) openButton.SetActive(false);
+                var pk = Keyboard.current;
+                if (pk != null && pk.mKey.wasPressedThisFrame && !PauseMenuUI.IsOpen && !MainMenuUI.IsOpen && !MainGameDecisionWindowUI.IsOpen) { Close(); return; }
+                UpdatePrologue(c);
+                return;
+            }
+            bool canOpen = MainGamePrologueGlobe.GlobeLoopActive(c);
+            if (canOpen && !c.TerraformChapterActive && (MainMenuUI.IsOpen || MainGameDecisionWindowUI.IsOpen
+                || (MainGameHUD.Instance != null && MainGameHUD.Instance.BriefingBlocksClicks) || MainGameMilestoneCutsceneUI.IsOpen)) canOpen = false;
             if (clean && WantsLegacy()) { EnsureLegacyForBot(); return; }
             bool showOpen = canOpen && !IsShowing;
             // HGW-408: OPEN GLOBE (M) on the clock bar is the one way in; this fallback only shows without it.
@@ -280,6 +290,13 @@ namespace GameDevTV.RTS.UI
 
         void Show()
         {
+            if (MainGamePrologueGlobe.Active)
+            {
+                if (IsShowing || MainMenuUI.IsOpen || MainGameDecisionWindowUI.IsOpen || MainGameMilestoneCutsceneUI.IsOpen
+                    || (MainGameHUD.Instance != null && MainGameHUD.Instance.BriefingBlocksClicks)) return;
+                ShowPrologue(Colony);
+                return;
+            }
             if (selected < 0)
             {
                 // First open: point at the nearest sector the player can expand into.
@@ -316,6 +333,7 @@ namespace GameDevTV.RTS.UI
         public void Close()
         {
             if (!IsShowing) return;
+            if (prologueMode) { ClosePrologue(); return; }
             geoscapeScanning = false;
             if (winPanel != null && winPanel.activeSelf) { winPanel.SetActive(false); if (winToggleLabel != null) winToggleLabel.text = "How to win"; }
             if (chroniclePanel != null && chroniclePanel.activeSelf) { chroniclePanel.SetActive(false); if (chronicleToggleLabel != null) chronicleToggleLabel.text = "Chronicle"; }
@@ -333,6 +351,12 @@ namespace GameDevTV.RTS.UI
         /// <summary>A load replaces the colony: close without touching the clock (the load sets it).</summary>
         public void HideForLoad()
         {
+            if (prologueMode)
+            {
+                prologueMode = false; surveyLaunching = false;
+                if (eventBanner != null) eventBanner.SetActive(false);
+                regionsTab.gameObject.SetActive(true); moreTab.gameObject.SetActive(true);
+            }
             geoscapeScanning = false;
             activeGeoscapeEvent = default;
             bannerScanContext = false;
@@ -350,6 +374,7 @@ namespace GameDevTV.RTS.UI
         {
             if (!IsShowing || Colony == null) return false;
             var ui = Instance;
+            if (ui.prologueMode) return true;
             int count = Colony.PlanetSectors.Count;
             if (count <= 0) return false;
             int next = ((ui.selected < 0 ? 0 : ui.selected) + (direction >= 0 ? 1 : -1)) % count;
@@ -360,6 +385,7 @@ namespace GameDevTV.RTS.UI
 
         void Select(int index)
         {
+            if (prologueMode) return;
             selected = index;
             OnCleanSelect();
             marsGlobe?.FocusSectorIfNeeded(index);
@@ -582,6 +608,7 @@ namespace GameDevTV.RTS.UI
         {
             var c = Colony;
             if (c == null || panel == null) return;
+            if (prologueMode) { RefreshPrologue(c); return; }
             metersText.text = MainGameUiText.SanitizeForTmp(
                 $"Year {c.Year} · Air {c.PlanetAtmosphere:0.000} atm · O2 {c.PlanetOxygen:0.00}% ({(c.Breathable ? "breathable" : "not breathable")}) · Temp {c.PlanetTemperature:0.0}°C · Water {c.PlanetWater:0.0}% · Soil {c.SoilCleaned:0.0}% · Plants {c.PlantCover:0.0}% · Shield {(c.MagneticShieldOnline ? "ON" : "OFF")}");
             RefreshLook(c);
@@ -2281,6 +2308,13 @@ namespace GameDevTV.RTS.UI
         {
             var c = Colony;
             if (c == null) return;
+            if (prologueMode)
+            {
+                if (MainGamePrologueGlobe.Current(c) == MainGamePrologueGlobe.Survey.None) return;
+                selectedAnomalyId = MainGamePrologueGlobe.PinId;
+                RefreshPrologue(c);
+                return;
+            }
             var a = c.FindGlobeAnomaly(id);
             if (a == null || !a.IsActiveOnGlobe) return;
             selectedAnomalyId = a.id;
@@ -2295,12 +2329,14 @@ namespace GameDevTV.RTS.UI
         public void SetGeoscapeSpeed(int idx)
         {
             geoscapeSpeedIdx = Mathf.Clamp(idx, 0, GeoscapeDaysPerSec.Length - 1);
+            if (prologueMode && geoscapeScanning) MainGameTimeLapse.Instance?.StartGlobeRun(PrologueSpeed());
             RefreshGeoscapeUi(Colony);
         }
 
         public void StartGeoscapeScan()
         {
             var c = Colony;
+            if (prologueMode) { StartPrologueTime(); return; }
             if (c == null || !c.TerraformChapterActive || c.ContractCancelled) return;
             activeGeoscapeEvent = default;
             if (eventBanner != null) eventBanner.SetActive(false);
@@ -2313,6 +2349,7 @@ namespace GameDevTV.RTS.UI
 
         public void PauseGeoscapeScan()
         {
+            if (prologueMode) { PausePrologueTime(); return; }
             geoscapeScanning = false;
             RefreshGeoscapeUi(Colony);
         }
@@ -2338,6 +2375,7 @@ namespace GameDevTV.RTS.UI
 
         void OnAnomalyCardAction()
         {
+            if (prologueMode) { ToggleGeoscapeScan(); return; }
             var c = Colony;
             if (c == null) return;
             var a = c.FindGlobeAnomaly(selectedAnomalyId);
@@ -2356,6 +2394,7 @@ namespace GameDevTV.RTS.UI
 
         void OnEventPrimaryAction()
         {
+            if (prologueMode) { Close(); return; }
             var evt = activeGeoscapeEvent;
             activeGeoscapeEvent = default;
             if (eventBanner != null) eventBanner.SetActive(false);
@@ -2377,6 +2416,7 @@ namespace GameDevTV.RTS.UI
 
         void OnEventResumeAction()
         {
+            if (prologueMode) { StartPrologueTime(); return; }
             if (bannerScanContext)
             {
                 ContinueGeoscapeScan();
@@ -2491,6 +2531,7 @@ namespace GameDevTV.RTS.UI
         /// <summary>HGW-404: Objective Box "Scan ? Anomaly" — focus the nearest unscanned ? anomaly (active camp's sector first).</summary>
         public void FocusNearestUnscannedAnomaly()
         {
+            if (prologueMode) { marsGlobe?.FocusSector(0); SelectAnomaly(MainGamePrologueGlobe.PinId); return; }
             var c = Colony;
             if (c == null) return;
             c.EnsureGlobeAnomalies();
@@ -2520,6 +2561,7 @@ namespace GameDevTV.RTS.UI
         /// <summary>HGW-404: resume Geoscape time at the player's chosen speed, keeping the interrupted ? scan active.</summary>
         public void ContinueGeoscapeScan()
         {
+            if (prologueMode) { StartPrologueTime(); return; }
             var c = Colony;
             if (c == null || !c.TerraformChapterActive || c.ContractCancelled) return;
             activeGeoscapeEvent = default;
@@ -2540,6 +2582,7 @@ namespace GameDevTV.RTS.UI
         void RefreshGeoscapeUi(MainGameColony c)
         {
             if (geoscapeBar == null || c == null) return;
+            if (prologueMode) { RefreshPrologue(c); return; }
             bool active = c.TerraformChapterActive && !c.ContractCancelled;
             geoscapeBar.SetActive(active);
             if (!active)

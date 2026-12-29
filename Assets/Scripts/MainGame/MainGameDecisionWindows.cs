@@ -1331,7 +1331,7 @@ namespace GameDevTV.RTS.MainGame
                     ? "A Water Ice Aquifer is already being built."
                     : ExtraAquiferHeldByProgression()
                         ? ExtraAquiferHeldReason
-                        : "No open surveyed ice deposit yet. Send a Survey Team toward a yellow ? to locate another ice deposit.";
+                        : "No open surveyed ice deposit yet. Scan the ? pin on the Globe to locate another ice deposit.";
                 return false;
             }
             return true;

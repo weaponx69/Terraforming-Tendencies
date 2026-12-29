@@ -133,7 +133,7 @@ namespace GameDevTV.RTS.UI
         Image doThisJumpBg;
         TextMeshProUGUI doThisJumpLabel;
         /// <summary>DO THIS bar is on screen (it then reserves room under the cards).</summary>
-        public bool ObjectiveStripShown => hintBarGo != null && hintBarGo.activeInHierarchy;
+        public bool ObjectiveStripShown => hintBarGo != null && (hintBarGo.activeInHierarchy || (MainGamePrologueGlobe.Active && !chromeRetracted && !BriefingBlocksClicks && !PauseMenuUI.IsOpen));
 
         /// <summary>Objective line under the cards + bottom dock follows the auto-hide timeline (Brian 2026-12-21, t1484u).
         /// Runs every frame so the DO THIS bar, lower-right cluster and Status pill slide with the timeline.</summary>
@@ -264,7 +264,7 @@ namespace GameDevTV.RTS.UI
         void SyncHintBarVisibility()
         {
             if (hintBarGo == null) return;
-            bool hide = chromeRetracted || BriefingBlocksClicks || PauseMenuUI.IsOpen;
+            bool hide = chromeRetracted || BriefingBlocksClicks || PauseMenuUI.IsOpen || MainGamePrologueGlobe.Active;
             if (hintBarGo.activeSelf == hide) hintBarGo.SetActive(!hide);
         }
 
@@ -1665,6 +1665,7 @@ namespace GameDevTV.RTS.UI
 
         public void BeginDroneScanFromUi()
         {
+            if (MainGamePrologueGlobe.Active) { MainGamePrologueGlobe.OpenForSurvey(MainGameController.Instance.Colony); return; }
             var mission = MainGameSurveyMission.Instance
                           ?? new GameObject("MainGameSurveyMission").AddComponent<MainGameSurveyMission>();
             mission.BeginFromCard(MainGameSurveyMission.DefaultTileBudget, MainGameSurveyMission.DefaultDays);

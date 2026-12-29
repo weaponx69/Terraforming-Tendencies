@@ -62,7 +62,7 @@ namespace GameDevTV.RTS.MainGame
             get
             {
                 var c = MainGameController.Instance?.Colony;
-                return c != null && c.TerraformChapterActive && !c.ContractCancelled;
+                return MainGamePrologueGlobe.GlobeLoopActive(c);
             }
         }
         /// <summary>True when the player paused on purpose (Space, II, the report's Pause). Modals never set it, so they resume 1x.</summary>
@@ -420,7 +420,18 @@ namespace GameDevTV.RTS.MainGame
             // HGW-403 (Brian t2052u: "Don't pause it. Keep the timeline running."): Ages I-V local Colony view runs
             // at regular 1x real time alongside the 3D Mars Globe timeline. Fast-forward lives on the Globe, so the
             // colony clock only ever sits at Pause or 1x here.
-            if (IsGeoscapeBuildModePaused && !jogHeld && !dayStepActive && !jumpActive
+            if (globeRun)
+            {
+                if (!MainGamePrologueGlobe.GlobeOpen || runEnded || briefingHold)
+                {
+                    globeRun = false;
+                    if (!runEnded && !briefingHold) { CurrentSpeed = manualPaused ? Speed.Pause : DefaultSpeed; ApplyTimeScale(); }
+                }
+                else if (GameDevTV.RTS.UI.PauseMenuUI.IsOpen || GameDevTV.RTS.UI.MainMenuUI.IsOpen
+                    || GameDevTV.RTS.UI.MainGameDecisionWindowUI.IsOpen)
+                    StopGlobeRun();
+            }
+            if (IsGeoscapeBuildModePaused && !globeRun && !jogHeld && !dayStepActive && !jumpActive
                 && CurrentSpeed != Speed.Pause && MultiplierFor(CurrentSpeed) > 1f)
             {
                 CurrentSpeed = Speed.Normal;
@@ -457,7 +468,7 @@ namespace GameDevTV.RTS.MainGame
             // A long frame is capped at 0.1 s so a hitch cannot swallow hours. The timeline-hold speeds
             // (10,000x / 100,000x) keep real time instead (up to 0.25 s) so they stay 10,000x / 100,000x when the
             // frame rate dips; the hour loop below still ticks the colony once per game hour.
-            float realCap = jogStopAbs >= 0 && mult > 1000f ? 0.25f : 0.1f;
+            float realCap = (jogStopAbs >= 0 || globeRun) && mult > 1000f ? 0.25f : 0.1f;
             float real = Mathf.Min(Time.unscaledDeltaTime, realCap);
             GameDelta = real * mult;
             // Timeline hold (PK 'Time bar hold-to-run'): run at the picked speed but stop exactly on the target.
@@ -560,10 +571,60 @@ namespace GameDevTV.RTS.MainGame
             SetSpeed(back ? Speed.Pause : DefaultSpeed);
         }
 
+        bool globeRun;
+        /// <summary>HGW-408: the Prologue Globe is running the colony clock.</summary>
+        public bool GlobeRunning => globeRun;
+
+        public void StartGlobeRun(Speed speed)
+        {
+            if (runEnded || !MainGamePrologueGlobe.GlobeOpen) return;
+            briefingHold = false;
+            stayPausedAfterBriefing = false;
+            jogHeld = false;
+            jogSource = JogSource.None;
+            jogStopAbs = -1;
+            globeRun = true;
+            CurrentSpeed = speed;
+            ApplyTimeScale();
+        }
+
+        public void StopGlobeRun()
+        {
+            globeRun = false;
+            if (runEnded) return;
+            CurrentSpeed = Speed.Pause;
+            ApplyTimeScale();
+        }
+
+        /// <summary>Leaving the Prologue Globe: back to 1x, or still paused if the player had paused the camp.</summary>
+        public void ReleaseGlobe()
+        {
+            globeRun = false;
+            if (runEnded) return;
+            if (briefingHold && BriefingStillVisible()) { speedBeforeBriefing = DefaultSpeed; return; }
+            briefingHold = false;
+            stayPausedAfterBriefing = false;
+            SetSpeed(manualPaused ? Speed.Pause : DefaultSpeed);
+        }
+
         void HandleJogInput()
         {
             var kb = Keyboard.current;
             if (kb == null) return;
+            if (MainGamePrologueGlobe.Active)
+            {
+                // HGW-408: Prologue camp is Pause / 1x; fast-forward lives on the Globe.
+                if (jogHeld) EndJog();
+                if (MainGamePrologueGlobe.GlobeOpen || (briefingHold && BriefingStillVisible())
+                    || GameDevTV.RTS.UI.PauseMenuUI.IsOpen || GameDevTV.RTS.UI.MainMenuUI.IsOpen) return;
+                var sel = UnityEngine.EventSystems.EventSystem.current;
+                if (sel != null && sel.currentSelectedGameObject != null
+                    && sel.currentSelectedGameObject.GetComponent<TMPro.TMP_InputField>() != null) return;
+                if (kb.digit0Key.wasPressedThisFrame || kb.numpad0Key.wasPressedThisFrame) ManualPause();
+                else if (kb.digit1Key.wasPressedThisFrame || kb.numpad1Key.wasPressedThisFrame) SetSpeed(Speed.Normal);
+                else if (kb.spaceKey.wasPressedThisFrame && !MainGameMilestoneCutsceneUI.IsOpen && !GameDevTV.RTS.UI.MainGameDecisionWindowUI.IsOpen) TogglePause();
+                return;
+            }
             if (briefingHold || GameDevTV.RTS.UI.PauseMenuUI.IsOpen || GameDevTV.RTS.UI.MainMenuUI.IsOpen)
             {
                 if (jogHeld) EndJog();
@@ -669,6 +730,7 @@ namespace GameDevTV.RTS.MainGame
         public void SetSpeed(Speed speed)
         {
             if (runEnded) return;
+            if (globeRun) globeRun = false;
             // HGW-403: Ages I-V colony clock is Pause / 1x only; faster speeds belong to the 3D Mars Globe.
             if (IsGeoscapeBuildModePaused && speed != Speed.Pause && MultiplierFor(speed) > 1f)
                 speed = Speed.Normal;
@@ -936,7 +998,7 @@ namespace GameDevTV.RTS.MainGame
             }
             return CurrentSpeed switch
             {
-                Speed.Pause => "PAUSED (hold Space or the timeline, or click 1x)",
+                Speed.Pause => MainGamePrologueGlobe.Active ? "PAUSED" : "PAUSED (hold Space or the timeline, or click 1x)",
                 Speed.Slow => "1x",
                 Speed.Normal => "1x",
                 Speed.Fast => "JOG 10x",

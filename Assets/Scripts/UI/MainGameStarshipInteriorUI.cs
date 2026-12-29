@@ -203,6 +203,7 @@ namespace GameDevTV.RTS.UI
 
         public static void Open()
         {
+            if (MainGamePrologueGlobe.GlobeOpen) MainGamePlanetMapUI.Instance.Close();
             // PK 42D v4 (Brian t550u / t555u): Enter Ship opens the 3D cutaway; the flat map is only a fallback when
             // there is no 3D Starship (old Command Post model).
             if (MainGameController.Instance != null && MainGameOutpostHub.IsOutpost) return; // outpost camps have no Starship

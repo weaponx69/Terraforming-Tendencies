@@ -651,7 +651,7 @@ namespace GameDevTV.RTS.UI
 
         void RefreshTimeSkipRow(MainGameColony col)
         {
-            bool geoscapeBuild = col != null && col.TerraformChapterActive && !col.ContractCancelled;
+            bool geoscapeBuild = MainGamePrologueGlobe.GlobeLoopActive(col);
             EnsureBuildModeBar();
             if (buildModeBar != null)
             {
@@ -664,7 +664,16 @@ namespace GameDevTV.RTS.UI
                     if (minimalSpeedRowRt != null && minimalSpeedRowRt.gameObject.activeSelf)
                         minimalSpeedRowRt.gameObject.SetActive(false);
                     RefreshColonyClockButtons();
-                    if (buildModeStatusText != null)
+                    if (buildModeStatusText != null && !col.TerraformChapterActive)
+                    {
+                        var sv = MainGamePrologueGlobe.Current(col);
+                        double eta = MainGamePrologueGlobe.NextJobIn(col, out string job);
+                        string extra = sv != MainGamePrologueGlobe.Survey.None
+                            ? (MainGamePrologueGlobe.Searching ? " · Scan in progress on the Globe" : " · 1 ? ready to scan on the Globe")
+                            : eta > 0 ? $" · {job} in {MainGameColony.SpanText(eta / 3600.0)}" : "";
+                        buildModeStatusText.text = MainGameUiText.SanitizeForTmp($"{MainGamePrologueGlobe.ClockText(col)} · Prologue{extra}");
+                    }
+                    else if (buildModeStatusText != null)
                     {
                         col.EnsureGlobeAnomalies();
                         int scans = col.UnscannedAnomalyCount();
@@ -762,6 +771,7 @@ namespace GameDevTV.RTS.UI
 
         void BeginHold(PointerEventData pe, string markId)
         {
+            if (MainGamePrologueGlobe.Active) return;
             holding = true;
             holdRan = false;
             holdPointer = pe.position;

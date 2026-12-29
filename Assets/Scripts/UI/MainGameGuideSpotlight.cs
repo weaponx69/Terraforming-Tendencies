@@ -18,7 +18,7 @@ namespace GameDevTV.RTS.UI
     /// </summary>
     public sealed class MainGameGuideSpotlight : MonoBehaviour
     {
-        enum Kind { None, HandCard, ResearchCard, ResearchNode, PlanetMapButton, MapBuildRover, MapSector, MapFound, ZonedPad, RemoteSickCamp, RemoteSiteAgeProblem, TimeBar, SurveyMark, SurveyConfirm, WorldBuilding, ShipInteriorAction, AdvanceGlobe, GeoscapeAction }
+        enum Kind { None, HandCard, ResearchCard, ResearchNode, PlanetMapButton, MapBuildRover, MapSector, MapFound, ZonedPad, RemoteSickCamp, RemoteSiteAgeProblem, TimeBar, SurveyMark, SurveyConfirm, WorldBuilding, ShipInteriorAction, AdvanceGlobe, GeoscapeAction, PrologueGlobe }
 
         struct Target
         {
@@ -239,9 +239,10 @@ namespace GameDevTV.RTS.UI
                 && !MainGameSpectate.IsActive && !PauseMenuUI.IsOpen && !MainMenuUI.IsOpen && !MainGameMilestoneCutsceneUI.IsOpen
                 && !(MainGameHUD.Instance != null && MainGameHUD.Instance.BriefingBlocksClicks && !MainGamePlanetMapUI.IsShowing)
                 && !MainGameDecisionWindowUI.CampTroubleCardOpen
+                && !(inPrologue && MainGameDecisionWindowUI.IsOpen)
                 && !GameOverUI.AnyVisible)
             {
-                var t = inPrologue ? ChoosePrologue(colony) : Choose(colony);
+                var t = inPrologue ? (MainGamePrologueGlobe.Active ? ChoosePrologueGlobe(colony) : ChoosePrologue(colony)) : Choose(colony);
                 if (!inPrologue && !string.IsNullOrEmpty(forcedHandCard) && Time.unscaledTime < forcedHandCardUntil
                     && !MainGamePlanetMapUI.IsShowing && !PlayerInput.PlacementGhostActive)
                     t = Card(forcedHandCard, "Build " + forcedHandCard);
@@ -288,6 +289,61 @@ namespace GameDevTV.RTS.UI
         static bool BuiltOrQueued(MainGameColony c, MainGameBuildingId id) => c.IsBuiltOrBuilding(id);
 
         static Target Card(string key, string customCue = null) => new Target { Kind = Kind.HandCard, CardKey = key, CustomCue = customCue };
+        static Target Wait(string customCue) =>
+            MainGamePrologueGlobe.Active ? new Target { Kind = Kind.TimeBar, CustomCue = customCue }
+            : IsTimePaused() ? TimeBar(customCue) : default;
+
+        static Target Globe(int what, string cue) => new Target { Kind = Kind.PrologueGlobe, Sector = what, CustomCue = cue };
+        const int GOpen = 0, GPin = 1, GAction = 2, GClose = 3, GEvent = 4, GResume = 5, GRun = 6;
+
+        /// <summary>HGW-408: one Prologue control at a time across camp and Globe.</summary>
+        static Target ChoosePrologueGlobe(MainGameColony c)
+        {
+            var t = ChoosePrologue(c);
+            bool map = MainGamePlanetMapUI.IsShowing;
+            var ui = MainGamePlanetMapUI.Instance;
+            var survey = MainGamePrologueGlobe.Current(c);
+            bool searching = MainGamePrologueGlobe.Scanning(c);
+            bool surveyCard = t.Kind == Kind.HandCard && t.CardKey == "Survey Team";
+            bool wait = t.Kind == Kind.TimeBar;
+            if (map)
+            {
+                if (ui.IsGeoscapeScanning) return default;
+                bool campJob = t.Kind == Kind.HandCard && !surveyCard || t.Kind == Kind.WorldBuilding;
+                if (ui.EventBannerVisible)
+                {
+                    if (campJob || (ui.EventKind == MainGameGeoscapeEventKind.ScanComplete && !surveyCard)) return Globe(GEvent, "Return to Camp");
+                    if (surveyCard && !searching) return Globe(GResume, "Scan the next ?");
+                    return Globe(GResume, "Keep advancing time");
+                }
+                if (campJob) return Globe(GClose, "Return to Camp (M)");
+                if (searching && !wait) return Globe(GClose, "Return to Camp (M)");
+                if (survey != MainGamePrologueGlobe.Survey.None && !searching)
+                    return ui.PrologueSurveySelected ? Globe(GAction, "Press SCAN") : Globe(GPin, "Click the ? pin");
+                if (searching) return Globe(GAction, "Continue the scan");
+                if (wait || MainGamePrologueGlobe.WorkPending(c)) return Globe(GAction, "Advance Time");
+                return Globe(GClose, "Return to Camp (M)");
+            }
+            if (surveyCard)
+                return Globe(GOpen, c.MainGameStep == 0 ? "Open the Globe (M) to scan for ice" : "Open the Globe (M) to scan");
+            if (wait)
+            {
+                if (MainGamePrologueGlobe.ShortWait(c)) return IsTimePaused() ? Globe(GRun, "Resume time (1x)") : default;
+                return Globe(GOpen, searching ? "Open the Globe to finish the scan" : "Open the Globe to advance time");
+            }
+            return t;
+        }
+
+        /// <summary>HGW-408: what the Prologue guide wants next, for the Objective Box.</summary>
+        public static void PrologueNext(MainGameColony c, out string card, out bool globe, out bool survey, out bool waiting)
+        {
+            var t = ChoosePrologue(c);
+            card = t.Kind == Kind.HandCard && t.CardKey != "Survey Team" ? t.CardKey : null;
+            survey = t.Kind == Kind.HandCard && t.CardKey == "Survey Team";
+            waiting = t.Kind == Kind.TimeBar && !MainGamePrologueGlobe.ShortWait(c);
+            globe = survey || waiting;
+        }
+
         static Target TimeBar(string customCue) => new Target { Kind = Kind.TimeBar, CustomCue = customCue.Replace("Hold bar", "Hold Space or timeline") };
         static Target WorldBldg(MainGameBuildingId id, string customCue) => new Target { Kind = Kind.WorldBuilding, Building = id, CustomCue = customCue };
 
@@ -337,8 +393,9 @@ namespace GameDevTV.RTS.UI
             }
 
             // Survey Team is currently walking out: nudge to hold the time bar if paused.
-            if (MainGameSurveyMission.Instance != null && MainGameSurveyMission.Instance.IsSearching)
-                return IsTimePaused() ? TimeBar("Hold bar to run time") : default;
+            if (MainGameSurveyMission.Instance != null && MainGameSurveyMission.Instance.IsSearching
+                && !(MainGamePrologueGlobe.Active && MainGamePrologueGlobe.Wanted(c) == MainGamePrologueGlobe.Survey.None))
+                return Wait("Hold bar to run time");
 
             switch (c.MainGameStep)
             {
@@ -347,14 +404,14 @@ namespace GameDevTV.RTS.UI
 
                 case 1:
                     if (HasSite(c, MainGameBuildingId.Aquifer))
-                        return IsTimePaused() ? TimeBar("Hold bar to build Aquifer") : default;
+                        return Wait("Hold bar to build Aquifer");
                     return Card("Water Ice Aquifer", "Build Ice Aquifer");
 
                 case 2:
                     if (!BuiltOrQueued(c, MainGameBuildingId.Oxygen))
                         return Card("Atmosphere Processor", "Build Atmosphere Processor");
                     if (HasSite(c, MainGameBuildingId.Oxygen) && c.CountFinished(MainGameBuildingId.Oxygen) == 0)
-                        return IsTimePaused() ? TimeBar("Hold bar to build Processor") : default;
+                        return Wait("Hold bar to build Processor");
                     if (!c.AnyPoweredOxygen())
                     {
                         if (!string.IsNullOrEmpty(c.AtmosphereProcessorCabledBatteryEmptyHint()))
@@ -362,26 +419,26 @@ namespace GameDevTV.RTS.UI
                             if (!BuiltOrQueued(c, MainGameBuildingId.Kilopower) && c.KilopowerInCargo)
                                 return Card("Kilopower", "Deploy Kilopower Unit");
                             if (HasSite(c, MainGameBuildingId.Kilopower))
-                                return IsTimePaused() ? TimeBar("Hold bar for Kilopower") : default;
+                                return Wait("Hold bar for Kilopower");
                             return WorldBldg(MainGameBuildingId.CommandPost, "Right-click Ship: Connect Power");
                         }
                         if (c.CableWorkPendingFor(MainGameBuildingId.Oxygen))
-                            return IsTimePaused() ? TimeBar("Hold bar to cable Processor") : default;
+                            return Wait("Hold bar to cable Processor");
                         return WorldBldg(MainGameBuildingId.Oxygen, "Right-click: Connect Power");
                     }
                     if (!c.HasFinishedMaterialsMine())
                     {
                         if (c.MaterialsMineUnderConstruction)
-                            return IsTimePaused() ? TimeBar("Fast-forward: click 1000x") : default;
+                            return Wait("Fast-forward: click 1000x");
                         if (!c.HasSurveyedMineralsDeposit())
                             return Card("Survey Team", "Survey for Minerals");
                         return Card("Deep-Core Mining Laser", "Build Mining Laser");
                     }
-                    return IsTimePaused() ? TimeBar("Hold bar to advance") : default;
+                    return Wait("Hold bar to advance");
 
                 case 3:
                     if (c.ShipJobActive || HasSite(c, MainGameBuildingId.Habitat))
-                        return IsTimePaused() ? TimeBar("Hold bar to finish beds") : default;
+                        return Wait("Hold bar to finish beds");
                     if (HasReadyCrewQuarters(c))
                         return WorldBldg(MainGameBuildingId.CommandPost, "Click Ship: Enter & fit beds");
                     return Card("Habitat", "Build Habitat Dome");
@@ -393,13 +450,13 @@ namespace GameDevTV.RTS.UI
                     {
                         if (c.PrologueWantsWasteRecycler())
                             return Card("Waste Recycler", "Build Waste Recycler");
-                        return IsTimePaused() ? TimeBar("Fast-forward: click 1000x") : default;
+                        return Wait("Fast-forward: click 1000x");
                     }
                     if (!c.SecondIceDrill())
                         return Card("Water Ice Aquifer", "Build 2nd Ice Aquifer");
                     if (!c.PowerBesideOxygen())
                         return PrologueStormPowerTarget(c);
-                    return IsTimePaused() ? TimeBar("Fast-forward: click 1000x") : default;
+                    return Wait("Fast-forward: click 1000x");
 
                 case 5:
                     if (!c.PowerBesideOxygen())
@@ -407,8 +464,8 @@ namespace GameDevTV.RTS.UI
                     if (c.PrologueWantsWasteRecycler())
                         return Card("Waste Recycler", "Build Waste Recycler");
                     if (c.IsUnderConstruction(MainGameBuildingId.WasteRecycler))
-                        return IsTimePaused() ? TimeBar("Fast-forward: click 1000x") : default;
-                    return IsTimePaused() ? TimeBar("Fast-forward: click 1000x") : default;
+                        return Wait("Fast-forward: click 1000x");
+                    return Wait("Fast-forward: click 1000x");
             }
             return default;
         }
@@ -416,7 +473,7 @@ namespace GameDevTV.RTS.UI
         static Target PrologueStormPowerTarget(MainGameColony c)
         {
             if (HasSite(c, MainGameBuildingId.WindTurbine) || HasSite(c, MainGameBuildingId.Kilopower))
-                return IsTimePaused() ? TimeBar("Hold bar for storm power") : default;
+                return Wait("Hold bar for storm power");
             if (c.CountFinished(MainGameBuildingId.WindTurbine) > 0 || c.CountFinished(MainGameBuildingId.Kilopower) > 0)
                 return WorldBldg(MainGameBuildingId.Oxygen, "Right-click: Connect Power");
             if (c.KilopowerInCargo)
@@ -965,6 +1022,23 @@ namespace GameDevTV.RTS.UI
                     CurrentTargetLabel = rt != null ? "geoscape action" : "";
                     return rt;
                 }
+                case Kind.PrologueGlobe:
+                {
+                    var ui = MainGamePlanetMapUI.Instance;
+                    RectTransform rt = t.Sector switch
+                    {
+                        GOpen => ui?.GuideOpenButton,
+                        GPin => ui?.GuideProloguePin ?? ui?.GuideGeoscapeActionButton,
+                        GAction => ui?.GuideGeoscapeActionButton,
+                        GClose => ui?.GuideCloseButton,
+                        GEvent => ui?.GuideEventPrimary,
+                        GResume => ui?.GuideEventResume,
+                        GRun => MainGameHUD.Instance?.GuideAdvanceTimeOnGlobeRect?.parent?.Find("Colony 1x Button") as RectTransform,
+                        _ => null
+                    };
+                    CurrentTargetLabel = rt != null ? "prologue globe " + t.Sector : "";
+                    return rt;
+                }
                 case Kind.ShipInteriorAction:
                 {
                     var rt = MainGameShipView3D.GuideActionRect;
@@ -1046,6 +1120,10 @@ namespace GameDevTV.RTS.UI
                     break;
                 case Kind.AdvanceGlobe:
                     if (!MainGamePlanetMapUI.IsShowing) MainGamePlanetMapUI.Open();
+                    break;
+                case Kind.PrologueGlobe:
+                    if (t.Sector == GOpen && !MainGamePlanetMapUI.IsShowing) MainGamePlanetMapUI.Open();
+                    else if (t.Sector == GClose && MainGamePlanetMapUI.IsShowing) MainGamePlanetMapUI.Instance.Close();
                     break;
             }
         }
@@ -1164,6 +1242,12 @@ namespace GameDevTV.RTS.UI
                 float k = sh / 1080f;
                 if (c.y < sh * 0.3f) pos = new Vector2(c.x, Mathf.Max(frameTr.y + gap, 190f * k) + h * 0.5f);
                 else { side = 1; pos = new Vector2(c.x, frameBl.y - gap - h * 0.5f); }
+            }
+            else if (!worldTarget && shown.Kind == Kind.PrologueGlobe && shown.Sector == GOpen)
+            {
+                // Left of OPEN GLOBE, clear of the Plan / Details / Hide UI chips above it.
+                side = 3;
+                pos = new Vector2(frameBl.x - gap - w * 0.5f - 26f, frameTr.y + h * 0.5f + 10f);
             }
             else if (objResearch)
             {

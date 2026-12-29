@@ -133,6 +133,8 @@ namespace GameDevTV.RTS.UI
             // HGW-195: don't stack LIVE MISSION CONTROL on top of an open briefing card; it plays once the card is closed.
             var hudNow = MainGameHUD.Instance;
             bool briefingOpen = hudNow != null && hudNow.BriefingBlocksClicks;
+            // HGW-408: comms keep playing over the Prologue Globe.
+            if (MainGamePrologueGlobe.GlobeOpen && !MainGameDecisionWindowUI.IsOpen && !(hudNow != null && hudNow.BriefingPanelBlocking)) briefingOpen = false;
             // Camp switch / Continue (Brian 2026-12-19: "the video's still playing"): the reloaded scene boots a fresh landing
             // colony (step 0, nothing played) and only applies the saved camp once the board is ready, which can take longer
             // than StartDelay. Polling that placeholder colony queued the touchdown intro (and marked it played on a colony
@@ -168,6 +170,12 @@ namespace GameDevTV.RTS.UI
         void LayoutPanel()
         {
             if (panelRt == null) return;
+            var cv = panelRt.GetComponentInParent<Canvas>();
+            if (cv != null)
+            {
+                int order = MainGamePrologueGlobe.GlobeOpen ? 1355 : 1135;
+                if (cv.rootCanvas.sortingOrder != order) cv.rootCanvas.sortingOrder = order;
+            }
             float def = -(MainGameUiLayout.BannerHeight + 14f);
             float top = def;
             var parent = panelRt.parent as RectTransform;

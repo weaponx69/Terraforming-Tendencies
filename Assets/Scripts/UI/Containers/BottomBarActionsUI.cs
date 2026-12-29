@@ -1104,6 +1104,7 @@ namespace GameDevTV.RTS.UI.Containers
         /// <summary>Power advisor (t736u): start placing a building card from the hand, like clicking it.</summary>
         public static bool AdvisorPlayBuildingCard(string nameContains)
         {
+            if (MainGamePrologueGlobe.GlobeOpen) MainGamePlanetMapUI.Instance.Close();
             if (instance == null || CardDeckController.Instance == null) return false;
             var hand = CardDeckController.Instance.Hand;
             for (int i = 0; i < hand.Count; i++)

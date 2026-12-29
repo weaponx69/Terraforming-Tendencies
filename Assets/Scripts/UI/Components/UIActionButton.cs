@@ -670,7 +670,7 @@ namespace GameDevTV.RTS.UI.Components
                 goalOutline.effectColor = new Color(0.3f, 0.3f, 0.32f, 0.5f);
             RefreshCardTextContrast();
             if (tooltip != null)
-                tooltip.SetText($"Need {cost} materials to build this. You have {have}. Hold Space or the timeline to run time while a mineral mine works, or place a cheaper Solar Array first.");
+                tooltip.SetText($"Need {cost} materials to build this. You have {have}. Advance time on the Globe (M) while a mineral mine works, or place a cheaper Solar Array first.");
         }
 
         /// <summary>Card hazards (PK Card disasters): the card's risk on its face, under the cost (or the badge).</summary>

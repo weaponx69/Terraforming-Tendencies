@@ -1936,6 +1936,14 @@ namespace GameDevTV.RTS.MainGame
         /// <summary>Playtest / blind bot: after Survey Team card — pick nearest ice ? without a world click.</summary>
         public bool TryPlaytestPickNearestIceMark() => TryPlaytestCommitSnappedSurveyMark();
 
+        /// <summary>HGW-408: Globe SCAN sends the armed Survey Team to this tile through the same locked flow.</summary>
+        public bool SendTeamToGlobeTarget(int tile)
+        {
+            if (!AwaitingMarkPick || tile < 0) return false;
+            selectedMarkGoal = tile;
+            return TryPlaytestCommitSnappedSurveyMark();
+        }
+
         /// <summary>
         /// Playtest: commit the snapped survey ? using the locked card flow (TrySendTeamToMark), not paint mode.
         /// </summary>

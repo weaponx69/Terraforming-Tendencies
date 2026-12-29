@@ -38,19 +38,19 @@ namespace GameDevTV.RTS.MainGame
             string watch = WatchLine(colony);
             if (!string.IsNullOrEmpty(watch))
                 sb.AppendLine(watch);
-            sb.AppendLine("Loop: play a card → place on ground → hold Space or the timeline to run time.");
+            sb.AppendLine("Loop: play a card → place on ground → open the Globe (M) and press ADVANCE TIME.");
             sb.AppendLine();
         }
 
         /// <summary>HGW-407 pass 3: one wording for running and fast-forwarding time.</summary>
-        public const string RunTimeHint = "Hold Space or the timeline to run time.";
-        public const string FastForwardHint = "Fast-forward: click 1000x (key 4).";
+        public const string RunTimeHint = "Open the Globe (M) and press ADVANCE TIME.";
+        public const string FastForwardHint = "Open the Globe (M) and press ADVANCE TIME.";
 
         public static string ActionHint(MainGameColony colony, out MainGameBuildingId suggest, out bool wantDrone)
         {
             suggest = MainGameBuildingId.None;
             wantDrone = false;
-            if (colony == null) return "Play a card from the hand, click the ground, then hold Space or the timeline to run time.";
+            if (colony == null) return "Play a card from the hand, click the ground, then open the Globe (M) to advance time.";
 
             // Always lead with the single next prologue step, in the same words as the objective.
             string objective = colony.ObjectiveText(out suggest, out wantDrone);
@@ -112,7 +112,7 @@ namespace GameDevTV.RTS.MainGame
                 return "DO THIS: " + block + " (Then: " + objective + ")" + extra;
 
             if (wantDrone && colony.MainGameStep == 0 && !lead.Contains("Orbital Scan") && colony.WantsOrbitalScanCard())
-                return lead + " Stuck? Orbital Scan pings the nearest ice." + extra;
+                return lead + extra;
 
             if (colony.MainGameStep == 4
                 && suggest != MainGameBuildingId.WasteRecycler
@@ -207,14 +207,15 @@ namespace GameDevTV.RTS.MainGame
         static bool NeedsSurveyNow(string objective) =>
             !string.IsNullOrEmpty(objective)
             && (objective.IndexOf("Survey Team", StringComparison.OrdinalIgnoreCase) >= 0
-                || objective.IndexOf("yellow ?", StringComparison.OrdinalIgnoreCase) >= 0);
+                || objective.IndexOf("yellow ?", StringComparison.OrdinalIgnoreCase) >= 0
+                || objective.IndexOf("? pin", StringComparison.OrdinalIgnoreCase) >= 0);
 
         public static string StepWinLine(MainGameColony colony)
         {
             if (colony == null) return "";
             return colony.MainGameStep switch
             {
-                0 => "FIND ICE FIRST — reveal ice on the map (Survey Team, click a yellow ?, then unpause).",
+                0 => "FIND ICE FIRST — open the Globe (M), click the ? pin and press SCAN.",
                 1 => "Finish an Ice Aquifer that can reach ice.",
                 2 => colony.AsksForMaterialsMine()
                     ? "Deep-Core Mining Laser finished on a surveyed Minerals pad."
@@ -291,7 +292,7 @@ namespace GameDevTV.RTS.MainGame
             // HGW-195: the card header already reads "Mara Voss / FIRST: FIND ICE"; don't repeat it in the body.
             return
                 "No ice means no water and no air. The Atmosphere Processor and Ice Aquifer cards stay locked until you find ice.\n\n"
-                + "Play Survey Team, click a yellow ?, then hold Space or the timeline so the search can run. "
+                + "Open the Globe (M), click the ? pin and press SCAN to send out a Survey Team. "
                 + "For food: Click the Starship to open it, then click a glowing Hydroponics bay. Extra bunks are fitted the same way, not from these cards.";
         }
 
@@ -389,7 +390,7 @@ namespace GameDevTV.RTS.MainGame
             {
                 if (needMine)
                 {
-                    message = "Search complete — second ice stays locked until you finish a Deep-Core Mining Laser, then reach " + MainGameData.BedsGoal + " beds (Habitat Domes or Crew Quarters). If you're still looking for Minerals, survey another yellow ?.";
+                    message = "Search complete — second ice stays locked until you finish a Deep-Core Mining Laser, then reach " + MainGameData.BedsGoal + " beds (Habitat Domes or Crew Quarters). If you're still looking for Minerals, scan another ? pin on the Globe.";
                     return true;
                 }
                 message = "Search complete — second ice stays locked until you have " + MainGameData.BedsGoal + " beds (Habitat Domes or Crew Quarters; have "

@@ -183,7 +183,10 @@ namespace GameDevTV.RTS.UI
             if (box == null) return;
             var ctrl = MainGameController.Instance;
             var c = ctrl != null ? ctrl.Colony : null;
-            bool show = c != null && c.TerraformChapterActive && !c.ContractCancelled
+            bool prologue = MainGamePrologueGlobe.Active;
+            var hud = MainGameHUD.Instance;
+            bool show = c != null && (c.TerraformChapterActive || prologue) && !c.ContractCancelled
+                && !(prologue && (hud == null || hud.BriefingPanelBlocking || MainGameHUD.UpgradeScreenOpen || hud.ChromeRetracted))
                 && !MainMenuUI.IsOpen && !PauseMenuUI.IsOpen && !GameOverUI.AnyVisible
                 && !MainGameMilestoneCutsceneUI.IsOpen
                 && !MainGameDecisionWindowUI.IsOpen && !MainGameWarmingPlanUI.IsOpen
@@ -209,8 +212,9 @@ namespace GameDevTV.RTS.UI
 
             if (Time.unscaledTime < nextRefresh) return;
             nextRefresh = Time.unscaledTime + 0.2f;
-            model = Compute(c, globe);
+            model = prologue ? ComputePrologue(c, globe) : Compute(c, globe);
             Render(model);
+            FitPrologue(prologue);
         }
 
         void Render(Model m)
@@ -240,6 +244,66 @@ namespace GameDevTV.RTS.UI
                     : m.Act == Action.ContinueScan ? new Color(0.70f, 0.46f, 0.10f, 1f)
                     : new Color(0.16f, 0.46f, 0.70f, 1f);
             }
+        }
+
+        // ── HGW-408 Prologue ────────────────────────────────────────────────────
+        void FitPrologue(bool on)
+        {
+            float h = BoxH;
+            if (on)
+            {
+                bool btn = actionBtn.gameObject.activeSelf;
+                float w = btn ? 470f : BoxW - 28f;
+                lineText.enableAutoSizing = false;
+                lineText.fontSize = 15f;
+                float need = lineText.GetPreferredValues(lineText.text, w, 0f).y + 4f;
+                float lh = Mathf.Clamp(need, 48f, 150f);
+                lineText.enableAutoSizing = true; lineText.fontSizeMax = 15f; lineText.fontSizeMin = 11f;
+                lineText.rectTransform.sizeDelta = new Vector2(w, lh);
+                h = 28f + lh;
+            }
+            else
+            {
+                lineText.fontSizeMax = 16f;
+                lineText.rectTransform.sizeDelta = new Vector2(lineText.rectTransform.sizeDelta.x, 48f);
+            }
+            if (!Mathf.Approximately(boxRt.sizeDelta.y, h)) boxRt.sizeDelta = new Vector2(BoxW, h);
+        }
+
+        public static Model ComputePrologue(MainGameColony c, bool globe)
+        {
+            int step = c.MainGameStep;
+            int phase = step <= 1 ? 0 : step <= 3 ? 1 : 2;
+            var m = new Model
+            {
+                AgeTitle = $"PROLOGUE · STEP {step + 1}",
+                Phases = new[] { "Water", "Air & Beds", "Storm" },
+                PhaseDone = new[] { phase > 0, phase > 1, false },
+                ActivePhase = phase
+            };
+            string line = MainGameGuidance.ActionHint(c, out _, out _) ?? "";
+            if (line.StartsWith("DO THIS:", System.StringComparison.Ordinal)) line = line.Substring(8).Trim();
+            if (MainGamePrologueGlobe.Searching && MainGamePrologueGlobe.Wanted(c) != MainGamePrologueGlobe.Survey.None)
+                line = MainGameSurveyMission.Instance.ProgressLine() + ".";
+            if (globe)
+            {
+                var gm = MainGamePlanetMapUI.Instance;
+                bool running = gm != null && gm.IsGeoscapeScanning;
+                string adv = running ? "Time is running." : "Press ADVANCE TIME.";
+                line = line.Replace(MainGameGuidance.RunTimeHint, adv).Replace("open the Globe (M), ", "").Replace("Open the Globe (M), c", "C").Replace(" on the Globe (M)", "");
+            }
+            m.Line = line;
+            MainGameGuideSpotlight.PrologueNext(c, out string card, out bool toGlobe, out bool survey, out _);
+            var map = MainGamePlanetMapUI.Instance;
+            if (globe)
+            {
+                if (map != null && map.IsGeoscapeScanning) return m;
+                if (!toGlobe) { m.Act = Action.ReturnToCamp; m.Button = "Return to Camp"; m.CardKey = card; }
+                return m;
+            }
+            if (toGlobe) { m.Act = Action.GoToGlobe; m.Button = survey ? "Go to Globe" : "Advance Time"; }
+            else if (!string.IsNullOrEmpty(card)) { m.Act = Action.BuildCard; m.Button = "Show " + card; m.CardKey = card; }
+            return m;
         }
 
         // ── Objective model ─────────────────────────────────────────────────────

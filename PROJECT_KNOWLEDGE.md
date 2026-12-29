@@ -2892,3 +2892,10 @@ Display only: awards, goal order, unlocks and research locks unchanged. Slice 2 
 - **One way in and out:** OPEN GLOBE (M) on the colony clock bar and RETURN TO CAMP (M) on the Globe replace the duplicate Planet Map and Close map buttons.
 - **Age I research order:** Sabatier Fuel comes first because Greenhouse Gas Factories and the Pressurized Rover both need it, then Regolith Processing, then Greenhouse Gas Factories. The spoken Science Lab comms plays again. While that research runs, the guide points to advancing time on the Globe.
 - **Not changed:** timelines, rates, balance numbers and research locks. Editor playtest bots keep the old layout.
+
+### Prologue on the Globe loop (HGW-408 stage 2, approved, Brian 2026-12-29)
+- **Same loop as Ages I-V:** the Prologue camp runs at Pause / 1x with OPEN GLOBE (M). SCAN and ADVANCE TIME on the Globe run the existing Prologue clock at its existing speeds and auto-pause on finished builds and scans, completed steps, storms, warnings and decision cards. Decision cards and comms show over the Globe.
+- **Surveys as Globe scans:** each Prologue survey is one ? pin near Landing Basin. SCAN starts the existing Survey Team mission on that survey's target, and the local ? markers are hidden.
+- **One objective, one highlight:** the Objective Box shows the Prologue step and replaces the DO THIS bar. The guide lights OPEN GLOBE, the ? pin, SCAN, RETURN TO CAMP and then the build card, one at a time. Guidance text now points to the Globe.
+- **Not changed:** Prologue steps, timelines, rates, balance numbers, research locks, spoken comms and the save format.
+- **Next (Brian 2026-12-29):** clicking a region on the Globe will zoom into a regional view with a ? for each hidden local deposit. Prologue scan wiring (target tile, start, completion) is kept apart from pin placement so it can move there.

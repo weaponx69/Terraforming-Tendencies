@@ -48,6 +48,11 @@ namespace GameDevTV.RTS.UI
             foreach (var p in anomalyPins) if (p.BoundId == id && p.Root != null && p.Root.activeSelf && p.Group.alpha > 0.6f) return true;
             return false;
         }
+        public RectTransform AnomalyRect(string id)
+        {
+            foreach (var p in anomalyPins) if (p.BoundId == id && p.Root != null && p.Root.activeInHierarchy && p.Group.alpha > 0.35f) return p.Rt;
+            return null;
+        }
         public RectTransform PinRect(int i) => i >= 0 && i < pinRts.Count ? pinRts[i] : null;
         const float FovHalfDeg = 25.5f;
         static readonly float FovTan = Mathf.Tan(FovHalfDeg * Mathf.Deg2Rad);
@@ -567,6 +572,7 @@ namespace GameDevTV.RTS.UI
                 Vector2 proj = ProjectViewPoint(vp, w, h, aspect);
                 anchorPos[i] = proj;
                 pinVisible[i] = vp.z < horizonZ + 0.14f;
+                if (i > 0 && MainGamePrologueGlobe.Active) { pinVisible[i] = false; facingDots[i] = -2f; }
                 sortOrder[i] = i;
 
                 // Size pin card generously when an active Site Age Problem badge + "Go to [Site]" button is attached
@@ -844,15 +850,16 @@ namespace GameDevTV.RTS.UI
         void UpdateAnomalyPins(MainGameColony c, Quaternion localToView, float w, float h, float aspect, float horizonZ)
         {
             anomalyOverlays.Clear();
-            if (c == null || !c.TerraformChapterActive)
+            bool prologue = c != null && MainGamePrologueGlobe.Active;
+            if (c == null || (!c.TerraformChapterActive && !prologue))
             {
                 for (int i = 0; i < anomalyPins.Count; i++)
                     if (anomalyPins[i].Root != null && anomalyPins[i].Root.activeSelf)
                         anomalyPins[i].Root.SetActive(false);
                 return;
             }
-            c.EnsureGlobeAnomalies();
-            var list = c.GlobeAnomalies;
+            if (!prologue) c.EnsureGlobeAnomalies();
+            var list = prologue ? MainGamePrologueGlobe.Pins(c) : c.GlobeAnomalies;
             int used = 0;
             float pulse = 0.5f + 0.5f * Mathf.Sin(Time.unscaledTime * 4.2f);
             for (int i = 0; i < list.Count; i++)

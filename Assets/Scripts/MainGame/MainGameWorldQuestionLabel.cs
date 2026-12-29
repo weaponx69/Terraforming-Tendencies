@@ -149,7 +149,20 @@ namespace GameDevTV.RTS.MainGame
                 canvas.worldCamera = cam;
             // HGW-407: outdoor ? markers stay hidden while the Starship cutaway is open.
             bool showLabel = !GameDevTV.RTS.UI.MainGameShipView3D.IsOpen;
+            if (showLabel && name == "Question" && MainGamePrologueGlobe.Active)
+            {
+                var q = GetComponent<TextMeshProUGUI>();
+                if (q != null && q.text == "?") showLabel = false; // HGW-408: Prologue ? pins live on the Globe
+            }
             if (canvas != null && canvas.enabled != showLabel) canvas.enabled = showLabel;
+            var iceRoot = transform.parent;
+            if (iceRoot != null && iceRoot.name.StartsWith("IceMarker_?", System.StringComparison.Ordinal))
+            {
+                var ped = iceRoot.Find("Pedestal");
+                var pr = ped != null ? ped.GetComponent<MeshRenderer>() : null;
+                bool pedOn = !MainGamePrologueGlobe.Active;
+                if (pr != null && pr.enabled != pedOn) pr.enabled = pedOn;
+            }
 
             if (!hasBaseLocalPos)
             {
@@ -273,7 +286,7 @@ namespace GameDevTV.RTS.MainGame
                 return c != 0 ? c : a.cell.y.CompareTo(b.cell.y);
             });
 
-            bool geoscapeScanMode = ctrl != null && ctrl.Colony != null && ctrl.Colony.TerraformChapterActive;
+            bool geoscapeScanMode = ctrl != null && ctrl.Colony != null && (ctrl.Colony.TerraformChapterActive || MainGamePrologueGlobe.Active);
             declutterShown.Clear();
             var stillHidden = new System.Collections.Generic.HashSet<TextMeshProUGUI>();
             for (int i = 0; i < declutterScratch.Count; i++)

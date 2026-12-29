@@ -89,6 +89,7 @@ namespace GameDevTV.RTS.Player
             {
                 if (MainGameController.IsActive && scoutingType == ScoutingType.SurveyDrone)
                 {
+                    if (MainGamePrologueGlobe.Active) { MainGamePrologueGlobe.OpenForSurvey(MainGameController.Instance.Colony); return; }
                     int tiles = surveyTileBudget > 0 ? surveyTileBudget : MainGameSurveyMission.DefaultTileBudget;
                     int days = surveyDays > 0 ? surveyDays : MainGameSurveyMission.DefaultDays;
                     var mission = MainGameSurveyMission.Instance
@@ -109,7 +110,7 @@ namespace GameDevTV.RTS.Player
                         MainGameHUD.Instance?.ShowNote(new System.Collections.Generic.List<string>
                         {
                             $"Orbital Scan needs {cost} camp energy (you have {colony.Energy}).",
-                            "The camp pool refills as weeks pass — or use Survey Team: yellow ? marks hide the second ice."
+                            "The camp pool refills as weeks pass — or scan the ? pin on the Globe."
                         });
                         return;
                     }
