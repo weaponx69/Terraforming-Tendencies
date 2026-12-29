@@ -2508,6 +2508,14 @@ namespace GameDevTV.RTS.MainGame
             float simulated = 0f;
             const float MaxStepYears = 0.25f;
 
+            var waitingTrouble = MostUrgentDueCampTrouble();
+            if (waitingTrouble != null)
+            {
+                summary = $"Time Skip held: [{SiteDisplayName(waitingTrouble.siteIndex)}] {SiteAgeProblemTitle(waitingTrouble.problemId)} needs your decision.";
+                LastSkipNote = summary;
+                return false;
+            }
+
             // HGW-342: a crisis / situation already waiting at any founded camp stops the skip before it starts.
             EvaluateAllSiteEventTriggers();
             if (AnyCampCrisisPending(out string pending0))
@@ -2520,6 +2528,14 @@ namespace GameDevTV.RTS.MainGame
             while (simulated + 1e-4f < requestedYears)
             {
                 float step = Math.Min(MaxStepYears, requestedYears - simulated);
+                if (TerraformChapterActive)
+                {
+                    // Stop the whole skip when the next camp trouble card is due, keeping every system on the same clock.
+                    EnsureSiteAgeProblems();
+                    float untilCard = DaysUntilNextCampTroubleCard();
+                    if (untilCard < float.MaxValue)
+                        step = Math.Min(step, Mathf.Max(0.05f, untilCard + 0.05f) / MainGameWorksData.DaysPerYear);
+                }
                 AdvanceCalendarYears(step);
                 AdvanceTimeSkipCalendarWeeks(step, log);
                 simulated += step;
@@ -2570,6 +2586,13 @@ namespace GameDevTV.RTS.MainGame
                 if (ContractCancelled)
                 {
                     stopReason = ContractMessage;
+                    break;
+                }
+                var dueTrouble = ContractCancelled ? null : MostUrgentDueCampTrouble();
+                if (dueTrouble != null)
+                {
+                    stopReason = $"Camp trouble at {SiteDisplayName(dueTrouble.siteIndex)}: {SiteAgeProblemTitle(dueTrouble.problemId)} - {SiteTroubleDaysLeft(dueTrouble)} days left before contract cancelled";
+                    ClearSiteTroubleEvent();
                     break;
                 }
                 if (troubleNow.Kind == 1 || troubleNow.Kind == 2)

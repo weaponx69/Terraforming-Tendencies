@@ -733,6 +733,20 @@ namespace GameDevTV.RTS.UI
                 || PauseMenuUI.IsOpen
                 || (MainGameHUD.Instance != null && MainGameHUD.Instance.BriefingBlocksClicks && !IsOpen);
 
+            // Camp trouble cards also appear over the 3D Mars Globe, including during fast-forward.
+            bool campTroubleGlobe = MainGamePlanetMapUI.IsShowing && col.TerraformChapterActive
+                && !MainGameHUD.UpgradeScreenOpen
+                && !MainGameStarshipInteriorUI.IsOpen
+                && !MainGameShipView3D.IsOpen
+                && !MainGameResearchPickerUI.IsOpen
+                && !PauseMenuUI.IsOpen
+                && !(MainGameHUD.Instance != null && MainGameHUD.Instance.BriefingPanelBlocking);
+            if (campTroubleGlobe)
+            {
+                UpdateCampTroubleCardOnGlobe(col);
+                return;
+            }
+
             if (blockedByOtherModal) return;
 
             if (IsOpen && currentEntry == null) CloseModal(releaseClock: true);
@@ -785,6 +799,118 @@ namespace GameDevTV.RTS.UI
             var next = col.TryPopNextActiveDecisionWindow();
             if (next != null)
                 PresentWindow(col, next);
+        }
+
+        bool campTroubleLayout;
+        float campTroublePrevBodyHeight;
+        bool campTroublePrevTitleAutoSize;
+        float campTroublePrevTitleMin, campTroublePrevTitleMax, campTroublePrevTitleSize;
+
+        public static bool CampTroubleCardOpen =>
+            IsOpen && !Instance.routingWindowOpen && Instance.currentEntry != null
+            && Instance.currentEntry.Kind == MainGameEventCardKind.CampTrouble;
+
+        void RestoreCampTroubleLayout()
+        {
+            if (!campTroubleLayout) return;
+            campTroubleLayout = false;
+            var bodyLayout = bodyText.GetComponent<LayoutElement>();
+            if (bodyLayout != null) bodyLayout.preferredHeight = campTroublePrevBodyHeight;
+            titleText.enableAutoSizing = campTroublePrevTitleAutoSize;
+            titleText.fontSizeMin = campTroublePrevTitleMin;
+            titleText.fontSizeMax = campTroublePrevTitleMax;
+            titleText.fontSize = campTroublePrevTitleSize;
+        }
+
+        void UpdateCampTroubleCardOnGlobe(MainGameColony col)
+        {
+            if (!IsOpen && currentEntry != null) currentEntry = null;
+            bool showingTrouble = IsOpen && currentEntry != null && currentEntry.Kind == MainGameEventCardKind.CampTrouble;
+
+            if (!col.HasDueCampTroubleCard)
+            {
+                if (showingTrouble)
+                {
+                    if (col.OpenDecisionWindow == currentEntry) col.PrepareCampTroubleCard(preemptOther: false);
+                    CloseModal(releaseClock: true);
+                }
+                return;
+            }
+
+            // Let a player-opened power situation window finish first; trouble time is held meanwhile.
+            if (IsOpen && routingWindowOpen) return;
+
+            MainGamePlanetMapUI.Instance?.PauseGeoscapeForCampTroubleCard();
+            var card = col.PrepareCampTroubleCard(preemptOther: true);
+            if (card == null) return;
+            if (!IsOpen || currentEntry != card) PresentWindow(col, card);
+            else RefreshOpenWindow(col, card);
+        }
+
+        void BuildCampTroubleContent(MainGameColony col, MainGameDecisionWindowEntry entry, string siteName, List<ChoiceSpec> choices)
+        {
+            var p = col != null ? col.CampTroubleForCard(entry) : null;
+            string camp = col != null ? col.SiteDisplayName(entry.siteIndex) : entry.siteName;
+            string title = p != null ? MainGameColony.SiteAgeProblemTitle(p.problemId) : "Camp Trouble";
+            bool dust = title.IndexOf("Dust", StringComparison.OrdinalIgnoreCase) >= 0;
+            artImage.texture = LoadArt(dust ? "event_art_dust_storm" : "event_art_colonists");
+            kickerText.text = p != null && p.remainingDays <= MainGameColony.SiteTroubleCriticalDays
+                ? "CAMP TROUBLE  ·  DEADLINE CRITICAL"
+                : "CAMP TROUBLE  ·  CONTRACT AT RISK";
+            titleText.text = MainGameUiText.SanitizeForTmp(title.ToUpperInvariant());
+            siteText.text = MainGameUiText.SanitizeForTmp(siteName);
+
+            int days = col != null && p != null ? col.SiteTroubleDaysLeft(p) : 0;
+            string left = days == 1 ? "1 day" : $"{days} days";
+            bodyText.text = MainGameUiText.SanitizeForTmp(p != null
+                ? $"Commander, {camp} has trouble: {title}. {col.SiteAgeProblemDetail(p)}\n"
+                  + $"Fix: {col.SiteAgeProblemFix(p)}\n"
+                  + $"<b>{left} left.</b> If this is still unresolved when the deadline passes, the corporation cancels the contract."
+                : "This camp trouble is no longer active.");
+            string blocker = col != null ? col.CampTroubleResolveBlocker(entry) : "No active colony.";
+            statusText.text = MainGameUiText.SanitizeForTmp(blocker != null
+                ? $"Cannot resolve: {blocker}"
+                : $"{left} left before contract cancelled  ·  Cost: none");
+
+            choices.Add(new ChoiceSpec
+            {
+                Label = "RESOLVE CAMP TROUBLE",
+                Caption = blocker ?? (col != null && entry.siteIndex != col.ActiveCampIndex
+                    ? $"Order the crew at {camp} to carry out the same fix as Resolve On Site. No cost."
+                    : $"Carry out the same fix as Resolve On Site at {camp}. No cost."),
+                Interactable = blocker == null,
+                IsPrimary = true,
+                OnClick = () =>
+                {
+                    if (col == null) return;
+                    if (!col.ResolveCampTroubleCard(entry, out string msg))
+                    {
+                        RefreshOpenWindow(col, entry);
+                        MainGameHUD.Instance?.PrependNote(msg);
+                        return;
+                    }
+                    MainGameHUD.Instance?.PrependNote(msg);
+                    CloseModal(releaseClock: true);
+                    MainGameHUD.Instance?.Refresh(col);
+                    MainGameSiteAgeProblemUI.Instance?.Refresh();
+                }
+            });
+
+            float remind = MainGameColony.NextCampTroubleReminderDays(p);
+            choices.Add(new ChoiceSpec
+            {
+                Label = "NOT NOW",
+                Caption = remind > 0f
+                    ? $"The deadline keeps counting. This card returns with {Mathf.CeilToInt(remind)} days left."
+                    : $"The deadline keeps counting. Resolve it on site at {camp} before time runs out, or the contract is cancelled.",
+                Interactable = true,
+                IsDeferWarning = true,
+                OnClick = () =>
+                {
+                    if (col != null) col.DeferCampTroubleCard(entry);
+                    CloseModal(releaseClock: true);
+                }
+            });
         }
 
         void RefreshRemoteCrisisBanner(MainGameColony col)
@@ -857,6 +983,8 @@ namespace GameDevTV.RTS.UI
         void PresentWindow(MainGameColony col, MainGameDecisionWindowEntry entry)
         {
             currentEntry = entry;
+            if (entry.Kind == MainGameEventCardKind.CampTrouble)
+                MainGamePlanetMapUI.Instance?.PauseGeoscapeForCampTroubleCard();
             RefreshOpenWindow(col, entry);
             modalRoot.SetActive(true);
             HoldClock();
@@ -864,6 +992,7 @@ namespace GameDevTV.RTS.UI
 
         void CloseModal(bool releaseClock)
         {
+            RestoreCampTroubleLayout();
             if (modalRoot != null) modalRoot.SetActive(false);
             currentEntry = null;
             if (routingWindowOpen && routingWindowAuto) MainGamePowerAdvisorUI.NotePowerSituationClosed();
@@ -944,10 +1073,28 @@ namespace GameDevTV.RTS.UI
 
             if (routingWindowOpen && !isPreviewMode)
             {
+                RestoreCampTroubleLayout();
                 BuildBestPowerRoutingContent(col, choices);
                 ApplyChoices(style, accent, choices);
                 return;
             }
+
+            bool troubleLayout = entry.Kind == MainGameEventCardKind.CampTrouble;
+            var bodyLayout = bodyText.GetComponent<LayoutElement>();
+            if (troubleLayout && !campTroubleLayout)
+            {
+                if (bodyLayout != null) campTroublePrevBodyHeight = bodyLayout.preferredHeight;
+                campTroublePrevTitleAutoSize = titleText.enableAutoSizing;
+                campTroublePrevTitleMin = titleText.fontSizeMin;
+                campTroublePrevTitleMax = titleText.fontSizeMax;
+                campTroublePrevTitleSize = titleText.fontSize;
+                if (bodyLayout != null) bodyLayout.preferredHeight = 132f;
+                titleText.enableAutoSizing = true;
+                titleText.fontSizeMin = 15f;
+                titleText.fontSizeMax = campTroublePrevTitleAutoSize ? campTroublePrevTitleMax : campTroublePrevTitleSize;
+                campTroubleLayout = true;
+            }
+            else if (!troubleLayout) RestoreCampTroubleLayout();
 
             switch (entry.Kind)
             {
@@ -1012,6 +1159,9 @@ namespace GameDevTV.RTS.UI
                 // HGW-344: branching multi-era storyline turning points & follow-ups
                 case MainGameEventCardKind.StoryTurningPoint:
                     BuildStoryTurningPointContent(col, entry, siteName, choices);
+                    break;
+                case MainGameEventCardKind.CampTrouble:
+                    BuildCampTroubleContent(col, entry, siteName, choices);
                     break;
                 // HGW-357: radiation burial complaint
                 case MainGameEventCardKind.RegolithBurialComplaint:

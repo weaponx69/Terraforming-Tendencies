@@ -1090,6 +1090,8 @@ namespace GameDevTV.RTS.UI
             || MainGamePlanetMapUI.IsShowing
             || MainGameDecisionWindowUI.IsOpen;
 
+        public bool BriefingPanelBlocking => briefing != null && briefing.IsBlocking;
+
         public bool BriefingPointerBlocksWorldAtPointer() =>
             (upgradePanel != null && upgradePanel.PointerBlocksWorldClicks())
             || (briefing != null && briefing.PointerBlocksWorldClicks())

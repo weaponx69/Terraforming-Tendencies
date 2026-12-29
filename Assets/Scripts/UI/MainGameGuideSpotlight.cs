@@ -217,6 +217,7 @@ namespace GameDevTV.RTS.UI
             if (colony != null && (inPrologue || inTerraform) && !colony.ContractCancelled
                 && !MainGameSpectate.IsActive && !PauseMenuUI.IsOpen && !MainMenuUI.IsOpen && !MainGameMilestoneCutsceneUI.IsOpen
                 && !(MainGameHUD.Instance != null && MainGameHUD.Instance.BriefingBlocksClicks && !MainGamePlanetMapUI.IsShowing)
+                && !MainGameDecisionWindowUI.CampTroubleCardOpen
                 && !GameOverUI.AnyVisible)
             {
                 var t = inPrologue ? ChoosePrologue(colony) : Choose(colony);

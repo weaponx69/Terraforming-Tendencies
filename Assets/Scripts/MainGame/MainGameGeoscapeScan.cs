@@ -362,6 +362,11 @@ namespace GameDevTV.RTS.MainGame
             pauseEvent = default;
             if (!TerraformChapterActive || ContractCancelled || days <= 0f) return false;
             EnsureGlobeAnomalies();
+            if (HasDueCampTroubleCard)
+            {
+                pauseEvent = CampTroublePauseEvent();
+                return true;
+            }
 
             // HGW-401: Sub-step in <= 1 day chunks so 20x speed or frame spikes never overshoot any crisis, deadline, or scan.
             const float MaxChunkDays = 1f;
@@ -371,6 +376,12 @@ namespace GameDevTV.RTS.MainGame
                 float chunk = Mathf.Min(MaxChunkDays, remaining);
                 remaining -= chunk;
                 bool ok = AdvanceGeoscapeDaysChunk(chunk, out pauseEvent);
+                if (!ContractCancelled && HasDueCampTroubleCard)
+                {
+                    pauseEvent = CampTroublePauseEvent();
+                    ClearSiteTroubleEvent();
+                    return ok;
+                }
                 if (!ok || pauseEvent.HasEvent || ContractCancelled) return ok;
             }
             return true;

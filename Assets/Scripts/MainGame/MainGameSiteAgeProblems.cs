@@ -30,6 +30,10 @@ namespace GameDevTV.RTS.MainGame
         public bool criticalWarned;
         /// <summary>Recurrence index at this site (0 = the Age's first problem).</summary>
         public int wave;
+        // Camp trouble situation card. Older saves default to false, so an active trouble gets one card.
+        public bool troubleCardDeferred;
+        /// <summary>After deferring, the card returns when this many days are left. 0 = no further reminder.</summary>
+        public float troubleCardReminderDays;
     }
 
     /// <summary>HGW-399: a camp trouble clock event raised while Geoscape / skipped time advances.</summary>
@@ -223,13 +227,184 @@ namespace GameDevTV.RTS.MainGame
                 message = $"Go to {SiteDisplayName(site)} to resolve this on site.";
                 return false;
             }
+            ApplySiteAgeProblemResolution(p, out message);
+            return true;
+        }
+
+        void ApplySiteAgeProblemResolution(MainGameSiteAgeProblemSave p, out string message)
+        {
             p.resolved = true;
             p.resolvedYear = Year;
             p.remainingDays = 0f; // HGW-399: resolving clears the contract deadline timer.
-            message = $"[{SiteDisplayName(site)}] {SiteAgeProblemTitle(p.problemId)} resolved (Age {AgeRoman(p.age)}).";
+            message = $"[{SiteDisplayName(p.siteIndex)}] {SiteAgeProblemTitle(p.problemId)} resolved (Age {AgeRoman(p.age)}).";
             Note(message);
             EnsureSiteTroubleSchedule(); // HGW-399: schedule the next random trouble at this camp after a cooldown.
+        }
+
+        // ── Camp trouble situation card (approved by Brian 2026-12-28) ──
+        public const float SiteTroubleFinalReminderDays = 3f;
+
+        bool CampTroubleIsActive(MainGameSiteAgeProblemSave p) =>
+            p != null && !p.resolved && !p.pending && p.remainingDays > 0f
+            && PlanetSectors != null && p.siteIndex >= 0 && p.siteIndex < PlanetSectors.Count && PlanetSectors[p.siteIndex].Founded;
+
+        bool CampTroubleCardDue(MainGameSiteAgeProblemSave p)
+        {
+            if (p != null && !p.resolved && !p.pending && !p.deadlineSet) ArmSiteTroubleDeadline(p);
+            if (!CampTroubleIsActive(p)) return false;
+            if (p.troubleCardDeferred && p.troubleCardReminderDays > 0f && p.remainingDays <= p.troubleCardReminderDays)
+            {
+                p.troubleCardDeferred = false;
+                p.troubleCardReminderDays = 0f;
+            }
+            return !p.troubleCardDeferred;
+        }
+
+        public MainGameSiteAgeProblemSave MostUrgentDueCampTrouble()
+        {
+            if (!TerraformChapterActive || ContractCancelled) return null;
+            MainGameSiteAgeProblemSave best = null;
+            for (int i = 0; i < siteAgeProblems.Count; i++)
+            {
+                var p = siteAgeProblems[i];
+                if (!CampTroubleCardDue(p)) continue;
+                if (best == null || p.remainingDays < best.remainingDays) best = p;
+            }
+            return best;
+        }
+
+        public bool HasDueCampTroubleCard => MostUrgentDueCampTrouble() != null;
+
+        public MainGameSiteAgeProblemSave CampTroubleForCard(MainGameDecisionWindowEntry e)
+        {
+            if (e == null || e.Kind != MainGameEventCardKind.CampTrouble) return null;
+            for (int i = 0; i < siteAgeProblems.Count; i++)
+            {
+                var p = siteAgeProblems[i];
+                if (p.siteIndex == e.siteIndex && p.age == e.troubleAge && p.wave == e.troubleWave && p.problemId == e.troubleProblemId
+                    && !p.resolved && !p.pending)
+                    return p;
+            }
+            return null;
+        }
+
+        public MainGameDecisionWindowEntry PrepareCampTroubleCard(bool preemptOther)
+        {
+            if (!TerraformChapterActive || ContractCancelled) return null;
+            if (openDecisionWindow != null && openDecisionWindow.Kind == MainGameEventCardKind.CampTrouble)
+            {
+                if (IsConditionStillValid(openDecisionWindow)) return openDecisionWindow;
+                openDecisionWindow = null;
+            }
+            var p = MostUrgentDueCampTrouble();
+            if (p == null) return null;
+            if (openDecisionWindow != null)
+            {
+                bool valid = IsConditionStillValid(openDecisionWindow);
+                if (valid && !preemptOther) return null;
+                if (valid) EnqueueEventWindow(openDecisionWindow);
+                openDecisionWindow = null;
+            }
+            openDecisionWindow = new MainGameDecisionWindowEntry
+            {
+                kind = (int)MainGameEventCardKind.CampTrouble,
+                siteIndex = p.siteIndex,
+                siteName = SiteDisplayName(p.siteIndex),
+                hasDeadline = false,
+                deadlineHoursLeft = -1f,
+                priority = -1,
+                createdWeek = Week,
+                troubleAge = p.age,
+                troubleWave = p.wave,
+                troubleProblemId = p.problemId
+            };
+            return openDecisionWindow;
+        }
+
+        public static float NextCampTroubleReminderDays(MainGameSiteAgeProblemSave p)
+        {
+            if (p == null) return 0f;
+            if (p.remainingDays > SiteTroubleCriticalDays) return SiteTroubleCriticalDays;
+            if (p.remainingDays > SiteTroubleFinalReminderDays) return SiteTroubleFinalReminderDays;
+            return 0f;
+        }
+
+        /// <summary>RESOLVE ON SITE has no resource cost. Returns what prevents resolving this trouble, or null.</summary>
+        public string CampTroubleResolveBlocker(MainGameDecisionWindowEntry e)
+        {
+            if (ContractCancelled) return "The contract has already been cancelled.";
+            var p = CampTroubleForCard(e);
+            if (!CampTroubleIsActive(p)) return "This camp trouble is no longer active.";
+            return null;
+        }
+
+        public bool ResolveCampTroubleCard(MainGameDecisionWindowEntry e, out string message)
+        {
+            message = CampTroubleResolveBlocker(e) ?? "";
+            if (message.Length > 0) return false;
+            var p = CampTroubleForCard(e);
+            if (p.siteIndex == ActiveCampIndex && ActiveSiteAgeProblem(p.siteIndex) == p)
+            {
+                if (!TryResolveSiteAgeProblem(p.siteIndex, out message)) return false;
+            }
+            else
+                ApplySiteAgeProblemResolution(p, out message);
+            CloseCampTroubleCard(e);
             return true;
+        }
+
+        public void DeferCampTroubleCard(MainGameDecisionWindowEntry e)
+        {
+            var p = CampTroubleForCard(e);
+            if (p != null)
+            {
+                p.troubleCardDeferred = true;
+                p.troubleCardReminderDays = NextCampTroubleReminderDays(p);
+            }
+            CloseCampTroubleCard(e);
+        }
+
+        void CloseCampTroubleCard(MainGameDecisionWindowEntry e)
+        {
+            if (e != null && openDecisionWindow == e)
+            {
+                openDecisionWindow = null;
+                NoteLoadPacingClosed();
+            }
+        }
+
+        /// <summary>Days until the next camp trouble card becomes due, or MaxValue if none is scheduled.</summary>
+        float DaysUntilNextCampTroubleCard()
+        {
+            float best = float.MaxValue;
+            if (PlanetSectors == null) return best;
+            for (int i = 0; i < siteAgeProblems.Count; i++)
+            {
+                var p = siteAgeProblems[i];
+                if (p.resolved || p.siteIndex < 0 || p.siteIndex >= PlanetSectors.Count || !PlanetSectors[p.siteIndex].Founded) continue;
+                float d;
+                if (p.pending) d = Mathf.Max(0f, p.spawnInDays);
+                else if (!p.troubleCardDeferred) d = 0f;
+                else if (p.troubleCardReminderDays > 0f) d = Mathf.Max(0f, p.remainingDays - p.troubleCardReminderDays);
+                else continue;
+                if (d < best) best = d;
+            }
+            return best;
+        }
+
+        public MainGameGeoscapeEvent CampTroublePauseEvent()
+        {
+            var p = MostUrgentDueCampTrouble();
+            if (p == null) return default;
+            return new MainGameGeoscapeEvent
+            {
+                Kind = MainGameGeoscapeEventKind.SiteAgeProblem,
+                Header = "CAMP TROUBLE",
+                Title = $"{SiteDisplayName(p.siteIndex)}: {SiteAgeProblemTitle(p.problemId)}",
+                Detail = $"{SiteTroubleDaysLeft(p)} days left. If this trouble is not resolved before the deadline, the contract is cancelled.",
+                SectorIndex = p.siteIndex,
+                ActionLabel = $"Drop into {SiteDisplayName(p.siteIndex)}"
+            };
         }
 
         // ── HGW-399: random multi-camp trouble with contract-cancellation deadlines ──
@@ -337,6 +512,8 @@ namespace GameDevTV.RTS.MainGame
             p.pending = false;
             p.spawnInDays = 0f;
             p.raisedYear = Year;
+            p.troubleCardDeferred = false;
+            p.troubleCardReminderDays = 0f;
             ArmSiteTroubleDeadline(p);
             Note($"[{SiteDisplayName(p.siteIndex)}] Camp trouble: {SiteAgeProblemTitle(p.problemId)}. Resolve it on site within {Mathf.CeilToInt(p.totalDays)} days or the contract is cancelled.");
         }
@@ -366,6 +543,8 @@ namespace GameDevTV.RTS.MainGame
             int guard = 0;
             while (left > 1e-4f && !ContractCancelled && guard++ < 200000)
             {
+                // Never run a trouble countdown while its situation card is waiting for the player.
+                if (HasDueCampTroubleCard) break;
                 float step = Mathf.Min(1f, left);
                 left -= step;
                 for (int k = 0; k < siteAgeProblems.Count; k++)
@@ -394,11 +573,15 @@ namespace GameDevTV.RTS.MainGame
                         Note(ContractMessage);
                         break;
                     }
-                    if (!p.criticalWarned && before > SiteTroubleCriticalDays && p.remainingDays <= SiteTroubleCriticalDays)
+                    bool critical = !p.criticalWarned && before > SiteTroubleCriticalDays && p.remainingDays <= SiteTroubleCriticalDays;
+                    if (critical) p.criticalWarned = true;
+                    bool reminder = p.troubleCardDeferred && p.troubleCardReminderDays > 0f && p.remainingDays <= p.troubleCardReminderDays;
+                    if (reminder)
                     {
-                        p.criticalWarned = true;
-                        RaiseSiteTroubleEvent(2, p);
+                        p.troubleCardDeferred = false;
+                        p.troubleCardReminderDays = 0f;
                     }
+                    if (critical || reminder) RaiseSiteTroubleEvent(2, p);
                 }
             }
         }
@@ -445,7 +628,8 @@ namespace GameDevTV.RTS.MainGame
                     siteIndex = p.siteIndex, age = p.age, problemId = p.problemId,
                     resolved = p.resolved, raisedYear = p.raisedYear, resolvedYear = p.resolvedYear,
                     pending = p.pending, spawnInDays = p.spawnInDays, remainingDays = p.remainingDays,
-                    totalDays = p.totalDays, deadlineSet = p.deadlineSet, criticalWarned = p.criticalWarned, wave = p.wave
+                    totalDays = p.totalDays, deadlineSet = p.deadlineSet, criticalWarned = p.criticalWarned, wave = p.wave,
+                troubleCardDeferred = p.troubleCardDeferred, troubleCardReminderDays = p.troubleCardReminderDays
                 });
         }
 

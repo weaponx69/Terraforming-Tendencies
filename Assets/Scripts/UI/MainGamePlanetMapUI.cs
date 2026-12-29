@@ -2277,6 +2277,19 @@ namespace GameDevTV.RTS.UI
             RefreshGeoscapeUi(Colony);
         }
 
+        public void PauseGeoscapeForCampTroubleCard()
+        {
+            bool changed = geoscapeScanning;
+            geoscapeScanning = false;
+            if (activeGeoscapeEvent.Kind == MainGameGeoscapeEventKind.SiteAgeProblem)
+            {
+                activeGeoscapeEvent = default;
+                if (eventBanner != null) eventBanner.SetActive(false);
+                changed = true;
+            }
+            if (changed && IsShowing) RefreshGeoscapeUi(Colony);
+        }
+
         void ToggleGeoscapeScan()
         {
             if (geoscapeScanning) PauseGeoscapeScan();

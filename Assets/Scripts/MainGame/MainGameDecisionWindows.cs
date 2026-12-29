@@ -32,7 +32,8 @@ namespace GameDevTV.RTS.MainGame
         MartianRebellion = 20,   // [SITE] Martian Autonomy Rebellion
         // HGW-344: branching multi-era storyline turning points & diverging follow-ups.
         StoryTurningPoint = 21,  // Martian Chronicle branching story card
-        RegolithBurialComplaint = 22 // HGW-357: colonists complain about skipped radiation burial procedure
+        RegolithBurialComplaint = 22, // HGW-357: colonists complain about skipped radiation burial procedure
+        CampTrouble = 23 // camp trouble marker with a contract-cancellation deadline
     }
 
     /// <summary>HGW-313: early-warning situation cards (power / oxygen / water).</summary>
@@ -67,6 +68,10 @@ namespace GameDevTV.RTS.MainGame
         public bool hasTileCell;
         public int tileCellX;
         public int tileCellY;
+        /// <summary>Camp trouble card: identifies the exact trouble record.</summary>
+        public int troubleAge;
+        public int troubleWave;
+        public int troubleProblemId;
 
         public MainGameEventCardKind Kind => (MainGameEventCardKind)kind;
         public MainGameResearchId ResearchId => (MainGameResearchId)researchId;
@@ -102,7 +107,10 @@ namespace GameDevTV.RTS.MainGame
             tileIndex = tileIndex,
             hasTileCell = hasTileCell,
             tileCellX = tileCellX,
-            tileCellY = tileCellY
+            tileCellY = tileCellY,
+            troubleAge = troubleAge,
+            troubleWave = troubleWave,
+            troubleProblemId = troubleProblemId
         };
     }
 
@@ -800,6 +808,12 @@ namespace GameDevTV.RTS.MainGame
 
         bool IsConditionStillValid(MainGameDecisionWindowEntry e)
         {
+            // Camp trouble can cancel the contract at any founded camp, even one without crew present.
+            if (e != null && e.Kind == MainGameEventCardKind.CampTrouble)
+            {
+                var p = CampTroubleForCard(e);
+                return !ContractCancelled && p != null && CampTroubleCardDue(p);
+            }
             if (e == null || !IsSiteInhabited(e.siteIndex)) return false;
             if (e.Kind == MainGameEventCardKind.ScientificDiscovery) return true;
             if (e.Kind == MainGameEventCardKind.ImmigrationShuttle) return ImmigrationShuttleWindowValid(e);
@@ -864,7 +878,8 @@ namespace GameDevTV.RTS.MainGame
                 var q = kv.Value;
                 for (int i = q.Count - 1; i >= 0; i--)
                 {
-                    if (!IsConditionStillValid(q[i]))
+                    // Camp trouble cards are rebuilt from the saved trouble records, so queued copies are not needed.
+                    if (q[i] == null || q[i].Kind == MainGameEventCardKind.CampTrouble || !IsConditionStillValid(q[i]))
                         q.RemoveAt(i);
                 }
             }
@@ -911,6 +926,8 @@ namespace GameDevTV.RTS.MainGame
         /// </summary>
         public MainGameDecisionWindowEntry TryPopNextActiveDecisionWindow()
         {
+            var troubleCard = PrepareCampTroubleCard(preemptOther: false);
+            if (troubleCard != null) return troubleCard;
             if (openDecisionWindow != null)
             {
                 // An open window whose problem was fixed (or whose camp emptied) closes on its own.
@@ -964,7 +981,8 @@ namespace GameDevTV.RTS.MainGame
             openDecisionWindow = null;
             NoteLoadPacingClosed(); // HGW-372
             // Breakdowns are tracked per building (BreakdownDecided), so no per-kind cooldown that would hide the next breakdown.
-            if (e.Kind != MainGameEventCardKind.ScientificDiscovery && e.Kind != MainGameEventCardKind.Breakdown)
+            if (e.Kind != MainGameEventCardKind.ScientificDiscovery && e.Kind != MainGameEventCardKind.Breakdown
+                && e.Kind != MainGameEventCardKind.CampTrouble)
             {
                 float cd = ActionCooldownHours;
                 if (deferred)
@@ -1102,6 +1120,7 @@ namespace GameDevTV.RTS.MainGame
             MainGameEventCardKind.MartianRebellion => "Martian Autonomy Rebellion",
             MainGameEventCardKind.StoryTurningPoint => "Martian Chronicle turning point",
             MainGameEventCardKind.RegolithBurialComplaint => "radiation burial complaint",
+            MainGameEventCardKind.CampTrouble => "camp trouble",
             MainGameEventCardKind.ColonistPetition => "colonist petition",
             MainGameEventCardKind.OutpostRaid => "rival sabotage attempt",
             MainGameEventCardKind.OutpostUnrest => "labor unrest",
