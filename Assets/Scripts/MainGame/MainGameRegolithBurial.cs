@@ -238,6 +238,8 @@ namespace GameDevTV.RTS.MainGame
         }
 
         /// <summary>Multi-year Time Skip: real elapsed work hours for burial crews and real elapsed days of exposure.</summary>
+        double burialDayFrac;
+
         public void AdvanceRegolithBurialYears(float years, List<string> log)
         {
             if (years <= 0f) return;
@@ -254,7 +256,10 @@ namespace GameDevTV.RTS.MainGame
                     if (t.BurialHoursDone + 1e-3f >= BurialCrewHoursTotal(t.Building)) CompleteBurial(t, log);
                 }
             }
-            int days = (int)Math.Floor(years * MainGameWorksData.HoursPerYear / 24f);
+            // HGW-407: short Globe steps carry their part of a day, so exposure is not lost.
+            burialDayFrac += years * (double)MainGameWorksData.HoursPerYear / 24.0;
+            int days = (int)Math.Floor(burialDayFrac + 1e-4);
+            burialDayFrac = Math.Max(0.0, burialDayFrac - days);
             for (int d = 0; d < days; d++) TickRegolithBurialDay(log);
             burialComplaintDelayDays = Math.Max(0f, burialComplaintDelayDays - days);
         }

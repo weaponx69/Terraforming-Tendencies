@@ -2952,3 +2952,12 @@ Display only: awards, goal order, unlocks and research locks unchanged. Slice 2 
 - **Sickness:** the sickness card no longer comes back while Outbreak Protocol is treating or cooling down, or for crew that treatment already covered (cosmic-ray sickness lasts 14 days).
 - **Stage 2:** decision deadlines, hazards, thaw wear, remote camp economy and AUTO upkeep, complaint/round/rival/petition timers, storm scrams, curiosity research bonus, role experience, cosmic-ray exposure on short Globe steps.
 - **Not changed:** rates, durations, research locks, the Prologue, legacy Time Skip buttons.
+
+### HGW-407: colony survival on Globe time, stage 2 (approved, Brian 2026-12-29)
+- **Production:** Globe time runs the colony clock's own hourly production (mines, Regolith Processors, CO2 Collectors, Sabatier Plants, energy pool, sulfate processing, Moderate Heaters and Water Pumps). Ice melts into water only when the tank can't cover the day's drinking, as on the colony clock.
+- **Shortage hints:** only steps the player can take: an unlocked card, the research that unlocks it, or how to get the missing Materials.
+- **Hunger card:** in Ages I-V it is the starvation alert (someone hungry or under a day of food after counting what is grown), once per starvation, with matching wording. The shortage warning covers the run-up.
+- **Also on Globe time:** decision deadlines, impending hazards, remote camp economy, AUTO upkeep, M88/M89 complaints and M91 rival cleanup, storm scrams, curiosity research bonus, role experience, and cosmic-ray exposure on short steps.
+- **Warnings:** one HAZARD WARNING up to 7 days before an impending hazard; one DEADLINE WARNING about a day before a costly decision deadline.
+- **Left off Globe time:** thaw wear (10% weekly break), round events (every 3 days) and colonist petitions (every 4 days), because each would stop long skips over and over.
+- **Not changed:** rates, durations, research locks, the Prologue, legacy Time Skip buttons.

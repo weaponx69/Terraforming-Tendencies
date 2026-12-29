@@ -64,27 +64,7 @@ namespace GameDevTV.RTS.MainGame
             SettleScale = 1f / HoursPerOldWeek;
             try
             {
-                if (ColonistsWorking)
-                {
-                    foreach (var (type, take) in mineSources.ToArray())
-                    {
-                        if (take == null) continue;
-                        int want = Slice("mine:" + type, MineHarvestWanted(type));
-                        if (want <= 0) continue;
-                        int gained = take(want);
-                        if (gained <= 0) continue;
-                        CreditMineOutput(type, gained); // M82/M83: hematite -> Iron + Materials, sulfate -> Sulfate
-                        mineGainedThisWeek.TryGetValue(type, out int had);
-                        mineGainedThisWeek[type] = had + gained;
-                    }
-                    SettleRegolithProcessors(null);
-                    SettleCo2Collectors(null);
-                    SettleSabatierPlants(null);
-                }
-                // The colony energy pool fills toward its output, a 168th an hour, instead of refilling at week end.
-                int gen = EnergyGeneration();
-                if (Energy < gen) Energy = Math.Min(gen, Energy + Math.Max(0, Slice("energy", gen)));
-                else if (Energy > gen) Energy = gen;
+                SettleIndustryHour();
                 TickRemoteWarmingRigs(); // Slice 2: remote warming rig construction runs in continuous hours
                 TickCampAutoModeHour(); // Slice 3: per-camp AUTO mode routine upkeep, repairs & convoys in continuous hours
                 TickExploitHour(); // M83: processing retarget timer + sulfate baking, continuous hours
@@ -93,6 +73,33 @@ namespace GameDevTV.RTS.MainGame
                 TickTerraformHour(); // HGW-339: continuous real-time planetary physics & megaproject progress
             }
             finally { SettleScale = 1f; }
+        }
+
+        /// <summary>One game hour of mines, Regolith Processors, CO2 Collectors, Sabatier Plants and the energy pool.
+        /// Shared by the colony clock and Globe time; the caller sets SettleScale.</summary>
+        void SettleIndustryHour()
+        {
+            if (ColonistsWorking)
+            {
+                foreach (var (type, take) in mineSources.ToArray())
+                {
+                    if (take == null) continue;
+                    int want = Slice("mine:" + type, MineHarvestWanted(type));
+                    if (want <= 0) continue;
+                    int gained = take(want);
+                    if (gained <= 0) continue;
+                    CreditMineOutput(type, gained); // M82/M83: hematite -> Iron + Materials, sulfate -> Sulfate
+                    mineGainedThisWeek.TryGetValue(type, out int had);
+                    mineGainedThisWeek[type] = had + gained;
+                }
+                SettleRegolithProcessors(null);
+                SettleCo2Collectors(null);
+                SettleSabatierPlants(null);
+            }
+            // The colony energy pool fills toward its output, a 168th an hour, instead of refilling at week end.
+            int gen = EnergyGeneration();
+            if (Energy < gen) Energy = Math.Min(gen, Energy + Math.Max(0, Slice("energy", gen)));
+            else if (Energy > gen) Energy = gen;
         }
 
         /// <summary>Every midnight (real-time clock): the colonist side of the old week, at weekly / 7.</summary>
@@ -113,9 +120,8 @@ namespace GameDevTV.RTS.MainGame
                     AssignJobs(null);
                     TickCableJob(log, false);
                     bool scrammed = AnyReactorScrammed();
-                    SettleReactors(log, crewWorking, restartsOnly: true);
-                    if (scrammed) MarkPowerDirty();
-                    QueueReactorCaution(log);
+                    SettleReactors(log, crewWorking);
+                    if (scrammed || AnyReactorScrammed()) MarkPowerDirty();
                 }
                 else
                 {
@@ -150,11 +156,8 @@ namespace GameDevTV.RTS.MainGame
                     hungryDaysSettled[c.Id] = all;
                 }
 
-                if (!geoscape)
-                {
-                    Research?.AddCuriosityProgress(Slice("curiosity", CuriosityResearchBonus()));
-                    TickResearch(log);
-                }
+                Research?.AddCuriosityProgress(Slice("curiosity", CuriosityResearchBonus()));
+                if (!geoscape) TickResearch(log);
 
                 bool airCritical = rtAirCriticalDay;
                 ApplySatisfaction(airCritical);

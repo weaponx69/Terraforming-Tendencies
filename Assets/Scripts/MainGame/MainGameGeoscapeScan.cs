@@ -430,7 +430,7 @@ namespace GameDevTV.RTS.MainGame
             float workWeeks = stepYears * (MainGameWorksData.HoursPerYear / (float)HoursPerOldWeek) * (WorkHoursPerBuildWeek / (float)HoursPerOldWeek);
             SettleTimeSkipRepairsAndSites(workWeeks, log, completedSites, repairs: !RealtimeClock);
             AdvanceGeoscapeCamp(days, log); // HGW-407 pass 6: camp timers and crew jobs on Globe time
-            SettleTimeSkipIndustry(calWeeks);
+            if (!RealtimeClock || Board == null) SettleTimeSkipIndustry(calWeeks); // else AdvanceGeoscapeCamp runs the colony's own production
             SettleTimeSkipAutoConvoys(workWeeks);
             AdvanceSupplyConvoys();
 
@@ -454,7 +454,7 @@ namespace GameDevTV.RTS.MainGame
                 }
             }
 
-            SimulatePlanetPhysicsYears(stepYears, log, null, isTimeSkip: true);
+            SimulatePlanetPhysicsYears(stepYears, log, null, isTimeSkip: !RealtimeClock);
             AdvancePopulationYears(stepYears, bits, log);
             AdvanceCivilizationYears(stepYears, bits, log, isTimeSkip: true);
             AdvanceRegolithBurialYears(stepYears, log);
@@ -734,6 +734,12 @@ namespace GameDevTV.RTS.MainGame
                     SectorIndex = ActiveCampIndex,
                     ActionLabel = "Drop into Colony"
                 };
+                return true;
+            }
+
+            if (TryGeoscapeCampAlertPause(out var campAlert))
+            {
+                pauseEvent = campAlert;
                 return true;
             }
 

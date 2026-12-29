@@ -377,11 +377,21 @@ namespace GameDevTV.RTS.MainGame
             int site = ActiveCampIndex;
             if (!IsSiteInhabited(site)) return;
 
-            // 1. Hunger: warn well before critical (under 4 colony days of rations or anyone hungry).
-            float foodDays = ActiveFoodRunwayDays();
+            // 1. Hunger. HGW-407: counts food being grown. In Ages I-V the shortage warning covers the run-up,
+            // so this card is the starvation alert and comes once per starvation.
+            float foodDays = HungerFoodDays();
             bool anyHungry = AnyColonistHungry();
-            if ((foodDays < 4.0f || anyHungry) && !HasWindowFor(site, MainGameEventCardKind.Hunger) && !IsOnCooldown(site, MainGameEventCardKind.Hunger))
+            bool starving = anyHungry || (foodDays >= 0f && foodDays < 1f);
+            if (TerraformChapterActive && !starving && (foodDays < 0f || foodDays >= 5f)) starvationAlerted.Remove(site);
+            bool hungerDue = TerraformChapterActive ? starving && !starvationAlerted.Contains(site) : (foodDays >= 0f && foodDays < 4.0f) || anyHungry;
+            if (hungerDue && !HasWindowFor(site, MainGameEventCardKind.Hunger) && !IsOnCooldown(site, MainGameEventCardKind.Hunger))
             {
+                if (TerraformChapterActive)
+                {
+                    starvationAlerted.Add(site);
+                    if (geoscapeShortageCamp != ActiveCampIndex) { geoscapeShortageWarned.Clear(); geoscapeShortageCamp = ActiveCampIndex; }
+                    geoscapeShortageWarned.Add(GeoscapeShortageKind.Food);
+                }
                 float deadlineH = Mathf.Clamp(Mathf.Max(1f, foodDays) * 24f, 24f, 96f);
                 EnqueueEventWindow(new MainGameDecisionWindowEntry
                 {
@@ -657,11 +667,13 @@ namespace GameDevTV.RTS.MainGame
                 if (!s.Founded || s.Crew.Count <= 0) continue;
 
                 // Remote food shortage: under 4 days of rations for that site's crew, or stalled out of food.
-                int dailyEat = Math.Max(1, s.Crew.Count * MainGameData.RationsPerColonistPerDay);
-                float remoteFoodDays = s.Rations / (float)dailyEat;
-                if ((s.Stalled || remoteFoodDays < 4.0f)
+                float remoteFoodDays = RemoteNetFoodDays(s);
+                if (TerraformChapterActive && !s.Stalled && (remoteFoodDays < 0f || remoteFoodDays >= 5f)) starvationAlerted.Remove(i);
+                if ((s.Stalled || (remoteFoodDays >= 0f && remoteFoodDays < 4.0f))
+                    && !(TerraformChapterActive && starvationAlerted.Contains(i))
                     && !HasWindowFor(i, MainGameEventCardKind.Hunger) && !IsOnCooldown(i, MainGameEventCardKind.Hunger))
                 {
+                    if (TerraformChapterActive) starvationAlerted.Add(i);
                     float deadlineH = Mathf.Clamp(Mathf.Max(1f, remoteFoodDays) * 24f, 24f, 96f);
                     EnqueueEventWindow(new MainGameDecisionWindowEntry
                     {
@@ -882,7 +894,7 @@ namespace GameDevTV.RTS.MainGame
             {
                 return e.Kind switch
                 {
-                    MainGameEventCardKind.Hunger => ActiveFoodRunwayDays() < 5.0f || AnyColonistHungry(),
+                    MainGameEventCardKind.Hunger => AnyColonistHungry() || (HungerFoodDays() >= 0f && HungerFoodDays() < 5.0f),
                     MainGameEventCardKind.Sickness => ActiveSickCount() > 0 || (WasteBacklog >= Math.Max(4, Roster.Count) && HasPendingRepairSignoffs(out _)),
                     MainGameEventCardKind.DustStorm => StormLandWeek >= 0 && !DustStormActive && HoursUntilWeekMark(StormLandWeek) > 0f,
                     MainGameEventCardKind.ColonistsOnTheWay => ShuttleLandWeek >= 0 && !ShuttleLanded && TotalBeds() < MainGameData.BedsGoal && !BedsBeingAdded(),
@@ -894,8 +906,8 @@ namespace GameDevTV.RTS.MainGame
                 var s = PlanetSectors[e.siteIndex];
                 if (e.Kind == MainGameEventCardKind.Hunger)
                 {
-                    int dailyEat = Math.Max(1, s.Crew.Count * MainGameData.RationsPerColonistPerDay);
-                    return s.Stalled || (s.Rations / (float)dailyEat) < 5.0f;
+                    float left = RemoteNetFoodDays(s);
+                    return s.Stalled || (left >= 0f && left < 5.0f);
                 }
                 if (e.Kind == MainGameEventCardKind.Sickness)
                     return RemoteSicknessCondition(e.siteIndex);
@@ -1207,6 +1219,41 @@ namespace GameDevTV.RTS.MainGame
         {
             int dailyEat = Math.Max(1, Roster.Count * MainGameData.RationsPerColonistPerDay);
             return Rations / (float)dailyEat;
+        }
+
+        readonly HashSet<int> starvationAlerted = new();
+
+        /// <summary>HGW-407: days of food left after counting what the camp grows; -1 when growing covers what the crew eats.</summary>
+        public float NetFoodRunwayDays()
+        {
+            if (Roster.Count == 0) return -1f;
+            if (Board == null) return ActiveFoodRunwayDays();
+            return GeoscapeShortageDays(GeoscapeShortageKind.Food);
+        }
+
+        float HungerFoodDays() => TerraformChapterActive ? NetFoodRunwayDays() : ActiveFoodRunwayDays();
+
+        float RemoteNetFoodDays(MainGamePlanetSector s)
+        {
+            if (!TerraformChapterActive) return s.Rations / (float)Math.Max(1, s.Crew.Count * MainGameData.RationsPerColonistPerDay);
+            int eat = Math.Max(1, s.Crew.Count * MainGameData.RationsPerColonistPerDay * DaysPerOldWeek);
+            int grown = RemoteWeeklyFoodYield(s);
+            return grown >= eat ? -1f : s.Rations / (float)(eat - grown) * DaysPerOldWeek;
+        }
+
+        /// <summary>Net food days and whether anyone is hungry at a hunger card's camp.</summary>
+        public void DecisionSiteHunger(MainGameDecisionWindowEntry e, out float days, out int hungry)
+        {
+            hungry = 0;
+            if (e != null && e.siteIndex != ActiveCampIndex && e.siteIndex >= 0 && e.siteIndex < PlanetSectors.Count)
+            {
+                var s = PlanetSectors[e.siteIndex];
+                days = RemoteNetFoodDays(s);
+                if (s.Stalled) hungry = s.Crew.Count;
+                return;
+            }
+            days = NetFoodRunwayDays();
+            foreach (var c in Roster) if (c.Hungry) hungry++;
         }
 
         public int TargetMealStock() => Math.Max(16, Roster.Count * MainGameData.RationsPerColonistPerDay * 7);

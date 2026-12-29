@@ -974,7 +974,7 @@ namespace GameDevTV.RTS.UI
             string site = string.IsNullOrEmpty(crisis.siteName) ? col.SiteDisplayName(crisis.siteIndex) : crisis.siteName;
             string title = crisis.Kind switch
             {
-                MainGameEventCardKind.Hunger => $"CRISIS AT {site.ToUpperInvariant()} — PEOPLE ARE HUNGRY",
+                MainGameEventCardKind.Hunger => $"CRISIS AT {site.ToUpperInvariant()} — {HungerHeadline(col, crisis)}",
                 MainGameEventCardKind.Sickness => $"MEDICAL ALERT AT {site.ToUpperInvariant()} — SICKNESS SPREADING",
                 MainGameEventCardKind.DustStorm => $"STORM ALERT AT {site.ToUpperInvariant()} — DUST STORM APPROACHING",
                 MainGameEventCardKind.Breakdown => $"BREAKDOWN AT {site.ToUpperInvariant()} — {col.BreakdownBuildingName(crisis).ToUpperInvariant()} OFFLINE",
@@ -1271,6 +1271,14 @@ namespace GameDevTV.RTS.UI
             statusText.color = light ? LightTitleText : Color.white;
         }
 
+        static string HungerHeadline(MainGameColony col, MainGameDecisionWindowEntry e)
+        {
+            if (!col.TerraformChapterActive) return "PEOPLE ARE HUNGRY";
+            col.DecisionSiteHunger(e, out float days, out int hungry);
+            if (hungry > 0) return "PEOPLE ARE HUNGRY";
+            return days >= 0f && days < 1f ? "FOOD IS ALMOST GONE" : "FOOD IS RUNNING OUT";
+        }
+
         void BuildHungerContent(MainGameColony col, MainGameDecisionWindowEntry entry, string siteName, List<ChoiceSpec> choices)
         {
             artImage.texture = LoadArt("event_art_hunger");
@@ -1285,6 +1293,17 @@ namespace GameDevTV.RTS.UI
             int rations = 14, target = 48;
             if (col != null) col.DecisionSiteFood(entry, out rations, out target);
             statusText.text = MainGameUiText.SanitizeForTmp($"Food runs dry in {countdown}  ·  Current stock: {rations} / {target} Meals");
+            if (!isPreviewMode && col != null && col.TerraformChapterActive)
+            {
+                col.DecisionSiteHunger(entry, out float net, out int hungry);
+                titleText.text = HungerHeadline(col, entry);
+                string left = net < 0f ? "Growing now covers what the crew eats"
+                    : net < 1f ? "Less than a day of food left" : $"Food runs out in about {net:0.#} days";
+                bodyText.text = MainGameUiText.SanitizeForTmp(hungry > 0
+                    ? $"Commander, {hungry} colonist{(hungry == 1 ? " has" : "s have")} gone without a meal. What we grow is not keeping up with what the crew eats.\n\nAdd food production now, before hunger breaks the crew's morale."
+                    : $"Commander, {left.ToLowerInvariant()}, even counting what we grow. Nobody has gone hungry yet.\n\nAdd food production now, before the crew starts missing meals.");
+                statusText.text = MainGameUiText.SanitizeForTmp($"{left}  ·  Current stock: {rations} / {target} Meals");
+            }
 
             bool canGreenhouse = isPreviewMode || (col != null && col.CanStartBuildingCardFromEvent(MainGameBuildingId.Greenhouse, "Greenhouse", out _));
             string ghReason = "";
