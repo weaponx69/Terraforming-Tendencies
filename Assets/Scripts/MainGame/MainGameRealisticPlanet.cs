@@ -87,7 +87,8 @@ namespace GameDevTV.RTS.MainGame
         /// <summary>+30 K starts melting ice into ice-covered lakes and brines.</summary>
         public const double MeltStartC = -30.0;
         public const double MeltFullC = -5.0;
-        public const double FloodWarnCover = 1.0;
+        /// <summary>Warned as soon as meltwater stands, since the thaw now comes in Age I.</summary>
+        public const double FloodWarnCover = 0.1;
         public const double FloodCover = 2.0;
         /// <summary>kg of water in one metre GEL.</summary>
         public const double KgPerGel = AreaM2 * 1000.0;
@@ -140,10 +141,16 @@ namespace GameDevTV.RTS.MainGame
         public const double WinWater = 5.0;
         public const double WinPlants = 70.0;
         public const double WinSoil = 70.0;
-        public const double AgeOneTemperature = -59.0;
+        /// <summary>Age I is the main warm-up: 50 of the 55 degrees to the end-state climate.</summary>
+        public const double AgeOneTemperature = -10.0;
+        /// <summary>Polar CO2 reference pressure, used by optional projects.</summary>
         public const double AgeTwoPressure = 1200.0;
-        public const double AgeThreeWater = 3.0;
-        public const double AgeThreeMicrobes = 20.0;
+        public const double AgeTwoMicrobes = 20.0;
+        public const double AgeTwoDiatoms = 10.0;
+        public const double AgeThreePlants = 15.0;
+        public const double AgeThreeSoil = 70.0;
+        /// <summary>Version of the Age plan a save was made under.</summary>
+        public const int AgePlan = 1;
         public const double AgeFourO2 = 2000.0;
         public const double AgeFourPlants = 50.0;
         public const double RadiationSafePa = 10000.0;
@@ -157,8 +164,8 @@ namespace GameDevTV.RTS.MainGame
         /// <summary>Share of an Age's allotted time left when each deadline warning fires.</summary>
         public static readonly double[] DeadlineWarnShares = { 0.30, 0.10, 0.02 };
 
-        /// <summary>Deadlines in years from the start of each Age, with room for population, institutions and a smaller factory fleet.</summary>
-        public static readonly double[] AgeDeadlineYears = { 300, 400, 250, 1500, 5500 };
+        /// <summary>Deadlines in years from the start of each Age. Reference path: about 40, 30, 75, 815 and 3,640 years; the rest is room for population and setup.</summary>
+        public static readonly double[] AgeDeadlineYears = { 200, 200, 250, 1500, 5500 };
 
         // 1.12 Build times in years, for the integration stage.
         public const double BuildGhg = 5, BuildRemoteRig = 5, BuildNanorod = 10, BuildMirror = 25, BuildPolar = 5,
@@ -243,6 +250,7 @@ namespace GameDevTV.RTS.MainGame
         public int ageStartYear;
         public int ageIndex;
         public int ageWarnMask;
+        public int agePlan;
         /// <summary>Years left before each newly built Greenhouse-Gas Factory's 1 GW complex comes online.</summary>
         public System.Collections.Generic.List<double> ghgCommissioning = new();
 
@@ -282,6 +290,7 @@ namespace GameDevTV.RTS.MainGame
         public static MainGameRealisticPlanetSave Fresh() => new MainGameRealisticPlanetSave
         {
             version = MainGameRealisticPlanetData.SaveVersion,
+            agePlan = MainGameRealisticPlanetData.AgePlan,
             co2 = MainGameRealisticPlanetData.StartCo2, n2 = MainGameRealisticPlanetData.StartN2,
             o2 = MainGameRealisticPlanetData.StartO2, ar = MainGameRealisticPlanetData.StartAr,
             temperature = MainGameRealisticPlanetData.BaseTemperature,

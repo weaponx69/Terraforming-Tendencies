@@ -67,15 +67,17 @@ namespace GameDevTV.RTS.MainGame
                 switch (CurrentEra)
                 {
                     case MarsEra.FrontierLanding: return Share(s.temperature, MainGameRealisticPlanetData.BaseTemperature, MainGameRealisticPlanetData.AgeOneTemperature);
-                    case MarsEra.IndustrialOutposts: return Share(p.Pressure, MainGameRealisticPlanetData.StartPressure, MainGameRealisticPlanetData.AgeTwoPressure);
+                    case MarsEra.IndustrialOutposts:
+                        return 0.5 * Share(s.microbes, 0.0, MainGameRealisticPlanetData.AgeTwoMicrobes)
+                            + 0.4 * Share(s.diatoms, 0.0, MainGameRealisticPlanetData.AgeTwoDiatoms)
+                            + (PolarReleaseRunning ? 0.1 : 0.0);
                     case MarsEra.AtmosphericDawn:
-                        return 0.3 * Share(s.temperature, MainGameRealisticPlanetData.AgeOneTemperature, MainGameRealisticPlanetData.PlantMinC)
-                            + 0.3 * Share(s.microbes, 0.0, MainGameRealisticPlanetData.AgeThreeMicrobes)
-                            + 0.3 * Share(p.WaterCover, 0.0, MainGameRealisticPlanetData.AgeThreeWater)
-                            + (PlantsSeeded ? 0.1 : 0.0);
+                        return 0.4 * Share(s.o2, 0.0, MainGameRealisticPlanetData.PlantMinO2)
+                            + 0.2 * Share(s.soil, 0.0, MainGameRealisticPlanetData.AgeThreeSoil)
+                            + 0.4 * Share(s.plants, 0.0, MainGameRealisticPlanetData.AgeThreePlants);
                     case MarsEra.GreenFrontier:
-                        return 0.8 * Share(s.o2, MainGameRealisticPlanetData.PlantMinO2, MainGameRealisticPlanetData.AgeFourO2)
-                            + 0.2 * Share(s.plants, 0.0, MainGameRealisticPlanetData.AgeFourPlants);
+                        return 0.8 * Share(s.o2, 200.0, MainGameRealisticPlanetData.AgeFourO2)
+                            + 0.2 * Share(s.plants, MainGameRealisticPlanetData.AgeThreePlants, MainGameRealisticPlanetData.AgeFourPlants);
                     default: return Share(s.o2, MainGameRealisticPlanetData.AgeFourO2, MainGameRealisticPlanetData.WinO2);
                 }
             }

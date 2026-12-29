@@ -61,18 +61,18 @@ namespace GameDevTV.RTS.MainGame
         /// <summary>Oxygen targets are kPa, matching the PlanetOxygen view. B is microbes, D diatoms, H filled domes.</summary>
         public static readonly MainGameWorksData.GoalDef[] Goals =
         {
-            G("warming", 'T', -59f, "Climate test: −59°C", "The climate test worked: Mars is 1°C warmer. Next: release the CO2 frozen at the pole."),
-            G("polar", 'P', (float)(RD.AgeTwoPressure / RD.PaPerAtm), "Polar CO2 released: 1,200 Pa", "Polar CO2 has about doubled the air. Next: build local mining and industry."),
-            G("mining", 'M', MainGameWorksData.MiningGoalMaterials, "Mining & local industry: 100 Materials, EARTH < 50%", "Local industry now feeds terraforming. Next: thaw Mars with nanorods and solar sails."),
-            G("thaw", 'T', -30f, "−30°C with meltwater", "Meltwater stands in ice-covered lakes and brines. Seed pioneer microbes."),
+            G("thaw", 'T', -30f, "−30°C with meltwater", "Meltwater stands in ice-covered lakes and brines. Camp ground is soft now; pile foundations from a building's menu."),
+            G("warming", 'T', (float)RD.AgeOneTemperature, "Mars warmed: −10°C", "Nanorods and solar sails have warmed Mars by 50°C. Next: build local mining and industry."),
+            G("mining", 'M', MainGameWorksData.MiningGoalMaterials, "Mining & local industry: 100 Materials, EARTH < 50%", "Local industry now feeds terraforming. Next: release the CO2 frozen at the pole."),
+            G("polar", 'R', 1f, "Polar CO2 release running", "The polar CO2 is flowing into the air. Next: seed life in the meltwater."),
             G("microbes20", 'B', 20f, "Pioneer microbes 20%", "Pioneer microbes cover 20% of Mars and are cleaning the soil."),
-            G("diatoms10", 'D', 10f, "Diatoms 10%", "Diatoms cover 10% of Mars, enough to support the first plants."),
             G("dome", 'H', 1f, "First oxygen dome filled", "An oxygen dome is filled with breathable air."),
+            G("diatoms10", 'D', 10f, "Diatoms 10%", "Diatoms cover 10% of Mars, enough to support the first plants."),
             G("water3", 'W', 3f, "Liquid water 3%", "Liquid water covers 3% of Mars."),
             G("temp-5", 'T', -5f, "Temperature −5°C", "Mars averages −5°C, its alpine end-state climate."),
             G("oxygen0.1", 'O', 0.1f, "Oxygen 100 Pa", "Oxygen has reached 100 Pa, enough for plants."),
-            G("soil", 'S', 70f, "Clean soil 70%", "Microbes have cleared perchlorate from 70% of the soil."),
             G("plants", 'C', 0f, "First outdoor plants", "The first hardy plants grow outdoors."),
+            G("soil", 'S', 70f, "Clean soil 70%", "Microbes have cleared perchlorate from 70% of the soil."),
             G("plants15", 'C', 15f, "Plant cover 15%", "Plants cover 15% of Mars."),
             G("water5", 'W', 5f, "Liquid water 5%", "Lakes and seas cover 5% of Mars."),
             G("plants50", 'C', 50f, "Plant cover 50%", "Plants cover half of Mars."),
@@ -97,6 +97,10 @@ namespace GameDevTV.RTS.MainGame
         public float WaterLook => RD.Enabled ? 0.3f * PlanetWater / (float)RD.WinWater : PlanetWater / MainGameWorksData.WaterCap;
 
         public bool DiatomsSeeded => Built(MainGamePlanetProject.SeedDiatoms) > 0;
+
+        public bool PolarReleaseRunning => Built(MainGamePlanetProject.PolarRelease) > 0 || realisticPlanet.S.polarLeft <= 0;
+        public bool AgeTwoLifeMet => realisticPlanet.S.microbes >= RD.AgeTwoMicrobes && realisticPlanet.S.diatoms >= RD.AgeTwoDiatoms;
+        public bool AgeThreePlantsMet => (HasOutdoorPlants || PlantsSeeded) && realisticPlanet.S.plants >= RD.AgeThreePlants && realisticPlanet.S.soil >= RD.AgeThreeSoil;
 
         public int GhgExpansionUnits => RD.Enabled ? projectsBuilt[(int)MainGamePlanetProject.GhgExpansion] * RD.GhgBatch : 0;
         int GhgExpansionQueued
@@ -198,12 +202,11 @@ namespace GameDevTV.RTS.MainGame
         string RealisticProjectBlock(MainGamePlanetProject p, int have)
         {
             var r = realisticPlanet;
-            bool polarDone = r.Pressure >= RD.AgeTwoPressure || r.S.polarLeft <= 0;
+            bool polarDone = PolarReleaseRunning || r.Pressure >= RD.AgeTwoPressure;
             switch (p)
             {
                 case MainGamePlanetProject.OrbitalMirror:
-                case MainGamePlanetProject.SolarSailFleet:
-                    if (TerraformMilestone < 1) return "Needs the first warming goal.";
+                    if (r.S.temperature < RD.MeltStartC) return "Needs −30°C first.";
                     break;
                 case MainGamePlanetProject.PolarRelease:
                 {
@@ -215,16 +218,16 @@ namespace GameDevTV.RTS.MainGame
                     break;
                 }
                 case MainGamePlanetProject.CometImport:
-                    if (!polarDone) return "Release the polar CO2 first (1,200 Pa).";
+                    if (!polarDone) return "Start Polar CO2 release first.";
                     break;
                 case MainGamePlanetProject.MagneticShield:
-                    if (!polarDone) return "Needs the polar CO2 goal first.";
+                    if (!polarDone) return "Start Polar CO2 release first.";
                     if (Built(MainGamePlanetProject.EquatorialCables) + Queued(MainGamePlanetProject.EquatorialCables) > 0)
                         return "Already covered by equatorial cables.";
                     break;
                 case MainGamePlanetProject.EquatorialCables:
                 {
-                    if (!polarDone) return "Needs the polar CO2 goal first.";
+                    if (!polarDone) return "Start Polar CO2 release first.";
                     int eq = SectorOf(MainGameSectorSpecialty.WarmEquator);
                     if (eq < 0 || !planetSectors[eq].Founded) return "Found the Equatorial Belt camp first.";
                     if (Built(MainGamePlanetProject.MagneticShield) + Queued(MainGamePlanetProject.MagneticShield) > 0)
@@ -281,7 +284,7 @@ namespace GameDevTV.RTS.MainGame
                 }
                 case MainGamePlanetProject.BakeSoilCo2:
                 {
-                    if (TerraformMilestone < 1) return "Needs the first warming goal (−59°C) first.";
+                    if (r.S.temperature < RD.MeltStartC) return "Needs −30°C first.";
                     int mining = FoundedMiningCamps(false);
                     if (mining == 0) return "Found a mining camp (Tharsis Highlands or Hellas) first.";
                     if (have >= mining * MainGameWorksData.CarbonateBakePerMiningCamp)
@@ -318,8 +321,9 @@ namespace GameDevTV.RTS.MainGame
             var dome = MainGamePlanetProject.OxygenDome;
             switch (meter)
             {
-                case 'T': return new[] { nano, sail, mic, dia, MainGamePlanetProject.PolarRelease, MainGamePlanetProject.GhgExpansion };
-                case 'P': return new[] { MainGamePlanetProject.PolarRelease, MainGamePlanetProject.OrbitalMirror };
+                case 'T': return new[] { nano, sail, MainGamePlanetProject.LowlandLevee, mic, dia, MainGamePlanetProject.PolarRelease };
+                case 'R': case 'P': return new[] { MainGamePlanetProject.PolarRelease, mic, MainGamePlanetProject.OrbitalMirror };
+                case 'M': return new[] { MainGamePlanetProject.PolarRelease, mic, nano, sail };
                 case 'W': return new[] { MainGamePlanetProject.LowlandLevee, mic, dia, nano, sail };
                 case 'H': return new[] { dome, mic, dia, pl };
                 case 'B': case 'D': case 'O': case 'C': case 'S': return new[] { mic, dia, pl, dome, MainGamePlanetProject.SeedLichen, o };
@@ -364,8 +368,8 @@ namespace GameDevTV.RTS.MainGame
             var s = r.S;
             switch (g.Key)
             {
-                case "polar": return r.Pressure >= RD.AgeTwoPressure || s.polarLeft <= 0;
-                case "mining": return FoundedMiningCamps(false) >= 1 && PlanetMaterialsMined + 0.0001f >= MainGameWorksData.MiningGoalMaterials && !BigStructuresLocked;
+                case "polar": return PolarReleaseRunning || CurrentEra > MarsEra.IndustrialOutposts;
+                case "mining": return CurrentEra > MarsEra.IndustrialOutposts || FoundedMiningCamps(false) >= 1 && PlanetMaterialsMined + 0.0001f >= MainGameWorksData.MiningGoalMaterials && !BigStructuresLocked;
                 case "thaw": return r.WaterStands && r.WaterCover >= 0.1;
                 case "plants": return PlantsSeeded;
                 case "living": return r.Won && PopulationTotal >= MainGameWorksData.WinPopulation;
@@ -417,11 +421,10 @@ namespace GameDevTV.RTS.MainGame
             switch (g.Key)
             {
                 case "warming":
-                    if (!IsProjectResearchUnlocked(MainGamePlanetProject.GreenhouseFactory))
-                        return $"Warm the planet to −59°C (now {T}). {ProjectResearchLockReason(MainGamePlanetProject.GreenhouseFactory)}";
-                    return $"Warm the planet to −59°C (now {T}). Build Greenhouse-Gas Factories; Expand GHG factories in PROJECTS adds {RD.GhgBatch} at a time.";
+                    return $"Warm Mars to −10°C (now {T}). " + RealisticWarmHint();
                 case "polar":
-                    return $"Release polar CO2 to 1,200 Pa (now {MainGameRealisticWorks.Pa(r.Pressure)}). "
+                    if (Queued(MainGamePlanetProject.PolarRelease) > 0) return "Polar CO2 release is being built.";
+                    return "Start releasing the CO2 frozen at the pole. "
                         + RealisticNext(MainGamePlanetProject.PolarRelease, "Found a polar camp, then build Polar CO2 release.");
                 case "mining":
                 {
@@ -477,7 +480,7 @@ namespace GameDevTV.RTS.MainGame
             var r = realisticPlanet;
             var i = RealisticPlanetInputs();
             if (i.GhgFactories == 0 && i.NanorodLofts == 0 && i.SailFleets == 0)
-                w.Add($"Temperature is {r.S.temperature:0}°C: no warming project is running. Build a Greenhouse-Gas Factory.");
+                w.Add($"Temperature is {r.S.temperature:0}°C: no warming project is running. Build a Nanorod loft.");
             if (!r.LiquidWaterPossible)
                 w.Add($"Water cannot stand yet: it needs −30°C (now {r.S.temperature:0}°C).");
             return w;

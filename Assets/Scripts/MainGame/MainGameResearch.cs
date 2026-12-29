@@ -78,6 +78,8 @@ namespace GameDevTV.RTS.MainGame
         MarsRail = 38,
         /// <summary>Realistic terraforming Stage 7 (approved Brian 2026-12-19): unlocks Soil perchlorate treatment works at each camp.</summary>
         SoilTreatment = 39,
+        /// <summary>HGW-409 stage 10 (Brian 2026-12-29): the Solar-sail fleet's own research, open from Age I.</summary>
+        SolarSails = 40,
     }
 
     /// <summary>PK 26 tiers, in tree order.</summary>
@@ -108,7 +110,7 @@ namespace GameDevTV.RTS.MainGame
                 {
                     case MainGameResearchId.GreenhouseGasFactories: return "Greenhouse-Gas Factory building (1 Mt C3F8 a year each) and Polar CO2 release project";
                     case MainGameResearchId.NanorodAerosols: return "Nanorod loft project (+30°C, +8°C more from a second loft)";
-                    case MainGameResearchId.OrbitalEngineering: return "Solar-sail fleet, Orbital mirror, Comet import program and optional L1 Magnetic shield projects";
+                    case MainGameResearchId.OrbitalEngineering: return "Orbital mirror, Comet import program and optional L1 Magnetic shield projects";
                     case MainGameResearchId.SoilTreatment: return "Soil perchlorate treatment works that clean each camp's farmland";
                     case MainGameResearchId.MicrobeSeeding: return "Pioneer microbes, Seed diatoms, Seed lichen and moss and Oxygen dome projects";
                     case MainGameResearchId.OutdoorCrops: return "Seed hardy plants project (outdoor plant cover and most of the oxygen)";
@@ -226,6 +228,9 @@ namespace GameDevTV.RTS.MainGame
             new() { Id = MainGameResearchId.NanorodAerosols, Name = "Nanorod Aerosols", Tier = MainGameTechTier.Terraforming, Points = 10, NeedsLab = true,
                 AnyOf = new[] { MainGameResearchId.GreenhouseGasFactories },
                 What = "Nanorod loft project (+30°C to the planet's warming target)" },
+            new() { Id = MainGameResearchId.SolarSails, Name = "Solar Sails", Tier = MainGameTechTier.Terraforming, Points = 10, NeedsLab = true,
+                AnyOf = new[] { MainGameResearchId.GreenhouseGasFactories },
+                What = "Solar-sail fleet project (up to +30°C, holds Mars near −5°C)" },
             new() { Id = MainGameResearchId.OrbitalEngineering, Name = "Orbital Engineering", Tier = MainGameTechTier.Terraforming, Points = 12, NeedsLab = true,
                 AnyOf = new[] { MainGameResearchId.GreenhouseGasFactories },
                 What = "Orbital mirror (+5°C), Comet / ammonia import (+air +water), and L1 Magnetic shield projects" },
@@ -309,10 +314,12 @@ namespace GameDevTV.RTS.MainGame
             MainGameResearchId.WaterRecycling => MarsEra.IndustrialOutposts,
             // Age III · Atmospheric Dawn
             MainGameResearchId.MarsRail => MarsEra.AtmosphericDawn,
-            MainGameResearchId.NanorodAerosols => MarsEra.AtmosphericDawn,
+            // HGW-409 stage 10 (Brian 2026-12-29): warming opens in Age I and seeding in Age II.
+            MainGameResearchId.NanorodAerosols => MainGameRealisticPlanetData.Enabled ? MarsEra.FrontierLanding : MarsEra.AtmosphericDawn,
+            MainGameResearchId.SolarSails => MainGameRealisticPlanetData.Enabled ? MarsEra.FrontierLanding : MarsEra.AtmosphericDawn,
             MainGameResearchId.OrbitalEngineering => MarsEra.AtmosphericDawn,
             MainGameResearchId.SoilTreatment => MarsEra.AtmosphericDawn,
-            MainGameResearchId.MicrobeSeeding => MarsEra.AtmosphericDawn,
+            MainGameResearchId.MicrobeSeeding => MainGameRealisticPlanetData.Enabled ? MarsEra.IndustrialOutposts : MarsEra.AtmosphericDawn,
             MainGameResearchId.OutdoorCrops => MarsEra.AtmosphericDawn,
             MainGameResearchId.LocalElectronics => MarsEra.AtmosphericDawn,
             MainGameResearchId.LocalMedicine => MarsEra.AtmosphericDawn,

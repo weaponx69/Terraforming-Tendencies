@@ -103,15 +103,15 @@ namespace GameDevTV.RTS.MainGame
         {
             new MainGameCriticalMissionDef
             {
-                Era = MarsEra.FrontierLanding, Title = "Establish the Outpost Network", Armed = true,
+                Era = MarsEra.FrontierLanding, Title = MainGameRealisticPlanetData.Enabled ? "Warm the Planet" : "Establish the Outpost Network", Armed = true,
                 DeadlineYear = MainGameEraData.EraDeadlineYear(MarsEra.IndustrialOutposts),
-                Phases = new[] { "Stabilize Camp", "Start Warming", "Outpost Network" },
+                Phases = MainGameRealisticPlanetData.Enabled ? new[] { "Stabilize Camp", "Warming Fleet", "Thaw Mars" } : new[] { "Stabilize Camp", "Start Warming", "Outpost Network" },
                 Steps = MainGameAgeOneMission.Steps()
             },
-            Later(MarsEra.IndustrialOutposts, "Thicken the Air", MainGameEraData.EraDeadlineYear(MarsEra.AtmosphericDawn),
-                new[] { "Reach the Pole", "Release Polar CO2", "Grow the Colony" }, MainGameLaterAgeMissions.AgeTwo),
-            Later(MarsEra.AtmosphericDawn, "Thaw and Seed", MainGameEraData.EraDeadlineYear(MarsEra.GreenFrontier),
-                new[] { "Thaw Mars", "Seed Life", "First Plants" }, MainGameLaterAgeMissions.AgeThree),
+            Later(MarsEra.IndustrialOutposts, MainGameRealisticPlanetData.Enabled ? "Seed Life" : "Thicken the Air", MainGameEraData.EraDeadlineYear(MarsEra.AtmosphericDawn),
+                new[] { "Seed Microbes", "Diatoms & Polar CO2", "Grow the Colony" }, MainGameLaterAgeMissions.AgeTwo),
+            Later(MarsEra.AtmosphericDawn, MainGameRealisticPlanetData.Enabled ? "First Plants" : "Thaw and Seed", MainGameEraData.EraDeadlineYear(MarsEra.GreenFrontier),
+                new[] { "Prepare Plants", "Spread Plants", "Grow Population" }, MainGameLaterAgeMissions.AgeThree),
             Later(MarsEra.GreenFrontier, MainGameRealisticPlanetData.Enabled ? "Green Mars" : "Breathable Air", MainGameEraData.EraDeadlineYear(MarsEra.LivingWorld),
                 new[] { "Plants 50%", "Oxygen 2 kPa", "Grow Population" }, MainGameLaterAgeMissions.AgeFour),
             Later(MarsEra.LivingWorld, "A Living Planet", 0,
@@ -122,7 +122,7 @@ namespace GameDevTV.RTS.MainGame
         {
             new MainGameSideMissionDef { Id = "orbital_salvage", Era = MarsEra.FrontierLanding, Title = "Orbital Salvage Window", HelpsStep = "rover",
                 Reward = "+40 Iron, +35 Materials", FailCost = "Iron comes more slowly from the Regolith Processor", Days = 34f },
-            new MainGameSideMissionDef { Id = "camp_trouble", Era = MarsEra.FrontierLanding, Title = "Camp Trouble", HelpsStep = "ghg",
+            new MainGameSideMissionDef { Id = "camp_trouble", Era = MarsEra.FrontierLanding, Title = "Camp Trouble", HelpsStep = MainGameRealisticPlanetData.Enabled ? "nanorod" : "ghg",
                 Reward = "Camp back in order", FailCost = "Materials spent on emergency repairs" },
             new MainGameSideMissionDef { Id = "regolith_burial", Era = MarsEra.FrontierLanding, Title = "Bury Us Under the Regolith", HelpsStep = "population",
                 Reward = "No more cosmic-ray sickness", FailCost = "Sickness and slower growth", MaterialsCost = 8 }
@@ -234,6 +234,8 @@ namespace GameDevTV.RTS.MainGame
                 if (s.Done(this)) continue;
                 var g = s.Guide(this);
                 if (m.Era == MarsEra.FrontierLanding && ActiveCampIndex == 0 && MainGameAgeOneMission.Safeguard(this, s.Id, out var guard)) g = guard;
+                if (MainGameRealisticPlanetData.Enabled && ActiveCampIndex != 0 && g.Act != MainGameMissionAct.Wait && g.Act != MainGameMissionAct.Project)
+                    g = new MainGameMissionGuide { Act = MainGameMissionAct.HomeCamp, Sector = 0, Text = "Return to Landing Basin: " + g.Text };
                 g.StepId = s.Id; g.StepIndex = i; g.Phase = s.Phase;
                 return g;
             }

@@ -857,16 +857,16 @@ namespace GameDevTV.RTS.UI
                 switch (c.CurrentEra)
                 {
                     case MarsEra.IndustrialOutposts:
-                        m.Phases[0] = "Expand Outposts"; m.Phases[1] = "Release Polar CO2"; m.Phases[2] = "Local Industry";
-                        m.PhaseDone[0] = c.FoundedCampCount >= 3;
-                        m.PhaseDone[1] = r.Pressure >= MainGameRealisticPlanetData.AgeTwoPressure;
-                        m.PhaseDone[2] = past("mining");
+                        m.Phases[0] = "Seed Microbes"; m.Phases[1] = "Diatoms & Polar CO2"; m.Phases[2] = "Grow the Colony";
+                        m.PhaseDone[0] = c.MicrobesSeeded;
+                        m.PhaseDone[1] = c.AgeTwoLifeMet && c.PolarReleaseRunning;
+                        m.PhaseDone[2] = c.PlanetaryPopulation >= MainGameEraData.EraMinPopulation(MarsEra.AtmosphericDawn);
                         break;
                     case MarsEra.AtmosphericDawn:
-                        m.Phases[0] = "Thaw Mars"; m.Phases[1] = "Microbes & Diatoms"; m.Phases[2] = "First Plants";
-                        m.PhaseDone[0] = r.WaterStands;
-                        m.PhaseDone[1] = r.S.microbes >= MainGameRealisticPlanetData.AgeThreeMicrobes && r.S.diatoms >= MainGameRealisticPlanetData.PlantMinDiatoms;
-                        m.PhaseDone[2] = c.PlantsSeeded;
+                        m.Phases[0] = "Prepare Plants"; m.Phases[1] = "Spread Plants"; m.Phases[2] = "Grow Population";
+                        m.PhaseDone[0] = c.PlantsSeeded;
+                        m.PhaseDone[1] = c.AgeThreePlantsMet;
+                        m.PhaseDone[2] = c.PlanetaryPopulation >= MainGameEraData.EraMinPopulation(MarsEra.GreenFrontier);
                         break;
                     case MarsEra.GreenFrontier:
                         m.Phases[0] = "Plants 50%"; m.Phases[1] = "Oxygen 2 kPa"; m.Phases[2] = "Grow Population";

@@ -447,6 +447,10 @@ namespace GameDevTV.RTS.MainGame
             Research.RestoreFrom(s);
             WireResearchGate();
             MigrateResearchTree(hadRegolithCard, hadCo2Card);
+            // HGW-409 stage 10: saves that had the Solar-sail fleet through Orbital Engineering keep it.
+            if (MainGameRealisticPlanetData.Enabled && (s.realisticPlanet == null || s.realisticPlanet.agePlan < MainGameRealisticPlanetData.AgePlan)
+                && (Research.IsUnlocked(MainGameResearchId.OrbitalEngineering) || Built(MainGamePlanetProject.SolarSailFleet) + Queued(MainGamePlanetProject.SolarSailFleet) > 0))
+                Research.Grant(MainGameResearchId.SolarSails);
             // Brian 2026-12-08: the Atmosphere Processor unlocks when ice is found (step 1+). Saves made
             // under the old gate (after the finished aquifer) get the card on load.
             if (MainGameStep >= 1)

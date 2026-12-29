@@ -42,11 +42,11 @@ namespace GameDevTV.RTS.MainGame
                     into.Add(new MainGameLongStepThreshold { Key = "rCO2", Value = -s.co2, Target = -MainGameRealisticPlanetData.WinCo2Max });
             }
 
-            static readonly double[] TempLadder = { -59, -30, -20, -10, -5 };
+            static readonly double[] TempLadder = { -30, -20, -10, -5 };
             static readonly double[] PressureLadder = { MainGameRealisticPlanetData.AgeTwoPressure, MainGameRealisticPlanetData.ArmstrongPa, MainGameRealisticPlanetData.RadiationSafePa };
             static readonly double[] O2Ladder = { 100, 1000, 2000, 5000, 6000, 8000, 10000 };
             static readonly double[] WaterLadder = { 0.001, 0.1, 1, 2, 3, 5 };
-            static readonly double[] PlantLadder = { 0.01, 15, 30, 50, 70 };
+            static readonly double[] PlantLadder = { 0.01, 5, 15, 30, 50, 70 };
             static readonly double[] SoilLadder = { 0.01, 70 };
             static readonly double[] MicrobeLadder = { 5, 10, 20 };
             static readonly double[] DiatomLadder = { 10 };
@@ -132,11 +132,14 @@ namespace GameDevTV.RTS.MainGame
             if (saved != null && saved.version >= 1)
             {
                 bool upgrade = saved.version < MainGameRealisticPlanetData.SaveVersion;
+                bool replan = saved.agePlan < MainGameRealisticPlanetData.AgePlan;
                 realisticPlanet = new MainGameRealisticPlanet(saved);
-                if (upgrade && MainGameRealisticPlanetData.Enabled)
+                if ((upgrade || replan) && MainGameRealisticPlanetData.Enabled)
                 {
-                    // A save from the earlier realistic model: keep its planet, restart the Age clock on the new deadlines.
-                    CreditMigratedDiatoms();
+                    // A save from an earlier model or Age plan: keep its planet, restart the Age clock on the new deadlines.
+                    realisticPlanet.S.agePlan = MainGameRealisticPlanetData.AgePlan;
+                    if (upgrade) CreditMigratedDiatoms();
+                    if (cardFlow != null) cardFlow.ageEventEra = 0;
                     MirrorRealisticPlanet();
                     RemapRealisticLadder(snap.terraformGoalKey);
                     StartRealisticAgeClock();
@@ -157,6 +160,7 @@ namespace GameDevTV.RTS.MainGame
                         TerraformMilestone = k;
                     }
                     StartRealisticAgeClock();
+                    if (cardFlow != null) cardFlow.ageEventEra = 0;
                     for (int i = 1; i < planetSectors.Count; i++)
                         if (planetSectors[i].RemoteRig == 1) planetSectors[i].RemoteRigHoursLeft = RemoteRigBuildHours;
                 }
@@ -177,8 +181,10 @@ namespace GameDevTV.RTS.MainGame
             if (!TerraformChapterActive || LivingPlanetWon) return;
             int k = 0;
             int mining = MainGameWorksData.GoalIndex("mining");
+            int polar = MainGameWorksData.GoalIndex("polar");
             bool pastMining = !string.IsNullOrEmpty(oldKey) && oldKey != "warming" && oldKey != "polar" && oldKey != "mining";
-            while (k < MainGameWorksData.Goals.Length - 1 && (GoalMet(k) || (k == mining && pastMining))) k++;
+            bool pastPolar = !string.IsNullOrEmpty(oldKey) && oldKey != "warming" && oldKey != "polar";
+            while (k < MainGameWorksData.Goals.Length - 1 && (GoalMet(k) || (k == mining && pastMining) || (k == polar && pastPolar))) k++;
             TerraformMilestone = k;
         }
 

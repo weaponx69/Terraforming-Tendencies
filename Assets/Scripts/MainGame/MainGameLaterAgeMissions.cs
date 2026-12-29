@@ -62,14 +62,30 @@ namespace GameDevTV.RTS.MainGame
 
         // ── Steps ──
 
+        // ── Shared with Age I ──
+        internal static int HaveProject(MainGameColony c, PJ p) => Have(c, p);
+        internal static bool Covers(MainGameColony c, double goal) => FleetCovers(c, goal);
+        internal static MainGameMissionGuide ProjectStep(MainGameColony c, PJ p, string purpose) => Project(c, p, purpose);
+        internal static MainGameMissionGuide WarmStep(MainGameColony c, double goal, string why) => Warm(c, goal, why);
+        internal static MainGameMissionGuide GrowStep(MainGameColony c, long goal) => Grow(c, goal, null);
+
         public static MainGameMissionStepDef[] AgeTwo() => new[]
         {
-            Step("hopper", "Hopper", 0, c => c.HasHopper || PolarCamp(c), c => Vehicle(c, MainGameVehicle.Hopper)),
-            Step("polar_camp", "Polar Camp", 0, PolarCamp, c => Found(c, PolarSector(c), "Found the polar camp at ")),
-            Step("polar_station", "Polar CO2 Station", 1, c => Have(c, PJ.PolarRelease) > 0 || PolarDone(c),
+            Step("microbe_research", "Microbe Seeding", 0, c => A1.R(c, RI.MicrobeSeeding) || Have(c, PJ.SeedMicrobes) > 0, c => Research(c, RI.MicrobeSeeding)),
+            Step("thaw", "Meltwater", 0, c => P(c).WaterStands || Have(c, PJ.SeedMicrobes) > 0, c => Warm(c, RD.MeltStartC, "meltwater")),
+            Step("microbes", "Pioneer Microbes", 0, c => Have(c, PJ.SeedMicrobes) > 0, c => Project(c, PJ.SeedMicrobes, "to start life and clean the soil")),
+            Step("hopper", "Hopper", 1, c => c.HasHopper || PolarCamp(c), c => Vehicle(c, MainGameVehicle.Hopper)),
+            Step("polar_camp", "Polar Camp", 1, PolarCamp, c => Found(c, PolarSector(c), "Found the polar camp at ")),
+            Step("polar_station", "Polar CO2 Station", 1, c => Have(c, PJ.PolarRelease) > 0 || c.PolarReleaseRunning,
                 c => Project(c, PJ.PolarRelease, "to release the CO2 frozen at the pole")),
-            Step("industry", "Local Industry", 1, c => Industry(c) || (!PolarDone(c) && LocalIndustry(c).Act == MainGameMissionAct.Wait), LocalIndustry),
-            Step("polar_air", "1,200 Pa of Air", 1, PolarDone, PolarAir),
+            Step("dome", "Oxygen Dome", 1, c => Have(c, PJ.OxygenDome) > 0, c => Project(c, PJ.OxygenDome, "for breathable air indoors and room for 10,000 people")),
+            Step("diatoms", "Diatoms", 1, c => Have(c, PJ.SeedDiatoms) > 0, c => Project(c, PJ.SeedDiatoms, "to make oxygen and prepare for plants")),
+            Step("microbes20", "20% Microbes", 1, c => S(c).microbes >= RD.AgeTwoMicrobes,
+                c => Wait(c, $"Microbes {S(c).microbes:0.0}% of 20%", SpreadYears(S(c).microbes, RD.AgeTwoMicrobes, RD.MicrobeGrowth, RD.MicrobeCap))),
+            Step("diatoms10", "10% Diatoms", 1, c => S(c).diatoms >= RD.AgeTwoDiatoms,
+                c => c.DiatomsSeeded ? Wait(c, $"Diatoms {S(c).diatoms:0.0}% of 10%", SpreadYears(S(c).diatoms, RD.AgeTwoDiatoms, RD.DiatomGrowth, RD.DiatomCap)) : Building(c, PJ.SeedDiatoms)),
+            Step("polar_running", "Polar CO2 Flowing", 1, c => c.PolarReleaseRunning, c => Building(c, PJ.PolarRelease)),
+            Step("industry", "Local Industry", 2, c => Industry(c) || LocalIndustry(c).Act == MainGameMissionAct.Wait, LocalIndustry),
             Step("institution", "First Martian Institution", 2,
                 c => c.HasInstitution(MartianInstitutionFlags.FirstMarsBorn) || c.HasInstitution(MartianInstitutionFlags.MartianCalendar) || c.PlanetaryPopulation >= 100,
                 c => Grow(c, 100, "Martian Calendar & Timekeeping is founded at 100 people")),
@@ -79,23 +95,15 @@ namespace GameDevTV.RTS.MainGame
 
         public static MainGameMissionStepDef[] AgeThree() => new[]
         {
-            Step("nanorod", "Nanorod Loft", 0, c => Have(c, PJ.NanorodLoft) > 0 || FleetCovers(c, RD.WinTemperature),
-                c => Project(c, PJ.NanorodLoft, "for +30°C of warming")),
-            Step("sails", "Solar-Sail Fleet", 0, c => Have(c, PJ.SolarSailFleet) > 0 || FleetCovers(c, RD.WinTemperature),
-                c => Project(c, PJ.SolarSailFleet, "to warm Mars to −5°C")),
-            Step("microbe_research", "Microbe Seeding", 0, c => A1.R(c, RI.MicrobeSeeding) || Have(c, PJ.SeedMicrobes) > 0, c => Research(c, RI.MicrobeSeeding)),
-            Step("thaw", "Meltwater", 0, c => P(c).WaterStands || Have(c, PJ.SeedMicrobes) > 0, c => Warm(c, RD.MeltStartC, "meltwater")),
-            Step("microbes", "Pioneer Microbes", 1, c => Have(c, PJ.SeedMicrobes) > 0, c => Project(c, PJ.SeedMicrobes, "to start life and clean the soil")),
-            Step("crops_research", "Outdoor Crops", 1, c => A1.R(c, RI.OutdoorCrops) || Have(c, PJ.SeedPlants) > 0, c => Research(c, RI.OutdoorCrops)),
-            Step("dome", "Oxygen Dome", 1, c => Have(c, PJ.OxygenDome) > 0, c => Project(c, PJ.OxygenDome, "for breathable air indoors and room for 10,000 people")),
-            Step("diatoms", "Diatoms", 1, c => Have(c, PJ.SeedDiatoms) > 0, c => Project(c, PJ.SeedDiatoms, "to make oxygen and prepare for plants")),
-            Step("microbes20", "20% Microbes", 1, c => S(c).microbes >= RD.AgeThreeMicrobes,
-                c => Wait(c, $"Microbes {S(c).microbes:0.0}% of 20%", SpreadYears(S(c).microbes, RD.AgeThreeMicrobes, RD.MicrobeGrowth, RD.MicrobeCap))),
-            Step("plants", "First Plants", 2, c => c.PlantsSeeded || c.HasOutdoorPlants, c => Project(c, PJ.SeedPlants, "to grow the first outdoor plants")),
-            Step("water3", "3% Water", 2, c => P(c).WaterCover >= RD.AgeThreeWater, c => Water(c, RD.AgeThreeWater)),
+            Step("crops_research", "Outdoor Crops", 0, c => A1.R(c, RI.OutdoorCrops) || Have(c, PJ.SeedPlants) > 0, c => Research(c, RI.OutdoorCrops)),
+            Step("oxygen100", "100 Pa Oxygen", 0, c => S(c).o2 >= RD.PlantMinO2 || Have(c, PJ.SeedPlants) > 0,
+                c => Oxygen(c, RD.PlantMinO2, "Plants need 100 Pa of oxygen")),
+            Step("plants", "First Plants", 1, c => c.PlantsSeeded || c.HasOutdoorPlants, c => Project(c, PJ.SeedPlants, "to grow the first outdoor plants")),
+            Step("soil70", "70% Clean Soil", 1, c => S(c).soil >= RD.AgeThreeSoil, c => Soil(c, RD.AgeThreeSoil)),
+            Step("plants15", "15% Plants", 1, c => S(c).plants >= RD.AgeThreePlants, c => Plants(c, RD.AgeThreePlants)),
             Step("institution", "Olympus Technical Institute", 2,
                 c => c.HasInstitution(MartianInstitutionFlags.OlympusTechInstitute) || c.HasInstitution(MartianInstitutionFlags.MartianCharterOfRights) || c.EarthDropsPhasedOut
-                    || c.PlanetaryPopulation >= 1_000 && PolarDone(c),
+                    || c.PlanetaryPopulation >= 1_000,
                 c => Grow(c, 1_000, "Olympus Technical Institute is founded at 1,000 people")),
             Step("population", "Mars Pop 25,000", 2, c => c.PlanetaryPopulation >= MainGameEraData.EraMinPopulation(MarsEra.GreenFrontier),
                 c => Grow(c, MainGameEraData.EraMinPopulation(MarsEra.GreenFrontier), null)),
@@ -295,8 +303,7 @@ namespace GameDevTV.RTS.MainGame
 
         // ── Age II ──
 
-        static bool PolarDone(MainGameColony c) => P(c).Pressure >= RD.AgeTwoPressure;
-        static bool PolarCamp(MainGameColony c) => c.MissionPolarCamps > 0 || Have(c, PJ.PolarRelease) > 0 || PolarDone(c);
+        static bool PolarCamp(MainGameColony c) => c.MissionPolarCamps > 0 || Have(c, PJ.PolarRelease) > 0 || c.PolarReleaseRunning;
 
         public static int PolarSector(MainGameColony c)
         {
@@ -346,26 +353,6 @@ namespace GameDevTV.RTS.MainGame
             return Wait(c, $"Local industry {c.PlanetMaterialsMined:0}/100 Materials", left / (MainGameWorksData.MiningMaterialsPerCampPerYear * Math.Max(1, c.FoundedMiningCamps(true))));
         }
 
-        static double PolarLeftYears(MainGameColony c, int stations)
-        {
-            double need = Math.Max(0, RD.AgeTwoPressure - P(c).Pressure);
-            double rate = RD.PolarCo2 / RD.PolarYears(Math.Max(1, stations), c.Built(PJ.OrbitalMirror));
-            return need / rate;
-        }
-
-        static MainGameMissionGuide PolarAir(MainGameColony c)
-        {
-            int built = c.Built(PJ.PolarRelease);
-            if (built == 0) return Project(c, PJ.PolarRelease, "to release the CO2 frozen at the pole");
-            if (S(c).temperature <= RD.PolarMinC) return Warm(c, RD.PolarMinC + 0.1, "polar CO2 release");
-            double y = PolarLeftYears(c, built);
-            int max = c.MissionPolarCamps * MainGameWorksData.PolarStationsPerCamp;
-            if (y > c.CriticalYearsLeft * 0.9 && Have(c, PJ.PolarRelease) < max && c.Queued(PJ.PolarRelease) == 0)
-                return Project(c, PJ.PolarRelease, "to release polar CO2 faster before the deadline");
-            string ind = Industry(c) ? "" : $", industry {c.PlanetMaterialsMined:0}/100 Mat";
-            return Wait(c, $"Polar CO2: air {P(c).Pressure:N0} of 1,200 Pa{ind}", y);
-        }
-
         // ── Planet ──
 
         static double SpreadYears(double now, double goal, double r, double cap)
@@ -391,16 +378,6 @@ namespace GameDevTV.RTS.MainGame
         {
             if (!FleetCovers(c, goal))
             {
-                if (c.CurrentEra < MarsEra.AtmosphericDawn)
-                {
-                    if (c.ActiveCampIndex == 0 && A1.Fix(c, MainGameBuildingId.GhgFactory, out var f, true)) return f;
-                    if (c.GhgCommissioningCount > 0) return Wait(c, "GHG Factories are coming online", c.GhgCommissioningLeft);
-                    int fleet = c.RealisticGhgOnline + c.SupportedRemoteRigCount;
-                    double gy = c.RealisticYearsToWarm(goal, fleet);
-                    if (gy < 0 || gy > c.CriticalYearsLeft * 0.8)
-                        return A1.Build(c, MainGameBuildingId.GhgFactory, "GHG Factory", $"Build another GHG Factory to warm Mars for {why}");
-                    return Wait(c, $"Warm to {goal:0}°C for {why} (now {S(c).temperature:0.0}°C)", gy);
-                }
                 if (Have(c, PJ.NanorodLoft) == 0) return Project(c, PJ.NanorodLoft, "for +30°C of warming");
                 if (Have(c, PJ.SolarSailFleet) == 0) return Project(c, PJ.SolarSailFleet, "to warm Mars to −5°C");
                 if (Have(c, PJ.NanorodLoft) < RD.NanorodMax) return Project(c, PJ.NanorodLoft, "for +8°C more");
@@ -465,7 +442,7 @@ namespace GameDevTV.RTS.MainGame
         {
             double p0 = Math.Max(1, c.PlanetaryPopulation);
             double cap = c.PlanetaryCapacity();
-            double r = c.CurrentEra switch { MarsEra.IndustrialOutposts => 0.09, MarsEra.AtmosphericDawn => 0.085, MarsEra.GreenFrontier => 0.07, _ => 0.055 };
+            double r = c.CurrentEra switch { MarsEra.FrontierLanding => 0.08, MarsEra.IndustrialOutposts => 0.09, MarsEra.AtmosphericDawn => 0.085, MarsEra.GreenFrontier => 0.07, _ => 0.055 };
             if (c.Satisfaction < 60) r *= c.Satisfaction >= 35 ? 0.6 : 0.15;
             if (p0 >= goal || cap <= goal) return 0;
             return Math.Log(goal / (cap - goal) * ((cap - p0) / p0)) / r;
@@ -480,9 +457,8 @@ namespace GameDevTV.RTS.MainGame
                 return A1.Wait($"{head}: raise Satisfaction above 35 (now {c.Satisfaction}) so people arrive");
             if (c.PlanetaryCapacity() <= goal * 1.05)
             {
-                if (c.CurrentEra >= MarsEra.AtmosphericDawn && Have(c, PJ.OxygenDome) < c.FoundedCampCount && c.MicrobesSeeded && P(c).WaterStands)
+                if (c.CurrentEra >= MarsEra.IndustrialOutposts && Have(c, PJ.OxygenDome) < c.FoundedCampCount && c.MicrobesSeeded && P(c).WaterStands)
                     return Project(c, PJ.OxygenDome, $"to make room for more people ({head})");
-                if (c.CurrentEra == MarsEra.IndustrialOutposts && !PolarDone(c)) return PolarAir(c);
                 int open = OpenSector(c);
                 if (open >= 0) return Found(c, open, $"{head}: found another camp at ");
             }
@@ -509,20 +485,18 @@ namespace GameDevTV.RTS.MainGame
 
         // ── Safeguards ──
 
-        static bool Safeguard(MainGameColony c, string step, MainGameMissionGuide g, out MainGameMissionGuide guard)
+        static bool Safeguard(MainGameColony c, string step, MainGameMissionGuide g, out MainGameMissionGuide guard) => FloodGuard(c, out guard);
+
+        /// <summary>Hellas floods at 2% water unless protected; offer the levee as soon as the thaw is coming.</summary>
+        internal static bool FloodGuard(MainGameColony c, out MainGameMissionGuide guard)
         {
             guard = default;
-            // Hellas floods at 2% water unless protected.
-            if (c.FloodWarned && !c.Flooded && Have(c, PJ.LowlandLevee) + Have(c, PJ.HigherGround) == 0
-                && c.WhyCannotStartProject(PJ.LowlandLevee).Length == 0)
-            {
-                guard = new MainGameMissionGuide { Act = MainGameMissionAct.Project, Project = PJ.LowlandLevee,
-                    Text = $"Seas will flood Hellas at 2% water. Start Lowland levee in PROJECTS ({MainGameWorksData.Def(PJ.LowlandLevee).Cost} Mat)" };
-                return true;
-            }
-            if (c.ActiveCampIndex == 0 && c.CurrentEra == MarsEra.IndustrialOutposts && step != "hopper"
-                && S(c).temperature < RD.PolarMinC + 0.5 && A1.Fix(c, MainGameBuildingId.GhgFactory, out guard, true)) return true;
-            return false;
+            if (c.Flooded || Have(c, PJ.LowlandLevee) + Have(c, PJ.HigherGround) > 0) return false;
+            bool coming = c.FloodWarned || P(c).WaterStands || (Have(c, PJ.NanorodLoft) + Have(c, PJ.SolarSailFleet) > 0 && S(c).temperature > RD.MeltStartC - 10);
+            if (!coming || c.WhyCannotStartProject(PJ.LowlandLevee).Length > 0) return false;
+            guard = new MainGameMissionGuide { Act = MainGameMissionAct.Project, Project = PJ.LowlandLevee,
+                Text = $"Seas will flood Hellas at 2% water. Start Lowland levee in PROJECTS ({MainGameWorksData.Def(PJ.LowlandLevee).Cost} Mat)" };
+            return true;
         }
     }
 }

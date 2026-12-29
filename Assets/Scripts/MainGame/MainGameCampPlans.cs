@@ -191,7 +191,7 @@ namespace GameDevTV.RTS.MainGame
                     steps.Add(CS("2. Stabilize nuclear power, air, and beds", CampStable(f) && f.Nuclear,
                         StableText(f) + " · nuclear " + Yn(f.Nuclear, "online", "none"), !f.Nuclear && CampStable(f) ? "Build a Kilopower Unit at Tharsis (reactors stay behind their research)." : stableNext));
                     steps.Add(CS(MainGameRealisticPlanetData.Enabled ? "3. Optional: launch the Mars L1 Magnetic Shield (halves cosmic-ray sickness)" : "3. Build and launch the Mars L1 Magnetic Shield (cuts solar-wind loss 10x)", shield,
-                        "magnetic shield " + Yn(shield, "online", "not built"), "Start the Magnetic Shield from the Planet Map projects (after the polar CO2 goal)."));
+                        "magnetic shield " + Yn(shield, "online", "not built"), "Start the Magnetic Shield from the Planet Map projects (after Polar CO2 release starts)."));
                     steps.Add(CS("4. Build and power Carbonate Baking plants", bake > 0, "carbonate baking plants " + bake, "Start Carbonate Baking from the Planet Map projects."));
                     steps.Add(CS(MainGameRealisticPlanetData.Enabled ? "5. Optional: run a comet import program" : "5. Run comet / ammonia volatile imports until Mars passes 0.062 atm to 0.50+ atm", MainGameRealisticPlanetData.Enabled ? comets > 0 : atm + 0.00001f >= 0.5f,
                         "air " + F3(atm) + " atm · comet imports " + comets, "Start comet / ammonia imports from the Planet Map projects."));

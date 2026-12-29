@@ -344,7 +344,7 @@ namespace GameDevTV.RTS.MainGame
                 ? $"It is {PlanetTemperature:0}°C outside and habitat heaters are straining — build a Moderate Heater or Greenhouse to warm the planet."
                 : $"Air pressure is still thin ({PlanetAtmosphere:0.00} atm), so every shift requires full pressure suits — build CO2/O2 release or a Reservoir.";
             if (MainGameRealisticPlanetData.Enabled) line = reportCold
-                ? $"It is {PlanetTemperature:0}°C outside. Greenhouse-Gas Factories will warm Mars over time."
+                ? $"It is {PlanetTemperature:0}°C outside. Nanorod lofts and solar sails will warm Mars over decades."
                 : $"Air pressure is only {MainGameRealisticWorks.Pa(realisticPlanet.Pressure)}, so every shift needs a full pressure suit.";
             lastEnvComplaint = $"{speaker}: {line}";
             envComplaintCooldownHours = EnvComplaintCooldownHours;

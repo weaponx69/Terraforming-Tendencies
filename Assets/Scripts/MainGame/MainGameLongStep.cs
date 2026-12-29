@@ -69,10 +69,11 @@ namespace GameDevTV.RTS.MainGame
         /// <summary>Skips sized to the Age: years and decades in Ages I-III, up to a century in Age IV and a millennium in Age V.</summary>
         public static float RealisticSkip(MarsEra era, int slot)
         {
-            float[] row = era >= MarsEra.LivingWorld ? SkipV : era >= MarsEra.GreenFrontier ? SkipIV : SkipEarly;
+            float[] row = era >= MarsEra.LivingWorld ? SkipV : era >= MarsEra.GreenFrontier ? SkipIV : era >= MarsEra.AtmosphericDawn ? SkipIII : SkipEarly;
             return row[Math.Clamp(slot, 0, row.Length - 1)];
         }
         static readonly float[] SkipEarly = { 1f, 5f, 10f, 25f };
+        static readonly float[] SkipIII = { 5f, 10f, 25f, 50f };
         static readonly float[] SkipIV = { 10f, 25f, 50f, 100f };
         static readonly float[] SkipV = { 50f, 100f, 500f, 1000f };
 

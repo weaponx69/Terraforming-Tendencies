@@ -321,7 +321,7 @@ namespace GameDevTV.RTS.MainGame
             "air75", "water20", "pop36", "oxygen5", "plants30", "temp15", "air100", "water30", "plants50", "pop48", "oxygen10",
             "water40", "plants70", "living"
         };
-        public static int LadderVersion => MainGameRealisticPlanetData.Enabled ? 5 : 3;
+        public static int LadderVersion => MainGameRealisticPlanetData.Enabled ? 6 : 3;
 
         public static int GoalIndex(string key)
         {
@@ -1524,8 +1524,7 @@ namespace GameDevTV.RTS.MainGame
             p == MainGamePlanetProject.OrbitalMirror
             || p == MainGamePlanetProject.CometImport
             || p == MainGamePlanetProject.MagneticShield
-            || p == MainGamePlanetProject.EquatorialCables
-            || p == MainGamePlanetProject.SolarSailFleet;
+            || p == MainGamePlanetProject.EquatorialCables; // HGW-409 stage 10: the Solar-sail fleet is launched from Earth
 
         bool bigStructureGateWaived;
 
@@ -1563,7 +1562,7 @@ namespace GameDevTV.RTS.MainGame
             MainGamePlanetProject.SeedMicrobes => MainGameResearchId.MicrobeSeeding,
             MainGamePlanetProject.SeedLichen => MainGameResearchId.MicrobeSeeding,
             MainGamePlanetProject.SeedPlants => MainGameResearchId.OutdoorCrops,
-            MainGamePlanetProject.SolarSailFleet => MainGameResearchId.OrbitalEngineering,
+            MainGamePlanetProject.SolarSailFleet => MainGameResearchId.SolarSails,
             MainGamePlanetProject.SeedDiatoms => MainGameResearchId.MicrobeSeeding,
             MainGamePlanetProject.OxygenDome => MainGameResearchId.MicrobeSeeding,
             MainGamePlanetProject.GhgExpansion => MainGameResearchId.GreenhouseGasFactories,
@@ -1584,6 +1583,8 @@ namespace GameDevTV.RTS.MainGame
             // HGW-407 pass 5: name the research the player can start now (Sabatier Fuel comes before Greenhouse Gas Factories).
             if (req == MainGameResearchId.GreenhouseGasFactories && Research != null && !Research.IsUnlocked(MainGameResearchId.SabatierFuel))
                 name = MainGameResearch.DisplayName(MainGameResearchId.SabatierFuel);
+            if ((req == MainGameResearchId.NanorodAerosols || req == MainGameResearchId.SolarSails) && Research != null)
+                name = MainGameResearch.DisplayName(MissionResearchPath(req));
             if (ScienceLabCount == 0)
                 return $"Build a Science Lab and research {name} first.";
             WireResearchGate();
@@ -1593,6 +1594,7 @@ namespace GameDevTV.RTS.MainGame
                 var need = MainGameTechAge.RequiredAge(req);
                 if (need == MarsEra.IndustrialOutposts)
                 {
+                    if (MainGameRealisticPlanetData.Enabled) return $"Advance to Age II first to research {name}.";
                     if (Research != null && !Research.IsUnlocked(MainGameResearchId.PressurizedRover))
                         return "Advance to Age II first: research Pressurized Rover in the Science Lab, then open Planet Map to scout and found a 2nd camp.";
                     if (FoundedSiteCount() < 2)
@@ -2038,6 +2040,8 @@ namespace GameDevTV.RTS.MainGame
                 log?.Add(w);
                 parts?.Add("flood warning at Hellas");
             }
+            // HGW-409 stage 10: flood protection already under way keeps the sea out until it is finished.
+            if (MainGameRealisticPlanetData.Enabled && !Flooded && Queued(MainGamePlanetProject.LowlandLevee) + Queued(MainGamePlanetProject.HigherGround) > 0) return;
             if (!Flooded && PlanetWater + 0.0001f >= MainGameWorksData.FloodWater)
             {
                 Flooded = true;

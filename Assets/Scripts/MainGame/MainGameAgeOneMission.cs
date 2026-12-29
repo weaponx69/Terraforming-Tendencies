@@ -16,12 +16,51 @@ namespace GameDevTV.RTS.MainGame
         static bool Mining(MainGameColony c) => c.FoundedMiningCamps(false) > 0;
         static bool Independent(MainGameColony c) => c.DependenceTermMet || c.DependenceUnderTarget;
 
-        public static bool IsGlobal(string id) => id == "warm" || id == "bake";
+        public static bool IsGlobal(string id) => id == "warm" || id == "bake" || id == "nanorod" || id == "sails";
 
         internal static MainGameMissionStepDef Step(string id, string title, int phase, Func<MainGameColony, bool> done, Func<MainGameColony, MainGameMissionGuide> guide) =>
             new MainGameMissionStepDef { Id = id, Title = title, Phase = phase, Done = done, Guide = guide };
 
-        public static MainGameMissionStepDef[] Steps() => new[]
+        public static MainGameMissionStepDef[] Steps()
+        {
+            var all = LegacySteps();
+            if (!MainGameRealisticPlanetData.Enabled) return all;
+            var list = new System.Collections.Generic.List<MainGameMissionStepDef>();
+            foreach (var s in all)
+            {
+                switch (s.Id)
+                {
+                    case "ghg":
+                        list.Add(Step("nanorod", "Nanorod Loft", 1, c => Warmed(c) || MainGameLaterAgeMissions.HaveProject(c, MainGamePlanetProject.NanorodLoft) > 0
+                            || MainGameLaterAgeMissions.Covers(c, MainGameRealisticPlanetData.AgeOneTemperature) || MineFirst(c, MainGamePlanetProject.NanorodLoft),
+                            c => MainGameLaterAgeMissions.ProjectStep(c, MainGamePlanetProject.NanorodLoft, "for +30°C of warming")));
+                        list.Add(Step("sails", "Solar-Sail Fleet", 1, c => Warmed(c) || MainGameLaterAgeMissions.HaveProject(c, MainGamePlanetProject.SolarSailFleet) > 0
+                            || MainGameLaterAgeMissions.Covers(c, MainGameRealisticPlanetData.AgeOneTemperature) || MineFirst(c, MainGamePlanetProject.SolarSailFleet),
+                            c => MainGameLaterAgeMissions.ProjectStep(c, MainGamePlanetProject.SolarSailFleet, "to warm Mars past −10°C")));
+                        break;
+                    case "warm":
+                        list.Add(Step("warm", "Warm Mars to −10°C", 2, c => Warmed(c) && c.HasWarmingFacilityOnline(),
+                            c => MainGameLaterAgeMissions.WarmStep(c, MainGameRealisticPlanetData.AgeOneTemperature, "Age II")));
+                        break;
+                    case "bake": break;
+                    case "population":
+                        list.Add(Step("population", s.Title, 2, s.Done, c =>
+                        {
+                            var g = Population(c);
+                            return g.Act == MainGameMissionAct.Wait && c.Satisfaction >= 40 ? MainGameLaterAgeMissions.GrowStep(c, MainGameEraData.EraMinPopulation(MarsEra.IndustrialOutposts)) : g;
+                        }));
+                        break;
+                    default: list.Add(s); break;
+                }
+            }
+            return list.ToArray();
+        }
+
+        /// <summary>Short of Materials with no mining camp: found the camp first, then come back to the project.</summary>
+        static bool MineFirst(MainGameColony c, MainGamePlanetProject p) =>
+            !Mining(c) && R(c, MainGameColony.RequiredResearchForProject(p)) && c.GetStock(MainGameResourceId.Minerals) < MainGameWorksData.Def(p).Cost;
+
+        static MainGameMissionStepDef[] LegacySteps() => new[]
         {
             Step("waste", "Stabilize Camp", 0, c => Has(c, MainGameBuildingId.WasteRecycler),
                 c => Build(c, MainGameBuildingId.WasteRecycler, "Waste Recycler", "Build Waste Recycler", false)),
@@ -52,6 +91,11 @@ namespace GameDevTV.RTS.MainGame
         {
             g = default;
             if (step == "waste" || step == "lab" || step == "sabatier" || step == "fuel" || step == "regolith" || step == "independence" || step == "ghg") return false;
+            if (MainGameRealisticPlanetData.Enabled)
+            {
+                if (MainGameLaterAgeMissions.FloodGuard(c, out g)) return true;
+                return Fix(c, MainGameBuildingId.RegolithProcessor, out g);
+            }
             if (Fix(c, MainGameBuildingId.GhgFactory, out g, true)) return true;
             if (Fix(c, MainGameBuildingId.RegolithProcessor, out g)) return true;
             return false;

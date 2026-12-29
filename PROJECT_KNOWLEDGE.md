@@ -3069,6 +3069,18 @@ Display only: awards, goal order, unlocks and research locks unchanged. Slice 2 
 - **Per-Age side missions:** the first Camp Trouble of each Age is the named one when that camp exists (Canyon Power Fault, Mine Shaft Collapse, Farm Soil Salinity Spike, Capital Grid Overload, Basin Shoreline Erosion). Age II's first outpost crisis is Labor Unrest. Age III prefers Science Lab Funding. The Last Enclaves of Helios now comes in Age V and adds +40 Materials for the last projects.
 - **Objective Box:** the action button sits lower with a snug guide frame, so the third phase label stays visible.
 
+### Stage 10 built (HGW-409): early warming and seeding
+- **Approved:** Brian 2026-12-29, 5:39 PM. Nanorods and solar sails open in Age I, Age I is the warm-up and Age II starts seeding life. Scientific rates are unchanged. This replaces the Stage 7 and 8 Age I-III gates, missions and deadlines.
+- **Research:** Nanorod Aerosols moves from Age III to Age I. The Solar-sail fleet gets its own Age I research, Solar Sails (10 points, after Greenhouse Gas Factories), so Orbital Engineering and its other projects stay in Age III. Microbe Seeding moves from Age III to Age II. Outdoor Crops and every other lock stay.
+- **Age I · Warm the Planet:** reach −10°C with a Nanorod loft and the Solar-sail fleet, 2 sites and 50 people. Greenhouse-Gas Factories are optional. Deadline 200 years (reference about 40).
+- **Age II · Seed Life:** 20% pioneer microbes, 10% diatoms and Polar CO2 release running, 1,000 people and an institution. Deadline 200 years (reference about 30). The 12,000+ carrying capacity, Olympus Technical Institute and Martian Charter of Rights now follow this life milestone instead of 1,200 Pa.
+- **Age III · First Plants:** first outdoor plants, 15% plant cover and 70% clean soil, 25,000 people and an institution. Deadline 250 years (reference about 75).
+- **Ages IV and V:** unchanged goals and deadlines (1,500 and 5,500 years). Win condition unchanged.
+- **Reach:** the Solar-sail fleet no longer waits for a warming goal or the EARTH big-structure gate, since the sails are launched from Earth. If Materials run short before a mining camp exists, guidance founds the camp first. A Nanorod loft or the sail fleet counts as the warming facility.
+- **Thaw and flood:** the Hellas flood warning comes as soon as meltwater stands (0.1%), guidance offers the Lowland levee before the thaw, and protection already under way holds the sea back. Thaw wear stays the quiet, capped upkeep. The thaw cutscene points to piling foundations.
+- **Ladder and controls:** goal ladder version 6 in the new order; AgeGateProgress follows the new gates; Age I waits use Fast-forward; Age III skips are +5/+10/+25/+50. Age cutscenes name the next mission.
+- **Saves:** older saves keep their planet and Age, remap the ladder, restart the Age clock and event budget, and keep the sail fleet if they had Orbital Engineering.
+
 ### Still to build
 - A custom Oxygen Works visual, an ammonia import project, and updating the older automated tests that still expect the old planet meters.
 

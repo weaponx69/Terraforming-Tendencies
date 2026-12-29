@@ -211,11 +211,21 @@ namespace GameDevTV.RTS.MainGame
                 Badge = $"YEAR {Year}  ·  NEW MARS AGE",
                 AccentTag = MainGameEraData.EraRoman(newEra),
                 Title = eraName.ToUpperInvariant(),
-                Subtitle = $"{legacy} enters a new epoch — architecture evolves to {arch}.\nPlanetary population: {MainGameEraData.FormatPopulation(PlanetaryPopulation)} across {FoundedSiteCount()} settlements.",
+                Subtitle = MainGameRealisticPlanetData.Enabled
+                    ? $"{legacy} enters a new epoch with {MainGameEraData.FormatPopulation(PlanetaryPopulation)} people.\nNext mission: {MainGameMissionData.For(newEra).Title}. {AgeMissionBrief(newEra)}"
+                    : $"{legacy} enters a new epoch — architecture evolves to {arch}.\nPlanetary population: {MainGameEraData.FormatPopulation(PlanetaryPopulation)} across {FoundedSiteCount()} settlements.",
                 AccentColor = accent,
                 Repeatable = false
             });
         }
+
+        static string AgeMissionBrief(MarsEra era) => era switch
+        {
+            MarsEra.IndustrialOutposts => "Seed pioneer microbes and diatoms in the meltwater.",
+            MarsEra.AtmosphericDawn => "Grow the first outdoor plants.",
+            MarsEra.GreenFrontier => "Cover half of Mars with plants.",
+            _ => "Finish a breathable, living world."
+        };
 
         public void QueueTerraformBreakthroughCutscene(string goalKey)
         {
@@ -229,7 +239,7 @@ namespace GameDevTV.RTS.MainGame
                         Badge = $"YEAR {Year}  ·  PLANETARY BREAKTHROUGH",
                         AccentTag = "HYDROSPHERE ONLINE",
                         Title = "FIRST LIQUID WATER",
-                        Subtitle = $"Mars has crossed {PlanetTemperature:0.0}°C at {PlanetAtmosphere:0.000} atm — meltwater now stands in open basins.\n{(MainGameRealisticPlanetData.Enabled ? "Seed pioneer microbes, then diatoms." : "Detoxify perchlorate soil next so outdoor ecosystems can take root.")}",
+                        Subtitle = $"Mars has crossed {PlanetTemperature:0.0}°C at {PlanetAtmosphere:0.000} atm — meltwater now stands in open basins.\n{(MainGameRealisticPlanetData.Enabled ? "Camp ground is soft now; pile foundations to keep buildings steady. Seed pioneer microbes in Age II." : "Detoxify perchlorate soil next so outdoor ecosystems can take root.")}",
                         AccentColor = new Color(0.38f, 0.84f, 1f, 1f),
                         Repeatable = false
                     });
