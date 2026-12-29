@@ -58,6 +58,7 @@ namespace GameDevTV.RTS.MainGame
             if (years <= 0f) return "done";
             if (years >= 1.95f)
             {
+                if (years >= 1000f) return $"{Mathf.Round(years):N0} yrs";
                 float rounded = Mathf.Round(years * 10f) * 0.1f;
                 return Math.Abs(rounded - Mathf.Round(rounded)) < 0.05f
                     ? $"{Mathf.Round(rounded):0} yrs"
@@ -1999,7 +2000,7 @@ namespace GameDevTV.RTS.MainGame
                     ? "Seas are rising toward the old Hellas site. The camp is safe on higher ground."
                     : $"Seas are rising toward the Hellas camp. It will flood at {MainGameWorksData.FloodWater:0}% water. Prepare now: build the Lowland levee, or move the camp to higher ground (Planet Map).";
                 log?.Add(w);
-                parts.Add("flood warning at Hellas");
+                parts?.Add("flood warning at Hellas");
             }
             if (!Flooded && PlanetWater + 0.0001f >= MainGameWorksData.FloodWater)
             {
@@ -2007,13 +2008,13 @@ namespace GameDevTV.RTS.MainGame
                 if (Built(MainGamePlanetProject.LowlandLevee) > 0)
                 {
                     log?.Add("The sea reached Hellas. The levee held.");
-                    parts.Add("Hellas levee held");
+                    parts?.Add("Hellas levee held");
                     return;
                 }
                 if (Built(MainGamePlanetProject.HigherGround) > 0)
                 {
                     log?.Add("The sea filled the old Hellas site. The camp on higher ground stayed dry.");
-                    parts.Add("Hellas on higher ground stayed dry");
+                    parts?.Add("Hellas on higher ground stayed dry");
                     return;
                 }
                 s.FloodShifts = MainGameWorksData.FloodShifts;
@@ -2022,7 +2023,7 @@ namespace GameDevTV.RTS.MainGame
                 else
                     s.Rations /= 2;
                 log?.Add($"The Hellas camp flooded: half its food is lost and it stops work for {(MainGameWorksData.FloodShifts) * 7} days.");
-                parts.Add("Hellas flooded");
+                parts?.Add("Hellas flooded");
             }
         }
 
@@ -2467,15 +2468,19 @@ namespace GameDevTV.RTS.MainGame
             int addWeeks = (int)Math.Floor(skipWeekFrac);
             if (addWeeks <= 0) return;
             skipWeekFrac -= addWeeks;
-            for (int w = 0; w < addWeeks; w++)
+            // HGW-409: add the weeks in one step; only the dependence checks need to run one by one.
+            int endWeek = Week + addWeeks;
+            if (DependenceTermPending && endWeek >= DependenceDeadlineWeek)
             {
-                Week++;
-                if (DependenceTermPending && Week >= DependenceDeadlineWeek)
+                Week = Math.Max(Week, DependenceDeadlineWeek - 1);
+                while (Week < endWeek && DependenceTermPending)
                 {
+                    Week++;
                     RunDependenceContract(log);
                     if (ContractCancelled) break;
                 }
             }
+            if (!ContractCancelled) Week = endWeek;
             if (!EarthDropsPhasedOut && NextSupplyDropWeek > 0 && Week >= NextSupplyDropWeek)
             {
                 int drops = 1 + (Week - NextSupplyDropWeek) / Math.Max(1, MainGameSupplyDropData.IntervalWeeks);
@@ -2496,6 +2501,8 @@ namespace GameDevTV.RTS.MainGame
 
         public bool TryAdvanceTimeSkip(float requestedYears, out string summary, bool stopOnProject = false)
         {
+            if (MainGameLongStepData.Enabled && RealtimeClock && requestedYears >= 10f)
+                return TryAdvanceLongSkip(requestedYears, stopOnProject, out summary);
             if (!CanTimeSkip(out string why))
             {
                 summary = why;
@@ -2695,7 +2702,9 @@ namespace GameDevTV.RTS.MainGame
         }
 
         /// <summary>Skips forward (up to 50 years) until the next milestone, project completion, or colony/planet event.</summary>
-        public bool TrySkipToNextEvent(out string summary) => TryAdvanceTimeSkip(50f, out summary, stopOnProject: true);
+        public bool TrySkipToNextEvent(out string summary) => MainGameLongStepData.Enabled && RealtimeClock
+            ? TryAdvanceLongSkip(NextEventHorizonYears(), true, out summary)
+            : TryAdvanceTimeSkip(50f, out summary, stopOnProject: true);
 
         /// <summary>Legacy internal helper retained only for old code paths; no longer called automatically on goal completion.</summary>
         void ApplyTimeSkip(List<string> log)

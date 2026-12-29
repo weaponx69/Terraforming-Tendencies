@@ -2962,13 +2962,13 @@ Display only: awards, goal order, unlocks and research locks unchanged. Slice 2 
 - **Left off Globe time:** thaw wear (10% weekly break), round events (every 3 days) and colonist petitions (every 4 days), because each would stop long skips over and over.
 - **Not changed:** rates, durations, research locks, the Prologue, legacy Time Skip buttons.
 
-## Critical Path and Missions for Ages I-V (APPROVED, Brian 2026-12-29) — stages 1 and 2 built
+## Critical Path and Missions for Ages I-V (APPROVED, Brian 2026-12-29) — stages 1 to 3 built
 
 ### Decisions (2026-12-29)
 - Missing a critical mission deadline ends the run.
 - The 0°C warming deadline moves from 2284 to **2404**, 90 years after the 2314 Age III target and 50 years before the 2454 Age IV target. Why: warming closes 4.5% of the gap to its target each year. Five Greenhouse-Gas Factories, the Nanorod loft and two Orbital mirrors give a +10°C target, and going from about −40°C to 0°C takes about 36 years at that rate. Adding about 15 years to research and build that tech and a fair margin for setbacks gives 90 years.
 - Camp Trouble becomes a non-fatal side mission that costs time or supplies.
-- Age V's final deadline stays undecided.
+- Age V gets a deadline like the other Ages, set from the realistic times.
 - Brian: "Do what you need to do to get the game flowing good." Flow and pacing choices are recorded here. Timelines stay uncompressed and research locks stay.
 
 ### Stage 1 built (HGW-409)
@@ -2991,8 +2991,24 @@ Display only: awards, goal order, unlocks and research locks unchanged. Slice 2 
 - **MISSION READY** stops Globe time once per step and action. For Globe actions its button is Got It instead of Return to Camp.
 - **Not changed:** rates, durations, build costs, research locks.
 
+### Brian's rules on real time and expiring missions (2026-12-29)
+- Use scientifically realistic times and rates however long the game becomes, even tens of thousands of years. Time can be passed, so game length is never a reason to compress anything.
+- Everything non-critical can have an expiration. If the player lets time run out instead of accepting the mission, that is on the player.
+- Critical missions expire too, and letting one expire loses the game.
+- Where science says a goal is unreachable, keep the science and choose a reachable, scientifically accurate goal that is good enough to live on.
+
+### Stage 3 built (HGW-409): long-step Globe time
+- **Long-step simulator:** Assets/Scripts/MainGame/MainGameLongStep.cs advances Globe time in large steps (up to 100 years each) that land on the next deadline warning, deadline, goal, project, research or construction finish, scan, arrival, story beat, rival warning or shortage. Calendar weeks are added in one operation. The planet model is a swappable adapter (IMainGameLongStepPlanet), so the realistic terraforming model can replace it.
+- **Colony survival in long steps:** net daily rates are measured over one ordinary week and then applied in bulk. Stable supplies fill to a year's reserve and hold. A declining supply stops at the existing SHORTAGE WARNING. Remote camps use the same check for food.
+- **Limits:** industrial stocks fill up to ten times the costliest planetary project (1,200 now). Buildings are refurbished automatically for their refurbish cost spread over their lifespan; if the colony cannot pay, one UPKEEP WARNING. Planetary population uses closed-form logistic growth, aging counts whole generations, and colony ships only land people the colony can keep fed and breathing. Overcrowding warns once and holds Satisfaction above the work threshold.
+- **Routine events:** during long steps an open Camp Trouble expires at its cost, and new Camp Trouble and outpost crises wait for ordinary speeds until per-Age budgets are built.
+- **Controls:** press 20x again on the Globe for 1 yr/s and 10 yr/s, then 100 yr/s from Age II and 1,000 yr/s from Age III. The PROJECTS skip row offers +10, +100, +1,000 and +10,000 years and Next Event with no 50-year cap. MainGameLongStepData.Enabled switches these off. 1x, 5x and 20x are unchanged.
+- **Not changed:** planetary rates, Age gates, win conditions, deadlines.
+
 ### Still to build
-- Stages 3+: Age II-V steps and guidance, then thaw wear, round events and petitions as quiet build-ups.
+- Realistic terraforming model, reachable goals and matching deadlines for all five Ages, including Age V.
+- Per-Age budgets and expirations for non-critical events; re-anchored story, rival and rebellion timing.
+- Age II-V steps and guidance, then thaw wear, round events and petitions as quiet build-ups.
 
 ### The idea
 

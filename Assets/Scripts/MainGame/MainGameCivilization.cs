@@ -438,7 +438,8 @@ namespace GameDevTV.RTS.MainGame
 
             EnsurePlanetaryPopulationFloor();
             AdvancePlanetaryPopulationYears(dtYears, bits, log);
-            AdvanceBuildingLifespansYears(dtYears, bits, log, isTimeSkip);
+            if (longStepping) AdvanceLongStepBuildings(dtYears, log);
+            else AdvanceBuildingLifespansYears(dtYears, bits, log, isTimeSkip);
             // Institutions first so cultural prerequisites can exist before the Age that requires them (no deadlock).
             CheckMartianInstitutions(bits, log);
             EvaluateEraProgression(bits, log);
@@ -507,10 +508,21 @@ namespace GameDevTV.RTS.MainGame
             if (planetaryPopExact < PopulationTotal) planetaryPopExact = PopulationTotal;
             double headroom = Math.Max(0.0, 1.0 - planetaryPopExact / Math.Max(1.0, cap));
             double delta = planetaryPopExact * rate * headroom * dtYears;
+            if (longStepping && planetaryPopExact > 0 && cap > 0)
+            {
+                // Closed-form logistic growth for long steps.
+                double p0 = planetaryPopExact;
+                double grown = p0 >= cap ? cap : cap / (1.0 + (cap / p0 - 1.0) * Math.Exp(-rate * dtYears));
+                delta = Math.Max(0.0, grown - p0);
+            }
 
             // Early synodic migration trickle ensures Age I -> Age II transition starts cleanly once Terraforming is active.
             if (planetaryPopExact < 300.0 && Satisfaction >= 40)
-                delta += foundedCamps * 2.5 * dtYears * LawPopulationGrowthMultiplier();
+            {
+                double trickle = foundedCamps * 2.5 * dtYears * LawPopulationGrowthMultiplier();
+                if (longStepping) trickle = Math.Min(trickle, Math.Max(0.0, 300.0 - planetaryPopExact));
+                delta += trickle;
+            }
 
             long before = PlanetaryPopulation;
             planetaryPopExact = Math.Min(cap, planetaryPopExact + Math.Max(0.0, delta));
@@ -1054,7 +1066,8 @@ namespace GameDevTV.RTS.MainGame
             if (totalDistricts > 0 && dtYears >= 0.01f)
             {
                 int civicMaterials = (int)Math.Floor(totalDistricts * 1.5f * dtYears);
-                if (civicMaterials > 0) AddStock(MainGameResourceId.Minerals, civicMaterials);
+                if (civicMaterials > 0 && longStepping) AddCapped(MainGameResourceId.Minerals, civicMaterials);
+                else if (civicMaterials > 0) AddStock(MainGameResourceId.Minerals, civicMaterials);
             }
         }
 

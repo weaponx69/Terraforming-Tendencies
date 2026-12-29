@@ -1218,6 +1218,7 @@ namespace GameDevTV.RTS.UI
         {
             var c = Colony;
             if (c == null) return;
+            if (MainGameLongStepData.Enabled) geoscapeScanning = false;
             bool ok = nextEvent ? c.TrySkipToNextEvent(out string summary) : c.TryAdvanceTimeSkip(years, out summary);
             MainGameHUD.Instance?.ShowNote(new List<string> { summary });
             if (c.ContractCancelled) MainGameController.Instance?.TryTriggerMainGameContractGameOver();
@@ -1577,6 +1578,7 @@ namespace GameDevTV.RTS.UI
                 ("Next Event", 0f, true, 185f, 175f),
             };
             mapTimeSkipButtons.Clear();
+            if (MainGameLongStepData.Enabled) { BuildLongSkipButtons(pbox.transform); skipSpecs = new (string label, float yrs, bool nextEvent, float x, float w)[0]; }
             foreach (var sp in skipSpecs)
             {
                 float yrs = sp.yrs;
@@ -2250,7 +2252,7 @@ namespace GameDevTV.RTS.UI
                 int idx = i;
                 var sb = MakeButton(geoscapeBar.transform, "Geoscape Speed " + GeoscapeSpeedLabels[i], GeoscapeSpeedLabels[i],
                     new Vector2(0.5f, 0.5f), new Vector2(-78f + i * 50f, 0f), new Vector2(44f, 32f),
-                    new Color(0.10f, 0.18f, 0.30f, 1f), () => SetGeoscapeSpeed(idx), 13f, out _);
+                    new Color(0.10f, 0.18f, 0.30f, 1f), () => PressGeoscapeSpeed(idx), 13f, out _);
                 geoscapeSpeedBtns[i] = sb;
                 geoscapeSpeedImgs[i] = sb.GetComponent<Image>();
             }
@@ -2567,7 +2569,8 @@ namespace GameDevTV.RTS.UI
             bool labBefore = c.ScienceLabCount > 0 || c.CountStanding(MainGameBuildingId.ScienceLab) > 0;
             var researchBefore = MainGameGuidance.AgeOneResearchStep(c);
             var missionBefore = c.CriticalMission != null ? c.CriticalNextStep() : default;
-            bool ok = c.AdvanceGeoscapeDays(days, out var evt);
+            MainGameGeoscapeEvent evt;
+            bool ok = LongSpeedOn ? AdvanceLongSpeed(c, dt, out evt) : c.AdvanceGeoscapeDays(days, out evt);
             DrainGeoscapeToasts(c);
             // HGW-407 pass 4: stop for a reactor scram and for the guided early Age I steps.
             if (ok && !evt.HasEvent)
@@ -2747,7 +2750,7 @@ namespace GameDevTV.RTS.UI
             {
                 geoscapeScanBtnLabel.text = "SCANNING — PAUSE";
                 geoscapeScanBtnImg.color = new Color(0.76f, 0.46f, 0.12f, 1f);
-                geoscapeClockText.text = MainGameUiText.SanitizeForTmp($"Year {c.Year} · Mat {c.GetStock(MainGameResourceId.Minerals)} · SCAN ({GeoscapeSpeedLabels[geoscapeSpeedIdx]})");
+                geoscapeClockText.text = MainGameUiText.SanitizeForTmp($"Year {MainGameLongStepData.YearText(c.Year)} · Mat {c.GetStock(MainGameResourceId.Minerals)} · SCAN ({(LongSpeedOn ? MainGameLongStepData.FastSpeeds[longSpeed].label : GeoscapeSpeedLabels[geoscapeSpeedIdx])})");
                 geoscapeClockText.color = new Color(0.36f, 0.96f, 0.72f, 1f);
             }
             else
@@ -2825,6 +2828,7 @@ namespace GameDevTV.RTS.UI
             if (eventBanner != null && activeGeoscapeEvent.HasEvent)
                 eventBanner.transform.SetAsLastSibling();
             RefreshCleanClock(c, selA);
+            RefreshLongSpeedUi(c);
             RefreshRegionCard(c, selA);
         }
 
@@ -3290,7 +3294,7 @@ namespace GameDevTV.RTS.UI
         {
             if (!clean) return;
             int day = Mathf.Clamp(1 + Mathf.FloorToInt(c.YearFraction * MainGameWorksData.DaysPerYear), 1, 365);
-            geoscapeClockText.text = MainGameUiText.SanitizeForTmp($"YEAR {c.Year}  ·  DAY {day}  ·  {c.GetStock(MainGameResourceId.Minerals)} MAT");
+            geoscapeClockText.text = MainGameUiText.SanitizeForTmp($"YEAR {MainGameLongStepData.YearText(c.Year)}  ·  DAY {day}  ·  {c.GetStock(MainGameResourceId.Minerals)} MAT");
             geoscapeClockText.color = geoscapeScanning ? new Color(0.45f, 1f, 0.75f, 1f) : GGold;
             var running = c.ActiveGlobeAnomaly;
             bool scanSel = selA != null && !selA.completed && !selA.expired;

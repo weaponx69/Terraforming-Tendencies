@@ -430,9 +430,11 @@ namespace GameDevTV.RTS.MainGame
             float calWeeks = days / (float)DaysPerOldWeek;
             float workWeeks = stepYears * (MainGameWorksData.HoursPerYear / (float)HoursPerOldWeek) * (WorkHoursPerBuildWeek / (float)HoursPerOldWeek);
             SettleTimeSkipRepairsAndSites(workWeeks, log, completedSites, repairs: !RealtimeClock);
-            AdvanceGeoscapeCamp(days, log); // HGW-407 pass 6: camp timers and crew jobs on Globe time
-            if (!RealtimeClock || Board == null) SettleTimeSkipIndustry(calWeeks); // else AdvanceGeoscapeCamp runs the colony's own production
-            SettleTimeSkipAutoConvoys(workWeeks);
+            if (longStepping) AdvanceLongStepCamp(days, log);
+            else AdvanceGeoscapeCamp(days, log); // HGW-407 pass 6: camp timers and crew jobs on Globe time
+            if ((!RealtimeClock || Board == null) && longStepping) SettleTimeSkipIndustry(Mathf.Min(calWeeks, 52f));
+            else if (!RealtimeClock || Board == null) SettleTimeSkipIndustry(calWeeks); // else AdvanceGeoscapeCamp runs the colony's own production
+            SettleTimeSkipAutoConvoys(longStepping ? Mathf.Min(workWeeks, 52f) : workWeeks);
             AdvanceSupplyConvoys();
 
             // Advance Science Lab research proportionally (never touching research locks).
@@ -455,17 +457,35 @@ namespace GameDevTV.RTS.MainGame
                 }
             }
 
+            if (longStepping)
+            {
+                LongStepPlanet.Advance(stepYears, log);
+                AdvanceLongStepPopulation(stepYears, bits, log);
+                AdvanceCivilizationYears(stepYears, bits, log, isTimeSkip: true);
+                AdvanceLongStepBurial(stepYears, log);
+            }
+            else
+            {
             SimulatePlanetPhysicsYears(stepYears, log, null, isTimeSkip: !RealtimeClock);
             AdvancePopulationYears(stepYears, bits, log);
             AdvanceCivilizationYears(stepYears, bits, log, isTimeSkip: true);
             AdvanceRegolithBurialYears(stepYears, log);
+            }
             AdvanceCampPathYears(stepYears, log);
             CheckWarmingDeadline(log);
             CheckTerraformMilestones(log);
             EnsureSiteAgeProblems();
             ClearSiteTroubleEvent();
+            if (longStepping)
+            {
+                AdvanceLongStepTrouble(days);
+                AdvanceLongStepOutposts(stepYears * MainGameWorksData.HoursPerYear * 0.035f);
+            }
+            else
+            {
             AdvanceSiteTroubleDays(days); // HGW-399: random camp trouble popups + contract deadline countdowns
             AdvanceOutpostCrisisHours(stepYears * MainGameWorksData.HoursPerYear * 0.035f);
+            }
             EvaluateAllSiteEventTriggers();
 
             // Tick countdown timers on all active time-limited special opportunities.
@@ -755,7 +775,7 @@ namespace GameDevTV.RTS.MainGame
                 return true;
             }
 
-            if (TryTakeSideMissionAlert(out var sideAlert))
+            if (TryTakeSideMissionAlert(out var sideAlert) && !longStepping)
             {
                 pauseEvent = sideAlert;
                 return true;
@@ -764,6 +784,11 @@ namespace GameDevTV.RTS.MainGame
             if (TryGeoscapeShortagePause(out var shortage))
             {
                 pauseEvent = shortage;
+                return true;
+            }
+            if (longStepping && TryLongStepRemotePause(out var remote))
+            {
+                pauseEvent = remote;
                 return true;
             }
 

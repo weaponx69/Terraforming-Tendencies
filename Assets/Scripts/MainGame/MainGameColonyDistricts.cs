@@ -213,6 +213,16 @@ namespace GameDevTV.RTS.MainGame
             }
 
             if (LivingPlanetWon || Satisfaction <= 0) return;
+            if (longStepping || longStepSampling)
+            {
+                // Long steps: overcrowding settles Satisfaction down to a floor instead of ending the run unseen.
+                districtDrainAccum += DistrictSatisfactionDrainPerYear * dtYears;
+                int drop = (int)Math.Min(100, Math.Floor(districtDrainAccum));
+                districtDrainAccum -= Math.Floor(districtDrainAccum);
+                drop = Math.Min(drop, Math.Max(0, Satisfaction - (MainGameData.WorkThreshold + 5)));
+                if (drop > 0) ApplyMoraleAndRecompute(-drop);
+                return;
+            }
             districtDrainAccum += DistrictSatisfactionDrainPerYear * dtYears;
             int whole = (int)Math.Floor(districtDrainAccum);
             if (whole > 0)
