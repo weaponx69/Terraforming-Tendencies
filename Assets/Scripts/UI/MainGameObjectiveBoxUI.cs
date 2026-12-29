@@ -227,7 +227,11 @@ namespace GameDevTV.RTS.UI
             }
             lineText.text = MainGameUiText.SanitizeForTmp(m.Line ?? "");
             bool hasBtn = m.Act != Action.None && !string.IsNullOrEmpty(m.Button);
+            // HGW-408: the Globe has one Return to Camp button, which carries this action.
+            if (MainGamePlanetMapUI.IsShowing && MainGamePlanetMapUI.CleanGlobe && (m.Act == Action.ReturnToCamp || m.Act == Action.CloseGlobe)) hasBtn = false;
             if (actionBtn.gameObject.activeSelf != hasBtn) actionBtn.gameObject.SetActive(hasBtn);
+            float lw = !hasBtn && MainGamePlanetMapUI.IsShowing && MainGamePlanetMapUI.CleanGlobe ? BoxW - 28f : 470f;
+            if (!Mathf.Approximately(lineText.rectTransform.sizeDelta.x, lw)) lineText.rectTransform.sizeDelta = new Vector2(lw, 48f);
             if (hasBtn)
             {
                 actionLabel.text = MainGameUiText.SanitizeForTmp(m.Button);
@@ -424,6 +428,9 @@ namespace GameDevTV.RTS.UI
                     return new Task { Phase = 0, Name = "Science Lab is being built", Plain = "Science Lab is being built — advance time on the Globe", GlobeGoal = true };
                 return BuildTask(0, "Build Science Lab", "Science Lab", MainGameBuildingId.ScienceLab);
             }
+            // HGW-408: Sabatier Fuel comes first; Greenhouse Gas Factories and the Pressurized Rover both need it.
+            if (!ResearchDone(c, MainGameResearchId.SabatierFuel) && !ResearchDone(c, MainGameResearchId.GreenhouseGasFactories) && !ghg)
+                return ResearchTask(c, 1, MainGameResearchId.SabatierFuel);
             if (!regolith)
             {
                 if (!ResearchDone(c, MainGameResearchId.RegolithProcessing))
@@ -643,6 +650,16 @@ namespace GameDevTV.RTS.UI
             i.boxRt.GetWorldCorners(corners);
             bottomLeft = corners[0];
             topRight = corners[2];
+            return true;
+        }
+
+        /// <summary>HGW-408: the Globe's Return to Camp button runs the Objective Box's return action when that is current.</summary>
+        public static bool TryReturnFromGlobe()
+        {
+            var i = Instance;
+            if (i == null || i.box == null || !i.box.activeInHierarchy) return false;
+            if (i.model.Act != Action.ReturnToCamp && i.model.Act != Action.CloseGlobe) return false;
+            i.OnAction();
             return true;
         }
 

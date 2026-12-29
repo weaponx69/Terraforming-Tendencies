@@ -221,7 +221,7 @@ namespace GameDevTV.RTS.MainGame
 
         public static string Tick()
         {
-            try { return TickInner(); }
+            try { MainGamePlanetMapUI.EnsureLegacyForBot(); return TickInner(); }
             catch (Exception e) { return "ERR " + e.GetType().Name + ": " + e.Message + " @ " + (e.StackTrace ?? "").Split('\n')[0]; }
         }
 

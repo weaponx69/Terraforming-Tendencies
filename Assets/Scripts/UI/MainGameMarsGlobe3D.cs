@@ -36,9 +36,19 @@ namespace GameDevTV.RTS.UI
 
         const float DefaultYaw = 8f;
         const float DefaultPitch = 10f;
-        const float DefaultCamDist = 2.15f;
-        const float MinCamDist = 1.68f;
-        const float MaxCamDist = 3.20f;
+        float DefaultCamDist = 2.15f;
+        float MinCamDist = 1.68f;
+        float MaxCamDist = 3.20f;
+        /// <summary>HGW-408: full-screen Globe with compact pins sitting on the planet.</summary>
+        public bool CleanLayout { get; private set; }
+        public GameObject SectorBar => viewportRt != null ? viewportRt.Find("GlobeSectorBar")?.gameObject : null;
+        public bool PinVisible(int i) => i >= 0 && i < pinRts.Count && facingDots[i] > 0.05f;
+        public bool AnomalyInView(string id)
+        {
+            foreach (var p in anomalyPins) if (p.BoundId == id && p.Root != null && p.Root.activeSelf && p.Group.alpha > 0.6f) return true;
+            return false;
+        }
+        public RectTransform PinRect(int i) => i >= 0 && i < pinRts.Count ? pinRts[i] : null;
         const float FovHalfDeg = 25.5f;
         static readonly float FovTan = Mathf.Tan(FovHalfDeg * Mathf.Deg2Rad);
 
@@ -50,8 +60,8 @@ namespace GameDevTV.RTS.UI
         // Interactive rotation & zoom state
         float yawDeg = DefaultYaw;
         float pitchDeg = DefaultPitch;
-        float camDist = DefaultCamDist;
-        float targetCamDist = DefaultCamDist;
+        float camDist = 2.15f;
+        float targetCamDist = 2.15f;
         float velYaw;
         float velPitch;
         bool dragging;
@@ -246,6 +256,23 @@ namespace GameDevTV.RTS.UI
 
             // 4. Tactical Geoscape HUD overlay inside viewport (controls hint + sector quick-focus pills + Reset View)
             BuildOverlayControls(viewport);
+        }
+
+        public void EnableCleanLayout()
+        {
+            CleanLayout = true;
+            DefaultCamDist = 3.05f; MinCamDist = 2.0f; MaxCamDist = 3.8f;
+            camDist = targetCamDist = DefaultCamDist;
+            var hint = viewportRt.Find("GlobeHint"); if (hint != null) hint.gameObject.SetActive(false);
+            var reset = viewportRt.Find("Reset Globe View Button"); if (reset != null) reset.gameObject.SetActive(false);
+            if (SectorBar != null) SectorBar.SetActive(false);
+            foreach (var prt in pinRts)
+            {
+                var t = prt.Find("Text")?.GetComponent<TextMeshProUGUI>();
+                if (t == null) continue;
+                t.fontSizeMin = 12f; t.fontSizeMax = 17f;
+                t.overflowMode = TextOverflowModes.Ellipsis;
+            }
         }
 
         void BuildOverlayControls(RectTransform viewport)
@@ -545,6 +572,11 @@ namespace GameDevTV.RTS.UI
                 // Size pin card generously when an active Site Age Problem badge + "Go to [Site]" button is attached
                 bool hasProblem = c != null && c.ActiveSiteAgeProblem(i) != null;
                 Vector2 targetSize = hasProblem ? new Vector2(236f, 106f) : new Vector2(220f, 76f);
+                if (CleanLayout)
+                {
+                    bool owned = c != null && i < c.PlanetSectors.Count && c.PlanetSectors[i].Founded;
+                    targetSize = hasProblem ? new Vector2(240f, 100f) : owned ? new Vector2(190f, 50f) : new Vector2(160f, 34f);
+                }
                 if (pinRts[i].sizeDelta != targetSize)
                 {
                     pinRts[i].sizeDelta = targetSize;
@@ -557,12 +589,12 @@ namespace GameDevTV.RTS.UI
                 float sideSign = proj.x >= 0f ? 1f : -1f;
                 float flankX = sideSign * Mathf.Max(globeRadiusPx + targetSize.x * 0.5f + 26f, Mathf.Abs(proj.x) + 32f);
                 float flankY = proj.y * 1.05f;
-                cardPos[i] = new Vector2(flankX, flankY);
+                cardPos[i] = CleanLayout ? proj + new Vector2(0f, targetSize.y * 0.5f + 18f) : new Vector2(flankX, flankY);
             }
 
             // Clamp visible pin cards safely inside viewport margins (avoiding top hint/reset & bottom quick bar)
-            float minY = -h * 0.5f + 86f;
-            float maxY = h * 0.5f - 66f;
+            float minY = -h * 0.5f + (CleanLayout ? 210f : 86f);
+            float maxY = h * 0.5f - (CleanLayout ? 130f : 66f);
             float maxX = w * 0.5f - 126f;
             for (int i = 0; i < count; i++)
             {
@@ -607,7 +639,7 @@ namespace GameDevTV.RTS.UI
                 float f = facingDots[i];
                 // Smooth back-face fade: full alpha in front, fades smoothly to 0 past the limb
                 float alpha = Mathf.Clamp01(Mathf.InverseLerp(-0.14f, 0.08f, f));
-                float scale = Mathf.Lerp(0.78f, 1.0f, Mathf.Clamp01(Mathf.InverseLerp(-0.08f, 0.45f, f)));
+                float scale = CleanLayout ? 1f : Mathf.Lerp(0.78f, 1.0f, Mathf.Clamp01(Mathf.InverseLerp(-0.08f, 0.45f, f)));
                 bool interactable = f > -0.02f;
 
                 if (claimRts[i] != null)
@@ -631,10 +663,51 @@ namespace GameDevTV.RTS.UI
             UpdateQuickBar(c, selectedSector);
 
             UpdateAnomalyPins(c, localToView, w, h, aspect, horizonZ);
+            if (CleanLayout) DeclutterAnomalies(count);
 
             // Redraw 3D travel arcs, convoys, pulsing alert rings, anomaly scan arcs, and pin leader stems
             if (arcGraphic != null)
                 arcGraphic.UpdateFrame(c, selectedSector, localToView, w, h, aspect, camDist, FovTan, anchorPos, cardPos, facingDots, count, anomalyOverlays);
+        }
+
+        /// <summary>HGW-408: keep ? pins off each other and off the region labels.</summary>
+        void DeclutterAnomalies(int count)
+        {
+            int oi = 0;
+            var live = new List<AnomalyPinUi>();
+            foreach (var p in anomalyPins) if (p.Root != null && p.Root.activeSelf) live.Add(p);
+            for (int k = 0; k < live.Count; k++)
+            {
+                var rt = live[k].Rt;
+                Vector2 pos = rt.anchoredPosition;
+                Vector2 half = rt.sizeDelta * 0.5f + new Vector2(6f, 6f);
+                for (int pass = 0; pass < 6; pass++)
+                {
+                    bool moved = false;
+                    for (int i = 0; i < count; i++)
+                    {
+                        if (!pinVisible[i]) continue;
+                        moved |= PushOut(ref pos, half, cardPos[i], pinRts[i].sizeDelta * 0.5f + new Vector2(6f, 6f));
+                    }
+                    for (int j = 0; j < k; j++)
+                        moved |= PushOut(ref pos, half, live[j].Rt.anchoredPosition, live[j].Rt.sizeDelta * 0.5f + new Vector2(6f, 6f));
+                    if (!moved) break;
+                }
+                rt.anchoredPosition = pos;
+                if (oi < anomalyOverlays.Count) { var o = anomalyOverlays[oi]; o.ScreenPos = pos; anomalyOverlays[oi] = o; }
+                oi++;
+            }
+            if (anomalyLayer != null) anomalyLayer.SetSiblingIndex(2 + count * 2);
+        }
+
+        static bool PushOut(ref Vector2 pos, Vector2 half, Vector2 other, Vector2 ohalf)
+        {
+            Vector2 d = pos - other;
+            float ox = half.x + ohalf.x - Mathf.Abs(d.x), oy = half.y + ohalf.y - Mathf.Abs(d.y);
+            if (ox <= 0f || oy <= 0f) return false;
+            if (ox < oy) pos.x += (d.x >= 0f ? 1f : -1f) * (ox + 1f);
+            else pos.y += (d.y >= 0f ? 1f : -1f) * (oy + 1f);
+            return true;
         }
 
         void UpdateQuickBar(MainGameColony c, int selectedSector)
@@ -816,8 +889,8 @@ namespace GameDevTV.RTS.UI
 
                 if (isDiscovered)
                 {
-                    pin.Rt.sizeDelta = new Vector2(44f, 22f);
-                    pin.Glyph.fontSize = 11.5f;
+                    pin.Rt.sizeDelta = CleanLayout ? new Vector2(54f, 26f) : new Vector2(44f, 22f);
+                    pin.Glyph.fontSize = CleanLayout ? 14f : 11.5f;
                     pin.Glyph.text = MainGameColony.AnomalyShortTag(a.AnomalyType);
                     Color resCol = a.AnomalyType switch
                     {
@@ -834,8 +907,8 @@ namespace GameDevTV.RTS.UI
                 else if (isTimed)
                 {
                     int daysLeft = Mathf.Max(1, Mathf.CeilToInt(a.expiresDaysRemaining));
-                    pin.Rt.sizeDelta = new Vector2(54f, 28f);
-                    pin.Glyph.fontSize = 13f;
+                    pin.Rt.sizeDelta = CleanLayout ? new Vector2(84f, 40f) : new Vector2(54f, 28f);
+                    pin.Glyph.fontSize = CleanLayout ? 19f : 13f;
                     pin.Glyph.text = $"! {daysLeft}d";
                     if (isScanning)
                     {
@@ -853,8 +926,9 @@ namespace GameDevTV.RTS.UI
                 else
                 {
                     float sz = isScanning ? 34f : isSel ? 33f : 28f;
+                    if (CleanLayout) sz += 14f;
                     pin.Rt.sizeDelta = new Vector2(sz, sz);
-                    pin.Glyph.fontSize = 20f;
+                    pin.Glyph.fontSize = CleanLayout ? 28f : 20f;
                     pin.Glyph.text = "?";
                     if (isScanning)
                     {
@@ -1074,7 +1148,15 @@ namespace GameDevTV.RTS.UI
                                 : new Color(0.95f, 0.70f, 0.30f, alpha);
 
                 // Crisp XCOM 2 angled tactical leader line from exact 3D Martian anchor point to flank pin card edge
-                if ((crd - anc).sqrMagnitude > 25f)
+                bool clean = globe != null && globe.CleanLayout;
+                if (clean)
+                {
+                    var pr = globe.PinRect(i);
+                    Vector2 half = pr != null ? pr.sizeDelta * 0.5f : new Vector2(80f, 20f);
+                    Vector2 edge = new Vector2(Mathf.Clamp(anc.x, crd.x - half.x, crd.x + half.x), Mathf.Clamp(anc.y, crd.y - half.y, crd.y + half.y));
+                    if ((edge - anc).sqrMagnitude > 4f) AddSegment(vh, anc, edge, sel ? 2.6f : 1.8f, new Color(pinCol.r, pinCol.g, pinCol.b, alpha * 0.85f));
+                }
+                else if ((crd - anc).sqrMagnitude > 25f)
                 {
                     float edgeX = crd.x + (anc.x < crd.x ? -110f : 110f);
                     Vector2 cardEdge = new Vector2(edgeX, crd.y);
@@ -1138,31 +1220,32 @@ namespace GameDevTV.RTS.UI
                 {
                     var an = anomalies[ai];
                     if (an.Alpha <= 0.02f) continue;
+                    float rk = globe != null && globe.CleanLayout ? 1.45f : 1f;
                     if (an.Scanning)
                     {
                         float tWave = Mathf.Repeat(time * 1.15f, 1f);
-                        AddRing(vh, an.ScreenPos, Mathf.Lerp(18f, 44f, tWave), 2.2f,
+                        AddRing(vh, an.ScreenPos, Mathf.Lerp(18f, 44f, tWave) * rk, 2.2f,
                             new Color(0.26f, 0.92f, 1f, (1f - tWave) * an.Alpha * 0.90f), 26);
-                        AddRing(vh, an.ScreenPos, 23f, 3.2f, new Color(0.08f, 0.16f, 0.25f, an.Alpha * 0.78f), 28);
-                        AddArc(vh, an.ScreenPos, 23f, 3.8f, an.Progress01,
+                        AddRing(vh, an.ScreenPos, 23f * rk, 3.2f, new Color(0.08f, 0.16f, 0.25f, an.Alpha * 0.78f), 28);
+                        AddArc(vh, an.ScreenPos, 23f * rk, 3.8f, an.Progress01,
                             new Color(0.32f, 0.96f, 0.68f, an.Alpha), 32);
                     }
                     else if (an.Selected)
                     {
-                        float p = 21f + 3f * Mathf.Sin(time * 4.5f);
+                        float p = (21f + 3f * Mathf.Sin(time * 4.5f)) * rk;
                         AddRing(vh, an.ScreenPos, p, 2.2f, new Color(1f, 0.88f, 0.32f, an.Alpha * 0.92f), 22);
                         if (an.Progress01 > 0.01f)
-                            AddArc(vh, an.ScreenPos, 21f, 3.0f, an.Progress01, new Color(0.32f, 0.96f, 0.68f, an.Alpha), 24);
+                            AddArc(vh, an.ScreenPos, 21f * rk, 3.0f, an.Progress01, new Color(0.32f, 0.96f, 0.68f, an.Alpha), 24);
                     }
                     else if (an.Timed)
                     {
                         float tWave = Mathf.Repeat(time * 0.9f + ai * 0.35f, 1f);
-                        AddRing(vh, an.ScreenPos, Mathf.Lerp(19f, 36f, tWave), 1.8f,
+                        AddRing(vh, an.ScreenPos, Mathf.Lerp(19f, 36f, tWave) * rk, 1.8f,
                             new Color(1f, 0.38f, 0.32f, (1f - tWave) * an.Alpha * 0.82f), 20);
                     }
                     else if (!an.Discovered)
                     {
-                        float p = 18f + 2f * Mathf.Sin(time * 3.0f + ai * 0.9f);
+                        float p = (18f + 2f * Mathf.Sin(time * 3.0f + ai * 0.9f)) * rk;
                         AddRing(vh, an.ScreenPos, p, 1.4f, new Color(1f, 0.80f, 0.26f, an.Alpha * 0.45f), 18);
                     }
                 }

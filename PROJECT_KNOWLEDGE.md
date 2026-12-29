@@ -2886,3 +2886,9 @@ Display only: awards, goal order, unlocks and research locks unchanged. Slice 2 
 - **Age I research:** DO THIS, the Planet Map next-step button, the Science Lab comms caption and the guide spotlight follow the Objective Box's research step. The Warming Mars comms waits for the GHG Factory step. Comms shows a speaker portrait while loading.
 - **Waits:** long Prologue waits offer one optional prep build from already-unlocked cards and point to 1000x. Time-control wording is consistent. The Commons complaint shows only when the player can build and power one.
 - **Not changed:** balance numbers, durations, timelines, and research locks.
+
+### XCOM 2-style Globe screen and Sabatier Fuel first (HGW-408, approved, Brian 2026-12-29)
+- **Globe screen:** the 3D Mars Globe fills the screen. Region labels are compact and sit on the planet, ? pins are larger, and pins no longer overlap. One central gold SCAN / ADVANCE TIME button at the bottom shows the date and speed. Clicking a pin opens one card on the right with a single main action; extra region actions sit under MORE. Projects (with Time Skips), Regions and More (How to win, Chronicle, Reset view, expansion checklist) are tucked into tabs. Build Rover appears under the Objective Box when it is the next step.
+- **One way in and out:** OPEN GLOBE (M) on the colony clock bar and RETURN TO CAMP (M) on the Globe replace the duplicate Planet Map and Close map buttons.
+- **Age I research order:** Sabatier Fuel comes first because Greenhouse Gas Factories and the Pressurized Rover both need it, then Regolith Processing, then Greenhouse Gas Factories. The spoken Science Lab comms plays again. While that research runs, the guide points to advancing time on the Globe.
+- **Not changed:** timelines, rates, balance numbers and research locks. Editor playtest bots keep the old layout.

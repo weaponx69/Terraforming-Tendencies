@@ -14,7 +14,7 @@ namespace GameDevTV.RTS.UI
     /// the shared planet meters (with oxygen), and lets the player found an outpost camp or send it food.
     /// The clock stays paused while it is open and after it closes.
     /// </summary>
-    public sealed class MainGamePlanetMapUI : MonoBehaviour
+    public sealed partial class MainGamePlanetMapUI : MonoBehaviour
     {
         public static MainGamePlanetMapUI Instance { get; private set; }
         public static bool IsShowing => Instance != null && Instance.panel != null && Instance.panel.activeSelf;
@@ -212,6 +212,7 @@ namespace GameDevTV.RTS.UI
             ui.Select(index);
             ui.marsGlobe?.FocusSector(index, true);
             if (!string.IsNullOrEmpty(note)) ui.noteText.text = MainGameUiText.SanitizeForTmp(note);
+            ui.RefreshCleanNote();
         }
 
         void OnDestroy()
@@ -223,8 +224,12 @@ namespace GameDevTV.RTS.UI
         {
             var c = Colony;
             bool canOpen = c != null && c.TerraformChapterActive && !c.ContractCancelled;
-            if (openButton != null && openButton.activeSelf != (canOpen && !IsShowing))
-                openButton.SetActive(canOpen && !IsShowing);
+            if (clean && WantsLegacy()) { EnsureLegacyForBot(); return; }
+            bool showOpen = canOpen && !IsShowing;
+            // HGW-408: OPEN GLOBE (M) on the clock bar is the one way in; this fallback only shows without it.
+            if (showOpen && clean && MainGameHUD.Instance != null && MainGameHUD.Instance.GuideAdvanceTimeOnGlobeRect != null) showOpen = false;
+            if (openButton != null && openButton.activeSelf != showOpen)
+                openButton.SetActive(showOpen);
 
             // HGW-398: Hotkey M toggles the 3D Mars Globe in Ages I-V.
             if (canOpen && !PauseMenuUI.IsOpen && !MainMenuUI.IsOpen)
@@ -244,6 +249,8 @@ namespace GameDevTV.RTS.UI
             {
                 nextStepTick = Time.unscaledTime + 0.5f;
                 RefreshNextStep(c);
+                RefreshCleanSteps();
+                RefreshCleanNote();
             }
             if (IsShowing && c != null)
             {
@@ -265,7 +272,8 @@ namespace GameDevTV.RTS.UI
             }
             if (canOpen && openLabel != null)
             {
-                string want = c.ActiveCampIndex == 0 ? "Planet Map" : "Planet Map · " + c.ActiveCamp.Def.Name;
+                string nm = clean ? "Globe" : "Planet Map";
+                string want = c.ActiveCampIndex == 0 ? nm : nm + " · " + c.ActiveCamp.Def.Name;
                 if (openLabel.text != want) openLabel.text = want;
             }
         }
@@ -286,7 +294,8 @@ namespace GameDevTV.RTS.UI
             noteText.text = "";
             geoscapeScanning = false;
             Colony?.EnsureGlobeAnomalies();
-            if (string.IsNullOrEmpty(selectedAnomalyId) && Colony != null)
+            ResetCleanGlobe();
+            if (!clean && string.IsNullOrEmpty(selectedAnomalyId) && Colony != null)
             {
                 foreach (var a in Colony.GlobeAnomalies)
                 {
@@ -352,6 +361,7 @@ namespace GameDevTV.RTS.UI
         void Select(int index)
         {
             selected = index;
+            OnCleanSelect();
             marsGlobe?.FocusSectorIfNeeded(index);
             Colony?.MarkSectorSurveyed(index); // M80: scouting a sector on the map surveys it
             noteText.text = "";
@@ -763,7 +773,7 @@ namespace GameDevTV.RTS.UI
                 foundButton.interactable = why.Length == 0;
                 foundLabel.text = MainGameUiText.SanitizeForTmp(why.Length == 0 ? "Found camp here" : (c.IsSectorRivalClaimed(selected) ? "Rival claimed — contest" : c.FoundCampShortWhy(selected)));
                 // 2026-12-18: the full reason lives in the note band under the buttons, not inside the button.
-                if (why.Length > 0 && string.IsNullOrEmpty(noteText.text))
+                if (!clean && why.Length > 0 && string.IsNullOrEmpty(noteText.text))
                     noteText.text = MainGameUiText.SanitizeForTmp(why);
             }
             if (contestButton != null)
@@ -795,7 +805,7 @@ namespace GameDevTV.RTS.UI
                 // cut off with "...". The button now shows a short reason and the full instruction goes in the note band
                 // under the buttons (same as the Found camp button), where it fits in full.
                 supplyLabel.text = MainGameUiText.SanitizeForTmp(why.Length == 0 ? $"Send {MainGamePlanetData.SupplyRunRations} rations" : ShortSupplyWhy(why));
-                if (why.Length > 0 && string.IsNullOrEmpty(noteText.text))
+                if (!clean && why.Length > 0 && string.IsNullOrEmpty(noteText.text))
                     noteText.text = MainGameUiText.SanitizeForTmp(why);
             }
             bool outpost = sel.Founded && !sel.IsHome;
@@ -823,7 +833,7 @@ namespace GameDevTV.RTS.UI
                     reconLabel.text = MainGameUiText.SanitizeForTmp("Rover recon (2 shifts, fuel)");
                 else
                     reconLabel.text = MainGameUiText.SanitizeForTmp(rw);
-                if (rw.Length > 0 && string.IsNullOrEmpty(noteText.text))
+                if (!clean && rw.Length > 0 && string.IsNullOrEmpty(noteText.text))
                     noteText.text = MainGameUiText.SanitizeForTmp(rw);
             }
             // PR B Tier 4 Mars Rail / Maglev button (mutually exclusive with reconButton since other == !here).
@@ -863,11 +873,13 @@ namespace GameDevTV.RTS.UI
             RefreshNextStep(c);
             // HUD Slice 1: PLANETARY PROJECTS list hidden until the prologue contract is done.
             bool projectsShown = c.HudPlanetProjectsShown;
+            if (clean) projectsShown = projectsShown && drawer == 1;
             if (projectsBox != null && projectsBox.activeSelf != projectsShown) projectsBox.SetActive(projectsShown);
             if (projectsShown) RefreshProjects(c, sel, outpost);
             RefreshWin(c);
             RefreshChronicle(c);
             LayoutNoteBand();
+            RefreshCleanGlobe(c);
         }
 
         /// <summary>
@@ -910,6 +922,7 @@ namespace GameDevTV.RTS.UI
             if (winPanel == null) return;
             if (chroniclePanel != null && chroniclePanel.activeSelf) { chroniclePanel.SetActive(false); if (chronicleToggleLabel != null) chronicleToggleLabel.text = "Chronicle"; }
             winPanel.SetActive(!winPanel.activeSelf);
+            if (clean) drawer = 0;
             if (winToggleLabel != null) winToggleLabel.text = winPanel.activeSelf ? "Back to map" : "How to win";
             Refresh();
         }
@@ -919,6 +932,7 @@ namespace GameDevTV.RTS.UI
             if (chroniclePanel == null) return;
             if (winPanel != null && winPanel.activeSelf) { winPanel.SetActive(false); if (winToggleLabel != null) winToggleLabel.text = "How to win"; }
             chroniclePanel.SetActive(!chroniclePanel.activeSelf);
+            if (clean) drawer = 0;
             if (chronicleToggleLabel != null) chronicleToggleLabel.text = chroniclePanel.activeSelf ? "Back to map" : "Chronicle";
             Refresh();
         }
@@ -965,6 +979,8 @@ namespace GameDevTV.RTS.UI
                 + $"<b>{c.ColonyLegacyTitle}</b> · {c.PopulationLine()} · {MainGameEraData.EraShortName(c.CurrentEra)} · Districts {c.TotalCivicDistricts} · Ledger {MainGameLedger.Points}"
                 + $"\nLaws: {c.ActiveLawsSummary()}" + (c.EarthDropsPhasedOut ? $" · Self-sufficient (Yr {c.EarthDropsPhasedOutYear})" : "")
                 + (c.HasNextEra ? $"\n{c.NextEraRequirementSummary()}\n{c.NextEraDeadlineLine()}" : "") + "</size>");
+            if (clean)
+                projectsHeader.text = MainGameUiText.SanitizeForTmp($"<b>Next goal:</b> {next}\n<size=85%>Materials here: {c.GetStock(MainGameResourceId.Minerals)}</size>");
             bool canSkip = c.CanTimeSkip(out _);
             foreach (var sb in mapTimeSkipButtons)
                 if (sb != null) sb.interactable = canSkip;
@@ -1117,6 +1133,7 @@ namespace GameDevTV.RTS.UI
             MainGameHUD.Instance?.ShowNote(new List<string> { summary });
             if (c.ContractCancelled) MainGameController.Instance?.TryTriggerMainGameContractGameOver();
             if (ok) MainGameTimeLapse.RecordPlay();
+            if (clean) noteText.text = MainGameUiText.SanitizeForTmp(summary ?? "");
             Refresh();
         }
 
@@ -1785,6 +1802,7 @@ namespace GameDevTV.RTS.UI
             chronicleBody.fontSizeMax = 17f;
             chronicleBody.overflowMode = TextOverflowModes.Truncate;
             chroniclePanel.SetActive(false);
+            if (!WantsLegacy()) ApplyCleanGlobe(box);
 
             panel.SetActive(false);
         }
@@ -2073,7 +2091,8 @@ namespace GameDevTV.RTS.UI
         }
     
         // ── HGW-388 guide spotlight targets (read-only) ──
-        public RectTransform GuideOpenButton => openButton != null && openButton.activeInHierarchy ? (RectTransform)openButton.transform : null;
+        public RectTransform GuideOpenButton => openButton != null && openButton.activeInHierarchy ? (RectTransform)openButton.transform
+            : clean && !IsShowing && MainGameHUD.Instance != null ? MainGameHUD.Instance.GuideAdvanceTimeOnGlobeRect : null;
         /// <summary>HGW-401: Close map / Return to Colony button for walkthrough handoff once Materials are ready.</summary>
         public RectTransform GuideCloseButton => closeMapBtn != null && closeMapBtn.gameObject.activeInHierarchy ? (RectTransform)closeMapBtn.transform : null;
         /// <summary>HGW-404 (Brian t2059u): guide callout "Build Pressurized Rover" runs the same build (or shows why it cannot) as the step button.</summary>
@@ -2082,10 +2101,11 @@ namespace GameDevTV.RTS.UI
             if (stepAction == 3 && stepBuildVehicle != MainGameVehicle.None) OnStepAction();
         }
 
-        public RectTransform GuideBuildRoverButton =>
+        public RectTransform GuideBuildRoverButton => clean ? (roverBtn != null && roverBtn.gameObject.activeInHierarchy && stepBuildVehicle == MainGameVehicle.PressurizedRover ? (RectTransform)roverBtn.transform : null) :
             stepActionButton != null && stepAction == 3 && stepBuildVehicle == MainGameVehicle.PressurizedRover
             && stepActionButton.gameObject.activeInHierarchy ? (RectTransform)stepActionButton.transform : null;
-        public RectTransform GuideFoundButton => foundButton != null && foundButton.gameObject.activeInHierarchy ? (RectTransform)foundButton.transform : null;
+        public RectTransform GuideFoundButton => foundButton != null && foundButton.gameObject.activeInHierarchy ? (RectTransform)foundButton.transform
+            : clean && IsShowing && foundButton != null && foundButton.gameObject.activeSelf ? GuideSectorTarget(selected) : null;
         public int GuideSelected => selected;
         /// <summary>HGW-400: Geoscape SCAN ANOMALY / ADVANCE TIME button on the 3D globe bar.</summary>
         public RectTransform GuideGeoscapeActionButton =>
@@ -2264,8 +2284,10 @@ namespace GameDevTV.RTS.UI
             var a = c.FindGlobeAnomaly(id);
             if (a == null || !a.IsActiveOnGlobe) return;
             selectedAnomalyId = a.id;
+            sectorCardOpen = false;
             selected = a.sectorIndex;
-            marsGlobe?.FocusLatLon(a.latDeg, a.lonDeg);
+            if (clean) noteText.text = "";
+            if (!clean || marsGlobe == null || !marsGlobe.AnomalyInView(a.id)) marsGlobe?.FocusLatLon(a.latDeg, a.lonDeg);
             Refresh();
             RefreshGeoscapeUi(c);
         }
@@ -2337,6 +2359,8 @@ namespace GameDevTV.RTS.UI
             var evt = activeGeoscapeEvent;
             activeGeoscapeEvent = default;
             if (eventBanner != null) eventBanner.SetActive(false);
+            if (clean && evt.ActionLabel == "Review Projects") { drawer = 1; Refresh(); return; }
+            if (clean) { sectorCardOpen = true; selectedAnomalyId = ""; noteText.text = ""; }
             if (evt.SectorIndex >= 0 && Colony != null && evt.SectorIndex < Colony.PlanetSectors.Count)
             {
                 selected = evt.SectorIndex;
@@ -2361,7 +2385,7 @@ namespace GameDevTV.RTS.UI
             activeGeoscapeEvent = default;
             if (eventBanner != null) eventBanner.SetActive(false);
             var c = Colony;
-            if (c != null)
+            if (c != null && !clean)
             {
                 // Auto-pick the next unscanned anomaly if the previous one just finished
                 var cur = c.FindGlobeAnomaly(selectedAnomalyId);
@@ -2427,6 +2451,12 @@ namespace GameDevTV.RTS.UI
             eventHeaderBg.color = urgent ? new Color(0.62f, 0.16f, 0.16f, 1f) : new Color(0.10f, 0.44f, 0.36f, 1f);
             if (eventResumeBtnLabel != null)
                 eventResumeBtnLabel.text = bannerScanContext ? "Continue Scan" : "Resume Scanning";
+            if (clean && eventResumeBtnLabel != null)
+            {
+                var cc = Colony;
+                bool resumeScan = cc != null && (cc.ActiveGlobeAnomaly != null || (cc.FindGlobeAnomaly(bannerScanId) is var ba && ba != null && !ba.completed && !ba.expired));
+                eventResumeBtnLabel.text = resumeScan ? "Continue Scan" : "Keep Advancing";
+            }
         }
 
         void DrainGeoscapeToasts(MainGameColony c)
@@ -2597,9 +2627,494 @@ namespace GameDevTV.RTS.UI
             }
             if (eventBanner != null && activeGeoscapeEvent.HasEvent)
                 eventBanner.transform.SetAsLastSibling();
+            RefreshCleanClock(c, selA);
         }
 
         public RectTransform GuideSectorTile(int index) =>
             index >= 0 && index < tiles.Count && tiles[index].bg != null ? tiles[index].bg.rectTransform : null;
 }
+}
+namespace GameDevTV.RTS.UI
+{
+    /// <summary>
+    /// HGW-408 (Brian 2026-12-29): XCOM 2-style Globe screen. The globe fills the screen, one central
+    /// Scan / Advance Time control sits at the bottom, a clicked pin opens one card on the right, and
+    /// Projects, Regions and the extra panels stay tucked away until opened.
+    /// </summary>
+    public sealed partial class MainGamePlanetMapUI
+    {
+        static readonly Color GNavy = new Color(0.035f, 0.07f, 0.15f, 0.96f);
+        static readonly Color GGold = new Color(1f, 0.78f, 0.24f, 1f);
+        static readonly Color GBlue = new Color(0.12f, 0.22f, 0.38f, 1f);
+        static readonly Color GInk = new Color(0.06f, 0.06f, 0.04f, 1f);
+
+        /// <summary>Editor playtest bots still drive the old Planet Map layout by its labels.</summary>
+        public static bool LegacyLayout;
+        public static bool CleanGlobe => Instance != null && Instance.clean;
+        public static bool LegacyOpenButtonShown => Instance != null && Instance.openButton != null && Instance.openButton.activeSelf;
+
+        bool clean;
+        string shownNote = "";
+        float noteUntil;
+        bool sectorCardOpen;
+        bool sectorMore;
+        int drawer; // 0 none, 1 projects, 2 regions, 3 more
+        GameObject sectorCard, sectorExtras, regionsDrawer, moreDrawer, globeNoteBg;
+        TextMeshProUGUI sectorTitle, sectorBody, globeNote, speedCaption, closeLabel;
+        Button sectorMoreBtn, projectsTab, regionsTab, moreTab, roverBtn, sectorHomeBtn;
+        TextMeshProUGUI sectorMoreLabel, roverLabel, projectsTabLabel;
+        readonly List<(Button b, TextMeshProUGUI t)> regionRows = new();
+
+        static bool WantsLegacy()
+        {
+#if UNITY_EDITOR
+            if (GameDevTV.RTS.Diagnostics.BlindUiBot.Instance != null) return true;
+#endif
+            return LegacyLayout;
+        }
+
+        /// <summary>Rebuilds the map in the legacy layout when an editor bot starts after the map was built.</summary>
+        public static void EnsureLegacyForBot()
+        {
+            LegacyLayout = true;
+            if (Instance == null || !Instance.clean) return;
+            bool wasOpen = IsShowing;
+            int sel = Instance.selected;
+            bool held = Instance.heldClock;
+            var old = Instance;
+            Instance = null;
+            old.gameObject.SetActive(false);
+            Destroy(old.gameObject);
+            var ui = Ensure();
+            if (ui == null) return;
+            ui.selected = sel;
+            ui.heldClock = held;
+            if (wasOpen) ui.Show();
+        }
+
+        static RectTransform Place(Component c, Transform parent, Vector2 anchor, Vector2 pos, Vector2 size)
+        {
+            var rt = (RectTransform)c.transform;
+            if (parent != null && rt.parent != parent) rt.SetParent(parent, false);
+            rt.anchorMin = rt.anchorMax = rt.pivot = anchor;
+            rt.anchoredPosition = pos;
+            rt.sizeDelta = size;
+            rt.localScale = Vector3.one;
+            return rt;
+        }
+
+        static GameObject Card(Transform parent, string name, Vector2 anchor, Vector2 pos, Vector2 size)
+        {
+            var go = new GameObject(name, typeof(RectTransform), typeof(Image));
+            go.transform.SetParent(parent, false);
+            Place(go.transform, null, anchor, pos, size);
+            go.GetComponent<Image>().color = GNavy;
+            var o = go.AddComponent<Outline>();
+            o.effectColor = new Color(GGold.r, GGold.g, GGold.b, 0.85f);
+            o.effectDistance = new Vector2(1.5f, -1.5f);
+            return go;
+        }
+
+        static Button GButton(Transform parent, string name, string text, Vector2 anchor, Vector2 pos, Vector2 size, Color col,
+            UnityEngine.Events.UnityAction onClick, float font, out TextMeshProUGUI label)
+        {
+            var b = MakeButton(parent, name, text, anchor, pos, size, col, onClick, font, out label);
+            label.fontStyle = FontStyles.Bold;
+            label.enableAutoSizing = true; label.fontSizeMin = 11f; label.fontSizeMax = font;
+            return b;
+        }
+
+        static void Fit(TextMeshProUGUI t, float max, float min = 11f)
+        {
+            t.enableAutoSizing = true; t.fontSizeMax = max; t.fontSizeMin = min;
+            t.textWrappingMode = TextWrappingModes.Normal; t.overflowMode = TextOverflowModes.Truncate;
+        }
+
+        void ApplyCleanGlobe(GameObject box)
+        {
+            clean = true;
+            var mid = new Vector2(0.5f, 0.5f);
+            var brt = box.GetComponent<RectTransform>();
+            brt.anchorMin = Vector2.zero; brt.anchorMax = Vector2.one; brt.offsetMin = brt.offsetMax = Vector2.zero;
+            var bimg = box.GetComponent<Image>(); bimg.color = new Color(0f, 0f, 0f, 0f); bimg.raycastTarget = false;
+
+            var mrt = mapImage.rectTransform;
+            mrt.SetAsFirstSibling();
+            mrt.anchorMin = Vector2.zero; mrt.anchorMax = Vector2.one; mrt.offsetMin = mrt.offsetMax = Vector2.zero;
+            marsGlobe.EnableCleanLayout();
+            foreach (var t in tiles) { t.label.color = Color.white; }
+
+            var root = box.transform;
+            mapTitle.gameObject.SetActive(false);
+
+            // One way back to camp.
+            Place(closeMapBtn, root, new Vector2(1f, 0f), new Vector2(-16f, 16f), new Vector2(260f, 52f));
+            closeMapBtn.GetComponent<Image>().color = new Color(0.16f, 0.46f, 0.32f, 1f);
+            closeLabel = closeMapBtn.GetComponentInChildren<TextMeshProUGUI>();
+            closeLabel.text = "RETURN TO CAMP (M)";
+            closeLabel.fontStyle = FontStyles.Bold; Fit(closeLabel, 18f);
+            closeMapBtn.onClick.RemoveAllListeners();
+            closeMapBtn.onClick.AddListener(() => { if (!MainGameObjectiveBoxUI.TryReturnFromGlobe()) Close(); });
+
+            // Central Scan / Advance Time control with date and speed.
+            var bar = Place(geoscapeBar.transform, root, new Vector2(0.5f, 0f), new Vector2(0f, 16f), new Vector2(560f, 150f));
+            geoscapeBar.GetComponent<Image>().color = GNavy;
+            geoscapeBar.GetComponent<Outline>().effectColor = GGold;
+            Place(geoscapeClockText, bar, new Vector2(0.5f, 1f), new Vector2(0f, -8f), new Vector2(530f, 30f));
+            geoscapeClockText.alignment = TextAlignmentOptions.Center; Fit(geoscapeClockText, 21f, 14f);
+            Place(geoscapeScanBtn, bar, new Vector2(0f, 0f), new Vector2(14f, 14f), new Vector2(340f, 92f));
+            geoscapeScanBtnLabel.fontStyle = FontStyles.Bold; Fit(geoscapeScanBtnLabel, 28f, 16f);
+            speedCaption = Label(bar, "Speed Caption", "SPEED", 14f, FontStyles.Bold, Vector2.zero, Vector2.zero, TextAlignmentOptions.Center);
+            Place(speedCaption, bar, new Vector2(1f, 0f), new Vector2(-14f, 82f), new Vector2(180f, 22f));
+            speedCaption.color = GGold;
+            for (int i = 0; i < 3; i++)
+            {
+                Place(geoscapeSpeedBtns[i], bar, new Vector2(1f, 0f), new Vector2(-14f - (2 - i) * 62f, 14f), new Vector2(56f, 64f));
+                var sl = geoscapeSpeedBtns[i].GetComponentInChildren<TextMeshProUGUI>();
+                sl.fontSize = 20f; sl.fontStyle = FontStyles.Bold;
+            }
+
+            // Context card for a ? / ! pin.
+            var ac = Place(anomalyCard.transform, root, new Vector2(1f, 0.5f), new Vector2(-20f, 120f), new Vector2(440f, 270f));
+            anomalyCard.GetComponent<Image>().color = GNavy;
+            anomalyCard.GetComponent<Outline>().effectColor = GGold;
+            Place(anomalyHeaderText, ac, new Vector2(0.5f, 1f), new Vector2(-14f, -14f), new Vector2(380f, 24f)); Fit(anomalyHeaderText, 15f, 10f);
+            Place(anomalyTitleText, ac, new Vector2(0.5f, 1f), new Vector2(0f, -46f), new Vector2(408f, 34f)); Fit(anomalyTitleText, 24f, 14f);
+            Place(anomalyDetailText, ac, new Vector2(0.5f, 1f), new Vector2(0f, -86f), new Vector2(408f, 56f)); Fit(anomalyDetailText, 17f, 12f);
+            var pbg = anomalyProgressFillRt.parent as RectTransform;
+            Place(pbg, ac, new Vector2(0.5f, 0f), new Vector2(0f, 92f), new Vector2(408f, 24f));
+            Place(anomalyProgressText, pbg, mid, Vector2.zero, new Vector2(400f, 24f)); anomalyProgressText.fontSize = 15f;
+            Place(anomalyActionBtn, ac, new Vector2(0.5f, 0f), new Vector2(0f, 16f), new Vector2(408f, 62f));
+            anomalyActionBtnLabel.fontStyle = FontStyles.Bold; Fit(anomalyActionBtnLabel, 22f, 13f);
+            GButton(ac, "Anomaly Card Close", "X", new Vector2(1f, 1f), new Vector2(-8f, -8f), new Vector2(32f, 32f), GBlue, () =>
+            {
+                selectedAnomalyId = "";
+                RefreshGeoscapeUi(Colony);
+            }, 16f, out _);
+
+            // Context card for a region.
+            sectorCard = Card(root, "Globe Region Card", new Vector2(1f, 0.5f), new Vector2(-20f, 40f), new Vector2(440f, 300f));
+            var sc = sectorCard.transform;
+            sectorTitle = Label(sc, "Title", "", 24f, FontStyles.Bold, Vector2.zero, Vector2.zero, TextAlignmentOptions.MidlineLeft);
+            Place(sectorTitle, sc, new Vector2(0.5f, 1f), new Vector2(-14f, -14f), new Vector2(380f, 34f)); Fit(sectorTitle, 24f, 14f);
+            sectorTitle.color = GGold;
+            sectorBody = Label(sc, "Body", "", 17f, FontStyles.Normal, Vector2.zero, Vector2.zero, TextAlignmentOptions.TopLeft);
+            Place(sectorBody, sc, new Vector2(0.5f, 1f), new Vector2(0f, -56f), new Vector2(408f, 120f)); Fit(sectorBody, 17f, 11f);
+            sectorBody.color = new Color(0.88f, 0.93f, 1f, 1f);
+            GButton(sc, "Region Card Close", "X", new Vector2(1f, 1f), new Vector2(-8f, -8f), new Vector2(32f, 32f), GBlue, () =>
+            {
+                sectorCardOpen = false; pickingCrewRoles = false; Refresh();
+            }, 16f, out _);
+            Place(foundButton, sc, new Vector2(0.5f, 1f), new Vector2(0f, -186f), new Vector2(408f, 58f));
+            Place(goButton, sc, new Vector2(0.5f, 1f), new Vector2(0f, -186f), new Vector2(408f, 58f));
+            foundLabel.fontStyle = FontStyles.Bold; goLabel.fontStyle = FontStyles.Bold;
+            Fit(foundLabel, 21f); Fit(goLabel, 21f);
+            sectorHomeBtn = GButton(sc, "Region Home Button", "RETURN TO THIS CAMP", new Vector2(0.5f, 1f), new Vector2(0f, -186f), new Vector2(408f, 58f),
+                new Color(0.15f, 0.45f, 0.28f, 1f), () => { if (!MainGameObjectiveBoxUI.TryReturnFromGlobe()) Close(); }, 21f, out _);
+            sectorMoreBtn = GButton(sc, "Region More Button", "MORE", new Vector2(0.5f, 1f), new Vector2(0f, -254f), new Vector2(408f, 32f), GBlue,
+                () => { sectorMore = !sectorMore; if (!sectorMore) pickingCrewRoles = false; Refresh(); }, 15f, out sectorMoreLabel);
+            sectorExtras = new GameObject("Region Extras", typeof(RectTransform));
+            sectorExtras.transform.SetParent(sc, false);
+            Place(sectorExtras.transform, sc, new Vector2(0.5f, 1f), new Vector2(0f, -296f), new Vector2(408f, 400f));
+            Place(detailText, sectorExtras.transform, new Vector2(0.5f, 1f), Vector2.zero, new Vector2(408f, 150f));
+            Fit(detailText, 15f, 11f);
+            foreach (var b in new[] { contestButton, supplyButton, recallButton, requestCrewButton, reconButton, railButton, autoButton, doThisButton })
+            {
+                Place(b, sectorExtras.transform, new Vector2(0.5f, 1f), Vector2.zero, new Vector2(408f, 40f));
+                Fit(b.GetComponentInChildren<TextMeshProUGUI>(), 16f, 10f);
+            }
+            Place(crewPanel.transform, root, mid, new Vector2(-120f, 0f), new Vector2(1120f, 186f));
+            sectorCard.SetActive(false);
+
+            // Event banner and toast.
+            Place(eventBanner.transform, root, mid, new Vector2(0f, 60f), new Vector2(520f, 204f));
+            eventBanner.transform.localScale = Vector3.one * 1.15f;
+            Place(geoscapeToast.transform, root, new Vector2(0.5f, 1f), new Vector2(0f, -100f), new Vector2(520f, 50f));
+
+            globeNoteBg = Card(root, "Globe Note", new Vector2(0.5f, 0f), new Vector2(0f, 178f), new Vector2(620f, 64f));
+            globeNoteBg.GetComponent<Image>().raycastTarget = false;
+            globeNote = Label(globeNoteBg.transform, "Text", "", 16f, FontStyles.Normal, Vector2.zero, new Vector2(600f, 58f), TextAlignmentOptions.Center);
+            Fit(globeNote, 16f, 10f); globeNote.color = new Color(1f, 0.92f, 0.55f, 1f);
+            noteText.gameObject.SetActive(false);
+            globeNoteBg.SetActive(false);
+
+            // Rover build stays one click away when it is the next step.
+            roverBtn = GButton(root, "Globe Build Vehicle Button", "", new Vector2(0f, 1f), new Vector2(14f, -96f), new Vector2(340f, 64f),
+                ActionGreen, OnStepAction, 19f, out roverLabel);
+            roverBtn.gameObject.SetActive(false);
+
+            // Tucked-away lists.
+            projectsTab = GButton(root, "Globe Projects Tab", "PROJECTS", new Vector2(0f, 0f), new Vector2(16f, 16f), new Vector2(170f, 52f), GBlue, () => ToggleDrawer(1), 18f, out projectsTabLabel);
+            regionsTab = GButton(root, "Globe Regions Tab", "REGIONS", new Vector2(0f, 0f), new Vector2(194f, 16f), new Vector2(160f, 52f), GBlue, () => ToggleDrawer(2), 18f, out _);
+            moreTab = GButton(root, "Globe More Tab", "MORE", new Vector2(0f, 0f), new Vector2(362f, 16f), new Vector2(120f, 52f), GBlue, () => ToggleDrawer(3), 18f, out _);
+            foreach (var t in new[] { projectsTab, regionsTab, moreTab })
+            {
+                var o = t.gameObject.AddComponent<Outline>(); o.effectColor = new Color(GGold.r, GGold.g, GGold.b, 0.6f); o.effectDistance = new Vector2(1.5f, -1.5f);
+            }
+
+            Place(projectsBox.transform, root, new Vector2(0f, 0f), new Vector2(16f, 80f), new Vector2(620f, 860f));
+            projectsBox.GetComponent<Image>().color = GNavy;
+            var po = projectsBox.AddComponent<Outline>(); po.effectColor = GGold; po.effectDistance = new Vector2(1.5f, -1.5f);
+            Fit(projectsHeader, 17f, 12f);
+            projectsHeader.rectTransform.anchoredPosition = new Vector2(0f, 330f);
+            projectsHeader.rectTransform.sizeDelta = new Vector2(590f, 84f);
+            GButton(projectsBox.transform, "Projects Close", "X", new Vector2(1f, 1f), new Vector2(-8f, -8f), new Vector2(32f, 32f), GBlue, () => ToggleDrawer(0), 16f, out _);
+            projectsBox.SetActive(false);
+
+            regionsDrawer = Card(root, "Globe Regions", new Vector2(0f, 0f), new Vector2(16f, 80f), new Vector2(420f, 60f + 58f * MainGamePlanetData.Sectors.Length));
+            var rh = Label(regionsDrawer.transform, "Title", "REGIONS", 22f, FontStyles.Bold, Vector2.zero, Vector2.zero, TextAlignmentOptions.Center);
+            Place(rh, regionsDrawer.transform, new Vector2(0.5f, 1f), new Vector2(0f, -10f), new Vector2(380f, 30f)); rh.color = GGold;
+            for (int i = 0; i < MainGamePlanetData.Sectors.Length; i++)
+            {
+                int idx = i;
+                var rb = GButton(regionsDrawer.transform, "Region Row " + i, "", new Vector2(0.5f, 1f), new Vector2(0f, -50f - i * 58f), new Vector2(392f, 52f), GBlue,
+                    () => { drawer = 0; marsGlobe?.FocusSector(idx); Select(idx); }, 17f, out var rl);
+                rl.alignment = TextAlignmentOptions.MidlineLeft;
+                regionRows.Add((rb, rl));
+            }
+            regionsDrawer.SetActive(false);
+
+            moreDrawer = Card(root, "Globe More", new Vector2(0f, 0f), new Vector2(16f, 80f), new Vector2(600f, 520f));
+            var md = moreDrawer.transform;
+            var mh = Label(md, "Title", "MARS", 22f, FontStyles.Bold, Vector2.zero, Vector2.zero, TextAlignmentOptions.Center);
+            Place(mh, md, new Vector2(0.5f, 1f), new Vector2(0f, -10f), new Vector2(560f, 30f)); mh.color = GGold;
+            Place(metersText, md, new Vector2(0.5f, 1f), new Vector2(0f, -48f), new Vector2(570f, 60f)); Fit(metersText, 16f, 11f);
+            Place(winToggleLabel.transform.parent, md, new Vector2(0.5f, 1f), new Vector2(-190f, -120f), new Vector2(180f, 48f));
+            Place(chronicleToggleLabel.transform.parent, md, new Vector2(0.5f, 1f), new Vector2(0f, -120f), new Vector2(180f, 48f));
+            GButton(md, "Globe Reset View", "Reset view", new Vector2(0.5f, 1f), new Vector2(190f, -120f), new Vector2(180f, 48f), GBlue,
+                () => { marsGlobe?.ResetView(); ToggleDrawer(0); }, 17f, out _);
+            Place(vehicleButton, md, new Vector2(0.5f, 1f), new Vector2(0f, -178f), new Vector2(560f, 44f));
+            var st = Label(md, "Steps Title", "EXPANDING TO A NEW CAMP", 16f, FontStyles.Bold, Vector2.zero, Vector2.zero, TextAlignmentOptions.MidlineLeft);
+            Place(st, md, new Vector2(0.5f, 1f), new Vector2(0f, -232f), new Vector2(560f, 24f)); st.color = GGold;
+            Place(stepStrip.transform, md, new Vector2(0.5f, 1f), new Vector2(0f, -262f), new Vector2(570f, 240f));
+            stepStrip.GetComponent<Image>().color = new Color(0f, 0f, 0f, 0f);
+            moreDrawer.SetActive(false);
+
+            Place(winPanel.transform, root, mid, new Vector2(0f, 20f), new Vector2(1180f, 800f));
+            Place(chroniclePanel.transform, root, mid, new Vector2(0f, 20f), new Vector2(1180f, 800f));
+            GButton(winPanel.transform, "Win Close", "X", new Vector2(1f, 1f), new Vector2(-8f, -8f), new Vector2(36f, 36f), GBlue, ToggleWin, 18f, out _);
+            GButton(chroniclePanel.transform, "Chronicle Close", "X", new Vector2(1f, 1f), new Vector2(-8f, -8f), new Vector2(36f, 36f), GBlue, ToggleChronicle, 18f, out _);
+        }
+
+        void ToggleDrawer(int d)
+        {
+            drawer = drawer == d ? 0 : d;
+            if (winPanel.activeSelf) ToggleWin();
+            if (chroniclePanel.activeSelf) ToggleChronicle();
+            Refresh();
+        }
+
+        void ResetCleanGlobe()
+        {
+            if (!clean) return;
+            drawer = 0; sectorCardOpen = false; sectorMore = false; pickingCrewRoles = false;
+            var c = Colony;
+            var active = c != null ? c.ActiveGlobeAnomaly : null;
+            selectedAnomalyId = active != null ? active.id : "";
+        }
+
+        void OnCleanSelect()
+        {
+            if (!clean) return;
+            sectorCardOpen = true; sectorMore = false; selectedAnomalyId = "";
+        }
+
+        void RefreshCleanGlobe(MainGameColony c)
+        {
+            if (!clean || c == null) return;
+            bool overlay = winPanel.activeSelf || chroniclePanel.activeSelf;
+            bool ev = activeGeoscapeEvent.HasEvent;
+
+            for (int i = 0; i < tiles.Count && i < c.PlanetSectors.Count; i++)
+            {
+                var s = c.PlanetSectors[i];
+                string name = i < MainGameMarsGlobe3D.SectorCoords.Length ? MainGameMarsGlobe3D.SectorCoords[i].ShortName : s.Def.Name;
+                string crisis = c.GetSiteCrisisMarker(i);
+                string line = s.Founded ? $"{name}\n<size=75%><color=#8CFFA0>{(s.IsHome ? "HOME" : "OUTPOST")} · {c.CampCrewCount(i)} crew</color></size>"
+                    : s.TravelShiftsLeft > 0 ? $"{name} <size=75%>· ON THE WAY</size>" : name;
+                if (!string.IsNullOrEmpty(crisis)) line += " <color=#FF7A6A>!</color>";
+                tiles[i].label.text = MainGameUiText.SanitizeForTmp($"<b>{line}</b>");
+                tiles[i].bg.color = s.Founded ? new Color(0.06f, 0.22f, 0.20f, 0.96f) : new Color(0.05f, 0.09f, 0.18f, 0.9f);
+                bool selPin = sectorCardOpen && i == selected;
+                tiles[i].ring.effectColor = selPin ? GGold : s.Founded ? new Color(0.4f, 1f, 0.5f, 0.8f) : new Color(0.9f, 0.7f, 0.3f, 0.55f);
+                tiles[i].ring.effectDistance = selPin ? new Vector2(3f, -3f) : new Vector2(1.5f, -1.5f);
+                if (i < claimFrames.Count && c.RivalClaimProgress(i) < 1f) claimFrames[i].color = new Color(0f, 0f, 0f, 0f);
+                if (i < regionRows.Count)
+                {
+                    string st = s.Founded ? (s.IsHome ? "Home camp" : "Outpost") : s.TravelShiftsLeft > 0 ? "Crew on the way"
+                        : c.WhyCannotFoundCamp(i).Length == 0 ? "Ready to found" : c.FoundCampShortWhy(i);
+                    if (c.ActiveSiteAgeProblem(i) != null) st = "<color=#FF7A6A>TROUBLE</color>";
+                    regionRows[i].t.text = MainGameUiText.SanitizeForTmp($"{s.Def.Name}\n<size=75%><color=#B8C8E0>{st}</color></size>");
+                }
+            }
+
+            projectsTab.gameObject.SetActive(c.HudPlanetProjectsShown);
+            projectsBox.SetActive(drawer == 1 && c.HudPlanetProjectsShown && !overlay);
+            regionsDrawer.SetActive(drawer == 2 && !overlay);
+            moreDrawer.SetActive(drawer == 3 && !overlay);
+            projectsTab.GetComponent<Image>().color = drawer == 1 ? new Color(0.55f, 0.40f, 0.10f, 1f) : GBlue;
+            regionsTab.GetComponent<Image>().color = drawer == 2 ? new Color(0.55f, 0.40f, 0.10f, 1f) : GBlue;
+            moreTab.GetComponent<Image>().color = drawer == 3 ? new Color(0.55f, 0.40f, 0.10f, 1f) : GBlue;
+            if (drawer == 1) projectsBox.transform.SetAsLastSibling();
+            if (drawer == 2) regionsDrawer.transform.SetAsLastSibling();
+            if (drawer == 3) moreDrawer.transform.SetAsLastSibling();
+
+            bool showSector = sectorCardOpen && !ev && !overlay;
+            sectorCard.SetActive(showSector);
+            if (showSector && selected >= 0 && selected < c.PlanetSectors.Count)
+            {
+                var s = c.PlanetSectors[selected];
+                bool here = selected == c.ActiveCampIndex;
+                sectorTitle.text = MainGameUiText.SanitizeForTmp(s.Def.Name);
+                string body = $"<color=#FFC75C>{MainGamePlanetData.SpecialtyName(s.Def.Specialty)}</color>\n";
+                if (s.Founded)
+                {
+                    body += $"{c.CampCrewCount(selected)} crew here.";
+                    string crisis = c.GetSiteCrisisMarker(selected);
+                    if (!string.IsNullOrEmpty(crisis)) body += $"\n<color=#FF7A6A>{crisis}</color>";
+                    if (s.FloodShifts > 0) body += "\n<color=#f99>Flooded.</color>";
+                }
+                else
+                {
+                    string why = c.WhyCannotFoundCamp(selected);
+                    if (why.Length == 0) body += $"Ready to settle. Costs {MainGameColony.CampCostText}.";
+                    else
+                    {
+                        int cut = why.IndexOf("To get", StringComparison.Ordinal);
+                        body += cut > 0 ? why.Substring(0, cut).Trim() + "\n<size=85%><color=#B8C8E0>Open MORE for the steps.</color></size>" : why;
+                    }
+                }
+                sectorBody.text = MainGameUiText.SanitizeForTmp(body);
+                sectorHomeBtn.gameObject.SetActive(s.Founded && here);
+                sectorMoreLabel.text = sectorMore ? "LESS" : "MORE";
+                sectorExtras.SetActive(sectorMore);
+                float h = 300f;
+                if (sectorMore)
+                {
+                    float y = 0f;
+                    foreach (var b in new[] { contestButton, supplyButton, recallButton, requestCrewButton, reconButton, railButton, autoButton, doThisButton })
+                    {
+                        if (!b.gameObject.activeSelf) continue;
+                        ((RectTransform)b.transform).anchoredPosition = new Vector2(0f, -y);
+                        y += 46f;
+                    }
+                    if (!s.Founded)
+                    {
+                        string why = c.WhyCannotFoundCamp(selected);
+                        if (why.Length > 0) detailText.text = MainGameUiText.SanitizeForTmp(why);
+                    }
+                    detailText.rectTransform.anchoredPosition = new Vector2(0f, -y);
+                    float dh = Mathf.Clamp(detailText.GetPreferredValues(detailText.text, 408f, 0f).y + 6f, 60f, 260f);
+                    detailText.rectTransform.sizeDelta = new Vector2(408f, dh);
+                    h = 296f + y + dh + 12f;
+                }
+                var crt = (RectTransform)sectorCard.transform;
+                crt.sizeDelta = new Vector2(440f, h);
+                crt.anchoredPosition = new Vector2(-20f, h > 600f ? 40f : 120f);
+                float avail = ((RectTransform)panel.transform).rect.height - 260f;
+                crt.localScale = Vector3.one * Mathf.Min(1f, avail > 0f ? avail / h : 1f);
+            }
+            if (crewPanel.activeSelf) crewPanel.transform.SetAsLastSibling();
+
+            RefreshCleanSteps();
+            if (overlay)
+            {
+                if (winPanel.activeSelf) winPanel.transform.SetAsLastSibling();
+                if (chroniclePanel.activeSelf) chroniclePanel.transform.SetAsLastSibling();
+            }
+            RefreshCleanNote();
+        }
+
+        void RefreshCleanSteps()
+        {
+            if (!clean) return;
+            bool build = stepAction == 3 && stepBuildVehicle != MainGameVehicle.None;
+            roverBtn.gameObject.SetActive(build && drawer == 0);
+            if (build)
+            {
+                roverLabel.text = stepActionLabel.text;
+                roverBtn.GetComponent<Image>().color = stepActionBg.color;
+            }
+            for (int i = 0; i < stepChips.Count; i++)
+            {
+                var rt = stepChips[i].bg.rectTransform;
+                rt.anchorMin = rt.anchorMax = rt.pivot = new Vector2(0.5f, 1f);
+                rt.sizeDelta = new Vector2(108f, 110f);
+                rt.anchoredPosition = new Vector2(-228f + i * 114f, 0f);
+                stepChips[i].label.rectTransform.sizeDelta = new Vector2(100f, 104f);
+                stepChips[i].label.fontSizeMax = 15f;
+            }
+            foreach (var a in stepArrows) a.gameObject.SetActive(false);
+            var art = (RectTransform)stepActionButton.transform;
+            art.anchorMin = art.anchorMax = art.pivot = new Vector2(0.5f, 1f);
+            art.sizeDelta = new Vector2(560f, 64f);
+            art.anchoredPosition = new Vector2(0f, stepChips[0].bg.gameObject.activeSelf ? -124f : 0f);
+        }
+
+        void RefreshCleanNote()
+        {
+            if (!clean || globeNoteBg == null) return;
+            string n = noteText.text;
+            // The region card already explains a blocked Found; only show notes the player caused.
+            bool auto = false;
+            var c = Colony;
+            if (c != null && selected >= 0 && selected < c.PlanetSectors.Count && !string.IsNullOrEmpty(n))
+            {
+                var s = c.PlanetSectors[selected];
+                if (!s.Founded && n == MainGameUiText.SanitizeForTmp(c.WhyCannotFoundCamp(selected))) auto = true;
+                else if (s.Founded && selected == c.ActiveCampIndex && n == MainGameUiText.SanitizeForTmp(c.WhyCannotStartRoverRecon())) auto = true;
+                else if (s.Founded && selected != c.ActiveCampIndex && n == MainGameUiText.SanitizeForTmp(c.WhyCannotSendSupplies(selected))) auto = true;
+            }
+            if (n != shownNote) { shownNote = n; noteUntil = Time.unscaledTime + 8f; }
+            bool show = !string.IsNullOrEmpty(n) && !auto && !activeGeoscapeEvent.HasEvent && Time.unscaledTime < noteUntil;
+            globeNoteBg.SetActive(show);
+            if (show) globeNote.text = n;
+        }
+
+        void RefreshCleanClock(MainGameColony c, MainGameGlobeAnomalySave selA)
+        {
+            if (!clean) return;
+            int day = Mathf.Clamp(1 + Mathf.FloorToInt(c.YearFraction * MainGameWorksData.DaysPerYear), 1, 365);
+            geoscapeClockText.text = MainGameUiText.SanitizeForTmp($"YEAR {c.Year}  ·  DAY {day}  ·  {c.GetStock(MainGameResourceId.Minerals)} MAT");
+            geoscapeClockText.color = geoscapeScanning ? new Color(0.45f, 1f, 0.75f, 1f) : GGold;
+            var running = c.ActiveGlobeAnomaly;
+            bool scanSel = selA != null && !selA.completed && !selA.expired;
+            if (geoscapeScanning)
+            {
+                geoscapeScanBtnLabel.text = running != null ? $"PAUSE\n<size=55%>Scanning {Mathf.RoundToInt(running.Progress01 * 100f)}%</size>" : "PAUSE\n<size=55%>Time is running</size>";
+                geoscapeScanBtnImg.color = new Color(0.80f, 0.42f, 0.10f, 1f);
+                geoscapeScanBtnLabel.color = Color.white;
+            }
+            else
+            {
+                geoscapeScanBtnLabel.text = scanSel ? "SCAN\n<size=55%>Time runs while scanning</size>"
+                    : running != null ? "CONTINUE SCAN\n<size=55%>Time runs while scanning</size>"
+                    : "ADVANCE TIME\n<size=55%>Stops when something happens</size>";
+                geoscapeScanBtnImg.color = GGold;
+                geoscapeScanBtnLabel.color = GInk;
+            }
+            for (int i = 0; i < 3; i++)
+            {
+                geoscapeSpeedImgs[i].color = i == geoscapeSpeedIdx ? GGold : GBlue;
+                geoscapeSpeedBtns[i].GetComponentInChildren<TextMeshProUGUI>().color = i == geoscapeSpeedIdx ? GInk : Color.white;
+            }
+            bool overlay = winPanel.activeSelf || chroniclePanel.activeSelf;
+            if (overlay || sectorCardOpen) anomalyCard.SetActive(false);
+            if (geoscapeBar.transform.GetSiblingIndex() < projectsBox.transform.GetSiblingIndex() && drawer == 0) geoscapeBar.transform.SetAsLastSibling();
+            if (anomalyCard.activeSelf) anomalyCard.transform.SetAsLastSibling();
+            if (sectorCard.activeSelf) sectorCard.transform.SetAsLastSibling();
+            if (crewPanel.activeSelf) crewPanel.transform.SetAsLastSibling();
+            if (overlay) (winPanel.activeSelf ? winPanel : chroniclePanel).transform.SetAsLastSibling();
+            if (activeGeoscapeEvent.HasEvent) { sectorCard.SetActive(false); globeNoteBg.SetActive(false); eventBanner.transform.SetAsLastSibling(); }
+        }
+
+        public RectTransform GuideSectorTarget(int index)
+        {
+            var tile = GuideSectorTile(index);
+            if (!clean || tile == null) return tile;
+            if (marsGlobe != null && marsGlobe.PinVisible(index)) return tile;
+            if (drawer == 2 && index < regionRows.Count) return (RectTransform)regionRows[index].b.transform;
+            return (RectTransform)regionsTab.transform;
+        }
+    }
 }

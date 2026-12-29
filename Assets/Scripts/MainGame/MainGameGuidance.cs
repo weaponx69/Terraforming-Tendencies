@@ -173,6 +173,9 @@ namespace GameDevTV.RTS.MainGame
             if (c.CurrentEra != MarsEra.FrontierLanding) return MainGameResearchId.None;
             if (!c.IsBuiltOrBuilding(MainGameBuildingId.WasteRecycler)) return MainGameResearchId.None;
             if (c.ScienceLabCount <= 0 && c.CountStanding(MainGameBuildingId.ScienceLab) <= 0) return MainGameResearchId.None;
+            bool ghgBuilt = c.ActiveGhgFactoryCount > 0 || c.GhgFactoryBuiltCount > 0 || c.GhgFactorySitesCount > 0;
+            if (!ghgBuilt && !c.Research.IsUnlocked(MainGameResearchId.SabatierFuel) && !c.Research.IsUnlocked(MainGameResearchId.GreenhouseGasFactories))
+                return MainGameResearchId.SabatierFuel;
             if (!c.IsBuiltOrBuilding(MainGameBuildingId.RegolithProcessor))
                 return c.Research.IsUnlocked(MainGameResearchId.RegolithProcessing) ? MainGameResearchId.None : MainGameResearchId.RegolithProcessing;
             if (c.Research.IsUnlocked(MainGameResearchId.PressurizedRover) && !c.HasRover && c.FoundedCampCount < 2) return MainGameResearchId.None;

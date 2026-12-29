@@ -237,7 +237,8 @@ namespace GameDevTV.RTS.UI
                 case MainGameFmvBriefingData.WarmingMars:
                     // HGW-407: play once the Science Lab stands, so it doesn't talk over the Waste Recycler / Science Lab steps.
                     // HGW-407 pass 3: wait until the Objective Box reaches the Greenhouse Gas Factory step.
-                    if (col.CurrentEra == MarsEra.FrontierLanding && !col.IsBuiltOrBuilding(MainGameBuildingId.RegolithProcessor)) return false;
+                    if (col.CurrentEra == MarsEra.FrontierLanding && (!col.IsBuiltOrBuilding(MainGameBuildingId.RegolithProcessor)
+                        || (col.Research != null && !col.Research.IsUnlocked(MainGameResearchId.SabatierFuel)))) return false;
                     return col.TerraformChapterActive && (col.ScienceLabCount > 0 || col.CurrentEra != MarsEra.FrontierLanding);
             }
             return false;
@@ -298,13 +299,6 @@ namespace GameDevTV.RTS.UI
             LayoutPanel();
             ApplyMute();
             vp.Stop();
-            // HGW-407 pass 3: the recorded Science Lab line names Sabatier fuel; while the Objective Box asks for
-            // another research step, show the matching caption over the speaker portrait instead.
-            if (b.Id == MainGameFmvBriefingData.ScienceLabResearch && CaptionFor(b) != b.Caption)
-            {
-                GoCaptionOnly();
-                return;
-            }
             vp.url = UrlFor(b);
             vp.Prepare();
         }
@@ -386,12 +380,8 @@ namespace GameDevTV.RTS.UI
 
         static string CaptionFor(MainGameFmvBriefingData.Briefing b)
         {
-            if (b.Id != MainGameFmvBriefingData.ScienceLabResearch) return b.Caption;
-            var col = MainGameController.Instance != null ? MainGameController.Instance.Colony : null;
-            var step = MainGameGuidance.AgeOneResearchStep(col);
-            if (step == MainGameResearchId.None) return b.Caption;
-            string name = MainGameResearch.DisplayName(step);
-            return $"The Science Lab is online. Open Research and start {name} to grow this colony.";
+            // HGW-408: the spoken Science Lab line names Sabatier fuel, which is now the first research step.
+            return b.Caption;
         }
 
         void ShowPoster()

@@ -623,7 +623,7 @@ namespace GameDevTV.RTS.UI
                 bool boxBuildStep = next == MainGameResearchId.None && r.IsUnlocked(MainGameResearchId.RegolithProcessing)
                     && !BuiltOrQueued(c, MainGameBuildingId.RegolithProcessor);
                 if (next == MainGameResearchId.None && !boxBuildStep)
-                foreach (var id in new[] { MainGameResearchId.RegolithProcessing, MainGameResearchId.SabatierFuel,
+                foreach (var id in new[] { MainGameResearchId.SabatierFuel, MainGameResearchId.RegolithProcessing,
                                            MainGameResearchId.PressurizedRover, MainGameResearchId.GreenhouseGasFactories })
                 {
                     if (!r.IsUnlocked(id)) { next = id; break; }
@@ -633,6 +633,12 @@ namespace GameDevTV.RTS.UI
                     if (MainGameResearchPickerUI.IsOpen)
                         return new Target { Kind = Kind.ResearchNode, Node = next };
                     return new Target { Kind = Kind.ResearchCard, CardKey = "Research" };
+                }
+
+                if (next != MainGameResearchId.None && r.Active == next)
+                {
+                    if (MainGamePlanetMapUI.IsShowing && MainGamePlanetMapUI.Instance.IsGeoscapeScanning) return default;
+                    return new Target { Kind = Kind.AdvanceGlobe, CustomCue = $"Advance time on the Globe while {MainGameResearch.DisplayName(next)} is researched", CardKey = "Research" };
                 }
 
                 if (r.IsUnlocked(MainGameResearchId.RegolithProcessing)
@@ -833,7 +839,7 @@ namespace GameDevTV.RTS.UI
         {
             bool arrow = label != null && label.StartsWith("arrow");
             if (label != null && label.StartsWith("close map for "))
-                return t.Kind == Kind.ResearchCard ? "Close map (M) to open Research" : $"Materials ready! Close map (M) to build {t.CardKey}";
+                return t.Kind == Kind.ResearchCard ? "Return to Camp (M) to open Research" : $"Materials ready! Return to Camp (M) to build {t.CardKey}";
             if (!arrow && !string.IsNullOrEmpty(t.CustomCue)) return t.CustomCue;
             switch (t.Kind)
             {
@@ -848,7 +854,7 @@ namespace GameDevTV.RTS.UI
                     return "Play " + t.CardKey;
                 case Kind.ResearchCard: return arrow ? "Scroll to Research" : "Open Research";
                 case Kind.ResearchNode: return "Unlock " + MainGameResearch.DisplayName(t.Node);
-                case Kind.PlanetMapButton: return "Open Planet Map";
+                case Kind.PlanetMapButton: return "Open Globe";
                 case Kind.MapBuildRover: return "Build Pressurized Rover";
                 case Kind.MapSector: return "Pick neighbor sector";
                 case Kind.MapFound: return "Found 2nd Camp";
@@ -918,7 +924,7 @@ namespace GameDevTV.RTS.UI
                 }
                 case Kind.MapSector:
                 {
-                    var rt = MainGamePlanetMapUI.Instance?.GuideSectorTile(t.Sector);
+                    var rt = MainGamePlanetMapUI.Instance?.GuideSectorTarget(t.Sector);
                     CurrentTargetLabel = rt != null ? "sector " + t.Sector : "";
                     return rt;
                 }
@@ -1149,8 +1155,17 @@ namespace GameDevTV.RTS.UI
             int side = 0; // 0 above, 1 below, 2 right, 3 left
             Vector2 pos;
             bool objResearch = !worldTarget && CurrentTargetLabel == "objective research";
-            bool handTarget = !worldTarget && !objResearch && (shown.Kind == Kind.HandCard || shown.Kind == Kind.ResearchCard);
-            if (objResearch)
+            bool handTarget = !worldTarget && !objResearch && (shown.Kind == Kind.HandCard || shown.Kind == Kind.ResearchCard)
+                && !(MainGamePlanetMapUI.IsShowing && MainGamePlanetMapUI.CleanGlobe);
+            if (!worldTarget && MainGamePlanetMapUI.IsShowing && MainGamePlanetMapUI.CleanGlobe)
+            {
+                // HGW-408: keep Globe callouts in the open band above the bottom controls.
+                side = 0;
+                float k = sh / 1080f;
+                if (c.y < sh * 0.3f) pos = new Vector2(c.x, Mathf.Max(frameTr.y + gap, 190f * k) + h * 0.5f);
+                else { side = 1; pos = new Vector2(c.x, frameBl.y - gap - h * 0.5f); }
+            }
+            else if (objResearch)
             {
                 side = 1;
                 pos = new Vector2(c.x + w * 0.5f - 20f, frameBl.y - gap - h * 0.5f);

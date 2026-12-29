@@ -454,7 +454,7 @@ namespace GameDevTV.RTS.UI
             else
             {
                 var c = MainGameController.Instance != null ? MainGameController.Instance.Colony : null;
-                bool mapShown = c != null && c.TerraformChapterActive && !c.ContractCancelled && !MainGamePlanetMapUI.IsShowing;
+                bool mapShown = c != null && c.TerraformChapterActive && !c.ContractCancelled && !MainGamePlanetMapUI.IsShowing && MainGamePlanetMapUI.LegacyOpenButtonShown;
                 bool detailsShown = c == null || c.HudStatsDetailShown;
                 const float hideUi = 12f + 104f + 6f;
                 if (mapShown) x = -(hideUi + 132f + 6f + 280f + 6f);
@@ -493,7 +493,8 @@ namespace GameDevTV.RTS.UI
         void Update()
         {
             bool inGame = MainGameController.IsActive && MainGameController.Instance != null && MainGameController.Instance.Colony != null;
-            if (openButton != null && openButton.activeSelf != inGame) openButton.SetActive(inGame);
+            bool showPlan = inGame && !(MainGamePlanetMapUI.IsShowing && MainGamePlanetMapUI.CleanGlobe && !IsOpen);
+            if (openButton != null && openButton.activeSelf != showPlan) openButton.SetActive(showPlan);
             if (!inGame)
             {
                 if (panel != null && panel.activeSelf) panel.SetActive(false);
