@@ -51,6 +51,10 @@ Shader "Hidden/TT/MarsGlobe3D"
             float _PlantsLevel;
             float _AirLevel;
             float _IceLevel;
+            float _EqThawLevel;
+            float _MicrobeLevel;
+            float _AmberHazeLevel;
+            float4 _AerogelPos;
             float _TimeSec;
             float4 _SunDir;
 
@@ -126,8 +130,9 @@ Shader "Hidden/TT/MarsGlobe3D"
                 float tClosest = max(0.0, -b);
                 float closestDist = length(ro + rd * tClosest);
 
-                // Atmosphere color transitions from dusty Mars amber-rust to vibrant blue as Air rises
-                float3 thinAtm = float3(0.86, 0.44, 0.24);
+                // Atmosphere color transitions from dusty Mars amber-rust to vibrant blue as Air rises;
+                // Polar CO2 frost sublimation adds a warm golden-amber haze boost in Age I.
+                float3 thinAtm = lerp(float3(0.86, 0.44, 0.24), float3(0.98, 0.66, 0.30), saturate(_AmberHazeLevel));
                 float3 thickAtm = float3(0.24, 0.68, 1.00);
                 float3 atmColor = lerp(thinAtm, thickAtm, saturate(_AirLevel));
 
@@ -235,9 +240,52 @@ Shader "Hidden/TT/MarsGlobe3D"
                 float3 vegCol = lerp(float3(0.14, 0.36, 0.19), float3(0.28, 0.54, 0.24), vegDetail);
                 surfCol = lerp(surfCol, vegCol, vegMask * 0.86);
 
+                // Age I: Wild pioneer microbe bloom (organic dark-olive / muted teal-cyan tint in warmed low basins)
+                if (_MicrobeLevel > 0.005)
+                {
+                    float mbLat = smoothstep(46.0, 12.0, absLatDeg);
+                    float mbElev = smoothstep(0.18, 0.04, elev);
+                    float mbDetail = smoothstep(0.28, 0.72, albedo.r * 0.55 + (1.0 - elev) * 0.45);
+                    float mbMask = saturate(_MicrobeLevel) * mbLat * mbElev * mbDetail * (1.0 - polarMask) * (1.0 - oceanMask);
+                    float3 mbCol = lerp(float3(0.16, 0.25, 0.18), float3(0.14, 0.34, 0.30), mbDetail);
+                    surfCol = lerp(surfCol, mbCol, mbMask * 0.42);
+                }
+
+                // Age I: First equatorial thaw (crisp seasonal meltwater pockets in deepest equatorial/southern basins)
+                float thawMask = 0.0;
+                if (_EqThawLevel > 0.005)
+                {
+                    float latDegSigned = lat * 57.29578;
+                    float eqWindow = smoothstep(14.0, -4.0, latDegSigned) * smoothstep(-52.0, -34.0, latDegSigned);
+                    float deepBasin = smoothstep(0.068, 0.024, elev);
+                    // Valles Marineris canyon floor pocket (-13S, -65W) & Hellas Planitia floor (-42S, +70E) + equatorial craters
+                    float3 vmCenter = normalize(float3(-0.883, -0.225, -0.411));
+                    float3 hellasCenter = normalize(float3(0.698, -0.669, -0.254));
+                    float3 eqCenter = normalize(float3(0.715, -0.105, -0.691));
+                    float vmPocket = smoothstep(0.14, 0.04, acos(clamp(dot(pLocal, vmCenter), -1.0, 1.0))) * smoothstep(0.22, 0.06, elev);
+                    float hellasPocket = smoothstep(0.18, 0.06, acos(clamp(dot(pLocal, hellasCenter), -1.0, 1.0))) * smoothstep(0.14, 0.02, elev);
+                    float eqPocket = smoothstep(0.11, 0.03, acos(clamp(dot(pLocal, eqCenter), -1.0, 1.0))) * smoothstep(0.16, 0.05, elev);
+                    float basinPockets = saturate(eqWindow * deepBasin + vmPocket * 0.9 + hellasPocket + eqPocket * 0.85);
+                    thawMask = saturate(_EqThawLevel) * basinPockets * (1.0 - polarMask) * (1.0 - oceanMask);
+                    float3 thawCol = lerp(float3(0.09, 0.36, 0.56), float3(0.20, 0.62, 0.78), saturate(basinPockets));
+                    surfCol = lerp(surfCol, thawCol, thawMask * 0.86);
+                }
+
+                // Age I: First Aerogel oasis (crisp translucent sunlit silica-aerogel dome cluster near Landing Basin)
+                float aeroMask = 0.0;
+                if (_AerogelPos.w > 0.005)
+                {
+                    float dAero = acos(clamp(dot(pLocal, _AerogelPos.xyz), -1.0, 1.0));
+                    float patchCore = smoothstep(0.034, 0.014, dAero);
+                    float patchRim = smoothstep(0.040, 0.030, dAero) * (1.0 - smoothstep(0.028, 0.018, dAero));
+                    aeroMask = saturate(patchCore * 0.68 + patchRim * 0.95) * _AerogelPos.w;
+                    float3 aeroCol = lerp(float3(0.50, 0.88, 0.96), float3(0.92, 0.99, 1.0), patchRim * 0.85);
+                    surfCol = lerp(surfCol, aeroCol, aeroMask * 0.82);
+                }
+
                 // Blend ocean on top of terrain
                 surfCol = lerp(surfCol, oceanCol, oceanMask);
-                float3 finalNormal = normalize(lerp(nBumpView, nView, oceanMask * 0.85));
+                float3 finalNormal = normalize(lerp(nBumpView, nView, saturate(oceanMask * 0.85 + thawMask * 0.55 + aeroMask * 0.45)));
 
                 // Subtle high-altitude clouds when atmosphere + water are developed
                 float cloudAmt = smoothstep(0.25, 0.90, _AirLevel) * smoothstep(0.15, 0.85, _WaterLevel);
@@ -288,10 +336,16 @@ Shader "Hidden/TT/MarsGlobe3D"
                 float3 gridCol = lerp(float3(0.30, 0.75, 1.0), float3(1.0, 0.78, 0.32), eqLine);
                 litCol = lerp(litCol, gridCol, gridLine * (0.09 + 0.08 * eqLine));
 
-                // Inner atmospheric Fresnel limb scatter
+                // Inner atmospheric Fresnel limb scatter (+ Age I warm amber CO2 sublimation haze)
                 float fresnel = pow(1.0 - max(0.0, dot(nView, -rd)), 3.1);
                 float rimSun = 0.32 + 0.68 * smoothstep(-0.25, 0.55, dot(nView, sunDir));
-                litCol += atmColor * fresnel * lerp(0.55, 0.95, saturate(_AirLevel)) * rimSun;
+                float hazeBoost = saturate(_AmberHazeLevel) * 0.38;
+                litCol += atmColor * fresnel * lerp(0.55 + hazeBoost, 0.95, saturate(_AirLevel)) * rimSun;
+                if (_AmberHazeLevel > 0.005)
+                {
+                    float hazeVeil = saturate(_AmberHazeLevel) * (0.08 + 0.14 * fresnel) * day;
+                    litCol = lerp(litCol, float3(0.96, 0.68, 0.36), hazeVeil);
+                }
 
                 // Anti-aliased outer sphere edge blending smoothly into outer halo
                 float edgeAA = smoothstep(0.0, 0.035, sqrt(max(0.0, disc)));

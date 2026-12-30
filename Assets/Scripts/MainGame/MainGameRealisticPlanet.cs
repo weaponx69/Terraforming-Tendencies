@@ -201,7 +201,7 @@ namespace GameDevTV.RTS.MainGame
         public static readonly double[] DeadlineWarnShares = { 0.30, 0.10, 0.02 };
 
         /// <summary>Deadlines in years from the start of each Age. Reference path: about 50, 20, 480, 1,090 and 3,180 years; the rest is room for population and setup.</summary>
-        public static readonly double[] AgeDeadlineYears = { 200, 200, 1000, 2000, 5500 };
+        public static readonly double[] AgeDeadlineYears = { 50, 200, 1000, 2000, 5500 };
 
         // 1.12 Build times in years, for the integration stage.
         public const double BuildGhg = 5, BuildRemoteRig = 5, BuildNanorod = 10, BuildMirror = 25, BuildPolar = 5,

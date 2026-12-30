@@ -3085,7 +3085,7 @@ Display only: awards, goal order, unlocks and research locks unchanged. Slice 2 
 - **Approved:** Brian 2026-12-29, 7:15 PM. Nanorods warm Mars about 30°C, life starts within about 60 years, and later warming rises with air pressure. The Solar-sail fleet is dropped. Scientific rates are unchanged. This replaces the Stage 10 gates, missions and deadlines.
 - **Solar sails:** the Solar-sail fleet project and Solar Sails research are out of play and out of guidance. Their enum slots stay so older saves load.
 - **Research:** Microbe Seeding moves from Age II to Age I, so seeding can begin as soon as meltwater stands. Every other lock stays. Expand aerosol capacity uses Nanorod Aerosols; Aerogel cover uses Microbe Seeding.
-- **Age I · Warm the Planet:** about −30°C (gate −31°C, since one +30°C Nanorod loft only approaches −30°C), 2 sites, 50 people. Guidance offers Pioneer microbes once meltwater stands. Reference about 50 years; deadline 200.
+- **Age I · Warm the Planet:** about −30°C (gate −31°C, since one +30°C Nanorod loft only approaches −30°C), 2 sites, 50 people. Guidance offers Pioneer microbes once meltwater stands. Reference about 50 years; deadline 50.
 - **Age II · Seed Life:** 20% pioneer microbes, 10% diatoms and Polar CO2 release running, 1,000 people and an institution. Guidance adds an Aerogel cover and an Oxygen dome. Planet reference about 20 years (population may take about 35); deadline 200. Polar CO2 release stays in Age II because the Hopper is Age II research.
 - **Age III · Lichen and Moss:** 10% lichen and moss (seeded from 800 Pa O2) and 70% clean soil, 25,000 people and an institution. Guidance offers one Oxygen Works. Reference about 485 years; deadline 1,000.
 - **Age IV · Green Mars:** hardy plants from 2 kPa O2, 50% plants and 3 kPa O2, 250,000 people and an institution. Reference about 1,085 years; deadline 2,000.
@@ -3272,3 +3272,12 @@ Safeguards prepare the player and prevent soft-locks. They do not save a failed 
 9. **No new research in Ages IV and V.** Every Age IV and V tech is still planned.
 10. **Ecology laws do nothing.** LawEcologyMultiplier is never used.
 11. **Age V is thin.** It opens only once O2 is already 16%, so little may remain.
+
+### Celebratory Age I Milestones & Cutscenes (approved 2026-12-30, HDRP)
+
+- Five non-blocking celebratory **Age I** milestones fire as the player progresses without blocking or altering the 50-year Age I deadline (`AgeDeadlineYears[0] = 50`). Each triggers a visible 3D Mars Globe update and queues its own custom unlock cutscene through `MainGameMilestoneCutsceneUI` (persisted backward-compatibly in `MainGameColonySnapshot.seenCutsceneFlags` so cutscenes never replay on reload):
+  1. **Polar frost retreat** (`Age1PolarFrostRetreat`): global mean >= -50°C with Graphene disk loft (or polar release) running; visibly shrinks the polar CO2 frost cap and adds warm amber atmospheric haze on the Globe.
+  2. **First equatorial thaw** (`Age1EquatorialThaw`): global mean >= -40°C (midday equatorial lowlands cross 0°C); reveals seasonal cerulean meltwater pockets in equatorial/southern lowlands (Hellas & Valles Marineris) on the Globe.
+  3. **First Aerogel oasis** (`Age1AerogelOasis`): first `AerogelCover` built (`AerogelCovers >= 1`); shows a translucent sunlit silica-aerogel oasis patch and tactical surface marker on the Globe.
+  4. **First wild microbe bloom** (`Age1MicrobeBloom`): Pioneer microbes seeded and established at >= 2% wild coverage; adds a dark-olive/cyan extremophile bloom tint across warmed lowland basins on the Globe.
+  5. **First overland supply route** (`Age1OverlandRoute`): at least 2 founded colony sites active (`FoundedSiteCount() >= 2`); renders a surface-hugging overland rover supply corridor with animated outbound/return rover convoy blips moving between settlements on the Globe.

@@ -144,6 +144,12 @@ namespace GameDevTV.RTS.UI
         static readonly int PropPlantsLevel = Shader.PropertyToID("_PlantsLevel");
         static readonly int PropAirLevel = Shader.PropertyToID("_AirLevel");
         static readonly int PropIceLevel = Shader.PropertyToID("_IceLevel");
+        static readonly int PropEqThawLevel = Shader.PropertyToID("_EqThawLevel");
+        static readonly int PropMicrobeLevel = Shader.PropertyToID("_MicrobeLevel");
+        static readonly int PropAmberHazeLevel = Shader.PropertyToID("_AmberHazeLevel");
+        static readonly int PropAerogelPos = Shader.PropertyToID("_AerogelPos");
+        public const float AerogelOasisLatDeg = 22.0f;
+        public const float AerogelOasisLonDeg = -28.0f;
         static readonly int PropTimeSec = Shader.PropertyToID("_TimeSec");
         static readonly int PropSunDir = Shader.PropertyToID("_SunDir");
         static readonly int[] PropCityPos =
@@ -547,12 +553,36 @@ namespace GameDevTV.RTS.UI
                     float water = Mathf.Clamp01(c.WaterLook);
                     float plants = Mathf.Clamp01(c.PlantCover / 100f);
                     float air = Mathf.Clamp01(c.AirLook / 0.85f);
-                    float ice = Mathf.Clamp01(1f - Mathf.InverseLerp(-45f, MainGameRealisticPlanetData.Enabled ? (float)MainGameRealisticPlanetData.WinTemperature : 18f, c.PlanetTemperature) * 0.78f);
+                    float ice = Mathf.Clamp01(1f - Mathf.InverseLerp(-55f, MainGameRealisticPlanetData.Enabled ? (float)MainGameRealisticPlanetData.WinTemperature : 18f, c.PlanetTemperature) * 0.80f);
+                    if (c.HasPolarFrostRetreatMilestone) ice = Mathf.Min(ice, 0.52f);
+                    float amberHaze = c.HasPolarFrostRetreatMilestone
+                        ? Mathf.Clamp01(0.62f + Mathf.InverseLerp(-50f, -30f, c.PlanetTemperature) * 0.38f)
+                        : Mathf.Clamp01(Mathf.InverseLerp(-56f, -49f, c.PlanetTemperature) * 0.25f);
+                    float eqThaw = c.HasEquatorialThawMilestone
+                        ? Mathf.Clamp01(0.82f + Mathf.InverseLerp(-40f, -25f, c.PlanetTemperature) * 0.18f)
+                        : Mathf.Clamp01(Mathf.InverseLerp(-44f, -39f, c.PlanetTemperature) * 0.28f);
+                    float microbesPct = c.RealisticMicrobesPercent;
+                    float microbeLevel = c.HasMicrobeBloomMilestone
+                        ? Mathf.Clamp01(0.62f + Mathf.Clamp01(microbesPct / 25f) * 0.38f)
+                        : Mathf.Clamp01(microbesPct / 4f) * 0.28f;
                     globeMat.SetFloat(PropWaterLevel, water);
                     globeMat.SetFloat(PropSeaLevel, MainGameRealisticPlanetData.Enabled ? RealisticSeaLevel(c.PlanetWater) : 0f);
                     globeMat.SetFloat(PropPlantsLevel, plants);
                     globeMat.SetFloat(PropAirLevel, air);
                     globeMat.SetFloat(PropIceLevel, ice);
+                    globeMat.SetFloat(PropEqThawLevel, eqThaw);
+                    globeMat.SetFloat(PropMicrobeLevel, microbeLevel);
+                    globeMat.SetFloat(PropAmberHazeLevel, amberHaze);
+                    if (c.HasAerogelOasisMilestone)
+                    {
+                        Vector3 ap = LatLonToLocal(AerogelOasisLatDeg, AerogelOasisLonDeg);
+                        float aw = Mathf.Clamp01(0.82f + 0.06f * Mathf.Min(3, c.AerogelCovers));
+                        globeMat.SetVector(PropAerogelPos, new Vector4(ap.x, ap.y, ap.z, aw));
+                    }
+                    else
+                    {
+                        globeMat.SetVector(PropAerogelPos, Vector4.zero);
+                    }
 
                     for (int i = 0; i < PropCityPos.Length; i++)
                     {
@@ -1105,7 +1135,24 @@ namespace GameDevTV.RTS.UI
                 float thickness = isRail ? 3.2f : 2.1f;
                 float arcLift = isRail ? 0.14f : 0.20f;
 
-                DrawGreatCircleArc(vh, 0, i, arcLift, thickness, arcCol, time, isRail ? 0.45f : 0.28f, i * 0.23f);
+                if (!isRail && colony.HasOverlandRouteMilestone)
+                    DrawOverlandRoverCorridor(vh, 0, i, time, i * 0.27f);
+                else
+                    DrawGreatCircleArc(vh, 0, i, arcLift, thickness, arcCol, time, isRail ? 0.45f : 0.28f, i * 0.23f);
+            }
+
+            // 1c. Sunlit Aerogel Oasis tactical surface reticle ring when unlocked
+            if (colony.HasAerogelOasisMilestone)
+            {
+                Vector3 aeroLocal = MainGameMarsGlobe3D.LatLonToLocal(MainGameMarsGlobe3D.AerogelOasisLatDeg, MainGameMarsGlobe3D.AerogelOasisLonDeg);
+                Vector3 aeroVp = localToView * aeroLocal;
+                if (!MainGameMarsGlobe3D.IsPointOccludedBySphere(aeroVp, camDist))
+                {
+                    Vector2 sp = globe.ProjectViewPoint(aeroVp, viewW, viewH, aspect);
+                    float pulse = 1f + 0.14f * Mathf.Sin(time * 2.6f);
+                    AddRing(vh, sp, 13f * pulse, 2.0f, new Color(0.58f, 0.96f, 0.98f, 0.78f), 20);
+                    AddCircle(vh, sp, 3.2f, new Color(0.88f, 0.99f, 1.0f, 0.95f), 10);
+                }
             }
 
             // 1b. Non-hub Mars Rail links between two outposts
@@ -1330,6 +1377,53 @@ namespace GameDevTV.RTS.UI
                 AddCircle(vh, hp, 5.2f, new Color(baseCol.r, baseCol.g, baseCol.b, 0.45f), 10);
                 AddCircle(vh, hp, 2.8f, new Color(1f, 0.98f, 0.88f, 0.98f), 10);
             }
+        }
+
+        /// <summary>
+        /// Age I Overland Supply Route: draws a surface-hugging dashed logistics corridor between two founded sites
+        /// with animated outbound and return pressurized rover convoy blips.
+        /// </summary>
+        void DrawOverlandRoverCorridor(VertexHelper vh, int fromIdx, int toIdx, float time, float phase)
+        {
+            Vector3 a = MainGameMarsGlobe3D.LatLonToLocal(MainGameMarsGlobe3D.SectorCoords[fromIdx].LatDeg, MainGameMarsGlobe3D.SectorCoords[fromIdx].LonDeg);
+            Vector3 b = MainGameMarsGlobe3D.LatLonToLocal(MainGameMarsGlobe3D.SectorCoords[toIdx].LatDeg, MainGameMarsGlobe3D.SectorCoords[toIdx].LonDeg);
+
+            const int steps = 36;
+            const float surfaceLift = 0.016f;
+            Vector2 prevScreen = Vector2.zero;
+            bool prevVis = false;
+            Color trackCol = new Color(1.0f, 0.80f, 0.30f, 0.82f);
+
+            for (int s = 0; s <= steps; s++)
+            {
+                float t = s / (float)steps;
+                float alt = 1.0f + Mathf.Sin(t * Mathf.PI) * surfaceLift;
+                Vector3 vp = localToView * (Vector3.Slerp(a, b, t).normalized * alt);
+                bool vis = !MainGameMarsGlobe3D.IsPointOccludedBySphere(vp, camDist);
+                Vector2 sp = globe.ProjectViewPoint(vp, viewW, viewH, aspect);
+
+                if (s > 0 && vis && prevVis && (s % 3 != 0))
+                    AddSegment(vh, prevScreen, sp, 2.6f, trackCol);
+
+                prevScreen = sp;
+                prevVis = vis;
+            }
+
+            float outT = Mathf.Repeat(time * 0.14f + phase, 1f);
+            float retT = 1f - Mathf.Repeat(time * 0.14f + phase + 0.5f, 1f);
+            DrawRoverBlip(vh, a, b, outT, surfaceLift, new Color(1.0f, 0.90f, 0.36f, 1f));
+            DrawRoverBlip(vh, a, b, retT, surfaceLift, new Color(0.55f, 0.95f, 1.0f, 0.96f));
+        }
+
+        void DrawRoverBlip(VertexHelper vh, Vector3 a, Vector3 b, float t, float lift, Color coreCol)
+        {
+            float alt = 1.0f + Mathf.Sin(t * Mathf.PI) * lift;
+            Vector3 vp = localToView * (Vector3.Slerp(a, b, t).normalized * alt);
+            if (MainGameMarsGlobe3D.IsPointOccludedBySphere(vp, camDist)) return;
+            Vector2 hp = globe.ProjectViewPoint(vp, viewW, viewH, aspect);
+            AddCircle(vh, hp, 7.6f, new Color(coreCol.r, coreCol.g, coreCol.b, 0.32f), 12);
+            AddRing(vh, hp, 6.2f, 1.5f, new Color(coreCol.r, coreCol.g, coreCol.b, 0.78f), 12);
+            AddCircle(vh, hp, 3.4f, new Color(1f, 0.99f, 0.92f, 1f), 10);
         }
 
         static int CountActiveBuildings(MainGameColony c)

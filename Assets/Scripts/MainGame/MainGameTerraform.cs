@@ -180,6 +180,7 @@ namespace GameDevTV.RTS.MainGame
         /// </summary>
         void CheckTerraformMilestones(List<string> log)
         {
+            CheckAge1CelebratoryMilestones(log);
             if ((MainGameRealisticPlanetData.Enabled ? Breathable : PlanetOxygen >= MainGameWorksData.BreathableOxygen && PlanetAtmosphere >= 0.65f) && !HasSeenCutscene(MilestoneCutsceneFlag.BreathableAir))
                 QueueBreathableAirCutscene();
             if (TerraformMilestone < 0 || TerraformMilestone >= MainGameWorksData.Goals.Length) return;

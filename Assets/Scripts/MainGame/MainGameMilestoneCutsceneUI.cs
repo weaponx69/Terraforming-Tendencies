@@ -30,9 +30,14 @@ namespace GameDevTV.RTS.MainGame
         AgeLiving          = 1 << 5,
         FirstLiquidWater   = 1 << 6,
         FirstOutdoorPlants = 1 << 7,
-        BreathableAir      = 1 << 8,
-        TimeSkipMilestone  = 1 << 9,
-        LivingPlanet       = 1 << 10
+        BreathableAir         = 1 << 8,
+        TimeSkipMilestone     = 1 << 9,
+        LivingPlanet          = 1 << 10,
+        Age1EquatorialThaw    = 1 << 11,
+        Age1AerogelOasis      = 1 << 12,
+        Age1MicrobeBloom      = 1 << 13,
+        Age1PolarFrostRetreat = 1 << 14,
+        Age1OverlandRoute     = 1 << 15
     }
 
     /// <summary>One queued situation-card FMV milestone cutscene payload.</summary>
@@ -41,6 +46,8 @@ namespace GameDevTV.RTS.MainGame
         public MilestoneCutsceneFlag Flag;
         /// <summary>Clip stem inside Assets/StreamingAssets/Cutscenes/ (e.g. "landing" -> landing.mp4 / landing.webm).</summary>
         public string ClipId = "";
+        /// <summary>Optional Resources path to a 16:9 milestone illustration shown with subtle Ken Burns motion when no video clip exists.</summary>
+        public string ArtworkResourcePath = "";
         public string Badge = "";
         public string AccentTag = "";
         public string Title = "";
@@ -121,6 +128,141 @@ namespace GameDevTV.RTS.MainGame
                 if (MainGameRealisticPlanetData.Enabled ? Breathable : PlanetOxygen >= MainGameWorksData.BreathableOxygen && PlanetAtmosphere >= 0.65f)
                     MarkCutsceneSeen(MilestoneCutsceneFlag.BreathableAir);
                 if (LivingPlanetWon) MarkCutsceneSeen(MilestoneCutsceneFlag.LivingPlanet);
+                if (PlanetTemperature >= -50f && (Built(MainGamePlanetProject.NanorodLoft) > 0 || PolarReleaseRunning))
+                    MarkCutsceneSeen(MilestoneCutsceneFlag.Age1PolarFrostRetreat);
+                if (PlanetTemperature >= -40f)
+                    MarkCutsceneSeen(MilestoneCutsceneFlag.Age1EquatorialThaw);
+                if (AerogelCovers >= 1)
+                    MarkCutsceneSeen(MilestoneCutsceneFlag.Age1AerogelOasis);
+                if (MicrobesSeeded && (!MainGameRealisticPlanetData.Enabled || realisticPlanet.S.microbes >= 2.0))
+                    MarkCutsceneSeen(MilestoneCutsceneFlag.Age1MicrobeBloom);
+                if (FoundedSiteCount() >= 2)
+                    MarkCutsceneSeen(MilestoneCutsceneFlag.Age1OverlandRoute);
+            }
+        }
+
+        // ── Age I Celebratory Milestones (non-blocking to the 50-year Age I deadline) ──
+
+        public float RealisticMicrobesPercent =>
+            MainGameRealisticPlanetData.Enabled ? (float)realisticPlanet.S.microbes : (MicrobesSeeded ? 5f : 0f);
+
+        public bool HasPolarFrostRetreatMilestone =>
+            HasSeenCutscene(MilestoneCutsceneFlag.Age1PolarFrostRetreat)
+            || (PlanetTemperature >= -50f && (Built(MainGamePlanetProject.NanorodLoft) > 0 || PolarReleaseRunning));
+
+        public bool HasEquatorialThawMilestone =>
+            HasSeenCutscene(MilestoneCutsceneFlag.Age1EquatorialThaw)
+            || PlanetTemperature >= -40f;
+
+        public bool HasAerogelOasisMilestone =>
+            HasSeenCutscene(MilestoneCutsceneFlag.Age1AerogelOasis)
+            || AerogelCovers >= 1;
+
+        public bool HasMicrobeBloomMilestone =>
+            HasSeenCutscene(MilestoneCutsceneFlag.Age1MicrobeBloom)
+            || (MicrobesSeeded && (!MainGameRealisticPlanetData.Enabled || realisticPlanet.S.microbes >= 2.0));
+
+        public bool HasOverlandRouteMilestone =>
+            HasSeenCutscene(MilestoneCutsceneFlag.Age1OverlandRoute)
+            || FoundedSiteCount() >= 2;
+
+        /// <summary>
+        /// Evaluates the five celebratory Age I milestones. Each fires once per save, updates the 3D Mars Globe,
+        /// and queues its custom unlock cutscene without blocking the 50-year Age I deadline.
+        /// </summary>
+        public void CheckAge1CelebratoryMilestones(List<string> log = null)
+        {
+            if (!HasSeenCutscene(MilestoneCutsceneFlag.Age1PolarFrostRetreat)
+                && PlanetTemperature >= -50f
+                && (Built(MainGamePlanetProject.NanorodLoft) > 0 || PolarReleaseRunning))
+            {
+                EnqueueMilestoneCutscene(new MilestoneCutsceneRequest
+                {
+                    Flag = MilestoneCutsceneFlag.Age1PolarFrostRetreat,
+                    ClipId = "age1_polar_frost_retreat",
+                    ArtworkResourcePath = "UI/Age1Milestones/age1_polar_frost_retreat",
+                    Badge = $"YEAR {Year}  ·  AGE I MILESTONE",
+                    AccentTag = "CO2 SUBLIMATION",
+                    Title = "POLAR FROST RETREAT",
+                    Subtitle = $"Graphene aerosol warming has lifted Mars to {PlanetTemperature:0.0}°C, sublimating seasonal polar CO2 frost.\nThe polar caps are visibly receding as a warm amber haze thickens the sky.",
+                    AccentColor = new Color(1.0f, 0.72f, 0.30f, 1f),
+                    Repeatable = false
+                });
+                log?.Add("Age I Milestone: Polar frost retreat — seasonal polar CO2 frost is sublimating into amber atmospheric haze.");
+            }
+
+            if (!HasSeenCutscene(MilestoneCutsceneFlag.Age1EquatorialThaw)
+                && PlanetTemperature >= -40f)
+            {
+                EnqueueMilestoneCutscene(new MilestoneCutsceneRequest
+                {
+                    Flag = MilestoneCutsceneFlag.Age1EquatorialThaw,
+                    ClipId = "age1_equatorial_thaw",
+                    ArtworkResourcePath = "UI/Age1Milestones/age1_equatorial_thaw",
+                    Badge = $"YEAR {Year}  ·  AGE I MILESTONE",
+                    AccentTag = "SEASONAL MELTWATER",
+                    Title = "FIRST EQUATORIAL THAW",
+                    Subtitle = $"Midday sun over Hellas and Valles Marineris has crossed 0°C at {PlanetTemperature:0.0}°C global mean.\nThe first seasonal meltwater pockets and runoff channels now glisten across Martian lowlands.",
+                    AccentColor = new Color(0.30f, 0.84f, 1.0f, 1f),
+                    Repeatable = false
+                });
+                log?.Add("Age I Milestone: First equatorial thaw — seasonal meltwater pockets have appeared in sunny equatorial lowlands.");
+            }
+
+            if (!HasSeenCutscene(MilestoneCutsceneFlag.Age1AerogelOasis)
+                && AerogelCovers >= 1)
+            {
+                EnqueueMilestoneCutscene(new MilestoneCutsceneRequest
+                {
+                    Flag = MilestoneCutsceneFlag.Age1AerogelOasis,
+                    ClipId = "age1_aerogel_oasis",
+                    ArtworkResourcePath = "UI/Age1Milestones/age1_aerogel_oasis",
+                    Badge = $"YEAR {Year}  ·  AGE I MILESTONE",
+                    AccentTag = "SILICA-AEROGEL GREENHOUSE",
+                    Title = "FIRST AEROGEL OASIS",
+                    Subtitle = "Translucent silica-aerogel covers now blanket an icy lowland basin, trapping sunlight while blocking UV.\nA warm liquid-water microclimate is open for early surface farms and life.",
+                    AccentColor = new Color(0.55f, 0.94f, 0.92f, 1f),
+                    Repeatable = false
+                });
+                log?.Add("Age I Milestone: First Aerogel oasis — translucent silica-aerogel covers have created a warm surface pocket.");
+            }
+
+            if (!HasSeenCutscene(MilestoneCutsceneFlag.Age1MicrobeBloom)
+                && MicrobesSeeded
+                && (!MainGameRealisticPlanetData.Enabled || realisticPlanet.S.microbes >= 2.0))
+            {
+                float pct = RealisticMicrobesPercent;
+                EnqueueMilestoneCutscene(new MilestoneCutsceneRequest
+                {
+                    Flag = MilestoneCutsceneFlag.Age1MicrobeBloom,
+                    ClipId = "age1_microbe_bloom",
+                    ArtworkResourcePath = "UI/Age1Milestones/age1_microbe_bloom",
+                    Badge = $"YEAR {Year}  ·  AGE I MILESTONE",
+                    AccentTag = "EXTREMOPHILE FOOTHOLD",
+                    Title = "FIRST WILD MICROBE BLOOM",
+                    Subtitle = $"Pioneer microbes have spread beyond the domes, reaching {pct:0.0}% wild basin coverage.\nDark-olive microbial mats are stripping perchlorates and awakening Martian regolith.",
+                    AccentColor = new Color(0.40f, 0.92f, 0.62f, 1f),
+                    Repeatable = false
+                });
+                log?.Add($"Age I Milestone: First wild microbe bloom — pioneer microbes established at {pct:0.0}% wild coverage.");
+            }
+
+            if (!HasSeenCutscene(MilestoneCutsceneFlag.Age1OverlandRoute)
+                && FoundedSiteCount() >= 2)
+            {
+                EnqueueMilestoneCutscene(new MilestoneCutsceneRequest
+                {
+                    Flag = MilestoneCutsceneFlag.Age1OverlandRoute,
+                    ClipId = "age1_overland_route",
+                    ArtworkResourcePath = "UI/Age1Milestones/age1_overland_route",
+                    Badge = $"YEAR {Year}  ·  AGE I MILESTONE",
+                    AccentTag = "SURFACE LOGISTICS",
+                    Title = "FIRST OVERLAND SUPPLY ROUTE",
+                    Subtitle = $"Pressurized rover convoys now link {FoundedSiteCount()} active Martian settlements across the surface.\nRegular overland supply runs keep both colonies fed, fueled, and connected.",
+                    AccentColor = new Color(1.0f, 0.84f, 0.34f, 1f),
+                    Repeatable = false
+                });
+                log?.Add("Age I Milestone: First overland supply route — pressurized rover convoys now link your Martian settlements.");
             }
         }
 
@@ -359,6 +501,8 @@ namespace GameDevTV.RTS.MainGame
         float activeSince = -1f;
         bool pausedClockForCard;
         bool usingVideo;
+        bool usingArtwork;
+        Texture2D activeArtworkTex;
         float videoPrepareDeadline = -1f;
         float cardOpenTime;
 
@@ -525,6 +669,8 @@ namespace GameDevTV.RTS.MainGame
 
             if (usingVideo)
                 ApplyVideoVolume();
+            else if (usingArtwork)
+                TickArtworkMotion();
             else
                 TickLiveFallback(col);
 
@@ -581,7 +727,10 @@ namespace GameDevTV.RTS.MainGame
         {
             activeReq = null;
             usingVideo = false;
+            usingArtwork = false;
+            activeArtworkTex = null;
             videoPrepareDeadline = -1f;
+            if (viewportImage != null) viewportImage.uvRect = new Rect(0f, 0f, 1f, 1f);
             if (vp != null)
             {
                 vp.Stop();
@@ -605,6 +754,10 @@ namespace GameDevTV.RTS.MainGame
 
         void StartMediaOrFallback(MilestoneCutsceneRequest req)
         {
+            usingArtwork = false;
+            activeArtworkTex = null;
+            if (viewportImage != null) viewportImage.uvRect = new Rect(0f, 0f, 1f, 1f);
+
             string url = ResolveClipUrl(req.ClipId);
             if (!string.IsNullOrEmpty(url))
             {
@@ -620,11 +773,43 @@ namespace GameDevTV.RTS.MainGame
                 vp.isLooping = true;
                 ApplyVideoVolume();
                 vp.Prepare();
+                return;
             }
-            else
+
+            if (!string.IsNullOrEmpty(req.ArtworkResourcePath))
             {
-                ActivateLiveFallback(req);
+                var tex = Resources.Load<Texture2D>(req.ArtworkResourcePath);
+                if (tex != null)
+                {
+                    usingVideo = false;
+                    usingArtwork = true;
+                    activeArtworkTex = tex;
+                    videoPrepareDeadline = -1f;
+                    if (vp != null) vp.Stop();
+                    if (fallbackCam != null) fallbackCam.enabled = false;
+                    if (viewportImage != null)
+                    {
+                        viewportImage.texture = tex;
+                        viewportImage.uvRect = new Rect(0.03f, 0.03f, 0.94f, 0.94f);
+                    }
+                    if (feedStatusLabel != null) feedStatusLabel.text = "CHRONICLE FEED";
+                    return;
+                }
             }
+
+            ActivateLiveFallback(req);
+        }
+
+        void TickArtworkMotion()
+        {
+            if (viewportImage == null || activeArtworkTex == null) return;
+            float elapsed = Mathf.Max(0f, Time.unscaledTime - cardOpenTime);
+            float cycle = 0.5f - 0.5f * Mathf.Cos(elapsed * 0.22f);
+            float scale = Mathf.Lerp(0.95f, 0.87f, cycle);
+            float maxOff = 1f - scale;
+            float ox = maxOff * (0.5f + 0.35f * Mathf.Sin(elapsed * 0.16f));
+            float oy = maxOff * (0.5f + 0.25f * Mathf.Cos(elapsed * 0.13f));
+            viewportImage.uvRect = new Rect(ox, oy, scale, scale);
         }
 
         static string ResolveClipUrl(string clipId)
