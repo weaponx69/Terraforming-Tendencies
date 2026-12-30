@@ -105,17 +105,17 @@ namespace GameDevTV.RTS.MainGame
             {
                 Era = MarsEra.FrontierLanding, Title = MainGameRealisticPlanetData.Enabled ? "Warm the Planet" : "Establish the Outpost Network", Armed = true,
                 DeadlineYear = MainGameEraData.EraDeadlineYear(MarsEra.IndustrialOutposts),
-                Phases = MainGameRealisticPlanetData.Enabled ? new[] { "Stabilize Camp", "Warming Fleet", "Thaw Mars" } : new[] { "Stabilize Camp", "Start Warming", "Outpost Network" },
+                Phases = MainGameRealisticPlanetData.Enabled ? new[] { "Stabilize Camp", "Nanorod Loft", "Thaw Mars" } : new[] { "Stabilize Camp", "Start Warming", "Outpost Network" },
                 Steps = MainGameAgeOneMission.Steps()
             },
             Later(MarsEra.IndustrialOutposts, MainGameRealisticPlanetData.Enabled ? "Seed Life" : "Thicken the Air", MainGameEraData.EraDeadlineYear(MarsEra.AtmosphericDawn),
-                new[] { "Seed Microbes", "Diatoms & Polar CO2", "Grow the Colony" }, MainGameLaterAgeMissions.AgeTwo),
-            Later(MarsEra.AtmosphericDawn, MainGameRealisticPlanetData.Enabled ? "First Plants" : "Thaw and Seed", MainGameEraData.EraDeadlineYear(MarsEra.GreenFrontier),
-                new[] { "Prepare Plants", "Spread Plants", "Grow Population" }, MainGameLaterAgeMissions.AgeThree),
+                new[] { "Seed Microbes", "Algae & Polar CO2", "Grow the Colony" }, MainGameLaterAgeMissions.AgeTwo),
+            Later(MarsEra.AtmosphericDawn, MainGameRealisticPlanetData.Enabled ? "Lichen and Moss" : "Thaw and Seed", MainGameEraData.EraDeadlineYear(MarsEra.GreenFrontier),
+                new[] { "Build Oxygen", "Lichen & Moss", "Grow Population" }, MainGameLaterAgeMissions.AgeThree),
             Later(MarsEra.GreenFrontier, MainGameRealisticPlanetData.Enabled ? "Green Mars" : "Breathable Air", MainGameEraData.EraDeadlineYear(MarsEra.LivingWorld),
-                new[] { "Plants 50%", "Oxygen 2 kPa", "Grow Population" }, MainGameLaterAgeMissions.AgeFour),
+                new[] { "Plants 50%", "Oxygen 3 kPa", "Grow Population" }, MainGameLaterAgeMissions.AgeFour),
             Later(MarsEra.LivingWorld, "A Living Planet", 0,
-                new[] { "Climate & Land", "Breathable Air", "Living Planet" }, MainGameLaterAgeMissions.AgeFive)
+                MainGameRealisticPlanetData.Enabled ? new[] { "Crops & Forests", "Breathable Air", "Living Planet" } : new[] { "Climate & Land", "Breathable Air", "Living Planet" }, MainGameLaterAgeMissions.AgeFive)
         };
 
         public static readonly MainGameSideMissionDef[] Side =

@@ -78,8 +78,9 @@ namespace GameDevTV.RTS.MainGame
             Step("polar_camp", "Polar Camp", 1, PolarCamp, c => Found(c, PolarSector(c), "Found the polar camp at ")),
             Step("polar_station", "Polar CO2 Station", 1, c => Have(c, PJ.PolarRelease) > 0 || c.PolarReleaseRunning,
                 c => Project(c, PJ.PolarRelease, "to release the CO2 frozen at the pole")),
+            Step("aerogel", "Aerogel Cover", 1, c => Have(c, PJ.AerogelCover) > 0, c => Project(c, PJ.AerogelCover, "to keep local farms warm")),
             Step("dome", "Oxygen Dome", 1, c => Have(c, PJ.OxygenDome) > 0, c => Project(c, PJ.OxygenDome, "for breathable air indoors and room for 10,000 people")),
-            Step("diatoms", "Diatoms", 1, c => Have(c, PJ.SeedDiatoms) > 0, c => Project(c, PJ.SeedDiatoms, "to make oxygen and prepare for plants")),
+            Step("diatoms", "Diatoms", 1, c => Have(c, PJ.SeedDiatoms) > 0, c => Project(c, PJ.SeedDiatoms, "to make oxygen in the lakes")),
             Step("microbes20", "20% Microbes", 1, c => S(c).microbes >= RD.AgeTwoMicrobes,
                 c => Wait(c, $"Microbes {S(c).microbes:0.0}% of 20%", SpreadYears(S(c).microbes, RD.AgeTwoMicrobes, RD.MicrobeGrowth, RD.MicrobeCap))),
             Step("diatoms10", "10% Diatoms", 1, c => S(c).diatoms >= RD.AgeTwoDiatoms,
@@ -95,12 +96,14 @@ namespace GameDevTV.RTS.MainGame
 
         public static MainGameMissionStepDef[] AgeThree() => new[]
         {
-            Step("crops_research", "Outdoor Crops", 0, c => A1.R(c, RI.OutdoorCrops) || Have(c, PJ.SeedPlants) > 0, c => Research(c, RI.OutdoorCrops)),
-            Step("oxygen100", "100 Pa Oxygen", 0, c => S(c).o2 >= RD.PlantMinO2 || Have(c, PJ.SeedPlants) > 0,
-                c => Oxygen(c, RD.PlantMinO2, "Plants need 100 Pa of oxygen")),
-            Step("plants", "First Plants", 1, c => c.PlantsSeeded || c.HasOutdoorPlants, c => Project(c, PJ.SeedPlants, "to grow the first outdoor plants")),
+            Step("works", "Oxygen Works", 0, c => Have(c, PJ.OxygenWorks) > 0 || S(c).o2 >= RD.LichenMinO2
+                || c.GetStock(MainGameResourceId.Minerals) < MainGameWorksData.Def(PJ.OxygenWorks).Cost,
+                c => Project(c, PJ.OxygenWorks, "to help through the slow early stretch")),
+            Step("oxygen800", "800 Pa Oxygen", 0, c => S(c).o2 >= RD.LichenMinO2 || Have(c, PJ.SeedLichen) > 0,
+                c => Oxygen(c, RD.LichenMinO2, "Lichen and moss need 800 Pa of oxygen")),
+            Step("lichen", "Lichen and Moss", 1, c => Have(c, PJ.SeedLichen) > 0, c => Project(c, PJ.SeedLichen, "to spread lichen and moss")),
             Step("soil70", "70% Clean Soil", 1, c => S(c).soil >= RD.AgeThreeSoil, c => Soil(c, RD.AgeThreeSoil)),
-            Step("plants15", "15% Plants", 1, c => S(c).plants >= RD.AgeThreePlants, c => Plants(c, RD.AgeThreePlants)),
+            Step("lichen10", "10% Lichen and Moss", 1, c => S(c).lichen >= RD.AgeThreeLichen, c => Lichen(c, RD.AgeThreeLichen)),
             Step("institution", "Olympus Technical Institute", 2,
                 c => c.HasInstitution(MartianInstitutionFlags.OlympusTechInstitute) || c.HasInstitution(MartianInstitutionFlags.MartianCharterOfRights) || c.EarthDropsPhasedOut
                     || c.PlanetaryPopulation >= 1_000,
@@ -111,8 +114,10 @@ namespace GameDevTV.RTS.MainGame
 
         public static MainGameMissionStepDef[] AgeFour() => new[]
         {
+            Step("crops_research", "Outdoor Crops", 0, c => A1.R(c, RI.OutdoorCrops) || Have(c, PJ.SeedPlants) > 0, c => Research(c, RI.OutdoorCrops)),
+            Step("plants", "First Plants", 0, c => Have(c, PJ.SeedPlants) > 0, c => Project(c, PJ.SeedPlants, "to grow the first outdoor plants")),
             Step("plants50", "50% Plants", 0, c => S(c).plants >= RD.AgeFourPlants, c => Plants(c, RD.AgeFourPlants)),
-            Step("oxygen2", "2 kPa Oxygen", 1, c => S(c).o2 >= RD.AgeFourO2, c => Oxygen(c, RD.AgeFourO2)),
+            Step("oxygen3", "3 kPa Oxygen", 1, c => S(c).o2 >= RD.AgeFourO2, c => Oxygen(c, RD.AgeFourO2)),
             Step("institution", "Tharsis Agricultural Guilds", 2,
                 c => c.HasInstitution(MartianInstitutionFlags.TharsisAgriGuilds) || c.HasInstitution(MartianInstitutionFlags.VallesCulturalRenaissance)
                     || c.PlanetaryPopulation >= 25_000 && (c.HasOutdoorPlants || c.PlantCover >= 5f),
@@ -123,12 +128,13 @@ namespace GameDevTV.RTS.MainGame
 
         public static MainGameMissionStepDef[] AgeFive() => new[]
         {
-            Step("temperature", "−5°C", 0, c => S(c).temperature >= RD.WinTemperature, c => Warm(c, RD.WinTemperature, "a living planet")),
-            Step("water5", "5% Water", 0, c => P(c).WaterCover >= RD.WinWater, c => Water(c, RD.WinWater)),
             Step("soil70", "70% Clean Soil", 0, c => S(c).soil >= RD.WinSoil, c => Soil(c, RD.WinSoil)),
             Step("plants70", "70% Plants", 0, c => S(c).plants >= RD.WinPlants, c => Plants(c, RD.WinPlants)),
+            Step("forests", "Crops and Forests", 0, c => S(c).o2 >= RD.CropMinO2, c => Oxygen(c, RD.CropMinO2, "Crops and forests need 6 kPa of oxygen")),
+            Step("water5", "5% Water", 0, c => P(c).WaterCover >= RD.WinWater, c => Water(c, RD.WinWater)),
             Step("oxygen10", "10 kPa Oxygen", 1, c => S(c).o2 >= RD.WinO2,
-                c => c.PopulationTotal < MainGameWorksData.WinPopulation && CrewNeedsAction(c) ? Crew(c) : Oxygen(c, RD.WinO2)),
+                c => c.PopulationTotal < MainGameWorksData.WinPopulation && CrewNeedsAction(c) && !c.NeedsMoreAerosol ? Crew(c) : Oxygen(c, RD.WinO2)),
+            Step("temperature", "−5°C", 1, c => S(c).temperature >= RD.WinTemperature, c => Warm(c, RD.WinTemperature, "a living planet")),
             Step("co2", "CO2 under 1 kPa", 1, c => S(c).co2 < RD.WinCo2Max,
                 c => Wait(c, $"CO2 {Pa(S(c).co2)}, needs to fall under 1 kPa as life uses it", (S(c).co2 - RD.WinCo2Max) / Math.Max(0.01, O2Rate(c)))),
             Step("crew", "48 Crew", 2, c => c.PopulationTotal >= MainGameWorksData.WinPopulation, Crew),
@@ -205,13 +211,24 @@ namespace GameDevTV.RTS.MainGame
                     if (s.microbes < RD.DiatomMinMicrobes)
                         return Wait(c, $"Diatoms need 5% microbes (now {s.microbes:0.0}%)", SpreadYears(s.microbes, RD.DiatomMinMicrobes, RD.MicrobeGrowth, RD.MicrobeCap));
                     break;
+                case PJ.SeedLichen:
+                    if (!c.MicrobesSeeded) return Have(c, PJ.SeedMicrobes) > 0 ? Building(c, PJ.SeedMicrobes) : Project(c, PJ.SeedMicrobes, "to start life");
+                    if (!r.WaterStands) return Warm(c, RD.MeltStartC, "meltwater");
+                    if (s.microbes < RD.LichenMinMicrobes)
+                        return Wait(c, $"Lichen and moss need 10% microbes (now {s.microbes:0.0}%)", SpreadYears(s.microbes, RD.LichenMinMicrobes, RD.MicrobeGrowth, RD.MicrobeCap));
+                    if (s.o2 < RD.LichenMinO2) return Oxygen(c, RD.LichenMinO2, "Lichen and moss need 800 Pa of oxygen");
+                    break;
+                case PJ.AerosolExpansion:
+                    if (c.Built(PJ.NanorodLoft) == 0) return Project(c, PJ.NanorodLoft, "for +30°C of warming");
+                    break;
                 case PJ.SeedPlants:
                     if (!c.DiatomsSeeded) return Project(c, PJ.SeedDiatoms, "to prepare for plants");
                     if (!r.WaterStands) return Warm(c, RD.MeltStartC, "meltwater");
                     if (s.temperature < RD.PlantMinC) return Warm(c, RD.PlantMinC, "plants");
+                    if (s.lichen < RD.PlantMinLichen) return Lichen(c, RD.PlantMinLichen);
                     if (s.diatoms < RD.PlantMinDiatoms)
                         return Wait(c, $"Plants need 10% diatoms (now {s.diatoms:0.0}%)", SpreadYears(s.diatoms, RD.PlantMinDiatoms, RD.DiatomGrowth, RD.DiatomCap));
-                    if (s.o2 < RD.PlantMinO2) return Oxygen(c, RD.PlantMinO2, "Plants need 100 Pa of oxygen");
+                    if (s.o2 < RD.PlantMinO2) return Oxygen(c, RD.PlantMinO2, "Plants need 2 kPa of oxygen");
                     if (s.soil <= 0) return Wait(c, "Plants need clean soil; microbes are cleaning it", 1);
                     break;
                 case PJ.PolarRelease:
@@ -366,36 +383,42 @@ namespace GameDevTV.RTS.MainGame
         /// <summary>Whether the warming projects built or queued can reach <paramref name="goal"/>.</summary>
         static bool FleetCovers(MainGameColony c, double goal)
         {
-            int nano = Math.Min(RD.NanorodMax, Have(c, PJ.NanorodLoft));
-            double t = RD.BaseTemperature + RD.NanorodWarming(nano) + RD.MirrorK * Have(c, PJ.OrbitalMirror) + RD.Co2Warming(S(c).co2)
-                + (Have(c, PJ.SolarSailFleet) > 0 ? RD.SailFleetK : 0);
-            if (t >= goal + 0.25) return true;
+            int nano = c.AerosolFleet;
+            if (c.AerosolReach >= goal + 0.25) return true;
             int fleet = c.RealisticGhgOnline + c.GhgCommissioningCount + c.SupportedRemoteRigCount;
             return S(c).temperature >= goal && (fleet > 0 || nano > 0) && c.TemperatureTarget >= goal;
         }
 
         static MainGameMissionGuide Warm(MainGameColony c, double goal, string why)
         {
-            if (!FleetCovers(c, goal))
+            if (Have(c, PJ.NanorodLoft) == 0 && !FleetCovers(c, goal)) return Project(c, PJ.NanorodLoft, "for +30°C of warming");
+            if (c.Queued(PJ.NanorodLoft) > 0 && c.Built(PJ.NanorodLoft) == 0) return Building(c, PJ.NanorodLoft);
+            if (!FleetCovers(c, goal) && c.AerosolFleet < RD.AerosolMax && (P(c).Ceiling >= goal || c.NeedsMoreAerosol))
+                return Project(c, PJ.AerosolExpansion, "for more warming");
+            if (c.Queued(PJ.AerosolExpansion) > 0 && c.TemperatureTarget < goal && P(c).Ceiling >= goal) return Building(c, PJ.AerosolExpansion);
+            if (P(c).Ceiling < goal)
             {
-                if (Have(c, PJ.NanorodLoft) == 0) return Project(c, PJ.NanorodLoft, "for +30°C of warming");
-                if (Have(c, PJ.SolarSailFleet) == 0) return Project(c, PJ.SolarSailFleet, "to warm Mars to −5°C");
-                if (Have(c, PJ.NanorodLoft) < RD.NanorodMax) return Project(c, PJ.NanorodLoft, "for +8°C more");
+                double need = S(c).o2 + Math.Max(0, RD.PressureFor(goal) - P(c).Pressure);
+                return Oxygen(c, need, $"Thicker air is needed for {goal:0}°C");
             }
-            if (c.Queued(PJ.NanorodLoft) > 0 && (c.Built(PJ.NanorodLoft) == 0 || c.TemperatureTarget < goal)) return Building(c, PJ.NanorodLoft);
-            if (c.Built(PJ.SolarSailFleet) == 0 && c.Queued(PJ.SolarSailFleet) > 0) return Building(c, PJ.SolarSailFleet);
             double t = S(c).temperature;
             double target = Math.Max(goal + 0.5, c.TemperatureTarget);
-            double y = t >= goal ? 1 : Math.Log((target - t) / (target - goal)) / RD.ThermalRatePerYear + (Have(c, PJ.SolarSailFleet) > 0 ? RD.SailResponseYears : 0);
+            double y = t >= goal ? 1 : Math.Log((target - t) / (target - goal)) / RD.ThermalRatePerYear + RD.NanorodLifetimeYears;
             return Wait(c, $"Warm to {goal:0}°C for {why} (now {t:0.0}°C)", y);
         }
 
         static MainGameMissionGuide Water(MainGameColony c, double goal)
         {
             var r = P(c);
-            if (!FleetCovers(c, RD.WinTemperature)) return Warm(c, RD.WinTemperature, "more water");
             if (S(c).temperature < RD.MeltStartC) return Warm(c, RD.MeltStartC, "meltwater");
             double gel = Math.Pow(goal / RD.CoverPerRootGel, 2);
+            double total = Math.Max(1, S(c).ice + S(c).water);
+            if (RD.LiquidShare(S(c).temperature) * total < gel)
+            {
+                double need = RD.MeltFullC;
+                for (double k = -30; k <= RD.MeltFullC; k += 0.5) if (RD.LiquidShare(k) * total >= gel) { need = k; break; }
+                return Warm(c, Math.Min(need, RD.WinTemperature), "more water");
+            }
             double y = Math.Max(1, (gel - S(c).water) / RD.MeltPerYear);
             return Wait(c, $"Water {r.WaterCover:0.0}% of {goal:0}%", y);
         }
@@ -405,6 +428,12 @@ namespace GameDevTV.RTS.MainGame
             if (!c.MicrobesSeeded) return Project(c, PJ.SeedMicrobes, "to clean the soil");
             double rate = Math.Max(0.05, RD.SoilCleanPerYear * Math.Max(S(c).microbes, 20) / RD.MicrobeCap);
             return Wait(c, $"Clean soil {S(c).soil:0}% of {goal:0}%", (goal - S(c).soil) / rate);
+        }
+
+        static MainGameMissionGuide Lichen(MainGameColony c, double goal)
+        {
+            if (!c.LichenSeeded) return Project(c, PJ.SeedLichen, "to spread lichen and moss");
+            return Wait(c, $"Lichen and moss {S(c).lichen:0.0}% of {goal:0}%", SpreadYears(S(c).lichen, goal, RD.LichenGrowth, RD.LichenCap));
         }
 
         static MainGameMissionGuide Plants(MainGameColony c, double goal)
@@ -423,7 +452,9 @@ namespace GameDevTV.RTS.MainGame
         {
             if (!c.MicrobesSeeded) return Project(c, PJ.SeedMicrobes, "to start making oxygen");
             if (!c.DiatomsSeeded && c.Queued(PJ.SeedDiatoms) == 0 && P(c).CanSeedDiatoms) return Project(c, PJ.SeedDiatoms, "to make more oxygen");
-            if (c.CurrentEra >= MarsEra.GreenFrontier && !c.PlantsSeeded) return Project(c, PJ.SeedPlants, "to make most of the oxygen");
+            if (c.NeedsMoreAerosol && c.Queued(PJ.AerosolExpansion) == 0) return Project(c, PJ.AerosolExpansion, "so Mars warms as the air thickens");
+            if (Have(c, PJ.SeedLichen) == 0 && P(c).CanSeedLichen) return Project(c, PJ.SeedLichen, "to spread lichen and moss");
+            if (c.CurrentEra >= MarsEra.GreenFrontier && Have(c, PJ.SeedPlants) == 0 && P(c).CanSeedPlants) return Project(c, PJ.SeedPlants, "to make most of the oxygen");
             double rate = Math.Max(0.05, O2Rate(c));
             // Plants still spreading will soon lift the rate.
             double expect = c.PlantsSeeded ? Math.Max(rate, RD.BioO2PerYear * 0.9 + RD.WorksO2PerYear * Have(c, PJ.OxygenWorks)) : rate;
@@ -492,7 +523,7 @@ namespace GameDevTV.RTS.MainGame
         {
             guard = default;
             if (c.Flooded || Have(c, PJ.LowlandLevee) + Have(c, PJ.HigherGround) > 0) return false;
-            bool coming = c.FloodWarned || P(c).WaterStands || (Have(c, PJ.NanorodLoft) + Have(c, PJ.SolarSailFleet) > 0 && S(c).temperature > RD.MeltStartC - 10);
+            bool coming = c.FloodWarned || P(c).WaterStands || (Have(c, PJ.NanorodLoft) > 0 && S(c).temperature > RD.MeltStartC - 10);
             if (!coming || c.WhyCannotStartProject(PJ.LowlandLevee).Length > 0) return false;
             guard = new MainGameMissionGuide { Act = MainGameMissionAct.Project, Project = PJ.LowlandLevee,
                 Text = $"Seas will flood Hellas at 2% water. Start Lowland levee in PROJECTS ({MainGameWorksData.Def(PJ.LowlandLevee).Cost} Mat)" };

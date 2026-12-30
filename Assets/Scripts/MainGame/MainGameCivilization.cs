@@ -492,11 +492,11 @@ namespace GameDevTV.RTS.MainGame
             if (CurrentEra >= MarsEra.IndustrialOutposts) cap = Math.Max(cap, 450.0 + foundedCamps * 250.0);
             if ((MainGameRealisticPlanetData.Enabled ? AgeTwoLifeMet : PlanetAtmosphere >= MainGameWorksData.ArmstrongAtm || PlanetTemperature >= -25f) || CurrentEra >= MarsEra.AtmosphericDawn)
                 cap = Math.Max(cap, 12_000.0 + foundedCamps * 4_000.0 + TotalCivicDistricts * 1_500.0);
-            if (HasOutdoorPlants || PlantCover >= 5f || CurrentEra >= MarsEra.GreenFrontier)
+            if (HasOutdoorPlants || PlantCover >= 5f || CurrentEra >= MarsEra.GreenFrontier || (MainGameRealisticPlanetData.Enabled && AgeThreeLichenMet))
                 cap = Math.Max(cap, 350_000.0 + PlantCover * 6_000.0 + TotalCivicDistricts * 12_000.0);
             if ((MainGameRealisticPlanetData.Enabled ? realisticPlanet.S.o2 >= MainGameRealisticPlanetData.AgeFourO2 : PlanetOxygen >= MainGameWorksData.BreathableOxygen) || LivingPlanetWon || CurrentEra >= MarsEra.LivingWorld)
                 cap = Math.Max(cap, 10_000_000.0);
-            if (MainGameRealisticPlanetData.Enabled) cap += realisticPlanet.DomesFilled * MainGameRealisticPlanetData.DomePopulation;
+            if (MainGameRealisticPlanetData.Enabled) cap += realisticPlanet.DomesFilled * MainGameRealisticPlanetData.DomePopulation + AerogelCovers * MainGameRealisticPlanetData.AerogelPopulation;
             return cap;
         }
 
@@ -722,7 +722,7 @@ namespace GameDevTV.RTS.MainGame
         /// <summary>Hard AND gate: every requirement for entering <paramref name="era"/> must be met. Eras never regress.</summary>
         /// <summary>True when at least one Greenhouse Gas Factory or Remote Warming Rig is built and online across any camp.</summary>
         public bool HasWarmingFacilityOnline() => ActiveGhgFactoryCount > 0 || OnlineRemoteRigCount > 0
-            || (MainGameRealisticPlanetData.Enabled && Built(MainGamePlanetProject.NanorodLoft) + Built(MainGamePlanetProject.SolarSailFleet) > 0);
+            || (MainGameRealisticPlanetData.Enabled && Built(MainGamePlanetProject.NanorodLoft) > 0);
 
         public bool EraGateMet(MarsEra era)
         {
@@ -742,7 +742,7 @@ namespace GameDevTV.RTS.MainGame
                 case MarsEra.GreenFrontier:
                     return PlanetaryPopulation >= MainGameEraData.EraMinPopulation(era)
                         && (MainGameRealisticPlanetData.Enabled
-                            ? AgeThreePlantsMet
+                            ? AgeThreeLichenMet
                             : (HasOutdoorPlants || PlantCover >= 5f) && PlanetWater >= 5f)
                         && (HasInstitution(MartianInstitutionFlags.OlympusTechInstitute) || HasInstitution(MartianInstitutionFlags.MartianCharterOfRights)
                             || EarthDropsPhasedOut);
@@ -819,7 +819,7 @@ namespace GameDevTV.RTS.MainGame
                     bool warmFacility = HasWarmingFacilityOnline();
                     sb.Append($" · Founded sites {founded}/2 ({Mark(founded >= 2)})");
                     sb.Append($" · Warming facility ({Mark(warmFacility)})");
-                    if (MainGameRealisticPlanetData.Enabled) sb.Append($" · Temp {PlanetTemperature:0.0}/-10.0C ({Mark(realisticPlanet.S.temperature >= MainGameRealisticPlanetData.AgeOneTemperature)})");
+                    if (MainGameRealisticPlanetData.Enabled) sb.Append($" · Temp {PlanetTemperature:0.0}/-31.0C ({Mark(realisticPlanet.S.temperature >= MainGameRealisticPlanetData.AgeOneTemperature)})");
                     else sb.Append($" · Temp {PlanetTemperature:0.0}/-50.0C ({Mark(PlanetTemperature >= -50f)})");
                     if (!MainGameRealisticPlanetData.Enabled) sb.Append($" · Air {PlanetAtmosphere:0.000}/0.015 atm ({Mark(PlanetAtmosphere >= 0.015f)})");
                     break;
@@ -829,12 +829,12 @@ namespace GameDevTV.RTS.MainGame
                     sb.Append($" · First Mars-Born or Martian Calendar ({Mark(HasInstitution(MartianInstitutionFlags.FirstMarsBorn) || HasInstitution(MartianInstitutionFlags.MartianCalendar))})");
                     break;
                 case MarsEra.GreenFrontier:
-                    if (MainGameRealisticPlanetData.Enabled) sb.Append($" · Outdoor plants ({Mark(HasOutdoorPlants || PlantsSeeded)}) · Plants {realisticPlanet.S.plants:0}/15% ({Mark(realisticPlanet.S.plants >= MainGameRealisticPlanetData.AgeThreePlants)}) · Clean soil {realisticPlanet.S.soil:0}/70% ({Mark(realisticPlanet.S.soil >= MainGameRealisticPlanetData.AgeThreeSoil)})");
+                    if (MainGameRealisticPlanetData.Enabled) sb.Append($" · Lichen & moss {realisticPlanet.S.lichen:0}/10% ({Mark(realisticPlanet.S.lichen >= MainGameRealisticPlanetData.AgeThreeLichen)}) · Clean soil {realisticPlanet.S.soil:0}/70% ({Mark(realisticPlanet.S.soil >= MainGameRealisticPlanetData.AgeThreeSoil)})");
                     else sb.Append($" · Outdoor plants ({Mark(HasOutdoorPlants || PlantCover >= 5f)}) and Water >= 5% ({Mark(PlanetWater >= 5f)})");
                     sb.Append($" · Olympus Institute, Charter of Rights or self-sufficiency ({Mark(HasInstitution(MartianInstitutionFlags.OlympusTechInstitute) || HasInstitution(MartianInstitutionFlags.MartianCharterOfRights) || EarthDropsPhasedOut)})");
                     break;
                 case MarsEra.LivingWorld:
-                    if (MainGameRealisticPlanetData.Enabled) sb.Append($" · O2 {MainGameRealisticWorks.Pa(realisticPlanet.S.o2)}/2 kPa ({Mark(realisticPlanet.S.o2 >= MainGameRealisticPlanetData.AgeFourO2 || LivingPlanetWon)}) · Plants {realisticPlanet.S.plants:0}/50% ({Mark(realisticPlanet.S.plants >= MainGameRealisticPlanetData.AgeFourPlants || LivingPlanetWon)})");
+                    if (MainGameRealisticPlanetData.Enabled) sb.Append($" · O2 {MainGameRealisticWorks.Pa(realisticPlanet.S.o2)}/3 kPa ({Mark(realisticPlanet.S.o2 >= MainGameRealisticPlanetData.AgeFourO2 || LivingPlanetWon)}) · Plants {realisticPlanet.S.plants:0}/50% ({Mark(realisticPlanet.S.plants >= MainGameRealisticPlanetData.AgeFourPlants || LivingPlanetWon)})");
                     else sb.Append($" · Breathable air, O2 >= {MainGameWorksData.BreathableOxygen:0}% ({Mark(PlanetOxygen >= MainGameWorksData.BreathableOxygen || LivingPlanetWon)})");
                     sb.Append($" · Tharsis Agri Guilds or Valles Renaissance ({Mark(HasInstitution(MartianInstitutionFlags.TharsisAgriGuilds) || HasInstitution(MartianInstitutionFlags.VallesCulturalRenaissance))})");
                     break;

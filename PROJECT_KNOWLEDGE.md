@@ -3081,6 +3081,25 @@ Display only: awards, goal order, unlocks and research locks unchanged. Slice 2 
 - **Ladder and controls:** goal ladder version 6 in the new order; AgeGateProgress follows the new gates; Age I waits use Fast-forward; Age III skips are +5/+10/+25/+50. Age cutscenes name the next mission.
 - **Saves:** older saves keep their planet and Age, remap the ladder, restart the Age clock and event budget, and keep the sail fleet if they had Orbital Engineering.
 
+### Stage 11 built (HGW-409): nanorod warming, early life and pressure-limited climate
+- **Approved:** Brian 2026-12-29, 7:15 PM. Nanorods warm Mars about 30°C, life starts within about 60 years, and later warming rises with air pressure. The Solar-sail fleet is dropped. Scientific rates are unchanged. This replaces the Stage 10 gates, missions and deadlines.
+- **Solar sails:** the Solar-sail fleet project and Solar Sails research are out of play and out of guidance. Their enum slots stay so older saves load.
+- **Research:** Microbe Seeding moves from Age II to Age I, so seeding can begin as soon as meltwater stands. Every other lock stays. Expand aerosol capacity uses Nanorod Aerosols; Aerogel cover uses Microbe Seeding.
+- **Age I · Warm the Planet:** about −30°C (gate −31°C, since one +30°C Nanorod loft only approaches −30°C), 2 sites, 50 people. Guidance offers Pioneer microbes once meltwater stands. Reference about 50 years; deadline 200.
+- **Age II · Seed Life:** 20% pioneer microbes, 10% diatoms and Polar CO2 release running, 1,000 people and an institution. Guidance adds an Aerogel cover and an Oxygen dome. Planet reference about 20 years (population may take about 35); deadline 200. Polar CO2 release stays in Age II because the Hopper is Age II research.
+- **Age III · Lichen and Moss:** 10% lichen and moss (seeded from 800 Pa O2) and 70% clean soil, 25,000 people and an institution. Guidance offers one Oxygen Works. Reference about 485 years; deadline 1,000.
+- **Age IV · Green Mars:** hardy plants from 2 kPa O2, 50% plants and 3 kPa O2, 250,000 people and an institution. Reference about 1,085 years; deadline 2,000.
+- **Age V · A Living Planet:** crops and forests at 6 kPa O2, then the unchanged win condition. Reference about 3,180 years; deadline 5,500. Total about 4,820 years, or about 4,120 with 10 Oxygen Works from Age III.
+- **Life start:** meltwater and Pioneer microbes about 40 years after the Nanorod loft is started (10-year build included).
+- **Warming:** one Nanorod loft gives +30°C. Expand aerosol capacity (nanorods or graphene particles) adds up to +10°C each, at most 3. The allowed temperature is −29.5°C up to 1,200 Pa and rises in a straight line to −4.5°C at 10 kPa, following Braude et al. 2026 on boiling-limited habitability. Particles are released only as far as that allows.
+- **Aerogel cover (Wordsworth et al. 2019):** 1 per founded camp. Local only: opens Outdoor Farms early and adds 2,000 carrying capacity. No global warming.
+- **Greenhouse-gas factories:** optional, with the fluorine limit noted in their text.
+- **Oxygen Works:** open as soon as water stands; cap stays 20.
+- **Thresholds:** meltwater from −33°C; lichen and moss 800 Pa O2; hardy plants 2 kPa O2 after 10% lichen and moss; open-air Outdoor Farms 6 kPa O2; camp farmland −20°C. Suits keep −20°C past 6.3 kPa and −10°C when breathable, both reachable under the pressure limit.
+- **Ladder and controls:** goal ladder version 7; AgeGateProgress follows the new gates; 100 yr/s from Age III; Age III skips +10/+25/+50/+100, Age IV +25/+50/+100/+250.
+- **Assumptions:** aerosol warming beyond about +30-35°C is extrapolated; the straight-line pressure limit; 4% of the water liquid under ice at −30°C, growing with the square of further warming; life recycles CO2 through the mineral reservoirs and draws CO2 down gradually between 2 and 9 kPa of O2; Aerogel cover population and project costs and build times.
+- **Saves:** older saves keep their planet and Age, turn a Solar-sail fleet or second Nanorod loft into aerosol expansions, cap temperature at the pressure limit, remap the ladder and restart the Age clock.
+
 ### Still to build
 - A custom Oxygen Works visual, an ammonia import project, and updating the older automated tests that still expect the old planet meters.
 

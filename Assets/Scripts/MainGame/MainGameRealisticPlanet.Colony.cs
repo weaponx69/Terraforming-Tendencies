@@ -35,6 +35,7 @@ namespace GameDevTV.RTS.MainGame
                 Next("rS", s.soil, SoilLadder);
                 Next("rM", s.microbes, MicrobeLadder);
                 Next("rD", s.diatoms, DiatomLadder);
+                Next("rL", s.lichen, LichenLadder);
                 int domes = c.Built(MainGamePlanetProject.OxygenDome);
                 if (domes > p.DomesFilled) into.Add(new MainGameLongStepThreshold { Key = "rDome", Value = s.domeFill, Target = p.DomesFilled + 1 });
                 // CO2 falls, so it is tracked negated.
@@ -42,14 +43,15 @@ namespace GameDevTV.RTS.MainGame
                     into.Add(new MainGameLongStepThreshold { Key = "rCO2", Value = -s.co2, Target = -MainGameRealisticPlanetData.WinCo2Max });
             }
 
-            static readonly double[] TempLadder = { -30, -20, -10, -5 };
+            static readonly double[] TempLadder = { -33, -31, -25, -20, -15, -10, -5 };
             static readonly double[] PressureLadder = { MainGameRealisticPlanetData.AgeTwoPressure, MainGameRealisticPlanetData.ArmstrongPa, MainGameRealisticPlanetData.RadiationSafePa };
-            static readonly double[] O2Ladder = { 100, 1000, 2000, 5000, 6000, 8000, 10000 };
+            static readonly double[] O2Ladder = { 800, 1000, 2000, 3000, 5000, 6000, 8000, 10000 };
             static readonly double[] WaterLadder = { 0.001, 0.1, 1, 2, 3, 5 };
             static readonly double[] PlantLadder = { 0.01, 5, 15, 30, 50, 70 };
             static readonly double[] SoilLadder = { 0.01, 70 };
             static readonly double[] MicrobeLadder = { 5, 10, 20 };
             static readonly double[] DiatomLadder = { 10 };
+            static readonly double[] LichenLadder = { 10 };
         }
 
         MainGameRealisticPlanetInputs RealisticPlanetInputs()
@@ -71,7 +73,7 @@ namespace GameDevTV.RTS.MainGame
                 LichenSeeded = LichenSeeded,
                 PlantsSeeded = PlantsSeeded,
                 Shield = MagneticShieldOnline,
-                SailFleets = Built(MainGamePlanetProject.SolarSailFleet),
+                AerosolExpansions = Built(MainGamePlanetProject.AerosolExpansion),
                 DiatomsSeeded = DiatomsSeeded,
                 Domes = Built(MainGamePlanetProject.OxygenDome),
             };
@@ -139,6 +141,7 @@ namespace GameDevTV.RTS.MainGame
                     // A save from an earlier model or Age plan: keep its planet, restart the Age clock on the new deadlines.
                     realisticPlanet.S.agePlan = MainGameRealisticPlanetData.AgePlan;
                     if (upgrade) CreditMigratedDiatoms();
+                    MigrateToAerosolPath();
                     if (cardFlow != null) cardFlow.ageEventEra = 0;
                     MirrorRealisticPlanet();
                     RemapRealisticLadder(snap.terraformGoalKey);
@@ -151,6 +154,7 @@ namespace GameDevTV.RTS.MainGame
                 if (MainGameRealisticPlanetData.Enabled)
                 {
                     CreditMigratedDiatoms();
+                    MigrateToAerosolPath();
                     // An older save starts the new ladder and Age clock from where it stands.
                     MirrorRealisticPlanet();
                     if (TerraformChapterActive && !LivingPlanetWon)
@@ -176,14 +180,45 @@ namespace GameDevTV.RTS.MainGame
             if (MicrobesSeeded) realisticPlanet.S.microbes = Math.Max(realisticPlanet.S.microbes, MainGameRealisticPlanetData.DiatomMinMicrobes);
         }
 
+        /// <summary>HGW-409 stage 11: the Solar-sail fleet and a second Nanorod loft become aerosol expansions.</summary>
+        void MigrateToAerosolPath()
+        {
+            int sail = (int)MainGamePlanetProject.SolarSailFleet, nano = (int)MainGamePlanetProject.NanorodLoft, aer = (int)MainGamePlanetProject.AerosolExpansion;
+            int extra = projectsBuilt[sail] > 0 ? 2 : 0;
+            projectsBuilt[sail] = 0;
+            if (projectsBuilt[nano] > 1) { extra += projectsBuilt[nano] - 1; projectsBuilt[nano] = 1; }
+            for (int j = worksJobs.Count - 1; j >= 0; j--)
+            {
+                var job = worksJobs[j];
+                if (job.Project == MainGamePlanetProject.SolarSailFleet) { extra += 2; worksJobs.RemoveAt(j); }
+                else if (job.Project == MainGamePlanetProject.NanorodLoft && projectsBuilt[nano] > 0) { extra++; worksJobs.RemoveAt(j); }
+            }
+            if (extra > 0)
+            {
+                projectsBuilt[nano] = Math.Max(1, projectsBuilt[nano]);
+                worksJobs.RemoveAll(j => j.Project == MainGamePlanetProject.NanorodLoft);
+                projectsBuilt[aer] = Math.Min(MainGameRealisticPlanetData.AerosolExpansionMax, projectsBuilt[aer] + extra);
+            }
+            var s = realisticPlanet.S;
+            s.sailK = 0;
+            s.nanorodLoad = Math.Max(s.nanorodLoad, Math.Min(MainGameRealisticPlanet.AerosolCapacity(RealisticPlanetInputs()),
+                MainGameRealisticPlanetData.NanorodLoadFor(realisticPlanet.Ceiling - MainGameRealisticPlanetData.BaseTemperature)));
+            s.temperature = Math.Min(s.temperature, realisticPlanet.Ceiling);
+            if (PlantsSeeded)
+            {
+                projectsBuilt[(int)MainGamePlanetProject.SeedLichen] = Math.Max(1, projectsBuilt[(int)MainGamePlanetProject.SeedLichen]);
+                s.lichen = Math.Max(s.lichen, MainGameRealisticPlanetData.PlantMinLichen);
+            }
+        }
+
         void RemapRealisticLadder(string oldKey)
         {
             if (!TerraformChapterActive || LivingPlanetWon) return;
             int k = 0;
             int mining = MainGameWorksData.GoalIndex("mining");
             int polar = MainGameWorksData.GoalIndex("polar");
-            bool pastMining = !string.IsNullOrEmpty(oldKey) && oldKey != "warming" && oldKey != "polar" && oldKey != "mining";
-            bool pastPolar = !string.IsNullOrEmpty(oldKey) && oldKey != "warming" && oldKey != "polar";
+            bool pastMining = !string.IsNullOrEmpty(oldKey) && oldKey != "thaw" && oldKey != "warming" && oldKey != "polar" && oldKey != "mining";
+            bool pastPolar = !string.IsNullOrEmpty(oldKey) && oldKey != "thaw" && oldKey != "warming" && oldKey != "polar" && oldKey != "mining";
             while (k < MainGameWorksData.Goals.Length - 1 && (GoalMet(k) || (k == mining && pastMining) || (k == polar && pastPolar))) k++;
             TerraformMilestone = k;
         }

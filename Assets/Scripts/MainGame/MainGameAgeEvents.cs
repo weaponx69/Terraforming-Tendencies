@@ -72,12 +72,12 @@ namespace GameDevTV.RTS.MainGame
                             + 0.4 * Share(s.diatoms, 0.0, MainGameRealisticPlanetData.AgeTwoDiatoms)
                             + (PolarReleaseRunning ? 0.1 : 0.0);
                     case MarsEra.AtmosphericDawn:
-                        return 0.4 * Share(s.o2, 0.0, MainGameRealisticPlanetData.PlantMinO2)
-                            + 0.2 * Share(s.soil, 0.0, MainGameRealisticPlanetData.AgeThreeSoil)
-                            + 0.4 * Share(s.plants, 0.0, MainGameRealisticPlanetData.AgeThreePlants);
+                        return 0.7 * Share(s.o2, 0.0, MainGameRealisticPlanetData.LichenMinO2)
+                            + 0.1 * Share(s.soil, 0.0, MainGameRealisticPlanetData.AgeThreeSoil)
+                            + 0.2 * Share(s.lichen, 0.0, MainGameRealisticPlanetData.AgeThreeLichen);
                     case MarsEra.GreenFrontier:
-                        return 0.8 * Share(s.o2, 200.0, MainGameRealisticPlanetData.AgeFourO2)
-                            + 0.2 * Share(s.plants, MainGameRealisticPlanetData.AgeThreePlants, MainGameRealisticPlanetData.AgeFourPlants);
+                        return 0.8 * Share(s.o2, MainGameRealisticPlanetData.LichenMinO2, MainGameRealisticPlanetData.AgeFourO2)
+                            + 0.2 * Share(s.plants, 0.0, MainGameRealisticPlanetData.AgeFourPlants);
                     default: return Share(s.o2, MainGameRealisticPlanetData.AgeFourO2, MainGameRealisticPlanetData.WinO2);
                 }
             }

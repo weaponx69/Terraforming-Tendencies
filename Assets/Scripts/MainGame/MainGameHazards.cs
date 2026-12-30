@@ -224,6 +224,8 @@ namespace GameDevTV.RTS.MainGame
                 MainGamePlanetProject.SolarSailFleet => (MainGameHazard.EquipmentBreakdown, 0.15f),
                 MainGamePlanetProject.OxygenDome => (MainGameHazard.EquipmentBreakdown, 0.10f),
                 MainGamePlanetProject.GhgExpansion => (MainGameHazard.PressureBlowout, 0.15f),
+                MainGamePlanetProject.AerosolExpansion => (MainGameHazard.EquipmentBreakdown, 0.15f),
+                MainGamePlanetProject.AerogelCover => (MainGameHazard.EquipmentBreakdown, 0.10f),
                 _ => (MainGameHazard.CropWilt, 0.10f) // seeding microbes, lichen, plants: greenhouse contamination
             };
             return new MainGameCardRisk { Category = MainGameRiskCategory.Project, Hazard = h, Chance = c, Strong = true };

@@ -857,19 +857,19 @@ namespace GameDevTV.RTS.UI
                 switch (c.CurrentEra)
                 {
                     case MarsEra.IndustrialOutposts:
-                        m.Phases[0] = "Seed Microbes"; m.Phases[1] = "Diatoms & Polar CO2"; m.Phases[2] = "Grow the Colony";
+                        m.Phases[0] = "Seed Microbes"; m.Phases[1] = "Algae & Polar CO2"; m.Phases[2] = "Grow the Colony";
                         m.PhaseDone[0] = c.MicrobesSeeded;
                         m.PhaseDone[1] = c.AgeTwoLifeMet && c.PolarReleaseRunning;
                         m.PhaseDone[2] = c.PlanetaryPopulation >= MainGameEraData.EraMinPopulation(MarsEra.AtmosphericDawn);
                         break;
                     case MarsEra.AtmosphericDawn:
-                        m.Phases[0] = "Prepare Plants"; m.Phases[1] = "Spread Plants"; m.Phases[2] = "Grow Population";
-                        m.PhaseDone[0] = c.PlantsSeeded;
-                        m.PhaseDone[1] = c.AgeThreePlantsMet;
+                        m.Phases[0] = "Build Oxygen"; m.Phases[1] = "Lichen & Moss"; m.Phases[2] = "Grow Population";
+                        m.PhaseDone[0] = r.S.o2 >= MainGameRealisticPlanetData.LichenMinO2 || c.LichenSeeded;
+                        m.PhaseDone[1] = c.AgeThreeLichenMet;
                         m.PhaseDone[2] = c.PlanetaryPopulation >= MainGameEraData.EraMinPopulation(MarsEra.GreenFrontier);
                         break;
                     case MarsEra.GreenFrontier:
-                        m.Phases[0] = "Plants 50%"; m.Phases[1] = "Oxygen 2 kPa"; m.Phases[2] = "Grow Population";
+                        m.Phases[0] = "Plants 50%"; m.Phases[1] = "Oxygen 3 kPa"; m.Phases[2] = "Grow Population";
                         m.PhaseDone[0] = r.S.plants >= MainGameRealisticPlanetData.AgeFourPlants;
                         m.PhaseDone[1] = r.S.o2 >= MainGameRealisticPlanetData.AgeFourO2;
                         m.PhaseDone[2] = c.PlanetaryPopulation >= MainGameEraData.EraMinPopulation(MarsEra.LivingWorld);

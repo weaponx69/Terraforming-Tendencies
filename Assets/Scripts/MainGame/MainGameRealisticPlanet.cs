@@ -37,14 +37,19 @@ namespace GameDevTV.RTS.MainGame
 
         // 1.2 Nanorods
         public const double NanorodFirstK = 30.0;
-        public const double NanorodSecondK = 8.0;
-        public const int NanorodMax = 2;
+        /// <summary>HGW-409 stage 11: one Nanorod loft; later warming comes from expanded aerosol capacity.</summary>
+        public const int NanorodMax = 1;
         public const double NanorodLifetimeYears = 10.0;
+        /// <summary>Assumption: each expansion of nanorod or graphene particle capacity adds 10°C. Warming past about +30-35°C is extrapolated beyond the studied range.</summary>
+        public const double AerosolExpansionK = 10.0;
+        public const int AerosolExpansionMax = 3;
+        public const int AerosolMax = NanorodMax + AerosolExpansionMax;
 
-        // Solar-sail fleet (Handmer 2024)
-        public const double SailFleetK = 30.0;
-        public const int SailFleetMax = 1;
-        public const double SailResponseYears = 5.0;
+        // Allowed temperature follows air pressure, because thicker air keeps daytime water from boiling off (Braude et al. 2026).
+        /// <summary>Assumption: −29.5°C up to 1,200 Pa, rising in a straight line to −4.5°C at 10 kPa.</summary>
+        public const double AllowedStartC = -29.5;
+        public const double AllowedStartPa = 1200.0;
+        public const double AllowedFullPa = 10000.0;
 
         // 1.3 Mirrors
         public const double MirrorK = 0.09;
@@ -84,9 +89,11 @@ namespace GameDevTV.RTS.MainGame
         public const double TriplePointPa = 611.0;
         public const double ArmstrongPa = 6300.0;
         public const double MeltPerYear = 0.1;
-        /// <summary>+30 K starts melting ice into ice-covered lakes and brines.</summary>
-        public const double MeltStartC = -30.0;
+        /// <summary>Ice-covered lakes and brines begin to form as Mars nears −30°C.</summary>
+        public const double MeltStartC = -33.0;
         public const double MeltFullC = -5.0;
+        /// <summary>Assumption: 4% of the water is liquid under ice at −30°C (about 1.7% cover).</summary>
+        public const double LakeShare = 0.04;
         /// <summary>Warned as soon as meltwater stands, since the thaw now comes in Age I.</summary>
         public const double FloodWarnCover = 0.1;
         public const double FloodCover = 2.0;
@@ -105,10 +112,21 @@ namespace GameDevTV.RTS.MainGame
         public const double MicrobeGrowth = 0.25, MicrobeCap = 70.0;
         public const double DiatomGrowth = 0.20, DiatomCap = 60.0, DiatomMinMicrobes = 5.0;
         public const double LichenGrowth = 0.15, LichenCap = 40.0, LichenMinMicrobes = 10.0;
-        public const double PlantGrowth = 0.10, PlantCap = 80.0, PlantMinDiatoms = 10.0;
-        public const double PlantMinO2 = 100.0;
-        /// <summary>Warming of about +30 K enables scalable outdoor plants.</summary>
-        public const double PlantMinC = -20.0;
+        /// <summary>Braude et al. 2026, Table S1: lichen needs about 800 Pa of O2.</summary>
+        public const double LichenMinO2 = 800.0;
+        public const double PlantGrowth = 0.10, PlantCap = 80.0, PlantMinDiatoms = 10.0, PlantMinLichen = 10.0;
+        /// <summary>Braude et al. 2026, Table S1: hardy flowering plants need about 2 kPa of O2.</summary>
+        public const double PlantMinO2 = 2000.0;
+        /// <summary>Warming of about +30 K enables outdoor plants once oxygen allows.</summary>
+        public const double PlantMinC = -31.0;
+        /// <summary>Braude et al. 2026: crops and forests need about 6 kPa of O2.</summary>
+        public const double CropMinO2 = 6000.0;
+        /// <summary>Temperature at which camp farmland yields more.</summary>
+        public const double CropC = -20.0;
+
+        // Aerogel covers (Wordsworth et al. 2019): local warming only.
+        /// <summary>Assumption: each camp's aerogel-covered farms support 2,000 more people.</summary>
+        public const double AerogelPopulation = 2000.0;
 
         // 1.11 Oxygen
         public const double BioO2PerYear = 2.2;
@@ -116,6 +134,9 @@ namespace GameDevTV.RTS.MainGame
         /// <summary>Net photosynthesis stops near the CO2 compensation point (about 5-10 Pa for C3 plants).</summary>
         public const double Co2CompensationPa = 10.0;
         public const double Co2RecycleFloorPa = 100.0;
+        /// <summary>Assumption: life recycles CO2 through the mineral reservoirs so the air thickens, and draws CO2 down gradually between 2 and 9 kPa of O2.</summary>
+        public const double Co2DrawdownO2 = 2000.0;
+        public const double Co2DrawdownEndO2 = 9000.0;
         /// <summary>Managed ceiling on biological O2 to limit fire risk.</summary>
         public const double BioO2CeilingPa = 11000.0;
         /// <summary>Uncertain electron acceptors, in Pa of O2.</summary>
@@ -141,17 +162,17 @@ namespace GameDevTV.RTS.MainGame
         public const double WinWater = 5.0;
         public const double WinPlants = 70.0;
         public const double WinSoil = 70.0;
-        /// <summary>Age I is the main warm-up: 50 of the 55 degrees to the end-state climate.</summary>
-        public const double AgeOneTemperature = -10.0;
+        /// <summary>Age I warms Mars about 30°C, enough for pioneer life.</summary>
+        public const double AgeOneTemperature = -31.0;
         /// <summary>Polar CO2 reference pressure, used by optional projects.</summary>
         public const double AgeTwoPressure = 1200.0;
         public const double AgeTwoMicrobes = 20.0;
         public const double AgeTwoDiatoms = 10.0;
-        public const double AgeThreePlants = 15.0;
+        public const double AgeThreeLichen = 10.0;
         public const double AgeThreeSoil = 70.0;
         /// <summary>Version of the Age plan a save was made under.</summary>
-        public const int AgePlan = 1;
-        public const double AgeFourO2 = 2000.0;
+        public const int AgePlan = 2;
+        public const double AgeFourO2 = 3000.0;
         public const double AgeFourPlants = 50.0;
         public const double RadiationSafePa = 10000.0;
         /// <summary>Past the Armstrong limit body fluids no longer boil, so a light counter-pressure suit with a pressure-breathing oxygen mask replaces the full EVA suit.</summary>
@@ -164,13 +185,13 @@ namespace GameDevTV.RTS.MainGame
         /// <summary>Share of an Age's allotted time left when each deadline warning fires.</summary>
         public static readonly double[] DeadlineWarnShares = { 0.30, 0.10, 0.02 };
 
-        /// <summary>Deadlines in years from the start of each Age. Reference path: about 40, 30, 75, 815 and 3,640 years; the rest is room for population and setup.</summary>
-        public static readonly double[] AgeDeadlineYears = { 200, 200, 250, 1500, 5500 };
+        /// <summary>Deadlines in years from the start of each Age. Reference path: about 50, 20, 480, 1,090 and 3,180 years; the rest is room for population and setup.</summary>
+        public static readonly double[] AgeDeadlineYears = { 200, 200, 1000, 2000, 5500 };
 
         // 1.12 Build times in years, for the integration stage.
         public const double BuildGhg = 5, BuildRemoteRig = 5, BuildNanorod = 10, BuildMirror = 25, BuildPolar = 5,
             BuildImport = 30, BuildShield = 20, BuildCables = 40, BuildMicrobes = 2, BuildLichen = 3, BuildPlants = 5,
-            BuildLevee = 5, BuildHigherGround = 5, BuildBake = 5, BuildPermafrost = 10, BuildSoil = 3, BuildOxygenWorks = 20, BuildSailFleet = 25, BuildDiatoms = 3, BuildDome = 5;
+            BuildLevee = 5, BuildHigherGround = 5, BuildBake = 5, BuildPermafrost = 10, BuildSoil = 3, BuildOxygenWorks = 20, BuildSailFleet = 25, BuildDiatoms = 3, BuildDome = 5, BuildAerosol = 10, BuildAerogel = 3;
 
         /// <summary>Internal integration step. Calls are cut on multiples of this, so short and long calls follow the same path.</summary>
         public const double StepYears = 0.25;
@@ -178,7 +199,13 @@ namespace GameDevTV.RTS.MainGame
         public static double C3F8Warming(double pa) => pa <= 0 ? 0 : C3F8WarmingAt1Pa * Math.Pow(Math.Min(pa, C3F8CapPa), C3F8Exponent);
         public static double C3F8ForWarming(double k) => k <= 0 ? 0 : Math.Min(C3F8CapPa, Math.Pow(k / C3F8WarmingAt1Pa, 1.0 / C3F8Exponent));
         public static double NanorodWarming(double load) =>
-            load <= 0 ? 0 : NanorodFirstK * Math.Min(load, 1.0) + NanorodSecondK * Math.Clamp(load - 1.0, 0.0, 1.0);
+            load <= 0 ? 0 : NanorodFirstK * Math.Min(load, 1.0) + AerosolExpansionK * Math.Clamp(load - 1.0, 0.0, AerosolExpansionMax);
+        public static double NanorodLoadFor(double k) =>
+            k <= 0 ? 0 : k <= NanorodFirstK ? k / NanorodFirstK : Math.Min(AerosolMax, 1.0 + (k - NanorodFirstK) / AerosolExpansionK);
+        public static double AllowedC(double pa) =>
+            AllowedStartC + (DefaultThermostatC - AllowedStartC) * Math.Clamp((pa - AllowedStartPa) / (AllowedFullPa - AllowedStartPa), 0.0, 1.0);
+        public static double PressureFor(double c) =>
+            AllowedStartPa + (AllowedFullPa - AllowedStartPa) * Math.Clamp((c - AllowedStartC) / (DefaultThermostatC - AllowedStartC), 0.0, 1.0);
         /// <summary>McKay &amp; Davis, measured from today's CO2 so the start is exactly -60°C.</summary>
         public static double Co2Warming(double pa) => Co2GreenhouseK * (Math.Sqrt(Math.Max(0, pa) / 1e5) - Math.Sqrt(StartCo2 / 1e5));
         /// <summary>Logistic spread toward cap, starting from the seed cover.</summary>
@@ -188,7 +215,13 @@ namespace GameDevTV.RTS.MainGame
             x = Math.Max(x, Math.Min(SeedCover, cap));
             return cap / (1.0 + (cap / x - 1.0) * Math.Exp(-r * dt));
         }
-        public static double LiquidShare(double c) => Math.Clamp((c - MeltStartC) / (MeltFullC - MeltStartC), 0.0, 1.0);
+        public static double LiquidShare(double c)
+        {
+            if (c <= MeltStartC) return 0;
+            if (c < -30.0) return LakeShare * (c - MeltStartC) / (-30.0 - MeltStartC);
+            double x = Math.Min(1.0, (c + 30.0) / (MeltFullC + 30.0));
+            return LakeShare + (1.0 - LakeShare) * x * x;
+        }
         public static double Cover(double gel) => gel <= 0 ? 0 : CoverPerRootGel * Math.Sqrt(gel);
         public static double GelForCover(double cover) { double r = Math.Max(0, cover) / CoverPerRootGel; return r * r; }
         public static double PolarYears(int stations, int mirrors)
@@ -216,7 +249,7 @@ namespace GameDevTV.RTS.MainGame
         public bool LichenSeeded;
         public bool PlantsSeeded;
         public bool Shield;
-        public int SailFleets;
+        public int AerosolExpansions;
         public bool DiatomsSeeded;
         public int Domes;
     }
@@ -311,12 +344,12 @@ namespace GameDevTV.RTS.MainGame
         public bool LiquidWaterPossible => S.temperature >= MainGameRealisticPlanetData.MeltStartC && Pressure >= MainGameRealisticPlanetData.TriplePointPa;
         public bool WaterStands => LiquidWaterPossible && S.water > 0;
         public bool CanSeedMicrobes => WaterStands;
-        public bool CanSeedLichen => WaterStands && S.microbes >= MainGameRealisticPlanetData.LichenMinMicrobes;
+        public bool CanSeedLichen => WaterStands && S.microbes >= MainGameRealisticPlanetData.LichenMinMicrobes && S.o2 >= MainGameRealisticPlanetData.LichenMinO2;
         public bool CanSeedDiatoms => WaterStands && S.microbes >= MainGameRealisticPlanetData.DiatomMinMicrobes;
         public int DomesFilled => (int)Math.Floor(S.domeFill + 1e-9);
         /// <summary>O2 still held in the uncertain mineral reservoirs.</summary>
         public double ReservoirO2 => S.carbonateLeft + S.ironLeft + S.sulfateLeft;
-        public bool CanSeedPlants => WaterStands && S.temperature >= MainGameRealisticPlanetData.PlantMinC && S.o2 >= MainGameRealisticPlanetData.PlantMinO2 && S.diatoms >= MainGameRealisticPlanetData.PlantMinDiatoms && S.soil > 0;
+        public bool CanSeedPlants => WaterStands && S.temperature >= MainGameRealisticPlanetData.PlantMinC && S.o2 >= MainGameRealisticPlanetData.PlantMinO2 && S.diatoms >= MainGameRealisticPlanetData.PlantMinDiatoms && S.lichen >= MainGameRealisticPlanetData.PlantMinLichen && S.soil > 0;
         public double Biosphere => Math.Min(1.0, (MainGameRealisticPlanetData.MicrobeWeight * S.microbes
             + MainGameRealisticPlanetData.DiatomWeight * S.diatoms + MainGameRealisticPlanetData.LichenWeight * S.lichen + MainGameRealisticPlanetData.PlantWeight * S.plants)
             / MainGameRealisticPlanetData.BiosphereFull);
@@ -325,24 +358,26 @@ namespace GameDevTV.RTS.MainGame
             && WaterCover >= MainGameRealisticPlanetData.WinWater && S.plants >= MainGameRealisticPlanetData.WinPlants
             && S.soil >= MainGameRealisticPlanetData.WinSoil;
 
-        public double Equilibrium(int mirrors) => MainGameRealisticPlanetData.BaseTemperature
+        /// <summary>Warmest climate the current air pressure allows.</summary>
+        public double Ceiling => Math.Min(S.thermostatC, MainGameRealisticPlanetData.AllowedC(Pressure));
+
+        public double Equilibrium(int mirrors) => Math.Min(Ceiling, MainGameRealisticPlanetData.BaseTemperature
             + MainGameRealisticPlanetData.C3F8Warming(C3F8Pa)
             + MainGameRealisticPlanetData.NanorodWarming(S.nanorodLoad)
             + MainGameRealisticPlanetData.MirrorK * Math.Max(0, mirrors)
-            + MainGameRealisticPlanetData.Co2Warming(S.co2)
-            + S.sailK;
+            + MainGameRealisticPlanetData.Co2Warming(S.co2));
 
-        public static double SailCapacity(in MainGameRealisticPlanetInputs i) => MainGameRealisticPlanetData.SailFleetK * Math.Clamp(i.SailFleets, 0, MainGameRealisticPlanetData.SailFleetMax);
+        public static int AerosolCapacity(in MainGameRealisticPlanetInputs i) => i.NanorodLofts <= 0 ? 0
+            : Math.Clamp(i.NanorodLofts, 0, MainGameRealisticPlanetData.NanorodMax) + Math.Clamp(i.AerosolExpansions, 0, MainGameRealisticPlanetData.AerosolExpansionMax);
 
-        /// <summary>C3F8 the thermostat allows, counting the lofts at their settled loading.</summary>
+        /// <summary>C3F8 the thermostat allows, counting the aerosols at their full capacity.</summary>
         public double C3F8Limit(in MainGameRealisticPlanetInputs i)
         {
             double others = MainGameRealisticPlanetData.BaseTemperature
-                + MainGameRealisticPlanetData.NanorodWarming(Math.Clamp(i.NanorodLofts, 0, MainGameRealisticPlanetData.NanorodMax))
+                + MainGameRealisticPlanetData.NanorodWarming(AerosolCapacity(i))
                 + MainGameRealisticPlanetData.MirrorK * Math.Max(0, i.Mirrors)
                 + MainGameRealisticPlanetData.Co2Warming(S.co2);
-            others += SailCapacity(i);
-            return MainGameRealisticPlanetData.C3F8ForWarming(S.thermostatC - others);
+            return MainGameRealisticPlanetData.C3F8ForWarming(Ceiling - others);
         }
 
         public void Advance(double years, in MainGameRealisticPlanetInputs inputs)
@@ -376,7 +411,10 @@ namespace GameDevTV.RTS.MainGame
             }
 
             // Nanorod loading.
-            double lofts = Math.Clamp(i.NanorodLofts, 0, MainGameRealisticPlanetData.NanorodMax);
+            // Aerosols are released only as far as the air pressure allows.
+            double baseT = MainGameRealisticPlanetData.BaseTemperature + MainGameRealisticPlanetData.C3F8Warming(C3F8Pa)
+                + MainGameRealisticPlanetData.MirrorK * mirrors + MainGameRealisticPlanetData.Co2Warming(s.co2);
+            double lofts = Math.Min(AerosolCapacity(i), MainGameRealisticPlanetData.NanorodLoadFor(Ceiling - baseT + 0.25));
             s.nanorodLoad = lofts + (s.nanorodLoad - lofts) * Math.Exp(-dt / MainGameRealisticPlanetData.NanorodLifetimeYears);
 
             // CO2 release.
@@ -430,10 +468,7 @@ namespace GameDevTV.RTS.MainGame
                 s.co2 *= keep; s.n2 *= keep; s.o2 *= keep; s.ar *= keep;
             }
 
-            // Solar sails fill the gap up to the thermostat.
-            double sailCap = SailCapacity(i);
-            double sailWant = Math.Min(sailCap, Math.Max(0, s.thermostatC - (Equilibrium(mirrors) - s.sailK)));
-            s.sailK = sailWant + (s.sailK - sailWant) * Math.Exp(-dt / MainGameRealisticPlanetData.SailResponseYears);
+            s.sailK = 0;
 
             // Thermal response.
             double eq = Equilibrium(mirrors);
@@ -502,7 +537,7 @@ namespace GameDevTV.RTS.MainGame
                 s.o2 += c / 100.0 * MainGameRealisticPlanetData.PerchlorateO2;
             }
 
-            if (i.PlantsSeeded && s.temperature >= MainGameRealisticPlanetData.PlantMinC && s.o2 >= MainGameRealisticPlanetData.PlantMinO2 && s.diatoms >= MainGameRealisticPlanetData.PlantMinDiatoms)
+            if (i.PlantsSeeded && s.temperature >= MainGameRealisticPlanetData.PlantMinC && s.diatoms >= MainGameRealisticPlanetData.PlantMinDiatoms)
                 s.plants = MainGameRealisticPlanetData.Spread(s.plants, MainGameRealisticPlanetData.PlantGrowth, Math.Min(MainGameRealisticPlanetData.PlantCap, s.soil), dt);
 
             double bio = 0.5 * (bio0 + Biosphere);
@@ -530,7 +565,13 @@ namespace GameDevTV.RTS.MainGame
                 if (x <= 0) return;
                 pool -= x; s.o2 += x; want -= x;
             }
-            FromCarbon(ref s.co2, MainGameRealisticPlanetData.Co2RecycleFloorPa);
+            double floor = MainGameRealisticPlanetData.Co2RecycleFloorPa;
+            if (ReservoirO2 > 0)
+            {
+                double left = Math.Clamp((MainGameRealisticPlanetData.Co2DrawdownEndO2 - s.o2) / (MainGameRealisticPlanetData.Co2DrawdownEndO2 - MainGameRealisticPlanetData.Co2DrawdownO2), 0.0, 1.0);
+                floor += left * (MainGameRealisticPlanetData.StartCo2 + MainGameRealisticPlanetData.PolarCo2 + MainGameRealisticPlanetData.RegolithCo2 - floor);
+            }
+            FromCarbon(ref s.co2, floor);
             if (want > 0) FromCarbon(ref s.carbonateLeft, 0);
             if (want > 0) FromMineral(ref s.ironLeft);
             if (want > 0) FromMineral(ref s.sulfateLeft);
@@ -559,6 +600,7 @@ namespace GameDevTV.RTS.MainGame
                 : Math.Clamp(oldTemp, MainGameRealisticPlanetData.BaseTemperature, MainGameRealisticPlanetData.DefaultThermostatC);
             s.temperature = temp;
             s.nanorodLoad = Math.Clamp(lofts, 0, MainGameRealisticPlanetData.NanorodMax);
+            temp = Math.Min(temp, p.Ceiling);
             double rest = temp - p.Equilibrium(mirrors);
             s.c3f8Kg = MainGameRealisticPlanetData.C3F8ForWarming(rest) * MainGameRealisticPlanetData.C3F8KgPerPa;
             s.temperature = Math.Min(temp, p.Equilibrium(mirrors));

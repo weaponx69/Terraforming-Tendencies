@@ -43,7 +43,11 @@ namespace GameDevTV.RTS.MainGame
         SeedDiatoms,
         OxygenDome,
         /// <summary>HGW-409: adds a batch of Greenhouse-Gas Factory units to an existing factory or remote rig.</summary>
-        GhgExpansion
+        GhgExpansion,
+        /// <summary>HGW-409 stage 11: more nanorod or graphene particle capacity.</summary>
+        AerosolExpansion,
+        /// <summary>HGW-409 stage 11: local aerogel cover for farms (Wordsworth et al. 2019).</summary>
+        AerogelCover
     }
 
     /// <summary>
@@ -112,7 +116,7 @@ namespace GameDevTV.RTS.MainGame
         public const float PolarReleaseSkipPerStation = PolarReleasePerStationPerYear * 10f;
         public static float PolarReleaseMinTemperature => MainGameRealisticPlanetData.Enabled ? (float)MainGameRealisticPlanetData.PolarMinC : -55f;
         /// <summary>Planet temperature at which outdoor crops grow.</summary>
-        public static float PlantSafeC => MainGameRealisticPlanetData.Enabled ? (float)MainGameRealisticPlanetData.PlantMinC : 5f;
+        public static float PlantSafeC => MainGameRealisticPlanetData.Enabled ? (float)MainGameRealisticPlanetData.CropC : 5f;
         public const int PolarStationsPerCamp = 2;
         public const float MirrorPolarBoost = 0.5f;
 
@@ -321,7 +325,7 @@ namespace GameDevTV.RTS.MainGame
             "air75", "water20", "pop36", "oxygen5", "plants30", "temp15", "air100", "water30", "plants50", "pop48", "oxygen10",
             "water40", "plants70", "living"
         };
-        public static int LadderVersion => MainGameRealisticPlanetData.Enabled ? 6 : 3;
+        public static int LadderVersion => MainGameRealisticPlanetData.Enabled ? 7 : 3;
 
         public static int GoalIndex(string key)
         {
@@ -914,7 +918,7 @@ namespace GameDevTV.RTS.MainGame
     /// </summary>
     public sealed partial class MainGameColony
     {
-        readonly int[] projectsBuilt = new int[(int)MainGamePlanetProject.GhgExpansion + 1];
+        readonly int[] projectsBuilt = new int[(int)MainGamePlanetProject.AerogelCover + 1];
         readonly List<MainGameWorksJob> worksJobs = new();
         readonly Dictionary<string, int> junctureYears = new();
 
@@ -1094,7 +1098,7 @@ namespace GameDevTV.RTS.MainGame
         public static string GhgFactoryCardText() => MainGameRealisticPlanetData.Enabled
             ? $"<b>Greenhouse-Gas Factory</b>\nCosts <b>{MainGameData.GhgFactoryMineralCost} Materials</b>, {MainGameData.BuildTimeText(MainGameBuildingId.GhgFactory)}.\n"
               + $"Draws <b>{MainGameData.GhgFactoryPowerKw} kW</b> for local control. Max {MainGameWorksData.GreenhouseFactoryMax} at Landing Basin (deploy Remote Warming Rigs to outposts from Plan (G)).\n"
-              + "Each powered factory runs a <b>1 GW</b> complex making <b>1 Mt of C3F8 a year</b>. This is the slow, fluorine-limited way to warm Mars. Expand GHG factories in PROJECTS adds 5 more units at a time."
+              + "Each powered factory runs a <b>1 GW</b> complex making <b>1 Mt of C3F8 a year</b>. Optional and slow: Mars has too little fluorine to warm the whole planet this way. Expand GHG factories in PROJECTS adds 5 more units at a time."
             : $"<b>Greenhouse-Gas Factory</b>\nCosts <b>{MainGameData.GhgFactoryMineralCost} Materials</b>, {MainGameData.BuildTimeText(MainGameBuildingId.GhgFactory)}.\n"
             + $"Draws <b>{MainGameData.GhgFactoryPowerKw} kW</b> power. Max {MainGameWorksData.GreenhouseFactoryMax} per camp (Landing Basin only; deploy Remote Warming Rigs to outposts from Plan (G)).\n"
             + $"Each powered factory adds <b>+{MainGameWorksData.GreenhouseFactoryHeat:0}°C</b> to Mars's warming target.";
@@ -1524,7 +1528,7 @@ namespace GameDevTV.RTS.MainGame
             p == MainGamePlanetProject.OrbitalMirror
             || p == MainGamePlanetProject.CometImport
             || p == MainGamePlanetProject.MagneticShield
-            || p == MainGamePlanetProject.EquatorialCables; // HGW-409 stage 10: the Solar-sail fleet is launched from Earth
+            || p == MainGamePlanetProject.EquatorialCables;
 
         bool bigStructureGateWaived;
 
@@ -1562,7 +1566,8 @@ namespace GameDevTV.RTS.MainGame
             MainGamePlanetProject.SeedMicrobes => MainGameResearchId.MicrobeSeeding,
             MainGamePlanetProject.SeedLichen => MainGameResearchId.MicrobeSeeding,
             MainGamePlanetProject.SeedPlants => MainGameResearchId.OutdoorCrops,
-            MainGamePlanetProject.SolarSailFleet => MainGameResearchId.SolarSails,
+            MainGamePlanetProject.AerosolExpansion => MainGameResearchId.NanorodAerosols,
+            MainGamePlanetProject.AerogelCover => MainGameResearchId.MicrobeSeeding,
             MainGamePlanetProject.SeedDiatoms => MainGameResearchId.MicrobeSeeding,
             MainGamePlanetProject.OxygenDome => MainGameResearchId.MicrobeSeeding,
             MainGamePlanetProject.GhgExpansion => MainGameResearchId.GreenhouseGasFactories,
@@ -1583,7 +1588,7 @@ namespace GameDevTV.RTS.MainGame
             // HGW-407 pass 5: name the research the player can start now (Sabatier Fuel comes before Greenhouse Gas Factories).
             if (req == MainGameResearchId.GreenhouseGasFactories && Research != null && !Research.IsUnlocked(MainGameResearchId.SabatierFuel))
                 name = MainGameResearch.DisplayName(MainGameResearchId.SabatierFuel);
-            if ((req == MainGameResearchId.NanorodAerosols || req == MainGameResearchId.SolarSails) && Research != null)
+            if (req == MainGameResearchId.NanorodAerosols && Research != null)
                 name = MainGameResearch.DisplayName(MissionResearchPath(req));
             if (ScienceLabCount == 0)
                 return $"Build a Science Lab and research {name} first.";
@@ -1615,7 +1620,7 @@ namespace GameDevTV.RTS.MainGame
         string WhyCannotStartProjectCore(MainGamePlanetProject p)
         {
             if (!TerraformChapterActive) return "Finish the prologue contract first.";
-            if ((int)p >= MainGameWorksData.Projects.Length) return "Not available.";
+            if ((int)p >= MainGameWorksData.Projects.Length || p == MainGamePlanetProject.SolarSailFleet) return "Not available.";
             var d = MainGameWorksData.Def(p);
             int have = Built(p) + Queued(p);
             bool seed = p == MainGamePlanetProject.SeedMicrobes || p == MainGamePlanetProject.SeedLichen || p == MainGamePlanetProject.SeedPlants || p == MainGamePlanetProject.SeedDiatoms;
@@ -1769,7 +1774,8 @@ namespace GameDevTV.RTS.MainGame
             void Consider(MainGamePlanetProject p)
             {
                 // GHG Factory is a real placeable building card in the hand once researched, not an off-map project card.
-                if (p == MainGamePlanetProject.GreenhouseFactory) return;
+                if (p == MainGamePlanetProject.GreenhouseFactory || p == MainGamePlanetProject.SolarSailFleet) return;
+                if (p == MainGamePlanetProject.AerosolExpansion && !NeedsMoreAerosol) return;
                 if (result.Count >= max || result.Contains(p)) return;
                 string why = WhyCannotStartProject(p);
                 if (why.Length == 0 || why.StartsWith("Needs ", StringComparison.Ordinal) && why.Contains("Materials"))

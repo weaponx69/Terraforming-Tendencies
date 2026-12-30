@@ -221,10 +221,10 @@ namespace GameDevTV.RTS.MainGame
 
         static string AgeMissionBrief(MarsEra era) => era switch
         {
-            MarsEra.IndustrialOutposts => "Seed pioneer microbes and diatoms in the meltwater.",
-            MarsEra.AtmosphericDawn => "Grow the first outdoor plants.",
-            MarsEra.GreenFrontier => "Cover half of Mars with plants.",
-            _ => "Finish a breathable, living world."
+            MarsEra.IndustrialOutposts => "Grow microbes and algae in the ice-covered lakes.",
+            MarsEra.AtmosphericDawn => "Build oxygen and spread lichen and moss.",
+            MarsEra.GreenFrontier => "Grow hardy plants across half of Mars.",
+            _ => "Grow crops and forests and finish a breathable world."
         };
 
         public void QueueTerraformBreakthroughCutscene(string goalKey)
@@ -239,7 +239,7 @@ namespace GameDevTV.RTS.MainGame
                         Badge = $"YEAR {Year}  ·  PLANETARY BREAKTHROUGH",
                         AccentTag = "HYDROSPHERE ONLINE",
                         Title = "FIRST LIQUID WATER",
-                        Subtitle = $"Mars has crossed {PlanetTemperature:0.0}°C at {PlanetAtmosphere:0.000} atm — meltwater now stands in open basins.\n{(MainGameRealisticPlanetData.Enabled ? "Camp ground is soft now; pile foundations to keep buildings steady. Seed pioneer microbes in Age II." : "Detoxify perchlorate soil next so outdoor ecosystems can take root.")}",
+                        Subtitle = $"Mars has crossed {PlanetTemperature:0.0}°C at {PlanetAtmosphere:0.000} atm — meltwater now stands in open basins.\n{(MainGameRealisticPlanetData.Enabled ? "Camp ground is soft now; pile foundations to keep buildings steady. Pioneer microbes can be seeded now." : "Detoxify perchlorate soil next so outdoor ecosystems can take root.")}",
                         AccentColor = new Color(0.38f, 0.84f, 1f, 1f),
                         Repeatable = false
                     });
@@ -252,7 +252,7 @@ namespace GameDevTV.RTS.MainGame
                         Badge = $"YEAR {Year}  ·  PLANETARY BREAKTHROUGH",
                         AccentTag = "BIOSPHERE IGNITED",
                         Title = "FIRST OUTDOOR PLANTS",
-                        Subtitle = $"Hardy crops and pioneer flora now grow under open Martian skies ({PlanetTemperature:0.0}°C).\n{(MainGameRealisticPlanetData.Enabled ? "Oxygen will climb over millennia as the biosphere grows." : "Oxygen will climb across decades as your planetary biosphere expands.")}",
+                        Subtitle = $"{(MainGameRealisticPlanetData.Enabled ? "Hardy pioneer plants" : "Hardy crops and pioneer flora")} now grow under open Martian skies ({PlanetTemperature:0.0}°C).\n{(MainGameRealisticPlanetData.Enabled ? "Oxygen will climb over millennia as the biosphere grows." : "Oxygen will climb across decades as your planetary biosphere expands.")}",
                         AccentColor = new Color(0.42f, 0.90f, 0.56f, 1f),
                         Repeatable = false
                     });

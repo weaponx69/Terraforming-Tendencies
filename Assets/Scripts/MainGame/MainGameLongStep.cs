@@ -49,7 +49,7 @@ namespace GameDevTV.RTS.MainGame
         {
             ("1 yr/s", 365f, MarsEra.FrontierLanding),
             ("10 yr/s", 3650f, MarsEra.FrontierLanding),
-            ("100 yr/s", 36500f, MarsEra.GreenFrontier),
+            ("100 yr/s", 36500f, MarsEra.AtmosphericDawn),
             ("1,000 yr/s", 365000f, MarsEra.LivingWorld),
         };
 
@@ -73,8 +73,8 @@ namespace GameDevTV.RTS.MainGame
             return row[Math.Clamp(slot, 0, row.Length - 1)];
         }
         static readonly float[] SkipEarly = { 1f, 5f, 10f, 25f };
-        static readonly float[] SkipIII = { 5f, 10f, 25f, 50f };
-        static readonly float[] SkipIV = { 10f, 25f, 50f, 100f };
+        static readonly float[] SkipIII = { 10f, 25f, 50f, 100f };
+        static readonly float[] SkipIV = { 25f, 50f, 100f, 250f };
         static readonly float[] SkipV = { 50f, 100f, 500f, 1000f };
 
         public static string YearText(int year) => year >= 10000 ? year.ToString("N0") : year.ToString();
@@ -163,7 +163,7 @@ namespace GameDevTV.RTS.MainGame
         {
             'P' => PlanetAtmosphere, 'T' => PlanetTemperature, 'W' => PlanetWater, 'C' => PlantCover,
             'O' => PlanetOxygen, 'S' => SoilCleaned, 'N' => PopulationTotal, 'M' => PlanetMaterialsMined,
-            'B' => realisticPlanet.S.microbes, 'D' => realisticPlanet.S.diatoms, 'H' => realisticPlanet.S.domeFill,
+            'B' => realisticPlanet.S.microbes, 'D' => realisticPlanet.S.diatoms, 'H' => realisticPlanet.S.domeFill, 'L' => realisticPlanet.S.lichen,
             _ => double.NaN
         };
 

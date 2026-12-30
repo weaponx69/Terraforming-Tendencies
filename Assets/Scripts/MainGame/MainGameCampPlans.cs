@@ -206,8 +206,8 @@ namespace GameDevTV.RTS.MainGame
                     int perma = Built(MainGamePlanetProject.PermafrostDistribution);
                     steps.Add(CS("1. Found North Polar Cap and drill Water Ice Aquifers", f.Founded && f.Aquifers > 0, founded + " · ice aquifers " + f.Aquifers, !f.Founded ? foundNext : "Build a Water Ice Aquifer on surveyed ice at North Polar Cap."));
                     steps.Add(CS("2. Link ice supply routes to dry camps (Tharsis & Equatorial Belt)", iceRoute, "ice route to a dry camp " + Yn(iceRoute, "linked", "not linked"), "On the Planet Map, set the North Polar Cap trade route to Tharsis or Equatorial Belt."));
-                    steps.Add(CS(MainGameRealisticPlanetData.Enabled ? "3. Build Permafrost Water Routing once Mars crosses -30°C" : "3. Build Permafrost Water Routing / Pumps once Mars crosses 0°C and 0.062 atm", perma > 0,
-                        "now " + F1(temp) + "°C · air " + F3(atm) + " atm · permafrost routing " + perma, LiquidWaterPossible ? "Start Permafrost Water Routing from the Planet Map projects." : (MainGameRealisticPlanetData.Enabled ? "Keep warming until -30°C." : "Keep warming and thickening the air until 0°C and 0.062 atm.")));
+                    steps.Add(CS(MainGameRealisticPlanetData.Enabled ? "3. Build Permafrost Water Routing once Mars crosses -33°C" : "3. Build Permafrost Water Routing / Pumps once Mars crosses 0°C and 0.062 atm", perma > 0,
+                        "now " + F1(temp) + "°C · air " + F3(atm) + " atm · permafrost routing " + perma, LiquidWaterPossible ? "Start Permafrost Water Routing from the Planet Map projects." : (MainGameRealisticPlanetData.Enabled ? "Keep warming until -33°C." : "Keep warming and thickening the air until 0°C and 0.062 atm.")));
                     steps.Add(CS(MainGameRealisticPlanetData.Enabled ? "4. Let polar melt raise standing liquid water to 5%" : "4. Sustain polar melt until standing liquid water reaches 10%+", water + 0.0001f >= (MainGameRealisticPlanetData.Enabled ? 5f : 10f), "standing water " + F1(water) + (MainGameRealisticPlanetData.Enabled ? "% / 5%" : "% / 10%"), "Keep polar melt and water routing running."));
                     break;
                 }
@@ -227,8 +227,8 @@ namespace GameDevTV.RTS.MainGame
                     if (MainGameRealisticPlanetData.Enabled)
                     {
                         bool dia = DiatomsSeeded;
-                        steps.Add(CS("4. Cascade Microbes -> Diatoms -> Plants across the belt", microbes && dia && plants > 0,
-                            "microbes " + F1((float)realisticPlanet.S.microbes) + "% · diatoms " + F1((float)realisticPlanet.S.diatoms) + "% · plant cover " + F1(PlantCover) + "%",
+                        steps.Add(CS("4. Cascade Microbes -> Diatoms -> Lichen -> Plants across the belt", microbes && dia && plants > 0,
+                            "microbes " + F1((float)realisticPlanet.S.microbes) + "% · diatoms " + F1((float)realisticPlanet.S.diatoms) + "% · lichen " + F1((float)realisticPlanet.S.lichen) + "% · plant cover " + F1(PlantCover) + "%",
                             RealisticLifeHint()));
                     }
                     else steps.Add(CS("4. Cascade Microbes -> Lichen -> Plants across the belt", microbes && lichen && plants > 0,

@@ -839,6 +839,8 @@ namespace GameDevTV.RTS.UI
                 case "terraform:temp-5": return "temp10";
                 case "terraform:oxygen0.1": case "terraform:oxygen2": return "oxygen1";
                 case "terraform:oxygen6": return "plants70";
+                case "terraform:lichen10": return "soil";
+                case "terraform:oxygen3": return "oxygen1";
                 case "terraform:oxygen8": return "oxygen5";
             }
             if (id.StartsWith("terraform:", System.StringComparison.Ordinal)) return id.Substring("terraform:".Length);

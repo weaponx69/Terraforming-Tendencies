@@ -1166,6 +1166,7 @@ namespace GameDevTV.RTS.UI
             {
                 var label = projectButtons[i].label;
                 var rt = (RectTransform)projectButtons[i].button.transform;
+                if (i == (int)MainGamePlanetProject.SolarSailFleet) { rt.gameObject.SetActive(false); continue; }
                 float textW = rt.sizeDelta.x - 12f;
                 float pref = label.GetPreferredValues(label.text, textW, 0f).y;
                 float h = Mathf.Max(58f, Mathf.Ceil(pref) + 10f);

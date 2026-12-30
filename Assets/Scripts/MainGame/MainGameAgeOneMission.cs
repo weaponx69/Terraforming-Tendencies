@@ -16,7 +16,7 @@ namespace GameDevTV.RTS.MainGame
         static bool Mining(MainGameColony c) => c.FoundedMiningCamps(false) > 0;
         static bool Independent(MainGameColony c) => c.DependenceTermMet || c.DependenceUnderTarget;
 
-        public static bool IsGlobal(string id) => id == "warm" || id == "bake" || id == "nanorod" || id == "sails";
+        public static bool IsGlobal(string id) => id == "warm" || id == "bake" || id == "nanorod" || id == "microbes";
 
         internal static MainGameMissionStepDef Step(string id, string title, int phase, Func<MainGameColony, bool> done, Func<MainGameColony, MainGameMissionGuide> guide) =>
             new MainGameMissionStepDef { Id = id, Title = title, Phase = phase, Done = done, Guide = guide };
@@ -34,13 +34,13 @@ namespace GameDevTV.RTS.MainGame
                         list.Add(Step("nanorod", "Nanorod Loft", 1, c => Warmed(c) || MainGameLaterAgeMissions.HaveProject(c, MainGamePlanetProject.NanorodLoft) > 0
                             || MainGameLaterAgeMissions.Covers(c, MainGameRealisticPlanetData.AgeOneTemperature) || MineFirst(c, MainGamePlanetProject.NanorodLoft),
                             c => MainGameLaterAgeMissions.ProjectStep(c, MainGamePlanetProject.NanorodLoft, "for +30°C of warming")));
-                        list.Add(Step("sails", "Solar-Sail Fleet", 1, c => Warmed(c) || MainGameLaterAgeMissions.HaveProject(c, MainGamePlanetProject.SolarSailFleet) > 0
-                            || MainGameLaterAgeMissions.Covers(c, MainGameRealisticPlanetData.AgeOneTemperature) || MineFirst(c, MainGamePlanetProject.SolarSailFleet),
-                            c => MainGameLaterAgeMissions.ProjectStep(c, MainGamePlanetProject.SolarSailFleet, "to warm Mars past −10°C")));
                         break;
                     case "warm":
-                        list.Add(Step("warm", "Warm Mars to −10°C", 2, c => Warmed(c) && c.HasWarmingFacilityOnline(),
+                        list.Add(Step("warm", "Warm Mars about 30°C", 2, c => Warmed(c) && c.HasWarmingFacilityOnline(),
                             c => MainGameLaterAgeMissions.WarmStep(c, MainGameRealisticPlanetData.AgeOneTemperature, "Age II")));
+                        list.Add(Step("microbes", "Pioneer Microbes", 2, c => MainGameLaterAgeMissions.HaveProject(c, MainGamePlanetProject.SeedMicrobes) > 0
+                            || !c.RealisticPlanet.CanSeedMicrobes || c.GetStock(MainGameResourceId.Minerals) < MainGameWorksData.Def(MainGamePlanetProject.SeedMicrobes).Cost,
+                            c => MainGameLaterAgeMissions.ProjectStep(c, MainGamePlanetProject.SeedMicrobes, "to start life in the ice-covered lakes")));
                         break;
                     case "bake": break;
                     case "population":
