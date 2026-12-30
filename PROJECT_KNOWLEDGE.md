@@ -3100,6 +3100,11 @@ Display only: awards, goal order, unlocks and research locks unchanged. Slice 2 
 - **Assumptions:** aerosol warming beyond about +30-35°C is extrapolated; the straight-line pressure limit; 4% of the water liquid under ice at −30°C, growing with the square of further warming; life recycles CO2 through the mineral reservoirs and draws CO2 down gradually between 2 and 9 kPa of O2; Aerogel cover population and project costs and build times.
 - **Saves:** older saves keep their planet and Age, turn a Solar-sail fleet or second Nanorod loft into aerosol expansions, cap temperature at the pressure limit, remap the ladder and restart the Age clock.
 
+### Stage 12 built (HGW-409): graphene disks from Martian CO2
+- **Approved:** Brian 2026-12-30. The aerosol warming project makes carbon graphene disks from CO2 in Martian air by electrolysis (CO2 -> C + O2; Kite et al. 2025, Richardson et al. 2026), without mining regolith. The disks trap heat, block some UV and release a little oxygen.
+- **Names:** the project is the Graphene disk loft; research is Graphene Aerosols. Expand aerosol capacity releases more of the same disks. Internal enum, mission and save identifiers keep their original names so existing saves load. Research locks and Age gates are unchanged.
+- **Gas:** one full loft makes 30 L/s of solid graphene at 2,200 kg/m3 (about 2.08e9 kg C a year), using about 7.63e9 kg CO2 a year (1.97e-4 Pa) and releasing about 5.55e9 kg O2 a year (1.43e-4 Pa), starting before meltwater exists. Output scales with the aerosol capacity the air pressure allows, including expansions. Production stops at the 10 Pa CO2 floor. Warming rates and timelines are unchanged; most oxygen still comes from life.
+
 ### Still to build
 - A custom Oxygen Works visual, an ammonia import project, and updating the older automated tests that still expect the old planet meters.
 

@@ -35,15 +35,30 @@ namespace GameDevTV.RTS.MainGame
         /// <summary>Thermostat setpoint. Half a degree above the win line so the 5-year approach actually crosses −5°C.</summary>
         public const double DefaultThermostatC = -4.5;
 
-        // 1.2 Nanorods
+        // 1.2 Graphene disk aerosols (internal and saved names keep the original Nanorod identifiers)
         public const double NanorodFirstK = 30.0;
-        /// <summary>HGW-409 stage 11: one Nanorod loft; later warming comes from expanded aerosol capacity.</summary>
+        /// <summary>HGW-409 stage 11: one Graphene disk loft; later warming comes from expanded aerosol capacity.</summary>
         public const int NanorodMax = 1;
         public const double NanorodLifetimeYears = 10.0;
-        /// <summary>Assumption: each expansion of nanorod or graphene particle capacity adds 10°C. Warming past about +30-35°C is extrapolated beyond the studied range.</summary>
+        /// <summary>Assumption: each expansion of graphene disk capacity adds 10°C. Warming past about +30-35°C is extrapolated beyond the studied range.</summary>
         public const double AerosolExpansionK = 10.0;
         public const int AerosolExpansionMax = 3;
         public const int AerosolMax = NanorodMax + AerosolExpansionMax;
+
+        // Graphene disks from Martian CO2 by electrolysis, CO2 -> C + O2 (Kite et al. 2025; Richardson et al. 2026).
+        // One full loft makes 30 L/s of solid graphene; each expansion adds up to the same output.
+        public const double GrapheneLitresPerSecond = 30.0;
+        public const double GrapheneKgPerM3 = 2200.0;
+        public const double CarbonMolarMass = 12.011;
+        public const double OxygenMolarMass = 31.998;
+        public const double Co2MolarMass = CarbonMolarMass + OxygenMolarMass;
+        public const double GrapheneCarbonKgPerYear = GrapheneLitresPerSecond / 1000.0 * GrapheneKgPerM3 * 365.25 * 86400.0;
+        public const double GrapheneCo2KgPerYear = GrapheneCarbonKgPerYear * Co2MolarMass / CarbonMolarMass;
+        public const double GrapheneO2KgPerYear = GrapheneCarbonKgPerYear * OxygenMolarMass / CarbonMolarMass;
+        /// <summary>About 1.97e-4 Pa of CO2 used per full loft per year.</summary>
+        public const double GrapheneCo2PaPerYear = GrapheneCo2KgPerYear / KgPerPa;
+        /// <summary>About 1.43e-4 Pa of O2 released per full loft per year.</summary>
+        public const double GrapheneO2PaPerYear = GrapheneO2KgPerYear / KgPerPa;
 
         // Allowed temperature follows air pressure, because thicker air keeps daytime water from boiling off (Braude et al. 2026).
         /// <summary>Assumption: −29.5°C up to 1,200 Pa, rising in a straight line to −4.5°C at 10 kPa.</summary>
@@ -410,11 +425,12 @@ namespace GameDevTV.RTS.MainGame
                     s.c3f8Kg = Math.Min(limitKg, s.c3f8Kg + i.GhgFactories * MainGameRealisticPlanetData.C3F8KgPerFactoryYear * dt);
             }
 
-            // Nanorod loading.
+            // Graphene disk loading.
             // Aerosols are released only as far as the air pressure allows.
             double baseT = MainGameRealisticPlanetData.BaseTemperature + MainGameRealisticPlanetData.C3F8Warming(C3F8Pa)
                 + MainGameRealisticPlanetData.MirrorK * mirrors + MainGameRealisticPlanetData.Co2Warming(s.co2);
             double lofts = Math.Min(AerosolCapacity(i), MainGameRealisticPlanetData.NanorodLoadFor(Ceiling - baseT + 0.25));
+            double previousLoad = s.nanorodLoad;
             s.nanorodLoad = lofts + (s.nanorodLoad - lofts) * Math.Exp(-dt / MainGameRealisticPlanetData.NanorodLifetimeYears);
 
             // CO2 release.
@@ -457,6 +473,22 @@ namespace GameDevTV.RTS.MainGame
                 {
                     s.ammoniaProgress -= n; s.ammoniaDelivered += n;
                     s.n2 += n * MainGameRealisticPlanetData.AmmoniaN2;
+                }
+            }
+
+            // Graphene production: CO2 -> C + O2, in proportion to the aerosol output the air allows.
+            // Runs before the dry-planet return, because the first warming happens before meltwater stands.
+            if (lofts > 0)
+            {
+                double wantedCo2 = lofts * MainGameRealisticPlanetData.GrapheneCo2PaPerYear * dt;
+                double availableCo2 = Math.Max(0, s.co2 - MainGameRealisticPlanetData.Co2CompensationPa);
+                double usedCo2 = Math.Min(wantedCo2, availableCo2);
+                s.co2 -= usedCo2;
+                s.o2 += usedCo2 * (MainGameRealisticPlanetData.OxygenMolarMass / MainGameRealisticPlanetData.Co2MolarMass);
+                if (usedCo2 < wantedCo2)
+                {
+                    double limited = lofts * (usedCo2 / wantedCo2);
+                    s.nanorodLoad = limited + (previousLoad - limited) * Math.Exp(-dt / MainGameRealisticPlanetData.NanorodLifetimeYears);
                 }
             }
 

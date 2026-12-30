@@ -67,7 +67,7 @@ namespace GameDevTV.RTS.MainGame
         /// <summary>Survival: seats the Orbital Scan card. STARTING VALUE 2 pts, awaiting Brian's review.</summary>
         OrbitalScan = 34,
         // Brian 2026-12-17 (t821u): research-gate environmental terraforming projects behind Science Lab. Appended.
-        /// <summary>Terraforming: unlocks the Nanorod loft warming project (+30C).</summary>
+        /// <summary>Terraforming: unlocks the Graphene disk loft warming project (+30C).</summary>
         NanorodAerosols = 35,
         /// <summary>Terraforming: unlocks Orbital mirror, Comet / ammonia import, and L1 Magnetic shield.</summary>
         OrbitalEngineering = 36,
@@ -109,7 +109,7 @@ namespace GameDevTV.RTS.MainGame
                 switch (Id)
                 {
                     case MainGameResearchId.GreenhouseGasFactories: return "Polar CO2 release project and the optional, fluorine-limited Greenhouse-Gas Factory building";
-                    case MainGameResearchId.NanorodAerosols: return "Nanorod loft project (+30°C) and Expand aerosol capacity for later warming";
+                    case MainGameResearchId.NanorodAerosols: return "Graphene disk loft project (+30°C) and Expand aerosol capacity for later warming. Electrolysis splits CO2 from Martian air, with no regolith mining: graphene disks trap heat and block some UV, and a little oxygen is released";
                     case MainGameResearchId.OrbitalEngineering: return "Orbital mirror, Comet import program and optional L1 Magnetic shield projects";
                     case MainGameResearchId.SoilTreatment: return "Soil perchlorate treatment works that clean each camp's farmland";
                     case MainGameResearchId.MicrobeSeeding: return "Pioneer microbes, Seed diatoms, Seed lichen and moss, Aerogel cover and Oxygen dome projects";
@@ -225,9 +225,9 @@ namespace GameDevTV.RTS.MainGame
                 AnyOf = new[] { MainGameResearchId.SabatierFuel },
                 Unlocks = new[] { MainGameBuildingId.GhgFactory },
                 What = "Greenhouse-Gas Factory building (+6°C each, max 5) and Polar CO2 release project" },
-            new() { Id = MainGameResearchId.NanorodAerosols, Name = "Nanorod Aerosols", Tier = MainGameTechTier.Terraforming, Points = 10, NeedsLab = true,
+            new() { Id = MainGameResearchId.NanorodAerosols, Name = "Graphene Aerosols", Tier = MainGameTechTier.Terraforming, Points = 10, NeedsLab = true,
                 AnyOf = new[] { MainGameResearchId.GreenhouseGasFactories },
-                What = "Nanorod loft project (+30°C to the planet's warming target)" },
+                What = "Graphene disk loft project (+30°C to the planet's warming target): electrolysis of CO2 from Martian air, blocking some UV and releasing a little oxygen" },
             new() { Id = MainGameResearchId.OrbitalEngineering, Name = "Orbital Engineering", Tier = MainGameTechTier.Terraforming, Points = 12, NeedsLab = true,
                 AnyOf = new[] { MainGameResearchId.GreenhouseGasFactories },
                 What = "Orbital mirror (+5°C), Comet / ammonia import (+air +water), and L1 Magnetic shield projects" },

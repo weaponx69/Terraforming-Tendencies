@@ -28,7 +28,7 @@ namespace GameDevTV.RTS.MainGame
                 list[(int)p] = new MainGameWorksData.ProjectDef { Name = name, Cost = cost, DurationYears = (float)years, Shifts = shifts, Max = max, Effect = effect, Tag = tag, Meters = meters };
 
             P(MainGamePlanetProject.GreenhouseFactory, RD.BuildGhg, "Optional, slow warming: 1 Mt of C3F8 a year each. Mars has too little fluorine to warm the whole planet this way", "+heat", "T", RD.GhgFactoryMax);
-            P(MainGamePlanetProject.NanorodLoft, RD.BuildNanorod, "Releases 30 L/s of aluminium nanorods: about +30°C over roughly 30 years", "+heat", "T", RD.NanorodMax);
+            P(MainGamePlanetProject.NanorodLoft, RD.BuildNanorod, "Releases 30 L/s of graphene disks made by electrolysis of CO2 from Martian air, without mining regolith: about +30°C over roughly 30 years. Blocks some UV and releases a little O2 (0.00014 Pa a year)", "+heat", "T", RD.NanorodMax);
             P(MainGamePlanetProject.OrbitalMirror, RD.BuildMirror, "125 km mirror: speeds polar CO2 release, then melts ice (0.011 m a year); +0.09°C overall", "speeds CO2, melts ice", "PW");
             P(MainGamePlanetProject.PolarRelease, RD.BuildPolar, "Releases the 600 Pa of CO2 frozen at the pole over about 200 years", "+air", "P");
             P(MainGamePlanetProject.CometImport, RD.BuildImport, "Standing program: one 10 Gt comet every 30 years (+0.04 Pa CO2 and a little water each)", "+air, +water", "PW", 0, "Comet import program");
@@ -53,7 +53,7 @@ namespace GameDevTV.RTS.MainGame
             N(MainGamePlanetProject.GhgExpansion, "Expand GHG factories", MainGameData.GhgFactoryMineralCost * RD.GhgBatch, RD.BuildGhg, 3, 0,
                 $"Adds {RD.GhgBatch} more factory units to an existing Greenhouse-Gas Factory or Remote Warming Rig, 1 Mt of C3F8 a year each", "+heat", "T");
             N(MainGamePlanetProject.AerosolExpansion, "Expand aerosol capacity", 50, RD.BuildAerosol, 4, RD.AerosolExpansionMax,
-                "More nanorods and graphene particles, up to +10°C each. Released gradually as thicker air allows, up to −5°C (assumed beyond +30°C)", "+heat", "T");
+                "More graphene disks made from CO2 in Martian air, up to +10°C each, with a little more O2. Released gradually as thicker air allows, up to −5°C (assumed beyond +30°C)", "+heat", "T");
             N(MainGamePlanetProject.AerogelCover, "Aerogel cover", 25, RD.BuildAerogel, 2, 0,
                 "A 2-3 cm silica aerogel layer keeps local farmland above freezing. Opens Outdoor Farms early and supports 2,000 more people (1 per camp, no global warming)", "local farms", "X");
             return list;
@@ -66,7 +66,7 @@ namespace GameDevTV.RTS.MainGame
         public static readonly MainGameWorksData.GoalDef[] Goals =
         {
             G("thaw", 'T', (float)RD.MeltStartC, "First meltwater", "Meltwater stands in ice-covered lakes and brines. Camp ground is soft now; pile foundations from a building's menu."),
-            G("warming", 'T', (float)RD.AgeOneTemperature, "Mars warmed about 30°C", "Nanorods have warmed Mars by about 30°C. Life can begin in the ice-covered lakes."),
+            G("warming", 'T', (float)RD.AgeOneTemperature, "Mars warmed about 30°C", "Graphene disks made from CO2 in the air have warmed Mars by about 30°C and block some UV. They add a little oxygen; life in the ice-covered lakes will make far more."),
             G("mining", 'M', MainGameWorksData.MiningGoalMaterials, "Mining & local industry: 100 Materials, EARTH < 50%", "Local industry now feeds terraforming. Next: release the CO2 frozen at the pole."),
             G("polar", 'R', 1f, "Polar CO2 release running", "The polar CO2 is flowing into the air."),
             G("microbes20", 'B', 20f, "Pioneer microbes 20%", "Pioneer microbes cover 20% of Mars and are cleaning the soil."),
@@ -224,7 +224,7 @@ namespace GameDevTV.RTS.MainGame
                 case MainGamePlanetProject.SolarSailFleet:
                     return "Not available.";
                 case MainGamePlanetProject.AerosolExpansion:
-                    if (Built(MainGamePlanetProject.NanorodLoft) == 0) return "Build a Nanorod loft first.";
+                    if (Built(MainGamePlanetProject.NanorodLoft) == 0) return "Build a Graphene disk loft first.";
                     break;
                 case MainGamePlanetProject.AerogelCover:
                     if (have >= FoundedCampCount) return "Each founded camp runs 1 aerogel cover.";
@@ -368,8 +368,10 @@ namespace GameDevTV.RTS.MainGame
                     return "A carbonate kiln is running, baking 0.0002 Pa of CO2 a year.";
                 case MainGamePlanetProject.OxygenWorks:
                     return $"Oxygen Works online ({Built(p)} running): each makes 0.036 Pa of O2 a year.";
+                case MainGamePlanetProject.NanorodLoft:
+                    return "The Graphene disk loft is running. It splits CO2 from Martian air into graphene disks and a little oxygen.";
                 case MainGamePlanetProject.AerosolExpansion:
-                    return $"Aerosol capacity expanded ({Built(p)}/{RD.AerosolExpansionMax}). Particles are released as thicker air allows.";
+                    return $"Aerosol capacity expanded ({Built(p)}/{RD.AerosolExpansionMax}). More graphene disks from Martian CO2 air are released as thicker air allows.";
                 case MainGamePlanetProject.AerogelCover:
                     return "An aerogel cover keeps local farmland warm. Outdoor Farms can grow under it.";
                 case MainGamePlanetProject.SeedLichen:
@@ -500,7 +502,7 @@ namespace GameDevTV.RTS.MainGame
         {
             int nano = Built(MainGamePlanetProject.NanorodLoft) + Queued(MainGamePlanetProject.NanorodLoft);
             if (nano < 1)
-                return RealisticNext(MainGamePlanetProject.NanorodLoft, "Build a Nanorod loft in PROJECTS.");
+                return RealisticNext(MainGamePlanetProject.NanorodLoft, "Build a Graphene disk loft in PROJECTS.");
             if (NeedsMoreAerosol)
                 return RealisticNext(MainGamePlanetProject.AerosolExpansion, "Start Expand aerosol capacity in PROJECTS.");
             if (realisticPlanet.S.temperature >= RD.AgeOneTemperature && realisticPlanet.Ceiling < RD.WinTemperature)
@@ -515,7 +517,7 @@ namespace GameDevTV.RTS.MainGame
             var r = realisticPlanet;
             var i = RealisticPlanetInputs();
             if (i.GhgFactories == 0 && i.NanorodLofts == 0)
-                w.Add($"Temperature is {r.S.temperature:0}°C: no warming project is running. Build a Nanorod loft.");
+                w.Add($"Temperature is {r.S.temperature:0}°C: no warming project is running. Build a Graphene disk loft.");
             if (!r.LiquidWaterPossible)
                 w.Add($"Water cannot stand yet: it needs about −33°C (now {r.S.temperature:0}°C).");
             return w;

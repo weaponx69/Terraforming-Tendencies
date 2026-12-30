@@ -36,7 +36,7 @@ namespace GameDevTV.RTS.MainGame
             AwardLedger("contract", MainGameLedger.ContractPoints);
             if (MainGameRealisticPlanetData.Enabled) { MirrorRealisticPlanet(); StartRealisticAgeClock(); }
             LastTerraformNote = MainGameRealisticPlanetData.Enabled ? $"Year {Year}. Terraforming begins: Mars has {MainGameRealisticWorks.Pa(realisticPlanet.Pressure)} of thin CO2 at {PlanetTemperature:0}°C. "
-                + "Open the Planet Map to found camps and start planetary projects. First goal: warm Mars to about −30°C with nanorods."
+                + "Open the Planet Map to found camps and start planetary projects. First goal: warm Mars to about −30°C with graphene disks made from CO2 in Martian air."
                 : $"Year {Year}. Terraforming begins: Mars has {PlanetAtmosphere:0.000} atm of thin CO2 with {PlanetOxygen:0.00}% oxygen at {PlanetTemperature:0}°C. "
                 + "Open the Planet Map to found camps and start planetary projects. First goal: warm the planet to −50°C.";
             UpdatePlanetLook();

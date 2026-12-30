@@ -219,7 +219,7 @@ namespace GameDevTV.RTS.MainGame
                     if (s.o2 < RD.LichenMinO2) return Oxygen(c, RD.LichenMinO2, "Lichen and moss need 800 Pa of oxygen");
                     break;
                 case PJ.AerosolExpansion:
-                    if (c.Built(PJ.NanorodLoft) == 0) return Project(c, PJ.NanorodLoft, "for +30°C of warming");
+                    if (c.Built(PJ.NanorodLoft) == 0) return Project(c, PJ.NanorodLoft, "for +30°C using graphene made from CO2 air");
                     break;
                 case PJ.SeedPlants:
                     if (!c.DiatomsSeeded) return Project(c, PJ.SeedDiatoms, "to prepare for plants");
@@ -391,7 +391,7 @@ namespace GameDevTV.RTS.MainGame
 
         static MainGameMissionGuide Warm(MainGameColony c, double goal, string why)
         {
-            if (Have(c, PJ.NanorodLoft) == 0 && !FleetCovers(c, goal)) return Project(c, PJ.NanorodLoft, "for +30°C of warming");
+            if (Have(c, PJ.NanorodLoft) == 0 && !FleetCovers(c, goal)) return Project(c, PJ.NanorodLoft, "for +30°C using graphene made from CO2 air");
             if (c.Queued(PJ.NanorodLoft) > 0 && c.Built(PJ.NanorodLoft) == 0) return Building(c, PJ.NanorodLoft);
             if (!FleetCovers(c, goal) && c.AerosolFleet < RD.AerosolMax && (P(c).Ceiling >= goal || c.NeedsMoreAerosol))
                 return Project(c, PJ.AerosolExpansion, "for more warming");

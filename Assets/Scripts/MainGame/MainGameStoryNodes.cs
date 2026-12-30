@@ -49,7 +49,7 @@ namespace GameDevTV.RTS.MainGame
             "prologue:4" => "The colony can house its crew and grow.",
             "prologue:5" => "More water and power: the colony is ready for the storm.",
             "prologue:6" => "The outpost stands. Now the work of terraforming the whole planet begins.",
-            "terraform:warming" => MainGameRealisticPlanetData.Enabled ? "Mars is about 30°C warmer, and meltwater stands in ice-covered lakes." : "The planet is warming. The frozen poles can give up their CO2.",
+            "terraform:warming" => MainGameRealisticPlanetData.Enabled ? "Graphene disks made from Martian CO2 air helped warm Mars by about 30°C. Meltwater stands in ice-covered lakes." : "The planet is warming. The frozen poles can give up their CO2.",
             "terraform:polar" => MainGameRealisticPlanetData.Enabled ? "Polar CO2 is flowing into the air." : "Polar CO2 thickens the air. Local industry can carry the load.",
             "terraform:mining" => "Mars starts to supply itself instead of leaning on Earth.",
             "terraform:armstrong" => "Past the Armstrong limit, liquid water can stay on the surface.",

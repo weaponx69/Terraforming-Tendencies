@@ -271,17 +271,17 @@ namespace GameDevTV.RTS.MainGame
             steps.Add(Step(2, "Kickstart warming to -50°C with Landing Basin GHG Factories", t + 0.0001f >= MainGameAgeOneMission.WarmGoal,
                 "now " + t.ToString("0.0") + "°C · powered GHG Factories " + ghg,
                 "Build and power GHG Factories at Landing Basin."));
-            steps.Add(Step(2, MainGameRealisticPlanetData.Enabled ? "Research and run the Nanorod Loft (+30°C)" : "Research and run the Nanorod Loft (+30°C), fed by Hellas regolith", nano > 0,
-                "research " + (nanoResearched ? "done" : "not yet") + " · Nanorod Loft " + (nano > 0 ? "running" : "not built"),
-                !nanoResearched ? "Research Nanorod Aerosols at the Science Lab." : "Start the Nanorod Loft from the Planet Map projects."));
+            steps.Add(Step(2, MainGameRealisticPlanetData.Enabled ? "Research and run the Graphene Disk Loft (+30°C)" : "Research and run the Graphene Disk Loft (+30°C), made from CO2 in Martian air", nano > 0,
+                "research " + (nanoResearched ? "done" : "not yet") + " · Graphene Disk Loft " + (nano > 0 ? "running" : "not built"),
+                !nanoResearched ? "Research Graphene Aerosols at the Science Lab." : "Start the Graphene Disk Loft from the Planet Map projects."));
             if (MainGameRealisticPlanetData.Enabled)
             steps.Add(Step(2, MainGameRealisticPlanetData.Enabled ? "Thaw Mars to meltwater in Age I" : "Cross 0°C (liquid water) before Year " + MainGameColony.WarmingDeadlineYear, c.WarmingGoalReached,
                 MainGameRealisticPlanetData.Enabled ? "now " + t.ToString("0.0") + "°C · Year " + c.Year.ToString("N0") : "now " + t.ToString("0.0") + "°C · Year " + c.Year + " · " + c.WarmingYearsLeft + " years left",
-                "Keep every warming project running and fed with regolith."));
+                "Keep every warming project running. The Graphene Disk Loft makes its disks from CO2 in the air."));
             if (MainGameRealisticPlanetData.Enabled)
                 steps.Add(Step(2, "Warm Mars about 30°C in Age I", t + 0.0001f >= MainGameAgeOneMission.WarmGoal,
                     "now " + t.ToString("0.0") + "°C · heading for " + c.TemperatureTarget.ToString("0") + "°C",
-                    "Keep the Nanorod Loft running."));
+                    "Keep the Graphene Disk Loft running. It uses CO2 from the air and releases a little oxygen."));
             if (MainGameRealisticPlanetData.Enabled)
                 steps.Add(Step(2, "Expand aerosol capacity as the air thickens", t + 0.0001f >= MainGameRealisticPlanetData.WinTemperature,
                     "expansions " + c.Built(MainGamePlanetProject.AerosolExpansion) + "/" + MainGameRealisticPlanetData.AerosolExpansionMax + " · air allows " + c.RealisticPlanet.Ceiling.ToString("0.0") + "°C",

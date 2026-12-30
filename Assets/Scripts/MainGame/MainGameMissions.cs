@@ -105,7 +105,7 @@ namespace GameDevTV.RTS.MainGame
             {
                 Era = MarsEra.FrontierLanding, Title = MainGameRealisticPlanetData.Enabled ? "Warm the Planet" : "Establish the Outpost Network", Armed = true,
                 DeadlineYear = MainGameEraData.EraDeadlineYear(MarsEra.IndustrialOutposts),
-                Phases = MainGameRealisticPlanetData.Enabled ? new[] { "Stabilize Camp", "Nanorod Loft", "Thaw Mars" } : new[] { "Stabilize Camp", "Start Warming", "Outpost Network" },
+                Phases = MainGameRealisticPlanetData.Enabled ? new[] { "Stabilize Camp", "Graphene Disk Loft", "Thaw Mars" } : new[] { "Stabilize Camp", "Start Warming", "Outpost Network" },
                 Steps = MainGameAgeOneMission.Steps()
             },
             Later(MarsEra.IndustrialOutposts, MainGameRealisticPlanetData.Enabled ? "Seed Life" : "Thicken the Air", MainGameEraData.EraDeadlineYear(MarsEra.AtmosphericDawn),

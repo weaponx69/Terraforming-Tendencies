@@ -1260,7 +1260,7 @@ namespace GameDevTV.RTS.Diagnostics
                     var startable = buttons.Where(b => b.Label.IndexOf("pts", StringComparison.OrdinalIgnoreCase) >= 0
                         && !Regex.IsMatch(b.Label.TrimStart(), @"^(DONE|LOCKED|PLANNED|RUNNING|NO RESEARCH)", RegexOptions.IgnoreCase)).ToList();
                     Btn pick = default;
-                    foreach (var kw in new[] { "Flatbed", "Nanorod", "Orbital", "Magnetic", "Shield", "Carbonate", "Comet", "Permafrost", "Soil", "Microbe", "Lichen", "Plant", "Printed", "Reactor" })
+                    foreach (var kw in new[] { "Flatbed", "Graphene", "Orbital", "Magnetic", "Shield", "Carbonate", "Comet", "Permafrost", "Soil", "Microbe", "Lichen", "Plant", "Printed", "Reactor" })
                     {
                         pick = startable.FirstOrDefault(b => b.Label.IndexOf(kw, StringComparison.OrdinalIgnoreCase) >= 0);
                         if (pick.Sel != null) break;
@@ -1503,7 +1503,7 @@ namespace GameDevTV.RTS.Diagnostics
                             string[] projOrder = savingForShield
                                 ? new[] { "Magnetic shield (L1)" }
                                 : new[] {
-                                    "Nanorod loft", "Orbital mirror",
+                                    "Graphene disk loft", "Orbital mirror",
                                     "Permafrost & water routing", "Soil perchlorate treatment",
                                     "Seed microbes", "Seed lichen", "Seed plants",
                                     "Bake CO2 from soil", "Comet / ammonia import"

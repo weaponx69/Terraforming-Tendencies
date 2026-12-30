@@ -31,9 +31,9 @@ namespace GameDevTV.RTS.MainGame
                 switch (s.Id)
                 {
                     case "ghg":
-                        list.Add(Step("nanorod", "Nanorod Loft", 1, c => Warmed(c) || MainGameLaterAgeMissions.HaveProject(c, MainGamePlanetProject.NanorodLoft) > 0
+                        list.Add(Step("nanorod", "Graphene Disk Loft", 1, c => Warmed(c) || MainGameLaterAgeMissions.HaveProject(c, MainGamePlanetProject.NanorodLoft) > 0
                             || MainGameLaterAgeMissions.Covers(c, MainGameRealisticPlanetData.AgeOneTemperature) || MineFirst(c, MainGamePlanetProject.NanorodLoft),
-                            c => MainGameLaterAgeMissions.ProjectStep(c, MainGamePlanetProject.NanorodLoft, "for +30°C of warming")));
+                            c => MainGameLaterAgeMissions.ProjectStep(c, MainGamePlanetProject.NanorodLoft, "for +30°C using graphene made from CO2 air")));
                         break;
                     case "warm":
                         list.Add(Step("warm", "Warm Mars about 30°C", 2, c => Warmed(c) && c.HasWarmingFacilityOnline(),

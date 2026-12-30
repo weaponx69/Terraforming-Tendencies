@@ -241,7 +241,7 @@ namespace GameDevTV.RTS.MainGame
         public static readonly ProjectDef[] LegacyProjects =
         {
             new ProjectDef { Name = "Greenhouse-gas factory", Cost = 30, DurationYears = 1.0f, Shifts = 3, Max = GreenhouseFactoryMax, Effect = "+6°C to the planet's warming target (super-greenhouse gases)", Tag = "+heat", Meters = "T" },
-            new ProjectDef { Name = "Nanorod loft", Cost = 60, DurationYears = 4.0f, Shifts = 4, Max = 1, Effect = "+30°C to the warming target (engineered dust nanorods)", Tag = "+heat", Meters = "T" },
+            new ProjectDef { Name = "Graphene disk loft", Cost = 60, DurationYears = 4.0f, Shifts = 4, Max = 1, Effect = "+30°C to the warming target (graphene disks made from CO2 in Martian air; blocks some UV and releases a little O2)", Tag = "+heat", Meters = "T" },
             new ProjectDef { Name = "Orbital mirror", Cost = 50, DurationYears = 5.0f, Shifts = 4, Max = MirrorMax, Effect = "+5°C, and polar CO2 releases 50% faster", Tag = "+heat, speeds CO2", Meters = "TP" },
             new ProjectDef { Name = "Polar CO2 release", Cost = 25, DurationYears = 2.0f, Shifts = 2, Max = 4, Effect = "Sublimes cap CO2 over decades (ceiling ~0.012 atm; thicker air also warms a little)", Tag = "+air", Meters = "P" },
             new ProjectDef { Name = "Comet / ammonia import", Cost = 50, DurationYears = 6.0f, Shifts = 3, Max = 0, Effect = $"+{CometAtmosphere:0.00} atm and +{CometWater:0.#}% water (as ice) on arrival after multi-year transit", Tag = "+air +water", Meters = "PW" },
@@ -1258,7 +1258,7 @@ namespace GameDevTV.RTS.MainGame
             var b = new List<string>();
             int f = ActiveGhgFactoryCount;
             if (f > 0) b.Add(Count(f, "greenhouse-gas factory", "greenhouse-gas factories"));
-            if (Built(MainGamePlanetProject.NanorodLoft) > 0) b.Add("the nanorod loft");
+            if (Built(MainGamePlanetProject.NanorodLoft) > 0) b.Add("the graphene disk loft");
             int m = Math.Min(Built(MainGamePlanetProject.OrbitalMirror), MainGameWorksData.MirrorMax);
             if (m > 0) b.Add(m == 1 ? "the orbital mirror" : $"{m} orbital mirrors");
             float air = MainGameWorksData.AirGreenhousePerAtm * Math.Min(PlanetAtmosphere, MainGameWorksData.AirGreenhouseCapAtm);
@@ -1284,7 +1284,7 @@ namespace GameDevTV.RTS.MainGame
                     w.Add($"Temperature {Signed(whyDT, "0.0")}°C to {PlanetTemperature:0.0}°C: it is above the warming target of {whyTargetT:0}°C, which {(heat.Length > 0 ? "comes from " + heat : "has no warming project behind it")}.");
             }
             else if (heat.Length == 0 && TerraformChapterActive)
-                w.Add($"Temperature is steady at {PlanetTemperature:0}°C: no warming project is running. A greenhouse-gas factory, mirror or the nanorod loft would raise it.");
+                w.Add($"Temperature is steady at {PlanetTemperature:0}°C: no warming project is running. A greenhouse-gas factory, mirror or the graphene disk loft would raise it.");
             // Air
             var air = new List<string>();
             if (whyCometAtm > 0f) air.Add($"+{whyCometAtm:0.00} atm from the comet");
@@ -2222,7 +2222,7 @@ namespace GameDevTV.RTS.MainGame
             {
                 if (!IsProjectResearchUnlocked(MainGamePlanetProject.GreenhouseFactory))
                     return $"Warm the planet to −50°C (now {T}). {ProjectResearchLockReason(MainGamePlanetProject.GreenhouseFactory)}";
-                return $"Warm the planet to −50°C (now {T}). Build a Greenhouse-Gas Factory on the colony map (or research Nanorod Aerosols for the Nanorod loft).";
+                return $"Warm the planet to −50°C (now {T}). Build a Greenhouse-Gas Factory on the colony map (or research Graphene Aerosols for the Graphene disk loft).";
             }
             string PolarHint()
             {
