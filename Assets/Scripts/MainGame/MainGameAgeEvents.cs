@@ -13,7 +13,7 @@ namespace GameDevTV.RTS.MainGame
         public const double PaceOfDeadline = 2.0 / 3.0;
 
         /// <summary>The non-critical events one Age may open, in order.</summary>
-        public static readonly int[] Slots = { Trouble, Opportunity, Outpost, Trouble, Opportunity, Outpost };
+        public static readonly int[] Slots = { Opportunity, Trouble, Opportunity, Outpost, Opportunity, Trouble, Opportunity, Outpost, Opportunity };
 
         public const int RivalContestsPerAge = 1;
         public const int RebellionsPerAge = 1;
@@ -106,6 +106,7 @@ namespace GameDevTV.RTS.MainGame
             cardFlow.ageEventsAnnounced = new List<string>();
             cardFlow.ageEventNextYear = Math.Max(AgeStartYear, CurrentYearExact) + 45.0 / 365.0;
             cardFlow.ageEventNextShare = 0;
+            cardFlow.nextNarrativeMissionYear = 0;
             ResetQuietAge();
         }
 
@@ -131,6 +132,7 @@ namespace GameDevTV.RTS.MainGame
             if (!TerraformChapterActive || ContractCancelled || days <= 0f) return;
             EnsureAgeEventBudget();
             AdvanceQuietSides(days);
+            AdvanceNarrativeMissions(days);
             siteAgeProblems.RemoveAll(p => p.pending && !p.resolved);
             foreach (var p in siteAgeProblems)
             {
@@ -231,8 +233,11 @@ namespace GameDevTV.RTS.MainGame
 
         bool OpenBudgetOpportunity(int slot)
         {
+            if (TryOpenAgeExpeditionPin(slot)) return true;
+            int activeTimedCount = 0;
             foreach (var a in globeAnomalies)
-                if (a != null && a.isTimedOpportunity && !a.completed && !a.expired) return false;
+                if (a != null && a.isTimedOpportunity && !a.completed && !a.expired) activeTimedCount++;
+            if (activeTimedCount >= 4) return false;
             globeAnomalies.RemoveAll(a => a != null && a.isTimedOpportunity && a.expired);
             int n = TimedOpportunityPool.Length;
             int pick = (slot + (int)CurrentEra) % n;
@@ -271,6 +276,17 @@ namespace GameDevTV.RTS.MainGame
         /// <summary>Turns the stop for an expiring event into a one-time stop the player may pass.</summary>
         void AnnounceAgeEvent(ref MainGameGeoscapeEvent evt)
         {
+            if (openDecisionWindow != null && openDecisionWindow.Kind == MainGameEventCardKind.NarrativeMission)
+            {
+                var nmDef = MainGameNarrativeMissionData.StoryById(!string.IsNullOrEmpty(openDecisionWindow.narrativeMissionId) ? openDecisionWindow.narrativeMissionId : ActiveNarrativeMissionId);
+                evt.Kind = MainGameGeoscapeEventKind.Milestone;
+                evt.Header = nmDef != null && nmDef.Kind == MainGameNarrativeMissionKind.PoliticalCard ? "POLITICAL CARD" : "NARRATIVE MISSION";
+                evt.Title = nmDef != null ? nmDef.Title : "Colony Mission";
+                evt.Detail = "A colony story beat awaits your decision.";
+                evt.SectorIndex = openDecisionWindow.siteIndex;
+                evt.ActionLabel = "Open Mission";
+                return;
+            }
             if (!AgeEventsOn) return;
             MainGameDecisionWindowEntry hit = null;
             void Check(MainGameDecisionWindowEntry e)
@@ -343,6 +359,7 @@ namespace GameDevTV.RTS.MainGame
             }
             Check(openDecisionWindow);
             foreach (var kv in siteEventQueues) foreach (var e in kv.Value) Check(e);
+            if (string.IsNullOrEmpty(best)) best = ActiveExpeditionMissionLine();
             return best;
         }
 

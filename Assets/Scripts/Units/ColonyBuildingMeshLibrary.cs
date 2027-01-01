@@ -53,6 +53,9 @@ namespace GameDevTV.RTS.Units
                 case "Moderate Heater": ModerateHeater(d); break; // M85
                 case "Water Pump": WaterPump(d); break; // M86
                 case "Outdoor Farm": OutdoorFarm(d); break; // HGW-340
+                case "Hydroponics": Hydroponics(d); break; // HGW-423
+                case "QRF Station": QrfStation(d); break; // HGW-425
+                case "Foundry": Foundry(d); break; // HGW-431
                 case "Carbon Dioxide Import Laser": ImportLaser(d); break;
                 case "Atmospheric Condenser":
                 case "Sabatier Plant": Condenser(d); break;
@@ -451,6 +454,179 @@ namespace GameDevTV.RTS.Units
 
         public static Mesh ModerateHeaterMesh => moderateHeaterShared ??= Build("Moderate Heater");
         public static Mesh WaterPumpMesh => waterPumpShared ??= Build("Water Pump");
+        static Mesh hydroponicsShared;
+        static UnityEngine.Material hydroponicsLedMat;
+        static UnityEngine.Material hydroponicsGlassMat;
+
+        static void Hydroponics(Draft d)
+        {
+            // HGW-423: Crisp pressurized LED Hydroponics bay — concrete foundation pad, pressurized white/navy module,
+            // arched glass grow-vault roof, twin illuminated LED vertical rack banks, nutrient tank & front airlock.
+            d.Box(new Vector3(0f, 0.14f, 0f), new Vector3(4.6f, 0.28f, 3.8f), Steel);
+            d.Box(new Vector3(0f, 0.85f, 0f), new Vector3(4.0f, 1.15f, 3.1f), Hull);
+            d.Box(new Vector3(-0.95f, 1.55f, 0f), new Vector3(1.1f, 0.55f, 2.5f), Trim);
+            d.Box(new Vector3(0.95f, 1.55f, 0f), new Vector3(1.1f, 0.55f, 2.5f), Trim);
+            for (int i = -1; i <= 1; i++)
+                d.Box(new Vector3(0f, 1.88f, i * 1.0f), new Vector3(3.8f, 0.16f, 0.18f), Steel);
+            d.Cylinder(new Vector3(2.15f, 0.9f, -0.7f), 0.42f, 1.45f, 12, Vector3.up, Steel);
+            d.Box(new Vector3(0f, 0.62f, 1.82f), new Vector3(1.15f, 0.96f, 0.62f), Steel);
+            d.Box(new Vector3(0f, 0.55f, 2.15f), new Vector3(0.72f, 0.82f, 0.08f), Pit);
+        }
+
+        public static Mesh HydroponicsMesh => hydroponicsShared ??= Build("Hydroponics");
+
+        static Mesh qrfStationShared;
+        static UnityEngine.Material qrfStationNavyMat;
+        static UnityEngine.Material qrfStationAmberMat;
+        static UnityEngine.Material qrfStationSteelMat;
+        static UnityEngine.Material qrfStationPitMat;
+
+        static void QrfStation(Draft d)
+        {
+            // HGW-425: QRF Station, the fire station for Quick Reaction Force teams. Concrete apron, navy garage with an
+            // amber-framed open bay, a pressurized rover parked in the bay, an amber hopper pad with an H, and a radio
+            // mast with an amber beacon. Navy and amber palette.
+            d.Box(new Vector3(0f, 0.12f, 0f), new Vector3(4.6f, 0.24f, 3.9f), Steel);
+            // Garage
+            d.Box(new Vector3(-0.55f, 1.02f, -0.45f), new Vector3(3.1f, 1.6f, 2.5f), Hull);
+            d.Box(new Vector3(-0.55f, 1.9f, -0.45f), new Vector3(3.3f, 0.16f, 2.7f), Trim);
+            // Open bay mouth facing +Z, amber frame
+            d.Box(new Vector3(-0.55f, 0.82f, 0.82f), new Vector3(2.1f, 1.2f, 0.1f), Pit);
+            d.Box(new Vector3(-1.68f, 0.9f, 0.86f), new Vector3(0.16f, 1.4f, 0.12f), Trim);
+            d.Box(new Vector3(0.58f, 0.9f, 0.86f), new Vector3(0.16f, 1.4f, 0.12f), Trim);
+            d.Box(new Vector3(-0.55f, 1.56f, 0.86f), new Vector3(2.42f, 0.14f, 0.12f), Trim);
+            // Side door and amber stripe on the garage flank
+            d.Box(new Vector3(-0.55f, 0.72f, -1.72f), new Vector3(0.6f, 0.95f, 0.06f), Pit);
+            d.Box(new Vector3(-0.55f, 1.45f, -1.72f), new Vector3(3.1f, 0.12f, 0.05f), Trim);
+            // Pressurized rover parked at the bay mouth: HGW-429 replaces the procedural block rover (hull, cabin, six wheels)
+            // with the accepted veh_qrf_rescue_rover model, attached by QrfRescueRoverVisual at the same spot (-0.55, 1.25).
+            // Hopper pad: amber disc with a dark H
+            d.Cylinder(new Vector3(1.55f, 0.27f, 0.95f), 0.78f, 0.06f, 20, Vector3.up, Trim);
+            d.Box(new Vector3(1.33f, 0.31f, 0.95f), new Vector3(0.1f, 0.02f, 0.7f), Pit);
+            d.Box(new Vector3(1.77f, 0.31f, 0.95f), new Vector3(0.1f, 0.02f, 0.7f), Pit);
+            d.Box(new Vector3(1.55f, 0.31f, 0.95f), new Vector3(0.44f, 0.02f, 0.1f), Pit);
+            // Radio mast with amber beacon and a small dish
+            d.Cylinder(new Vector3(-1.85f, 2.05f, -1.35f), 0.07f, 3.6f, 8, Vector3.up, Steel);
+            d.Box(new Vector3(-1.85f, 3.92f, -1.35f), new Vector3(0.24f, 0.22f, 0.24f), Trim);
+            d.Beam(new Vector3(-1.85f, 3.2f, -1.35f), new Vector3(-1.35f, 3.45f, -1.05f), 0.05f, Steel);
+            d.Cylinder(new Vector3(-1.3f, 3.48f, -1.02f), 0.2f, 0.06f, 12, new Vector3(0.6f, 0.3f, 0.4f), Trim);
+        }
+
+        static Mesh foundryShared;
+        static void Foundry(Draft d)
+        {
+            // HGW-431: industrial 3D-printing Foundry - heavy navy gantry hall, twin print rails, amber smelter furnace bay, regolith hopper.
+            d.Box(new Vector3(0f, 0.25f, 0f), new Vector3(7.6f, 0.5f, 6.2f), Steel);
+            d.Box(new Vector3(-0.6f, 2.0f, 0f), new Vector3(5.4f, 3.0f, 4.8f), Hull);
+            d.Box(new Vector3(2.4f, 1.5f, 0.8f), new Vector3(1.8f, 2.2f, 2.0f), Trim);
+            d.Box(new Vector3(2.4f, 1.4f, -1.4f), new Vector3(1.6f, 1.8f, 1.6f), Steel);
+            d.Box(new Vector3(-0.6f, 3.8f, 1.8f), new Vector3(5.6f, 0.35f, 0.35f), Trim);
+            d.Box(new Vector3(-0.6f, 3.8f, -1.8f), new Vector3(5.6f, 0.35f, 0.35f), Trim);
+        }
+
+        public static Mesh FoundryMesh => foundryShared ??= Build("Foundry");
+
+        public static void ApplyFoundry(UnityEngine.GameObject root)
+        {
+            if (root == null) return;
+            var navy = EnsureFarmMat(ref qrfStationNavyMat, "QrfStationNavy", new Color(0.07f, 0.12f, 0.26f), 0.4f);
+            var amber = EnsureFarmMat(ref qrfStationAmberMat, "QrfStationAmber", new Color(0.96f, 0.64f, 0.16f), 0.45f);
+            var steel = EnsureFarmMat(ref qrfStationSteelMat, "QrfStationSteel", new Color(0.42f, 0.45f, 0.5f), 0.3f);
+            foreach (var filter in root.GetComponentsInChildren<UnityEngine.MeshFilter>(true))
+            {
+                if (filter == null || filter.gameObject.name != "Building Mesh") continue;
+                var mesh = FoundryMesh;
+                if (mesh != null && filter.sharedMesh != mesh) filter.sharedMesh = mesh;
+                var mr = filter.GetComponent<UnityEngine.MeshRenderer>();
+                if (mr != null && mr.sharedMaterials != null && mr.sharedMaterials.Length >= 5)
+                {
+                    var mats = mr.sharedMaterials;
+                    if (navy != null) mats[Hull] = navy;
+                    if (steel != null) mats[Steel] = steel;
+                    if (amber != null) mats[Trim] = amber;
+                    mr.sharedMaterials = mats;
+                }
+            }
+            FoundryModelVisual.Ensure(root); // HGW-431: finished Blender Foundry replaces the procedural placeholder
+        }
+
+        public static Mesh QrfStationMesh => qrfStationShared ??= Build("QRF Station");
+
+        public static void ApplyQrfStation(UnityEngine.GameObject root)
+        {
+            if (root == null) return;
+            var navy = EnsureFarmMat(ref qrfStationNavyMat, "QrfStationNavy", new Color(0.07f, 0.12f, 0.26f), 0.4f);
+            var amber = EnsureFarmMat(ref qrfStationAmberMat, "QrfStationAmber", new Color(0.96f, 0.64f, 0.16f), 0.45f);
+            var steel = EnsureFarmMat(ref qrfStationSteelMat, "QrfStationSteel", new Color(0.42f, 0.45f, 0.5f), 0.3f);
+            var pit = EnsureFarmMat(ref qrfStationPitMat, "QrfStationBay", new Color(0.05f, 0.05f, 0.07f), 0.2f);
+            foreach (var filter in root.GetComponentsInChildren<UnityEngine.MeshFilter>(true))
+            {
+                if (filter == null || filter.gameObject.name != "Building Mesh") continue;
+                var mesh = QrfStationMesh;
+                if (mesh != null && filter.sharedMesh != mesh)
+                    filter.sharedMesh = mesh;
+                var mr = filter.GetComponent<UnityEngine.MeshRenderer>();
+                if (mr != null && mr.sharedMaterials != null && mr.sharedMaterials.Length >= 5)
+                {
+                    var mats = mr.sharedMaterials;
+                    if (navy != null) mats[Hull] = navy;
+                    if (steel != null) mats[Steel] = steel;
+                    if (pit != null) mats[Pit] = pit;
+                    if (amber != null) mats[Trim] = amber;
+                    mr.sharedMaterials = mats;
+                }
+            }
+            // The FMV pass swaps unknown buildings to the generic quonset shell and disables the procedural mesh; show ours.
+            foreach (var filter in root.GetComponentsInChildren<UnityEngine.MeshFilter>(true))
+            {
+                if (filter == null) continue;
+                if (filter.gameObject.name == "Building Mesh")
+                {
+                    var mr = filter.GetComponent<UnityEngine.MeshRenderer>();
+                    if (mr != null) mr.enabled = true;
+                    filter.gameObject.SetActive(true);
+                }
+                else if (filter.gameObject.name.StartsWith("age1_quonset", System.StringComparison.OrdinalIgnoreCase))
+                {
+                    var mr = filter.GetComponent<UnityEngine.MeshRenderer>();
+                    if (mr != null) mr.enabled = false;
+                }
+            }
+            foreach (var tr in root.GetComponentsInChildren<UnityEngine.Transform>(true))
+                if (tr != null && tr.name == "MarsCustomBuildingVisual")
+                    foreach (var rr in tr.GetComponentsInChildren<UnityEngine.Renderer>(true))
+                        if (rr != null) rr.enabled = false;
+            foreach (var tmp in root.GetComponentsInChildren<TMPro.TMP_Text>(true))
+                if (tmp != null) tmp.text = "QRF STATION";
+            QrfStationModelVisual.Ensure(root); // HGW-427: finished Blender Age I inflatable QRF Station replaces the procedural placeholder
+            QrfRescueRoverVisual.Ensure(root); // HGW-429: accepted QRF rescue rover parked at the bay
+        }
+
+        public static void ApplyHydroponics(UnityEngine.GameObject root)
+        {
+            if (root == null) return;
+            var ledMat = EnsureFarmMat(ref hydroponicsLedMat, "HydroponicsLED", new Color(0.28f, 0.86f, 0.48f), 0.45f);
+            var hullMat = EnsureFarmMat(ref hydroponicsGlassMat, "HydroponicsHull", new Color(0.82f, 0.87f, 0.92f), 0.35f);
+            foreach (var filter in root.GetComponentsInChildren<UnityEngine.MeshFilter>(true))
+            {
+                if (filter == null || filter.gameObject.name != "Building Mesh") continue;
+                var mesh = HydroponicsMesh;
+                if (mesh != null && filter.sharedMesh != mesh)
+                    filter.sharedMesh = mesh;
+                var mr = filter.GetComponent<UnityEngine.MeshRenderer>();
+                if (mr != null && mr.sharedMaterials != null && mr.sharedMaterials.Length >= 5)
+                {
+                    var mats = mr.sharedMaterials;
+                    if (hullMat != null) mats[Hull] = hullMat;
+                    if (ledMat != null) mats[Trim] = ledMat;
+                    mr.sharedMaterials = mats;
+                }
+            }
+            foreach (var tmp in root.GetComponentsInChildren<TMPro.TMP_Text>(true))
+                if (tmp != null) tmp.text = "HYDROPONICS";
+            HydroponicsModelVisual.Ensure(root); // HGW-427: finished Blender Age I inflatable Hydroponics replaces the procedural placeholder
+        }
+
         public static Mesh OutdoorFarmMesh => outdoorFarmShared ??= Build("Outdoor Farm");
 
         static Material EnsureFarmMat(ref Material slot, string name, Color color, float smoothness)

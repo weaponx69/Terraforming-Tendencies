@@ -17,7 +17,7 @@ namespace GameDevTV.RTS.UI
     /// </summary>
     public static class ShipHudDeclutter
     {
-        public static readonly string[] HiddenNames = { "HintBar", "CameraTeach", "ColonyStats", "ChromeChip", "FpsHud", "SectorTravelCanvas", "MainGameHandDock", "HandMoreRight", "HandMoreLeft", "WeekReportBackdrop", "WeekReport", "ColonistComplaint" };
+        public static readonly string[] HiddenNames = { "HintBar", "CameraTeach", "ColonyStats", "ChromeChip", "FpsHud", "SectorTravelCanvas", "MainGameHandDock", "HandMoreRight", "HandMoreLeft", "WeekReportBackdrop", "WeekReport", "ColonistComplaint", "Districts Panel", "District Crowding Banner" };
 
         struct Saved { public CanvasGroup Group; public float Alpha; public bool Blocks, Interactable, Added; }
         static readonly List<Saved> saved = new List<Saved>();
@@ -34,6 +34,18 @@ namespace GameDevTV.RTS.UI
                 if (go.name == "SectorTravelCanvas") yield return go.gameObject;
             foreach (var h in Object.FindObjectsByType<GameDevTV.RTS.UI.Containers.AbilityHandUI>(FindObjectsInactive.Exclude, FindObjectsSortMode.None))
                 yield return h.gameObject;
+            // HGW-416: hide the Colony build hand cards (BottomBarActionsUI and its dock container) inside the Starship cutaway.
+            foreach (var b in Object.FindObjectsByType<GameDevTV.RTS.UI.Containers.BottomBarActionsUI>(FindObjectsInactive.Exclude, FindObjectsSortMode.None))
+            {
+                Transform p = b.transform.parent;
+                if (p != null && p.GetComponent<RectTransform>() != null && p.GetComponent<Canvas>() == null)
+                {
+                    yield return p.gameObject;
+                    if (p.parent != null && p.parent.GetComponent<RectTransform>() != null && p.parent.GetComponent<Canvas>() == null && p.parent.GetComponent<Image>() != null)
+                        yield return p.parent.gameObject;
+                }
+                yield return b.gameObject;
+            }
         }
 
         public static void Hide()
@@ -53,11 +65,24 @@ namespace GameDevTV.RTS.UI
         }
 
         /// <summary>Re-apply each frame in case HUD code touches its own groups.</summary>
+        static float nextRescan;
+
         public static void Enforce()
         {
             if (!Active) return;
+            // HGW-419: the hand dock can be (re)built after Hide(), so pick up newly created HUD pieces and hide them too.
+            if (Time.unscaledTime >= nextRescan) { nextRescan = Time.unscaledTime + 0.5f; Hide(); }
             foreach (var s in saved)
-                if (s.Group != null) { s.Group.alpha = 0f; s.Group.blocksRaycasts = false; s.Group.interactable = false; }
+            {
+                if (s.Group == null) continue;
+                s.Group.alpha = 0f; s.Group.blocksRaycasts = false; s.Group.interactable = false;
+                // HGW-419: the hand dock background image can stay visible even when its CanvasGroup is reset, so disable that graphic too.
+                if (s.Group.gameObject.name == "MainGameHandDock")
+                {
+                    var img = s.Group.GetComponent<UnityEngine.UI.Image>();
+                    if (img != null) img.enabled = false;
+                }
+            }
         }
 
         public static void Restore()
@@ -66,6 +91,11 @@ namespace GameDevTV.RTS.UI
             foreach (var s in saved)
             {
                 if (s.Group == null) continue;
+                if (s.Group.gameObject.name == "MainGameHandDock")
+                {
+                    var img = s.Group.GetComponent<UnityEngine.UI.Image>();
+                    if (img != null) img.enabled = true;
+                }
                 if (s.Added) { if (Application.isPlaying) Object.Destroy(s.Group); else Object.DestroyImmediate(s.Group); continue; }
                 s.Group.alpha = s.Alpha; s.Group.blocksRaycasts = s.Blocks; s.Group.interactable = s.Interactable;
             }

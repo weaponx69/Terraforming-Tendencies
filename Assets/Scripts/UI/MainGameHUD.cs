@@ -266,7 +266,8 @@ namespace GameDevTV.RTS.UI
         void SyncHintBarVisibility()
         {
             if (hintBarGo == null) return;
-            bool hide = chromeRetracted || BriefingBlocksClicks || PauseMenuUI.IsOpen || MainGamePrologueGlobe.Active || hintInObjectiveBox;
+            bool inAgeIOrLater = MainGameController.Instance?.Colony?.TerraformChapterActive ?? false;
+            bool hide = chromeRetracted || BriefingBlocksClicks || PauseMenuUI.IsOpen || MainGamePrologueGlobe.Active || hintInObjectiveBox || inAgeIOrLater;
             if (hintBarGo.activeSelf == hide) hintBarGo.SetActive(!hide);
         }
 
@@ -321,8 +322,10 @@ namespace GameDevTV.RTS.UI
         GameObject batteryBox;
         TextMeshProUGUI batteryText;
         Image batteryBg;
+        Button batteryRouteBtn;
         string lastBatteryText;
         int lastBatteryShowLvl = -1;
+        bool lastBatteryRouteVisible;
         GameObject cachedCameraTeachBar;
         float nextCameraTeachLookup;
 
@@ -355,6 +358,36 @@ namespace GameDevTV.RTS.UI
                 trt.anchorMax = Vector2.one;
                 trt.offsetMin = new Vector2(10f, 4f);
                 trt.offsetMax = new Vector2(-10f, -4f);
+
+                // Direct clickable Apply Best Power Route button inside the top SHIP BATTERY warning banner.
+                var bgo = new GameObject("ApplyBestPowerRouteBtn", typeof(RectTransform), typeof(Image), typeof(Button));
+                bgo.transform.SetParent(batteryBox.transform, false);
+                var br = bgo.GetComponent<RectTransform>();
+                br.anchorMin = new Vector2(1f, 0.5f);
+                br.anchorMax = new Vector2(1f, 0.5f);
+                br.pivot = new Vector2(1f, 0.5f);
+                br.anchoredPosition = new Vector2(-10f, 0f);
+                br.sizeDelta = new Vector2(210f, 34f);
+                var bimg = bgo.GetComponent<Image>();
+                bimg.color = new Color32(0xFF, 0xB7, 0x03, 255);
+                bimg.raycastTarget = true;
+                batteryRouteBtn = bgo.GetComponent<Button>();
+                batteryRouteBtn.targetGraphic = bimg;
+                batteryRouteBtn.onClick.AddListener(OnApplyBestPowerRouteBannerClicked);
+                var blgo = new GameObject("Label", typeof(RectTransform));
+                blgo.transform.SetParent(bgo.transform, false);
+                var bl = blgo.AddComponent<TextMeshProUGUI>();
+                if (TMP_Settings.defaultFontAsset != null) bl.font = TMP_Settings.defaultFontAsset;
+                bl.text = "Apply Best Power Route";
+                bl.fontSize = 14f;
+                bl.fontStyle = FontStyles.Bold;
+                bl.color = new Color32(0x0B, 0x1E, 0x3F, 255);
+                bl.alignment = TextAlignmentOptions.Center;
+                bl.raycastTarget = false;
+                var blrt = bl.rectTransform;
+                blrt.anchorMin = Vector2.zero; blrt.anchorMax = Vector2.one;
+                blrt.offsetMin = new Vector2(4f, 2f); blrt.offsetMax = new Vector2(-4f, -2f);
+                bgo.SetActive(false);
             }
             if (colony == null)
             {
@@ -388,16 +421,28 @@ namespace GameDevTV.RTS.UI
                 else
                     text += "\n<color=#9FD8FF>" + gridLine + "</color>";
             }
+            bool cablingLoose = colony.LooseGeneratorsBeingCabled();
+            var psum = colony.GetPowerSummary();
+            bool hasUnconnectedPower = psum != null && (psum.UnconnectedGenerators.Count > 0 || psum.UnconnectedConsumers.Count > 0);
+            bool showRouteBtn = !MainGamePlanetMapUI.IsShowing && !cablingLoose && (showLvl > 0 || hasUnconnectedPower)
+                && (hasUnconnectedPower || (!string.IsNullOrEmpty(gridLine) && gridLine.Contains("NOT CONNECTED")));
+            if (batteryRouteBtn != null && batteryRouteBtn.gameObject.activeSelf != showRouteBtn)
+                batteryRouteBtn.gameObject.SetActive(showRouteBtn);
+
             text = MainGameOutpostHub.Relabel(text); // outpost camps: no Starship wording
             var brt = (RectTransform)batteryBox.transform;
-            if (text != lastBatteryText || showLvl != lastBatteryShowLvl)
+            if (text != lastBatteryText || showLvl != lastBatteryShowLvl || showRouteBtn != lastBatteryRouteVisible)
             {
                 lastBatteryText = text;
                 lastBatteryShowLvl = showLvl;
+                lastBatteryRouteVisible = showRouteBtn;
                 batteryText.text = text;
+                var trt = batteryText.rectTransform;
+                trt.offsetMax = new Vector2(showRouteBtn ? -228f : -10f, -4f);
                 float w = showLvl > 0 ? 900f : 620f;
-                float pref = batteryText.GetPreferredValues(text, w - 20f, 0f).y + 10f;
-                brt.sizeDelta = new Vector2(w, Mathf.Max(showLvl > 0 ? 56f : 34f, pref));
+                float textW = w - (showRouteBtn ? 238f : 20f);
+                float pref = batteryText.GetPreferredValues(text, textW, 0f).y + 10f;
+                brt.sizeDelta = new Vector2(w, Mathf.Max(showLvl > 0 ? 56f : (showRouteBtn ? 44f : 34f), pref));
             }
             PlaceBatteryReadout(brt);
             batteryBg.color = showLvl >= 3 ? new Color(0.45f, 0.05f, 0.04f, 0.92f)
@@ -406,6 +451,16 @@ namespace GameDevTV.RTS.UI
                 : new Color(0.04f, 0.08f, 0.16f, 0.8f);
             batteryText.color = showLvl > 0 ? new Color(1f, 0.93f, 0.7f, 1f) : Color.white;
             TickBatteryAlarmAndFlash(colony, showLvl);
+        }
+
+        void OnApplyBestPowerRouteBannerClicked()
+        {
+            var col = MainGameController.Instance?.Colony;
+            if (col == null) return;
+            bool applied = col.ApplyBestPowerRoute(-1, out var buildToPlace, out string msg);
+            if (!string.IsNullOrEmpty(msg)) PrependNote(msg);
+            if (!applied && buildToPlace != MainGameBuildingId.None)
+                MainGamePowerAdvisorUI.OpenRouting(-1);
         }
 
         /// <summary>
@@ -1077,8 +1132,8 @@ namespace GameDevTV.RTS.UI
                         var ga = colony.GetGlobalNextAction();
                         if (ga.HasAction)
                         {
-                            // HGW-407: the Plan (G) button already sits right above this bar.
-                            showJump = ga.OpenPlanetMap || ga.TargetSector != colony.ActiveCampIndex;
+                            // HGW-423: bottom-right camp switcher already has Home: Landing Basin & Next camp — remove duplicate Go to camp button.
+                            showJump = false;
                             if (ga.IsCrisis || ga.TargetSector != colony.ActiveCampIndex || colony.IsCampAutoMode(colony.ActiveCampIndex))
                                 baseHint = ga.ShortLabel != null && ga.ShortLabel.StartsWith("DO THIS:", System.StringComparison.Ordinal)
                                     ? ga.ShortLabel
@@ -1105,6 +1160,16 @@ namespace GameDevTV.RTS.UI
                     if (doThisJumpGo != null && doThisJumpGo.activeSelf != showJump) doThisJumpGo.SetActive(showJump);
                     if (hintText != null)
                         hintText.rectTransform.offsetMax = new Vector2(showJump ? -226f : -12f, -4f);
+                    if (colony != null && !outpostGuide && hintOverride == null
+                        && GameDevTV.RTS.Audio.AudioManager.IsCrisis(colony, out _))
+                    {
+                        var reasons = GameDevTV.RTS.Audio.AudioManager.ActiveCrisisReasons(colony);
+                        if (reasons.Count > 0)
+                        {
+                            baseHint = "ALERT: " + string.Join("  |  ", reasons);
+                            hintText.color = new Color(1f, 0.58f, 0.44f, 1f);
+                        }
+                    }
                     hintText.text = HintWithTag(baseHint);
                     // HGW-407 pass 4: drop the bar only when the Objective Box already says exactly this.
                     if (colony != null && colony.TerraformChapterActive && MainGamePlanetMapUI.CleanGlobe && !outpostGuide && hintOverride == null
@@ -1119,6 +1184,9 @@ namespace GameDevTV.RTS.UI
                         // HGW-407 pass 6: the Objective Box is the only instruction in Age I; it carries the CABLE line.
                         if (MainGameObjectiveBoxUI.CrisisInBox(colony)) hintInObjectiveBox = true;
                     }
+                    // HGW-424: keep compact Prevention Readiness Grade + Streak pill refreshed at every camp.
+                    if (colony != null) MainGamePreventionUI.RefreshHud(colony);
+                    if (colony != null) MainGameQrfUI.RefreshHud(colony); // HGW-425
                     // HGW-409: at an outpost in Ages II-V the Objective Box carries the mission; a crisis keeps its bar.
                     if (colony != null && colony.ActiveCampIndex != 0 && colony.CurrentEra != MarsEra.FrontierLanding && colony.CriticalMission != null
                         && MainGamePlanetMapUI.CleanGlobe && !outpostGuide && hintOverride == null && !MainGameSpectate.IsActive
@@ -1184,6 +1252,8 @@ namespace GameDevTV.RTS.UI
 
         public RectTransform GuideTimelineRect => timelineUi != null ? timelineUi.GuideRect : null;
         public RectTransform GuideFastForwardRect => timelineUi != null ? timelineUi.GuideFastForwardRect : null;
+        /// <summary>HGW-419: the top-centre SHIP / OUTPOST BATTERY readout, so guide callouts can keep clear of it.</summary>
+        public RectTransform GuideBatteryRect => batteryBox != null && batteryBox.activeInHierarchy ? (RectTransform)batteryBox.transform : null;
         public RectTransform GuideHintRect => hintBarGo != null && hintBarGo.activeInHierarchy ? (RectTransform)hintBarGo.transform : null;
         public RectTransform GuideAdvanceTimeOnGlobeRect => timelineUi != null ? timelineUi.GuideAdvanceTimeOnGlobeRect : null;
 
@@ -1235,6 +1305,7 @@ namespace GameDevTV.RTS.UI
             }
 
             bool ended = clock != null && clock.RunEnded;
+            RefreshTopClockPausePill(clock, ended);
             SetSpeedInteractable(pauseButton, !ended);
             SetSpeedInteractable(slowButton, !ended);
             SetSpeedInteractable(normalButton, !ended);
@@ -1531,6 +1602,108 @@ namespace GameDevTV.RTS.UI
                 && (colony.MainGameStep < MainGameData.MainGameSteps || colony.TerraformChapterActive);
             chipEndWeekButton.gameObject.SetActive(false);
             chipEndWeekButton.interactable = canEnd;
+        }
+
+        Button topPausePillBtn;
+        Image topPausePillImg;
+        TextMeshProUGUI topPausePillLabel;
+
+        void BuildTopClockPausePill(Transform bannerParent)
+        {
+            var go = new GameObject("TopClockPausePill", typeof(RectTransform), typeof(Image), typeof(Button));
+            go.transform.SetParent(bannerParent, false);
+            // Globe Objective Box is sorting 1400 and covers this pill, so clicks never reached it.
+            var pillCanvas = go.AddComponent<Canvas>();
+            pillCanvas.overrideSorting = true;
+            pillCanvas.sortingOrder = 1450;
+            go.AddComponent<UnityEngine.UI.GraphicRaycaster>();
+            var rt = go.GetComponent<RectTransform>();
+            rt.anchorMin = new Vector2(0f, 1f);
+            rt.anchorMax = new Vector2(0f, 1f);
+            rt.pivot = new Vector2(0f, 1f);
+            rt.anchoredPosition = new Vector2(LeftHudInset + 390f, -57f);
+            rt.sizeDelta = new Vector2(106f, 24f);
+            topPausePillImg = go.GetComponent<Image>();
+            topPausePillImg.color = new Color32(0x12, 0x2A, 0x57, 240);
+            var ol = go.AddComponent<Outline>();
+            ol.effectColor = new Color32(0x00, 0xC2, 0xFF, 190);
+            ol.effectDistance = new Vector2(1f, -1f);
+            topPausePillBtn = go.GetComponent<Button>();
+            topPausePillBtn.targetGraphic = topPausePillImg;
+            // HGW-423: disable UI keyboard navigation so Spacebar never double-fires this button alongside TimeLapse.
+            topPausePillBtn.navigation = new Navigation { mode = Navigation.Mode.None };
+            topPausePillBtn.onClick.AddListener(() =>
+            {
+                var es = UnityEngine.EventSystems.EventSystem.current;
+                if (es != null && es.currentSelectedGameObject == topPausePillBtn.gameObject)
+                    es.SetSelectedGameObject(null);
+                var clk = MainGameTimeLapse.Instance;
+                if (clk == null || clk.RunEnded) return;
+                // Globe time is owned by the scan control. The top pill used to ignore the click whenever
+                // the Globe was open (hold "globe open" / "briefing open"), which felt like a huge pause delay.
+                if (MainGamePlanetMapUI.IsShowing && MainGamePlanetMapUI.Instance != null
+                    && !GameDevTV.RTS.UI.PauseMenuUI.IsOpen
+                    && !MainGameDecisionWindowUI.IsOpen)
+                {
+                    MainGamePlanetMapUI.Instance.TogglePauseFromTopPill();
+                    RefreshTimeControls();
+                    return;
+                }
+                string hold = clk.PauseHoldReason();
+                if (!string.IsNullOrEmpty(hold))
+                {
+                    RefreshTimeControls();
+                    return;
+                }
+                if (clk.IsPaused) clk.SetSpeed(MainGameTimeLapse.Speed.Normal);
+                else clk.ManualPause();
+                RefreshTimeControls();
+            });
+            var lgo = new GameObject("Label", typeof(RectTransform));
+            lgo.transform.SetParent(go.transform, false);
+            topPausePillLabel = lgo.AddComponent<TextMeshProUGUI>();
+            if (TMP_Settings.defaultFontAsset != null) topPausePillLabel.font = TMP_Settings.defaultFontAsset;
+            topPausePillLabel.text = "II PAUSE";
+            topPausePillLabel.fontSize = 13f;
+            topPausePillLabel.fontStyle = FontStyles.Bold;
+            topPausePillLabel.alignment = TextAlignmentOptions.Center;
+            topPausePillLabel.color = Color.white;
+            topPausePillLabel.raycastTarget = false;
+            var lrt = topPausePillLabel.rectTransform;
+            lrt.anchorMin = Vector2.zero; lrt.anchorMax = Vector2.one;
+            lrt.offsetMin = Vector2.zero; lrt.offsetMax = Vector2.zero;
+        }
+
+        void RefreshTopClockPausePill(MainGameTimeLapse clock, bool ended)
+        {
+            if (topPausePillBtn == null) return;
+            topPausePillBtn.interactable = !ended;
+            bool paused = clock != null && clock.IsPaused;
+            string hold = clock != null ? clock.PauseHoldReason() : "";
+            bool held = !string.IsNullOrEmpty(hold);
+            bool globePill = MainGamePlanetMapUI.IsShowing && MainGamePlanetMapUI.Instance != null
+                && !GameDevTV.RTS.UI.PauseMenuUI.IsOpen && !MainGameDecisionWindowUI.IsOpen;
+            if (globePill)
+            {
+                held = false;
+                hold = "";
+                paused = !MainGamePlanetMapUI.Instance.IsGeoscapeScanning;
+            }
+            if (topPausePillLabel != null)
+            {
+                topPausePillLabel.text = held ? $"PAUSED · {hold}" : (paused ? "> RESUME" : "II PAUSE");
+                topPausePillLabel.color = (paused || held) ? new Color32(0x0B, 0x1E, 0x3F, 255) : Color.white;
+            }
+            if (topPausePillImg != null)
+            {
+                topPausePillImg.color = (paused || held) ? new Color32(0xFF, 0xB7, 0x03, 255) : new Color32(0x12, 0x2A, 0x57, 240);
+                var prt = (RectTransform)topPausePillBtn.transform;
+                // On the Globe the Objective Box covers the pill's camp position. Sit just to its right.
+                float wantX = MainGamePlanetMapUI.IsShowing ? LeftHudInset + 700f : LeftHudInset + 390f;
+                if (!Mathf.Approximately(prt.anchoredPosition.x, wantX)) prt.anchoredPosition = new Vector2(wantX, prt.anchoredPosition.y);
+                float wantW = held ? 210f : 106f;
+                if (!Mathf.Approximately(prt.sizeDelta.x, wantW)) prt.sizeDelta = new Vector2(wantW, 24f);
+            }
         }
 
         void BuildChromeChip(Transform parent)
@@ -1866,6 +2039,8 @@ namespace GameDevTV.RTS.UI
             airText.fontSizeMin = 11f;
             timeLabel = MakeBannerRow(bannerGo.transform, "TimeLabel", 14, 60f, 18f, false);
             timeLabel.color = new Color(0.72f, 0.82f, 0.95f, 1f);
+            // HGW-413: compact Pause toggle pill beside the top-bar clock (Spacebar still works too).
+            BuildTopClockPausePill(bannerGo.transform);
 
             const float speedTop = 112f;
             const float speedStep = 54f;

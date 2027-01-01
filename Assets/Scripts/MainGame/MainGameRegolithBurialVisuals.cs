@@ -9,7 +9,7 @@ namespace GameDevTV.RTS.MainGame
     /// <summary>
     /// HGW-357: visible HDRP regolith burial mound around / over the Starship and colonist-occupied buildings.
     /// Uses the shared textured Martian regolith PBR material (albedo + normal). The mound grows with burial progress,
-    /// leaves the roof crown / airlock side readable, and is rebuilt from the saved tile state after a load.
+    /// closes over the Starship hull with a narrow airlock entrance, and is rebuilt from the saved tile state after a load.
     /// </summary>
     public sealed class MainGameRegolithBurialVisuals : MonoBehaviour
     {
@@ -21,6 +21,8 @@ namespace GameDevTV.RTS.MainGame
         float nextCheck;
         readonly Dictionary<int, GameObject> mounds = new();
         readonly Dictionary<int, float> shown = new();
+        readonly Dictionary<int, MainGameBuildingId> moundBuildings = new();
+        bool starshipMoundHidden;
 
         public static void RequestRefresh()
         {
@@ -40,9 +42,23 @@ namespace GameDevTV.RTS.MainGame
 
         void Update()
         {
+            SyncStarshipInteriorMoundVisibility();
             if (Time.unscaledTime < nextCheck) return;
             nextCheck = Time.unscaledTime + CheckSeconds;
             Refresh();
+        }
+
+        void SyncStarshipInteriorMoundVisibility()
+        {
+            bool hide = GameDevTV.RTS.UI.MainGameShipView3D.IsOpen || GameDevTV.RTS.UI.MainGameStarshipInteriorUI.IsOpen;
+            if (hide == starshipMoundHidden) return;
+            starshipMoundHidden = hide;
+            foreach (var kv in mounds)
+            {
+                if (kv.Value == null) continue;
+                if (moundBuildings.TryGetValue(kv.Key, out var bid) && bid == MainGameBuildingId.CommandPost)
+                    kv.Value.SetActive(!hide);
+            }
         }
 
         public string DebugReport = "";
@@ -70,7 +86,15 @@ namespace GameDevTV.RTS.MainGame
                 if (mounds.TryGetValue(t.Index, out var old) && old != null && old.transform.parent == b.transform
                     && shown.TryGetValue(t.Index, out float was) && Mathf.Abs(was - q) < 0.001f) continue;
                 if (old != null) Destroy(old);
-                try { mounds[t.Index] = BuildMound(b, t.Building, q); DebugReport += $" built {t.Index}"; }
+                try
+                {
+                    var m = BuildMound(b, t.Building, q);
+                    mounds[t.Index] = m;
+                    moundBuildings[t.Index] = t.Building;
+                    if (m != null && t.Building == MainGameBuildingId.CommandPost && starshipMoundHidden)
+                        m.SetActive(false);
+                    DebugReport += $" built {t.Index}";
+                }
                 catch (Exception e) { DebugReport += $" exc {t.Index}: {e}"; }
                 shown[t.Index] = q;
             }
@@ -81,6 +105,7 @@ namespace GameDevTV.RTS.MainGame
             {
                 if (mounds[k] != null) Destroy(mounds[k]);
                 mounds.Remove(k);
+                moundBuildings.Remove(k);
                 shown.Remove(k);
             }
         }
@@ -173,9 +198,9 @@ namespace GameDevTV.RTS.MainGame
                 groundLocalY = minY;
             }
 
-            // Finished burial caps over the roof / fuselage: mound apex above the structure top.
-            float coverTop = height * (ship ? 1.25f : 1.20f) * Mathf.Lerp(0.25f, 1f, progress);
-            float skirt = Mathf.Max(hx, hz) * (ship ? 0.28f : 0.45f) * Mathf.Lerp(0.5f, 1f, progress);
+            // HGW-416: finished burial fully envelopes the entire roof and walls (leaving just the airlock cutout clear).
+            float coverTop = height * (ship ? 1.26f : 1.18f) * Mathf.Lerp(0.25f, 1f, progress);
+            float skirt = Mathf.Max(hx, hz) * (ship ? 0.30f : 0.28f) * Mathf.Lerp(0.5f, 1f, progress);
 
             // Entrance cutout (Brian 2026-12-26: "How do colonists exit when it's burried?"): a U-shaped gap on the
             // exit side where the regolith drops to ground level, framed by a reinforced airlock portal.
@@ -189,12 +214,13 @@ namespace GameDevTV.RTS.MainGame
             Vector3 along = new Vector3(Mathf.Cos(axisYaw), 0f, Mathf.Sin(axisYaw));
             Vector3 perp = new Vector3(-along.z, 0f, along.x);
             float exitFrame = Mathf.Atan2(Vector3.Dot(exitLocal, perp), Vector3.Dot(exitLocal, along));
-            // HGW-390: keep the mound (and its protruding airlock tunnel) inside the host building's own pad, clear of
-            // neighbouring buildings. The renderer-fitted ellipse plus skirt used to spread 6-25 m wide and swallow
-            // adjacent wind turbines and habitats.
+            // HGW-390 / HGW-416: keep the outer skirt clear of neighbouring buildings, but NEVER shrink hx/hz below
+            // the building's own visual footprint (shrinking hx/hz created narrow off-center cones leaving half the dome exposed).
             {
-                float fit = BurialFootprintFit(b, root, lc, hx * 0.92f + skirt, hz * 0.92f + skirt, axisYaw, scaleXZ, ship);
-                hx *= fit; hz *= fit; skirt *= fit;
+                float baseR = Mathf.Max(hx, hz) * 1.05f;
+                float fit = BurialFootprintFit(b, root, lc, hx * 1.05f + skirt, hz * 1.05f + skirt, axisYaw, scaleXZ, ship);
+                float maxAllowed = (baseR + skirt) * fit;
+                skirt = Mathf.Clamp(maxAllowed - baseR, Mathf.Max(hx, hz) * 0.10f, skirt);
             }
 
             const int seg = 112;
@@ -202,28 +228,36 @@ namespace GameDevTV.RTS.MainGame
             var verts = new List<Vector3>();
             var uvs = new List<Vector2>();
             var tris = new List<int>();
-            // Solid lumpy mound: outer toe on the ground, slopes up over the walls / hull, and closes at a centre
-            // apex above the roof so a finished burial caps the whole structure (no open hole on top).
-            // Starship: a wide plateau / capsule ridge that stays high across the fuselage, then closes over the top.
+            // HGW-416: broad sculpted domed regolith berm that smoothly envelopes the full roof & walls of both
+            // Habitat Domes / buildings and the Starship fuselage, instead of a pointy narrow cone.
             float[] radial = ship
-                ? new[] { 1f, 0.98f, 0.94f, 0.86f, 0.68f, 0.38f, 0.0f }
-                : new[] { 1f, 0.84f, 0.66f, 0.48f, 0.31f, 0.15f, 0.0f };
+                ? new[] { 1f, 0.95f, 0.87f, 0.74f, 0.56f, 0.32f, 0.0f }
+                : new[] { 1f, 0.96f, 0.89f, 0.77f, 0.59f, 0.32f, 0.0f };
             float[] rise = ship
-                ? new[] { 0f, 0.42f, 0.78f, 0.96f, 1.04f, 1.06f, 1.08f }
-                : new[] { 0f, 0.34f, 0.60f, 0.79f, 0.91f, 0.98f, 1f };
+                ? new[] { 0f, 0.36f, 0.70f, 0.92f, 1.01f, 1.05f, 1.07f }
+                : new[] { 0f, 0.42f, 0.76f, 0.94f, 1.02f, 1.06f, 1.08f };
             for (int j = 0; j < rings; j++)
             {
                 for (int i = 0; i <= seg; i++)
                 {
                     float a = i / (float)seg * Mathf.PI * 2f;
                     float ca = Mathf.Cos(a), sa = Mathf.Sin(a);
-                    float rx = (hx * 0.92f + skirt) * radial[j];
-                    float rz = (hz * 0.92f + skirt) * radial[j];
+                    float rx = (hx * (ship ? 1.10f : 1.05f) + skirt) * radial[j];
+                    float rz = (hz * (ship ? 1.09f : 1.05f) + skirt) * radial[j];
                     // Gentle angular variation only: strong per-angle height scaling made radial ridges (stripes) from the apex.
                     float lump = 1f + 0.02f * Mathf.Sin(a * 5f + 1.3f) + 0.012f * Mathf.Sin(a * 11f + 0.4f);
                     float y = groundLocalY + coverTop * rise[j] * lump - 0.03f;
-                    float x = lc.x + along.x * (ca * rx) + perp.x * (sa * rz);
-                    float z = lc.z + along.z * (ca * rx) + perp.z * (sa * rz);
+                    // Fuller shoulders cover the Starship's aft flaps near the ends without increasing
+                    // the mound's maximum length or width (and without moving closer to neighbouring buildings).
+                    float u = ca, v = sa;
+                    if (ship)
+                    {
+                        const float fullness = 0.72f;
+                        u = ca == 0f ? 0f : Mathf.Sign(ca) * Mathf.Pow(Mathf.Abs(ca), fullness);
+                        v = sa == 0f ? 0f : Mathf.Sign(sa) * Mathf.Pow(Mathf.Abs(sa), fullness);
+                    }
+                    float x = lc.x + along.x * (u * rx) + perp.x * (v * rz);
+                    float z = lc.z + along.z * (u * rx) + perp.z * (v * rz);
                     // Seat the outer toe on the terrain.
                     if (j <= 1)
                     {
@@ -234,9 +268,9 @@ namespace GameDevTV.RTS.MainGame
                         if (j == 0) y = ly - 0.05f;
                     }
                     // U cutout: flat floor at ground level across the doorway, sloping walls up to the mound crest.
+                    // The Starship starts as a closed mound and receives a straight-sided entrance trench below.
                     float da = Mathf.Abs(Mathf.DeltaAngle(a * Mathf.Rad2Deg, exitFrame * Mathf.Rad2Deg)) * Mathf.Deg2Rad;
-                    // U cutout only on the outer side rings, so the roof cap stays closed over the hull.
-                    if (j <= 2 && da < cutHalfAngle + blendAngle)
+                    if (!ship && j <= 2 && da < cutHalfAngle + blendAngle)
                     {
                         float k = da <= cutHalfAngle ? 0f : Mathf.SmoothStep(0f, 1f, (da - cutHalfAngle) / blendAngle);
                         float floorY = groundLocalY + 0.02f;
@@ -259,6 +293,9 @@ namespace GameDevTV.RTS.MainGame
                     tris.Add(a1); tris.Add(b1); tris.Add(b0);
                 }
             }
+            if (ship)
+                CutStarshipEntrance(root, lc, groundLocalY, exitAngle, hx, hz, skirt, doorHalfWidth, scaleXZ, axisYaw,
+                    verts, uvs, tris);
             var mesh = new Mesh { name = "RegolithBurialMound" };
             mesh.SetVertices(verts);
             mesh.SetUVs(0, uvs);
@@ -395,6 +432,173 @@ namespace GameDevTV.RTS.MainGame
             return box;
         }
 
+        static void SplitMoundPolygon(List<Vector3> input, Vector3 origin, Vector3 normal,
+            List<Vector3> inside, List<Vector3> outside)
+        {
+            inside.Clear();
+            outside.Clear();
+            for (int i = 0; i < input.Count; i++)
+            {
+                Vector3 a = input[i], b = input[(i + 1) % input.Count];
+                float da = Vector3.Dot(a - origin, normal), db = Vector3.Dot(b - origin, normal);
+                bool ia = da >= 0f, ib = db >= 0f;
+                if (ia) inside.Add(a); else outside.Add(a);
+                if (ia != ib)
+                {
+                    Vector3 p = Vector3.LerpUnclamped(a, b, da / (da - db));
+                    inside.Add(p);
+                    outside.Add(p);
+                }
+            }
+        }
+
+        static void AddMoundTriangle(List<Vector3> verts, List<Vector2> uvs, List<int> tris, Vector3 a, Vector3 b, Vector3 c)
+        {
+            if (Vector3.Cross(b - a, c - a).sqrMagnitude < 1e-12f) return;
+            int n = verts.Count;
+            verts.Add(a); verts.Add(b); verts.Add(c);
+            uvs.Add(new Vector2(a.x * 0.35f, a.z * 0.35f));
+            uvs.Add(new Vector2(b.x * 0.35f, b.z * 0.35f));
+            uvs.Add(new Vector2(c.x * 0.35f, c.z * 0.35f));
+            tris.Add(n); tris.Add(n + 1); tris.Add(n + 2);
+            tris.Add(n); tris.Add(n + 2); tris.Add(n + 1);
+        }
+
+        /// <summary>
+        /// Clip only the outer exit side of the closed Starship mound along three straight planes.
+        /// All trench dimensions are measured in world space (converted from metres), so the entrance has parallel sides.
+        /// </summary>
+        static void CutStarshipEntrance(Transform root, Vector3 lc, float groundLocalY, float exitAngle,
+            float hx, float hz, float skirt, float doorHalfWidth, float scaleXZ, float axisYaw,
+            List<Vector3> verts, List<Vector2> uvs, List<int> tris)
+        {
+            const float wpm = StarshipCommandPostMesh.WorldPerMeter;
+            Vector3 dir = new Vector3(Mathf.Cos(exitAngle), 0f, Mathf.Sin(exitAngle));
+            Vector3 side = new Vector3(-dir.z, 0f, dir.x);
+            Vector3 along = new Vector3(Mathf.Cos(axisYaw), 0f, Mathf.Sin(axisYaw));
+            Vector3 perp = new Vector3(-along.z, 0f, along.x);
+            float c = Vector3.Dot(dir, along), sn = Vector3.Dot(dir, perp);
+            float wallR = 1f / Mathf.Sqrt((c * c) / Mathf.Max(0.01f, hx * hx) + (sn * sn) / Mathf.Max(0.01f, hz * hz));
+            float toeR = wallR * 0.92f + skirt;
+            float endR = toeR + 2.0f * wpm / scaleXZ;
+            float startR = Mathf.Max(wallR * 0.72f, endR - 3.4f / scaleXZ);
+
+            Vector3 baseLocal = new Vector3(lc.x, groundLocalY, lc.z);
+            Vector3 origin = root.TransformPoint(baseLocal);
+            Vector3 wd = root.TransformVector(dir); wd.y = 0f; wd.Normalize();
+            Vector3 ws = root.TransformVector(side); ws.y = 0f; ws.Normalize();
+
+            // The trench ends at the outer faces of the steel portal walls.
+            float halfWidthMetres = (doorHalfWidth + 0.28f / scaleXZ) * root.TransformVector(side).magnitude / wpm;
+            float halfWidth = halfWidthMetres * wpm;
+
+            float inner = root.TransformVector(dir * startR).magnitude;
+            float outer = root.TransformVector(dir * endR).magnitude;
+            Transform frame = StarshipCommandPostMesh.HasSeatedShip(root) ? StarshipCommandPostMesh.ShipFrame(root) : null;
+            float step = 0.2f * wpm;
+            if (frame != null)
+            {
+                // Keep every part of the open trench outside the Starship hull, with 1 m of regolith over its side.
+                const float marginMetres = 1f;
+                float candidate = inner;
+                for (float t = inner; t <= outer + step; t += step)
+                {
+                    for (int k = 0; k <= 12; k++)
+                    {
+                        float s = Mathf.Lerp(-halfWidth, halfWidth, k / 12f);
+                        Vector3 local = frame.InverseTransformPoint(origin + wd * t + ws * s);
+                        float sx = -local.x / StarshipCommandPostMesh.MeterToLocal;
+                        float sz = -local.z / StarshipCommandPostMesh.MeterToLocal;
+                        if (sx >= StarshipCommandPostMesh.AftX - marginMetres && sx <= StarshipCommandPostMesh.TipX + marginMetres
+                            && Mathf.Abs(sz) <= StarshipCommandPostMesh.FullHullHalfWidthMeters + marginMetres)
+                        {
+                            candidate = t + step;
+                            break;
+                        }
+                    }
+                }
+                inner = candidate;
+            }
+
+            Vector3[] normals = { wd, ws, -ws };
+            Vector3[] origins = { origin + wd * inner, origin - ws * halfWidth, origin + ws * halfWidth };
+            var nv = new List<Vector3>();
+            var nuv = new List<Vector2>();
+            var nt = new List<int>();
+            float floorLocal = groundLocalY + 0.02f;
+            float roofTopLocal = groundLocalY + (2.4f + 0.22f) / scaleXZ - 0.05f;
+
+            // Each original quad consists of two front triangles followed by their two back faces.
+            for (int q = 0; q < tris.Count; q += 12)
+            {
+                for (int face = 0; face < 2; face++)
+                {
+                    int ti = q + face * 3;
+                    var remaining = new List<Vector3> {
+                        root.TransformPoint(verts[tris[ti]]),
+                        root.TransformPoint(verts[tris[ti + 1]]),
+                        root.TransformPoint(verts[tris[ti + 2]])
+                    };
+                    for (int plane = 0; plane < 3 && remaining.Count >= 3; plane++)
+                    {
+                        var inside = new List<Vector3>();
+                        var outside = new List<Vector3>();
+                        SplitMoundPolygon(remaining, origins[plane], normals[plane], inside, outside);
+                        for (int k = 1; k + 1 < outside.Count; k++)
+                            AddMoundTriangle(nv, nuv, nt, root.InverseTransformPoint(outside[0]),
+                                root.InverseTransformPoint(outside[k]), root.InverseTransformPoint(outside[k + 1]));
+                        remaining = inside;
+                    }
+                    if (remaining.Count < 3) continue;
+
+                    var floor = new List<Vector3>(remaining.Count);
+                    foreach (Vector3 p in remaining)
+                    {
+                        Vector3 l = root.InverseTransformPoint(p);
+                        l.y = Mathf.Min(l.y, floorLocal);
+                        floor.Add(l);
+                    }
+                    for (int k = 1; k + 1 < floor.Count; k++)
+                        AddMoundTriangle(nv, nuv, nt, floor[0], floor[k], floor[k + 1]);
+
+                    // Vertical trench walls follow the clipped surface exactly.
+                    for (int k = 0; k < remaining.Count; k++)
+                    {
+                        int next = (k + 1) % remaining.Count;
+                        for (int plane = 0; plane < 3; plane++)
+                        {
+                            float da = Vector3.Dot(remaining[k] - origins[plane], normals[plane]);
+                            float db = Vector3.Dot(remaining[next] - origins[plane], normals[plane]);
+                            if (Mathf.Abs(da) > 0.0001f || Mathf.Abs(db) > 0.0001f) continue;
+
+                            Vector3 a = root.InverseTransformPoint(remaining[k]);
+                            Vector3 b = root.InverseTransformPoint(remaining[next]);
+                            Vector3 af = floor[k], bf = floor[next];
+                            if (plane == 0)
+                            {
+                                // Leave the covered steel passage open; close only the regolith above its roof.
+                                float baseY = roofTopLocal;
+                                if (a.y <= baseY && b.y <= baseY) continue;
+                                if (a.y < baseY || b.y < baseY)
+                                {
+                                    Vector3 mid = Vector3.LerpUnclamped(a, b, (baseY - a.y) / (b.y - a.y));
+                                    if (a.y < baseY) a = mid; else b = mid;
+                                }
+                                af = a; bf = b;
+                                af.y = baseY; bf.y = baseY;
+                            }
+                            AddMoundTriangle(nv, nuv, nt, a, b, bf);
+                            AddMoundTriangle(nv, nuv, nt, a, bf, af);
+                            break;
+                        }
+                    }
+                }
+            }
+            verts.Clear(); verts.AddRange(nv);
+            uvs.Clear(); uvs.AddRange(nuv);
+            tris.Clear(); tris.AddRange(nt);
+        }
+
         /// <summary>Reinforced airlock portal: two retaining bulkhead walls flanking the cutout plus a lintel frame.</summary>
         static void BuildAirlockPortal(Transform mound, Transform root, Vector3 lc, float groundLocalY, float exitAngle,
             float hx, float hz, float skirt, float doorHalfWidth, float coverTop, float scaleXZ, bool ship, float axisYaw)
@@ -413,6 +617,17 @@ namespace GameDevTV.RTS.MainGame
             float protrude = (ship ? 2.0f : 1.7f) * StarshipCommandPostMesh.WorldPerMeter / scaleXZ;
             float endR = toeR + protrude;
             float startR = Mathf.Max(wallR * 0.72f, endR - (ship ? 3.4f : 2.2f) / scaleXZ);
+            if (ship && StarshipCommandPostMesh.HasSeatedShip(root))
+            {
+                // Covered passage from the outer portal to the upper airlock and crew lift.
+                // The outer tunnel mouth stays where it was, so camp paths and exits are unchanged.
+                Vector3 hatch = root.InverseTransformPoint(StarshipCommandPostMesh.AirlockHatchSpot(root)) - lc;
+                Vector3 lift = root.InverseTransformPoint(StarshipCommandPostMesh.CageBottomSpot(root)) - lc;
+                hatch.y = 0f; lift.y = 0f;
+                float inner = Mathf.Min(Vector3.Dot(hatch, dir), Vector3.Dot(lift, dir))
+                    - 1.0f * StarshipCommandPostMesh.WorldPerMeter / scaleXZ;
+                startR = Mathf.Min(startR, inner);
+            }
             float length = Mathf.Max(0.5f, endR - startR);
             float midR = (startR + endR) * 0.5f;
             float wallT = 0.28f / scaleXZ;
@@ -453,7 +668,7 @@ namespace GameDevTV.RTS.MainGame
             SteelBox(mound, "Airlock Threshold", tp, rot, new Vector3(doorHalfWidth * 2f, 0.06f / scaleXZ, length));
             // Roof slab over the protruding tunnel section (bunker roof), sitting on the retaining walls.
             float roofT = 0.22f / scaleXZ;
-            float roofLen = Mathf.Min(length, (endR - toeR) + 1.2f / scaleXZ);
+            float roofLen = ship ? length : Mathf.Min(length, (endR - toeR) + 1.2f / scaleXZ);
             Vector3 rp = lc + dir * (endR - roofLen * 0.5f);
             rp.y = groundY + wallH + roofT * 0.5f - 0.05f;
             SteelBox(mound, "Airlock Tunnel Roof", rp, rot, new Vector3((doorHalfWidth + wallT) * 2f + wallT * 1.2f, roofT, roofLen));
@@ -505,6 +720,7 @@ namespace GameDevTV.RTS.MainGame
                 }
             }
             mesh.Clear();
+            if (nv.Length > 65535) mesh.indexFormat = UnityEngine.Rendering.IndexFormat.UInt32;
             mesh.vertices = nv;
             mesh.uv = nuv;
             mesh.triangles = nt;

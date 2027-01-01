@@ -114,7 +114,7 @@ namespace GameDevTV.RTS.MainGame
                     float cx = StarshipInteriorDeck.RoomCenterX(StarshipRoom.Galley);
                     bool farBench = index % 2 == 0;
                     float x = cx + (index / 2 - 1) * 1.0f;
-                    seat = new StarshipSeat(room, index, SeatPose.Sit, "Galley bench", new Vector3(x, y, (farBench ? GalleyBenchFarZ : GalleyBenchNearZ) * far), BenchTop,
+                    seat = new StarshipSeat(room, index, SeatPose.Sit, "Galley bench", new Vector3(x, y, (farBench ? GalleyBenchFarZ : GalleyBenchNearZ) * far), BenchTop + 0.34f, // HGW-419: sit higher so torsos clear the mess table
                         farBench ? toRoom : toWall, 0f, -0.45f, -1.2f);
                     return true;
                 }

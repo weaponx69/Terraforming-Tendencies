@@ -143,11 +143,25 @@ namespace GameDevTV.RTS.MainGame
         /// Re-attach extractors on finished mine buildings. Self-heals a Deep-Core that
         /// completed before the Minerals/Materials name match was fixed.
         /// </summary>
+        static BaseBuilding[] cachedSceneBuildings;
+        static int cachedSceneBuildingVersion = -1;
+
+        static BaseBuilding[] SceneBuildings()
+        {
+            int v = BaseBuilding.SceneBuildingVersion;
+            if (cachedSceneBuildings == null || cachedSceneBuildingVersion != v)
+            {
+                cachedSceneBuildings = UnityEngine.Object.FindObjectsByType<BaseBuilding>(FindObjectsInactive.Exclude);
+                cachedSceneBuildingVersion = v;
+            }
+            return cachedSceneBuildings;
+        }
+
         public static int RebindFinishedMines()
         {
             if (!MainGameController.IsActive) return 0;
             int bound = 0;
-            foreach (var building in UnityEngine.Object.FindObjectsByType<BaseBuilding>(FindObjectsInactive.Exclude))
+            foreach (var building in SceneBuildings())
             {
                 if (building == null || building.Owner != Owner.Player1) continue;
                 if (building.Progress.State != BuildingProgress.BuildingState.Completed) continue;
@@ -169,7 +183,7 @@ namespace GameDevTV.RTS.MainGame
         public static bool AnyCompletedMaterialsMineBuilding()
         {
             if (!MainGameController.IsActive) return false;
-            foreach (var building in UnityEngine.Object.FindObjectsByType<BaseBuilding>(FindObjectsInactive.Exclude))
+            foreach (var building in SceneBuildings())
             {
                 if (building == null || building.Owner != Owner.Player1) continue;
                 if (building.Progress.State != BuildingProgress.BuildingState.Completed) continue;

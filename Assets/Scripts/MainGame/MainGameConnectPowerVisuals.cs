@@ -16,15 +16,37 @@ namespace GameDevTV.RTS.MainGame
         static GameObject routeGo;
         static GameObject labelGo;
         static TextMeshPro labelText;
+        static bool deferredCableRefresh;
 
         /// <summary>Wire the colony's neighbour, laid-cable and progress callbacks to this board.</summary>
         public static void Hook(MainGameController ctrl)
         {
             if (ctrl == null || ctrl.Colony == null) return;
+            deferredCableRefresh = false;
             ctrl.Colony.NeighborTilesFn = tile => NeighborTiles(ctrl, tile);
-            ctrl.Colony.CableLaid = tile => { SpawnCable(ctrl, tile); MainGamePowerCableVisuals.Refresh(ctrl); };
-            ctrl.Colony.CableJobChanged = () => { RefreshLabel(ctrl); MainGamePowerCableVisuals.Refresh(ctrl); };
+            // HGW-423: cables are pure data on Board.Tiles + cableRuns and rendered as one lightweight mesh by
+            // MainGamePowerCableVisuals — never spawn per-tile BaseBuilding GameObjects (or churn visuals while Globe is open).
+            ctrl.Colony.CableLaid = _ => RequestCableVisualRefresh(ctrl);
+            ctrl.Colony.CableJobChanged = () => { RefreshLabel(ctrl); RequestCableVisualRefresh(ctrl); };
             ctrl.Colony.CableStatusTextChanged = () => RefreshLabel(ctrl);
+            MainGamePowerCableVisuals.Refresh(ctrl);
+        }
+
+        public static void RequestCableVisualRefresh(MainGameController ctrl)
+        {
+            if (GameDevTV.RTS.UI.MainGamePlanetMapUI.IsShowing)
+            {
+                deferredCableRefresh = true;
+                return;
+            }
+            deferredCableRefresh = false;
+            MainGamePowerCableVisuals.Refresh(ctrl);
+        }
+
+        public static void FlushDeferredCableVisuals(MainGameController ctrl)
+        {
+            if (!deferredCableRefresh || ctrl == null || GameDevTV.RTS.UI.MainGamePlanetMapUI.IsShowing) return;
+            deferredCableRefresh = false;
             MainGamePowerCableVisuals.Refresh(ctrl);
         }
 

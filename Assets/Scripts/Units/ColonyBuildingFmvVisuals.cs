@@ -87,6 +87,10 @@ namespace GameDevTV.RTS.Units
             {
                 ApplyCustomFbxModel(root, customModel, customScale, isWind);
             }
+            // QRF Station: Age II+ uses the custom Blender rigid FBX above; Age I keeps the procedural fallback until the inflatable model lands.
+            if (rawName.IndexOf("QRF Station", StringComparison.OrdinalIgnoreCase) >= 0
+                && !MarsCustomBuildingLibrary.ResolveQrfStationModel(MainGameStarshipRetirement.VisualEra, out _, out _))
+                ColonyBuildingMeshLibrary.ApplyQrfStation(root.gameObject);
 
             ApplyFoundationAndCampDressing(root, rawName, isStarship: false);
             AttachSteamVentIfNeeded(root, rawName);
@@ -171,7 +175,11 @@ namespace GameDevTV.RTS.Units
                         || pn.IndexOf("Selection", StringComparison.OrdinalIgnoreCase) >= 0
                         || pn == "Slope Leveling Berm"
                         || pn == MainGameRegolithBurialVisuals.MoundName
-                        || pn == MainGameRegolithBurialVisuals.TunnelMouthName)
+                        || pn == MainGameRegolithBurialVisuals.TunnelMouthName
+                        || pn == FoundryModelVisual.VisualName
+                        || pn == QrfStationModelVisual.VisualName
+                        || pn == HydroponicsModelVisual.VisualName
+                        || pn == QrfRescueRoverVisual.VisualName)
                     {
                         keep = true;
                         break;
@@ -393,13 +401,48 @@ namespace GameDevTV.RTS.Units
             }
             else
             {
-                // HGW-370 / HGW-386: elongated HESCO gabion border + corner floodlights clear of the 50 m horizontal Starship hull & lift
+                // HGW-370 / HGW-386 / HGW-416: elongated HESCO gabion border + corner floodlights aligned parallel to the seated Starship hull
                 Vector3 ls = root.lossyScale;
                 float sx = Mathf.Max(0.01f, Mathf.Abs(ls.x));
                 float sz = Mathf.Max(0.01f, Mathf.Abs(ls.z));
                 Vector3 localCenter = root.InverseTransformPoint(new Vector3(centerW.x, lowest, centerW.z));
                 localCenter.y = 0f;
-                MarsArchitectureMeshKit.AddHescoPadAndFloodlights(holder.transform, root, localCenter, (hx + 0.55f) / sx, (hz + 0.55f) / sz);
+                var padPivot = new GameObject("HescoPadAligned").transform;
+                padPivot.SetParent(holder.transform, false);
+                padPivot.localPosition = localCenter;
+                float shipYaw = StarshipCommandPostMesh.LastYaw;
+                var site = root.Find("Site Mesh");
+                if (site != null) shipYaw = site.localEulerAngles.y;
+                padPivot.localRotation = Quaternion.Euler(0f, shipYaw, 0f);
+                // Measure hull half-extents along the Starship's own long/cross axes so the pad hugs it cleanly parallel.
+                float padHx = (hx + 0.55f) / sx;
+                float padHz = (hz + 0.55f) / sz;
+                if (site != null)
+                {
+                    float minU = float.MaxValue, maxU = float.MinValue, minV = float.MaxValue, maxV = float.MinValue;
+                    Quaternion invYaw = Quaternion.Euler(0f, -shipYaw, 0f);
+                    bool anyR = false;
+                    foreach (var r in site.GetComponentsInChildren<Renderer>())
+                    {
+                        if (r == null || !r.enabled || r.transform.name == MainGameRegolithBurialVisuals.MoundName) continue;
+                        Bounds rb = r.bounds;
+                        Vector3 c = rb.center, e = rb.extents;
+                        for (int ix = -1; ix <= 1; ix += 2)
+                        for (int iz = -1; iz <= 1; iz += 2)
+                        {
+                            Vector3 lp = invYaw * (root.InverseTransformPoint(new Vector3(c.x + e.x * ix, lowest, c.z + e.z * iz)) - localCenter);
+                            if (lp.x < minU) minU = lp.x; if (lp.x > maxU) maxU = lp.x;
+                            if (lp.z < minV) minV = lp.z; if (lp.z > maxV) maxV = lp.z;
+                            anyR = true;
+                        }
+                    }
+                    if (anyR)
+                    {
+                        padHx = Mathf.Max(2f, (maxU - minU) * 0.5f + 0.55f / sx);
+                        padHz = Mathf.Max(1.5f, (maxV - minV) * 0.5f + 0.55f / sz);
+                    }
+                }
+                MarsArchitectureMeshKit.AddHescoPadAndFloodlights(padPivot, root, Vector3.zero, padHx, padHz);
             }
         }
 

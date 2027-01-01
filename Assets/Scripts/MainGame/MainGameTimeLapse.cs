@@ -159,6 +159,17 @@ namespace GameDevTV.RTS.MainGame
 
         public bool IsPaused => CurrentSpeed == Speed.Pause;
 
+        /// <summary>HGW-423: short label describing any external system currently holding pause, or "" if player-controlled.</summary>
+        public string PauseHoldReason()
+        {
+            if (runEnded) return "run ended";
+            if (GameDevTV.RTS.UI.PauseMenuUI.IsOpen) return "menu open";
+            if (GameDevTV.RTS.UI.MainGameDecisionWindowUI.IsOpen) return "decision waiting";
+            if (briefingHold && BriefingStillVisible()) return "briefing open";
+            if (GameDevTV.RTS.UI.MainGamePlanetMapUI.IsShowing) return "globe open";
+            return "";
+        }
+
         /// <summary>A crisis cutscene holds the clock until the player dismisses it.</summary>
         public void HoldForBriefing(bool hold)
         {

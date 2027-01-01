@@ -95,6 +95,7 @@ namespace GameDevTV.RTS.MainGame
         public string Caption;
         public bool IsPrimary;
         public string DisabledReason;
+        public int MaterialCost;
     }
 
     public struct StoryCardContent

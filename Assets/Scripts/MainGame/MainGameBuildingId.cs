@@ -23,6 +23,9 @@ namespace GameDevTV.RTS.MainGame
         WasteRecycler, // PK item 67: dedicated Waste Recycler (non-Habitat waste processing). Appended: saves store the int.
         ModerateHeater, // M85 (C1/D1): placeable Moderate Heater (+3C warming target when powered, tier-2 via Upgrade screen). Appended.
         WaterPump, // M86 (D1): placeable Water Pump (moves melt into PlanetWater faster when staffed & powered). Appended.
-        OutdoorFarm // HGW-340: open-air Outdoor Farm (high food yield, 0 kW, unlocks once outdoor plants & clean soil & liquid water are viable). Appended.
+        OutdoorFarm, // HGW-340: open-air Outdoor Farm (high food yield, 0 kW, unlocks once outdoor plants & clean soil & liquid water are viable). Appended.
+        Hydroponics, // HGW-423: standalone pressurized Hydroponics building available at every camp (including polar). Appended.
+        QrfStation, // HGW-425: QRF Station (fire-station base for QRF emergency-response teams), buildable at every camp. Appended.
+        Foundry // HGW-431: Age II outdoor local 3D-printing Foundry (iron, steel, carbon composites), buildable at every camp. Appended.
     }
 }

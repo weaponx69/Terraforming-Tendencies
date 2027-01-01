@@ -221,9 +221,50 @@ namespace GameDevTV.RTS.MainGame
             public readonly List<int> BrokenGenerators = new();
         }
 
+        PowerSummary cachedPowerSummary;
+        long cachedPowerSummarySig = long.MinValue;
+        int cachedPowerSettingsHash;
+        bool cachedPowerSummaryValid;
+
+        void PruneStalePowerSettings()
+        {
+            if (powerSettings.Count == 0) return;
+            List<int> stale = null;
+            foreach (var kv in powerSettings)
+            {
+                int tile = kv.Key;
+                if (tile < 0 || tile >= Board.Tiles.Count || Board.At(tile).Building != kv.Value.Id)
+                {
+                    stale ??= new List<int>();
+                    stale.Add(tile);
+                }
+            }
+            if (stale == null) return;
+            for (int i = 0; i < stale.Count; i++) powerSettings.Remove(stale[i]);
+        }
+
+        int PowerSettingsHash()
+        {
+            unchecked
+            {
+                int h = 17;
+                foreach (var kv in powerSettings)
+                {
+                    h = h * 31 + kv.Key;
+                    h = h * 31 + (kv.Value.Off ? 1 : 0);
+                    h = h * 31 + (int)kv.Value.Id;
+                }
+                return h;
+            }
+        }
+
         public PowerSummary GetPowerSummary()
         {
             EnsurePowerSolved();
+            PruneStalePowerSettings();
+            int settingsHash = PowerSettingsHash();
+            if (cachedPowerSummaryValid && cachedPowerSummary != null && cachedPowerSummarySig == powerSig && cachedPowerSettingsHash == settingsHash)
+                return cachedPowerSummary;
             var s = new PowerSummary();
             var sg = ShipGrid();
             if (sg != null)
@@ -279,6 +320,10 @@ namespace GameDevTV.RTS.MainGame
                     s.UncabledLoadKw += LoadKwFor(t.Building);
                 }
             }
+            cachedPowerSummary = s;
+            cachedPowerSummarySig = powerSig;
+            cachedPowerSettingsHash = settingsHash;
+            cachedPowerSummaryValid = true;
             return s;
         }
 
@@ -346,11 +391,30 @@ namespace GameDevTV.RTS.MainGame
         }
 
         /// <summary>Forget the cached solve (call after changing tiles outside the usual paths).</summary>
-        public void MarkPowerDirty() => powerSig = long.MinValue;
+        int powerSolvePinDepth;
+        bool powerSolvePinDirty;
+
+        internal void BeginPowerSolvePin()
+        {
+            if (powerSolvePinDepth++ == 0)
+            {
+                EnsurePowerSolved();
+                powerSolvePinDirty = false;
+            }
+        }
+
+        internal void EndPowerSolvePin()
+        {
+            if (powerSolvePinDepth > 0) powerSolvePinDepth--;
+        }
+
+        public void MarkPowerDirty() { powerSig = long.MinValue; powerSolvePinDirty = true; }
 
         void EnsurePowerSolved()
         {
+            if (powerSolvePinDepth > 0 && !powerSolvePinDirty && powerSig != long.MinValue) return;
             long sig = PowerSignature();
+            powerSolvePinDirty = false;
             if (sig == powerSig) return;
             powerSig = sig;
             SolvePower();
@@ -524,6 +588,7 @@ namespace GameDevTV.RTS.MainGame
         public void AdvancePowerHours(double hours)
         {
             AdvanceSupplyConvoys(); // PR B: convoys move with every clock step, in continuous game time
+            if (hours > 0 && !ContractCancelled) { float d = (float)(hours / 24.0); AdvanceCrewDeployments(d); AdvancePreventionStreaks(d); AdvanceQrfTeams(d); }
             if (hours <= 0 || ContractCancelled) return;
             EnsurePowerSolved();
             var g = ShipGrid();

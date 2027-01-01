@@ -543,6 +543,13 @@ namespace GameDevTV.RTS.MainGame
 
         // ── Event hooks (no gameplay changes) ───────────────────────────────
 
+        /// <summary>HGW-412: short spoken Mission Control cue for each of the four intuitive Prologue beats.</summary>
+        public static void OnPrologueBeat(string key, string text)
+        {
+            if (string.IsNullOrEmpty(text)) return;
+            Push(Priority.Info, key, "Mara Voss", "Mission Control", text, key + "_0");
+        }
+
         public static void OnSurveyDeparted(MainGameColony col)
         {
             var who = Surveyor(col);

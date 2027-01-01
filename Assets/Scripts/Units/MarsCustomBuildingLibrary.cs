@@ -101,8 +101,163 @@ namespace GameDevTV.RTS.Units
                 ls.z *= DomeClusterHeightStretch;
                 go.transform.localScale = ls;
             }
+            // HGW-416: age1_solar_array's tilted solar panel wing clipped into its inflatable power-conditioning module;
+            // shift the solar panel assembly cleanly outward so it sits beside the module with zero clipping.
+            if (string.Equals(modelName, "age1_solar_array", StringComparison.OrdinalIgnoreCase))
+                FixAge1SolarArrayClipping(go);
             EnsureHdrpMaterials(go);
+            ApplyAge1MatteMaterials(go);
             return go;
+        }
+
+        // HGW-430: Age I buildings get their own matte 3D-printed pewter material variants
+        // (Mat_HS_age1_<suffix>, metallic 0, smoothness ~0.12-0.28, pewter-grey albedo, subtle layer lines).
+        // The shared Mat_HS_* materials keep their metal sheen for Ages II-V. Assignment is per instance and
+        // only while the colony's visual era is Age I, so shared models reused by later-Age era shells are untouched.
+        static readonly string[] Age1MatteSuffixes = { "steel", "titanium", "white", "darkmetal", "gunmetal", "radiator", "kevlar", "ruststeel" };
+
+        /// <summary>Editor visual-QC only: lets a Play session respawn the Age I colony with the original shared materials for a fair "before" shot.</summary>
+        public static bool Age1MatteSwapDisabledForQc;
+
+        // The wind turbine rotor kept an embedded FBX material (HDRP/Lit, grey 0.8, smoothness 0.5) instead of a shared Mat_HS asset.
+        const string Age1RotorEmbeddedMaterial = "shared_wind_turbine_tower_white";
+        const string Age1RotorVariant = "Mat_HS_age1_rotor";
+        static readonly Dictionary<string, Material> Age1MatteMap = new Dictionary<string, Material>(StringComparer.OrdinalIgnoreCase);
+        static bool age1MatteMapLoaded;
+
+        public static bool IsAge1VisualEra()
+        {
+            var ctrl = MainGameController.Instance;
+            if (ctrl != null && ctrl.Colony != null)
+                return MainGameStarshipRetirement.ComputeVisualEra(ctrl.Colony) <= (int)MarsEra.FrontierLanding;
+            return MainGameStarshipRetirement.VisualEra <= (int)MarsEra.FrontierLanding;
+        }
+
+        static void LoadAge1MatteMap()
+        {
+            if (age1MatteMapLoaded) return;
+            age1MatteMapLoaded = true;
+            foreach (string suf in Age1MatteSuffixes)
+            {
+                var variant = Resources.Load<Material>(MatResPrefix + "Mat_HS_age1_" + suf);
+                if (variant != null) Age1MatteMap["Mat_HS_" + suf] = variant;
+            }
+            var rotor = Resources.Load<Material>(MatResPrefix + Age1RotorVariant);
+            if (rotor != null) Age1MatteMap[Age1RotorEmbeddedMaterial] = rotor;
+        }
+
+        static void ApplyAge1MatteMaterials(GameObject instance)
+        {
+            if (instance == null || !Application.isPlaying) return;
+            if (Age1MatteSwapDisabledForQc) return;
+            if (!IsAge1VisualEra()) return;
+            LoadAge1MatteMap();
+            if (Age1MatteMap.Count == 0) return;
+            foreach (var r in instance.GetComponentsInChildren<Renderer>(true))
+            {
+                if (r == null) continue;
+                var mats = r.sharedMaterials;
+                if (mats == null || mats.Length == 0) continue;
+                bool changed = false;
+                for (int m = 0; m < mats.Length; m++)
+                {
+                    var cur = mats[m];
+                    if (cur == null) continue;
+                    string key = cur.name;
+                    if (Age1MatteMap.TryGetValue(key, out var variant) && variant != null)
+                    {
+                        mats[m] = variant;
+                        changed = true;
+                    }
+                }
+                if (changed) r.sharedMaterials = mats;
+            }
+        }
+
+        static Mesh cleanedAge1SolarArrayMesh;
+
+        static void FixAge1SolarArrayClipping(GameObject go)
+        {
+            if (go == null) return;
+            var mf = go.GetComponentInChildren<MeshFilter>(true);
+            if (mf == null || mf.sharedMesh == null || !mf.sharedMesh.isReadable) return;
+            if (cleanedAge1SolarArrayMesh == null)
+            {
+                var src = mf.sharedMesh;
+                var mr = mf.GetComponent<MeshRenderer>();
+                int solarSub = -1;
+                if (mr != null)
+                {
+                    for (int i = 0; i < mr.sharedMaterials.Length && i < src.subMeshCount; i++)
+                    {
+                        var mat = mr.sharedMaterials[i];
+                        if (mat != null && mat.name.IndexOf("solar", StringComparison.OrdinalIgnoreCase) >= 0)
+                        {
+                            solarSub = i;
+                            break;
+                        }
+                    }
+                }
+                if (solarSub < 0) return;
+
+                var clone = UnityEngine.Object.Instantiate(src);
+                clone.name = src.name + "_HGW416_Clean";
+                var verts = clone.vertices;
+                var solarTris = clone.GetTriangles(solarSub);
+                if (solarTris.Length == 0) return;
+                var moveSet = new HashSet<int>(solarTris);
+                var b5 = new Bounds(verts[solarTris[0]], Vector3.zero);
+                for (int i = 0; i < solarTris.Length; i++) b5.Encapsulate(verts[solarTris[i]]);
+
+                // Exclude inflatable module kevlar & orange strap submeshes so only the panel + its steel frame/backing move.
+                var protectedSet = new HashSet<int>();
+                if (mr != null)
+                {
+                    for (int s = 0; s < mr.sharedMaterials.Length && s < clone.subMeshCount; s++)
+                    {
+                        if (s == solarSub) continue;
+                        var mat = mr.sharedMaterials[s];
+                        string mn = mat != null ? mat.name : "";
+                        if (mn.IndexOf("kevlar", StringComparison.OrdinalIgnoreCase) >= 0
+                            || mn.IndexOf("strap", StringComparison.OrdinalIgnoreCase) >= 0
+                            || mn.IndexOf("titanium", StringComparison.OrdinalIgnoreCase) >= 0)
+                        {
+                            var pts = clone.GetTriangles(s);
+                            for (int i = 0; i < pts.Length; i++) protectedSet.Add(pts[i]);
+                        }
+                    }
+                }
+
+                // Move frame & backing-strut vertices belonging to the solar panel assembly.
+                const float pad = 0.18f;
+                for (int s = 0; s < clone.subMeshCount; s++)
+                {
+                    if (s == solarSub) continue;
+                    var ts = clone.GetTriangles(s);
+                    for (int i = 0; i < ts.Length; i++)
+                    {
+                        int vi = ts[i];
+                        if (protectedSet.Contains(vi)) continue;
+                        Vector3 v = verts[vi];
+                        if (v.x >= b5.min.x - pad && v.x <= b5.max.x + pad
+                            && v.y >= b5.min.y - pad && v.y <= b5.max.y + pad
+                            && v.z >= b5.min.z - pad && v.z <= b5.max.z + pad)
+                        {
+                            moveSet.Add(vi);
+                        }
+                    }
+                }
+
+                // In FBX local space, -Z is world up; shift panel cleanly outward in (+X, +Y) and slightly higher (-Z).
+                Vector3 shift = new Vector3(1.18f, 0.92f, -0.22f);
+                foreach (int vi in moveSet)
+                    verts[vi] += shift;
+
+                clone.vertices = verts;
+                clone.RecalculateBounds();
+                cleanedAge1SolarArrayMesh = clone;
+            }
+            mf.sharedMesh = cleanedAge1SolarArrayMesh;
         }
 
         /// <summary>
@@ -200,6 +355,24 @@ namespace GameDevTV.RTS.Units
             return root;
         }
 
+        /// <summary>
+        /// Age-selectable QRF Station visual: Age II+ uses the custom Blender rigid PBR firehouse
+        /// (shared_qrf_station_rigid). Age I currently returns false to keep the procedural fallback
+        /// until the dedicated inflatable Age I QRF Station model is dropped in here.
+        /// </summary>
+        public static bool ResolveQrfStationModel(int era, out string modelName, out float scale)
+        {
+            if (era >= (int)MarsEra.IndustrialOutposts)
+            {
+                modelName = "shared_qrf_station_rigid";
+                scale = 0.88f;
+                return true;
+            }
+            modelName = null;
+            scale = 0.88f;
+            return false;
+        }
+
         /// <summary>Map every Age I / placed building name in Terraforming Tendencies to its dedicated custom .fbx model and world-unit scale.</summary>
         public static bool ResolveAge1Building(string rawName, out string modelName, out float scale, out bool isWind)
         {
@@ -211,11 +384,12 @@ namespace GameDevTV.RTS.Units
             bool Has(string sub) => rawName.IndexOf(sub, StringComparison.OrdinalIgnoreCase) >= 0;
 
             if (Has("Cable")) return false;
+            if (Has("QRF Station")) return ResolveQrfStationModel(MainGameStarshipRetirement.VisualEra, out modelName, out scale);
             if (Has("Wind")) { isWind = true; modelName = "shared_wind_turbine_tower"; scale = 0.82f; return true; }
             if (Has("Solar") && !Has("Greenhouse")) { modelName = "age1_solar_array"; scale = 0.86f; return true; }
             if (Has("Outdoor Farm") || Has("Urban Green Commons")) { modelName = "age4_openair_hydroponic_park"; scale = 0.72f; return true; }
             // Age I Solar Greenhouse is the pressurized inflatable, not the open framed age1_greenhouse.
-            if (Has("Solar Greenhouse") || Has("Greenhouse")) { modelName = "TT_Inflatable_Greenhouse"; scale = 1f; return true; }
+            if (Has("Solar Greenhouse") || Has("Greenhouse")) { modelName = "age1_ice_greenhouse"; scale = 0.88f; return true; }
             if (Has("Bio-Dome") || Has("Greenery Dome") || Has("Biosphere")) { modelName = "age3_biodome_farm"; scale = 0.82f; return true; }
             if (Has("Lichen") || Has("Algae") || Has("Microbe")) { modelName = "shared_lichen_algae_spreader"; scale = 0.84f; return true; }
             if (Has("Subterranean") || Has("Lava Tube")) { modelName = "shared_subterranean_apartments"; scale = 0.82f; return true; }
@@ -297,6 +471,8 @@ namespace GameDevTV.RTS.Units
             // HGW-394: "Lava Tube Outpost" never matched "Subterranean".
             if (Has("Subterranean") || Has("Lava Tube")) { SpawnModel(root.transform, "shared_subterranean_apartments", Vector3.zero, yaw, 0.90f); return root; }
             if (Has("Heater") || Has("Recycler")) { SpawnModel(root.transform, "shared_heater_waste_recycler", Vector3.zero, yaw, 0.90f); return root; }
+            // QRF Station: Age II+ uses the rigid Blender firehouse model; Age I stays on fallback.
+            if (Has("QRF Station") && ResolveQrfStationModel(era, out string qrfModel, out float qrfScale)) { SpawnModel(root.transform, qrfModel, Vector3.zero, yaw, qrfScale); return root; }
             // HGW-394: Spaceport shares the launch pad / airlock hub model.
             if (Has("Launch") || Has("Landing") || Has("Sector Command") || Has("Spaceport")) { SpawnModel(root.transform, "shared_launchpad_airlock_hub", Vector3.zero, yaw, 0.85f); return root; }
 

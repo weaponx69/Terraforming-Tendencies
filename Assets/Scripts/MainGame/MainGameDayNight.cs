@@ -330,6 +330,26 @@ namespace GameDevTV.RTS.MainGame
             fog.maximumHeight.Override(180f);
             fog.maxFogDistance.Override(4000f);
             fog.anisotropy.Override(0.35f);
+
+            // HGW-430: ground the custom Blender buildings so they read as solid, heavy cast pieces.
+            // Default SSAO only darkens indirect light (directLightingStrength 0), so sunlit contact
+            // points and creases stayed flat. Micro shadows are off by default.
+            var ao = profile.Add<ScreenSpaceAmbientOcclusion>(true);
+            ao.intensity.Override(1.6f);
+            ao.directLightingStrength.Override(0.85f);
+            ao.radius.Override(1.2f);
+            ao.specularOcclusion.Override(0.8f);
+
+            var contact = profile.Add<ContactShadows>(true);
+            contact.enable.Override(true);
+            contact.length.Override(0.25f);
+            contact.opacity.Override(1f);
+            contact.maxDistance.Override(120f);
+            contact.fadeDistance.Override(20f);
+
+            var micro = profile.Add<MicroShadowing>(true);
+            micro.enable.Override(true);
+            micro.opacity.Override(0.8f);
         }
 
         public static void Apply(
@@ -353,7 +373,7 @@ namespace GameDevTV.RTS.MainGame
             targetEv -= storm * 0.95f;
             exposure.fixedExposure.Override(targetEv);
 
-            colorAdj.contrast.Override(Mathf.Lerp(10f, 3f, storm));
+            colorAdj.contrast.Override(Mathf.Lerp(16f, 6f, storm)); // HGW-430: denser midtone contrast (was 10)
             colorAdj.saturation.Override(Mathf.Lerp(-8f, -14f, storm));
 
             Color nightTop = new Color(0.04f, 0.05f, 0.12f);

@@ -28,6 +28,11 @@ namespace GameDevTV.RTS.UI
         const float RefW = 1920f, RefH = 1080f;
 
         Canvas canvas;
+        GameObject bootOverlay;
+        CanvasGroup bootOverlayGroup;
+        TextMeshProUGUI bootOverlayLabel;
+        float bootDismissAt;
+        int bootFrames;
         RectTransform root;
         RectTransform planet;
         GameObject slotModal, confirmModal;
@@ -88,6 +93,18 @@ namespace GameDevTV.RTS.UI
         /// scene: the game's helpers (HUD, controller, minimap) create themselves once at startup, so a separate menu scene
         /// would leave the game scene without them. In the editor, Tools > Terraforming > Show Main Menu On Play turns this off.
         /// </summary>
+        /// <summary>
+        /// HGW-417 (Brian 2026-12-30): "The load screen before the game starts... is gone." Show the full-screen black
+        /// loading screen with its bar before the first scene boots, so the very first painted frame is already black
+        /// instead of a half-loaded scene. It stays up until the Main Menu and its Mars planet backdrop are built.
+        /// </summary>
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
+        static void ShowStartupLoadingScreen()
+        {
+            if (Application.isBatchMode) return;
+            MainGameLoadingScreen.ShowStartup("INITIALIZING MARS ENVIRONMENT...", 0.10f);
+        }
+
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         static void AutoSpawn()
         {
@@ -176,6 +193,8 @@ namespace GameDevTV.RTS.UI
             if (!InPlayScene && cam != null) { cam.clearFlags = CameraClearFlags.SolidColor; cam.backgroundColor = MainMenuArt.DeepNavy; }
             UiPlaythroughUtil.EnsureEventSystem();
             Build();
+            backdropBuilt = planet != null;
+            BuildBootOverlay();
             RefreshContinue();
             // ?play=1 skips the menu so a WebGL check can land straight in a new run.
             if (Application.platform == RuntimePlatform.WebGLPlayer
@@ -186,8 +205,39 @@ namespace GameDevTV.RTS.UI
             EventSystem.current?.SetSelectedGameObject(newGameButton != null ? newGameButton.gameObject : null);
         }
 
+        bool backdropBuilt;
+
+        /// <summary>HGW-417: the menu and its Mars planet backdrop are built (the startup loading screen may fade).</summary>
+        public bool BackdropReady => backdropBuilt && planet != null;
+
+        void BuildBootOverlay()
+        {
+            // HGW-416: full-screen opaque black loading overlay with progress bar above all HUD/game visuals.
+            // HGW-417: on the first boot the Frame-0 startup screen is already up; don't restart it (that reset its clock).
+            if (MainGameLoadingScreen.StartupPending) return;
+            MainGameLoadingScreen.Show("INITIALIZING MARS ENVIRONMENT...", 0.18f, waitForGameplay: false);
+        }
+
+        void ShowLoadingTransition(string msg)
+        {
+            MainGameLoadingScreen.Show(msg, 0.12f, waitForGameplay: true);
+        }
+
         void Update()
         {
+            if (bootOverlay != null && bootOverlay.activeSelf && bootDismissAt < float.MaxValue)
+            {
+                bootFrames++;
+                if (bootFrames >= 4 && Time.unscaledTime >= bootDismissAt)
+                {
+                    if (bootOverlayGroup != null)
+                    {
+                        bootOverlayGroup.alpha = Mathf.MoveTowards(bootOverlayGroup.alpha, 0f, Time.unscaledDeltaTime * 4.5f);
+                        if (bootOverlayGroup.alpha <= 0.01f) bootOverlay.SetActive(false);
+                    }
+                    else bootOverlay.SetActive(false);
+                }
+            }
             if (planet != null)
             {
                 planetPhase += Time.unscaledDeltaTime;
@@ -240,6 +290,7 @@ namespace GameDevTV.RTS.UI
 
         void LaunchNewNow(int slot)
         {
+            ShowLoadingTransition("PREPARING MARS LANDING...");
             MainGameSaveSlots.StartNew(slot);
             EnterGame();
         }
@@ -308,6 +359,7 @@ namespace GameDevTV.RTS.UI
         void LaunchContinue(int slot)
         {
             if (!MainGameSaveSlots.BeginContinue(slot)) return;
+            MainGameLoadingScreen.Show("LOADING COLONY SAVE...", 0.15f, waitForGameplay: true);
             // Deposits and "?" marks were placed on this boot's seed. A save from another boot reloads the scene on its
             // own seed so pads, marks and mines line up again (PK item 16, phase 2).
             var pending = MainGameSaveSlots.PendingLoad;
@@ -330,11 +382,16 @@ namespace GameDevTV.RTS.UI
         /// <summary>Reload the game scene for a Continue: no autosave and no menu; the controller applies the save once the board is ready.</summary>
         static void ReloadForContinue()
         {
+            MainGameLoadingScreen.Show("LOADING COLONY SAVE...", 0.20f, waitForGameplay: true);
             IsOpen = false;
             if (MainGameSaveSlots.PendingLoad != null) MainGameSaveSlots.RunOwnsSlot = false;
             PrepareSceneReload();
-            SceneManager.sceneLoaded += OnReloadedForContinue;
-            GameDevTV.RTS.Utilities.TTFastBoot.ReloadActiveScene();
+            // HGW-417: paint the black loading screen for a frame before the synchronous scene reload freezes the game.
+            MainGameLoadingScreen.ReloadAfterPaint(() =>
+            {
+                SceneManager.sceneLoaded += OnReloadedForContinue;
+                GameDevTV.RTS.Utilities.TTFastBoot.ReloadActiveScene();
+            });
         }
 
         /// <summary>
@@ -344,6 +401,7 @@ namespace GameDevTV.RTS.UI
         /// </summary>
         public static void ReloadForRestart()
         {
+            MainGameLoadingScreen.Show("PREPARING MARS LANDING...", 0.15f, waitForGameplay: true);
             IsOpen = false;
             if (MainGameSaveSlots.IsValidSlot(MainGameSaveSlots.ActiveSlot))
                 MainGameSaveSlots.StartNew(MainGameSaveSlots.ActiveSlot);
@@ -351,8 +409,12 @@ namespace GameDevTV.RTS.UI
                 MainGameSaveSlots.PendingLoad = null;
             GameDevTV.RTS.MainGame.MainGameDepositSeed.PendingSeed = 0;
             PrepareSceneReload();
-            SceneManager.sceneLoaded += OnReloadedForContinue;
-            GameDevTV.RTS.Utilities.TTFastBoot.ReloadActiveScene();
+            // HGW-417: paint the black loading screen for a frame before the synchronous scene reload freezes the game.
+            MainGameLoadingScreen.ReloadAfterPaint(() =>
+            {
+                SceneManager.sceneLoaded += OnReloadedForContinue;
+                GameDevTV.RTS.Utilities.TTFastBoot.ReloadActiveScene();
+            });
         }
 
         /// <summary>Everything that outlives a scene load and would carry the old run into the new one.</summary>
@@ -429,7 +491,7 @@ namespace GameDevTV.RTS.UI
             if (overlayMode) cgo.transform.SetParent(transform, false);
             canvas = cgo.GetComponent<Canvas>();
             canvas.renderMode = RenderMode.ScreenSpaceOverlay;
-            canvas.sortingOrder = short.MaxValue;
+            canvas.sortingOrder = short.MaxValue - 1; // HGW-417: just under the loading screen (short.MaxValue) so the startup black screen covers the menu
             var scaler = cgo.GetComponent<CanvasScaler>();
             scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
             scaler.referenceResolution = new Vector2(RefW, RefH);
@@ -623,7 +685,7 @@ namespace GameDevTV.RTS.UI
                 foreach (var t in texts)
                 {
                     if (t.name == "Main") t.text = used
-                        ? $"SLOT {cardSlot + 1}  ·  {info.colonyName.ToUpperInvariant()}"
+                        ? (cardSlot == MainGameSaveSlots.AutosaveSlot ? $"AUTOSAVE  ·  {info.colonyName.Replace("AUTOSAVE · ", "").ToUpperInvariant()}" : $"SLOT {cardSlot + 1}  ·  {info.colonyName.ToUpperInvariant()}")
                         : $"SLOT {cardSlot + 1}  ·  EMPTY SLOT";
                     if (t.name == "Sub") t.text = used
                         ? $"Day {info.shift * 7}  ·  {info.status}  ·  saved {MainGameSaveSlots.SavedWhen(info)}"
@@ -655,6 +717,8 @@ namespace GameDevTV.RTS.UI
             if (forContinue)
             {
                 slots.AddRange(MainGameSaveSlots.ListUsedSlots());
+                if (slots.Remove(MainGameSaveSlots.AutosaveSlot))
+                    slots.Insert(0, MainGameSaveSlots.AutosaveSlot);
             }
             else
             {
@@ -893,4 +957,310 @@ namespace GameDevTV.RTS.UI
             }
         }
     }
+
+    /// <summary>
+    /// HGW-416: persistent full-screen opaque black loading screen with a progress bar and status text.
+    /// Renders at sortingOrder 32000 (above all HUD and game visuals) across scene loads and save restores
+    /// until the scene and save snapshot are completely settled, preventing any half-loaded pop-in.
+    /// </summary>
+    public sealed class MainGameLoadingScreen : MonoBehaviour
+    {
+        public static MainGameLoadingScreen Instance { get; private set; }
+        public static bool IsVisible => Instance != null && Instance.rootGo != null && Instance.rootGo.activeSelf;
+
+        GameObject rootGo;
+        CanvasGroup group;
+        Image fillImg;
+        TextMeshProUGUI statusText;
+        TextMeshProUGUI percentText;
+
+        bool waitForGameplay;
+        bool fadingOut;
+        float progress;
+        float targetProgress;
+        float shownAt;
+        int settledFrames;
+        bool startup;
+        bool reloadQueued;
+        int startupFrames;
+        float startupVisibleSeconds;
+        bool startupMenuSeen;
+
+        /// <summary>HGW-417: true while the Frame-0 startup loading screen is waiting for the Main Menu.</summary>
+        public static bool StartupPending => Instance != null && Instance.startup && IsVisible;
+
+        const float StartupMinSeconds = 2.0f;
+        const int StartupMinFrames = 45;
+        const float StartupMenuGiveUpSeconds = 20f;
+
+        /// <summary>HGW-417: Frame-0 startup screen (BeforeSceneLoad). Held until the Main Menu + Mars backdrop are built.</summary>
+        public static void ShowStartup(string status, float initialProgress)
+        {
+            Show(status, initialProgress, waitForGameplay: false);
+            Instance.startup = true;
+        }
+
+        /// <summary>
+        /// HGW-417: run a synchronous scene reload only after the loading screen has been painted (end of this frame and
+        /// the next), so the black screen and bar are on screen before the reload stalls the main thread.
+        /// </summary>
+        public static void ReloadAfterPaint(System.Action reload)
+        {
+            if (reload == null) return;
+            if (Instance == null || !Instance.isActiveAndEnabled)
+            {
+                reload();
+                return;
+            }
+            if (Instance.reloadQueued) return;
+            Instance.reloadQueued = true;
+            Instance.StartCoroutine(Instance.ReloadAfterPaintRoutine(reload));
+        }
+
+        System.Collections.IEnumerator ReloadAfterPaintRoutine(System.Action reload)
+        {
+            yield return new WaitForEndOfFrame();
+            yield return null;
+            yield return new WaitForEndOfFrame();
+            reloadQueued = false;
+            reload();
+        }
+
+        public static void Show(string status, float initialProgress = 0.10f, bool waitForGameplay = true)
+        {
+            if (Instance == null)
+            {
+                var go = new GameObject("MainGameLoadingScreen");
+                DontDestroyOnLoad(go);
+                Instance = go.AddComponent<MainGameLoadingScreen>();
+                Instance.Build();
+            }
+            Instance.ShowInternal(status, initialProgress, waitForGameplay);
+        }
+
+        public static void UpdateStatus(string status, float target)
+        {
+            if (Instance == null || !IsVisible) return;
+            if (!string.IsNullOrEmpty(status) && Instance.statusText != null)
+                Instance.statusText.text = status;
+            Instance.targetProgress = Mathf.Max(Instance.targetProgress, Mathf.Clamp01(target));
+        }
+
+        void Build()
+        {
+            var cgo = new GameObject("LoadingScreenCanvas", typeof(RectTransform), typeof(Canvas), typeof(CanvasScaler), typeof(GraphicRaycaster));
+            cgo.transform.SetParent(transform, false);
+            var c = cgo.GetComponent<Canvas>();
+            c.renderMode = RenderMode.ScreenSpaceOverlay;
+            c.overrideSorting = true;
+            c.sortingOrder = 32767; // HGW-417: top of the overlay range; the Arcade Main Menu sits at short.MaxValue - 1 so the startup black screen covers it (32000 drew underneath)
+            var scaler = cgo.GetComponent<CanvasScaler>();
+            scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+            scaler.referenceResolution = new Vector2(1920f, 1080f);
+            scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.MatchWidthOrHeight;
+            scaler.matchWidthOrHeight = 0.5f;
+
+            rootGo = new GameObject("BlackoutPanel", typeof(RectTransform), typeof(Image), typeof(CanvasGroup));
+            rootGo.transform.SetParent(cgo.transform, false);
+            var rt = rootGo.GetComponent<RectTransform>();
+            rt.anchorMin = Vector2.zero; rt.anchorMax = Vector2.one;
+            rt.offsetMin = Vector2.zero; rt.offsetMax = Vector2.zero;
+            rootGo.GetComponent<Image>().color = Color.black;
+            group = rootGo.GetComponent<CanvasGroup>();
+            group.alpha = 1f;
+            group.blocksRaycasts = true;
+            group.interactable = true;
+
+            var titleGo = new GameObject("Title", typeof(RectTransform));
+            titleGo.transform.SetParent(rootGo.transform, false);
+            var title = titleGo.AddComponent<TextMeshProUGUI>();
+            if (TMP_Settings.defaultFontAsset != null) title.font = TMP_Settings.defaultFontAsset;
+            title.text = "TERRAFORMING TENDENCIES";
+            title.fontSize = 54f;
+            title.fontStyle = FontStyles.Bold | FontStyles.Italic;
+            title.alignment = TextAlignmentOptions.Center;
+            title.color = Color.white;
+            title.raycastTarget = false;
+            var trt = title.rectTransform;
+            trt.anchorMin = trt.anchorMax = new Vector2(0.5f, 0.5f);
+            trt.anchoredPosition = new Vector2(0f, 76f);
+            trt.sizeDelta = new Vector2(1200f, 76f);
+
+            // Progress bar track
+            var trackGo = new GameObject("LoadingBarTrack", typeof(RectTransform), typeof(Image));
+            trackGo.transform.SetParent(rootGo.transform, false);
+            var trackRt = trackGo.GetComponent<RectTransform>();
+            trackRt.anchorMin = trackRt.anchorMax = new Vector2(0.5f, 0.5f);
+            trackRt.anchoredPosition = new Vector2(0f, -8f);
+            trackRt.sizeDelta = new Vector2(680f, 22f);
+            trackGo.GetComponent<Image>().color = new Color(0.08f, 0.14f, 0.26f, 1f);
+            var trackOutline = trackGo.AddComponent<Outline>();
+            trackOutline.effectColor = new Color(0.24f, 0.62f, 0.92f, 0.85f);
+            trackOutline.effectDistance = new Vector2(1.5f, -1.5f);
+
+            // Progress bar fill
+            var fillGo = new GameObject("LoadingBarFill", typeof(RectTransform), typeof(Image));
+            fillGo.transform.SetParent(trackGo.transform, false);
+            var fillRt = fillGo.GetComponent<RectTransform>();
+            fillRt.anchorMin = new Vector2(0f, 0f);
+            fillRt.anchorMax = new Vector2(0.1f, 1f);
+            fillRt.offsetMin = new Vector2(3f, 3f);
+            fillRt.offsetMax = new Vector2(-3f, -3f);
+            fillImg = fillGo.GetComponent<Image>();
+            fillImg.color = new Color(0.22f, 0.78f, 0.98f, 1f);
+
+            // Status line
+            var statusGo = new GameObject("StatusText", typeof(RectTransform));
+            statusGo.transform.SetParent(rootGo.transform, false);
+            statusText = statusGo.AddComponent<TextMeshProUGUI>();
+            if (TMP_Settings.defaultFontAsset != null) statusText.font = TMP_Settings.defaultFontAsset;
+            statusText.text = "LOADING...";
+            statusText.fontSize = 22f;
+            statusText.fontStyle = FontStyles.Bold;
+            statusText.alignment = TextAlignmentOptions.Center;
+            statusText.color = new Color(0.68f, 0.88f, 1f, 1f);
+            statusText.raycastTarget = false;
+            var srt = statusText.rectTransform;
+            srt.anchorMin = srt.anchorMax = new Vector2(0.5f, 0.5f);
+            srt.anchoredPosition = new Vector2(0f, -54f);
+            srt.sizeDelta = new Vector2(960f, 40f);
+
+            // Percent readout
+            var pctGo = new GameObject("PercentText", typeof(RectTransform));
+            pctGo.transform.SetParent(rootGo.transform, false);
+            percentText = pctGo.AddComponent<TextMeshProUGUI>();
+            if (TMP_Settings.defaultFontAsset != null) percentText.font = TMP_Settings.defaultFontAsset;
+            percentText.text = "10%";
+            percentText.fontSize = 18f;
+            percentText.fontStyle = FontStyles.Bold;
+            percentText.alignment = TextAlignmentOptions.Center;
+            percentText.color = new Color(1f, 0.82f, 0.35f, 1f);
+            percentText.raycastTarget = false;
+            var prt = percentText.rectTransform;
+            prt.anchorMin = prt.anchorMax = new Vector2(0.5f, 0.5f);
+            prt.anchoredPosition = new Vector2(0f, -88f);
+            prt.sizeDelta = new Vector2(200f, 32f);
+        }
+
+        void ShowInternal(string status, float initialProgress, bool waitGameplay)
+        {
+            startup = false;
+            startupFrames = 0;
+            startupVisibleSeconds = 0f;
+            startupMenuSeen = false;
+            waitForGameplay = waitGameplay;
+            fadingOut = false;
+            settledFrames = 0;
+            shownAt = Time.unscaledTime;
+            progress = Mathf.Clamp(initialProgress, 0.05f, 0.9f);
+            targetProgress = Mathf.Max(progress, 0.25f);
+            if (statusText != null) statusText.text = string.IsNullOrEmpty(status) ? "LOADING..." : status;
+            if (group != null) { group.alpha = 1f; group.blocksRaycasts = true; group.interactable = true; }
+            if (rootGo != null) rootGo.SetActive(true);
+            ApplyBar();
+        }
+
+        void ApplyBar()
+        {
+            float p = Mathf.Clamp01(progress);
+            if (fillImg != null)
+            {
+                var rt = fillImg.rectTransform;
+                rt.anchorMax = new Vector2(Mathf.Max(0.02f, p), 1f);
+            }
+            if (percentText != null)
+                percentText.text = Mathf.RoundToInt(p * 100f) + "%";
+        }
+
+        void Update()
+        {
+            if (rootGo == null || !rootGo.activeSelf) return;
+            if (fadingOut)
+            {
+                group.alpha = Mathf.MoveTowards(group.alpha, 0f, Time.unscaledDeltaTime * 4.5f);
+                if (group.alpha <= 0.01f)
+                {
+                    group.alpha = 0f;
+                    group.blocksRaycasts = false;
+                    group.interactable = false;
+                    rootGo.SetActive(false);
+                    fadingOut = false;
+                }
+                return;
+            }
+
+            bool ready;
+            if (startup)
+            {
+                // Count only frames that were actually drawn (clamped delta), so the long stall while the editor enters
+                // Play / the scene boots cannot use up the visible time before the first painted frame.
+                startupFrames++;
+                startupVisibleSeconds += Mathf.Min(Time.unscaledDeltaTime, 0.1f);
+                float shown = Time.unscaledTime - shownAt;
+                var menu = Object.FindAnyObjectByType<MainMenuUI>();
+                bool menuReady = menu != null && menu.BackdropReady;
+                if (menuReady) startupMenuSeen = true;
+                // Menu skipped (automated runs / direct launch): wait for the colony instead.
+                bool noMenu = menu == null && MainGameController.IsActive && startupFrames >= 10;
+                // Menu was up and then closed (player pressed New Game / Continue quickly): release.
+                bool menuClosed = startupMenuSeen && !MainMenuUI.IsOpen;
+                ready = (menuReady || noMenu || menuClosed || shown >= StartupMenuGiveUpSeconds)
+                        && startupFrames >= StartupMinFrames && startupVisibleSeconds >= StartupMinSeconds;
+                targetProgress = ready ? 1f : Mathf.Max(targetProgress, menuReady ? 0.9f : 0.6f);
+                if (statusText != null)
+                    statusText.text = ready ? "READY" : (menuReady ? "PREPARING MAIN MENU..." : "INITIALIZING MARS ENVIRONMENT...");
+                if (ready) startup = false;
+            }
+            else if (waitForGameplay)
+            {
+                if (MainGameSaveSlots.SceneReloadPending)
+                {
+                    targetProgress = Mathf.Max(targetProgress, 0.32f);
+                    if (statusText != null) statusText.text = "LOADING MARS SCENE...";
+                    ready = false;
+                }
+                else if (MainGameSaveSlots.PendingLoad != null || MainGameSaveSlots.ApplyingSnapshot)
+                {
+                    targetProgress = Mathf.Max(targetProgress, 0.68f);
+                    if (statusText != null) statusText.text = "RESTORING COLONY & POWER GRID...";
+                    ready = false;
+                }
+                else if (!MainGameController.IsActive)
+                {
+                    targetProgress = Mathf.Max(targetProgress, 0.55f);
+                    ready = false;
+                }
+                else
+                {
+                    targetProgress = 1f;
+                    if (statusText != null) statusText.text = "FINALIZING COLONY VISUALS...";
+                    ready = true;
+                }
+            }
+            else
+            {
+                targetProgress = 1f;
+                ready = (Time.unscaledTime - shownAt) >= 0.45f;
+            }
+
+            float speed = ready ? 2.8f : 0.45f;
+            progress = Mathf.MoveTowards(progress, targetProgress, Time.unscaledDeltaTime * speed);
+            ApplyBar();
+
+            if (ready && progress >= 0.99f && (Time.unscaledTime - shownAt) >= 0.45f)
+            {
+                settledFrames++;
+                if (settledFrames >= 8)
+                {
+                    if (statusText != null) statusText.text = "READY";
+                    fadingOut = true;
+                }
+            }
+            else
+            {
+                settledFrames = 0;
+            }
+        }
+    }
+
 }

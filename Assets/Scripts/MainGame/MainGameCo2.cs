@@ -68,7 +68,8 @@ namespace GameDevTV.RTS.MainGame
             double gotF = 0;
             int got = 0, dark = 0, idle = 0;
             int each = Co2PerCollector(MainGameCampFlavor.Current);
-            foreach (var t in Board.Tiles)
+            var co2List = lifeHourCacheActive ? lifeHourCo2 : Board.Tiles;
+            foreach (var t in co2List)
             {
                 if (t.Building != MainGameBuildingId.Co2Collector || t.Broken) continue;
                 if (!IsPowered(t.Index)) { dark++; continue; }

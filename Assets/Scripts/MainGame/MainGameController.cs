@@ -35,6 +35,7 @@ namespace GameDevTV.RTS.MainGame
         bool refreshingHand;
         bool prologueVictoryCelebrated;
         bool contractGameOverShown;
+        float nextAutosaveAt = 300f;
         GameObject commandPostVisual;
 
         /// <summary>The seated Starship Command Post in the camp view (null before it is seated). Read by the supply-drop pod.</summary>
@@ -94,6 +95,11 @@ namespace GameDevTV.RTS.MainGame
             TrySeedHand();
             TryOpeningBriefing();
             TryShowSlotNotice();
+            if (IsActive && Colony != null && !Colony.ContractCancelled && Time.unscaledTime >= nextAutosaveAt)
+            {
+                nextAutosaveAt = Time.unscaledTime + 300f;
+                MainGameSaveSlots.SaveAutosave("5-min autosave", showToast: true);
+            }
 #if UNITY_EDITOR
             if (MainGameHorizontalSlice.TourActive
                 && UnityEngine.InputSystem.Keyboard.current != null
@@ -252,6 +258,12 @@ namespace GameDevTV.RTS.MainGame
         }
 
         int lastHandWrongFrame = -1;
+
+        void OnApplicationQuit()
+        {
+            if (IsActive && Colony != null && !Colony.ContractCancelled)
+                MainGameSaveSlots.SaveAutosave("quit", showToast: false);
+        }
 
         void OnDestroy()
         {
@@ -1640,6 +1652,12 @@ namespace GameDevTV.RTS.MainGame
             if (pumpCard != null) Add(pumpCard.buildingToUnlock);
             var farmCard = MainGameExploitBuildings.CardFor(MainGameBuildingId.OutdoorFarm);
             if (farmCard != null) Add(farmCard.buildingToUnlock);
+            var hydroCard = MainGameExploitBuildings.CardFor(MainGameBuildingId.Hydroponics);
+            if (hydroCard != null) Add(hydroCard.buildingToUnlock);
+            var qrfCard = MainGameExploitBuildings.CardFor(MainGameBuildingId.QrfStation);
+            if (qrfCard != null) Add(qrfCard.buildingToUnlock);
+            var foundryCard = MainGameExploitBuildings.CardFor(MainGameBuildingId.Foundry);
+            if (foundryCard != null) Add(foundryCard.buildingToUnlock);
             return defs;
         }
 
@@ -1662,7 +1680,9 @@ namespace GameDevTV.RTS.MainGame
                 // Item 50: loaded buildings snap to their aligned grid cell and a square heading too.
                 var pos = ColonyTileGrid.SnapToCellCenterXZ(new Vector3(w.x, w.y, w.z));
                 if (HasPlayerBuildingNear(w.definition, pos)) continue;
-                if (!w.finished && MainGameCardMap.TryGetMainGameId(def, out var pendingId) && pendingId != MainGameBuildingId.PowerCable
+                // HGW-423: Power Cables are rendered as lightweight combined meshes by MainGamePowerCableVisuals, not per-tile BaseBuildings.
+                if (MainGameCardMap.TryGetMainGameId(def, out var loadId) && loadId == MainGameBuildingId.PowerCable) continue;
+                if (!w.finished && loadId != MainGameBuildingId.None
                     && TryGetTileIndex(pos, out int pendingTile) && !HasSiteOrBuilding(pendingTile)) continue;
                 float loadYaw = Mathf.Round(w.rotationY / 90f) * 90f;
                 var go = Object.Instantiate(def.Prefab, pos, Quaternion.Euler(0f, loadYaw, 0f));
@@ -1894,6 +1914,7 @@ namespace GameDevTV.RTS.MainGame
             loadedDiscoveredTypes = new List<string>(world.discoveredTypes ?? new List<string>());
             loadedDiscoveredFeatures = new List<int>(world.discoveredFeatures ?? new List<int>());
             ReapplyLoadedDiscoveries();
+            Colony.AuditFootprintClaimsAfterLoad();
 
             // Briefings already seen are skipped; the clock stays paused (Brian t659u defaults).
             openingBriefingShown = true;
@@ -2163,6 +2184,9 @@ namespace GameDevTV.RTS.MainGame
                 GameDevTV.RTS.UI.MainGameHUD.Instance?.PresentUpgradeIfPending();
         }
 
+        bool skipStoryMineRebind;
+        internal bool SkipStoryMineRebind => skipStoryMineRebind;
+
         public void RefreshHandUnlocks()
         {
             var deck = CardDeckController.Instance;
@@ -2174,7 +2198,9 @@ namespace GameDevTV.RTS.MainGame
                 if (Colony != null && Colony.MainGameStep >= 2)
                 {
                     MainGameMineExtractor.RebindFinishedMines();
-                    StoryCheckAndAnnounce();
+                    skipStoryMineRebind = true;
+                    try { StoryCheckAndAnnounce(); }
+                    finally { skipStoryMineRebind = false; }
                 }
                 if (Colony != null && Colony.AsksForMaterialsMine())
                     EnsureMaterialsSurveyTarget();

@@ -48,6 +48,9 @@ namespace GameDevTV.RTS.MainGame
         public bool campPathOrdered;
         public float campPathHoursDone;
         public int campPathOrder;
+        public int printTier;
+        public bool bermBuilt;
+        public bool pileOrdered;
     }
 
     [Serializable]
@@ -496,6 +499,10 @@ namespace GameDevTV.RTS.MainGame
         public List<MainGameDecisionCooldownSave> decisionCooldowns = new();
         // Outbreak Protocol treatment / cooldown per camp. Old slots read empty.
         public List<MainGameOutbreakSave> outbreakProtocol = new();
+        // HGW-414: Wandering-Monster Encounter Director pacing state. Old slots default to clean 0/false.
+        public float wanderingMonsterPeaceHours;
+        public bool wanderingEncounterUsedThisLeg;
+        public int wanderingEncountersThisAge;
         // HGW-342: per founded camp outpost crisis schedule & perimeter defenses. Old slots read empty = clean defaults.
         public List<MainGameOutpostCrisisSave> outpostCrises = new();
         // HGW-387: per-site, per-Age problems keyed by (siteIndex, age). Old slots read empty; records are created on the next tick.
@@ -520,6 +527,36 @@ namespace GameDevTV.RTS.MainGame
         public float burialComplaintDelayDays;
         public int burialComplaints;
         public int cosmicSickTotal;
+        public bool cosmicPopupPending;
+        public float cosmicPopupCooldownDays;
+        public string cosmicPopupVictimName = "";
+        // HGW-412: intuitive four-beat Prologue onboarding completion & spoken comms bitmasks. 0 in older saves = auto-seeded on restore.
+        public int prologueGuideBeatsDone;
+        public int prologueGuideSpoken;
+        // HGW-424: Crew Deployment & Prevention Gamification. Old slots default to empty/0 cleanly.
+        public List<MainGameCrewDeploymentSave> crewDeployments = new();
+        public int totalDeploymentsCompleted;
+        public int totalDeploymentsSucceeded;
+        public List<MainGameCampStreakSave> campStreaks = new();
+        public List<MainGameCommendationSave> crewCommendations = new();
+        public int counterMissionsCompletedCount;
+        public int unlockedDoctrinesMask;
+        public int unlockedAchievementsMask;
+        // HGW-425: standing QRF (Quick Reaction Force) emergency-response teams. Old slots default to empty.
+        public List<MainGameQrfTeamSave> qrfTeams = new();
+        public bool qrfFirstTeamFormed;
+        // HGW-431: Local 3D-Printing Workshop & Foundry + QRF Corps of Engineers.
+        public int workshopState;
+        public int workshopHoursDone;
+        public int workshopHoursTotal;
+        public float foundryBurnInDone;
+        public bool foundryCarbonUpgrading;
+        public float foundryCarbonUpgradeDone;
+        public bool foundryCarbonUpgraded;
+        public int printOrderSeq;
+        public List<MainGamePrintOrderSave> printOrders = new();
+        public int qrfCivilJobSeq;
+        public List<MainGameQrfCivilJobSave> qrfCivilJobs = new();
     }
 
     /// <summary>One world building, so the map shows what the colony owns after a load.</summary>

@@ -584,8 +584,10 @@ namespace GameDevTV.RTS.MainGame
         {
             if (Application.isBatchMode || SystemInfo.graphicsDeviceType == UnityEngine.Rendering.GraphicsDeviceType.Null)
                 return true;
+#if UNITY_EDITOR
             if (BlindUiBot.Instance != null)
                 return true;
+#endif
             return false;
         }
 
@@ -770,7 +772,9 @@ namespace GameDevTV.RTS.MainGame
                 vp.Stop();
                 vp.source = VideoSource.Url;
                 vp.url = url;
-                vp.isLooping = true;
+                // HGW-413 Pass 3: play milestone/touchdown cutscenes once (hold cleanly on final frame) with weighty pacing.
+                vp.isLooping = false;
+                vp.playbackSpeed = 0.78f;
                 ApplyVideoVolume();
                 vp.Prepare();
                 return;
@@ -991,7 +995,7 @@ namespace GameDevTV.RTS.MainGame
             DontDestroyOnLoad(canvasGo);
             canvas = canvasGo.GetComponent<Canvas>();
             canvas.renderMode = RenderMode.ScreenSpaceOverlay;
-            canvas.sortingOrder = 140;
+            canvas.sortingOrder = 5500; // HGW-413: strictly above Colony HUD, hand cards, DecisionWindow, ObjectiveBox, ResearchPicker
             var scaler = canvasGo.GetComponent<CanvasScaler>();
             scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
             scaler.referenceResolution = new Vector2(1920f, 1080f);

@@ -35,8 +35,11 @@ namespace GameDevTV.RTS.UI
                 SetMark(batteryEmptyMark, false);
                 return;
             }
-            if (batteryEmptyMark == null)
+            if (batteryLowMark == null || batteryLowMark.Rt == null || batteryLowMark.Label == null
+                || batteryEmptyMark == null || batteryEmptyMark.Rt == null || batteryEmptyMark.Label == null)
             {
+                if (batteryLowMark?.Rt != null) Object.Destroy(batteryLowMark.Rt.gameObject);
+                if (batteryEmptyMark?.Rt != null) Object.Destroy(batteryEmptyMark.Rt.gameObject);
                 batteryLowMark = BuildBatteryMark("BatteryLowMark", new Color(1f, 0.85f, 0.2f, 1f));
                 batteryEmptyMark = BuildBatteryMark("BatteryEmptyMark", new Color(1f, 0.2f, 0.15f, 1f));
             }
@@ -86,7 +89,7 @@ namespace GameDevTV.RTS.UI
 
         static void SetMark(BatteryMark mk, bool on)
         {
-            if (mk != null && mk.Rt.gameObject.activeSelf != on) mk.Rt.gameObject.SetActive(on);
+            if (mk != null && mk.Rt != null && mk.Rt.gameObject.activeSelf != on) mk.Rt.gameObject.SetActive(on);
         }
 
         void PlaceBatteryMark(BatteryMark mk, double abs, string label)
@@ -123,14 +126,18 @@ namespace GameDevTV.RTS.UI
             var labelGo = new GameObject("Label");
             labelGo.transform.SetParent(go.transform, false);
             var label = labelGo.AddComponent<TextMeshProUGUI>();
+            if (label.font == null && TMP_Settings.defaultFontAsset != null) label.font = TMP_Settings.defaultFontAsset;
             label.fontSize = 15f; // readability (t769u); 2026-12-18 bigger
             label.fontStyle = FontStyles.Bold;
             label.color = color;
             label.alignment = TextAlignmentOptions.Bottom;
             label.raycastTarget = false;
             label.textWrappingMode = TextWrappingModes.NoWrap;
-            label.outlineWidth = 0.25f;
-            label.outlineColor = new Color(0f, 0f, 0f, 1f);
+            if (label.font != null && label.fontSharedMaterial != null)
+            {
+                label.outlineWidth = 0.25f;
+                label.outlineColor = new Color(0f, 0f, 0f, 1f);
+            }
             var lrt = label.rectTransform;
             lrt.anchorMin = lrt.anchorMax = new Vector2(0.5f, 1f);
             lrt.pivot = new Vector2(0.5f, 0f);
@@ -142,6 +149,7 @@ namespace GameDevTV.RTS.UI
             var arrowGo = new GameObject("PastArrow");
             arrowGo.transform.SetParent(go.transform, false);
             var arrow = arrowGo.AddComponent<TextMeshProUGUI>();
+            if (arrow.font == null && TMP_Settings.defaultFontAsset != null) arrow.font = TMP_Settings.defaultFontAsset;
             arrow.fontSize = 14f;
             arrow.fontStyle = FontStyles.Bold;
             arrow.color = color;

@@ -105,6 +105,21 @@ namespace GameDevTV.RTS.MainGame
                 id = MainGameBuildingId.OutdoorFarm;
                 return true;
             }
+            if (n.IndexOf("Hydroponics", StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                id = MainGameBuildingId.Hydroponics;
+                return true;
+            }
+            if (n.IndexOf("QRF Station", StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                id = MainGameBuildingId.QrfStation;
+                return true;
+            }
+            if (n.IndexOf("foundry", StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                id = MainGameBuildingId.Foundry;
+                return true;
+            }
             // PK 26: research-tree buildings before the generic checks below.
             if (n.IndexOf("Science Lab", StringComparison.OrdinalIgnoreCase) >= 0)
             {

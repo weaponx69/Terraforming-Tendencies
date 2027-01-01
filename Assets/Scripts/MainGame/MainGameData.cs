@@ -111,6 +111,9 @@ namespace GameDevTV.RTS.MainGame
             MainGameBuildingId.WasteRecycler => WasteRecyclerPowerKw,
             MainGameBuildingId.ModerateHeater => ModerateHeaterPowerKw,
             MainGameBuildingId.WaterPump => WaterPumpPowerKw,
+            MainGameBuildingId.Hydroponics => HydroponicsPowerKw,
+            MainGameBuildingId.QrfStation => QrfStationPowerKw,
+            MainGameBuildingId.Foundry => FoundryPowerKw,
             _ => 0
         };
 
@@ -394,6 +397,23 @@ namespace GameDevTV.RTS.MainGame
         public const float OutdoorFarmMinSoilCleaned = 25f;
         public const float OutdoorFarmPlantCoverPerYear = 0.35f;
         public const float OutdoorFarmOxygenPerYear = 0.04f;
+
+        // HGW-423: Standalone Hydroponics building (available at every camp, based on Command Center Hydroponics Rack logic).
+        public const int HydroponicsMineralCost = 10;
+        public const int HydroponicsBuildWeeks = 2;
+        public const int HydroponicsPowerKw = 3;
+        public const int HydroponicsWaterPerWeek = 2;
+        public const int HydroponicsRationsPerWeek = 55;
+        public const int HydroponicsUpgradeMeals = 15;
+        // HGW-425: QRF Station (Brian 2026-12-31 7:11 AM). Fire-station base: each station houses one QRF team.
+        public const int QrfStationMineralCost = 16;
+        public const int QrfStationBuildWeeks = 3;
+        public const int QrfStationPowerKw = 4;
+        // HGW-431: Age II Foundry (20 Materials + 4 Iron, 48 crew-hours / 3 weeks, 5 kW Tier 1 / 15 kW Tier 2-3).
+        public const int FoundryMineralCost = 20;
+        public const int FoundryIronCost = 4;
+        public const int FoundryBuildWeeks = 3;
+        public const int FoundryPowerKw = 15;
         public const int WasteStorage = 40;
         public const int WasteMoraleLossPerDay = 2;
         /// <summary>Weeks in a row over waste storage before someone falls sick for a week.</summary>
@@ -440,6 +460,9 @@ namespace GameDevTV.RTS.MainGame
             MainGameBuildingId.ModerateHeater => new(id, "Moderate Heater", ModerateHeaterBuildWeeks, 0, 0, true, 0, 0, 0),
             MainGameBuildingId.WaterPump => new(id, "Water Pump", WaterPumpBuildWeeks, 0, 0, true, 0, 0, 0),
             MainGameBuildingId.OutdoorFarm => new(id, "Outdoor Farm", OutdoorFarmBuildWeeks, 0, 0, false, 0, 0, 0),
+            MainGameBuildingId.Hydroponics => new(id, "Hydroponics", HydroponicsBuildWeeks, 0, 0, true, 0, 0, 0),
+            MainGameBuildingId.QrfStation => new(id, "QRF Station", QrfStationBuildWeeks, 0, 0, false, 0, 0, 0),
+            MainGameBuildingId.Foundry => new(id, "Foundry", FoundryBuildWeeks, 0, 0, false, 0, 0, 0),
             _ => new(MainGameBuildingId.None, "", 0, 0, 0, false, 0, 0, 0)
         };
 
@@ -490,6 +513,9 @@ namespace GameDevTV.RTS.MainGame
             MainGameBuildingId.ModerateHeater => 8f,
             MainGameBuildingId.WaterPump => 8f,
             MainGameBuildingId.OutdoorFarm => 6f,
+            MainGameBuildingId.Hydroponics => 8f,
+            MainGameBuildingId.QrfStation => 8f,
+            MainGameBuildingId.Foundry => 9f,
             _ => 0f
         };
 
@@ -546,6 +572,16 @@ namespace GameDevTV.RTS.MainGame
             MainGameBuildingId.ModerateHeater => ModerateHeaterMineralCost,
             MainGameBuildingId.WaterPump => WaterPumpMineralCost,
             MainGameBuildingId.OutdoorFarm => OutdoorFarmMineralCost,
+            MainGameBuildingId.Hydroponics => HydroponicsMineralCost,
+            MainGameBuildingId.QrfStation => QrfStationMineralCost,
+            MainGameBuildingId.Foundry => FoundryMineralCost,
+            _ => 0
+        };
+
+        /// <summary>HGW-431: extra Iron cost to build a structure (Foundry = 4 Iron).</summary>
+        public static int IronCost(MainGameBuildingId id) => id switch
+        {
+            MainGameBuildingId.Foundry => FoundryIronCost,
             _ => 0
         };
 
@@ -611,6 +647,7 @@ namespace GameDevTV.RTS.MainGame
             || id == MainGameBuildingId.Commons
             || id == MainGameBuildingId.ModerateHeater
             || id == MainGameBuildingId.WaterPump
-            || id == MainGameBuildingId.OutdoorFarm;
+            || id == MainGameBuildingId.OutdoorFarm
+            || id == MainGameBuildingId.Hydroponics;
     }
 }

@@ -226,8 +226,10 @@ namespace GameDevTV.RTS.UI
             }
             for (int i = 0; i < focusButtons.Length; i++)
             {
-                focusButtons[i].interactable = !col.EarthDropsPhasedOut;
-                bool on = !col.EarthDropsPhasedOut && MainGameSupplyPodData.AllFocus[i] == col.NextManifestFocus;
+                bool blocked = col.IsManifestFocusBlockedByPrinter(MainGameSupplyPodData.AllFocus[i]);
+                focusButtons[i].gameObject.SetActive(!blocked);
+                focusButtons[i].interactable = !col.EarthDropsPhasedOut && !blocked;
+                bool on = !col.EarthDropsPhasedOut && !blocked && MainGameSupplyPodData.AllFocus[i] == col.NextManifestFocus;
                 focusButtons[i].GetComponent<Image>().color = on ? new Color(0.62f, 0.42f, 0.06f, 1f) : ButtonNavy;
                 focusOutlines[i].effectColor = on ? new Color(Amber.r, Amber.g, Amber.b, 0.95f) : new Color(Cyan.r, Cyan.g, Cyan.b, 0.25f);
             }

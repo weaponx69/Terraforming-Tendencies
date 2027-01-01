@@ -1033,6 +1033,50 @@ namespace GameDevTV.RTS.Units
             if (cage != null) PlaceCage(cage, t01);
         }
 
+        const string AirlockDoorName = "UpperAirlockDoor";
+
+        /// <summary>HGW-423: separate sliding upper airlock door panel that opens when colonists pass through.</summary>
+        public static Transform EnsureUpperAirlockDoor(Transform cp)
+        {
+            var f = Frame(cp);
+            if (f == null) return null;
+            var existing = f.Find(AirlockDoorName);
+            if (existing != null) return existing;
+            var go = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            go.name = AirlockDoorName;
+            var col = go.GetComponent<Collider>();
+            if (col != null) Object.Destroy(col);
+            go.transform.SetParent(f, false);
+            var mr = go.GetComponent<MeshRenderer>();
+            if (mr != null)
+            {
+                var shader = Shader.Find("HDRP/Lit") ?? Shader.Find("Standard");
+                var mat = new Material(shader) { name = "StarshipAirlockDoor" };
+                Color c = new Color(0.86f, 0.88f, 0.91f, 1f);
+                if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", c);
+                mat.color = c;
+                mr.sharedMaterial = mat;
+            }
+            SetUpperAirlockDoorOpen(cp, 0f);
+            return go.transform;
+        }
+
+        /// <summary>Slide upper airlock door panel (0 = closed, 1 = slid aside along hull).</summary>
+        public static void SetUpperAirlockDoorOpen(Transform cp, float open01)
+        {
+            var f = Frame(cp);
+            if (f == null) return;
+            var door = f.Find(AirlockDoorName) ?? EnsureUpperAirlockDoor(cp);
+            if (door == null) return;
+            float t = Mathf.Clamp01(open01);
+            Vector3 dir = Dir(DoorAngle);
+            Vector3 center = new Vector3(0f, AxisY, 0f) + dir * (Radius - 0.02f);
+            Vector3 slidePos = center + new Vector3(1.18f * t, 0f, 0f);
+            door.localPosition = slidePos * WorldPerMeter;
+            door.localRotation = Quaternion.LookRotation(dir, Vector3.right);
+            door.localScale = new Vector3(1.30f, 2.20f, 0.14f) * WorldPerMeter;
+        }
+
         static Vector3 ShipPoint(Transform cp, Vector3 m)
         {
             var f = Frame(cp);
@@ -1202,7 +1246,10 @@ namespace GameDevTV.RTS.Units
 
         static float YawPreference(float yaw)
         {
-            return Mathf.Min(Mathf.Abs(Mathf.DeltaAngle(yaw, 30f)), Mathf.Abs(Mathf.DeltaAngle(yaw, -30f)));
+            // HGW-416: sit cleanly parallel to the landing pad (0 / 180 deg, then 90 / -90 deg) instead of a 30 deg diagonal.
+            float p0 = Mathf.Min(Mathf.Abs(Mathf.DeltaAngle(yaw, 0f)), Mathf.Abs(Mathf.DeltaAngle(yaw, 180f)));
+            float p90 = Mathf.Min(Mathf.Abs(Mathf.DeltaAngle(yaw, 90f)), Mathf.Abs(Mathf.DeltaAngle(yaw, -90f)));
+            return Mathf.Min(p0, p90 + 5f);
         }
 
         static bool SeatAt(Transform site, Transform root, float yaw, Vector3 worldOffset, bool dense = false)
@@ -1565,9 +1612,8 @@ namespace GameDevTV.RTS.Units
             for (int i = 0; i < 6; i++)
                 HullPort(b, NoseStartX - 0.40f - i * 1.25f, 90f);
 
-            // Airlock door (1.3 x 2.2 m) with a port and a lamp.
-            HullBox(b, Dark, 0f, DoorAngle, Radius - 0.08f, new Vector3(0.8f, 1.25f, 0.1f));
-            HullBox(b, White, 0f, DoorAngle, Radius - 0.04f, new Vector3(0.65f, 1.1f, 0.08f));
+            // Airlock door frame recessed in hull; the sliding white door panel itself is a moving child (HGW-423).
+            HullBox(b, Dark, 0f, DoorAngle, Radius - 0.12f, new Vector3(0.8f, 1.25f, 0.1f));
             HullBox(b, Glow, 0f, DoorAngle + 7f, Radius + 0.03f, new Vector3(0.2f, 0.22f, 0.04f));
             HullBox(b, Glow, 0f, DoorAngle + 18.5f, Radius + 0.02f, new Vector3(0.3f, 0.07f, 0.05f));
 

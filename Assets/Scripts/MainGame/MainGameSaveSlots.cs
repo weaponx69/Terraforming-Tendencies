@@ -28,9 +28,53 @@ namespace GameDevTV.RTS.MainGame
     public static class MainGameSaveSlots
     {
         public const int SlotCount = 3;
+        /// <summary>HGW-423: dedicated rotating autosave slot (slot_100.json) — never overwrites manual slots 1..15.</summary>
+        public const int AutosaveSlot = 99;
 
-        /// <summary>Tests point this at a temp folder.</summary>
-        public static string RootOverride;
+        static string rootOverride;
+        static string sessionIsolatedRoot;
+        static bool loggedIsolationBlock;
+
+        /// <summary>Tests point this at a temp folder. Once set in a running Play/player session, writes to the real folder stay blocked even if cleared before quit.</summary>
+        public static string RootOverride
+        {
+            get => rootOverride;
+            set
+            {
+                rootOverride = string.IsNullOrEmpty(value) ? null : value;
+                if (!string.IsNullOrEmpty(rootOverride) && Application.isPlaying)
+                {
+                    sessionIsolatedRoot = rootOverride;
+                    loggedIsolationBlock = false;
+                }
+            }
+        }
+
+        /// <summary>Hard kill-switch for test/benchmark harnesses: disables all slot/autosave writes immediately.</summary>
+        public static bool SuppressAllSaves;
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        static void ResetSessionIsolation()
+        {
+            SuppressAllSaves = false;
+            loggedIsolationBlock = false;
+            sessionIsolatedRoot = !string.IsNullOrEmpty(rootOverride) ? rootOverride : null;
+        }
+
+        static bool IsWriteBlocked()
+        {
+            if (SuppressAllSaves) return true;
+            if (Application.isPlaying && !string.IsNullOrEmpty(sessionIsolatedRoot) && string.IsNullOrEmpty(rootOverride))
+            {
+                if (!loggedIsolationBlock)
+                {
+                    loggedIsolationBlock = true;
+                    Debug.LogWarning("[MainGameSaveSlots] Blocked save/delete to real MainGameSlots folder because this session was isolated.");
+                }
+                return true;
+            }
+            return false;
+        }
 
         /// <summary>The slot the running game writes progress into, or -1 (scene started directly, no slot).</summary>
         public static int ActiveSlot = -1;
@@ -82,9 +126,11 @@ namespace GameDevTV.RTS.MainGame
         /// <summary>Automation (playtest bot, tests) sets this to skip the menu overlay when the scene boots.</summary>
         public static bool SkipMenuOnBoot;
 
-        static string Root => !string.IsNullOrEmpty(RootOverride)
-            ? RootOverride
-            : Path.Combine(Application.persistentDataPath, "MainGameSlots");
+        static string Root => !string.IsNullOrEmpty(rootOverride)
+            ? rootOverride
+            : (Application.isPlaying && !string.IsNullOrEmpty(sessionIsolatedRoot)
+                ? sessionIsolatedRoot
+                : Path.Combine(Application.persistentDataPath, "MainGameSlots"));
 
         static string PathFor(int slot) => Path.Combine(Root, $"slot_{slot + 1}.json");
 
@@ -104,7 +150,7 @@ namespace GameDevTV.RTS.MainGame
             if (SceneReloadPending || PendingLoad != null) return false;
             for (int i = 0; i < 999; i++)
             {
-                if (File.Exists(PathFor(i))) continue;
+                if (i == AutosaveSlot || File.Exists(PathFor(i))) continue;
                 ActiveSlot = i;
                 RunOwnsSlot = true;
                 Debug.Log($"[MainGameSaveSlots] This run had no save slot; using free slot {i + 1}.");
@@ -133,6 +179,36 @@ namespace GameDevTV.RTS.MainGame
 
         public static bool IsUsed(int slot) => IsValidSlot(slot) && File.Exists(PathFor(slot));
 
+        public static bool HasAutosave() => IsUsed(AutosaveSlot);
+
+        /// <summary>HGW-423: save to the dedicated rotating autosave slot without touching manual slots 1..15. Respects RootOverride.</summary>
+        public static bool SaveAutosave(string reason, bool showToast = true)
+        {
+            if (IsWriteBlocked()) return false;
+            if (SceneReloadPending || PendingLoad != null || ApplyingSnapshot) return false;
+            var ctrl = MainGameController.Instance;
+            if (ctrl == null || ctrl.Colony == null || !MainGameController.IsActive) return false;
+            if (!ctrl.TryCaptureSnapshot(out var snap) || snap == null || snap.colony == null) return false;
+            string now = DateTime.Now.ToString("o");
+            var existing = Read(AutosaveSlot);
+            var info = new MainGameSlotInfo
+            {
+                version = 2,
+                colonyName = "AUTOSAVE · " + (ctrl.Colony.ActiveCamp != null ? ctrl.Colony.ActiveCamp.Def.Name : "Colony"),
+                step = ctrl.Colony.MainGameStep,
+                shift = ctrl.Colony.Week,
+                status = $"Year {ctrl.Colony.Year} · Week {ctrl.Colony.Week} ({reason})",
+                createdAt = existing != null && !string.IsNullOrEmpty(existing.createdAt) ? existing.createdAt : now,
+                savedAt = now,
+                hasSnapshot = true,
+                snapshot = snap
+            };
+            bool ok = Write(AutosaveSlot, info);
+            if (ok && showToast)
+                GameDevTV.RTS.UI.MainGameHUD.Instance?.PrependNote("Autosaved");
+            return ok;
+        }
+
         public static bool AnyUsed()
         {
             try { return Directory.Exists(Root) && Directory.GetFiles(Root, "slot_*.json").Length > 0; }
@@ -152,6 +228,7 @@ namespace GameDevTV.RTS.MainGame
 
         static bool Write(int slot, MainGameSlotInfo info)
         {
+            if (IsWriteBlocked()) return false;
             try
             {
                 Directory.CreateDirectory(Root);
@@ -172,6 +249,7 @@ namespace GameDevTV.RTS.MainGame
 
         public static void Delete(int slot)
         {
+            if (IsWriteBlocked()) return;
             if (!IsUsed(slot)) return;
             try { File.Delete(PathFor(slot)); } catch (Exception) { /* ignore */ }
         }

@@ -21,7 +21,8 @@ namespace GameDevTV.RTS.MainGame
 
         float nextCheck;
         int lastVersion = -1;
-        int lastBuilt = -1, lastOrdered = -1;
+        int lastBuilt = -1, lastOrdered = -1, lastWorldSig = -1;
+        GameObject strokePreviewGo;
         MainGameColony lastColony;
         GameObject builtGo, orderedGo, previewGo;
         Material pavedMat, gradedMat, previewMat;
@@ -64,8 +65,11 @@ namespace GameDevTV.RTS.MainGame
             }
             var col = ctrl.Colony;
             int built = col.BuiltCampPathCount(), ordered = col.OrderedCampPathCount();
-            if (col == lastColony && col.CampPathVersion == lastVersion && built == lastBuilt && ordered == lastOrdered) return;
-            lastColony = col; lastVersion = col.CampPathVersion; lastBuilt = built; lastOrdered = ordered;
+            int worldSig = 17;
+            foreach (var bt in col.Board.Tiles)
+                if (bt.Building != MainGameBuildingId.None) worldSig = worldSig * 31 + bt.Index * 7 + (int)bt.Building + (bt.RegolithBuried ? 1009 : 0);
+            if (col == lastColony && col.CampPathVersion == lastVersion && built == lastBuilt && ordered == lastOrdered && worldSig == lastWorldSig) return;
+            lastColony = col; lastVersion = col.CampPathVersion; lastBuilt = built; lastOrdered = ordered; lastWorldSig = worldSig;
             Rebuild(ctrl, col);
         }
 
@@ -91,6 +95,25 @@ namespace GameDevTV.RTS.MainGame
 
         public static IReadOnlyList<int> BuiltTiles => builtTiles;
 
+        public void ShowStrokePreview(List<Vector3> centers, bool ok)
+        {
+            ClearStrokePreview();
+            if (centers == null || centers.Count == 0) return;
+            var mb = new MeshBuilder();
+            for (int i = 0; i < centers.Count; i++)
+            {
+                AddPad(mb, centers[i], HalfWidth * 1.15f);
+                if (i > 0) AddStrip(mb, centers[i - 1], centers[i], HalfWidth);
+            }
+            strokePreviewGo = ApplyMesh(null, "Camp Path Stroke Preview", mb, GradedMaterial());
+        }
+
+        public void ClearStrokePreview()
+        {
+            if (strokePreviewGo != null) Destroy(strokePreviewGo);
+            strokePreviewGo = null;
+        }
+
         void Rebuild(MainGameController ctrl, MainGameColony col)
         {
             builtCenters.Clear(); builtTiles.Clear();
@@ -109,8 +132,16 @@ namespace GameDevTV.RTS.MainGame
                 if (isBuilt) { builtCenters.Add(c); builtTiles.Add(t.Index); }
                 bool onBuilding = t.Building != MainGameBuildingId.None;
                 if (!onBuilding) AddPad(mb, c, HalfWidth * 1.25f);
-                ColonyTileGrid.CollectOrthogonalNeighborCells(cell, neigh);
-                bool anyLink = false;
+                // HGW-423: 4-way axis-aligned neighbors only (no diagonal hex triangles), and at most ONE spur to a building at a path end.
+                neigh.Clear();
+                neigh.Add(new Vector2Int(cell.x + 1, cell.y));
+                neigh.Add(new Vector2Int(cell.x - 1, cell.y));
+                neigh.Add(new Vector2Int(cell.x, cell.y + 1));
+                neigh.Add(new Vector2Int(cell.x, cell.y - 1));
+                int pathLinks = 0;
+                int bestBldgTile = -1;
+                Vector3 bestBldgPos = default;
+                float bestBldgDist = float.MaxValue;
                 foreach (var nc in neigh)
                 {
                     if (!ctrl.TryGetExistingTileAtCell(nc, out int ni) || ni < 0 || ni >= col.Board.Tiles.Count) continue;
@@ -119,18 +150,24 @@ namespace GameDevTV.RTS.MainGame
                     bool nPath = nt.CampPath || (!isBuilt && nt.CampPathOrdered);
                     if (nPath)
                     {
-                        // Half arm to the shared edge; the neighbour draws its half, so they meet seamlessly.
                         Vector3 mid = (c + npos) * 0.5f;
                         AddStrip(mb, onBuilding ? Vector3.Lerp(c, npos, 0.3f) : c, mid, HalfWidth);
-                        anyLink = true;
+                        pathLinks++;
                         continue;
                     }
-                    if (nt.Building != MainGameBuildingId.None)
+                    if (nt.Building != MainGameBuildingId.None && nt.Building != MainGameBuildingId.PowerCable)
                     {
-                        Vector3 target = EntranceTarget(nt, npos, c, mouths);
-                        AddStrip(mb, onBuilding ? Vector3.Lerp(c, npos, 0.3f) : c, target, HalfWidth * 0.95f);
-                        anyLink = true;
+                        float d = (npos - c).sqrMagnitude;
+                        if (d < bestBldgDist) { bestBldgDist = d; bestBldgTile = ni; bestBldgPos = npos; }
                     }
+                }
+                bool anyLink = pathLinks > 0;
+                if (bestBldgTile >= 0 && pathLinks <= 1)
+                {
+                    var bt = col.Board.At(bestBldgTile);
+                    Vector3 target = EntranceTarget(bt, bestBldgPos, c, mouths);
+                    AddStrip(mb, onBuilding ? Vector3.Lerp(c, bestBldgPos, 0.3f) : c, target, HalfWidth * 0.95f);
+                    anyLink = true;
                 }
                 if (onBuilding)
                 {

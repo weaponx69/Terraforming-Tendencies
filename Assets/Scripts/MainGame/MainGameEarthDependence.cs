@@ -77,12 +77,14 @@ namespace GameDevTV.RTS.MainGame
                            || AnyFinished(colony, MainGameBuildingId.Greenhouse);
                 case EarthSupplyNeed.Materials:
                     return colony.HasFinishedMaterialsMine()
-                           || AnyFinished(colony, MainGameBuildingId.RegolithProcessor);
+                           || AnyFinished(colony, MainGameBuildingId.RegolithProcessor)
+                           || colony.HasPoweredStaffedPrinter();
                 case EarthSupplyNeed.SpareParts:
-                    // t607u: 3D-Printed Parts research prints spares from Regolith Processor feedstock (Machine Shop stays planned).
-                    return colony.Research != null
-                           && colony.Research.IsUnlocked(MainGameResearchId.PrintedParts)
-                           && AnyFinished(colony, MainGameBuildingId.RegolithProcessor);
+                    // HGW-431: powered, staffed Workshop or Foundry makes spare parts local (existing 3D-Printed Parts route also counts).
+                    return colony.HasPoweredStaffedPrinter()
+                           || (colony.Research != null
+                               && colony.Research.IsUnlocked(MainGameResearchId.PrintedParts)
+                               && AnyFinished(colony, MainGameBuildingId.RegolithProcessor));
                 case EarthSupplyNeed.PowerGear:
                     return AnyFinished(colony, MainGameBuildingId.Solar)
                            || AnyFinished(colony, MainGameBuildingId.WindTurbine)

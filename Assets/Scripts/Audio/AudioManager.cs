@@ -273,6 +273,49 @@ namespace GameDevTV.RTS.Audio
         /// the power early warning is active; oxygen or drinking water is under 3 weeks (early warnings); anyone is thirsty;
         /// a building is broken; corporation Faith is low (under 35); or a crisis or early-warning situation window is open.
         /// </summary>
+        /// <summary>HGW-423: collect all active crisis causes with camp name and concrete fix so trouble music is never mysterious.</summary>
+        public static System.Collections.Generic.List<string> ActiveCrisisReasons(GameDevTV.RTS.MainGame.MainGameColony c)
+        {
+            var list = new System.Collections.Generic.List<string>();
+            if (c == null) return list;
+            string camp = c.ActiveCamp != null ? c.ActiveCamp.Def.Name : "Colony";
+            if (c.ContractCancelled) { list.Add($"{camp}: contract cancelled."); return list; }
+            if (c.Roster.Count > 0 && !c.ColonistsWorking) list.Add($"{camp}: crew stopped working (low Satisfaction) — fix food, beds, or Commons.");
+            if (c.StormPowerGraceLeft >= 0) list.Add($"{camp}: storm blackout — connect Windmill or reactor power.");
+            if (GameDevTV.RTS.MainGame.MainGameColonistVoice.FoodLow(c))
+            {
+                int foodDays = c.Roster.Count > 0 ? c.Rations / System.Math.Max(1, c.Roster.Count) : 0;
+                list.Add($"{camp}: {foodDays}d of food — build a Solar Greenhouse or Hydroponics, or send supplies.");
+            }
+            if (GameDevTV.RTS.MainGame.MainGameColonistVoice.AirLow(c))
+                list.Add($"{camp}: air reserve low — check Atmosphere Processor power and ice supply.");
+            if (GameDevTV.RTS.MainGame.MainGameColonistVoice.ProcessorUnpowered(c))
+                list.Add($"{camp}: Atmosphere Processor unpowered — Connect Power to it.");
+            int sickCount = 0;
+            foreach (var p in c.Roster) if (p != null && p.SickWeeksLeft > 0) sickCount++;
+            if (sickCount > 0)
+            {
+                string whyOb = c.WhyCannotStartOutbreakProtocol(c.ActiveCampIndex);
+                string action = string.IsNullOrEmpty(whyOb) ? "play Outbreak Protocol card." : whyOb;
+                list.Add($"{camp}: {sickCount} sick crew — {action}");
+            }
+            var sum = c.GetPowerSummary();
+            if (sum != null)
+            {
+                if (sum.ScrammedReactors.Count > 0) list.Add($"{camp}: reactor scrammed — restart it in the Objective Box.");
+                if (sum.UnconnectedConsumers.Count > 0) list.Add($"{camp}: {sum.UnconnectedConsumers.Count} building(s) not cabled — Connect Power.");
+                if (sum.ShipShortKw > 0 || sum.ColonyShortKw > 0 || sum.SplitGridShortKw > 0)
+                    list.Add($"{camp}: power short — add Windmill, Solar, or reactor.");
+                else if (c.ShipBatteryAlertLevel() >= 2 && sum.ShipLoadKw > 0)
+                    list.Add($"{camp}: ship battery low ({c.ShipBatteryPercent}%) — add generator power.");
+            }
+            if (c.HasUnheatedColdWaterSystem(out string freezeAdv))
+                list.Add(freezeAdv);
+            if (list.Count == 0 && IsCrisis(c, out string fallback) && !string.IsNullOrEmpty(fallback))
+                list.Add($"{camp}: {fallback}.");
+            return list;
+        }
+
         public static bool IsCrisis(GameDevTV.RTS.MainGame.MainGameColony c, out string reason)
         {
             reason = null;

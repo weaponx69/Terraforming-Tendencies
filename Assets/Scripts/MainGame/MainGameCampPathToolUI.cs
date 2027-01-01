@@ -1,5 +1,6 @@
 using GameDevTV.RTS.Player;
 using TMPro;
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.UI;
@@ -23,8 +24,10 @@ namespace GameDevTV.RTS.MainGame
         TextMeshProUGUI buttonLabel;
         GameObject hintPanel;
         TextMeshProUGUI hintLabel;
-        int lastDragTile = -1;
+        int dragStartTile = -1;
         bool dragging;
+        readonly List<int> dragStrokeTiles = new();
+        readonly List<Vector3> dragStrokeCenters = new();
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         static void Ensure()
@@ -106,7 +109,10 @@ namespace GameDevTV.RTS.MainGame
         {
             active = on && MainGameController.IsActive;
             dragging = false;
-            lastDragTile = -1;
+            dragStartTile = -1;
+            dragStrokeTiles.Clear();
+            dragStrokeCenters.Clear();
+            MainGameCampPathVisuals.Instance?.ClearStrokePreview();
             if (!active) MainGameCampPathVisuals.Instance?.ShowPreview(null, false);
             if (hintPanel != null) hintPanel.SetActive(active);
             if (buttonImg != null) buttonImg.color = active ? new Color(0.78f, 0.45f, 0.18f, 0.96f) : new Color(0.10f, 0.16f, 0.30f, 0.94f);
@@ -131,17 +137,77 @@ namespace GameDevTV.RTS.MainGame
             var cam = Camera.main;
             if (ctrl == null || cam == null || Mouse.current == null) return false;
             Ray ray = cam.ScreenPointToRay(Mouse.current.position.ReadValue());
-            var hits = Physics.RaycastAll(ray, 5000f, ~0, QueryTriggerInteraction.Ignore);
-            if (hits.Length == 0) return false;
+            // HGW-423: pick ground/terrain only so buildings, mounds and markers never offset the chosen tile.
+            int terrainMask = LayerMask.GetMask("Terrain", "Floor", "Ground", "Default");
+            Vector3 p = default;
+            bool gotHit = false;
+            var hits = Physics.RaycastAll(ray, 5000f, terrainMask != 0 ? terrainMask : ~0, QueryTriggerInteraction.Ignore);
             System.Array.Sort(hits, (a, b) => a.distance.CompareTo(b.distance));
-            Vector3 p = hits[0].point;
+            foreach (var h in hits)
+            {
+                if (h.collider == null) continue;
+                if (h.collider.GetComponentInParent<GameDevTV.RTS.Units.BaseBuilding>() != null) continue;
+                if (h.collider.GetComponentInParent<MainGameDistrictPlotClick>() != null) continue;
+                if (h.collider.name.IndexOf("Burial", System.StringComparison.OrdinalIgnoreCase) >= 0) continue;
+                p = h.point;
+                gotHit = true;
+                break;
+            }
+            if (!gotHit)
+            {
+                float groundY = ctrl.TryGetCell(0, out var hc) ? ColonyTileGrid.SampleTerrainY(ColonyTileGrid.CellToWorld(hc, 0f)) : 0f;
+                var plane = new Plane(Vector3.up, new Vector3(0f, groundY, 0f));
+                if (!plane.Raycast(ray, out float enter)) return false;
+                p = ray.GetPoint(enter);
+            }
             if (!ctrl.TryGetExistingTileIndex(p, out tile)) return false;
             return MainGameCampPathVisuals.TryTileCenter(ctrl, tile, out center);
         }
 
+        void BuildOrthogonalStroke(MainGameController ctrl, int fromTile, int toTile)
+        {
+            dragStrokeTiles.Clear();
+            dragStrokeCenters.Clear();
+            if (!ctrl.TryGetCell(fromTile, out var a) || !ctrl.TryGetCell(toTile, out var b)) return;
+            // HGW-423: continuous 4-way axis-aligned Manhattan line from drag start to cursor (no gaps, no diagonals).
+            int x = a.x, y = a.y;
+            int dx = b.x - a.x, dy = b.y - a.y;
+            int sx = dx >= 0 ? 1 : -1, sy = dy >= 0 ? 1 : -1;
+            bool xFirst = Mathf.Abs(dx) >= Mathf.Abs(dy);
+            void AddCell(int cx, int cy)
+            {
+                if (ctrl.TryGetExistingTileAtCell(new Vector2Int(cx, cy), out int idx)
+                    && !dragStrokeTiles.Contains(idx)
+                    && MainGameCampPathVisuals.TryTileCenter(ctrl, idx, out Vector3 c))
+                {
+                    dragStrokeTiles.Add(idx);
+                    dragStrokeCenters.Add(c);
+                }
+            }
+            AddCell(x, y);
+            if (xFirst)
+            {
+                while (x != b.x) { x += sx; AddCell(x, y); }
+                while (y != b.y) { y += sy; AddCell(x, y); }
+            }
+            else
+            {
+                while (y != b.y) { y += sy; AddCell(x, y); }
+                while (x != b.x) { x += sx; AddCell(x, y); }
+            }
+        }
+
         void Update()
         {
-            bool inGame = MainGameController.IsActive && MainGameController.Instance != null && MainGameController.Instance.Colony != null;
+            bool inGame = MainGameController.IsActive && MainGameController.Instance != null && MainGameController.Instance.Colony != null
+                && !GameDevTV.RTS.UI.MainGameHUD.UpgradeScreenOpen
+                && !MainGameMilestoneCutsceneUI.IsOpen
+                && !GameDevTV.RTS.UI.MainGamePlanetMapUI.IsShowing
+                && !GameDevTV.RTS.UI.PauseMenuUI.IsOpen
+                && !GameDevTV.RTS.UI.MainGameDecisionWindowUI.IsOpen
+                && !GameDevTV.RTS.UI.MainMenuUI.IsOpen
+                && !GameDevTV.RTS.UI.MainGameShipView3D.IsOpen
+                && !GameDevTV.RTS.UI.BuildingInteriorView.IsOpen;
             if (canvas != null && canvas.enabled != inGame) canvas.enabled = inGame;
             if (!inGame) { if (active) SetMode(false); return; }
             if (!active) return;
@@ -162,21 +228,36 @@ namespace GameDevTV.RTS.MainGame
             }
             else MainGameCampPathVisuals.Instance?.ShowPreview(null, false);
 
-            if (mouse.leftButton.wasPressedThisFrame && !overUi)
+            var ctrl = MainGameController.Instance;
+            if (mouse.leftButton.wasPressedThisFrame && !overUi && haveTile && hover >= 0)
             {
                 dragging = true;
-                lastDragTile = -1;
+                dragStartTile = hover;
+                BuildOrthogonalStroke(ctrl, dragStartTile, hover);
             }
-            if (dragging && mouse.leftButton.isPressed && haveTile && hover >= 0 && hover != lastDragTile)
+            if (dragging && mouse.leftButton.isPressed && haveTile && hover >= 0 && dragStartTile >= 0)
             {
-                lastDragTile = hover;
-                if (!col.HasCampPath(hover) && !col.IsCampPathOrdered(hover))
-                {
-                    if (col.TryOrderCampPath(hover, out string msg)) MainGameCampPathVisuals.Instance?.ForceRefresh();
-                    else GameDevTV.RTS.UI.MainGameHUD.Instance?.PrependNote(msg);
-                }
+                BuildOrthogonalStroke(ctrl, dragStartTile, hover);
+                MainGameCampPathVisuals.Instance?.ShowStrokePreview(dragStrokeCenters, true);
             }
-            if (mouse.leftButton.wasReleasedThisFrame) { dragging = false; lastDragTile = -1; }
+            if (mouse.leftButton.wasReleasedThisFrame && dragging)
+            {
+                dragging = false;
+                MainGameCampPathVisuals.Instance?.ClearStrokePreview();
+                int orderedNow = 0;
+                string lastErr = "";
+                foreach (int st in dragStrokeTiles)
+                {
+                    if (col.HasCampPath(st) || col.IsCampPathOrdered(st)) continue;
+                    if (col.TryOrderCampPath(st, out string msg)) orderedNow++;
+                    else lastErr = msg;
+                }
+                if (orderedNow > 0) MainGameCampPathVisuals.Instance?.ForceRefresh();
+                else if (!string.IsNullOrEmpty(lastErr)) GameDevTV.RTS.UI.MainGameHUD.Instance?.PrependNote(lastErr);
+                dragStartTile = -1;
+                dragStrokeTiles.Clear();
+                dragStrokeCenters.Clear();
+            }
 
             if (mouse.rightButton.wasReleasedThisFrame && !overUi)
             {

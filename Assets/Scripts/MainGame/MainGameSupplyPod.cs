@@ -206,7 +206,14 @@ namespace GameDevTV.RTS.MainGame
         /// <summary>Spare prefab units Earth dropped (counted on top of the Starship's starting stock).</summary>
         public int SpareShipCargo(MainGameBuildingId id) => spareShipCargo.TryGetValue(id, out int n) ? n : 0;
 
-        public void SetNextManifestFocus(SupplyManifestFocus focus) => NextManifestFocus = focus;
+        public bool IsManifestFocusBlockedByPrinter(SupplyManifestFocus focus) =>
+            LocalPrintingMandatory && (focus == SupplyManifestFocus.ExtraMaterials || focus == SupplyManifestFocus.SparePrefab);
+
+        public void SetNextManifestFocus(SupplyManifestFocus focus)
+        {
+            if (IsManifestFocusBlockedByPrinter(focus)) focus = SupplyManifestFocus.Balanced;
+            NextManifestFocus = focus;
+        }
 
         /// <summary>Why unloading is on hold right now, or null.</summary>
         public string SupplyPodPauseReason()

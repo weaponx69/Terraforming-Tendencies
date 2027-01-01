@@ -878,6 +878,9 @@ namespace GameDevTV.RTS.MainGame
             var colony = MainGameController.Instance?.Colony;
             if (colony == null) return;
             colony.MarkResourceKnown(id);
+            if (MainGameExploitSlice.TagOf(hr) == MainGameExploitSlice.Sulfate)
+                GameDevTV.RTS.UI.MainGameHUD.Instance?.PrependNote(
+                    "Sulfate bed revealed — play the Sulfate Extractor card on the lit pad, then choose Water or Materials in Processing.");
             if (Time.unscaledTime < nextHandRefreshAt) return;
             nextHandRefreshAt = Time.unscaledTime + 0.5f;
             MainGameController.Instance.RefreshHandUnlocks();

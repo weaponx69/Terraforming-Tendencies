@@ -102,10 +102,19 @@ namespace GameDevTV.RTS.MainGame
             return food / (float)(need - yield) >= MainGamePopulationData.FoodRunwayShifts;
         }
 
-        /// <summary>How many more people the camp in view has beds and food for (at most <paramref name="max"/>).</summary>
+        /// <summary>How many more people the camp in view has beds, food, power, and waste headroom for (at most <paramref name="max"/>).</summary>
         public int RoomForNewcomers(int max)
         {
             int n = Math.Min(max, FreeBeds);
+            // Calm Age I scaling (HGW-413): do not grow crew faster than power or waste headroom.
+            if (CurrentEra == MarsEra.FrontierLanding && n > 0)
+            {
+                var psum = GetPowerSummary();
+                if ((psum != null && (psum.ColonyShortKw > 0 || psum.SplitGridShortKw > 0)) || ShipBatteryDrawKw() > 0)
+                    return 0;
+                int wasteCap = WasteCapacityPerDay;
+                while (n > 0 && (Roster.Count + n) * MainGameData.WastePerColonistPerDay > wasteCap) n--;
+            }
             while (n > 0 && !FoodRunwayFor(Roster.Count + n)) n--;
             return Math.Max(0, n);
         }

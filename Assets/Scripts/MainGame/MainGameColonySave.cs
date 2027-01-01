@@ -98,9 +98,15 @@ namespace GameDevTV.RTS.MainGame
             CaptureOutpostCrises(s);
             CaptureSiteAgeProblems(s); // HGW-387
             CaptureGlobeAnomalies(s); // HGW-398
+            CaptureCrewDeployments(s); // HGW-424
+            CapturePreventionGamification(s); // HGW-424
+            CaptureQrfTeams(s); // HGW-425
+            CaptureFabricationInto(s); // HGW-431
+            CaptureQrfCivilWorkInto(s); // HGW-431
             CaptureRivalArc(s); // HGW-337
             CaptureChronicle(s); // HGW-344
             CaptureMilestoneCutscenes(s); // HGW-338
+            CapturePrologueGuide(s); // HGW-412
             foreach (var id in Unlocked) s.unlocked.Add((int)id);
             foreach (var id in KnownResources) s.knownResources.Add((int)id);
             foreach (var kv in stocks) s.stocks.Add(new MainGameIntPair { key = (int)kv.Key, value = kv.Value });
@@ -143,7 +149,10 @@ namespace GameDevTV.RTS.MainGame
                     campPath = t.CampPath,
                     campPathOrdered = t.CampPathOrdered,
                     campPathHoursDone = t.CampPathHoursDone,
-                    campPathOrder = t.CampPathOrder
+                    campPathOrder = t.CampPathOrder,
+                    printTier = t.PrintTier,
+                    bermBuilt = t.BermBuilt,
+                    pileOrdered = t.PileOrdered
                 });
             }
             foreach (var site in Board.Sites)
@@ -265,6 +274,9 @@ namespace GameDevTV.RTS.MainGame
                 t.CampPathOrdered = ts.campPathOrdered && !ts.campPath;
                 t.CampPathHoursDone = t.CampPathOrdered ? Math.Max(0f, ts.campPathHoursDone) : (t.CampPath ? CampPathCrewHoursPerTile : 0f);
                 t.CampPathOrder = ts.campPathOrder;
+                t.PrintTier = ts.printTier;
+                t.BermBuilt = ts.bermBuilt;
+                t.PileOrdered = ts.pileOrdered;
                 if (t.CampPathOrder > campPathOrderCounter) campPathOrderCounter = t.CampPathOrder;
                 if (ts.trail) surveyTrailTiles.Add(index);
                 map[ts.index] = index;
@@ -397,9 +409,15 @@ namespace GameDevTV.RTS.MainGame
             RestoreOutpostCrises(s);
             RestoreSiteAgeProblems(s); // HGW-387
             RestoreGlobeAnomalies(s); // HGW-398
+            RestoreCrewDeployments(s); // HGW-424
+            RestorePreventionGamification(s); // HGW-424
+            RestoreQrfTeams(s); // HGW-425
+            RestoreFabricationFrom(s); // HGW-431
+            RestoreQrfCivilWorkFrom(s); // HGW-431
             RestoreRivalArc(s); // HGW-337
             RestoreChronicle(s); // HGW-344
             RestoreMilestoneCutscenes(s); // HGW-338
+            RestorePrologueGuide(s); // HGW-412
             ApplyCampFloodAfterLoad(); // PK t606u: a flooded camp loads with its buildings offline; a drained one comes back
 
             Roster.Clear();
@@ -472,6 +490,7 @@ namespace GameDevTV.RTS.MainGame
                 foreach (var t in Board.Tiles) t.ScramLeft = Conv(t.ScramLeft);
             }
             RestoreOutbreakProtocol(s);
+            RestoreCriticalPathAndWandering(s);
             // Camp switches reload the scene: re-check every camp once the roster is restored, so a pending sickness
             // window is queued (and pops) right away instead of waiting for the next half-hour evaluation.
             EvaluateAllSiteEventTriggers();

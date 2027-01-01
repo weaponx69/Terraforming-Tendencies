@@ -84,6 +84,7 @@ namespace GameDevTV.RTS.MainGame
                 {
                     var s = Board.Sites[i];
                     if (!crewWorking && !SiteWorksDuringStrike(s)) continue;
+                    if (IsSiteWaitingForPrint(s)) continue;
                     if (!SiteCrewed(s)) continue;
                     // Part C: one crew-hour per builder on the pad. Dust storm: outdoor builds run at 0.5x (Brian t907u).
                     s.WorkHours += SiteCrewWorkRate(s) * OutdoorStormBuildMult; // substitutes work at 25% (Brian 2026-12-20)
@@ -120,6 +121,48 @@ namespace GameDevTV.RTS.MainGame
         }
 
         /// <summary>One game hour of ice pumping, air making and breathing. Shared by the colony clock and Globe time.</summary>
+        bool lifeHourCacheActive;
+        int lifeHourEnergyGen;
+        readonly List<MainGameTile> lifeHourAquifers = new();
+        readonly List<MainGameTile> lifeHourRevealedIce = new();
+        readonly List<MainGameTile> lifeHourOxygen = new();
+        readonly List<MainGameTile> lifeHourRegolith = new();
+        readonly List<MainGameTile> lifeHourCo2 = new();
+        readonly List<MainGameTile> lifeHourSabatier = new();
+
+        void BeginLifeHourTileCache()
+        {
+            lifeHourAquifers.Clear();
+            lifeHourRevealedIce.Clear();
+            lifeHourOxygen.Clear();
+            lifeHourRegolith.Clear();
+            lifeHourCo2.Clear();
+            lifeHourSabatier.Clear();
+            var tiles = Board.Tiles;
+            for (int i = 0; i < tiles.Count; i++)
+            {
+                var t = tiles[i];
+                if (t.Revealed && (t.Feature == MainGameFeature.Ice || t.Feature == MainGameFeature.Glacier))
+                    lifeHourRevealedIce.Add(t);
+                if (t.Broken || t.Building == MainGameBuildingId.None) continue;
+                switch (t.Building)
+                {
+                    case MainGameBuildingId.Aquifer: lifeHourAquifers.Add(t); break;
+                    case MainGameBuildingId.Oxygen: lifeHourOxygen.Add(t); break;
+                    case MainGameBuildingId.RegolithProcessor: lifeHourRegolith.Add(t); break;
+                    case MainGameBuildingId.Co2Collector: lifeHourCo2.Add(t); break;
+                    case MainGameBuildingId.SabatierPlant: lifeHourSabatier.Add(t); break;
+                }
+            }
+            lifeHourEnergyGen = EnergyGeneration();
+            lifeHourCacheActive = true;
+        }
+
+        void EndLifeHourTileCache()
+        {
+            lifeHourCacheActive = false;
+        }
+
         bool TickLifeSupportHour()
         {
             if (rtWeekRolled) ResetRealtimeWeek();
@@ -128,7 +171,8 @@ namespace GameDevTV.RTS.MainGame
 
             if (crewWorking)
             {
-                foreach (var t in Board.Tiles)
+                var aqList = lifeHourCacheActive ? lifeHourAquifers : Board.Tiles;
+                foreach (var t in aqList)
                 {
                     if (t.Building != MainGameBuildingId.Aquifer || t.Broken) continue;
                     if (!IsPowered(t.Index)) continue; // 5 kW: a dark aquifer pumps nothing
@@ -141,7 +185,8 @@ namespace GameDevTV.RTS.MainGame
                     rtAqGot[t.Index] = Get(rtAqGot, t.Index) + due;
                     int gained = 0;
                     bool hasDepletedIce = false;
-                    foreach (var ice in Board.Tiles)
+                    var iceList = lifeHourCacheActive ? lifeHourRevealedIce : Board.Tiles;
+                    foreach (var ice in iceList)
                     {
                         if (!ice.Revealed) continue;
                         if (ice.Feature != MainGameFeature.Ice && ice.Feature != MainGameFeature.Glacier) continue;
@@ -162,7 +207,8 @@ namespace GameDevTV.RTS.MainGame
                     IceHarvestedThisWeek += gained;
                 }
 
-                foreach (var t in Board.Tiles)
+                var oxList = lifeHourCacheActive ? lifeHourOxygen : Board.Tiles;
+                foreach (var t in oxList)
                 {
                     if (t.Building != MainGameBuildingId.Oxygen || t.Broken) continue;
                     if (!IsPowered(t.Index)) continue;

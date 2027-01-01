@@ -33,7 +33,9 @@ namespace GameDevTV.RTS.MainGame
         // HGW-344: branching multi-era storyline turning points & diverging follow-ups.
         StoryTurningPoint = 21,  // Martian Chronicle branching story card
         RegolithBurialComplaint = 22, // HGW-357: colonists complain about skipped radiation burial procedure
-        CampTrouble = 23 // camp trouble marker with a contract-cancellation deadline
+        CampTrouble = 23, // camp trouble marker with a contract-cancellation deadline
+        NarrativeMission = 24, // Age I-V narrative missions, political policy cards & dynamic filler contracts
+        CosmicRadiationExposure = 25 // HGW-421: clear situation popup explaining cosmic-ray sickness from unburied shelters
     }
 
     /// <summary>HGW-313: early-warning situation cards (power / oxygen / water).</summary>
@@ -72,6 +74,8 @@ namespace GameDevTV.RTS.MainGame
         public int troubleAge;
         public int troubleWave;
         public int troubleProblemId;
+        /// <summary>Narrative / political mission id (blank for other card kinds).</summary>
+        public string narrativeMissionId = "";
 
         public MainGameEventCardKind Kind => (MainGameEventCardKind)kind;
         public MainGameResearchId ResearchId => (MainGameResearchId)researchId;
@@ -160,7 +164,105 @@ namespace GameDevTV.RTS.MainGame
         public int LoadPacingShown => loadPacingShown;
         const float DeferCooldownHours = 96f;     // 4 colony days before a deferred unresolved crisis re-surfaces
         const float ExpireCooldownHours = 48f;    // 2 colony days after an expired crisis penalty
-        const float ActionCooldownHours = 24f;    // 1 colony day grace after player takes a constructive choice
+        const float ActionCooldownHours = 72f;    // 3 colony days grace after player takes a constructive choice
+
+        // Crisis Director (HGW-413): single-crisis pacing & anti-chaining so closing one modal never chains another.
+        const float GlobalCrisisDirectorGapHours = 48f;     // 2 colony days breathing room between non-lethal crises
+        const float GlobalRealTimeModalGapSeconds = 4f;     // minimum real-time gap after closing any modal
+        const float OutbreakPostImmunityHours = 336f;       // 14 colony days recovery/immunity after Outbreak Protocol
+        float crisisDirectorCooldownHours;
+        float crisisDirectorRealGapUntil;
+        readonly Dictionary<int, float> outbreakImmunityHours = new();
+
+        public bool IsCrisisDirectorCoolingDown() =>
+            crisisDirectorCooldownHours > 0.01f || Time.unscaledTime < crisisDirectorRealGapUntil;
+
+        public void NoteCrisisDirectorTriggered(float gameHours = GlobalCrisisDirectorGapHours)
+        {
+            crisisDirectorCooldownHours = Mathf.Max(crisisDirectorCooldownHours, gameHours);
+            crisisDirectorRealGapUntil = Mathf.Max(crisisDirectorRealGapUntil, Time.unscaledTime + GlobalRealTimeModalGapSeconds);
+        }
+
+        public float OutbreakImmunityHoursLeft(int siteIndex) =>
+            outbreakImmunityHours.TryGetValue(siteIndex, out float h) ? Mathf.Max(0f, h) : 0f;
+
+        /// <summary>True while Outbreak Protocol is actively treating or within its 14-day post-treatment recovery immunity window.</summary>
+        public bool IsSicknessSuppressedAt(int siteIndex) =>
+            OutbreakTreatmentActiveAt(siteIndex) || OutbreakCooldownHoursLeft(siteIndex) > 0.01f || OutbreakImmunityHoursLeft(siteIndex) > 0.01f;
+
+        /// <summary>HGW-416: true when sickness is driven by cosmic-ray exposure in unburied shelters rather than waste buildup.</summary>
+        public bool IsRadiationDrivenSickness()
+        {
+            if (!CosmicRadiationHazardous || UnburiedOccupiedTiles().Count == 0) return false;
+            if (WasteRecyclerOfflineCount > 0) return false;
+            int wasteNeed = Roster.Count * MainGameData.WastePerColonistPerDay;
+            if (WasteCapacityPerDay < wasteNeed) return false;
+            if (WasteBacklog >= MainGameData.WasteStorage / 2) return false;
+            return true;
+        }
+
+        /// <summary>Root-cause hint explaining why sickness risk is building at the active camp.</summary>
+        public string SicknessRootCauseHint()
+        {
+            if (WasteRecyclerOfflineCount > 0)
+                return "Root cause: Waste Recycler has no power — restore power to stop waste buildup.";
+            int wasteNeed = Roster.Count * MainGameData.WastePerColonistPerDay;
+            if (WasteCapacityPerDay < wasteNeed && CountSitesOf(MainGameBuildingId.WasteRecycler) == 0)
+                return "Root cause: waste output exceeds recycler capacity — build a Waste Recycler.";
+            var sum = GetPowerSummary();
+            if (sum != null && (sum.ColonyShortKw > 0 || sum.SplitGridShortKw > 0))
+                return $"Root cause: grid is short {Math.Max(sum.ColonyShortKw, sum.SplitGridShortKw)} kW — add power so life support stays online.";
+            if (UnburiedOccupiedTiles().Count > 0)
+                return "Root cause: unburied shelters are exposing crew to cosmic rays — order regolith burial.";
+            return "";
+        }
+
+        /// <summary>
+        /// Prevention over firefighting (HGW-413): calm early heads-up BEFORE a red crisis triggers,
+        /// giving the player time to add power, food, or waste capacity proactively.
+        /// </summary>
+        public bool TryGetPreventionHeadsUp(out string headsUp)
+        {
+            if (TryGetProactivePreventionAdvisory(out headsUp)) return true;
+            headsUp = "";
+            if (ContractCancelled || LivingPlanetWon || Board == null || Roster.Count == 0) return false;
+            var sum = GetPowerSummary();
+            if (sum != null && sum.ColonySupplyKw > 0 && sum.ColonyShortKw == 0 && !PowerFixAlreadyUnderway())
+            {
+                int spare = sum.ColonySupplyKw - sum.ColonyLoadKw;
+                if (spare >= 0 && spare < 10)
+                {
+                    var gen = NextGeneratorToSuggest();
+                    string genName = gen != MainGameBuildingId.None ? MainGameData.Get(gen).DisplayName : "a generator";
+                    headsUp = $"Heads-up: power headroom is tight (+{spare} kW spare). Plan a {genName} before adding more load.";
+                    return true;
+                }
+            }
+            int wasteNeed = Roster.Count * MainGameData.WastePerColonistPerDay;
+            if (WasteCapacityPerDay < wasteNeed && CountSitesOf(MainGameBuildingId.WasteRecycler) == 0 && ActiveSickCount() == 0)
+            {
+                headsUp = "Heads-up: crew waste exceeds recycler capacity. Plan a Waste Recycler before sickness starts.";
+                return true;
+            }
+            float foodDays = NetFoodRunwayDays();
+            if (foodDays >= EarlyFoodRunwayDays && foodDays <= 18f && !FoodProductionUnderway())
+            {
+                headsUp = $"Heads-up: food reserves trending down (~{Mathf.RoundToInt(foodDays)}d left). Plan a Solar Greenhouse soon.";
+                return true;
+            }
+            return false;
+        }
+
+        static bool IsCrisisDirectorPacedKind(MainGameEventCardKind kind) =>
+            kind == MainGameEventCardKind.Sickness
+            || kind == MainGameEventCardKind.PowerWarning
+            || kind == MainGameEventCardKind.OxygenWarning
+            || kind == MainGameEventCardKind.WaterWarning
+            || kind == MainGameEventCardKind.HydroponicsWarning
+            || kind == MainGameEventCardKind.Breakdown
+            || kind == MainGameEventCardKind.RegolithBurialComplaint
+            || kind == MainGameEventCardKind.ColonistsOnTheWay
+            || kind == MainGameEventCardKind.Hunger;
 
         public MainGameDecisionWindowEntry OpenDecisionWindow => openDecisionWindow;
 
@@ -214,6 +316,9 @@ namespace GameDevTV.RTS.MainGame
             float dh = (float)deltaHours;
 
             TickLoadPacing(dh);
+            if (crisisDirectorCooldownHours > 0f)
+                crisisDirectorCooldownHours = Mathf.Max(0f, crisisDirectorCooldownHours - dh);
+            TickWanderingMonsterDirector(dh);
 
             // 1. Tick cooldowns continuously across all sites.
             if (siteEventCooldownHours.Count > 0)
@@ -369,6 +474,10 @@ namespace GameDevTV.RTS.MainGame
         public void EvaluateAllSiteEventTriggers()
         {
             if (ContractCancelled) return;
+            BeginPowerSolvePin();
+            BeginShortageDaysCache();
+            try
+            {
             EvaluateActiveSiteTriggers();
             EvaluateRemoteSiteTriggers();
             EvaluateBreakdownTriggers();
@@ -377,9 +486,12 @@ namespace GameDevTV.RTS.MainGame
             EvaluateExterminateSliceTriggers(); // M90/M91/M92
             EvaluateRivalArcTriggers(); // HGW-337: rival first contact + Martian Autonomy rebellion
             EvaluateStorylineTriggers(); // HGW-344: branching multi-era storylines
+            EvaluateCosmicRadiationExposureTrigger(); // HGW-421: cosmic-ray sickness situation popup
             EvaluateRegolithBurialTrigger(); // HGW-357: radiation burial complaint
             PruneResolvedWindows();
-        }
+                    }
+            finally { EndShortageDaysCache(); EndPowerSolvePin(); }
+}
 
         void EvaluateActiveSiteTriggers()
         {
@@ -415,9 +527,11 @@ namespace GameDevTV.RTS.MainGame
             }
 
             // 2. Sickness: any sick crew, or waste backlog alongside offline/unrepaired life-support.
+            // Active-fix suppression: if a Waste Recycler is already under construction and nobody is sick yet, don't nag.
             int sickCount = ActiveSickCount();
             bool repairNeeded = HasPendingRepairSignoffs(out _);
-            bool sickNow = sickCount > 0 || (WasteBacklog >= Math.Max(4, Roster.Count) && repairNeeded);
+            bool wasteFixBuilding = CountSitesOf(MainGameBuildingId.WasteRecycler) > 0;
+            bool sickNow = sickCount > 0 || (!wasteFixBuilding && WasteBacklog >= Math.Max(4, Roster.Count) && repairNeeded);
             if (SicknessEpisodeDue(site, sickNow, sickCount)
                 && !HasWindowFor(site, MainGameEventCardKind.Sickness) && !IsOnCooldown(site, MainGameEventCardKind.Sickness)
                 && !SicknessHeldByTreatment(site))
@@ -503,6 +617,8 @@ namespace GameDevTV.RTS.MainGame
             int pct = ShipBatteryPercent;
             double h = ShipBatteryHoursLeft();
             bool drawing = ShipBatteryDrawKw() > 0;
+            // Active-fix suppression: if new power covering the deficit is already being built/cabled, don't re-pop PowerWarning unless battery is critically empty.
+            if (PowerFixAlreadyUnderway() && pct > 5) return false;
             if (drawing && ShipBatteryKwh > 0.0001 && (pct <= EarlyPowerBatteryPercent || (h >= 0 && h < EarlyPowerHoursLeft)))
             {
                 why = h >= 0
@@ -847,6 +963,24 @@ namespace GameDevTV.RTS.MainGame
             });
         }
 
+        /// <summary>HGW-421: explain cosmic-ray sickness from unburied shelters and offer direct burial / medical triage.</summary>
+        void EvaluateCosmicRadiationExposureTrigger()
+        {
+            if (!CosmicRadiationExposureDue()) return;
+            int site = ActiveCampIndex;
+            if (HasWindowOfKindAnywhere(MainGameEventCardKind.CosmicRadiationExposure)) return;
+            if (openDecisionWindow != null && openDecisionWindow.Kind == MainGameEventCardKind.CosmicRadiationExposure) return;
+            EnqueueEventWindow(new MainGameDecisionWindowEntry
+            {
+                kind = (int)MainGameEventCardKind.CosmicRadiationExposure,
+                siteIndex = site,
+                siteName = SiteDisplayName(site),
+                hasDeadline = false,
+                priority = 1,
+                createdWeek = Week
+            });
+        }
+
         /// <summary>HGW-357: colonists complain when the Starship / occupied buildings stay unburied while cosmic rays are hazardous.</summary>
         void EvaluateRegolithBurialTrigger()
         {
@@ -911,6 +1045,8 @@ namespace GameDevTV.RTS.MainGame
             if (IsOutpostCrisis(e.Kind)) return OutpostCrisisStillValid(e);
             if (e.Kind == MainGameEventCardKind.RivalIntroduction || e.Kind == MainGameEventCardKind.MartianRebellion) return RivalArcWindowValid(e);
             if (e.Kind == MainGameEventCardKind.StoryTurningPoint) return StoryTurningPointWindowValid(e);
+            if (e.Kind == MainGameEventCardKind.NarrativeMission) return NarrativeMissionWindowValid(e);
+            if (e.Kind == MainGameEventCardKind.CosmicRadiationExposure) return CosmicRadiationExposureDue();
             if (e.Kind == MainGameEventCardKind.RegolithBurialComplaint) return BurialComplaintDue();
             if (e.Kind == MainGameEventCardKind.Breakdown) return BreakdownStillPending(e);
             // HGW-313 early warnings live at the camp in view only; they close on their own once the problem is fixed.
@@ -935,8 +1071,8 @@ namespace GameDevTV.RTS.MainGame
             {
                 return e.Kind switch
                 {
-                    MainGameEventCardKind.Hunger => AnyColonistHungry() || (HungerFoodDays() >= 0f && HungerFoodDays() < 5.0f),
-                    MainGameEventCardKind.Sickness => ActiveSickCount() > 0 || (WasteBacklog >= Math.Max(4, Roster.Count) && HasPendingRepairSignoffs(out _)),
+                    MainGameEventCardKind.Hunger => AnyColonistHungry() || (!FoodProductionUnderway() && HungerFoodDays() >= 0f && HungerFoodDays() < 5.0f),
+                    MainGameEventCardKind.Sickness => !SicknessHeldByTreatment(e.siteIndex) && (ActiveSickCount() > 0 || (CountSitesOf(MainGameBuildingId.WasteRecycler) == 0 && WasteBacklog >= Math.Max(4, Roster.Count) && HasPendingRepairSignoffs(out _))),
                     MainGameEventCardKind.DustStorm => StormLandWeek >= 0 && !DustStormActive && HoursUntilWeekMark(StormLandWeek) > 0f,
                     MainGameEventCardKind.ColonistsOnTheWay => ShuttleLandWeek >= 0 && !ShuttleLanded && TotalBeds() < MainGameData.BedsGoal && !BedsBeingAdded(),
                     _ => false
@@ -1052,8 +1188,14 @@ namespace GameDevTV.RTS.MainGame
             if (best == null) return null;
             bool savedEntry = loadPacingSavedEntries.Contains(best);
             if (!savedEntry && LoadPacingHoldsNewCards) return null; // HGW-372: stays queued until its turn
+            // Crisis Director (HGW-413): prevent modal chaining and enforce breathing room between non-lethal crises.
+            bool urgentLethal = (best.Kind == MainGameEventCardKind.Hunger && AnyColonistHungry())
+                || (best.Kind == MainGameEventCardKind.DustStorm && best.hasDeadline && best.deadlineHoursLeft <= 6f);
+            if (!urgentLethal && Time.unscaledTime < crisisDirectorRealGapUntil) return null;
+            if (!urgentLethal && IsCrisisDirectorPacedKind(best.Kind) && (crisisDirectorCooldownHours > 0.01f || (TerraformChapterActive && IsWanderingMonsterPeaceActive))) return null;
             bestQ.RemoveAt(bestIdx);
             openDecisionWindow = best;
+            if (!urgentLethal && TerraformChapterActive && IsCrisisDirectorPacedKind(best.Kind)) NoteWanderingMonsterEncounter();
             if (loadPacingActive) loadPacingShown++;
             return openDecisionWindow;
         }
@@ -1091,6 +1233,7 @@ namespace GameDevTV.RTS.MainGame
             var e = openDecisionWindow;
             openDecisionWindow = null;
             NoteLoadPacingClosed(); // HGW-372
+            NoteCrisisDirectorTriggered(IsCrisisDirectorPacedKind(e.Kind) ? GlobalCrisisDirectorGapHours : 12f);
             // Breakdowns are tracked per building (BreakdownDecided), so no per-kind cooldown that would hide the next breakdown.
             if (e.Kind != MainGameEventCardKind.ScientificDiscovery && e.Kind != MainGameEventCardKind.Breakdown
                 && e.Kind != MainGameEventCardKind.CampTrouble)
@@ -1230,6 +1373,8 @@ namespace GameDevTV.RTS.MainGame
             MainGameEventCardKind.RivalIntroduction => "Helios Extraction Combine first contact",
             MainGameEventCardKind.MartianRebellion => "Martian Autonomy Rebellion",
             MainGameEventCardKind.StoryTurningPoint => "Martian Chronicle turning point",
+            MainGameEventCardKind.NarrativeMission => "colony narrative mission",
+            MainGameEventCardKind.CosmicRadiationExposure => "cosmic radiation exposure",
             MainGameEventCardKind.RegolithBurialComplaint => "radiation burial complaint",
             MainGameEventCardKind.CampTrouble => "camp trouble",
             MainGameEventCardKind.ColonistPetition => "colonist petition",
@@ -1456,6 +1601,7 @@ namespace GameDevTV.RTS.MainGame
         void CaptureDecisionWindows(MainGameColonySnapshot s)
         {
             CaptureOutbreakProtocol(s);
+            CaptureCriticalPathAndWandering(s);
             s.decisionWindows.Clear();
             s.decisionCooldowns.Clear();
             if (openDecisionWindow != null)
@@ -1640,10 +1786,21 @@ namespace GameDevTV.RTS.MainGame
             }
         }
 
+        // Globe days re-read every stored camp twice per simulated day. SnapshotJson is replaced with a new
+        // string whenever a camp is written, so a reference match is the current parse (same rule as the warming plan).
+        static readonly System.Collections.Generic.Dictionary<MainGamePlanetSector, (string json, MainGameGameSnapshot snap)> storedCampParseCache = new();
+
         static MainGameGameSnapshot StoredCampSnapshot(MainGamePlanetSector sector)
         {
             if (sector == null || string.IsNullOrEmpty(sector.SnapshotJson)) return null;
-            try { return UnityEngine.JsonUtility.FromJson<MainGameGameSnapshot>(sector.SnapshotJson); }
+            if (storedCampParseCache.TryGetValue(sector, out var hit) && ReferenceEquals(hit.json, sector.SnapshotJson))
+                return hit.snap;
+            try
+            {
+                var snap = UnityEngine.JsonUtility.FromJson<MainGameGameSnapshot>(sector.SnapshotJson);
+                storedCampParseCache[sector] = (sector.SnapshotJson, snap);
+                return snap;
+            }
             catch (System.Exception) { return null; }
         }
 
@@ -1965,11 +2122,14 @@ namespace GameDevTV.RTS.MainGame
         readonly Dictionary<int, float> outbreakCooldownHours = new();
         readonly Dictionary<int, float> outbreakRecoveryAccum = new();
 
-        /// <summary>Future Medical Bay bonus hook: treatment rate multiplier at a camp (1 = no bonus yet).</summary>
-        public float OutbreakMedicalBayMultiplier(int siteIndex)
+        /// <summary>HGW-421: Medical Tech treatment speed multiplier at a camp.</summary>
+        public float OutbreakMedicalBayMultiplier(int siteIndex) => MedicalTechTier() switch
         {
-            return 1f;
-        }
+            3 => 2.50f,
+            2 => 1.75f,
+            1 => 1.35f,
+            _ => 1.00f
+        };
 
         public bool OutbreakTreatmentActiveAt(int siteIndex) =>
             outbreakTreatmentHours.TryGetValue(siteIndex, out float h) && h > 0.01f;
@@ -2034,7 +2194,7 @@ namespace GameDevTV.RTS.MainGame
             string sites = sick.Count == 0 ? "no sick camps" : string.Join(", ", sick.ConvertAll(i => SiteDisplayName(i) + " (" + SickCountAtSite(i) + " sick)"));
             string why = WhyCannotStartOutbreakProtocol();
             return "Treat sick colonists at every sick camp (" + sites + "). Sick crew recover over 24 colony hours of continuous real time instead of a week. "
-                 + "Cooldown 24 h per camp." + (why.Length > 0 ? " " + why : "");
+                 + "Cooldown 24 h per camp. " + MedicalTechSummaryLine() + (why.Length > 0 ? " " + why : "");
         }
 
         /// <summary>Starts treatment at one camp (siteIndex >= 0) or at every sick camp that can take it (-1).</summary>
@@ -2050,20 +2210,24 @@ namespace GameDevTV.RTS.MainGame
             {
                 outbreakTreatmentHours[i] = OutbreakTreatmentHours;
                 outbreakRecoveryAccum[i] = 0f;
+                outbreakImmunityHours[i] = OutbreakPostImmunityHours;
                 names.Add(SiteDisplayName(i));
                 CloseSicknessWindowForSite(i);
             }
-            message = "OUTBREAK PROTOCOL started at " + string.Join(", ", names) + " - sick crew recover over 24 colony hours.";
+            if (targets.Count > 0) NoteWanderingMonsterEncounter(OutbreakPostImmunityHours);
+            string rootHint = SicknessRootCauseHint();
+            message = "OUTBREAK PROTOCOL started at " + string.Join(", ", names)
+                + " - sick crew recover over 24 colony hours with 14 days of recovery protection."
+                + (rootHint.Length > 0 ? " " + rootHint : "");
             return targets.Count > 0;
         }
 
-        /// <summary>HGW-407: no new sickness card while Outbreak Protocol is treating or cooling down.</summary>
+        /// <summary>HGW-407/413: no new sickness card while Outbreak Protocol is treating, cooling down, or in its 14-day recovery immunity window.</summary>
         readonly HashSet<int> treatedSick = new();
 
         bool SicknessHeldByTreatment(int site)
         {
-            if (!TerraformChapterActive) return false;
-            if (OutbreakTreatmentActiveAt(site) || OutbreakCooldownHoursLeft(site) > 0.01f) return true;
+            if (IsSicknessSuppressedAt(site)) return true;
             if (site != ActiveCampIndex || treatedSick.Count == 0) return false;
             int sick = 0;
             foreach (var c in Roster)
@@ -2083,15 +2247,25 @@ namespace GameDevTV.RTS.MainGame
             {
                 openDecisionWindow = null;
                 NoteLoadPacingClosed(); // HGW-372
+                NoteCrisisDirectorTriggered(GlobalCrisisDirectorGapHours);
             }
             if (siteEventQueues.TryGetValue(siteIndex, out var q))
                 for (int i = q.Count - 1; i >= 0; i--)
                     if (q[i].Kind == MainGameEventCardKind.Sickness) q.RemoveAt(i);
-            SetCooldown(siteIndex, MainGameEventCardKind.Sickness, ActionCooldownHours);
+            SetCooldown(siteIndex, MainGameEventCardKind.Sickness, OutbreakPostImmunityHours);
         }
 
         void AdvanceOutbreakProtocolHours(float dh)
         {
+            if (outbreakImmunityHours.Count > 0)
+            {
+                foreach (int key in new List<int>(outbreakImmunityHours.Keys))
+                {
+                    float left = outbreakImmunityHours[key] - dh;
+                    if (left <= 0.01f) outbreakImmunityHours.Remove(key);
+                    else outbreakImmunityHours[key] = left;
+                }
+            }
             if (outbreakCooldownHours.Count > 0)
             {
                 foreach (int key in new List<int>(outbreakCooldownHours.Keys))
@@ -2118,15 +2292,11 @@ namespace GameDevTV.RTS.MainGame
                     outbreakTreatmentHours.Remove(site);
                     outbreakRecoveryAccum.Remove(site);
                     outbreakCooldownHours[site] = OutbreakCooldownHours;
-                    // HGW-407: a long illness (cosmic-ray sickness lasts 14 days) outlasts one treatment; don't re-raise it at once.
-                    if (TerraformChapterActive && SickCountAtSite(site) > 0)
-                    {
-                        SetCooldown(site, MainGameEventCardKind.Sickness, DeferCooldownHours);
-                        if (site == ActiveCampIndex)
-                            foreach (var c in Roster) if (c != null && c.SickWeeksLeft > 0) treatedSick.Add(c.Id);
-                    }
-                    if (SickCountAtSite(site) <= 0)
-                        GameDevTV.RTS.UI.MainGameHUD.Instance?.PrependNote(SiteDisplayName(site) + ": Outbreak Protocol complete - sick crew recovered.");
+                    outbreakImmunityHours[site] = OutbreakPostImmunityHours;
+                    SetCooldown(site, MainGameEventCardKind.Sickness, OutbreakPostImmunityHours);
+                    string hint = site == ActiveCampIndex ? SicknessRootCauseHint() : "";
+                    GameDevTV.RTS.UI.MainGameHUD.Instance?.PrependNote(SiteDisplayName(site) + ": Outbreak Protocol complete - sick crew recovered (14-day protection active)."
+                        + (hint.Length > 0 ? " " + hint : ""));
                 }
                 else
                 {
@@ -2182,8 +2352,9 @@ namespace GameDevTV.RTS.MainGame
             {
                 foreach (var c in Roster)
                 {
-                    if (c == null || c.SickWeeksLeft <= 0) continue;
-                    c.SickWeeksLeft = finishing && c.SickWeeksLeft - sickDays <= 1 ? 0 : Mathf.Max(0, c.SickWeeksLeft - sickDays);
+                    if (c == null || (c.SickWeeksLeft <= 0 && c.State != ColonistState.Sick)) continue;
+                    // Completing Outbreak Protocol fully cures all active sick cases at this site.
+                    c.SickWeeksLeft = finishing ? 0 : Mathf.Max(0, c.SickWeeksLeft - sickDays);
                     if (c.SickWeeksLeft <= 0 && c.State == ColonistState.Sick) c.TrySetState(ColonistState.Idle, Week);
                 }
                 return;
@@ -2193,8 +2364,8 @@ namespace GameDevTV.RTS.MainGame
             if (s.Crew != null)
                 foreach (var c in s.Crew)
                 {
-                    if (c == null || c.sickWeeksLeft <= 0) continue;
-                    c.sickWeeksLeft = finishing && c.sickWeeksLeft - sickDays <= 1 ? 0 : Mathf.Max(0, c.sickWeeksLeft - sickDays);
+                    if (c == null || (c.sickWeeksLeft <= 0 && c.state != sickState)) continue;
+                    c.sickWeeksLeft = finishing ? 0 : Mathf.Max(0, c.sickWeeksLeft - sickDays);
                     if (c.sickWeeksLeft <= 0 && c.state == sickState) c.state = (int)ColonistState.Idle;
                 }
             var snap = StoredCampSnapshot(s);
@@ -2202,8 +2373,8 @@ namespace GameDevTV.RTS.MainGame
             {
                 foreach (var c in snap.colony.roster)
                 {
-                    if (c == null || c.sickWeeksLeft <= 0) continue;
-                    c.sickWeeksLeft = finishing && c.sickWeeksLeft - sickDays <= 1 ? 0 : Mathf.Max(0, c.sickWeeksLeft - sickDays);
+                    if (c == null || (c.sickWeeksLeft <= 0 && c.state != sickState)) continue;
+                    c.sickWeeksLeft = finishing ? 0 : Mathf.Max(0, c.sickWeeksLeft - sickDays);
                     if (c.sickWeeksLeft <= 0 && c.state == sickState) c.state = (int)ColonistState.Idle;
                 }
                 StoreCampSnapshot(s, snap);

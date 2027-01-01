@@ -514,7 +514,8 @@ namespace GameDevTV.RTS.MainGame
                 || openDecisionWindow.Kind == MainGameEventCardKind.RoundEvent || openDecisionWindow.Kind == MainGameEventCardKind.RivalContest
                 || openDecisionWindow.Kind == MainGameEventCardKind.ColonistPetition
                 || openDecisionWindow.Kind == MainGameEventCardKind.MartianRebellion || openDecisionWindow.Kind == MainGameEventCardKind.RivalIntroduction
-                || openDecisionWindow.Kind == MainGameEventCardKind.StoryTurningPoint))
+                || openDecisionWindow.Kind == MainGameEventCardKind.StoryTurningPoint
+                || openDecisionWindow.Kind == MainGameEventCardKind.NarrativeMission))
             {
                 reason = CrisisStopReason(openDecisionWindow);
                 return true;
@@ -528,7 +529,8 @@ namespace GameDevTV.RTS.MainGame
                     if (!AgeEventAlreadyAnnounced(e) && (e.IsCrisis || IsOutpostCrisis(e.Kind) || e.Kind == MainGameEventCardKind.RoundEvent
                         || e.Kind == MainGameEventCardKind.RivalContest || e.Kind == MainGameEventCardKind.ColonistPetition
                         || e.Kind == MainGameEventCardKind.MartianRebellion || e.Kind == MainGameEventCardKind.RivalIntroduction
-                        || e.Kind == MainGameEventCardKind.StoryTurningPoint))
+                        || e.Kind == MainGameEventCardKind.StoryTurningPoint
+                        || e.Kind == MainGameEventCardKind.NarrativeMission))
                     {
                         reason = CrisisStopReason(e);
                         return true;

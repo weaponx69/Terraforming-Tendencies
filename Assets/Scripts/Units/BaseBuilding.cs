@@ -17,6 +17,7 @@ namespace GameDevTV.RTS.Units
     public class BaseBuilding : AbstractCommandable
     {
         public static readonly List<BaseBuilding> ActiveBuildings = new();
+        public static int SceneBuildingVersion;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         private static void InitSceneEvents()
@@ -292,6 +293,7 @@ namespace GameDevTV.RTS.Units
         protected override void OnEnable()
         {
             base.OnEnable();
+            SceneBuildingVersion++;
             if (!ActiveBuildings.Contains(this))
                 ActiveBuildings.Add(this);
 
@@ -317,6 +319,7 @@ namespace GameDevTV.RTS.Units
         protected override void OnDisable()
         {
             base.OnDisable();
+            SceneBuildingVersion++;
             ActiveBuildings.Remove(this);
             if (pendingColonyActScore)
             {
@@ -354,17 +357,19 @@ namespace GameDevTV.RTS.Units
             }
         }
 
+        public static bool VerboseDiagnostics = false;
+
         private void RaiseSpawnEvent()
         {
             if (!hasRaisedSpawnEvent)
             {
                 hasRaisedSpawnEvent = true;
-                Debug.Log($"[BaseBuilding.DIAG] Raising BuildingSpawnEvent. Owner={Owner}, name={gameObject.name}, state={Progress.State}");
+                if (VerboseDiagnostics) Debug.Log($"[BaseBuilding.DIAG] Raising BuildingSpawnEvent. Owner={Owner}, name={gameObject.name}, state={Progress.State}");
                 Bus<BuildingSpawnEvent>.Raise(Owner, new BuildingSpawnEvent(Owner, this));
             }
             else
             {
-                Debug.Log($"[BaseBuilding.DIAG] RaiseSpawnEvent SKIPPED (already raised). Owner={Owner}, name={gameObject.name}");
+                if (VerboseDiagnostics) Debug.Log($"[BaseBuilding.DIAG] RaiseSpawnEvent SKIPPED (already raised). Owner={Owner}, name={gameObject.name}");
             }
         }
 
@@ -379,6 +384,9 @@ namespace GameDevTV.RTS.Units
                 ColonyBuildingMeshLibrary.ApplyWaterPump(gameObject);
             else if (n.IndexOf("Outdoor Farm", System.StringComparison.OrdinalIgnoreCase) >= 0)
                 ColonyBuildingMeshLibrary.ApplyOutdoorFarm(gameObject);
+            else if (n.IndexOf("QRF Station", System.StringComparison.OrdinalIgnoreCase) >= 0
+                && !MarsCustomBuildingLibrary.ResolveQrfStationModel(GameDevTV.RTS.MainGame.MainGameStarshipRetirement.VisualEra, out _, out _))
+                ColonyBuildingMeshLibrary.ApplyQrfStation(gameObject); // Age I fallback until inflatable QRF Station lands
         }
 
         /// <summary>PK item 67: true for the dedicated Waste Recycler definition.</summary>
@@ -531,7 +539,7 @@ namespace GameDevTV.RTS.Units
 
         public void CompleteConstruction()
         {
-            Debug.Log($"[BaseBuilding] CompleteConstruction called on {gameObject.name} (Owner={Owner})");
+            if (VerboseDiagnostics) Debug.Log($"[BaseBuilding] CompleteConstruction called on {gameObject.name} (Owner={Owner})");
 
             // Guard against double-completion (can be called from both WorkerBrainController and Start)
             if (hasCompletedConstruction) return;

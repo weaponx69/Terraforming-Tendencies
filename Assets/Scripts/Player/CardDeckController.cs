@@ -884,6 +884,24 @@ namespace GameDevTV.RTS.Player
                     if (fc != null && fc.buildingToUnlock != null) BlueprintDraftManager.RegisterBuildingSO(fc.buildingToUnlock);
                     if (fc != null && !next.Contains(fc)) next.Add(fc);
                 }
+                if (colony.HydroponicsBuildingUnlocked)
+                {
+                    var hc = MainGameExploitBuildings.CardFor(MainGameBuildingId.Hydroponics);
+                    if (hc != null && hc.buildingToUnlock != null) BlueprintDraftManager.RegisterBuildingSO(hc.buildingToUnlock);
+                    if (hc != null && !next.Contains(hc)) next.Add(hc);
+                }
+                if (colony.QrfStationUnlocked)
+                {
+                    var qc = MainGameExploitBuildings.CardFor(MainGameBuildingId.QrfStation);
+                    if (qc != null && qc.buildingToUnlock != null) BlueprintDraftManager.RegisterBuildingSO(qc.buildingToUnlock);
+                    if (qc != null && !next.Contains(qc)) next.Add(qc);
+                }
+                if (colony.FoundryUnlocked)
+                {
+                    var fc = MainGameExploitBuildings.CardFor(MainGameBuildingId.Foundry);
+                    if (fc != null && fc.buildingToUnlock != null) BlueprintDraftManager.RegisterBuildingSO(fc.buildingToUnlock);
+                    if (fc != null && !next.Contains(fc)) next.Add(fc);
+                }
             }
 
             // Typed mines for Survey-uncovered deposits (individual resources).
@@ -989,6 +1007,9 @@ namespace GameDevTV.RTS.Player
             MainGameBuildingId.ModerateHeater => MainGameExploitBuildings.CardFor(MainGameBuildingId.ModerateHeater),
             MainGameBuildingId.WaterPump => MainGameExploitBuildings.CardFor(MainGameBuildingId.WaterPump),
             MainGameBuildingId.OutdoorFarm => MainGameExploitBuildings.CardFor(MainGameBuildingId.OutdoorFarm),
+            MainGameBuildingId.Hydroponics => MainGameExploitBuildings.CardFor(MainGameBuildingId.Hydroponics),
+            MainGameBuildingId.QrfStation => MainGameExploitBuildings.CardFor(MainGameBuildingId.QrfStation),
+            MainGameBuildingId.Foundry => MainGameExploitBuildings.CardFor(MainGameBuildingId.Foundry),
             _ => null
         };
 

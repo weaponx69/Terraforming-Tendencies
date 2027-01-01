@@ -153,6 +153,10 @@ namespace GameDevTV.RTS.MainGame
                 if (n.StartsWith("BuildingInterior3D", StringComparison.Ordinal)) return true;
                 if (n.IndexOf("Selection", StringComparison.OrdinalIgnoreCase) >= 0) return true;
                 if (n == MainGameOutpostHubName) return true;
+                if (n == GameDevTV.RTS.Units.FoundryModelVisual.VisualName) return true;
+                if (n == GameDevTV.RTS.Units.QrfStationModelVisual.VisualName) return true;
+                if (n == GameDevTV.RTS.Units.HydroponicsModelVisual.VisualName) return true;
+                if (n == GameDevTV.RTS.Units.QrfRescueRoverVisual.VisualName) return true;
                 t = t.parent;
             }
             return false;
@@ -226,6 +230,13 @@ namespace GameDevTV.RTS.MainGame
                 string nm = def != null ? def.Name ?? "" : b.name;
                 if (nm.IndexOf("Command", StringComparison.OrdinalIgnoreCase) >= 0) continue;
                 if (nm.IndexOf("Cable", StringComparison.OrdinalIgnoreCase) >= 0) continue;
+                // HGW-431: the true-scale Foundry model is the finished building. Age II modernization
+                // must not hide it or replace it with the fallback era shell (age2_habitat_printed).
+                if (nm.IndexOf("Foundry", StringComparison.OrdinalIgnoreCase) >= 0) continue;
+                // HGW-427: the true-scale Age I inflatable QRF Station and Hydroponics are the finished buildings.
+                // Era modernization must not hide them or replace them with an era shell.
+                if (nm.IndexOf("QRF Station", StringComparison.OrdinalIgnoreCase) >= 0) continue;
+                if (nm.IndexOf("Hydroponics", StringComparison.OrdinalIgnoreCase) >= 0) continue;
                 var job = b.GetComponent<MainGameConstruction>();
                 if (job != null && !job.IsFinished) continue;
                 int id = b.GetInstanceID();

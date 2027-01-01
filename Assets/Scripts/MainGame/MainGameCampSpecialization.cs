@@ -34,7 +34,7 @@ namespace GameDevTV.RTS.MainGame
             MainGameBuildingId.RegolithProcessor => camp == 0 || camp == 4 || camp == 2, // regolith for Materials / nanorod feed
             MainGameBuildingId.Co2Collector => camp == 0 || camp == 1 || camp == 5,     // CO2 logistics
             MainGameBuildingId.SabatierPlant => camp == 0 || camp == 1 || camp == 5,   // CO2 + ice fuel
-            MainGameBuildingId.Greenhouse => camp == 0 || camp == 3,                   // Equatorial food hub
+            MainGameBuildingId.Greenhouse => true,                                     // HGW-423: buildable at every camp (including polar)
             _ => true // survival, power, crew, science, storage: every camp
         };
 

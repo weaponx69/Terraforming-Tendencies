@@ -21,7 +21,10 @@ namespace GameDevTV.RTS.UI
         HydroponicsRack,
         // PK item 30 (d), Brian t84u (appended last): a cargo bay that can be fitted with bunks, and the fitted quarters.
         CrewQuartersKit,
-        CrewQuarters
+        CrewQuarters,
+        // HGW-431: Cargo Bay L-3 3D-Printing Workshop.
+        WorkshopKit,
+        Workshop
     }
 
     /// <summary>One compartment of the Starship cutaway: deck 0 = upper, bay 0 = forward (nose side).</summary>
@@ -47,6 +50,8 @@ namespace GameDevTV.RTS.UI
         public bool HydroRack => Kind == StarshipBayKind.HydroponicsRack;
         public bool QuartersKit => Kind == StarshipBayKind.CrewQuartersKit;
         public bool Quarters => Kind == StarshipBayKind.CrewQuarters;
+        public bool IsWorkshopKit => Kind == StarshipBayKind.WorkshopKit;
+        public bool IsWorkshop => Kind == StarshipBayKind.Workshop;
     }
 
     /// <summary>
@@ -90,6 +95,8 @@ namespace GameDevTV.RTS.UI
             int quarters = MainGameColony.CrewQuartersForBay(index);
             if (quarters >= 0)
                 return MainGameColony.DescribeQuartersBay(colony, quarters);
+            if (index == MainGameColony.WorkshopBayIndex)
+                return MainGameColony.DescribeWorkshopBay(colony);
             return Bays[index];
         }
 
@@ -649,6 +656,8 @@ namespace GameDevTV.RTS.UI
             if (b.HydroKit) { tag = "READY"; color = GrowGreen; return; }
             if (b.Quarters) { tag = "QUARTERS"; color = Sky; return; }
             if (b.QuartersKit) { tag = b.Sub.StartsWith("Fitting") ? "FITTING" : "FIT BUNKS"; color = Sky; return; }
+            if (b.IsWorkshop) { tag = "WORKSHOP"; color = Yellow; return; }
+            if (b.IsWorkshopKit) { tag = b.Sub.Contains("fitted") ? "FITTING" : "WORKSHOP"; color = Yellow; return; }
             tag = "PACKED"; color = Orange;
         }
 
@@ -682,6 +691,25 @@ namespace GameDevTV.RTS.UI
                 SetInfo(index);
                 if (infoStatus != null)
                     infoStatus.text = "<color=#FF6B1A><b>PACKED</b></color>  Clearing cargo isn't available yet";
+                return;
+            }
+            if (index == MainGameColony.WorkshopBayIndex && colony != null)
+            {
+                if (colony.WorkshopState == MainGameHydroRackState.ReadyToFit)
+                {
+                    pinned = -1;
+                    if (!colony.TryStartWorkshopFit(out string wReason))
+                    {
+                        SetInfo(index);
+                        if (infoStatus != null) infoStatus.text = $"<color=#E63946><b>CAN'T FIT</b></color>  {wReason}";
+                        return;
+                    }
+                    RefreshTiles();
+                    SetInfo(index);
+                    if (infoStatus != null) infoStatus.text = $"<color=#FFD23F><b>FITTING</b></color>  {MainGameColony.WorkshopMineralCost} Materials spent · {colony.WorkshopHoursTotal} crew-hours";
+                    return;
+                }
+                SetInfo(index);
                 return;
             }
             int quartersSlot = MainGameColony.CrewQuartersForBay(index);

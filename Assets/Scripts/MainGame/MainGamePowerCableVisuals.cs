@@ -255,7 +255,7 @@ namespace GameDevTV.RTS.MainGame
             {
                 if (t.Building == MainGameBuildingId.None || t.Broken) continue;
                 if (t.Building == MainGameBuildingId.PowerCable) cables.Add(t.Index);
-                else terminals.Add(t.Index);
+                else if (MainGameColony.IsPowerEndpointId(t.Building)) terminals.Add(t.Index);
             }
 
             if (root != null) Object.Destroy(root);
@@ -295,7 +295,24 @@ namespace GameDevTV.RTS.MainGame
                 }
             }
             if (edges.Count == 0) return;
-            edges.Sort((x, y) => x.d.CompareTo(y.d));
+            // HGW-423: draw along the actual laid cable tiles and power endpoints (Kruskal spanning forest on real
+            // PowerLinked edges, prioritizing cable-to-cable links first so cords visibly follow laid cable routes
+            // and only connect real power endpoints).
+            var nodePos = new Dictionary<int, Vector3>(nodes.Count);
+            foreach (int n in nodes) nodePos[n] = TileWorld(ctrl, n);
+            float WorldDistSq(int u, int v)
+            {
+                Vector3 a = nodePos[u], b = nodePos[v];
+                float dx = a.x - b.x, dz = a.z - b.z;
+                return dx * dx + dz * dz;
+            }
+            edges.Sort((x, y) =>
+            {
+                int px = (isCable.Contains(x.a) && isCable.Contains(x.b)) ? 0 : 1;
+                int py = (isCable.Contains(y.a) && isCable.Contains(y.b)) ? 0 : 1;
+                if (px != py) return px.CompareTo(py);
+                return WorldDistSq(x.a, x.b).CompareTo(WorldDistSq(y.a, y.b));
+            });
 
             var parent = new Dictionary<int, int>(nodes.Count);
             foreach (int n in nodes) parent[n] = n;
@@ -308,16 +325,26 @@ namespace GameDevTV.RTS.MainGame
             var stakeT = new List<int>();
             var stakeN = new List<Vector3>();
             var pathBuf = new List<Vector3>(16);
+            var drawEdges = new List<(int a, int b)>();
 
             foreach (var e in edges)
             {
                 int ra = Find(e.a), rb = Find(e.b);
                 if (ra == rb) continue;
                 parent[rb] = ra;
-                var a = Attach(ctrl, col, e.a, e.b, isCable.Contains(e.a));
-                var b = Attach(ctrl, col, e.b, e.a, isCable.Contains(e.b));
+                drawEdges.Add((e.a, e.b));
+            }
+
+            foreach (var (u, v) in drawEdges)
+            {
+                Vector3 a = Attach(ctrl, col, u, v, isCable.Contains(u));
+                Vector3 b = Attach(ctrl, col, v, u, isCable.Contains(v));
                 pathBuf.Clear();
-                SampleAroundShip(a, b, pathBuf);
+                chainLegBuf.Clear();
+                SampleAroundShip(a, b, chainLegBuf);
+                if (chainLegBuf.Count > 2) SmoothCorners(chainLegBuf);
+                pathBuf.AddRange(chainLegBuf);
+                RemoveHairpins(pathBuf);
                 FlattenPath(pathBuf);
                 HugSurface(pathBuf);
                 if (pathBuf.Count < 2) continue;
@@ -463,6 +490,9 @@ namespace GameDevTV.RTS.MainGame
 
         static readonly List<Vector3> shipVia = new();
         static readonly List<Vector3> legBuf = new();
+        // HGW-415: per-leg output for chained cable runs. Must NOT be legBuf: SampleAroundShip clears and refills legBuf
+        // for each hull-detour leg, so passing legBuf as its output made it copy the list into itself forever (OOM on save load).
+        static readonly List<Vector3> chainLegBuf = new();
         const float ShipCableGap = 0.2f; // world units the ground cable keeps off the hull / crew lift (Brian t678u)
 
         static Transform SeatedShip()
@@ -500,23 +530,83 @@ namespace GameDevTV.RTS.MainGame
         /// </summary>
         static void SampleOrthogonal(Transform ship, Vector3 a, Vector3 b, List<Vector3> pts)
         {
-            float dx = Mathf.Abs(b.x - a.x), dz = Mathf.Abs(b.z - a.z);
-            if (dx < OrthoMinLeg || dz < OrthoMinLeg) { SampleGround(a, b, pts); return; }
-            Vector3 xFirst = new Vector3(b.x, a.y, a.z);
-            Vector3 zFirst = new Vector3(a.x, a.y, b.z);
-            Vector3 corner = dx >= dz ? xFirst : zFirst;
-            Vector3 other = dx >= dz ? zFirst : xFirst;
-            if (ship != null && ElbowHitsShip(ship, a, corner, b))
+            // HGW-413 Pass 3: run clean direct ground cables instead of per-tile 90-degree L-elbows that
+            // produced jagged hairpin zig-zags across hex-grid runs. Hull detours are handled by SampleAroundShip.
+            SampleGround(a, b, pts);
+        }
+
+        /// <summary>HGW-413 Pass 3: drop redundant intermediate cable tile centers that lie within a straight corridor or double back.</summary>
+        static void SimplifyWaypoints(List<Vector3> pts)
+        {
+            if (pts.Count <= 2) return;
+            for (int pass = 0; pass < 4 && pts.Count > 2; pass++)
             {
-                if (ElbowHitsShip(ship, a, other, b)) { SampleGround(a, b, pts); return; }
-                corner = other;
+                bool removed = false;
+                for (int i = 1; i < pts.Count - 1; i++)
+                {
+                    Vector3 a = pts[i - 1], m = pts[i], b = pts[i + 1];
+                    Vector2 d1 = new Vector2(m.x - a.x, m.z - a.z);
+                    Vector2 d2 = new Vector2(b.x - m.x, b.z - m.z);
+                    float l1 = d1.magnitude, l2 = d2.magnitude;
+                    if (l1 < 0.25f || l2 < 0.25f) { pts.RemoveAt(i--); removed = true; continue; }
+                    float dot = Vector2.Dot(d1 / l1, d2 / l2);
+                    // HGW-416: drop acute V-bends (dot < -0.15) and nearly-collinear intermediate cable hops (dot > 0.92)
+                    if (dot < -0.15f || dot > 0.92f)
+                    {
+                        pts.RemoveAt(i--);
+                        removed = true;
+                    }
+                }
+                if (!removed) break;
             }
-            legBuf.Clear();
-            SampleGround(a, corner, legBuf);
-            for (int k = pts.Count > 0 ? 1 : 0; k < legBuf.Count; k++) pts.Add(legBuf[k]);
-            legBuf.Clear();
-            SampleGround(corner, b, legBuf);
-            for (int k = 1; k < legBuf.Count; k++) pts.Add(legBuf[k]);
+        }
+
+        /// <summary>HGW-416: round interior corners with a gentle Chaikin fillet so ground cables never show sharp jagged elbows.</summary>
+        static void SmoothCorners(List<Vector3> pts)
+        {
+            if (pts == null || pts.Count <= 2) return;
+            for (int iter = 0; iter < 2; iter++)
+            {
+                var smoothed = new List<Vector3>(pts.Count * 2);
+                smoothed.Add(pts[0]);
+                for (int i = 1; i < pts.Count - 1; i++)
+                {
+                    Vector3 a = pts[i - 1], m = pts[i], b = pts[i + 1];
+                    Vector3 d1 = a - m; d1.y = 0f;
+                    Vector3 d2 = b - m; d2.y = 0f;
+                    float l1 = d1.magnitude, l2 = d2.magnitude;
+                    if (l1 < 0.25f || l2 < 0.25f) { smoothed.Add(m); continue; }
+                    float cut = Mathf.Min(0.45f, Mathf.Min(l1, l2) * 0.28f);
+                    smoothed.Add(OnGround(m + (d1 / l1) * cut));
+                    smoothed.Add(OnGround(m + (d2 / l2) * cut));
+                }
+                smoothed.Add(pts[pts.Count - 1]);
+                pts.Clear();
+                pts.AddRange(smoothed);
+            }
+        }
+
+        /// <summary>HGW-413 Pass 3: strip any sampled back-and-forth hairpin reversals along the final ground polyline.</summary>
+        static void RemoveHairpins(List<Vector3> pts)
+        {
+            if (pts.Count <= 2) return;
+            for (int pass = 0; pass < 4 && pts.Count > 2; pass++)
+            {
+                bool removed = false;
+                for (int i = 1; i < pts.Count - 1; i++)
+                {
+                    Vector2 d1 = new Vector2(pts[i].x - pts[i - 1].x, pts[i].z - pts[i - 1].z);
+                    Vector2 d2 = new Vector2(pts[i + 1].x - pts[i].x, pts[i + 1].z - pts[i].z);
+                    float l1 = d1.magnitude, l2 = d2.magnitude;
+                    if (l1 < 0.05f || l2 < 0.05f) { pts.RemoveAt(i--); removed = true; continue; }
+                    if (Vector2.Dot(d1 / l1, d2 / l2) < -0.45f)
+                    {
+                        pts.RemoveAt(i--);
+                        removed = true;
+                    }
+                }
+                if (!removed) break;
+            }
         }
 
         static bool ElbowHitsShip(Transform ship, Vector3 a, Vector3 corner, Vector3 b) =>

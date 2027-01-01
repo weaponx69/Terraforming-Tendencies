@@ -291,11 +291,21 @@ namespace GameDevTV.RTS.MainGame
             return n;
         }
 
+        readonly List<MainGameColonist> operatorCrewScratch = new();
+        readonly ColonistTrait[] operatorSlotScratch = new ColonistTrait[1];
+
         float OperatorSpeedAt(int tile, ColonistTrait slot)
         {
-            var crew = CrewAt(tile, ColonistState.Operating);
-            if (crew.Count == 0) return 1f;
-            return CrewSpeedOnSlots(crew, new[] { slot });
+            operatorCrewScratch.Clear();
+            for (int i = 0; i < Roster.Count; i++)
+            {
+                var c = Roster[i];
+                if (c.State == ColonistState.Operating && c.JobTile == tile)
+                    operatorCrewScratch.Add(c);
+            }
+            if (operatorCrewScratch.Count == 0) return 1f;
+            operatorSlotScratch[0] = slot;
+            return CrewSpeedOnSlots(operatorCrewScratch, operatorSlotScratch);
         }
 
         bool RepairOnTileSafe(int tile) => tile >= 0 && tile < Board.Tiles.Count && RepairOnTile(tile);

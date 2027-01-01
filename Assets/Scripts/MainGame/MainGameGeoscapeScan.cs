@@ -34,6 +34,13 @@ namespace GameDevTV.RTS.MainGame
         public float expiresDaysRemaining;
         public bool expired;
         public string rewardSummary = "";
+        // HGW-421 (Brian 2026-12-30): XCOM 2 / Zero Company Counter-Mission (Dark Event) fields.
+        public bool isCounterMission;
+        public int counterCategory; // 0 = Impending Disaster, 1 = Political Flashpoint, 2 = Rival / Colony Threat
+        public string counterId = "";
+        public string ifIgnoredSummary = "";
+        public string ifCounteredSummary = "";
+        public string intelBrief = "";
 
         public MainGameGlobeAnomalyType AnomalyType => (MainGameGlobeAnomalyType)Mathf.Clamp(type, 0, 4);
         public float Progress01 => scanDaysTotal <= 0.01f ? (completed ? 1f : 0f) : Mathf.Clamp01(scanDaysDone / scanDaysTotal);
@@ -265,6 +272,7 @@ namespace GameDevTV.RTS.MainGame
                 }
             }
             EnsureTimedOpportunities();
+            EnsureGlobeMissionBoard();
         }
 
         static readonly (string key, string name, MainGameGlobeAnomalyType type, int sector, float lat, float lon, float scanDays, float expireDays, string reward)[] TimedOpportunityPool =
@@ -318,6 +326,8 @@ namespace GameDevTV.RTS.MainGame
         void GrantTimedOpportunityReward(MainGameGlobeAnomalySave opp)
         {
             if (opp == null || !opp.isTimedOpportunity) return;
+            if (opp.isCounterMission && TryResolveCounterMissionCompleted(opp)) return;
+            if (TryGrantNarrativeExpeditionReward(opp)) return;
             if (opp.id.StartsWith("opp_pod"))
             {
                 AddStock(MainGameResourceId.Minerals, 45);
@@ -361,6 +371,17 @@ namespace GameDevTV.RTS.MainGame
         /// </summary>
         public bool AdvanceGeoscapeDays(float days, out MainGameGeoscapeEvent pauseEvent)
         {
+            return AdvanceGeoscapeDaysBudget(days, double.PositiveInfinity, out _, out pauseEvent);
+        }
+
+        /// <summary>
+        /// Same 1-day (or smaller) chunks and the same checks as AdvanceGeoscapeDays.
+        /// Stops only between chunks once budgetMs has elapsed, and reports how many days were simulated
+        /// so the Globe can carry the rest into later frames. Infinite budget matches the old full advance.
+        /// </summary>
+        public bool AdvanceGeoscapeDaysBudget(float days, double budgetMs, out float consumed, out MainGameGeoscapeEvent pauseEvent)
+        {
+            consumed = 0f;
             pauseEvent = default;
             if (!TerraformChapterActive || ContractCancelled || days <= 0f) return false;
             EnsureGlobeAnomalies();
@@ -373,29 +394,67 @@ namespace GameDevTV.RTS.MainGame
             // HGW-401: Sub-step in <= 1 day chunks so 20x speed or frame spikes never overshoot any crisis, deadline, or scan.
             const float MaxChunkDays = 1f;
             float remaining = days;
+            geoscapeBudgetClock.Restart();
+            deferGeoscapeVisuals = true;
+            GameDevTV.RTS.Player.Supplies.DeferClimateNotify = true;
+            geoscapeVisualsDirty = false;
+            try
+            {
+            int chunkIndex = 0;
             while (remaining > 1e-5f)
             {
                 float chunk = Mathf.Min(Mathf.Min(MaxChunkDays, GeoscapeChunkLimit()), remaining);
                 remaining -= chunk;
-                bool ok = AdvanceGeoscapeDaysChunk(chunk, out pauseEvent);
+                consumed += chunk;
+                bool ok = AdvanceGeoscapeDaysChunk(chunk, out pauseEvent, skipLeadingTriggerEval: chunkIndex > 0);
+                chunkIndex++;
+                // A crisis already waiting stops the chunk before any day is simulated.
+                // Do not count that chunk as consumed, or those credited days are lost.
+                if (!ok && pauseEvent.HasEvent && pauseEvent.Kind == MainGameGeoscapeEventKind.CampCrisis
+                    && pauseEvent.Header == "SITE CRISIS")
+                    consumed -= chunk;
                 if (!ContractCancelled && HasDueCampTroubleCard)
                 {
+                    NoteWanderingMonsterEncounter();
                     pauseEvent = CampTroublePauseEvent();
                     ClearSiteTroubleEvent();
                     return ok;
                 }
                 if (!ok || pauseEvent.HasEvent || ContractCancelled) return ok;
+                if (remaining > 1e-5f && budgetMs < double.PositiveInfinity
+                    && geoscapeBudgetClock.Elapsed.TotalMilliseconds >= budgetMs)
+                    return true;
             }
             return true;
+            }
+            finally
+            {
+                deferGeoscapeVisuals = false;
+                GameDevTV.RTS.Player.Supplies.FlushDeferredClimateNotify();
+                if (geoscapeVisualsDirty)
+                {
+                    geoscapeVisualsDirty = false;
+                    UpdatePlanetLook();
+                    if (Application.isPlaying) MainGameController.Instance?.RefreshHandUnlocks();
+                }
+            }
         }
 
-        bool AdvanceGeoscapeDaysChunk(float days, out MainGameGeoscapeEvent pauseEvent)
+        readonly System.Diagnostics.Stopwatch geoscapeBudgetClock = new System.Diagnostics.Stopwatch();
+        bool deferGeoscapeVisuals;
+        bool geoscapeVisualsDirty;
+
+        readonly List<string> chunkLogScratch = new();
+        readonly List<string> chunkBitsScratch = new();
+        readonly List<string> chunkSitesScratch = new();
+
+        bool AdvanceGeoscapeDaysChunk(float days, out MainGameGeoscapeEvent pauseEvent, bool skipLeadingTriggerEval = false)
         {
             pauseEvent = default;
             if (!TerraformChapterActive || ContractCancelled || days <= 0f) return false;
 
             // Do not advance if a camp crisis is already waiting.
-            EvaluateAllSiteEventTriggers();
+            if (!skipLeadingTriggerEval) EvaluateAllSiteEventTriggers();
             if (AnyCampCrisisPending(out string pending0))
             {
                 pauseEvent = new MainGameGeoscapeEvent
@@ -408,7 +467,7 @@ namespace GameDevTV.RTS.MainGame
                     ActionLabel = "Go to Site"
                 };
                 AnnounceAgeEvent(ref pauseEvent);
-                return false;
+ return false;
             }
 
             float stepYears = days / 365f;
@@ -419,9 +478,12 @@ namespace GameDevTV.RTS.MainGame
             bool depRisk0 = DependenceContractAtRisk;
             int sick0 = CountState(ColonistState.Sick);
 
-            var log = new List<string>();
-            var bits = new List<string>();
-            var completedSites = new List<string>();
+            chunkLogScratch.Clear();
+            chunkBitsScratch.Clear();
+            chunkSitesScratch.Clear();
+            var log = chunkLogScratch;
+            var bits = chunkBitsScratch;
+            var completedSites = chunkSitesScratch;
 
             // Advance real calendar & parallel planetary/colony systems at exact uncompressed rates.
             AdvanceCalendarYears(stepYears);
@@ -489,7 +551,7 @@ namespace GameDevTV.RTS.MainGame
                 AdvanceLongStepTrouble(days);
                 AdvanceLongStepOutposts(stepYears * MainGameWorksData.HoursPerYear * 0.035f);
             }
-            else
+            else if (!wanderingEncounterUsedThisLeg && !IsWanderingMonsterPeaceActive)
             {
             AdvanceSiteTroubleDays(days); // HGW-399: random camp trouble popups + contract deadline countdowns
             AdvanceOutpostCrisisHours(stepYears * MainGameWorksData.HoursPerYear * 0.035f);
@@ -505,18 +567,30 @@ namespace GameDevTV.RTS.MainGame
                 if (AgeEventsOn && activeGlobeScanId == opp.id) opp.expiresDaysRemaining = Mathf.Max(opp.expiresDaysRemaining, 0.01f);
                 if (opp.expiresDaysRemaining <= 0f)
                 {
-                    if (AgeEventsOn) QueueGeoscapeToast(new MainGameGeoscapeEvent { Kind = MainGameGeoscapeEventKind.Milestone, Header = "EXPIRED",
-                        Title = $"{opp.name} expired", Detail = opp.rewardSummary, SectorIndex = opp.sectorIndex, ActionLabel = "Continue" });
                     opp.expiresDaysRemaining = 0f;
                     opp.expired = true;
                     if (activeGlobeScanId == opp.id) activeGlobeScanId = "";
+                    if (opp.isCounterMission)
+                    {
+                        ApplyCounterMissionExpiredPenalty(opp);
+                    }
+                    else if (AgeEventsOn)
+                    {
+                        QueueGeoscapeToast(new MainGameGeoscapeEvent { Kind = MainGameGeoscapeEventKind.Milestone, Header = "EXPIRED",
+                            Title = $"{opp.name} expired", Detail = opp.rewardSummary, SectorIndex = opp.sectorIndex, ActionLabel = "Continue" });
+                    }
                 }
             }
 
-            // Advance active "?" globe anomaly or timed opportunity scan.
+            // HGW-424: advance Prevention streaks and active Mars Globe Crew Deployments with real game days.
+            AdvancePreventionStreaks(days);
+            bool crewMissionResolved = AdvanceCrewDeployments(days);
+            AdvanceQrfTeams(days); // HGW-425
+
+            // Advance active "?" globe anomaly or timed opportunity scan (when not driven by an active crew deployment).
             MainGameGlobeAnomalySave completedScan = null;
             var activeScan = ActiveGlobeAnomaly;
-            if (activeScan != null)
+            if (activeScan != null && FindActiveDeploymentForMission(activeScan.id) == null)
             {
                 activeScan.scanDaysDone += days;
                 if (activeScan.scanDaysDone >= activeScan.scanDaysTotal)
@@ -528,7 +602,10 @@ namespace GameDevTV.RTS.MainGame
                     completedScan = activeScan;
 
                     if (activeScan.isTimedOpportunity)
+                    {
                         GrantTimedOpportunityReward(activeScan);
+                        EnsureGlobeMissionBoard();
+                    }
 
                     // If this anomaly belongs to the active camp, unlock its real deposit on the board immediately!
                     if (Application.isPlaying && MainGameController.Instance != null && activeScan.sectorIndex == ActiveCampIndex)
@@ -538,10 +615,27 @@ namespace GameDevTV.RTS.MainGame
 
             geoscapeDayFrac += days;
             SyncClimateToSupplies();
-            UpdatePlanetLook();
-            if (Application.isPlaying) MainGameController.Instance?.RefreshHandUnlocks();
+            if (deferGeoscapeVisuals) geoscapeVisualsDirty = true;
+            else
+            {
+                UpdatePlanetLook();
+                if (Application.isPlaying) MainGameController.Instance?.RefreshHandUnlocks();
+            }
 
             // Check auto-pause events in priority order.
+            if (crewMissionResolved && pendingMissionDebrief != null)
+            {
+                pauseEvent = new MainGameGeoscapeEvent
+                {
+                    Kind = MainGameGeoscapeEventKind.ScanComplete,
+                    Header = "CREW MISSION DEBRIEF",
+                    Title = pendingMissionDebrief.MissionTitle ?? "Mission Complete",
+                    Detail = pendingMissionDebrief.Summary ?? "",
+                    SectorIndex = ActiveCampIndex,
+                    ActionLabel = "View Debrief"
+                };
+ return true;
+            }
             if (completedScan != null)
             {
                 string secName = completedScan.sectorIndex >= 0 && completedScan.sectorIndex < planetSectors.Count
@@ -551,11 +645,13 @@ namespace GameDevTV.RTS.MainGame
                 pauseEvent = new MainGameGeoscapeEvent
                 {
                     Kind = MainGameGeoscapeEventKind.ScanComplete,
-                    Header = completedScan.isTimedOpportunity ? "OPPORTUNITY CLAIMED" : "SCAN COMPLETE",
-                    Title = completedScan.isTimedOpportunity ? $"{completedScan.name} Secured!" : $"{completedScan.name} Discovered!",
-                    Detail = completedScan.isTimedOpportunity
-                        ? $"Recovered before expiration in {secName}: {completedScan.rewardSummary}. {AnomalyUnlockBlurb(completedScan.AnomalyType)}"
-                        : $"{AnomalyResourceLabel(completedScan.AnomalyType)} located in {secName}. {AnomalyUnlockBlurb(completedScan.AnomalyType)}",
+                    Header = completedScan.isCounterMission ? "THREAT COUNTERED" : (completedScan.isTimedOpportunity ? "OPPORTUNITY CLAIMED" : "SCAN COMPLETE"),
+                    Title = completedScan.isCounterMission ? $"{completedScan.name} Neutralized!" : (completedScan.isTimedOpportunity ? $"{completedScan.name} Secured!" : $"{completedScan.name} Discovered!"),
+                    Detail = completedScan.isCounterMission
+                        ? $"Threat countered in {secName}: {completedScan.ifCounteredSummary}."
+                        : (completedScan.isTimedOpportunity
+                            ? $"Recovered before expiration in {secName}: {completedScan.rewardSummary}. {AnomalyUnlockBlurb(completedScan.AnomalyType)}"
+                            : $"{AnomalyResourceLabel(completedScan.AnomalyType)} located in {secName}. {AnomalyUnlockBlurb(completedScan.AnomalyType)}"),
                     SectorIndex = completedScan.sectorIndex,
                     ActionLabel = secFounded ? $"Drop into {secName}" : $"Inspect {secName}"
                 };
@@ -565,7 +661,7 @@ namespace GameDevTV.RTS.MainGame
                     pauseEvent.Detail = $"Revealed in {secName}. It is ready to build on at camp.";
                 }
                 LastSkipNote = $"Scan complete: {completedScan.name} discovered in {secName}.";
-                return true;
+ return true;
             }
 
             if (ContractCancelled)
@@ -579,7 +675,7 @@ namespace GameDevTV.RTS.MainGame
                     SectorIndex = ActiveCampIndex,
                     ActionLabel = "Acknowledge"
                 };
-                return true;
+ return true;
             }
 
             if (LivingPlanetWon)
@@ -593,7 +689,7 @@ namespace GameDevTV.RTS.MainGame
                     SectorIndex = ActiveCampIndex,
                     ActionLabel = "Celebrate"
                 };
-                return true;
+ return true;
             }
 
             if (TerraformMilestone > milestone0)
@@ -610,7 +706,7 @@ namespace GameDevTV.RTS.MainGame
                     SectorIndex = ActiveCampIndex,
                     ActionLabel = "Continue"
                 };
-                return true;
+ return true;
             }
 
             if (doneProjects != null && doneProjects.Count > 0)
@@ -684,7 +780,7 @@ namespace GameDevTV.RTS.MainGame
                     ActionLabel = $"Drop into {camp}"
                 };
                 ClearSiteTroubleEvent();
-                return true;
+ return true;
             }
 
             if (CountActiveSiteAgeProblems() > problemCount0)
@@ -706,11 +802,12 @@ namespace GameDevTV.RTS.MainGame
                     SectorIndex = probSite,
                     ActionLabel = $"Drop into {secName}"
                 };
-                return true;
+ return true;
             }
 
             if (AnyCampCrisisPending(out string campCrisis))
             {
+                NoteWanderingMonsterEncounter();
                 pauseEvent = new MainGameGeoscapeEvent
                 {
                     Kind = MainGameGeoscapeEventKind.CampCrisis,
@@ -721,7 +818,7 @@ namespace GameDevTV.RTS.MainGame
                     ActionLabel = "Go to Site"
                 };
                 AnnounceAgeEvent(ref pauseEvent);
-                return true;
+ return true;
             }
 
             if (!flooded0 && Flooded)
@@ -735,7 +832,7 @@ namespace GameDevTV.RTS.MainGame
                     SectorIndex = 1,
                     ActionLabel = "Inspect Hellas"
                 };
-                return true;
+ return true;
             }
 
             if (!floodWarn0 && FloodWarned)
@@ -749,7 +846,7 @@ namespace GameDevTV.RTS.MainGame
                     SectorIndex = 1,
                     ActionLabel = "Inspect Hellas"
                 };
-                return true;
+ return true;
             }
 
             if (!depRisk0 && DependenceContractAtRisk)
@@ -763,50 +860,61 @@ namespace GameDevTV.RTS.MainGame
                     SectorIndex = ActiveCampIndex,
                     ActionLabel = "Drop into Colony"
                 };
-                return true;
+ return true;
             }
 
             // HGW-409: one MEDICAL ALERT per outbreak; the sickness card covers further cases.
             if (sick0 == 0 && CountState(ColonistState.Sick) > sick0)
             {
-                pauseEvent = new MainGameGeoscapeEvent
+                string rootHint = SicknessRootCauseHint();
+                bool radSick = IsRadiationDrivenSickness();
+                var medEvt = new MainGameGeoscapeEvent
                 {
                     Kind = MainGameGeoscapeEventKind.ColonyCrisis,
                     Header = "MEDICAL ALERT",
-                    Title = "Colonist Fell Sick",
-                    Detail = "Drop into the colony to treat illness before it spreads.",
+                    Title = radSick ? "Radiation Sickness — Bury Shelters Under Regolith" : "Colonist Fell Sick",
+                    Detail = (radSick
+                        ? "Radiation sickness — bury shelters under regolith, and run Outbreak Protocol to treat sick crew."
+                        : "Drop into the colony to run Outbreak Protocol." + (rootHint.Length > 0 ? " " + rootHint : "")),
                     SectorIndex = ActiveCampIndex,
                     ActionLabel = "Drop into Colony"
                 };
-                return true;
+                // Crisis Director: if Outbreak Protocol is active/immune or another crisis just fired, show a non-blocking toast instead of halting Advance Time.
+                if (IsSicknessSuppressedAt(ActiveCampIndex) || IsCrisisDirectorCoolingDown())
+                    QueueGeoscapeToast(medEvt);
+                else
+                {
+                    NoteCrisisDirectorTriggered();
+                    pauseEvent = medEvt;
+ return true;
+                }
             }
 
             if (TryGeoscapeCampAlertPause(out var campAlert))
             {
                 pauseEvent = campAlert;
-                return true;
+ return true;
             }
 
             if (TakeOpportunityAlert(out var oppAlert))
             {
-                pauseEvent = oppAlert;
-                return true;
+                // Routine opportunities do not halt Advance Time; surface as a non-blocking toast.
+                QueueGeoscapeToast(oppAlert);
             }
             if (TryTakeSideMissionAlert(out var sideAlert) && (!longStepping || AgeEventsOn))
             {
-                pauseEvent = sideAlert;
-                return true;
+                QueueGeoscapeToast(sideAlert);
             }
 
             if (TryGeoscapeShortagePause(out var shortage))
             {
                 pauseEvent = shortage;
-                return true;
+ return true;
             }
             if (longStepping && TryLongStepRemotePause(out var remote))
             {
                 pauseEvent = remote;
-                return true;
+ return true;
             }
 
             if (GeoscapeStabilityAlertDue())
@@ -820,7 +928,7 @@ namespace GameDevTV.RTS.MainGame
                     SectorIndex = ActiveCampIndex,
                     ActionLabel = "Drop into Colony"
                 };
-                return true;
+ return true;
             }
 
             if (EraDeadlineAlertSerial != eraAlert0)
@@ -834,10 +942,10 @@ namespace GameDevTV.RTS.MainGame
                     SectorIndex = -1,
                     ActionLabel = "Acknowledge"
                 };
-                return true;
+ return true;
             }
 
-            return true;
+ return true;
         }
 
         int CountActiveSiteAgeProblems()
@@ -1018,7 +1126,13 @@ namespace GameDevTV.RTS.MainGame
                     isTimedOpportunity = a.isTimedOpportunity,
                     expiresDaysRemaining = a.expiresDaysRemaining,
                     expired = a.expired,
-                    rewardSummary = a.rewardSummary ?? ""
+                    rewardSummary = a.rewardSummary ?? "",
+                    isCounterMission = a.isCounterMission,
+                    counterCategory = a.counterCategory,
+                    counterId = a.counterId ?? "",
+                    ifIgnoredSummary = a.ifIgnoredSummary ?? "",
+                    ifCounteredSummary = a.ifCounteredSummary ?? "",
+                    intelBrief = a.intelBrief ?? ""
                 });
             }
             s.activeGlobeScanId = activeGlobeScanId ?? "";
@@ -1050,7 +1164,13 @@ namespace GameDevTV.RTS.MainGame
                         isTimedOpportunity = a.isTimedOpportunity,
                         expiresDaysRemaining = a.expiresDaysRemaining,
                         expired = a.expired,
-                        rewardSummary = a.rewardSummary ?? ""
+                        rewardSummary = a.rewardSummary ?? "",
+                        isCounterMission = a.isCounterMission,
+                        counterCategory = a.counterCategory,
+                        counterId = a.counterId ?? "",
+                        ifIgnoredSummary = a.ifIgnoredSummary ?? "",
+                        ifCounteredSummary = a.ifCounteredSummary ?? "",
+                        intelBrief = a.intelBrief ?? ""
                     });
                 }
             }
@@ -1085,7 +1205,13 @@ namespace GameDevTV.RTS.MainGame
                         isTimedOpportunity = a.isTimedOpportunity,
                         expiresDaysRemaining = a.expiresDaysRemaining,
                         expired = a.expired,
-                        rewardSummary = a.rewardSummary ?? ""
+                        rewardSummary = a.rewardSummary ?? "",
+                        isCounterMission = a.isCounterMission,
+                        counterCategory = a.counterCategory,
+                        counterId = a.counterId ?? "",
+                        ifIgnoredSummary = a.ifIgnoredSummary ?? "",
+                        ifCounteredSummary = a.ifCounteredSummary ?? "",
+                        intelBrief = a.intelBrief ?? ""
                     });
                 }
             }

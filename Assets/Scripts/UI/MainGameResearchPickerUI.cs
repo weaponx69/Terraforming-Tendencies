@@ -146,8 +146,8 @@ namespace GameDevTV.RTS.UI
             var row = new GameObject(tier1 ? "Tier1" : id.ToString(), typeof(RectTransform));
             row.transform.SetParent(parent, false);
             var le = row.AddComponent<LayoutElement>();
-            le.minHeight = 31f;
-            le.preferredHeight = 32f;
+            le.minHeight = 25f;
+            le.preferredHeight = 27f;
 
             var img = row.AddComponent<Image>();
             img.color = new Color(0.11f, 0.14f, 0.2f, 0.98f);

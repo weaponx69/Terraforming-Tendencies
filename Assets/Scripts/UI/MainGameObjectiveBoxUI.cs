@@ -34,6 +34,7 @@ namespace GameDevTV.RTS.UI
             public bool Urgent;
             public bool Crisis;
             public bool Mission;
+            public bool CriticalHeader;
             public MainGameMissionGuide Guide;
         }
 
@@ -41,6 +42,7 @@ namespace GameDevTV.RTS.UI
         GameObject box;
         RectTransform boxRt;
         TextMeshProUGUI ageText;
+        bool criticalObjectiveLayout;
         readonly Image[] pillBg = new Image[3];
         readonly TextMeshProUGUI[] pillText = new TextMeshProUGUI[3];
         TextMeshProUGUI lineText;
@@ -227,7 +229,7 @@ namespace GameDevTV.RTS.UI
 
             // Colony view: just under the top resource banner. Globe: the free strip above the Planet Map box.
             bool globe = MainGamePlanetMapUI.IsShowing;
-            float y = globe ? -3f : -(MainGameUiLayout.BannerHeight + 24f);
+            float y = globe ? (!prologue && c.TerraformChapterActive ? -10f : -3f) : -(MainGameUiLayout.BannerHeight + 24f);
             var want = new Vector2(globe ? 14f : 12f, y);
             if (boxRt.anchoredPosition != want) boxRt.anchoredPosition = want;
 
@@ -283,18 +285,45 @@ namespace GameDevTV.RTS.UI
                 model.CardKey = null;
                 model.Urgent = true;
             }
+            // HGW-414: one Critical-Path Mission header in the single Objective Box.
+            if (!prologue && c.TerraformChapterActive)
+            {
+                string age = MainGameEraData.EraShortName(c.CurrentEra);
+                int split = age.IndexOfAny(new[] { '·', '-' });
+                if (split >= 0) age = age.Substring(0, split).Trim();
+                model.AgeTitle = (age + " · " + c.CriticalPathMissionHeadline()).ToUpperInvariant();
+                model.CriticalHeader = true;
+            }
+            // HGW-416: when sickness is cosmic-ray driven (waste is covered), explicitly tell the player to bury shelters.
+            if (!prologue && c.ActiveSickCount() > 0 && c.IsRadiationDrivenSickness()
+                && (model.Line == null || model.Line.IndexOf("Radiation sickness", StringComparison.OrdinalIgnoreCase) < 0))
+                model.Line += "\n<size=94%><color=#FF9F43>Radiation sickness — bury shelters under regolith</color></size>";
+            // HGW-425: first-time QRF cue (the pulsing QRF chip is the click target).
+            if (!prologue && c.TerraformChapterActive && !c.QrfFirstTeamFormed)
+            {
+                if (c.CountQrfStations() <= 0 && c.QrfTeams.Count == 0)
+                    model.Line += "\n<size=94%><color=#FFD166>Build a QRF Station</color></size>";
+                else
+                    model.Line += "\n<size=94%><color=#FFD166>Form your first QRF</color></size>";
+            }
+            // Prevention over firefighting (HGW-413 / HGW-414): surface calm early heads-up when no red crisis is active.
+            if (!prologue && !model.Crisis && !model.Urgent && c.TryGetPreventionHeadsUp(out string headsUp))
+                model.Line += "\n<size=94%><color=#FFD166>" + headsUp + "</color></size>";
             if (!prologue && model.Mission)
             {
                 string side = MainGameRealisticPlanetData.Enabled ? c.ExpiringAgeEventLine() : "";
                 if (side.Length == 0) side = c.UrgentSideMissionLine();
                 if (side.Length > 0) model.Line += "\n" + side;
-                model.Line += "\n<size=85%><color=" + (c.CriticalDeadlineNear ? "#ff8a7a" : "#ffc73d") + ">" + c.CriticalMissionLine() + "</color></size>";
+                // The header already names the active mission; keep a separate deadline only if there is no such header.
+                if (!model.CriticalHeader)
+                    model.Line += "\n<size=85%><color=" + (c.CriticalDeadlineNear ? "#ff8a7a" : "#ffc73d") + ">" + c.CriticalMissionLine() + "</color></size>";
             }
             else if (!prologue && MainGameRealisticPlanetData.Enabled && c.CriticalDeadlineYear > 0)
             {
                 string side = c.ExpiringAgeEventLine();
                 if (side.Length > 0 && !(model.Line ?? "").Contains("TROUBLE ·")) model.Line += "\n" + side;
-                model.Line += "\n<size=85%><color=" + (c.CriticalDeadlineNear ? "#ff8a7a" : "#ffc73d") + ">" + c.RealisticDeadlineLine() + "</color></size>";
+                if (!model.CriticalHeader)
+                    model.Line += "\n<size=85%><color=" + (c.CriticalDeadlineNear ? "#ff8a7a" : "#ffc73d") + ">" + c.RealisticDeadlineLine() + "</color></size>";
             }
             return model;
         }
@@ -318,21 +347,28 @@ namespace GameDevTV.RTS.UI
         void Render(Model m)
         {
             ageText.text = MainGameUiText.SanitizeForTmp(m.AgeTitle ?? "");
+            criticalObjectiveLayout = m.CriticalHeader;
+            // The old step-tab row is gone, so the header can use the full width.
+            ageText.textWrappingMode = TextWrappingModes.NoWrap;
+            ageText.overflowMode = TextOverflowModes.Ellipsis;
+            Place(ageText.rectTransform, 14f, criticalObjectiveLayout ? -7f : -4f, BoxW - 28f, criticalObjectiveLayout ? 24f : 20f);
+            ageText.fontSizeMin = criticalObjectiveLayout ? 13f : 9f;
+            ageText.fontSizeMax = criticalObjectiveLayout ? 16f : 13f;
+            lineText.alignment = criticalObjectiveLayout ? TextAlignmentOptions.TopLeft : TextAlignmentOptions.MidlineLeft;
+            lineText.lineSpacing = criticalObjectiveLayout ? 5f : 0f;
+            lineText.paragraphSpacing = criticalObjectiveLayout ? 6f : 0f;
+            lineText.rectTransform.anchoredPosition = new Vector2(14f, criticalObjectiveLayout ? -38f : -26f);
+            // HGW-413: strip 1./2./3. step-tab row completely ("everything earns its place").
             for (int i = 0; i < 3; i++)
-            {
-                bool done = m.PhaseDone != null && m.PhaseDone[i];
-                bool active = i == m.ActivePhase && !done;
-                pillBg[i].color = done ? PillDone : active ? PillActive : PillIdle;
-                pillText[i].color = done || active ? Color.white : new Color(0.70f, 0.78f, 0.90f, 1f);
-                string label = (done ? "[OK] " : (i + 1) + ". ") + (m.Phases != null ? m.Phases[i] : "");
-                pillText[i].text = MainGameUiText.SanitizeForTmp(label);
-            }
+                if (pillBg[i] != null && pillBg[i].gameObject.activeSelf) pillBg[i].gameObject.SetActive(false);
             lineText.text = MainGameUiText.SanitizeForTmp(m.Line ?? "");
             bool hasBtn = m.Act != Action.None && !string.IsNullOrEmpty(m.Button);
+            // HGW-413: remove duplicate Go to Globe button from Objective Box (single OPEN GLOBE (M) sits bottom-right).
+            if (!MainGamePlanetMapUI.IsShowing && m.Act == Action.GoToGlobe) hasBtn = false;
             // HGW-408: the Globe has one Return to Camp button, which carries this action.
             if (MainGamePlanetMapUI.IsShowing && MainGamePlanetMapUI.CleanGlobe && (m.Act == Action.ReturnToCamp || m.Act == Action.CloseGlobe)) hasBtn = false;
             if (actionBtn.gameObject.activeSelf != hasBtn) actionBtn.gameObject.SetActive(hasBtn);
-            float lw = !hasBtn && MainGamePlanetMapUI.IsShowing && MainGamePlanetMapUI.CleanGlobe ? BoxW - 28f : LineW;
+            float lw = !hasBtn ? BoxW - 28f : LineW;
             if (!Mathf.Approximately(lineText.rectTransform.sizeDelta.x, lw)) lineText.rectTransform.sizeDelta = new Vector2(lw, 48f);
             if (hasBtn)
             {
@@ -348,6 +384,21 @@ namespace GameDevTV.RTS.UI
         void FitPrologue(bool on)
         {
             float h = BoxH;
+            ((RectTransform)actionBtn.transform).anchoredPosition = new Vector2(BoxW - 186f, criticalObjectiveLayout ? -42f : -36f);
+            if (criticalObjectiveLayout)
+            {
+                bool hasAction = actionBtn.gameObject.activeSelf;
+                float width = hasAction ? LineW : BoxW - 28f;
+                lineText.enableAutoSizing = false;
+                lineText.fontSize = 15f;
+                lineText.overflowMode = TextOverflowModes.Overflow;
+                float required = lineText.GetPreferredValues(lineText.text, width, 0f).y + 6f;
+                float bodyHeight = Mathf.Max(44f, required);
+                lineText.rectTransform.sizeDelta = new Vector2(width, bodyHeight);
+                h = Mathf.Max(38f + bodyHeight + 10f, hasAction ? 96f : 0f);
+                if (!Mathf.Approximately(boxRt.sizeDelta.y, h)) boxRt.sizeDelta = new Vector2(BoxW, h);
+                return;
+            }
             if (on)
             {
                 bool btn = actionBtn.gameObject.activeSelf;

@@ -31,7 +31,7 @@ namespace GameDevTV.RTS.Editor
             if (ti == null) return;
 
             string fn = Path.GetFileNameWithoutExtension(assetPath);
-            ti.maxTextureSize = isVehTex ? 2048 : 1024;
+            ti.maxTextureSize = 2048; // HGW-430: buildings keep 2048 source detail (was 1024)
             ti.mipmapEnabled = true;
             ti.wrapMode = isVehTex ? TextureWrapMode.Clamp : TextureWrapMode.Repeat;
             ti.filterMode = FilterMode.Trilinear;
@@ -109,8 +109,261 @@ namespace GameDevTV.RTS.Editor
             if (modelName.StartsWith("age4_", StringComparison.OrdinalIgnoreCase)) return 4.0f;
             if (modelName.StartsWith("age3_", StringComparison.OrdinalIgnoreCase)) return 3.6f;
             if (modelName == "shared_launchpad_airlock_hub" || modelName == "shared_magnetic_shield_gen") return 3.6f;
+            if (modelName == "shared_qrf_station_rigid") return 3.0f;
+            if (modelName == "age1_ice_greenhouse") return 3.0f;
             if (modelName == "age2_reactor_colony" || modelName == "age2_industrial_refinery") return 3.2f;
             return 2.8f;
+        }
+
+                        static Material MakeQrfPbr(
+            string matFolder, string texFolder, string matName, string texPrefix,
+            float normalScale, float emissiveIntensity, Color? emissiveTint,
+            float aoMin, float smoothnessMin, float smoothnessMax)
+        {
+            Shader hdrpLit = Shader.Find("HDRP/Lit");
+            string matPath = $"{matFolder}/{matName}.mat";
+            Material mat = AssetDatabase.LoadAssetAtPath<Material>(matPath);
+            if (mat == null)
+            {
+                mat = new Material(hdrpLit) { name = matName };
+                AssetDatabase.CreateAsset(mat, matPath);
+            }
+            else mat.shader = hdrpLit;
+
+            Texture2D alb  = AssetDatabase.LoadAssetAtPath<Texture2D>($"{texFolder}/{texPrefix}_Albedo.png");
+            Texture2D nrm  = AssetDatabase.LoadAssetAtPath<Texture2D>($"{texFolder}/{texPrefix}_Normal.png");
+            Texture2D mask = AssetDatabase.LoadAssetAtPath<Texture2D>($"{texFolder}/{texPrefix}_MaskMap.png");
+            Texture2D em   = AssetDatabase.LoadAssetAtPath<Texture2D>($"{texFolder}/{texPrefix}_Emissive.png");
+
+            mat.SetColor("_BaseColor", Color.white);
+            if (alb != null) { mat.SetTexture("_BaseColorMap", alb); mat.SetTextureScale("_BaseColorMap", Vector2.one); }
+            if (nrm != null)
+            {
+                mat.SetTexture("_NormalMap", nrm);
+                mat.SetTextureScale("_NormalMap", Vector2.one);
+                mat.SetFloat("_NormalScale", normalScale);
+                mat.EnableKeyword("_NORMALMAP");
+                mat.EnableKeyword("_NORMALMAP_TANGENT_SPACE");
+            }
+            if (mask != null)
+            {
+                mat.SetTexture("_MaskMap", mask);
+                mat.SetTextureScale("_MaskMap", Vector2.one);
+                mat.EnableKeyword("_MASKMAP");
+                mat.SetFloat("_Metallic", 1.0f);
+                mat.SetFloat("_MetallicRemapMin", 0.0f);
+                mat.SetFloat("_MetallicRemapMax", 1.0f);
+                mat.SetFloat("_SmoothnessRemapMin", smoothnessMin);
+                mat.SetFloat("_SmoothnessRemapMax", smoothnessMax);
+                mat.SetFloat("_AORemapMin", aoMin);
+                mat.SetFloat("_AORemapMax", 1.0f);
+            }
+            if (emissiveIntensity > 0.001f)
+            {
+                Color ldr = emissiveTint ?? Color.white;
+                if (em != null) { mat.SetTexture("_EmissiveColorMap", em); mat.SetTextureScale("_EmissiveColorMap", Vector2.one); mat.EnableKeyword("_EMISSIVE_COLOR_MAP"); }
+                mat.SetColor("_EmissiveColorLDR", ldr);
+                mat.SetColor("_EmissiveColor", ldr * emissiveIntensity);
+                mat.SetFloat("_UseEmissiveIntensity", 1f);
+                mat.SetFloat("_EmissiveIntensity", emissiveIntensity);
+                mat.SetFloat("_EmissiveExposureWeight", 1.0f);
+                mat.globalIlluminationFlags = MaterialGlobalIlluminationFlags.RealtimeEmissive;
+            }
+            EditorUtility.SetDirty(mat);
+            return mat;
+        }
+
+        /// <summary>
+        /// HGW-430: (re)build the Age I matte 3D-printed material variants Mat_HS_age1_<suffix> from the
+        /// Textures/Age1/HS_age1_<suffix>_* maps. Only the variant assets are written; the shared Mat_HS_*
+        /// materials used by later Ages are not modified. Runtime assignment lives in MarsCustomBuildingLibrary.
+        /// </summary>
+        [MenuItem("HGW/Build Age I Matte Material Variants")]
+        public static void BuildAge1MatteVariants()
+        {
+            string[] sufs = { "steel", "titanium", "white", "darkmetal", "gunmetal", "radiator", "kevlar", "ruststeel", "rotor" };
+            Shader hdrpLit = Shader.Find("HDRP/Lit");
+            int built = 0;
+            foreach (string suf in sufs)
+            {
+                // The rotor variant reuses the Age I white printed maps (same pewter tone and layer lines).
+                string prefix = $"{TexDir}/Age1/HS_age1_{(suf == "rotor" ? "white" : suf)}";
+                foreach (string kind in new[] { "Albedo", "Normal", "MaskMap" })
+                {
+                    var ti = AssetImporter.GetAtPath($"{prefix}_{kind}.png") as TextureImporter;
+                    if (ti == null) continue;
+                    ti.maxTextureSize = 2048;
+                    ti.wrapMode = TextureWrapMode.Repeat;
+                    ti.filterMode = FilterMode.Trilinear;
+                    ti.anisoLevel = 8;
+                    if (kind == "Normal") { ti.textureType = TextureImporterType.NormalMap; ti.sRGBTexture = false; }
+                    else if (kind == "MaskMap") { ti.textureType = TextureImporterType.Default; ti.sRGBTexture = false; }
+                    else { ti.textureType = TextureImporterType.Default; ti.sRGBTexture = true; }
+                    ti.SaveAndReimport();
+                }
+                string matPath = $"{MatDir}/Mat_HS_age1_{suf}.mat";
+                var src = AssetDatabase.LoadAssetAtPath<Material>($"{MatDir}/Mat_HS_{(suf == "rotor" ? "white" : suf)}.mat");
+                var mat = AssetDatabase.LoadAssetAtPath<Material>(matPath);
+                if (mat == null)
+                {
+                    mat = src != null ? new Material(src) : new Material(hdrpLit);
+                    mat.name = $"Mat_HS_age1_{suf}";
+                    AssetDatabase.CreateAsset(mat, matPath);
+                }
+                var alb = AssetDatabase.LoadAssetAtPath<Texture2D>($"{prefix}_Albedo.png");
+                var nrm = AssetDatabase.LoadAssetAtPath<Texture2D>($"{prefix}_Normal.png");
+                var msk = AssetDatabase.LoadAssetAtPath<Texture2D>($"{prefix}_MaskMap.png");
+                if (alb == null || nrm == null || msk == null) { Debug.LogError($"[HGW] Age I matte maps missing for {suf}"); continue; }
+                mat.SetTexture("_BaseColorMap", alb);
+                mat.SetTexture("_MainTex", alb);
+                mat.SetTexture("_NormalMap", nrm);
+                mat.SetTexture("_MaskMap", msk);
+                mat.SetColor("_BaseColor", Color.white);
+                mat.SetFloat("_Metallic", 1.0f);
+                mat.SetFloat("_MetallicRemapMin", 0.0f);
+                mat.SetFloat("_MetallicRemapMax", 0.0f); // mask R is 0 as well: fully dielectric printed composite
+                mat.SetFloat("_SmoothnessRemapMin", 0.0f);
+                mat.SetFloat("_SmoothnessRemapMax", 1.0f); // mask A already authored in 0.12-0.28
+                mat.SetFloat("_NormalScale", suf == "kevlar" ? 1.35f : 1.0f);
+                mat.EnableKeyword("_MASKMAP");
+                mat.EnableKeyword("_NORMALMAP");
+                mat.EnableKeyword("_NORMALMAP_TANGENT_SPACE");
+                EditorUtility.SetDirty(mat);
+                built++;
+            }
+            AssetDatabase.SaveAssets();
+            Debug.Log($"[HGW] Built {built} Age I matte material variants.");
+        }
+
+        [MenuItem("HGW/Import Age I Ice Greenhouse PBR")]
+        public static void SetupIceGreenhouse()
+        {
+            if (!Directory.Exists(MatDir)) Directory.CreateDirectory(MatDir);
+            foreach (string suf in new[] { "icearch", "navy" })
+            {
+                foreach (string kind in new[] { "Albedo", "Normal", "MaskMap", "Emissive" })
+                {
+                    string tp = $"{TexDir}/HS_{suf}_{kind}.png";
+                    var ti = AssetImporter.GetAtPath(tp) as TextureImporter;
+                    if (ti == null) continue;
+                    ti.maxTextureSize = 2048;
+                    ti.wrapMode = TextureWrapMode.Repeat;
+                    ti.filterMode = FilterMode.Trilinear;
+                    ti.anisoLevel = 8;
+                    if (kind == "Normal") { ti.textureType = TextureImporterType.NormalMap; ti.sRGBTexture = false; }
+                    else if (kind == "MaskMap") { ti.textureType = TextureImporterType.Default; ti.sRGBTexture = false; }
+                    else { ti.textureType = TextureImporterType.Default; ti.sRGBTexture = true; }
+                    ti.SaveAndReimport();
+                }
+            }
+            var map = new Dictionary<string, Material>(StringComparer.OrdinalIgnoreCase);
+            map["icearch"] = MakeQrfPbr(MatDir, TexDir, "Mat_HS_icearch", "HS_icearch",
+                normalScale: 1.25f, emissiveIntensity: 3.0f, emissiveTint: new Color(1.0f, 0.78f, 0.38f), // HGW-430: was 14
+                aoMin: 0.45f, smoothnessMin: 0.25f, smoothnessMax: 0.72f);
+            map["navy"] = MakeQrfPbr(MatDir, TexDir, "Mat_HS_navy", "HS_navy",
+                normalScale: 1.15f, emissiveIntensity: 0f, emissiveTint: null,
+                aoMin: 0.38f, smoothnessMin: 0.20f, smoothnessMax: 0.62f);
+
+            foreach (string suf in new[] { "amber", "asphalt", "ledgreen", "concrete", "darkmetal", "steel", "titanium", "white", "glass" })
+            {
+                var m = AssetDatabase.LoadAssetAtPath<Material>($"{MatDir}/Mat_HS_{suf}.mat");
+                if (m != null) map[suf] = m;
+            }
+            var solarM = AssetDatabase.LoadAssetAtPath<Material>($"{MatDir}/Mat_HS_solar_dark.mat");
+            if (solarM != null) map["solardark"] = solarM;
+
+            AssetDatabase.SaveAssets();
+            string fbxPath = $"{RootDir}/age1_ice_greenhouse.fbx";
+            var mi = AssetImporter.GetAtPath(fbxPath) as ModelImporter;
+            if (mi != null)
+            {
+                mi.materialImportMode = ModelImporterMaterialImportMode.ImportStandard;
+                mi.materialLocation = ModelImporterMaterialLocation.InPrefab;
+                mi.importCameras = false;
+                mi.importLights = false;
+                mi.isReadable = true;
+                mi.globalScale = BuildingGlobalScale("age1_ice_greenhouse");
+                mi.useFileScale = true;
+                mi.bakeAxisConversion = true;
+                foreach (var kv in map)
+                {
+                    mi.AddRemap(new AssetImporter.SourceAssetIdentifier(typeof(Material), $"age1_ice_greenhouse_{kv.Key}"), kv.Value);
+                    mi.AddRemap(new AssetImporter.SourceAssetIdentifier(typeof(Material), kv.Key), kv.Value);
+                }
+                mi.SaveAndReimport();
+                Debug.Log($"[HGW] Imported age1_ice_greenhouse.fbx with {map.Count} HDRP PBR material remaps.");
+            }
+            else Debug.LogError($"[HGW] Could not find ModelImporter at {fbxPath}");
+        }
+
+        [MenuItem("HGW/Import QRF Station Rigid PBR")]
+        public static void SetupQrfStationRigid()
+        {
+            if (!Directory.Exists(MatDir)) Directory.CreateDirectory(MatDir);
+            string[] newSufs = new[] { "amber", "amberbeacon", "asphalt", "ledgreen", "ledred", "navy", "sandbag", "tire" };
+            foreach (string suf in newSufs)
+            {
+                foreach (string kind in new[] { "Albedo", "Normal", "MaskMap" })
+                {
+                    string tp = $"{TexDir}/HS_{suf}_{kind}.png";
+                    var ti = AssetImporter.GetAtPath(tp) as TextureImporter;
+                    if (ti == null) continue;
+                    ti.maxTextureSize = 2048;
+                    ti.wrapMode = TextureWrapMode.Repeat;
+                    ti.filterMode = FilterMode.Trilinear;
+                    ti.anisoLevel = 8;
+                    if (kind == "Normal") { ti.textureType = TextureImporterType.NormalMap; ti.sRGBTexture = false; }
+                    else if (kind == "MaskMap") { ti.textureType = TextureImporterType.Default; ti.sRGBTexture = false; }
+                    else { ti.textureType = TextureImporterType.Default; ti.sRGBTexture = true; }
+                    ti.SaveAndReimport();
+                }
+            }
+            var map = new Dictionary<string, Material>(StringComparer.OrdinalIgnoreCase);
+            foreach (string suf in newSufs)
+            {
+                float nScale = 1.0f, emInt = 0f, sMin = 0.0f, sMax = 1.0f;
+                Color? emCol = null;
+                switch (suf)
+                {
+                    case "amberbeacon": emInt = 14.0f; emCol = new Color(1.0f, 0.42f, 0.02f); sMin = 0.72f; break;
+                    case "ledgreen":    emInt = 6.0f;  emCol = new Color(0.12f, 0.98f, 0.34f); sMin = 0.70f; break;
+                    case "ledred":      emInt = 6.0f;  emCol = new Color(0.98f, 0.16f, 0.10f); sMin = 0.70f; break;
+                    case "sandbag":     nScale = 1.40f; sMax = 0.25f; break;
+                    case "asphalt":     sMax = 0.35f; break;
+                    case "navy":        nScale = 1.15f; sMin = 0.18f; sMax = 0.62f; break;
+                    case "amber":       sMin = 0.25f; sMax = 0.70f; break;
+                }
+                map[suf] = MakeQrfPbr(MatDir, TexDir, $"Mat_HS_{suf}", $"HS_{suf}",
+                    nScale, emInt, emCol, aoMin: 0.30f, smoothnessMin: sMin, smoothnessMax: sMax);
+            }
+            string[] existingSufs = new[] { "concrete", "paving", "darkmetal", "steel", "gunmetal", "titanium", "white", "glass", "hazard", "floodlight" };
+            foreach (string suf in existingSufs)
+            {
+                var m = AssetDatabase.LoadAssetAtPath<Material>($"{MatDir}/Mat_HS_{suf}.mat");
+                if (m != null) map[suf] = m;
+            }
+            AssetDatabase.SaveAssets();
+            string fbxPath = $"{RootDir}/shared_qrf_station_rigid.fbx";
+            var mi = AssetImporter.GetAtPath(fbxPath) as ModelImporter;
+            if (mi != null)
+            {
+                mi.materialImportMode = ModelImporterMaterialImportMode.ImportStandard;
+                mi.materialLocation = ModelImporterMaterialLocation.InPrefab;
+                mi.importCameras = false;
+                mi.importLights = false;
+                mi.isReadable = true;
+                mi.globalScale = BuildingGlobalScale("shared_qrf_station_rigid");
+                mi.useFileScale = true;
+                mi.bakeAxisConversion = true;
+                foreach (var kv in map)
+                {
+                    mi.AddRemap(new AssetImporter.SourceAssetIdentifier(typeof(Material), $"shared_qrf_station_rigid_{kv.Key}"), kv.Value);
+                    mi.AddRemap(new AssetImporter.SourceAssetIdentifier(typeof(Material), kv.Key), kv.Value);
+                }
+                mi.SaveAndReimport();
+                Debug.Log($"[HGW] Imported shared_qrf_station_rigid.fbx with {map.Count} HDRP PBR material remaps.");
+            }
+            else Debug.LogError($"[HGW] Could not find ModelImporter at {fbxPath}");
         }
 
         [MenuItem("HGW/Setup Mars PBR Building & Vehicle Materials & Remaps")]
@@ -120,7 +373,7 @@ namespace GameDevTV.RTS.Editor
             // MarsVehicles removed (warped MV3D vehicles & space shuttle removed)
 
             // 1. Configure all building & vehicle textures for HDRP
-            ConfigureTextureFolder(TexDir, 1024, TextureWrapMode.Repeat);
+            ConfigureTextureFolder(TexDir, 2048, TextureWrapMode.Repeat); // HGW-430: keep 2048 source detail (was 1024)
             ConfigureTextureFolder(VehTexDir, 2048, TextureWrapMode.Clamp);
 
             Shader hdrpLit = Shader.Find("HDRP/Lit");
@@ -295,11 +548,11 @@ namespace GameDevTV.RTS.Editor
             // 2B. All 42 hard-surface building shared PBR materials (Mat_HS_<suffix>)
             string[] hsSuffixes = new[]
             {
-                "bark", "concrete", "cyan_glow", "cypress", "darkmetal", "domeglass", "emerald",
-                "floodlight", "glass", "gold", "gunmetal", "hazard", "kevlar", "leaf", "leafcard",
-                "leafdark", "leaflight", "lushgreen", "mars_rock", "moss_lichen", "paving", "pearl",
-                "poly", "poolwater", "porthole", "radiator", "radwhite", "regolith3d", "ruststeel",
-                "soil", "solar", "solar_dark", "spireglass", "steel", "strap", "timber", "titanium",
+                "amber", "amberbeacon", "asphalt", "bark", "concrete", "cyan_glow", "cypress", "darkmetal", "domeglass", "emerald",
+                "floodlight", "glass", "gold", "gunmetal", "hazard", "icearch", "kevlar", "leaf", "leafcard",
+                "leafdark", "leaflight", "ledgreen", "ledred", "lushgreen", "mars_rock", "moss_lichen", "navy", "paving", "pearl",
+                "poly", "poolwater", "porthole", "radiator", "radwhite", "regolith3d", "ruststeel", "sandbag",
+                "soil", "solar", "solar_dark", "spireglass", "steel", "strap", "timber", "tire", "titanium",
                 "travertine", "warmwin", "water", "white", "wood"
             };
 
@@ -326,6 +579,14 @@ namespace GameDevTV.RTS.Editor
                     case "warmwin":    emInt = 1.8f; emCol = new Color(1.0f, 0.76f, 0.36f); sMin = 0.60f; break;
                     case "cyan_glow":  emInt = 4.5f; emCol = new Color(0.35f, 0.88f, 1.0f); sMin = 0.70f; break;
                     case "floodlight": emInt = 5.0f; emCol = new Color(1.0f, 0.96f, 0.86f); sMin = 0.70f; break;
+                    case "amberbeacon": emInt = 14.0f; emCol = new Color(1.0f, 0.42f, 0.02f); sMin = 0.72f; break;
+                    case "ledgreen": emInt = 6.0f; emCol = new Color(0.12f, 0.98f, 0.34f); sMin = 0.70f; break;
+                    case "ledred": emInt = 6.0f; emCol = new Color(0.98f, 0.16f, 0.10f); sMin = 0.70f; break;
+                    case "sandbag": nScale = 1.40f; sMax = 0.25f; break;
+                    case "asphalt": sMax = 0.35f; break;
+                    case "navy": nScale = 1.15f; sMin = 0.18f; sMax = 0.62f; break;
+                    case "amber": sMin = 0.25f; sMax = 0.70f; break;
+                    case "icearch": nScale = 1.25f; emInt = 3.0f; emCol = new Color(1.0f, 0.78f, 0.38f); sMin = 0.25f; sMax = 0.72f; break;
                     case "glass":
                     case "spireglass":
                     case "poolwater":

@@ -404,13 +404,62 @@ namespace GameDevTV.RTS.Player
             }
         }
 
+
+        // HGW-428: in Main Game the colony act manager is archived (started == false), so its climate
+        // listener returns immediately. Re-notifying an unchanged climate value only rebuilds UI.
+        // Skip that repeat when nothing changed. If the act manager is running, always notify.
+        // During a Globe day batch, climate UI listeners are notified once at the end of the batch
+        // with the final values. Stored Supplies values still update every day.
+        public static bool DeferClimateNotify;
+        static bool pendingTemperatureNotify, pendingAtmosphereNotify, pendingWaterNotify;
+        static Owner pendingClimateOwner;
+
+        public static void FlushDeferredClimateNotify()
+        {
+            DeferClimateNotify = false;
+            var owner = pendingClimateOwner;
+            if (pendingTemperatureNotify)
+            {
+                pendingTemperatureNotify = false;
+                if (Temperature != null && Temperature.ContainsKey(owner))
+                    OnTemperatureChanged?.Invoke(owner, Temperature[owner]);
+            }
+            if (pendingAtmosphereNotify)
+            {
+                pendingAtmosphereNotify = false;
+                if (Atmosphere != null && Atmosphere.ContainsKey(owner))
+                    OnAtmosphereChanged?.Invoke(owner, Atmosphere[owner]);
+            }
+            if (pendingWaterNotify)
+            {
+                pendingWaterNotify = false;
+                if (Water != null && Water.ContainsKey(owner))
+                    OnWaterChanged?.Invoke(owner, Water[owner]);
+            }
+        }
+
+        static bool SkipUnchangedClimateNotify()
+        {
+            if (!GameDevTV.RTS.MainGame.MainGameController.IsActive) return false;
+            var acts = ColonyActManager.Instance;
+            if (acts == null) return true;
+            return !acts.ClimateListenerActive;
+        }
+
         public static void UpdateTemperature(Owner owner, float value)
         {
             if (Temperature != null && Temperature.ContainsKey(owner))
             {
                 GetTerraformingCaps(out _, out _, out _, out _, out float maxTemperature);
-                Temperature[owner] = Mathf.Min(value, maxTemperature);
-                OnTemperatureChanged?.Invoke(owner, Temperature[owner]);
+                float nextTemperature = Mathf.Min(value, maxTemperature);
+                bool sameTemperature = Temperature[owner] == nextTemperature;
+                Temperature[owner] = nextTemperature;
+                if (DeferClimateNotify && SkipUnchangedClimateNotify())
+                {
+                    if (!sameTemperature) { pendingTemperatureNotify = true; pendingClimateOwner = owner; }
+                }
+                else if (!sameTemperature || !SkipUnchangedClimateNotify())
+                    OnTemperatureChanged?.Invoke(owner, Temperature[owner]);
             }
         }
 
@@ -419,8 +468,15 @@ namespace GameDevTV.RTS.Player
             if (Atmosphere != null && Atmosphere.ContainsKey(owner))
             {
                 GetTerraformingCaps(out float maxAtmosphere, out _, out _, out _, out _);
-                Atmosphere[owner] = Mathf.Clamp(value, 0f, maxAtmosphere);
-                OnAtmosphereChanged?.Invoke(owner, Atmosphere[owner]);
+                float nextAtmosphere = Mathf.Clamp(value, 0f, maxAtmosphere);
+                bool sameAtmosphere = Atmosphere[owner] == nextAtmosphere;
+                Atmosphere[owner] = nextAtmosphere;
+                if (DeferClimateNotify && SkipUnchangedClimateNotify())
+                {
+                    if (!sameAtmosphere) { pendingAtmosphereNotify = true; pendingClimateOwner = owner; }
+                }
+                else if (!sameAtmosphere || !SkipUnchangedClimateNotify())
+                    OnAtmosphereChanged?.Invoke(owner, Atmosphere[owner]);
             }
         }
 
@@ -429,8 +485,15 @@ namespace GameDevTV.RTS.Player
             if (Water != null && Water.ContainsKey(owner))
             {
                 GetTerraformingCaps(out _, out float maxWater, out _, out _, out _);
-                Water[owner] = Mathf.Max(0f, Mathf.Min(value, maxWater));
-                OnWaterChanged?.Invoke(owner, Water[owner]);
+                float nextWater = Mathf.Max(0f, Mathf.Min(value, maxWater));
+                bool sameWater = Water[owner] == nextWater;
+                Water[owner] = nextWater;
+                if (DeferClimateNotify && SkipUnchangedClimateNotify())
+                {
+                    if (!sameWater) { pendingWaterNotify = true; pendingClimateOwner = owner; }
+                }
+                else if (!sameWater || !SkipUnchangedClimateNotify())
+                    OnWaterChanged?.Invoke(owner, Water[owner]);
             }
         }
 

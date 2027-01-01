@@ -151,6 +151,7 @@ namespace GameDevTV.RTS.MainGame
                 MainGameBuildingId.Commons => 85f,
                 MainGameBuildingId.ScienceLab => 80f,
                 MainGameBuildingId.OutdoorFarm => 80f,
+                MainGameBuildingId.Hydroponics => 70f,
                 MainGameBuildingId.Greenhouse => 75f,
                 MainGameBuildingId.Oxygen => 75f,
                 MainGameBuildingId.RegolithProcessor => 75f,
@@ -761,6 +762,7 @@ namespace GameDevTV.RTS.MainGame
             while (CurrentEra < MarsEra.LivingWorld && EraGateMet((MarsEra)((int)CurrentEra + 1)))
             {
                 CurrentEra = (MarsEra)((int)CurrentEra + 1);
+                ResetWanderingMonsterAgeBudget();
                 if (MainGameRealisticPlanetData.Enabled) StartRealisticAgeClock();
                 string note = $"Year {Year} — {MainGameEraData.EraName(CurrentEra)} begins! Architecture evolves to {MainGameEraData.ArchitectureStyle(CurrentEra)}.";
                 LastCivilizationNote = note;

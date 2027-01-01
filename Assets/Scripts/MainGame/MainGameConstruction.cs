@@ -179,6 +179,12 @@ namespace GameDevTV.RTS.MainGame
                     GameDevTV.RTS.Units.ColonyBuildingMeshLibrary.ApplyWaterPump(gameObject); // M86
                 else if (bName.IndexOf("Outdoor Farm", System.StringComparison.OrdinalIgnoreCase) >= 0)
                     GameDevTV.RTS.Units.ColonyBuildingMeshLibrary.ApplyOutdoorFarm(gameObject); // HGW-340
+                else if (bName.IndexOf("Hydroponics", System.StringComparison.OrdinalIgnoreCase) >= 0)
+                    GameDevTV.RTS.Units.ColonyBuildingMeshLibrary.ApplyHydroponics(gameObject); // HGW-423
+                else if (bName.IndexOf("QRF Station", System.StringComparison.OrdinalIgnoreCase) >= 0)
+                    GameDevTV.RTS.Units.ColonyBuildingMeshLibrary.ApplyQrfStation(gameObject); // HGW-425
+                else if (bName.IndexOf("Foundry", System.StringComparison.OrdinalIgnoreCase) >= 0)
+                    GameDevTV.RTS.Units.ColonyBuildingMeshLibrary.ApplyFoundry(gameObject); // HGW-431
             }
             ApplyHaul();
             ConstructionScaffold.Ensure(transform);
@@ -577,6 +583,12 @@ namespace GameDevTV.RTS.MainGame
                                 GameDevTV.RTS.Units.ColonyBuildingMeshLibrary.ApplyWaterPump(building.gameObject); // M86
                             else if (bName.IndexOf("Outdoor Farm", System.StringComparison.OrdinalIgnoreCase) >= 0)
                                 GameDevTV.RTS.Units.ColonyBuildingMeshLibrary.ApplyOutdoorFarm(building.gameObject); // HGW-340
+                            else if (bName.IndexOf("Hydroponics", System.StringComparison.OrdinalIgnoreCase) >= 0)
+                                GameDevTV.RTS.Units.ColonyBuildingMeshLibrary.ApplyHydroponics(building.gameObject); // HGW-423
+                            else if (bName.IndexOf("QRF Station", System.StringComparison.OrdinalIgnoreCase) >= 0)
+                                GameDevTV.RTS.Units.ColonyBuildingMeshLibrary.ApplyQrfStation(building.gameObject); // HGW-425
+                            else if (bName.IndexOf("Foundry", System.StringComparison.OrdinalIgnoreCase) >= 0)
+                                GameDevTV.RTS.Units.ColonyBuildingMeshLibrary.ApplyFoundry(building.gameObject); // HGW-431
                         }
                     }
                     finally

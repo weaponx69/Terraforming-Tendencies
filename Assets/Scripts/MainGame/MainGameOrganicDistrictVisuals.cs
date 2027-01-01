@@ -270,6 +270,16 @@ namespace GameDevTV.RTS.MainGame
                 }
 
                 if (!foundSpot) continue;
+                // HGW-419: build cluster i on plot i of the shared (camera-facing ordered) plot layout so opened districts
+                // appear exactly where their plot marker stood.
+                var layoutColony = MainGameController.Instance != null ? MainGameController.Instance.Colony : null;
+                if (layoutColony != null && TryGetPlotLayout(layoutColony, out var layoutCenters))
+                {
+                    var openPlots = layoutColony.OpenedDistrictPlotsHere;
+                    int plotIdx = (openPlots != null && i < openPlots.Count) ? openPlots[i] : i;
+                    if (plotIdx >= 0 && plotIdx < layoutCenters.Count)
+                        chosenXZ = layoutCenters[plotIdx];
+                }
                 placedCenters.Add(chosenXZ);
 
                 float yaw = Mathf.Atan2(homeWorld.x - chosenXZ.x, homeWorld.z - chosenXZ.y) * Mathf.Rad2Deg
@@ -346,6 +356,19 @@ namespace GameDevTV.RTS.MainGame
                 }
                 centers.Add(chosen);
             }
+            // HGW-419 (Brian 2026-12-30): the first perimeter plots used to land on the far side of the hub, at the top of the
+            // default camp view under the HUD, and the near side of the ring is behind the camera. Keep the same spots, but
+            // number them so plot 0, 1, 2... start on the left and right flanks, which sit in the open view below the HUD.
+            var ordered = new List<Vector2>(centers);
+            float flankZ = homeWorld.z - 48f;
+            ordered.Sort((a, b) =>
+            {
+                float sa = Mathf.Abs(a.y - flankZ) - 0.12f * Mathf.Abs(a.x - homeWorld.x);
+                float sb = Mathf.Abs(b.y - flankZ) - 0.12f * Mathf.Abs(b.x - homeWorld.x);
+                return sa.CompareTo(sb);
+            });
+            centers.Clear();
+            centers.AddRange(ordered);
             return true;
         }
 

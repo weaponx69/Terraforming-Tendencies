@@ -80,6 +80,13 @@ namespace GameDevTV.RTS.MainGame
         SoilTreatment = 39,
         /// <summary>Retired in HGW-409 stage 11; the slot stays so older saves load.</summary>
         SolarSails = 40,
+        // HGW-421 (Brian 2026-12-30): 3-tier Medical Tech progression across Ages I-III. Appended so saved ints never shift.
+        /// <summary>Age I Medical Tech: Radiation Triage & Field Medbay (-35% sickness duration, -40% cosmic-ray dose, reduced outbreak spread).</summary>
+        RadiationTriage = 41,
+        /// <summary>Age II Medical Tech: Automated Trauma Clinics (-60% sickness duration, -70% cosmic-ray dose, automatic clinic recovery).</summary>
+        AutomatedTraumaClinics = 42,
+        /// <summary>Age III Medical Tech: Gene & Nanomedicine (prevents major outbreaks, 90% radiation/disaster resilience, rapid auto-heal).</summary>
+        GeneNanomedicine = 43,
     }
 
     /// <summary>PK 26 tiers, in tree order.</summary>
@@ -188,8 +195,7 @@ namespace GameDevTV.RTS.MainGame
                 AnyOf = new[] { MainGameResearchId.WaterRecycling }, What = "Algae vats for food",
                 Planned = "Needs a new algae vat building (and its water feed from Water Recycling); food is already local from greenhouses and hydro racks." },
             new() { Id = MainGameResearchId.SteelAndGlass, Name = "Steel and Glass", Tier = MainGameTechTier.Isru, Points = 10, NeedsLab = true,
-                AnyOf = new[] { MainGameResearchId.IronFromRegolith }, What = "Steel and glass from local iron and silica",
-                Planned = "No consumer: nothing in the game uses steel or glass yet." },
+                AnyOf = new[] { MainGameResearchId.IronFromRegolith }, What = "Steel and glass from local iron and silica: unlocks Foundry steel printing tier" },
             new() { Id = MainGameResearchId.LocalSolarPanels, Name = "Local Solar Panels", Tier = MainGameTechTier.Isru, Points = 10, NeedsLab = true,
                 AnyOf = new[] { MainGameResearchId.SteelAndGlass }, What = "Make solar panels on Mars",
                 Planned = "No producer: needs Steel and Glass first (and landed panels already count as local power gear)." },
@@ -243,6 +249,15 @@ namespace GameDevTV.RTS.MainGame
             new() { Id = MainGameResearchId.OutdoorCrops, Name = "Outdoor Crops", Tier = MainGameTechTier.Terraforming, Points = 10, NeedsLab = true,
                 AnyOf = new[] { MainGameResearchId.MicrobeSeeding },
                 What = "Seed plants project (outdoor plant cover and faster oxygen rise)" },
+            new() { Id = MainGameResearchId.RadiationTriage, Name = "Radiation Triage & Field Medbay", Tier = MainGameTechTier.Colony, Points = 6, NeedsLab = true,
+                AnyOf = new[] { MainGameResearchId.ScienceLab },
+                What = "Cuts sickness duration 35%, slows cosmic-ray dose 40%, reduces outbreak spread" },
+            new() { Id = MainGameResearchId.AutomatedTraumaClinics, Name = "Automated Trauma Clinics", Tier = MainGameTechTier.Colony, Points = 10, NeedsLab = true,
+                AnyOf = new[] { MainGameResearchId.RadiationTriage },
+                What = "Cuts sickness duration 60%, slows cosmic-ray dose 70%, auto-recovers sick crew in clinics" },
+            new() { Id = MainGameResearchId.GeneNanomedicine, Name = "Gene & Nanomedicine", Tier = MainGameTechTier.Colony, Points = 14, NeedsLab = true,
+                AnyOf = new[] { MainGameResearchId.AutomatedTraumaClinics },
+                What = "Prevents major colony outbreaks, 90% radiation & disaster resilience, rapid auto-heal" },
             new() { Id = MainGameResearchId.MarsBornTraining, Name = "Mars-Born Training", Tier = MainGameTechTier.Colony, Points = 10, NeedsLab = true,
                 AnyOf = new[] { MainGameResearchId.ScienceLab }, What = "Train Mars-born colonists",
                 Planned = "No producer: the game has no Mars-born colonists (no births) yet." },
@@ -306,13 +321,15 @@ namespace GameDevTV.RTS.MainGame
         public static MarsEra RequiredAge(MainGameResearchId id) => id switch
         {
             // Age II · Industrial Outposts
-            MainGameResearchId.Hopper => MarsEra.IndustrialOutposts,
+            MainGameResearchId.Hopper => MarsEra.FrontierLanding, // Brian 2026-12-30: Hopper researchable in Age I (faster polar upgrade)
             MainGameResearchId.SinteredRoads => MarsEra.IndustrialOutposts,
             MainGameResearchId.ColonyReactor => MarsEra.IndustrialOutposts,
             MainGameResearchId.PrintedParts => MarsEra.IndustrialOutposts,
             MainGameResearchId.GroundSurvey => MarsEra.IndustrialOutposts,
             MainGameResearchId.WaterRecycling => MarsEra.IndustrialOutposts,
+            MainGameResearchId.AutomatedTraumaClinics => MarsEra.IndustrialOutposts,
             // Age III · Atmospheric Dawn
+            MainGameResearchId.GeneNanomedicine => MarsEra.AtmosphericDawn,
             MainGameResearchId.MarsRail => MarsEra.AtmosphericDawn,
             // HGW-409 stage 11 (Brian 2026-12-29): warming and seeding both open in Age I.
             MainGameResearchId.NanorodAerosols => MainGameRealisticPlanetData.Enabled ? MarsEra.FrontierLanding : MarsEra.AtmosphericDawn,
@@ -614,5 +631,60 @@ namespace GameDevTV.RTS.MainGame
         /// <summary>Part C: suit-hours the Survey Team carries per sortie (Extended Survey: +25%).</summary>
         public float EvaSuitHours() =>
             MainGameData.SurveyEvaSuitHours * (IsUnlocked(MainGameResearchId.ExtendedSurvey) ? 1.25f : 1f);
+    }
+
+    public sealed partial class MainGameColony
+    {
+        /// <summary>HGW-421: Current unlocked Medical Tech tier (0 = none, 1 = Radiation Triage, 2 = Automated Trauma Clinics, 3 = Gene & Nanomedicine).</summary>
+        public int MedicalTechTier()
+        {
+            if (Research == null) return 0;
+            if (Research.IsUnlocked(MainGameResearchId.GeneNanomedicine)) return 3;
+            if (Research.IsUnlocked(MainGameResearchId.AutomatedTraumaClinics)) return 2;
+            if (Research.IsUnlocked(MainGameResearchId.RadiationTriage)) return 1;
+            return 0;
+        }
+
+        /// <summary>Multiplier on newly assigned sickness duration (1.0 -> 0.65 -> 0.40 -> 0.20).</summary>
+        public float MedicalSicknessDurationMultiplier() => MedicalTechTier() switch
+        {
+            3 => 0.20f,
+            2 => 0.40f,
+            1 => 0.65f,
+            _ => 1.00f
+        };
+
+        /// <summary>Multiplier on cosmic-ray dose accumulation rate (1.0 -> 0.60 -> 0.30 -> 0.10).</summary>
+        public float MedicalCosmicDoseMultiplier() => MedicalTechTier() switch
+        {
+            3 => 0.10f,
+            2 => 0.30f,
+            1 => 0.60f,
+            _ => 1.00f
+        };
+
+        /// <summary>True once Gene & Nanomedicine is unlocked — prevents major colony-wide outbreaks.</summary>
+        public bool MedicalPreventsMajorOutbreaks => MedicalTechTier() >= 3;
+
+        /// <summary>Applies Medical Tech sickness duration reduction (always at least 1 cycle).</summary>
+        public int ApplyMedicalSicknessDuration(int baseCycles) =>
+            System.Math.Max(1, (int)System.Math.Ceiling(System.Math.Max(1, baseCycles) * MedicalSicknessDurationMultiplier()));
+
+        /// <summary>Extra automatic clinic recovery cycles per tick from Tier 2/3 Medical Tech.</summary>
+        public int MedicalAutoHealBonusCycles() => MedicalTechTier() switch
+        {
+            3 => 2,
+            2 => 1,
+            _ => 0
+        };
+
+        /// <summary>Short player-facing summary of current medical tech resilience.</summary>
+        public string MedicalTechSummaryLine() => MedicalTechTier() switch
+        {
+            3 => "Medical Tech III (Gene & Nanomedicine): 90% radiation resilience, outbreak immunity, rapid auto-heal",
+            2 => "Medical Tech II (Automated Trauma Clinics): -70% cosmic dose, -60% sickness duration, clinic auto-recovery",
+            1 => "Medical Tech I (Radiation Triage & Field Medbay): -40% cosmic dose, -35% sickness duration",
+            _ => "Medical Tech: Base lander medkit (research Radiation Triage in Science Lab to slow cosmic sickness)"
+        };
     }
 }

@@ -102,7 +102,7 @@ namespace GameDevTV.RTS.MainGame
                 return $"Need {MainGamePlanetData.CampMaterialsCost} Materials (have {mats})";
             if (why.Contains("rations to pack"))
                 return $"Need {MainGamePlanetData.CampRationsPacked} rations (have {AvailableRations})";
-            var v = VehicleFor(index);
+            var v = TripVehicle(index);
             if (!HasVehicle(v) && why.Contains(VehicleName(v)))
             {
                 string n = VehicleName(v);
@@ -124,7 +124,7 @@ namespace GameDevTV.RTS.MainGame
               .Append(MainGamePlanetData.CampRationsPacked).Append(" rations to pack (you have ").Append(AvailableRations).Append(").</color>");
             if (mats < MainGamePlanetData.CampMaterialsCost || GetStock(MainGameResourceId.Iron) < MainGameMobilityData.RoverIronCost)
                 sb.Append("\n<size=90%>").Append(MaterialsHowToLine()).Append("</size>");
-            var v = VehicleFor(index);
+            var v = TripVehicle(index);
             if (!HasVehicle(v))
                 sb.Append("\n<size=90%>").Append(VehicleResearchHowTo(v)).Append("</size>");
             return sb.ToString();

@@ -118,6 +118,7 @@ namespace GameDevTV.RTS.UI
 
         // HGW-398: XCOM 2 Geoscape time progression, "?" anomaly / "!" timed opportunity scanning & auto-pause event banner
         bool geoscapeScanning;
+        bool wasGeoscapeScanning;
         int geoscapeSpeedIdx = 1; // 0 = 1x (8 d/s), 1 = 5x (40 d/s), 2 = 20x (160 d/s)
         static readonly float[] GeoscapeDaysPerSec = { 8f, 40f, 160f };
         static readonly float[] GeoscapeSpeedMults = { 1f, 5f, 20f };
@@ -204,6 +205,24 @@ namespace GameDevTV.RTS.UI
             ui.Show();
         }
 
+        /// <summary>HGW-423: Open the Globe and immediately focus/select a specific anomaly or counter-mission pin.</summary>
+        public static void OpenAtAnomaly(string anomalyId)
+        {
+            Open();
+            var ui = Instance;
+            var c = Colony;
+            if (ui == null || c == null || string.IsNullOrEmpty(anomalyId)) return;
+            var a = c.FindGlobeAnomaly(anomalyId);
+            if (a == null) return;
+            ui.selectedAnomalyId = a.id;
+            if (a.sectorIndex >= 0 && a.sectorIndex < c.PlanetSectors.Count)
+            {
+                ui.Select(a.sectorIndex);
+                ui.marsGlobe?.FocusSector(a.sectorIndex, true);
+            }
+            ui.RefreshCleanNote();
+        }
+
         /// <summary>Open the map on one sector, optionally with a note (bot playthrough shots).</summary>
         public static void OpenAt(int index, string note = null)
         {
@@ -226,6 +245,7 @@ namespace GameDevTV.RTS.UI
         /// <summary>HGW-407 pass 4: the Globe time bar steps aside while a decision card is open.</summary>
         void LateUpdate()
         {
+            FitCleanProjectsPanel();
             if (geoscapeBar == null) return;
             if (geoscapeBarGroup == null)
             {
@@ -254,8 +274,7 @@ namespace GameDevTV.RTS.UI
                 || (MainGameHUD.Instance != null && MainGameHUD.Instance.BriefingBlocksClicks) || MainGameMilestoneCutsceneUI.IsOpen)) canOpen = false;
             if (clean && WantsLegacy()) { EnsureLegacyForBot(); return; }
             bool showOpen = canOpen && !IsShowing;
-            // HGW-408: OPEN GLOBE (M) on the clock bar is the one way in; this fallback only shows without it.
-            if (showOpen && clean && MainGameHUD.Instance != null && MainGameHUD.Instance.GuideAdvanceTimeOnGlobeRect != null) showOpen = false;
+            // HGW-423: bottom timeline bar was removed in HGW-413, so always keep the bottom-right OPEN GLOBE (M) button visible at every camp.
             if (openButton != null && openButton.activeSelf != showOpen)
                 openButton.SetActive(showOpen);
 
@@ -301,8 +320,8 @@ namespace GameDevTV.RTS.UI
             }
             if (canOpen && openLabel != null)
             {
-                string nm = clean ? "Globe" : "Planet Map";
-                string want = c.ActiveCampIndex == 0 ? nm : nm + " · " + c.ActiveCamp.Def.Name;
+                string nm = clean ? "OPEN GLOBE (M)" : "Planet Map";
+                string want = clean ? nm : (c.ActiveCampIndex == 0 ? nm : nm + " · " + c.ActiveCamp.Def.Name);
                 if (openLabel.text != want) openLabel.text = want;
             }
         }
@@ -358,6 +377,7 @@ namespace GameDevTV.RTS.UI
             if (!IsShowing) return;
             HideRegionView();
             if (prologueMode) { ClosePrologue(); return; }
+            if (geoscapeScanning) FlushOwedGeoscapeDays();
             geoscapeScanning = false;
             if (winPanel != null && winPanel.activeSelf) { winPanel.SetActive(false); if (winToggleLabel != null) winToggleLabel.text = "How to win"; }
             if (chroniclePanel != null && chroniclePanel.activeSelf) { chroniclePanel.SetActive(false); if (chronicleToggleLabel != null) chronicleToggleLabel.text = "Chronicle"; }
@@ -382,6 +402,7 @@ namespace GameDevTV.RTS.UI
                 regionsTab.gameObject.SetActive(true); moreTab.gameObject.SetActive(true);
             }
             HideRegionView();
+            if (geoscapeScanning) FlushOwedGeoscapeDays();
             geoscapeScanning = false;
             activeGeoscapeEvent = default;
             bannerScanContext = false;
@@ -389,6 +410,7 @@ namespace GameDevTV.RTS.UI
             heldClock = false;
             selected = -1;
             if (panel != null) panel.SetActive(false);
+            MainGameConnectPowerVisuals.FlushDeferredCableVisuals(MainGameController.Instance);
         }
 
         /// <summary>
@@ -685,10 +707,10 @@ namespace GameDevTV.RTS.UI
                     : s.TravelShiftsLeft > 0 ? $"ON THE WAY · {(s.TravelShiftsLeft) * 7} day{((s.TravelShiftsLeft) * 7 == 1 ? "" : "s")}"
                     : rivalClaimed ? "Locked by Helios · contest to claim"
                     : rivalPct >= 1f ? (c.WhyCannotFoundCamp(i).StartsWith("Too far") ? "Too far"
-                        : !c.HasVehicle(MainGameColony.VehicleFor(i)) ? $"Needs {MainGameColony.VehicleName(MainGameColony.VehicleFor(i))}"
+                        : !c.HasVehicle(c.TripVehicle(i)) ? $"Needs {MainGameColony.VehicleName(c.TripVehicle(i))}"
                         : "Contest or found")
                     : c.WhyCannotFoundCamp(i).StartsWith("Too far") ? "Unexplored · too far"
-                    : !c.HasVehicle(MainGameColony.VehicleFor(i)) ? $"Needs {MainGameColony.VehicleName(MainGameColony.VehicleFor(i))}"
+                    : !c.HasVehicle(c.TripVehicle(i)) ? $"Needs {MainGameColony.VehicleName(c.TripVehicle(i))}"
                     : "Can found";
                 string urbanTag = s.Founded && (s.SettlementPopulation >= 100 || s.CivicDistricts > 0)
                     ? $" · <color=#FFD67A>{MainGameEraData.FormatPopulation(s.SettlementPopulation)} pop{(s.CivicDistricts > 0 ? $" · {s.CivicDistricts} dist" : "")}</color>"
@@ -765,7 +787,7 @@ namespace GameDevTV.RTS.UI
                 c.TripFuel(selected, false, out int tch4, out int to2);
                 int ts = c.TravelShifts(selected);
                 info += $"Found a camp here: costs {MainGameColony.CampCostText}, taken from the camp you are at. "
-                    + $"Trip by {MainGameColony.VehicleName(MainGameColony.VehicleFor(selected))}: {tch4} methane + {to2} oxygen fuel, {(ts) * 7} day{((ts) * 7 == 1 ? "" : "s")} on the way.";
+                    + $"Trip by {MainGameColony.VehicleName(c.TripVehicle(selected))}: {tch4} methane + {to2} oxygen fuel, {(ts) * 7} day{((ts) * 7 == 1 ? "" : "s")} on the way.";
                 string tripRisk = c.TripRiskText(selected, false);
                 if (tripRisk.Length > 0) info += $" <color=#FF9A5A>{tripRisk}</color>";
                 float selRival = c.RivalClaimProgress(selected);
@@ -1072,7 +1094,11 @@ namespace GameDevTV.RTS.UI
                     string boxStep = MainGameObjectiveBoxUI.ShownNextStepOnGlobe(c);
                     if (!string.IsNullOrEmpty(boxStep)) next = boxStep;
                 }
-                projectsHeader.text = MainGameUiText.SanitizeForTmp($"<b>Next goal:</b> {next}\n<size=85%>Materials here: {c.GetStock(MainGameResourceId.Minerals)}</size>");
+                projectsHeader.text = MainGameUiText.SanitizeForTmp(c.TerraformChapterActive
+                    ? $"<b>Next goal:</b> {next}"
+                    : $"<b>Next goal:</b> {next}\n<size=85%>Materials here: {c.GetStock(MainGameResourceId.Minerals)}</size>");
+                if (cleanProjectsMaterials != null)
+                    cleanProjectsMaterials.text = MainGameUiText.SanitizeForTmp($"Materials here: {c.GetStock(MainGameResourceId.Minerals)}");
             }
             RefreshLongSkipLabels();
             bool canSkip = c.CanTimeSkip(out _);
@@ -1168,11 +1194,16 @@ namespace GameDevTV.RTS.UI
                 var rt = (RectTransform)projectButtons[i].button.transform;
                 if (i == (int)MainGamePlanetProject.SolarSailFleet) { rt.gameObject.SetActive(false); continue; }
                 float textW = rt.sizeDelta.x - 12f;
+                if (clean)
+                {
+                    label.lineSpacing = 3f;
+                    label.paragraphSpacing = 4f;
+                }
                 float pref = label.GetPreferredValues(label.text, textW, 0f).y;
-                float h = Mathf.Max(58f, Mathf.Ceil(pref) + 10f);
+                float h = Mathf.Max(58f, Mathf.Ceil(pref) + (clean ? 16f : 10f));
                 rt.sizeDelta = new Vector2(rt.sizeDelta.x, h);
                 rt.anchoredPosition = new Vector2(0f, -y);
-                y += h + 4f;
+                y += h + (clean ? 8f : 4f);
             }
             projectsContent.sizeDelta = new Vector2(0f, Mathf.Max(0f, y - 4f));
         }
@@ -1217,9 +1248,32 @@ namespace GameDevTV.RTS.UI
                 MainGameHUD.Instance?.ShowNote(new List<string> { "Select the Greenhouse-Gas Factory card in your hand to place it on the colony map." });
                 return;
             }
-            c.TryStartProject(proj, new List<string>());
-            noteText.text = MainGameUiText.SanitizeForTmp(c.LastPlanetNote);
+            bool started = c.TryStartProject(proj, new List<string>());
+            bool beat4Handoff = false;
+            if (started)
+            {
+                c.OnPrologueProjectStarted(proj);
+                if (proj == MainGamePlanetProject.NanorodLoft && clean && c.WantsPrologueBeat4AdvanceTime)
+                {
+                    if (drawer == 1) drawer = 0;
+                    beat4Handoff = true;
+                }
+            }
+            noteText.text = beat4Handoff ? "" : MainGameUiText.SanitizeForTmp(c.LastPlanetNote);
             MainGameHUD.Instance?.Refresh(c);
+            Refresh();
+        }
+
+        void RunMissionAdvance()
+        {
+            var c = Colony;
+            if (c == null) return;
+            if (MainGameLongStepData.Enabled) geoscapeScanning = false;
+            bool ok = c.AdvanceToNextMissionEvent(out string summary);
+            MainGameHUD.Instance?.ShowNote(new List<string> { summary });
+            if (c.ContractCancelled) MainGameController.Instance?.TryTriggerMainGameContractGameOver();
+            if (ok) MainGameTimeLapse.RecordPlay();
+            if (clean) noteText.text = MainGameUiText.SanitizeForTmp(summary ?? "");
             Refresh();
         }
 
@@ -1228,7 +1282,7 @@ namespace GameDevTV.RTS.UI
             var c = Colony;
             if (c == null) return;
             if (MainGameLongStepData.Enabled) geoscapeScanning = false;
-            bool ok = nextEvent ? c.TrySkipToNextEvent(out string summary) : c.TryAdvanceTimeSkip(years, out summary);
+            bool ok = nextEvent ? c.AdvanceToNextMissionEvent(out string summary) : c.TryAdvanceTimeSkip(years, out summary);
             MainGameHUD.Instance?.ShowNote(new List<string> { summary });
             if (c.ContractCancelled) MainGameController.Instance?.TryTriggerMainGameContractGameOver();
             if (ok) MainGameTimeLapse.RecordPlay();
@@ -1579,12 +1633,10 @@ namespace GameDevTV.RTS.UI
             // 2026-12-19 UI fix: 15 projects squeezed into ~40 px rows shrank the text to ~8 px and ran lines together.
             // Rows are now tall enough for readable text, and the list scrolls (mouse wheel or drag) inside a masked viewport.
             // Real multi-year Time Skip bar right above the Projects list (replaces old fake completion skips).
+            // HGW-414: XCOM 2-style Mission-Driven Time Progression (replaces arbitrary manual year-skip buttons).
             var skipSpecs = new (string label, float yrs, bool nextEvent, float x, float w)[]
             {
-                ("+1 Yr", 1f, false, -210f, 110f),
-                ("+5 Yr", 5f, false, -90f, 110f),
-                ("+10 Yr", 10f, false, 30f, 115f),
-                ("Next Event", 0f, true, 185f, 175f),
+                ("Next Mission Event", 0f, true, 0f, 590f),
             };
             mapTimeSkipButtons.Clear();
             if (MainGameLongStepData.Enabled) { BuildLongSkipButtons(pbox.transform); skipSpecs = new (string label, float yrs, bool nextEvent, float x, float w)[0]; }
@@ -2025,13 +2077,9 @@ namespace GameDevTV.RTS.UI
             var research = c.Research;
             stepBuildVehicle = MainGameVehicle.None;
 
-            // Hopper path: rover already built, but the selected (or a polar) sector needs the hopper.
-            bool polarSel = selected >= 0 && selected < c.PlanetSectors.Count && MainGameColony.VehicleFor(selected) == MainGameVehicle.Hopper;
-            if (c.HasRover && !c.HasHopper && polarSel)
-            {
-                RefreshHopperStep(c);
-                return;
-            }
+            // Brian 2026-12-30: selecting a polar sector while the colony has a Pressurized Rover and no Hopper
+            // used to replace the rover banner with the Hopper build checklist, so there was no option to send the rover.
+            // Keep the rover option; the Hopper stays the faster upgrade once researched and built.
 
             if (c.HasRover)
             {
@@ -2040,16 +2088,22 @@ namespace GameDevTV.RTS.UI
                 foreach (var a in stepArrows) a.gameObject.SetActive(false);
                 int fs = FuelSector(c, MainGameVehicle.PressurizedRover);
                 string fuel = fs >= 0 ? "   Fuel per trip: " + FuelChip(c, fs, false) : "";
-                stepAction = 0;
-                stepActionButton.gameObject.SetActive(true);
-                stepActionButton.interactable = false;
                 var rt = stepActionButton.GetComponent<RectTransform>();
                 rt.sizeDelta = new Vector2(1128f, 50f);
                 rt.anchoredPosition = Vector2.zero;
+                if (!c.HasHopper && research != null && research.IsUnlocked(MainGameResearchId.Hopper))
+                {
+                    // HGW-420: keep Hopper buildable via roverBtn / stepActionButton once researched,
+                    // while still letting the player send the Pressurized Rover to any sector (including polar caps).
+                    SetBuildAction(c, MainGameVehicle.Hopper);
+                    return;
+                }
+                stepAction = 0;
+                stepActionButton.gameObject.SetActive(true);
+                stepActionButton.interactable = false;
                 stepActionBg.color = ActionReady;
                 string hop = c.HasHopper ? "   Hopper ready (polar caps)"
-                    : research != null && research.IsUnlocked(MainGameResearchId.Hopper) ? "   Hopper researched: pick a polar cap to build it"
-                    : "   Polar caps need the Hopper (pick one to see)";
+                    : "   Polar caps: send the Pressurized Rover (slower), or research Hopper for fast hops";
                 string flat = c.HasFlatbed ? "   Flatbed ready (0-fuel supply)" : "";
                 stepActionLabel.text = MainGameUiText.SanitizeForTmp($"<color=#8CFFA0>[OK]</color> <b>ROVER READY</b>  -  Click a neighboring sector, then Found camp here{fuel}{flat}{hop}");
                 return;
@@ -2224,6 +2278,8 @@ namespace GameDevTV.RTS.UI
             projectsContent.anchoredPosition = new Vector2(projectsContent.anchoredPosition.x, Mathf.Clamp(-rt.anchoredPosition.y, 0f, max));
         }
 
+        public bool IsProjectsDrawerOpen => !clean || drawer == 1;
+
         public RectTransform GuideProjectTarget(MainGamePlanetProject p)
         {
             if (!IsShowing) return null;
@@ -2231,7 +2287,22 @@ namespace GameDevTV.RTS.UI
             int i = (int)p;
             if (i < 0 || i >= projectButtons.Count) return null;
             var b = projectButtons[i].button;
-            return b != null && b.gameObject.activeInHierarchy ? (RectTransform)b.transform : null;
+            if (b == null || !b.gameObject.activeInHierarchy) return null;
+            if (projectsContent != null)
+            {
+                var rt = (RectTransform)b.transform;
+                var vp = projectsContent.parent as RectTransform;
+                float vh = vp != null ? vp.rect.height : ProjectsViewportH;
+                float top = -rt.anchoredPosition.y - rt.rect.height * 0.5f;
+                float bot = -rt.anchoredPosition.y + rt.rect.height * 0.5f;
+                float cur = projectsContent.anchoredPosition.y;
+                if (top < cur + 8f || bot > cur + vh - 8f)
+                {
+                    float max = Mathf.Max(0f, projectsContent.rect.height - vh);
+                    projectsContent.anchoredPosition = new Vector2(projectsContent.anchoredPosition.x, Mathf.Clamp(top - 16f, 0f, max));
+                }
+            }
+            return (RectTransform)b.transform;
         }
         /// <summary>HGW-400: Geoscape SCAN ANOMALY / ADVANCE TIME button on the 3D globe bar.</summary>
         public RectTransform GuideGeoscapeActionButton =>
@@ -2452,14 +2523,33 @@ namespace GameDevTV.RTS.UI
             if (eventBanner != null) eventBanner.SetActive(false);
             var selA = c.FindGlobeAnomaly(selectedAnomalyId);
             if (selA != null && !selA.completed && !selA.expired)
+            {
+                // HGW-424: Open non-combat XCOM-style Crew Select modal before any Globe mission launches.
+                if (c.FindActiveDeploymentForMission(selA.id) == null)
+                {
+                    MainGameCrewDeployUI.OpenForMission(c, selA, transform, () =>
+                    {
+                        c.BeginMissionAdvanceLeg();
+                        geoscapeScanning = true;
+                        c.OnPrologueAdvanceTimePressed();
+                        RefreshGeoscapeUi(c);
+                    });
+                    return;
+                }
                 c.SetActiveGlobeScan(selA.id);
+            }
+            c.BeginMissionAdvanceLeg();
             geoscapeScanning = true;
+            c.OnPrologueAdvanceTimePressed();
             RefreshGeoscapeUi(c);
         }
 
         public void PauseGeoscapeScan()
         {
             if (prologueMode) { PausePrologueTime(); return; }
+            // Stop on this click. Days already credited but not yet simulated stay owed
+            // and continue under the frame budget after unpause. They are not simulated
+            // on the pause click, and they are not dropped.
             geoscapeScanning = false;
             RefreshGeoscapeUi(Colony);
         }
@@ -2483,6 +2573,100 @@ namespace GameDevTV.RTS.UI
             else StartGeoscapeScan();
         }
 
+        /// <summary>Top clock pill while the Globe is open: pause a running advance, or resume it in one click.
+        /// An auto-pause banner is resumed the same way its Keep Advancing button does, so the pill never ignores the click.</summary>
+        public void TogglePauseFromTopPill()
+        {
+            if (prologueMode)
+            {
+                if (geoscapeScanning) PausePrologueTime();
+                else StartPrologueTime();
+                return;
+            }
+            if (geoscapeScanning) { PauseGeoscapeScan(); return; }
+            if (EventBannerVisible)
+            {
+                OnEventResumeAction();
+                return;
+            }
+            StartGeoscapeScan();
+        }
+
+        // ── HGW-425: QRF one-click dispatch ──
+        string qrfCardTeamId = "";
+
+        /// <summary>Ready QRF team that can answer this pin right now (null if none).</summary>
+        MainGameQrfTeamSave QrfTeamForPin(MainGameColony c, MainGameGlobeAnomalySave a)
+        {
+            qrfCardTeamId = "";
+            if (prologueMode || c == null || a == null || a.completed || a.expired) return null;
+            if (c.FindActiveDeploymentForMission(a.id) != null) return null;
+            if (geoscapeScanning && c.ActiveGlobeScanId == a.id) return null;
+            var team = c.FindNearestReadyQrf(a, out _);
+            if (team != null) qrfCardTeamId = team.teamId;
+            return team;
+        }
+
+        string QrfPinLabel(MainGameColony c, MainGameGlobeAnomalySave a, MainGameQrfTeamSave team)
+        {
+            var prev = c.ComputeQrfOddsPreview(team, a);
+            return $"DISPATCH {team.name.ToUpperInvariant()}  -  {MainGameAgeEventData.Short(prev.TravelDaysOneWay)}  -  {prev.TotalOddsPct}%";
+        }
+
+        /// <summary>After a one-click QRF dispatch, run Globe time so the team travels at game speed.</summary>
+        public void QrfAfterDispatch(string missionId)
+        {
+            var c = Colony;
+            if (c == null) return;
+            if (eventBanner != null) eventBanner.SetActive(false);
+            activeGeoscapeEvent = default;
+            if (!string.IsNullOrEmpty(missionId)) selectedAnomalyId = missionId;
+            c.BeginMissionAdvanceLeg();
+            geoscapeScanning = true;
+            c.OnPrologueAdvanceTimePressed();
+            Refresh();
+            RefreshGeoscapeUi(c);
+        }
+
+        string QrfAlertMissionId(MainGameColony c)
+        {
+            if (c == null) return "";
+            if (eventBanner != null && eventBanner.activeSelf)
+            {
+                if (activeGeoscapeEvent.ActionLabel == "View Opportunity" && !string.IsNullOrEmpty(c.OpportunityAlertId))
+                    return c.OpportunityAlertId;
+                foreach (var a in c.GlobeAnomalies)
+                    if (a != null && !a.completed && !a.expired && a.name == activeGeoscapeEvent.Title) return a.id;
+                return "";
+            }
+            if (geoscapeToast != null && geoscapeToast.activeSelf && geoscapeToastText != null)
+            {
+                foreach (var a in c.GlobeAnomalies)
+                    if (a != null && !a.completed && !a.expired && a.name == geoscapeToastText.text) return a.id;
+            }
+            return "";
+        }
+
+        void RefreshQrfUi(MainGameColony c, MainGameGlobeAnomalySave selA)
+        {
+            if (c == null) return;
+            MainGameQrfUI.RefreshHud(c);
+            // Globe pin card: the primary action becomes DISPATCH QRF when a Ready team fits.
+            var team = QrfTeamForPin(c, selA);
+            if (team != null && anomalyCard != null && anomalyCard.activeSelf)
+            {
+                anomalyActionBtnLabel.text = MainGameUiText.SanitizeForTmp(QrfPinLabel(c, selA, team));
+                anomalyActionBtnImg.color = new Color(0.95f, 0.42f, 0.16f, 1f);
+            }
+            // Globe alert (event banner or opportunity toast): offer DISPATCH QRF beneath it.
+            GameObject alertEl = null;
+            bool alertVisible = false;
+            if (eventBanner != null && eventBanner.activeSelf) { alertEl = eventBanner; alertVisible = true; }
+            else if (geoscapeToast != null) { alertEl = geoscapeToast; alertVisible = geoscapeToast.activeSelf; }
+            string alertMission = alertVisible ? QrfAlertMissionId(c) : "";
+            MainGameQrfUI.UpdateAlertDispatch(c, alertEl, alertVisible && IsShowing, alertMission);
+        }
+
         void OnAnomalyCardAction()
         {
             if (prologueMode) { ToggleGeoscapeScan(); return; }
@@ -2490,6 +2674,11 @@ namespace GameDevTV.RTS.UI
             if (c == null) return;
             var a = c.FindGlobeAnomaly(selectedAnomalyId);
             if (a == null) return;
+            if (!a.completed && !string.IsNullOrEmpty(qrfCardTeamId) && QrfTeamForPin(c, a) != null)
+            {
+                if (c.DispatchQrf(qrfCardTeamId, a.id, out string qrfErr)) { QrfAfterDispatch(a.id); return; }
+                noteText.text = MainGameUiText.SanitizeForTmp(qrfErr);
+            }
             if (a.completed)
             {
                 if (MainGameRegionScan.IsRegionScan(a) && a.sectorIndex == c.ActiveCampIndex) { Close(); return; }
@@ -2574,11 +2763,64 @@ namespace GameDevTV.RTS.UI
             if (prologueMode && eventResumeBtnLabel != null) eventResumeBtnLabel.text = "Keep Advancing";
         }
 
+        float geoscapeOwedDays;
+        const double GeoscapeFrameBudgetMs = 16.0;
+
+        /// <summary>Finish days already credited to this scan so a pause does not drop simulated time.</summary>
+        void FlushOwedGeoscapeDays()
+        {
+            var c = Colony;
+            if (c == null || geoscapeOwedDays <= 1e-5f || LongSpeedOn) { geoscapeOwedDays = 0f; return; }
+            float owed = geoscapeOwedDays;
+            geoscapeOwedDays = 0f;
+            string scanBefore = c.ActiveGlobeScanId ?? "";
+            if (!string.IsNullOrEmpty(scanBefore)) lastRunningScanId = scanBefore;
+            int scramsBefore = c.ScramsAwaitingRestartCount();
+            bool labBefore = c.ScienceLabCount > 0 || c.CountStanding(MainGameBuildingId.ScienceLab) > 0;
+            var researchBefore = MainGameGuidance.AgeOneResearchStep(c);
+            var missionBefore = c.CriticalMission != null ? c.CriticalNextStep() : default;
+            bool ok = c.AdvanceGeoscapeDays(owed, out var evt);
+            DrainGeoscapeToasts(c);
+            if (ok && !evt.HasEvent)
+            {
+                if (c.ScramsAwaitingRestartCount() > scramsBefore)
+                    evt = new MainGameGeoscapeEvent { Kind = MainGameGeoscapeEventKind.CampCrisis, Header = "REACTOR SCRAMMED",
+                        Title = MainGameColony.BuildingDisplayName(c.Board.At(c.ScramAwaitingRestart())) + " shut down",
+                        Detail = "Choose Restart Reactor in the Objective Box to bring its power back.", SectorIndex = c.ActiveCampIndex, ActionLabel = "Return to Camp" };
+                else if (!labBefore && c.CurrentEra == MarsEra.FrontierLanding && (c.ScienceLabCount > 0 || c.CountStanding(MainGameBuildingId.ScienceLab) > 0))
+                    evt = new MainGameGeoscapeEvent { Kind = MainGameGeoscapeEventKind.ProjectComplete, Header = "BUILD COMPLETE",
+                        Title = "Science Lab finished", Detail = "Return to camp to start research.", SectorIndex = c.ActiveCampIndex, ActionLabel = "Return to Camp" };
+                else if (researchBefore != MainGameResearchId.None && c.Research != null && c.Research.IsUnlocked(researchBefore))
+                    evt = new MainGameGeoscapeEvent { Kind = MainGameGeoscapeEventKind.ResearchComplete, Header = "RESEARCH COMPLETE",
+                        Title = MainGameResearch.DisplayName(researchBefore), Detail = "Pick your next research project so your Science Lab stays busy.", SectorIndex = c.ActiveCampIndex, ActionLabel = "Pick Next Research" };
+                else if (missionBefore.StepId != null && c.CriticalMission != null
+                    && (missionBefore.Act == MainGameMissionAct.Wait || missionBefore.Act == MainGameMissionAct.Materials))
+                {
+                    var now = c.CriticalNextStep();
+                    if (now.Act != MainGameMissionAct.Wait && now.Act != MainGameMissionAct.Materials && now.Act != MainGameMissionAct.None
+                        && now.Act != MainGameMissionAct.HomeCamp && c.TakeMissionReady(now))
+                        evt = new MainGameGeoscapeEvent { Kind = MainGameGeoscapeEventKind.Milestone, Header = "MISSION READY",
+                            Title = c.CriticalMission.Title, Detail = now.Text, SectorIndex = c.ActiveCampIndex,
+                            ActionLabel = now.Act == MainGameMissionAct.Sector || now.Act == MainGameMissionAct.Rover || now.Act == MainGameMissionAct.Hopper || now.Act == MainGameMissionAct.Visit || now.Act == MainGameMissionAct.Project ? "Got It" : "Return to Camp" };
+                }
+            }
+            if (!evt.HasEvent) return;
+            c.OnPrologueGeoscapeTickOrAutoPause(true);
+            bannerScanContext = !string.IsNullOrEmpty(scanBefore) || evt.Kind == MainGameGeoscapeEventKind.ScanComplete
+                || !string.IsNullOrEmpty(lastRunningScanId);
+            bannerScanId = scanBefore;
+            activeGeoscapeEvent = evt;
+            ShowGeoscapeEventBanner(evt);
+            if (c.ContractCancelled)
+                MainGameController.Instance?.TryTriggerMainGameContractGameOver();
+        }
+
         void TickGeoscape(MainGameColony c)
         {
             SyncScramBanner(c);
             TickGeoscapeToast(c);
-            if (!geoscapeScanning) return;
+            if (!geoscapeScanning) { wasGeoscapeScanning = false; return; }
+            if (!wasGeoscapeScanning) { wasGeoscapeScanning = true; MainGameSaveSlots.SaveAutosave("before globe advance", showToast: true); }
             string scanBefore = c.ActiveGlobeScanId ?? "";
             if (!string.IsNullOrEmpty(scanBefore)) lastRunningScanId = scanBefore;
             float dt = Mathf.Min(0.05f, Time.unscaledDeltaTime);
@@ -2588,7 +2830,25 @@ namespace GameDevTV.RTS.UI
             var researchBefore = MainGameGuidance.AgeOneResearchStep(c);
             var missionBefore = c.CriticalMission != null ? c.CriticalNextStep() : default;
             MainGameGeoscapeEvent evt;
-            bool ok = LongSpeedOn ? AdvanceLongSpeed(c, dt, out evt) : c.AdvanceGeoscapeDays(days, out evt);
+            bool ok;
+            if (LongSpeedOn)
+            {
+                geoscapeOwedDays = 0f;
+                ok = AdvanceLongSpeed(c, dt, out evt);
+            }
+            else
+            {
+                // Credit the same days this frame would have simulated and run every day-chunk.
+                // Days that were credited but not simulated (an event or crisis stopped the chunk
+                // before it advanced) stay owed and carry into the next scan, including across
+                // an event pause. They are not dropped.
+                float owedBefore = geoscapeOwedDays;
+                geoscapeOwedDays += days;
+                ok = c.AdvanceGeoscapeDaysBudget(geoscapeOwedDays, GeoscapeFrameBudgetMs, out float consumed, out evt);
+                geoscapeOwedDays = (!ok && consumed <= 0f)
+                    ? owedBefore
+                    : Mathf.Max(0f, geoscapeOwedDays - consumed);
+            }
             DrainGeoscapeToasts(c);
             // HGW-407 pass 4: stop for a reactor scram and for the guided early Age I steps.
             if (ok && !evt.HasEvent)
@@ -2602,7 +2862,7 @@ namespace GameDevTV.RTS.UI
                         Title = "Science Lab finished", Detail = "Return to camp to start research.", SectorIndex = c.ActiveCampIndex, ActionLabel = "Return to Camp" };
                 else if (researchBefore != MainGameResearchId.None && c.Research != null && c.Research.IsUnlocked(researchBefore))
                     evt = new MainGameGeoscapeEvent { Kind = MainGameGeoscapeEventKind.ResearchComplete, Header = "RESEARCH COMPLETE",
-                        Title = MainGameResearch.DisplayName(researchBefore), Detail = "The next step is in the Objective Box.", SectorIndex = c.ActiveCampIndex, ActionLabel = "Return to Camp" };
+                        Title = MainGameResearch.DisplayName(researchBefore), Detail = "Pick your next research project so your Science Lab stays busy.", SectorIndex = c.ActiveCampIndex, ActionLabel = "Pick Next Research" };
                 else if (missionBefore.StepId != null && c.CriticalMission != null
                     && (missionBefore.Act == MainGameMissionAct.Wait || missionBefore.Act == MainGameMissionAct.Materials))
                 {
@@ -2618,6 +2878,7 @@ namespace GameDevTV.RTS.UI
             if (evt.HasEvent || !ok)
             {
                 geoscapeScanning = false;
+                c.OnPrologueGeoscapeTickOrAutoPause(evt.HasEvent);
                 if (evt.HasEvent)
                 {
                     // HGW-404: a ? scan was active (or just finished) when this pause hit -> offer Continue Scan.
@@ -2632,14 +2893,15 @@ namespace GameDevTV.RTS.UI
                     MainGameController.Instance?.TryTriggerMainGameContractGameOver();
                 if (regionOpen) { MainGameRegionScan.Invalidate(); RefreshRegionView(c); }
                 Refresh();
-                RefreshGeoscapeUi(c);
+                if (prologueMode) RefreshGeoscapeUi(c);
                 return;
             }
+            c.OnPrologueGeoscapeTickOrAutoPause(false);
             if (Time.unscaledTime >= nextGeoscapeRefreshAt)
             {
-                nextGeoscapeRefreshAt = Time.unscaledTime + 0.12f;
+                nextGeoscapeRefreshAt = Time.unscaledTime + 0.25f;
                 Refresh();
-                RefreshGeoscapeUi(c);
+                if (prologueMode) RefreshGeoscapeUi(c);
             }
         }
 
@@ -2752,6 +3014,19 @@ namespace GameDevTV.RTS.UI
 
         void RefreshGeoscapeUi(MainGameColony c)
         {
+            if (c != null)
+            {
+                MainGamePreventionUI.RefreshHud(c);
+                if (c.PendingMissionDebrief != null && !MainGameCrewDeployUI.IsDebriefOpen)
+                {
+                    geoscapeScanning = false;
+                    MainGameCrewDeployUI.OpenDebrief(c, c.PendingMissionDebrief, transform, () =>
+                    {
+                        Refresh();
+                        RefreshGeoscapeUi(c);
+                    });
+                }
+            }
             if (geoscapeBar == null || c == null) return;
             if (prologueMode) { RefreshPrologue(c); return; }
             bool active = c.TerraformChapterActive && !c.ContractCancelled;
@@ -2762,7 +3037,8 @@ namespace GameDevTV.RTS.UI
                 return;
             }
 
-            geoscapeBar.transform.SetAsLastSibling();
+            if (geoscapeBar.transform.GetSiblingIndex() != geoscapeBar.transform.parent.childCount - 1)
+                geoscapeBar.transform.SetAsLastSibling();
             var selA = c.FindGlobeAnomaly(selectedAnomalyId);
             if (geoscapeScanning)
             {
@@ -2775,13 +3051,20 @@ namespace GameDevTV.RTS.UI
             {
                 bool hasUnscannedSel = selA != null && !selA.completed && !selA.expired;
                 geoscapeScanBtnLabel.text = hasUnscannedSel
-                    ? (selA.isTimedOpportunity ? "SCAN OPPORTUNITY" : "SCAN ANOMALY")
-                    : "ADVANCE TIME";
+                    ? (c.FindActiveDeploymentForMission(selA.id) != null
+                        ? "CREW IN TRANSIT — RESUME"
+                        : (selA.isCounterMission ? "DEPLOY CREW — COUNTER"
+                            : (selA.isTimedOpportunity ? "DEPLOY CREW — MISSION" : "DEPLOY CREW — SURVEY")))
+                    : "ADVANCE MISSION";
                 geoscapeScanBtnImg.color = hasUnscannedSel && selA.isTimedOpportunity
                     ? new Color(0.66f, 0.18f, 0.28f, 1f)
                     : new Color(0.14f, 0.46f, 0.68f, 1f);
-                geoscapeClockText.text = MainGameUiText.SanitizeForTmp($"Year {c.Year} · Mat {c.GetStock(MainGameResourceId.Minerals)} · PAUSED");
-                geoscapeClockText.color = new Color(0.84f, 0.94f, 1f, 1f);
+                bool hasAdvisory = c.TryGetProactivePreventionAdvisory(out _);
+                string missionShort = c.CriticalPathMissionHeadline();
+                geoscapeClockText.text = MainGameUiText.SanitizeForTmp(hasAdvisory
+                    ? $"Yr {c.Year} · {missionShort} · CHECK MARGIN"
+                    : $"Yr {c.Year} · {missionShort}");
+                geoscapeClockText.color = hasAdvisory ? new Color(1f, 0.84f, 0.40f, 1f) : new Color(0.84f, 0.94f, 1f, 1f);
             }
 
             for (int i = 0; i < 3; i++)
@@ -2812,22 +3095,40 @@ namespace GameDevTV.RTS.UI
                         anomalyActionBtnLabel.text = $"DROP INTO {secName.ToUpperInvariant()}";
                         anomalyActionBtnImg.color = new Color(0.16f, 0.50f, 0.32f, 1f);
                     }
+                    else if (selA.isCounterMission)
+                    {
+                        int expDays = Mathf.Max(1, Mathf.CeilToInt(selA.expiresDaysRemaining));
+                        string cat = MainGameColony.CounterCategoryLabel(selA.counterCategory);
+                        anomalyHeaderText.text = MainGameUiText.SanitizeForTmp($"! COUNTER-MISSION · {cat} · {MainGameAgeEventData.Short(expDays).ToUpperInvariant()} LEFT");
+                        anomalyHeaderText.color = new Color(1f, 0.42f, 0.34f, 1f);
+                        anomalyTitleText.text = MainGameUiText.SanitizeForTmp(selA.name);
+                        string brief = !string.IsNullOrEmpty(selA.intelBrief) ? selA.intelBrief + "\n" : "";
+                        anomalyDetailText.text = MainGameUiText.SanitizeForTmp(
+                            $"{brief}<color=#FF7A6A><b>IF IGNORED:</b> {selA.ifIgnoredSummary}</color>\n<color=#6CFFA8><b>IF COUNTERED:</b> {selA.ifCounteredSummary}</color>");
+                        anomalyProgressFillRt.anchorMax = new Vector2(selA.Progress01, 1f);
+                        anomalyProgressText.text = $"{selA.scanDaysDone:0.#} / {selA.scanDaysTotal:0} days ({secName})";
+                        bool scanningThis = geoscapeScanning && c.ActiveGlobeScanId == selA.id;
+                        string dispatchLabel = c.HasHopper ? "SEND HOPPER — COUNTER" : (c.HasRover ? "SEND ROVER — COUNTER" : "SEND ROVER / CREW — COUNTER");
+                        anomalyActionBtnLabel.text = scanningThis ? "PAUSE INTERCEPT" : dispatchLabel;
+                        anomalyActionBtnImg.color = scanningThis ? new Color(0.76f, 0.46f, 0.12f, 1f) : new Color(0.72f, 0.16f, 0.20f, 1f);
+                    }
                     else if (selA.isTimedOpportunity)
                     {
                         int expDays = Mathf.Max(1, Mathf.CeilToInt(selA.expiresDaysRemaining));
-                        anomalyHeaderText.text = MainGameUiText.SanitizeForTmp($"! TIMED OPPORTUNITY · EXPIRES IN {MainGameAgeEventData.Span(expDays).ToUpperInvariant()}");
-                        anomalyHeaderText.color = new Color(1f, 0.44f, 0.40f, 1f);
+                        anomalyHeaderText.text = MainGameUiText.SanitizeForTmp($"! EXPEDITION / OP · EXPIRES IN {MainGameAgeEventData.Span(expDays).ToUpperInvariant()}");
+                        anomalyHeaderText.color = new Color(1f, 0.78f, 0.32f, 1f);
                         anomalyTitleText.text = MainGameUiText.SanitizeForTmp(selA.name);
                         bool salvageSide = MainGameObjectiveBoxUI.AnomalyGivesIron(selA) && c.SideMissionActive("orbital_salvage");
                         if (salvageSide) anomalyHeaderText.text = MainGameUiText.SanitizeForTmp($"! SIDE MISSION · EXPIRES IN {expDays} DAYS");
                         anomalyDetailText.text = MainGameUiText.SanitizeForTmp(salvageSide
                             ? $"Bonus: {selA.rewardSummary} · Helps {c.SideMissionHelps("orbital_salvage")}"
-                            : $"Bonus: {selA.rewardSummary} · {secName}");
+                            : $"Reward: {selA.rewardSummary} · Sector: {secName}");
                         anomalyProgressFillRt.anchorMax = new Vector2(selA.Progress01, 1f);
                         anomalyProgressText.text = $"{selA.scanDaysDone:0.#} / {selA.scanDaysTotal:0} days";
                         bool scanningThis = geoscapeScanning && c.ActiveGlobeScanId == selA.id;
-                        anomalyActionBtnLabel.text = scanningThis ? "PAUSE SCAN" : "SCAN OPPORTUNITY";
-                        anomalyActionBtnImg.color = scanningThis ? new Color(0.76f, 0.46f, 0.12f, 1f) : new Color(0.68f, 0.18f, 0.28f, 1f);
+                        string dispatchLabel = c.HasHopper ? "SEND HOPPER — EXPEDITION" : (c.HasRover ? "SEND ROVER — EXPEDITION" : "SEND CREW — EXPEDITION");
+                        anomalyActionBtnLabel.text = scanningThis ? "PAUSE SCAN" : dispatchLabel;
+                        anomalyActionBtnImg.color = scanningThis ? new Color(0.76f, 0.46f, 0.12f, 1f) : new Color(0.68f, 0.32f, 0.16f, 1f);
                     }
                     else
                     {
@@ -2845,6 +3146,9 @@ namespace GameDevTV.RTS.UI
             }
             if (eventBanner != null && activeGeoscapeEvent.HasEvent)
                 eventBanner.transform.SetAsLastSibling();
+            RefreshQrfUi(c, selA); // HGW-425
+            // HGW-425 cosmetic fix: hide the Globe pin card while the Crew Select / QRF modal is open.
+            if (anomalyCard != null && MainGameCrewDeployUI.IsOpen) anomalyCard.SetActive(false);
             RefreshCleanClock(c, selA);
             RefreshLongSpeedUi(c);
             RefreshRegionCard(c, selA);
@@ -2994,18 +3298,18 @@ namespace GameDevTV.RTS.UI
                 sl.fontSize = 20f; sl.fontStyle = FontStyles.Bold;
             }
 
-            // Context card for a ? / ! pin.
-            var ac = Place(anomalyCard.transform, root, new Vector2(1f, 0.5f), new Vector2(-20f, 120f), new Vector2(440f, 270f));
+            // Context card for a ? / ! pin (expanded for Counter-Mission Intel Report: If Ignored vs If Countered).
+            var ac = Place(anomalyCard.transform, root, new Vector2(1f, 0.5f), new Vector2(-20f, 90f), new Vector2(472f, 368f));
             anomalyCard.GetComponent<Image>().color = GNavy;
             anomalyCard.GetComponent<Outline>().effectColor = GGold;
-            Place(anomalyHeaderText, ac, new Vector2(0.5f, 1f), new Vector2(-14f, -14f), new Vector2(380f, 24f)); Fit(anomalyHeaderText, 15f, 10f);
-            Place(anomalyTitleText, ac, new Vector2(0.5f, 1f), new Vector2(0f, -46f), new Vector2(408f, 34f)); Fit(anomalyTitleText, 24f, 14f);
-            Place(anomalyDetailText, ac, new Vector2(0.5f, 1f), new Vector2(0f, -86f), new Vector2(408f, 56f)); Fit(anomalyDetailText, 17f, 12f);
+            Place(anomalyHeaderText, ac, new Vector2(0.5f, 1f), new Vector2(-16f, -14f), new Vector2(408f, 24f)); Fit(anomalyHeaderText, 14f, 9.5f);
+            Place(anomalyTitleText, ac, new Vector2(0.5f, 1f), new Vector2(0f, -44f), new Vector2(440f, 34f)); Fit(anomalyTitleText, 23f, 14f);
+            Place(anomalyDetailText, ac, new Vector2(0.5f, 1f), new Vector2(0f, -84f), new Vector2(440f, 152f)); Fit(anomalyDetailText, 15.5f, 10.5f);
             var pbg = anomalyProgressFillRt.parent as RectTransform;
-            Place(pbg, ac, new Vector2(0.5f, 0f), new Vector2(0f, 92f), new Vector2(408f, 24f));
-            Place(anomalyProgressText, pbg, mid, Vector2.zero, new Vector2(400f, 24f)); anomalyProgressText.fontSize = 15f;
-            Place(anomalyActionBtn, ac, new Vector2(0.5f, 0f), new Vector2(0f, 16f), new Vector2(408f, 62f));
-            anomalyActionBtnLabel.fontStyle = FontStyles.Bold; Fit(anomalyActionBtnLabel, 22f, 13f);
+            Place(pbg, ac, new Vector2(0.5f, 0f), new Vector2(0f, 90f), new Vector2(440f, 24f));
+            Place(anomalyProgressText, pbg, mid, Vector2.zero, new Vector2(432f, 24f)); anomalyProgressText.fontSize = 14.5f;
+            Place(anomalyActionBtn, ac, new Vector2(0.5f, 0f), new Vector2(0f, 16f), new Vector2(440f, 60f));
+            anomalyActionBtnLabel.fontStyle = FontStyles.Bold; Fit(anomalyActionBtnLabel, 19f, 12f);
             GButton(ac, "Anomaly Card Close", "X", new Vector2(1f, 1f), new Vector2(-8f, -8f), new Vector2(32f, 32f), GBlue, () =>
             {
                 selectedAnomalyId = "";
@@ -3129,8 +3433,19 @@ namespace GameDevTV.RTS.UI
             if (!clean) return;
             drawer = 0; sectorCardOpen = false; sectorMore = false; pickingCrewRoles = false;
             var c = Colony;
+            c?.EnsureGlobeMissionBoard();
             var active = c != null ? c.ActiveGlobeAnomaly : null;
-            selectedAnomalyId = active != null ? active.id : "";
+            if (active != null)
+            {
+                selectedAnomalyId = active.id;
+                return;
+            }
+            selectedAnomalyId = "";
+            if (c != null)
+            {
+                foreach (var a in c.GlobeAnomalies)
+                    if (a != null && a.isCounterMission && !a.completed && !a.expired) { selectedAnomalyId = a.id; break; }
+            }
         }
 
         void OnCleanSelect()
@@ -3181,7 +3496,7 @@ namespace GameDevTV.RTS.UI
             projectsTab.GetComponent<Image>().color = drawer == 1 ? new Color(0.55f, 0.40f, 0.10f, 1f) : GBlue;
             regionsTab.GetComponent<Image>().color = drawer == 2 ? new Color(0.55f, 0.40f, 0.10f, 1f) : GBlue;
             moreTab.GetComponent<Image>().color = drawer == 3 ? new Color(0.55f, 0.40f, 0.10f, 1f) : GBlue;
-            if (drawer == 1) projectsBox.transform.SetAsLastSibling();
+            if (drawer == 1) { projectsBox.transform.SetAsLastSibling(); FitCleanProjectsPanel(); }
             if (drawer == 2) regionsDrawer.transform.SetAsLastSibling();
             if (drawer == 3) moreDrawer.transform.SetAsLastSibling();
 
@@ -3312,7 +3627,8 @@ namespace GameDevTV.RTS.UI
         {
             if (!clean) return;
             int day = Mathf.Clamp(1 + Mathf.FloorToInt(c.YearFraction * MainGameWorksData.DaysPerYear), 1, 365);
-            geoscapeClockText.text = MainGameUiText.SanitizeForTmp($"YEAR {MainGameLongStepData.YearText(c.Year)}  ·  DAY {day}  ·  {c.GetStock(MainGameResourceId.Minerals)} MAT");
+            string clockLine = MainGameUiText.SanitizeForTmp($"YEAR {MainGameLongStepData.YearText(c.Year)}  ·  DAY {day}  ·  {c.GetStock(MainGameResourceId.Minerals)} MAT");
+            if (geoscapeClockText.text != clockLine) geoscapeClockText.text = clockLine;
             geoscapeClockText.color = geoscapeScanning ? new Color(0.45f, 1f, 0.75f, 1f) : GGold;
             var running = c.ActiveGlobeAnomaly;
             bool scanSel = selA != null && !selA.completed && !selA.expired;
@@ -3326,10 +3642,27 @@ namespace GameDevTV.RTS.UI
             {
                 geoscapeScanBtnLabel.text = scanSel ? "SCAN\n<size=55%>Time runs while scanning</size>"
                     : running != null ? "CONTINUE SCAN\n<size=55%>Time runs while scanning</size>"
+                    : !prologueMode && c.TerraformChapterActive ? MainGameUiText.SanitizeForTmp(c.NextMissionAdvanceLabel())
                     : "ADVANCE TIME\n<size=55%>Stops when something happens</size>";
                 geoscapeScanBtnImg.color = GGold;
                 geoscapeScanBtnLabel.color = GInk;
             }
+            bool missionLabel = !prologueMode && c.TerraformChapterActive && !geoscapeScanning && !scanSel && running == null;
+            if (missionLabel)
+            {
+                geoscapeScanBtnLabel.enableAutoSizing = false;
+                geoscapeScanBtnLabel.fontSize = 22f;
+                geoscapeScanBtnLabel.textWrappingMode = TextWrappingModes.Normal;
+                geoscapeScanBtnLabel.lineSpacing = 2f;
+                cleanMissionLabelStyle = true;
+            }
+            else if (cleanMissionLabelStyle)
+            {
+                geoscapeScanBtnLabel.enableAutoSizing = true;
+                geoscapeScanBtnLabel.lineSpacing = 0f;
+                cleanMissionLabelStyle = false;
+            }
+
             for (int i = 0; i < 3; i++)
             {
                 geoscapeSpeedImgs[i].color = i == geoscapeSpeedIdx ? GGold : GBlue;

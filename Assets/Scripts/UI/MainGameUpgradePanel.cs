@@ -50,7 +50,7 @@ namespace GameDevTV.RTS.UI
             Object.DontDestroyOnLoad(canvasGo);
             canvas = canvasGo.AddComponent<Canvas>();
             canvas.renderMode = RenderMode.ScreenSpaceOverlay;
-            canvas.sortingOrder = 1390; // HGW-308: above the camp switcher bar (1340), planet map, decisions and warming plan; below Pause (1400)
+            canvas.sortingOrder = 5400; // HGW-413: above HUD (500), hand cards, DecisionWindow (1370), ObjectiveBox (1400), ResearchPicker (5000); below Pause (6050)
             canvasGo.AddComponent<CanvasScaler>().uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
             var scaler = canvasGo.GetComponent<CanvasScaler>();
             scaler.referenceResolution = new Vector2(1920f, 1080f);
@@ -181,16 +181,25 @@ namespace GameDevTV.RTS.UI
             bbLe.preferredHeight = 150f;
             bbLe.flexibleHeight = 1f;
             bbLe.flexibleWidth = 0.9f;
-            var bHead = MakeLabel(buildingsBlock.transform, "BHead", "-  BUILDINGS (UPGRADE POINTS + MATERIALS)  -", 16f, FontStyles.Bold);
+            var bHead = MakeLabel(buildingsBlock.transform, "BHead", "BUILDINGS (UPGRADE POINTS + MATERIALS)", 16f, FontStyles.Bold);
             bHead.alignment = TextAlignmentOptions.Center;
-            bHead.characterSpacing = 4f;
+            bHead.characterSpacing = 3f;
             bHead.color = new Color(0.82f, 0.88f, 0.97f, 1f);
-            buildingList = MakeScroll("Buildings", buildingsBlock.transform, 180f);
+            bHead.GetComponent<LayoutElement>().minHeight = 26f;
+            buildingList = MakeScroll("Buildings", buildingsBlock.transform, 210f);
             // The block already has its own header (BHead); hide the scroll's duplicate title.
             var dupHead = buildingsBlock.transform.Find("BuildingsHold/BuildingsH");
             if (dupHead != null) dupHead.gameObject.SetActive(false);
 
-            var skip = MakeButton(panel.transform, "Done", new Color(0.16f, 0.38f, 0.55f, 1f), 48f, Skip);
+            // HGW-413: unmistakable studio gold filled DONE button.
+            var skip = MakeButton(panel.transform, "DONE", new Color32(0xFF, 0xB7, 0x03, 255), 54f, Skip, 260f);
+            var skipImg = skip.GetComponent<Image>();
+            if (skipImg != null) { skipImg.sprite = null; skipImg.color = new Color32(0xFF, 0xB7, 0x03, 255); }
+            var skipOl = skip.gameObject.AddComponent<Outline>();
+            skipOl.effectColor = new Color32(0xFF, 0xE5, 0x99, 255);
+            skipOl.effectDistance = new Vector2(2f, -2f);
+            var skipLbl = skip.GetComponentInChildren<TextMeshProUGUI>();
+            if (skipLbl != null) { skipLbl.fontSize = 20f; skipLbl.fontStyle = FontStyles.Bold; skipLbl.color = new Color32(0x0B, 0x1E, 0x3F, 255); }
 
             root.SetActive(false);
         }
@@ -206,6 +215,17 @@ namespace GameDevTV.RTS.UI
             Rebuild(colony);
             root.SetActive(true);
             open = true;
+            Canvas.ForceUpdateCanvases();
+            if (buildingList != null)
+            {
+                var bsr = buildingList.GetComponentInParent<ScrollRect>();
+                if (bsr != null) bsr.verticalNormalizedPosition = 1f;
+            }
+            if (colonistList != null)
+            {
+                var csr = colonistList.GetComponentInParent<ScrollRect>();
+                if (csr != null) csr.verticalNormalizedPosition = 1f;
+            }
             canvas.transform.SetAsLastSibling();
             MainGameTimeLapse.Instance?.HoldForBriefing(true);
         }
@@ -440,7 +460,8 @@ namespace GameDevTV.RTS.UI
             cRt.anchoredPosition = Vector2.zero;
             cRt.sizeDelta = new Vector2(0f, 0f);
             var cv = content.GetComponent<VerticalLayoutGroup>();
-            cv.spacing = 2f; // HGW-309: tighter rows so the crew upgrade choices show
+            cv.padding = new RectOffset(0, 0, 8, 8); // HGW-413: prevent top row clipping in scroll viewport
+            cv.spacing = 4f;
             cv.childForceExpandHeight = false;
             cv.childForceExpandWidth = true;
             cv.childControlHeight = true;

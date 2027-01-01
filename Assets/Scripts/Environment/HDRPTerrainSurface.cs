@@ -140,11 +140,24 @@ namespace GameDevTV.RTS.Environment
             float tSoil = Mathf.Clamp(patchScale * 0.85f, 42f, 120f);
             float tGrass = Mathf.Clamp(patchScale * 0.95f, 48f, 132f);
 
-            // HGW-366: High-contrast cutscene Mars palette — warm dusty terracotta regolith vs dark striated basalt cliffs
-            ConfigureLayer(mat, 0, dust, new Color(0.92f, 0.72f, 0.58f, 1f), tDust, normalScale: 1.40f, smoothMax: 0.12f, aoMin: 0.20f);
-            ConfigureLayer(mat, 1, cliff, new Color(0.48f, 0.37f, 0.32f, 1f), tCliff, normalScale: 1.90f, smoothMax: 0.20f, aoMin: 0.14f);
-            ConfigureLayer(mat, 2, damp, new Color(0.88f, 0.84f, 0.80f, 1f), tSoil, normalScale: 1.20f, smoothMax: 0.30f, aoMin: 0.20f);
-            ConfigureLayer(mat, 3, grass, new Color(0.86f, 0.94f, 0.80f, 1f), tGrass, normalScale: 1.10f, smoothMax: 0.14f, aoMin: 0.24f);
+            bool polarIceCap = GameDevTV.RTS.MainGame.MainGameCampFlavor.Current == GameDevTV.RTS.MainGame.MainGameSectorSpecialty.PolarIce;
+            if (polarIceCap)
+            {
+                // HGW-423: Scientifically realistic Martian polar ice sheet — bright white/cream water-ice surface with
+                // CO2 frost sheen, faint reddish-tan layered dust banding on wind-carved scarps/troughs; pads stay crisp.
+                ConfigureLayer(mat, 0, dust, new Color(0.95f, 0.96f, 0.98f, 1f), tDust, normalScale: 1.15f, smoothMax: 0.45f, aoMin: 0.30f);
+                ConfigureLayer(mat, 1, cliff, new Color(0.76f, 0.63f, 0.54f, 1f), tCliff, normalScale: 1.85f, smoothMax: 0.24f, aoMin: 0.18f);
+                ConfigureLayer(mat, 2, damp, new Color(0.86f, 0.93f, 0.98f, 1f), tSoil, normalScale: 1.10f, smoothMax: 0.58f, aoMin: 0.28f);
+                ConfigureLayer(mat, 3, grass, new Color(0.88f, 0.95f, 0.93f, 1f), tGrass, normalScale: 1.05f, smoothMax: 0.35f, aoMin: 0.26f);
+            }
+            else
+            {
+                // HGW-366: High-contrast cutscene Mars palette — warm dusty terracotta regolith vs dark striated basalt cliffs
+                ConfigureLayer(mat, 0, dust, new Color(0.92f, 0.72f, 0.58f, 1f), tDust, normalScale: 1.40f, smoothMax: 0.12f, aoMin: 0.20f);
+                ConfigureLayer(mat, 1, cliff, new Color(0.48f, 0.37f, 0.32f, 1f), tCliff, normalScale: 1.90f, smoothMax: 0.20f, aoMin: 0.14f);
+                ConfigureLayer(mat, 2, damp, new Color(0.88f, 0.84f, 0.80f, 1f), tSoil, normalScale: 1.20f, smoothMax: 0.30f, aoMin: 0.20f);
+                ConfigureLayer(mat, 3, grass, new Color(0.86f, 0.94f, 0.80f, 1f), tGrass, normalScale: 1.10f, smoothMax: 0.14f, aoMin: 0.24f);
+            }
 
             usingLichenInLayer2 = false;
             mat.EnableKeyword("_LAYEREDLIT_4_LAYERS");

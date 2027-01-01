@@ -121,6 +121,8 @@ namespace GameDevTV.RTS.MainGame
         public int OpenedDistricts;
         /// <summary>HGW-359: opened districts were initialized/saved (false in older saves, which are grandfathered on load).</summary>
         public bool DistrictPlotsSaved;
+        /// <summary>HGW-423: exact clicked plot indices opened by the player (empty on old saves -> migrated to 0..OpenedDistricts-1).</summary>
+        public readonly List<int> OpenedDistrictPlots = new();
 
         public MainGamePlanetData.SectorDef Def => MainGamePlanetData.Sectors[Index];
         public bool IsHome => Def.Specialty == MainGameSectorSpecialty.HomeCamp;
@@ -160,6 +162,7 @@ namespace GameDevTV.RTS.MainGame
         public int civicDistricts;
         public int openedDistricts;
         public bool districtPlotsSaved;
+        public List<int> openedDistrictPlots = new();
     }
 
     /// <summary>
@@ -301,7 +304,7 @@ namespace GameDevTV.RTS.MainGame
             s.FoundedWeek = Week;
             s.Stalled = false;
             s.RouteTarget = DefaultRouteFor(s.Def.Specialty);
-            string trip = $"By {VehicleName(VehicleFor(index))}: {tripCh4} methane + {tripO2} oxygen fuel"
+            string trip = $"By {VehicleName(TripVehicle(index))}: {tripCh4} methane + {tripO2} oxygen fuel"
                 + (travel > 0 ? $", arrives in {(travel) * 7} day{((travel) * 7 == 1 ? "" : "s")}." : ".");
             LastPlanetNote = $"{string.Join(", ", names)} left to found a camp at {s.Def.Name} ({MainGamePlanetData.SpecialtyName(s.Def.Specialty)}). {trip} {TradeRouteText(index)}";
             string tripHazard = RollTripRisk(index, supplyRun: false);
@@ -327,7 +330,7 @@ namespace GameDevTV.RTS.MainGame
             if (why.Length > 0) { LastPlanetNote = why; log?.Add(why); return false; }
             var s = planetSectors[index];
             bool byRail = HasRailLink(ActiveCampIndex, index);
-            var v = VehicleFor(index);
+            var v = TripVehicle(index);
             TripFuel(index, true, out int runCh4, out int runO2);
             int down = v == MainGameVehicle.Hopper ? HopperRepairShifts : RoverRepairShifts;
             bool useFlatbed = !byRail && HasFlatbed && (!HasVehicle(v) || down > 0
@@ -482,6 +485,7 @@ namespace GameDevTV.RTS.MainGame
                     districtPlotsSaved = s.DistrictPlotsSaved
                 };
                 save.crew.AddRange(s.Crew);
+                save.openedDistrictPlots.AddRange(s.OpenedDistrictPlots);
                 snap.planetSectors.Add(save);
             }
             CaptureWorks(snap);
@@ -526,7 +530,18 @@ namespace GameDevTV.RTS.MainGame
                 s.SettlementPopulation = save.settlementPopulation;
                 s.CivicDistricts = Math.Max(0, save.civicDistricts);
                 s.OpenedDistricts = Math.Max(0, save.openedDistricts);
-                s.DistrictPlotsSaved = save.districtPlotsSaved;
+                s.DistrictPlotsSaved = save.districtPlotsSaved || s.OpenedDistricts > 0;
+                s.OpenedDistrictPlots.Clear();
+                if (save.openedDistrictPlots != null && save.openedDistrictPlots.Count > 0)
+                {
+                    foreach (int p in save.openedDistrictPlots)
+                        if (p >= 0 && !s.OpenedDistrictPlots.Contains(p)) s.OpenedDistrictPlots.Add(p);
+                    s.OpenedDistricts = Math.Max(s.OpenedDistricts, s.OpenedDistrictPlots.Count);
+                }
+                else
+                {
+                    for (int pi = 0; pi < s.OpenedDistricts; pi++) s.OpenedDistrictPlots.Add(pi);
+                }
                 s.Crew.Clear();
                 if (save.crew != null) s.Crew.AddRange(save.crew);
             }

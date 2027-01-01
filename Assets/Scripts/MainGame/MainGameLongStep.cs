@@ -380,6 +380,9 @@ namespace GameDevTV.RTS.MainGame
         bool LongStepNeedsDaily()
         {
             if (!RealtimeClock || Board == null) return false;
+            // Structural Cascade Prevention (HGW-414): balanced camps or camps with fixes underway hold steady across long mission advances.
+            if (HasColonyStabilizationBuffer() && Satisfaction > 15 && Faith > 15 && (Roster.Count == 0 || ColonistsWorking))
+                return false;
             foreach (var k in GeoscapeShortageOrder)
             {
                 float d = GeoscapeShortageDays(k);
@@ -524,6 +527,8 @@ namespace GameDevTV.RTS.MainGame
             {
                 double story = NextAgeStoryYear();
                 if (story > 0) YearAt(story, "story");
+                double nmy = NextNarrativeMissionYear();
+                if (nmy > 0) YearAt(nmy, "narrative mission");
                 if (AgeEventBudgetOpen)
                 {
                     double due = Math.Max(cardFlow.ageEventNextYear, AgeProgress >= cardFlow.ageEventNextShare ? 0 : AgeYearAt(cardFlow.ageEventNextShare));

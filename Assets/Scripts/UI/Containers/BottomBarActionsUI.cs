@@ -422,9 +422,29 @@ namespace GameDevTV.RTS.UI.Containers
                 RefreshPickedCards();
         }
 
+        private CanvasGroup modalHideGroup;
+
         private void LateUpdate()
         {
             if (!Application.isPlaying) return;
+            bool hideForOverlay = MainGameHUD.UpgradeScreenOpen
+                || GameDevTV.RTS.MainGame.MainGameMilestoneCutsceneUI.IsOpen
+                || PauseMenuUI.IsOpen;
+            if (containerRt != null)
+            {
+                if (modalHideGroup == null)
+                {
+                    modalHideGroup = containerRt.GetComponent<CanvasGroup>();
+                    if (modalHideGroup == null) modalHideGroup = containerRt.gameObject.AddComponent<CanvasGroup>();
+                }
+                float wantAlpha = hideForOverlay ? 0f : 1f;
+                if (!Mathf.Approximately(modalHideGroup.alpha, wantAlpha))
+                {
+                    modalHideGroup.alpha = wantAlpha;
+                    modalHideGroup.blocksRaycasts = !hideForOverlay;
+                    modalHideGroup.interactable = !hideForOverlay;
+                }
+            }
             // Keep scroll sticky if any layout pass moved the strip this frame.
             ApplyScrollOffset();
             FollowBottomDock();

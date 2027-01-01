@@ -283,7 +283,7 @@ namespace GameDevTV.RTS.MainGame
             if (s.TravelShiftsLeft > 0) return A1.Wait($"The crew is on the way to {name} — advance time on the Globe");
             if (c.IsSectorRivalClaimed(i))
                 return new MainGameMissionGuide { Act = MainGameMissionAct.Sector, Sector = i, Text = $"Helios holds {name}. Contest Sector to take it back." };
-            var v = MainGameColony.VehicleFor(i);
+            var v = c.TripVehicle(i);
             if (!c.HasVehicle(v)) return Vehicle(c, v);
             if (c.Roster.Count - MainGamePlanetData.CampCrew < MainGamePlanetData.HomeMinimumCrew)
             {

@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using GameDevTV.RTS.Player;
 using GameDevTV.RTS.Units;
+using GameDevTV.RTS.Utilities;
 using UnityEngine;
 
 namespace GameDevTV.RTS.MainGame
@@ -135,7 +136,7 @@ namespace GameDevTV.RTS.MainGame
             if (instance != null) { instance.nextLook = 0f; instance.Tick(); }
         }
 
-        void OnDisable() => DestroyHub(cp);
+        void OnDisable() { DestroyHub(cp); if (prompt != null) { Destroy(prompt); prompt = null; } }
 
         void LateUpdate() => Tick();
 
@@ -158,6 +159,7 @@ namespace GameDevTV.RTS.MainGame
                 if (hub != null || cp.Find(HubChildName) != null)
                     DestroyHub(cp);
                 RestoreHomeDressing(cp);
+                UpdateCommandCenterPrompt(false);
                 if (!MainGameStarshipRetirement.ShouldRetireStarship(colony) && !StarshipCommandPostMesh.HasSeatedShip(cp))
                 {
                     DestroyNamedChild(cp, MainGameStarshipRetirement.HqName);
@@ -204,6 +206,97 @@ namespace GameDevTV.RTS.MainGame
             }
             if (hub != null && !hub.activeSelf) hub.SetActive(true);
             SeatHubOnTerrain(hub, want == 1);
+            // HGW-419: a founded outpost with only its landing pad must tell the player how to get a Command Center.
+            UpdateCommandCenterPrompt(hub != null && want == 0 && !MainGameOutpostHub.CommandCenterBuilt);
+        }
+
+        // HGW-419: pulsing amber beacon ring around the Outpost Landing Pad + world-space cue badge above it.
+        const string PromptName = "OutpostCommandCenterPrompt";
+        GameObject prompt;
+        LineRenderer promptRing;
+        Transform promptBadge;
+        TMPro.TextMeshPro promptText;
+        Material promptRingMat;
+
+        void UpdateCommandCenterPrompt(bool show)
+        {
+            if (show && (UI.MainGamePlanetMapUI.IsShowing || UI.MainMenuUI.IsOpen || UI.PauseMenuUI.IsOpen)) show = false;
+            if (!show)
+            {
+                if (prompt != null && prompt.activeSelf) prompt.SetActive(false);
+                return;
+            }
+            if (hub == null) return;
+            if (prompt == null)
+            {
+                prompt = new GameObject(PromptName);
+                var ringGo = new GameObject("BeaconRing");
+                ringGo.transform.SetParent(prompt.transform, false);
+                promptRing = ringGo.AddComponent<LineRenderer>();
+                const int seg = 72;
+                promptRing.useWorldSpace = false;
+                promptRing.loop = true;
+                promptRing.positionCount = seg;
+                for (int k = 0; k < seg; k++)
+                {
+                    float a = k / (float)seg * Mathf.PI * 2f;
+                    promptRing.SetPosition(k, new Vector3(Mathf.Cos(a), 0f, Mathf.Sin(a)));
+                }
+                var sh = Shader.Find("HDRP/Unlit") ?? Shader.Find("Universal Render Pipeline/Unlit");
+                promptRingMat = sh != null ? new Material(sh) : TTShader.CreateLit("OutpostPromptRing");
+                promptRingMat.name = "OutpostPromptRing";
+                promptRing.sharedMaterial = promptRingMat;
+                promptRing.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                promptRing.receiveShadows = false;
+
+                var badge = new GameObject("CueBadge");
+                badge.transform.SetParent(prompt.transform, false);
+                promptBadge = badge.transform;
+                var bg = GameObject.CreatePrimitive(PrimitiveType.Quad);
+                bg.name = "BadgeBack";
+                Destroy(bg.GetComponent<Collider>());
+                bg.transform.SetParent(badge.transform, false);
+                bg.transform.localScale = new Vector3(15.5f, 2.3f, 1f);
+                var bgMat = sh != null ? new Material(sh) : TTShader.CreateLit("OutpostPromptBadge");
+                var navy = new Color(0.04f, 0.08f, 0.18f, 0.92f);
+                if (bgMat.HasProperty("_UnlitColor")) bgMat.SetColor("_UnlitColor", navy);
+                if (bgMat.HasProperty("_BaseColor")) bgMat.SetColor("_BaseColor", navy);
+                if (bgMat.HasProperty("_SurfaceType")) bgMat.SetFloat("_SurfaceType", 1f);
+                bgMat.SetOverrideTag("RenderType", "Transparent");
+                bgMat.SetInt("_SrcBlend", (int)UnityEngine.Rendering.BlendMode.SrcAlpha);
+                bgMat.SetInt("_DstBlend", (int)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
+                bgMat.SetInt("_ZWrite", 0);
+                bgMat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+                bgMat.renderQueue = 3000;
+                bg.GetComponent<Renderer>().sharedMaterial = bgMat;
+                bg.GetComponent<Renderer>().shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+
+                var txt = new GameObject("BadgeText");
+                txt.transform.SetParent(badge.transform, false);
+                txt.transform.localPosition = new Vector3(0f, 0f, -0.05f);
+                promptText = txt.AddComponent<TMPro.TextMeshPro>();
+                promptText.text = "<b>Right-click the Landing Pad to build your Command Center</b>";
+                promptText.fontSize = 9f;
+                promptText.alignment = TMPro.TextAlignmentOptions.Center;
+                promptText.color = new Color(1f, 0.84f, 0.42f, 1f);
+                promptText.rectTransform.sizeDelta = new Vector2(15f, 2.2f);
+                var bb = MainGameBillboardLabel.Ensure(badge);
+                bb.AnchorToGround = false;
+                bb.SetReadability(60f, 1.0f, 1.6f, 3f);
+            }
+            if (!prompt.activeSelf) prompt.SetActive(true);
+
+            Transform h = hub.transform;
+            Vector3 c = h.position;
+            float pulse = 0.5f + 0.5f * Mathf.Sin(Time.unscaledTime * 3.2f);
+            float radius = 5.6f + 0.35f * pulse;
+            promptRing.transform.position = new Vector3(c.x, c.y + 0.35f, c.z);
+            promptRing.transform.localScale = new Vector3(radius, 1f, radius);
+            promptRing.startWidth = promptRing.endWidth = 0.28f + 0.14f * pulse;
+            Color amber = new Color(1f, 0.66f + 0.2f * pulse, 0.12f, 1f);
+            if (promptRingMat.HasProperty("_UnlitColor")) promptRingMat.SetColor("_UnlitColor", amber);
+            if (promptRingMat.HasProperty("_BaseColor")) promptRingMat.SetColor("_BaseColor", amber);
+            promptBadge.position = new Vector3(c.x, c.y + 7.2f, c.z);
         }
 
         // Fix #2 (2026-12-19): after the Martian terrain upgrade the outpost hub (landing pad / Inflatable Command Center) kept

@@ -63,6 +63,7 @@ namespace GameDevTV.RTS.MainGame
             if (!GroundThawed && !CanPileBeforeThaw) { why = "research Piled Foundations to pile before the thaw."; return false; }
             if (t.Building == MainGameBuildingId.None || t.Building == MainGameBuildingId.PowerCable) { why = "No building here."; return false; }
             if (t.Piled) { why = "Foundation already piled."; return false; }
+            if (t.PileOrdered || FindActiveCivilJobForTile(tile, QrfCivilJobKind.PiledFoundation) != null) { why = "Piled foundation already underway."; return false; }
             if (GetStock(MainGameResourceId.Minerals) < MainGameThawData.PileMaterials)
             { why = $"Needs {MainGameThawData.PileMaterials} Materials."; return false; }
             return true;
@@ -72,10 +73,8 @@ namespace GameDevTV.RTS.MainGame
         {
             if (!CanPileFoundation(tile, out message)) return false;
             var t = Board.At(tile);
-            TrySpendStock(MainGameResourceId.Minerals, MainGameThawData.PileMaterials);
-            t.Piled = true;
-            message = $"Piled the {MainGameData.Get(t.Building).DisplayName} foundation ({MainGameThawData.PileMaterials} Materials). "
-                + (GroundThawed ? "It is safe on thawed ground." : "It will stay put when the ground thaws.");
+            if (!TryOrderPiledFoundationCivil(tile, out message)) return false;
+            message = $"Ordered piled foundation under {MainGameData.Get(t.Building).DisplayName} (-{MainGameThawData.PileMaterials} Materials, real installation time).";
             return true;
         }
 

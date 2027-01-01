@@ -552,6 +552,12 @@ namespace GameDevTV.RTS.MainGame
                 reason = "That tile is already taken.";
                 return false;
             }
+            // Approved 2026-12-31 5:01 PM ET: hexes under a multi-hex building's true footprint are occupied.
+            if (IsFootprintClaimed(tile))
+            {
+                reason = "That ground is under another building's footprint.";
+                return false;
+            }
             if (IsCableRouteTile(tile))
             {
                 reason = "A cable crew is laying a power line across this tile.";
@@ -593,7 +599,10 @@ namespace GameDevTV.RTS.MainGame
                 reason = $"Maximum {MainGameWorksData.GreenhouseFactoryMax} Greenhouse-Gas Factories at Landing Basin. Deploy Remote Warming Rigs to outposts from Plan (G).";
                 return false;
             }
-            if (!ignoreUnlock && !Unlocked.Contains(id))
+            if (!ignoreUnlock && !Unlocked.Contains(id)
+                && !(id == MainGameBuildingId.Hydroponics && HydroponicsBuildingUnlocked)
+                && !(id == MainGameBuildingId.QrfStation && QrfStationUnlocked)
+                && !(id == MainGameBuildingId.Foundry && FoundryUnlocked))
             {
                 reason = "Not yet: finish your current objective first";
                 return false;
@@ -659,6 +668,15 @@ namespace GameDevTV.RTS.MainGame
                 reason = $"Need {mineralCost} materials (have {GetStock(MainGameResourceId.Minerals)})";
                 return false;
             }
+            if (IsMultiHexBuilding(id))
+            {
+                string footprintReason = FootprintPlacementBlock(tile, id);
+                if (footprintReason != null)
+                {
+                    reason = footprintReason;
+                    return false;
+                }
+            }
             reason = "";
             return true;
         }
@@ -671,11 +689,18 @@ namespace GameDevTV.RTS.MainGame
             // HGW-233: remember whether this placement comes out of the Ship Cargo hold (checked before the site is added).
             bool shipCargoDrop = IsShipCargoDropNow(id);
             string reserveNote = MaterialsReserveNote(mineralCost);
+            int ironCost = MainGameData.IronCost(id);
+            if (ironCost > 0 && GetStock(MainGameResourceId.Iron) < ironCost)
+            {
+                reason = $"Need {ironCost} Iron";
+                return false;
+            }
             if (mineralCost > 0 && !TrySpendStock(MainGameResourceId.Minerals, mineralCost))
             {
                 reason = $"Need {mineralCost} materials";
                 return false;
             }
+            if (ironCost > 0) TrySpendStock(MainGameResourceId.Iron, ironCost);
             int buildWeeks = WeeksForJob(id, tile);
             if (buildWeeks <= 0)
             {
@@ -691,7 +716,9 @@ namespace GameDevTV.RTS.MainGame
                     WeeksTotal = buildWeeks,
                     CrewHoursTotal = CrewHoursForJob(id),
                     Order = ++siteOrderCounter,
-                    ShipCargoDrop = shipCargoDrop
+                    ShipCargoDrop = shipCargoDrop,
+                    PrintOrderId = (LocalPrintingMandatory && !shipCargoDrop && mineralCost > 0)
+                        ? EnqueueBuildingPrintOrder(tile, id, mineralCost, ironCost).orderId : ""
                 });
             }
             Board.At(tile).Revealed = true;
@@ -1879,6 +1906,7 @@ namespace GameDevTV.RTS.MainGame
             for (int i = Board.Sites.Count - 1; i >= 0; i--)
             {
                 var s = Board.Sites[i];
+                if (IsSiteWaitingForPrint(s)) continue;
                 // A pad advances only with a full crew on it.
                 if (!SiteCrewed(s))
                 {
@@ -1986,6 +2014,7 @@ namespace GameDevTV.RTS.MainGame
             // Part C: in real-time mode ship fits and repairs advance hour by hour (TickHour); End Week only settles.
             TickHydroRack(log, advance: !RealtimeClock && crewWorking && !OutdoorWorkPaused);
             TickCrewQuarters(log, advance: !RealtimeClock && crewWorking && !OutdoorWorkPaused);
+            TickWorkshop(log, advance: !RealtimeClock && crewWorking && !OutdoorWorkPaused);
             // PK 32 (b): reactor restarts, rare dust-storm scrams, caution-ring morale.
             SettleReactors(log, crewWorking);
 
@@ -2292,7 +2321,7 @@ namespace GameDevTV.RTS.MainGame
             log ??= new List<string>();
             // Re-attach finished mines after step 2 as well: a save loaded at step 3 or later never rebound its
             // Deep-Core, so the mine produced no Materials and a second Crew Quarters (8 Materials) stayed out of reach.
-            if (MainGameStep >= 2)
+            if (MainGameStep >= 2 && !(MainGameController.Instance != null && MainGameController.Instance.SkipStoryMineRebind))
                 MainGameMineExtractor.RebindFinishedMines();
             bool advanced;
             do

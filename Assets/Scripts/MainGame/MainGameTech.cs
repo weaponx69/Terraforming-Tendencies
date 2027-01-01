@@ -176,11 +176,14 @@ namespace GameDevTV.RTS.MainGame
             return IceReservedForProcessors() + (gap + perIce - 1) / perIce;
         }
 
+        readonly Dictionary<int, string> sabSliceKeys = new Dictionary<int, string>();
+
         void SettleSabatierPlants(List<string> log)
         {
             int ran = 0, dark = 0, idle = 0, starved = 0;
             float sabSpeed = 1f;
-            foreach (var t in Board.Tiles)
+            var sabList = lifeHourCacheActive ? lifeHourSabatier : Board.Tiles;
+            foreach (var t in sabList)
             {
                 if (t.Building != MainGameBuildingId.SabatierPlant || t.Broken) continue;
                 if (!IsPowered(t.Index)) { dark++; continue; }
@@ -188,7 +191,11 @@ namespace GameDevTV.RTS.MainGame
                 sabSpeed = OperatorSpeedAt(t.Index, SabatierOperator) * BypassOutputFactor(t); // jury-rigged: half
                 // PK item 44: on the real-time clock the plant runs half-week batches (every 3.5 days), same weekly totals.
                 int parts = SettleScale >= 0.9999f ? 1 : 2;
-                string key = "sab:" + t.Index;
+                if (!sabSliceKeys.TryGetValue(t.Index, out string key))
+                {
+                    key = "sab:" + t.Index;
+                    sabSliceKeys[t.Index] = key;
+                }
                 if (parts > 1)
                 {
                     sliceAcc.TryGetValue(key, out double prog);

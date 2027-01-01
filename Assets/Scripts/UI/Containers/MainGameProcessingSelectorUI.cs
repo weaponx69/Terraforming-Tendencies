@@ -27,7 +27,10 @@ namespace GameDevTV.RTS.UI.Containers
         {
             if (processingButton == null) return;
             var col = MainGameController.Instance != null ? MainGameController.Instance.Colony : null;
-            bool show = col != null && IsMainGameCommandPost() && col.ProcessingSelectorAvailable && !pickingCrew && !previewingConnect;
+            bool isFoundry = col != null && target != null && MainGameController.Instance != null
+                && MainGameController.Instance.TryResolveBuildingTile(target, out int fTile)
+                && fTile >= 0 && fTile < col.Board.Tiles.Count && col.Board.At(fTile).Building == MainGameBuildingId.Foundry;
+            bool show = col != null && (IsMainGameCommandPost() || isFoundry) && col.ProcessingSelectorAvailable && !pickingCrew && !previewingConnect;
             processingButton.gameObject.SetActive(show);
             if (!show) return;
             processingLabel.text = col.ProcessingRetargeting

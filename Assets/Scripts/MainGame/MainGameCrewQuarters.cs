@@ -72,7 +72,7 @@ namespace GameDevTV.RTS.MainGame
         public bool CrewQuartersJobActive => CrewQuartersJob() >= 0;
 
         /// <summary>Only one job runs inside the ship at a time: a rack fit/upgrade or a quarters fit.</summary>
-        public bool ShipJobActive => HydroJobActive || CrewQuartersJobActive;
+        public bool ShipJobActive => HydroJobActive || CrewQuartersJobActive || WorkshopJobActive;
 
         static string QuartersName(int q) => $"Crew Quarters {q + 1}";
 

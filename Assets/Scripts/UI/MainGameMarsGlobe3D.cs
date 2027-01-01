@@ -957,20 +957,27 @@ namespace GameDevTV.RTS.UI
                 else if (isTimed)
                 {
                     int daysLeft = Mathf.Max(1, Mathf.CeilToInt(a.expiresDaysRemaining));
-                    pin.Rt.sizeDelta = CleanLayout ? new Vector2(84f, 40f) : new Vector2(54f, 28f);
-                    pin.Glyph.fontSize = CleanLayout ? 19f : 13f;
-                    pin.Glyph.text = $"! {MainGameAgeEventData.Short(daysLeft)}";
+                    bool isCounter = a.isCounterMission;
+                    pin.Rt.sizeDelta = CleanLayout ? new Vector2(isCounter ? 92f : 84f, 40f) : new Vector2(isCounter ? 62f : 54f, 28f);
+                    pin.Glyph.fontSize = CleanLayout ? 18f : 13f;
+                    pin.Glyph.text = isCounter ? $"! OP {MainGameAgeEventData.Short(daysLeft)}" : $"! {MainGameAgeEventData.Short(daysLeft)}";
                     if (isScanning)
                     {
                         pin.Bg.color = new Color(0.28f, 0.10f, 0.34f, 0.98f);
                         pin.Ring.effectColor = Color.Lerp(new Color(0.32f, 0.96f, 1f, 1f), new Color(1f, 0.38f, 0.56f, 1f), pulse);
                         pin.Glyph.color = Color.white;
                     }
+                    else if (isCounter)
+                    {
+                        pin.Bg.color = isSel ? new Color(0.58f, 0.10f, 0.12f, 0.99f) : new Color(0.40f, 0.08f, 0.10f, 0.96f);
+                        pin.Ring.effectColor = Color.Lerp(new Color(1f, 0.26f, 0.22f, 1f), new Color(1f, 0.72f, 0.20f, 1f), pulse);
+                        pin.Glyph.color = new Color(1f, 0.95f, 0.85f, 1f);
+                    }
                     else
                     {
-                        pin.Bg.color = isSel ? new Color(0.42f, 0.12f, 0.18f, 0.98f) : new Color(0.28f, 0.08f, 0.14f, 0.95f);
-                        pin.Ring.effectColor = Color.Lerp(new Color(1f, 0.36f, 0.32f, 1f), new Color(1f, 0.84f, 0.28f, 1f), pulse);
-                        pin.Glyph.color = new Color(1f, 0.92f, 0.72f, 1f);
+                        pin.Bg.color = isSel ? new Color(0.24f, 0.18f, 0.06f, 0.98f) : new Color(0.16f, 0.12f, 0.06f, 0.95f);
+                        pin.Ring.effectColor = Color.Lerp(new Color(1f, 0.78f, 0.24f, 1f), new Color(0.36f, 0.88f, 1f, 1f), pulse);
+                        pin.Glyph.color = new Color(1f, 0.94f, 0.72f, 1f);
                     }
                 }
                 else
@@ -1191,6 +1198,54 @@ namespace GameDevTV.RTS.UI
                 }
             }
 
+            // 2b. HGW-424: Active Crew Deployments (great-circle trajectory arcs & real-time moving crew pins)
+            if (colony.ActiveCrewDeployments != null)
+            {
+                for (int di = 0; di < colony.ActiveCrewDeployments.Count; di++)
+                {
+                    var dep = colony.ActiveCrewDeployments[di];
+                    if (dep == null || !dep.IsActive) continue;
+                    bool isHop = dep.VehicleKind == MainGameVehicle.Hopper;
+                    Color arcCol = isHop ? new Color(0.28f, 0.94f, 1.0f, 0.92f) : new Color(1.0f, 0.84f, 0.30f, 0.92f);
+                    if (!string.IsNullOrEmpty(dep.qrfTeamId)) arcCol = new Color(1.0f, 0.46f, 0.18f, 0.95f); // HGW-425: QRF emergency response
+                    Vector3 pFrom = MainGameMarsGlobe3D.LatLonToLocal(dep.fromLatDeg, dep.fromLonDeg);
+                    Vector3 pTo = MainGameMarsGlobe3D.LatLonToLocal(dep.toLatDeg, dep.toLonDeg);
+
+                    // Draw great-circle arc segments
+                    const int segs = 18;
+                    Vector2 prevSp = default;
+                    bool hasPrev = false;
+                    float arcLift = isHop ? 0.16f : 0.025f;
+                    for (int s = 0; s <= segs; s++)
+                    {
+                        float f = (float)s / segs;
+                        Vector3 pt = Vector3.Slerp(pFrom, pTo, f).normalized * (1.0f + Mathf.Sin(f * Mathf.PI) * arcLift);
+                        Vector3 vpt = localToView * pt;
+                        if (!MainGameMarsGlobe3D.IsPointOccludedBySphere(vpt, camDist))
+                        {
+                            Vector2 curSp = globe.ProjectViewPoint(vpt, viewW, viewH, aspect);
+                            if (hasPrev) AddSegment(vh, prevSp, curSp, isHop ? 2.6f : 2.2f, new Color(arcCol.r, arcCol.g, arcCol.b, 0.70f));
+                            prevSp = curSp;
+                            hasPrev = true;
+                        }
+                        else hasPrev = false;
+                    }
+
+                    // Draw live crew pin at exact real-time game-speed position
+                    MainGameColony.GetCrewDeploymentGlobeLatLon(dep, out float cLat, out float cLon);
+                    float pinLift = dep.Phase == CrewDeployPhase.OnSite ? 0.02f : Mathf.Sin(dep.PhaseProgress01 * Mathf.PI) * arcLift;
+                    Vector3 pinPt = MainGameMarsGlobe3D.LatLonToLocal(cLat, cLon).normalized * (1.0f + pinLift);
+                    Vector3 pinVp = localToView * pinPt;
+                    if (!MainGameMarsGlobe3D.IsPointOccludedBySphere(pinVp, camDist))
+                    {
+                        Vector2 sp = globe.ProjectViewPoint(pinVp, viewW, viewH, aspect);
+                        AddCircle(vh, sp, 11.5f, new Color(arcCol.r, arcCol.g, arcCol.b, 0.32f), 16);
+                        AddCircle(vh, sp, 6.2f, arcCol, 14);
+                        AddCircle(vh, sp, 2.8f, Color.white, 10);
+                    }
+                }
+            }
+
             // 3. 3D Surface Pin Anchors, Leader Stems, & Pulsing Red Alert Rings for active Site Age Problems
             for (int i = 0; i < sectorCount && i < colony.PlanetSectors.Count; i++)
             {
@@ -1355,27 +1410,15 @@ namespace GameDevTV.RTS.UI
                 bool vis = !MainGameMarsGlobe3D.IsPointOccludedBySphere(vp, camDist);
                 Vector2 sp = globe.ProjectViewPoint(vp, viewW, viewH, aspect);
 
+                // HGW-423: keep static route arcs subtle with no decorative unscaled-time rocket pulse.
                 if (s > 0 && vis && prevVis)
                 {
-                    float distToPulse = Mathf.Abs(t - pulseT);
-                    float glow = Mathf.Exp(-distToPulse * distToPulse * 95f);
-                    Color segCol = Color.Lerp(baseCol, new Color(1f, 0.98f, 0.85f, 1f), glow * 0.85f);
-                    segCol.a = Mathf.Clamp01(baseCol.a * (0.62f + 0.38f * glow));
-                    AddSegment(vh, prevScreen, sp, thickness * (1f + glow * 0.55f), segCol);
+                    Color segCol = new Color(baseCol.r, baseCol.g, baseCol.b, baseCol.a * 0.55f);
+                    AddSegment(vh, prevScreen, sp, thickness * 0.85f, segCol);
                 }
 
                 prevScreen = sp;
                 prevVis = vis;
-            }
-
-            // Bright traveling pulse head along the arc
-            float headAlt = 1.0f + Mathf.Sin(pulseT * Mathf.PI) * lift;
-            Vector3 headVp = localToView * (Vector3.Slerp(a, b, pulseT).normalized * headAlt);
-            if (!MainGameMarsGlobe3D.IsPointOccludedBySphere(headVp, camDist))
-            {
-                Vector2 hp = globe.ProjectViewPoint(headVp, viewW, viewH, aspect);
-                AddCircle(vh, hp, 5.2f, new Color(baseCol.r, baseCol.g, baseCol.b, 0.45f), 10);
-                AddCircle(vh, hp, 2.8f, new Color(1f, 0.98f, 0.88f, 0.98f), 10);
             }
         }
 
@@ -1409,10 +1452,7 @@ namespace GameDevTV.RTS.UI
                 prevVis = vis;
             }
 
-            float outT = Mathf.Repeat(time * 0.14f + phase, 1f);
-            float retT = 1f - Mathf.Repeat(time * 0.14f + phase + 0.5f, 1f);
-            DrawRoverBlip(vh, a, b, outT, surfaceLift, new Color(1.0f, 0.90f, 0.36f, 1f));
-            DrawRoverBlip(vh, a, b, retT, surfaceLift, new Color(0.55f, 0.95f, 1.0f, 0.96f));
+            // HGW-423: decorative unscaled-time rover blips removed; real active convoys are drawn via ConvoyProgress.
         }
 
         void DrawRoverBlip(VertexHelper vh, Vector3 a, Vector3 b, float t, float lift, Color coreCol)

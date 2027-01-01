@@ -49,6 +49,12 @@ namespace GameDevTV.RTS.MainGame
         public float CampPathHoursDone;
         /// <summary>HGW-358: placement order stamp (path crew works tiles in the order laid).</summary>
         public int CampPathOrder;
+        /// <summary>HGW-431: FabricationTier (1-4) of printed components used on this tile.</summary>
+        public int PrintTier;
+        /// <summary>HGW-431: protective regolith berm completed on this tile.</summary>
+        public bool BermBuilt;
+        /// <summary>HGW-431: QRF piled foundation currently underway on this tile.</summary>
+        public bool PileOrdered;
     }
 
     public sealed class MainGameSite
@@ -65,6 +71,8 @@ namespace GameDevTV.RTS.MainGame
         public float CrewHoursTotal;
         /// <summary>HGW-233 (Brian, 2026-12-19): this pad deploys a pre-assembled Ship Cargo prefab, so it needs only 1 builder.</summary>
         public bool ShipCargoDrop;
+        /// <summary>HGW-431: print order ID when building components must finish printing before assembly.</summary>
+        public string PrintOrderId = "";
     }
 
     public sealed class MainGameBoardState

@@ -358,9 +358,12 @@ namespace GameDevTV.RTS.MainGame
 
                 if (sickNow > 0)
                 {
+                    bool radSick = !wasteTrouble && IsRadiationDrivenSickness();
                     string fix = wasteTrouble
                         ? "play Outbreak Protocol and " + WasteFix()
-                        : "play Outbreak Protocol and keep power, beds & waste covered";
+                        : radSick
+                            ? "Radiation sickness — bury shelters under regolith & play Outbreak Protocol"
+                            : "play Outbreak Protocol and keep power, beds & waste covered";
                     // HGW-407 pass 5: don't ask for a treatment that is already running or cooling down.
                     if (!CanStartOutbreakAt(ActiveCampIndex))
                         fix = OutbreakTreatmentActiveAt(ActiveCampIndex)

@@ -575,6 +575,12 @@ namespace GameDevTV.RTS.MainGame
         public int quietThawUpkeep;
         public float[] quietRoundBuild = new float[6];
         public float[] quietPetitionBuild = new float[5];
+        /// <summary>Age I-V Narrative, Expedition, Political & Dynamic Filler mission state (backwards-compatible).</summary>
+        public List<string> narrativeMissionsCompleted = new();
+        public List<string> narrativeMissionsOffered = new();
+        public int narrativeFillerCount;
+        public string activeNarrativeMissionId = "";
+        public double nextNarrativeMissionYear;
     }
 
     [Serializable]

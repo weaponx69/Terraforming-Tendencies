@@ -320,7 +320,7 @@ namespace GameDevTV.RTS.MainGame
             LastTerraformNote = lastPowerComplaint;
             powerComplaintCooldownHours = PowerComplaintCooldownHours;
             MainGameRadioChatter.OnComplaint(speaker, role, line);
-            Debug.Log($"[M88] Power shortage complaint: {lastPowerComplaint}");
+            // M88 diagnostic log suppressed during continuous/Globe advance
         }
 
         // ── M89: Thin-Air / Cold Complaints ─────────────────────────────────
@@ -349,7 +349,7 @@ namespace GameDevTV.RTS.MainGame
             lastEnvComplaint = $"{speaker}: {line}";
             envComplaintCooldownHours = EnvComplaintCooldownHours;
             MainGameRadioChatter.OnComplaint(speaker, role, line);
-            Debug.Log($"[M89] Env complaint: {lastEnvComplaint}");
+            // M89 diagnostic log suppressed during continuous/Globe advance
         }
 
         // ── M90: Round Event Roll after Goal 4 ──────────────────────────────

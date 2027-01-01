@@ -72,6 +72,7 @@ namespace GameDevTV.RTS.UI
             public Action OnClick;
             public bool IsDismiss;
             public bool QuietHide;
+            public bool KeepDisabledVisible;
             public MainGameBuildingId BuildId;
             public string BuildName;
             public int MaterialsNeeded;
@@ -784,6 +785,7 @@ namespace GameDevTV.RTS.UI
                 || MainGameShipView3D.IsOpen
                 || MainGameResearchPickerUI.IsOpen
                 || PauseMenuUI.IsOpen
+                || (!IsOpen && GameDevTV.RTS.Player.PlayerInput.PlacementGhostActive)
                 || (MainGameHUD.Instance != null && (overGlobe ? MainGameHUD.Instance.BriefingPanelBlocking : MainGameHUD.Instance.BriefingBlocksClicks && !IsOpen));
 
             // Camp trouble cards also appear over the 3D Mars Globe, including during fast-forward.
@@ -985,6 +987,7 @@ namespace GameDevTV.RTS.UI
                 MainGameEventCardKind.OutpostHazard => $"[{site.ToUpperInvariant()}] LIFE-SUPPORT EQUIPMENT EMERGENCY",
                 MainGameEventCardKind.MartianRebellion => $"[{site.ToUpperInvariant()}] MARTIAN AUTONOMY REBELLION",
                 MainGameEventCardKind.StoryTurningPoint => "MARTIAN CHRONICLE",
+                MainGameEventCardKind.NarrativeMission => "COLONY MISSION",
                 _ => $"ALERT AT {site.ToUpperInvariant()}"
             };
             string timeTxt = crisis.hasDeadline
@@ -1117,6 +1120,7 @@ namespace GameDevTV.RTS.UI
             MainGameEventCardKind.RivalIntroduction => AccentHunger,
             MainGameEventCardKind.MartianRebellion => AccentSickness,
             MainGameEventCardKind.StoryTurningPoint => AccentDiscovery,
+            MainGameEventCardKind.NarrativeMission => AccentDiscovery,
             _ => AccentHunger
         };
 
@@ -1230,10 +1234,16 @@ namespace GameDevTV.RTS.UI
                 case MainGameEventCardKind.StoryTurningPoint:
                     BuildStoryTurningPointContent(col, entry, siteName, choices);
                     break;
+                case MainGameEventCardKind.NarrativeMission:
+                    BuildNarrativeMissionContent(col, entry, siteName, choices);
+                    break;
                 case MainGameEventCardKind.CampTrouble:
                     BuildCampTroubleContent(col, entry, siteName, choices);
                     break;
                 // HGW-357: radiation burial complaint
+                case MainGameEventCardKind.CosmicRadiationExposure:
+                    BuildCosmicRadiationExposureContent(col, entry, siteName, choices);
+                    break;
                 case MainGameEventCardKind.RegolithBurialComplaint:
                     BuildRegolithBurialComplaintContent(col, entry, siteName, choices);
                     break;
@@ -1357,17 +1367,20 @@ namespace GameDevTV.RTS.UI
         void BuildSicknessContent(MainGameColony col, MainGameDecisionWindowEntry entry, string siteName, List<ChoiceSpec> choices)
         {
             artImage.texture = LoadArt("event_art_sickness");
+            bool radiationDriven = !isPreviewMode && col != null && entry != null && entry.siteIndex == col.ActiveCampIndex && col.IsRadiationDrivenSickness();
             kickerText.text = "MEDICAL ALERT";
-            titleText.text = "SICKNESS SPREADING";
+            titleText.text = radiationDriven ? "RADIATION SICKNESS — BURY SHELTERS UNDER REGOLITH" : "SICKNESS SPREADING";
             siteText.text = MainGameUiText.SanitizeForTmp(siteName);
 
             int sick = 0, total = 12;
             if (col != null) col.DecisionSiteCrew(entry, out sick, out total);
             if (isPreviewMode) { sick = 3; total = 18; }
             string sickPhrase = sick == 1 ? "one colonist reported" : sick > 1 ? $"{sick} colonists reported" : "colonists are reporting";
-            bodyText.text = MainGameUiText.SanitizeForTmp(
-                $"Commander, {sickPhrase} to the medbay with dust-lung and waste contamination symptoms. Our scrubbers are falling behind.\n\n"
-                + "If we don't clear the waste backlog and repair offline facilities, more shifts will go down.");
+            bodyText.text = MainGameUiText.SanitizeForTmp(radiationDriven
+                ? $"Commander, {sickPhrase} to the medbay with cosmic-ray radiation sickness. Your Waste Recyclers are keeping up — this is coming from unburied shelters.\n\n"
+                  + "Select your Starship and Habitat Domes to order Regolith Burial so cosmic rays stop making crew sick."
+                : $"Commander, {sickPhrase} to the medbay with dust-lung and waste contamination symptoms. Our scrubbers are falling behind.\n\n"
+                  + "If we don't clear the waste backlog and repair offline facilities, more shifts will go down.");
 
             string countdown = MainGameColony.FormatEventCountdown(entry.deadlineHoursLeft);
             statusText.text = MainGameUiText.SanitizeForTmp($"Illness spreads in {countdown}  ·  Sick crew: {sick} of {total}");
@@ -1753,7 +1766,11 @@ namespace GameDevTV.RTS.UI
             string countdown = MainGameColony.FormatEventCountdown(entry.deadlineHoursLeft);
             int stormKw = 10, demandKw = 25;
             if (!isPreviewMode && col != null) col.GetStormProofPowerSummary(out stormKw, out demandKw);
-            statusText.text = MainGameUiText.SanitizeForTmp($"Dust storm hits in {countdown}  ·  Storm-proof power: {stormKw} / {demandKw} kW"
+            string readinessBadge = stormKw >= demandKw
+                ? "<color=#5CE68A><b>READY FOR STORM</b></color>"
+                : "<color=#FF6B6B><b>NEEDS POWER / SHELTER</b></color>";
+            statusText.text = readinessBadge + "  ·  " + MainGameUiText.SanitizeForTmp(
+                $"Hits in {countdown}  ·  Storm-proof power: {stormKw} / {demandKw} kW"
                 + (stormKw < demandKw ? $" ({demandKw - stormKw} kW short)" : " (covered)"));
 
             // STRICT RESEARCH LOCK & CARGO CHECK: Kilopower only if actually in cargo & hand. Never unlocks research-locked reactors!
@@ -2320,6 +2337,68 @@ namespace GameDevTV.RTS.UI
             CloseModal(releaseClock: true);
         }
 
+        // HGW-421: Cosmic Radiation Exposure situation popup explaining why crew are getting sick & offering 1-click burial.
+        void BuildCosmicRadiationExposureContent(MainGameColony col, MainGameDecisionWindowEntry entry, string siteName, List<ChoiceSpec> choices)
+        {
+            artImage.texture = LoadArt("event_art_sickness");
+            kickerText.text = "MEDICAL SITUATION  ·  COSMIC RADIATION";
+            titleText.text = "COSMIC RADIATION EXPOSURE";
+            siteText.text = MainGameUiText.SanitizeForTmp(siteName);
+
+            int unburied = col != null ? col.UnburiedUnorderedCount() : 1;
+            int sickNow = col != null ? col.CountState(ColonistState.Sick) : 1;
+            string what = col != null ? col.BurialComplaintSummary() : "the Starship and occupied shelters";
+            string victim = col != null && !string.IsNullOrEmpty(col.CosmicPopupVictimName)
+                ? col.CosmicPopupVictimName + " and other colonists are falling sick"
+                : "Colonists are falling sick";
+
+            bodyText.text = MainGameUiText.SanitizeForTmp(
+                $"Commander, {victim} from galactic cosmic rays. Mars does not yet have a thick atmosphere or magnetic shield, so radiation penetrates exposed hulls and dome roofs. "
+                + $"{unburied} unburied shelter{(unburied == 1 ? "" : "s")} ({what}) at {siteName} are currently exposing crew to Martian cosmic rays. "
+                + "Pile regolith over unburied shelters to shield the crew — or research Medical Tech in the Science Lab to cut radiation dose and speed recovery.");
+
+            string medLine = col != null ? col.MedicalTechSummaryLine() : "";
+            statusText.text = MainGameUiText.SanitizeForTmp(
+                $"{unburied} unburied shelter{(unburied == 1 ? "" : "s")}  ·  Sick crew: {sickNow}  ·  Cosmic cases: {(col != null ? col.CosmicSickTotal : 0)}  ·  Materials: {(col != null ? col.GetStock(MainGameResourceId.Minerals) : 0)}\n{medLine}");
+
+            string burialWhy = isPreviewMode || col == null ? "" : col.WhyCannotOrderBurialNow();
+            choices.Add(new ChoiceSpec
+            {
+                Label = "ORDER REGOLITH BURIAL ON UNBURIED SHELTERS",
+                Caption = burialWhy.Length == 0
+                    ? $"Immediately queue regolith burial crews on unburied shelters at {siteName} (Materials each) and treat sick crew. Stops new cosmic-ray cases once buried."
+                    : burialWhy,
+                Interactable = burialWhy.Length == 0,
+                IsPrimary = true,
+                OnClick = () => ResolveCosmicRadiationChoice(col, 0)
+            });
+            choices.Add(new ChoiceSpec
+            {
+                Label = "RUN EMERGENCY OUTBREAK PROTOCOL",
+                Caption = "Treat sick crew right away and suppress new cases briefly. Remember to bury unburied shelters under regolith to fix the root cause.",
+                Interactable = true,
+                IsPrimary = false,
+                OnClick = () => ResolveCosmicRadiationChoice(col, 1)
+            });
+            choices.Add(new ChoiceSpec
+            {
+                Label = "DEFER FOR NOW",
+                Caption = $"Keep crews on current tasks. Cosmic-ray sickness will keep recurring until all {unburied} unburied shelter{(unburied == 1 ? "" : "s")} are buried.",
+                Interactable = true,
+                IsDeferWarning = true,
+                OnClick = () => ResolveCosmicRadiationChoice(col, 2)
+            });
+        }
+
+        void ResolveCosmicRadiationChoice(MainGameColony col, int choice)
+        {
+            if (col == null) { CloseModal(releaseClock: true); return; }
+            if (col.ResolveCosmicRadiationExposure(choice, out string msg) && !string.IsNullOrEmpty(msg))
+                MainGameHUD.Instance?.PrependNote(msg);
+            col.CompleteOpenDecisionWindow(deferred: false);
+            CloseModal(releaseClock: true);
+        }
+
         void BuildStoryTurningPointContent(MainGameColony col, MainGameDecisionWindowEntry entry, string siteName, List<ChoiceSpec> choices)
         {
             var id = col != null ? col.PendingStoryEvent : MainGameStoryEventId.SovereigntyCharter;
@@ -2358,6 +2437,55 @@ namespace GameDevTV.RTS.UI
                 KeepOrCloseAfterFailure(col, "Story choice", msg);
                 return;
             }
+            col.CompleteOpenDecisionWindow(deferred: false);
+            CloseModal(releaseClock: true);
+        }
+
+        void BuildNarrativeMissionContent(MainGameColony col, MainGameDecisionWindowEntry entry, string siteName, List<ChoiceSpec> choices)
+        {
+            string id = entry != null && !string.IsNullOrEmpty(entry.narrativeMissionId)
+                ? entry.narrativeMissionId
+                : (col != null ? col.ActiveNarrativeMissionId : "nar_a1_winter");
+            var card = col != null ? col.GetNarrativeMissionCardContent(id) : default;
+            artImage.texture = LoadArt(string.IsNullOrEmpty(card.ArtKey) ? "event_art_discovery" : card.ArtKey);
+            kickerText.text = MainGameUiText.SanitizeForTmp(string.IsNullOrEmpty(card.Kicker) ? "COLONY MISSION" : card.Kicker);
+            titleText.text = MainGameUiText.SanitizeForTmp(string.IsNullOrEmpty(card.Title) ? "COLONY MISSION" : card.Title);
+            siteText.text = MainGameUiText.SanitizeForTmp(siteName);
+            bodyText.text = MainGameUiText.SanitizeForTmp(card.Body ?? "");
+            statusText.text = MainGameUiText.SanitizeForTmp(card.Status ?? "");
+
+            if (card.Choices != null)
+            {
+                for (int i = 0; i < card.Choices.Count; i++)
+                {
+                    int choiceIdx = i;
+                    var ch = card.Choices[i];
+                    int have = col != null ? col.GetStock(MainGameResourceId.Minerals) : 0;
+                    bool shortOfMaterials = col != null && ch.MaterialCost > 0 && have < ch.MaterialCost;
+                    bool canClick = !shortOfMaterials && (isPreviewMode || string.IsNullOrEmpty(ch.DisabledReason));
+                    choices.Add(new ChoiceSpec
+                    {
+                        Label = ch.Label,
+                        Caption = shortOfMaterials ? $"Need {ch.MaterialCost} Mat, have {have}"
+                            : canClick ? ch.Caption : BlockedNote(ch.Label, ch.DisabledReason),
+                        IsPrimary = ch.IsPrimary && canClick,
+                        Interactable = canClick,
+                        KeepDisabledVisible = shortOfMaterials,
+                        OnClick = () => ResolveNarrativeMissionChoice(col, id, choiceIdx)
+                    });
+                }
+            }
+        }
+
+        void ResolveNarrativeMissionChoice(MainGameColony col, string missionId, int choice)
+        {
+            if (col == null) { CloseModal(releaseClock: true); return; }
+            if (!col.ResolveNarrativeMissionChoice(missionId, choice, out string msg))
+            {
+                KeepOrCloseAfterFailure(col, "Mission choice", msg);
+                return;
+            }
+            if (!string.IsNullOrEmpty(msg)) MainGameHUD.Instance?.PrependNote(msg);
             col.CompleteOpenDecisionWindow(deferred: false);
             CloseModal(releaseClock: true);
         }
@@ -2655,7 +2783,7 @@ namespace GameDevTV.RTS.UI
                 }
 
                 var c = choices[i];
-                choiceActions[i] = c.OnClick;
+                choiceActions[i] = c.KeepDisabledVisible && !c.Interactable ? null : c.OnClick;
                 choiceButtons[i].interactable = c.Interactable;
                 choiceLabels[i].text = MainGameUiText.SanitizeForTmp($"—  {c.Label}  —");
                 choiceCaptions[i].text = MainGameUiText.SanitizeForTmp(c.Caption ?? "");

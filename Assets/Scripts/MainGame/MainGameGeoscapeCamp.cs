@@ -15,6 +15,9 @@ namespace GameDevTV.RTS.MainGame
         float geoscapeLifeHourFrac;
         bool geoscapeSettling;
 
+        readonly List<long> cooldownKeyScratch = new List<long>();
+        readonly List<MainGameColonist> eatRosterScratch = new List<MainGameColonist>();
+
         void AdvanceGeoscapeCamp(float days, List<string> log)
         {
             if (!RealtimeClock || ContractCancelled || Board == null || days <= 0f) return;
@@ -23,7 +26,9 @@ namespace GameDevTV.RTS.MainGame
             // Event-card cooldowns and the processing retarget timer count every hour.
             if (siteEventCooldownHours.Count > 0)
             {
-                foreach (long k in new List<long>(siteEventCooldownHours.Keys))
+                cooldownKeyScratch.Clear();
+                foreach (long k in siteEventCooldownHours.Keys) cooldownKeyScratch.Add(k);
+                foreach (long k in cooldownKeyScratch)
                 {
                     float left = siteEventCooldownHours[k] - hours;
                     if (left <= 0f) siteEventCooldownHours.Remove(k);
@@ -32,6 +37,7 @@ namespace GameDevTV.RTS.MainGame
             }
             // HGW-407 survival stage 2: decision-window deadlines. Cooldowns, Outbreak Protocol and outpost crises have their own paths.
             TickLoadPacing(hours);
+            TickWanderingMonsterDirector(hours);
             // A deadline that would run out before its warning is shown waits for the next step.
             if (!WarnGeoscapeDeadlines(hours)) TickAllSiteDeadlines(hours);
 
@@ -67,7 +73,20 @@ namespace GameDevTV.RTS.MainGame
             geoscapeLifeHourFrac += hours;
             int lifeHours = (int)Math.Floor(geoscapeLifeHourFrac);
             geoscapeLifeHourFrac -= lifeHours;
-            for (int i = 0; i < lifeHours && !ContractCancelled; i++) AdvanceGeoscapeLifeHour();
+            if (lifeHours > 0 && !ContractCancelled)
+            {
+                BeginPowerSolvePin();
+                if (lifeHours > 1) BeginLifeHourTileCache();
+                try
+                {
+                    for (int i = 0; i < lifeHours && !ContractCancelled; i++) AdvanceGeoscapeLifeHour();
+                }
+                finally
+                {
+                    if (lifeHours > 1) EndLifeHourTileCache();
+                    EndPowerSolvePin();
+                }
+            }
             if (lifeHours > 0) geoscapeShortageCheck = true;
 
             // Once a day, as SettleDay does at midnight.
@@ -76,7 +95,9 @@ namespace GameDevTV.RTS.MainGame
             {
                 geoscapeCampDayFrac -= 1f;
                 if (rtWeekRolled) ResetRealtimeWeek();
-                EatAndWasteDay(new List<MainGameColonist>(Roster), ref rtWasteProcessed, ref rtDaysOverWaste);
+                eatRosterScratch.Clear();
+                eatRosterScratch.AddRange(Roster);
+                EatAndWasteDay(eatRosterScratch, ref rtWasteProcessed, ref rtDaysOverWaste);
                 SettleDayCore(true);
                 AdvanceGeoscapeComplaints();
                 if (cableJob == null)
@@ -255,7 +276,36 @@ namespace GameDevTV.RTS.MainGame
         };
 
         /// <summary>Days until this supply runs out (or waste overflows) at today's rates; -1 when it is covered.</summary>
+        int shortageDaysCacheDepth;
+        readonly float[] shortageDaysCache = new float[6];
+        readonly bool[] shortageDaysHave = new bool[6];
+
+        internal void BeginShortageDaysCache()
+        {
+            if (shortageDaysCacheDepth++ == 0)
+                System.Array.Clear(shortageDaysHave, 0, shortageDaysHave.Length);
+        }
+
+        internal void EndShortageDaysCache()
+        {
+            if (shortageDaysCacheDepth > 0) shortageDaysCacheDepth--;
+        }
+
         public float GeoscapeShortageDays(GeoscapeShortageKind kind)
+        {
+            int ki = (int)kind;
+            if (shortageDaysCacheDepth > 0 && ki >= 0 && ki < shortageDaysHave.Length && shortageDaysHave[ki])
+                return shortageDaysCache[ki];
+            float computed = ComputeGeoscapeShortageDays(kind);
+            if (shortageDaysCacheDepth > 0 && ki >= 0 && ki < shortageDaysHave.Length)
+            {
+                shortageDaysCache[ki] = computed;
+                shortageDaysHave[ki] = true;
+            }
+            return computed;
+        }
+
+        float ComputeGeoscapeShortageDays(GeoscapeShortageKind kind)
         {
             int n = Roster.Count;
             if (n == 0 || Board == null) return -1f;
@@ -270,7 +320,9 @@ namespace GameDevTV.RTS.MainGame
                     if (working)
                         foreach (var t in Board.Tiles)
                         {
-                            if (t.Broken || !IsPowered(t.Index)) continue;
+                            if (t.Broken) continue;
+                            if (t.Building != MainGameBuildingId.Oxygen && t.Building != MainGameBuildingId.Aquifer) continue;
+                            if (!IsPowered(t.Index)) continue;
                             if (t.Building == MainGameBuildingId.Oxygen) { made += OxygenProducedFor(t); iceUse += IceConsumedFor(t); }
                             else if (t.Building == MainGameBuildingId.Aquifer)
                             {
@@ -318,7 +370,9 @@ namespace GameDevTV.RTS.MainGame
                     if (working)
                         foreach (var t in Board.Tiles)
                         {
-                            if (t.Broken || !IsPowered(t.Index)) continue;
+                            if (t.Broken) continue;
+                            if (t.Building != MainGameBuildingId.Aquifer && t.Building != MainGameBuildingId.Oxygen) continue;
+                            if (!IsPowered(t.Index)) continue;
                             if (t.Building == MainGameBuildingId.Aquifer)
                             {
                                 int cap = MainGameData.Get(MainGameBuildingId.Aquifer).IceHarvestPerWeek;
@@ -346,8 +400,13 @@ namespace GameDevTV.RTS.MainGame
             float d = GeoscapeShortageDays(kind);
             if (d < 0f) return false;
             if (kind == GeoscapeShortageKind.Power)
+            {
+                // Active-fix suppression: don't halt the Globe when new power is already under construction unless battery is critically low.
+                if (PowerFixAlreadyUnderway() && ShipBatteryPercent > 5) return false;
                 return d * 24.0 <= (warned ? GeoscapePowerWarnHours * 1.5 : GeoscapePowerWarnHours)
                     || (ShipBatteryPercent <= (warned ? EarlyPowerBatteryPercent + 15 : EarlyPowerBatteryPercent));
+            }
+            if (kind == GeoscapeShortageKind.Food && FoodProductionUnderway() && d >= 1.5f) return false;
             return d <= (warned ? GeoscapeShortageClearDays : GeoscapeShortageWarnDays);
         }
 
@@ -404,6 +463,8 @@ namespace GameDevTV.RTS.MainGame
                 if (k != pick) more += (more.Length > 0 ? ", " : " Also low: ") + k.ToString().ToLowerInvariant();
             }
             if (more.Length > 0) more += ".";
+            bool underway = (pick == GeoscapeShortageKind.Power && PowerFixAlreadyUnderway())
+                || (!string.IsNullOrEmpty(s.Fix) && (s.Fix.Contains("on the way") || s.Fix.Contains("being built")));
             evt = new MainGameGeoscapeEvent
             {
                 Kind = MainGameGeoscapeEventKind.ColonyCrisis,
@@ -411,7 +472,7 @@ namespace GameDevTV.RTS.MainGame
                 Title = s.Title,
                 Detail = s.Fix + more,
                 SectorIndex = ActiveCampIndex,
-                ActionLabel = "Return to Camp"
+                ActionLabel = underway ? "Keep Advancing" : "Return to Camp"
             };
             return true;
         }
@@ -449,11 +510,12 @@ namespace GameDevTV.RTS.MainGame
         GeoscapeShortage DescribeGeoscapeShortage(GeoscapeShortageKind k)
         {
             float d = GeoscapeShortageDays(k);
+            string campPrefix = (ActiveCamp != null ? ActiveCamp.Def.Name : "Colony") + ": ";
             var s = new GeoscapeShortage { Kind = k };
             switch (k)
             {
                 case GeoscapeShortageKind.Air:
-                    s.Title = Oxygen <= 0 ? "Air has run out" : "Air runs out " + ShortageIn(d);
+                    s.Title = campPrefix + (Oxygen <= 0 ? "Air has run out" : "Air runs out " + ShortageIn(d));
                     if (DarkBuildingFix(MainGameBuildingId.Oxygen, "Atmosphere Processor", ref s)) break;
                     if (CountSitesOf(MainGameBuildingId.Oxygen) > 0) { s.Fix = "An Atmosphere Processor is being built. Keep the crew working."; break; }
                     if (IceStock <= 0 && CountFinished(MainGameBuildingId.Oxygen) > 0) { AquiferFix(ref s, "The Atmosphere Processor needs ice. "); break; }
@@ -462,7 +524,7 @@ namespace GameDevTV.RTS.MainGame
                 case GeoscapeShortageKind.Power:
                 {
                     double h = ShipBatteryHoursLeft();
-                    s.Title = h > 0 ? $"Ship battery runs out in about {DrainLeftText(h)}" : "The ship battery is empty";
+                    s.Title = campPrefix + (h > 0 ? $"Ship battery runs out in about {DrainLeftText(h)}" : "Ship battery is empty");
                     var sum = GetPowerSummary();
                     if (sum.ScrammedReactors.Count > 0) s.Fix = ScramAwaitingRestart() >= 0 ? "Choose Restart Reactor." : "The reactor restart is under way.";
                     else if (PowerFixAlreadyUnderway()) s.Fix = "New power is on the way. Keep the crew working.";
@@ -480,16 +542,16 @@ namespace GameDevTV.RTS.MainGame
                     break;
                 }
                 case GeoscapeShortageKind.Food:
-                    s.Title = AvailableRations <= 0 ? "Food has run out" : "Food runs out " + ShortageIn(d);
+                    s.Title = campPrefix + (AvailableRations <= 0 ? "Food has run out" : "Food runs out " + ShortageIn(d));
                     if (DarkBuildingFix(MainGameBuildingId.Greenhouse, "Solar Greenhouse", ref s)) break;
                     FoodShortageFix(ref s);
                     break;
                 case GeoscapeShortageKind.Water:
-                    s.Title = d <= 0f ? "Water has run out" : "Water runs out " + ShortageIn(d);
+                    s.Title = campPrefix + (d <= 0f ? "Water has run out" : "Water runs out " + ShortageIn(d));
                     AquiferFix(ref s, "");
                     break;
                 case GeoscapeShortageKind.Waste:
-                    s.Title = d <= 0f ? "Waste is overflowing" : "Waste overflows " + ShortageIn(d);
+                    s.Title = campPrefix + (d <= 0f ? "Waste is overflowing" : "Waste overflows " + ShortageIn(d));
                     if (DarkBuildingFix(MainGameBuildingId.WasteRecycler, "Waste Recycler", ref s)) break;
                     if (WasteRecyclerSitesCount > 0) { s.Fix = "A Waste Recycler is being built. Keep the crew working."; break; }
                     if (NeedsAnotherWasteRecycler() && WasteRecyclerOfflineCount == 0)
@@ -589,13 +651,20 @@ namespace GameDevTV.RTS.MainGame
 
         string MaterialsStep(int more, string what)
         {
-            if (HasWorkingMaterialsIncome()) return $"Wait for {more} more Materials from your mine or Regolith Processor for {what}.";
-            if (ShortageBuildingOpen(MainGameBuildingId.RegolithProcessor))
+            int have = GetStock(MainGameResourceId.Minerals);
+            int need = have + more;
+            if (HasWorkingMaterialsIncome())
+                return $"Not enough Materials for {what}: need {need}, have {have}. Wait for your mine or processor to make more.";
+            if (CampMissionUsesBuilding(ActiveCampIndex, MainGameBuildingId.RegolithProcessor)
+                && ShortageBuildingOpen(MainGameBuildingId.RegolithProcessor))
             {
-                int cost = PlacementCost(MainGameBuildingId.RegolithProcessor), have = GetStock(MainGameResourceId.Minerals);
-                if (have >= cost) return $"Build a Regolith Processor to make {more} more Materials for {what}.";
+                int cost = PlacementCost(MainGameBuildingId.RegolithProcessor);
+                if (have >= cost)
+                    return $"Not enough Materials for {what}: need {need}, have {have}. A Regolith Processor makes more Materials.";
             }
-            return $"You need {more} more Materials for {what}. Claim a supply opportunity on the Globe.";
+            if (ActiveCampIndex != 0 && MainGameExploitSlice.CampHasPad(MainGameExploitSlice.Sulfate))
+                return $"Not enough Materials for {what}: need {need}, have {have}. Extract Sulfate (Processing -> Materials) or send a supply run from Landing Basin.";
+            return $"Not enough Materials for {what}: need {need}, have {have}. Send a supply run from Landing Basin or claim a supply opportunity on the Globe.";
         }
 
         void BuildFix(MainGameBuildingId id, string key, ref GeoscapeShortage s, string fallback)

@@ -134,10 +134,11 @@ namespace GameDevTV.RTS.MainGame
             if (HazardPauseShifts > 0 || !HydroFitCrewed()) return false; // TickHour writes the waiting line (NoteShipFitWaiting)
             float fitRate = ShipFitCrewWorkRate();
             if (fitRate <= 0f) return false;
-            bool hydro = HydroJobActive, quarters = CrewQuartersJob() >= 0;
+            bool hydro = HydroJobActive, quarters = CrewQuartersJob() >= 0, workshop = WorkshopJobActive;
             if (hydro) TickHydroRackBy(log, true, WholeHours(shipFitFrac, 0, fitRate));
             else if (quarters) TickCrewQuartersBy(log, true, WholeHours(shipFitFrac, 1, fitRate));
-            return (hydro && !HydroJobActive) || (!hydro && quarters && CrewQuartersJob() < 0);
+            else if (workshop) TickWorkshopBy(log, true, WholeHours(shipFitFrac, 1, fitRate));
+            return (hydro && !HydroJobActive) || (!hydro && quarters && CrewQuartersJob() < 0) || (!hydro && !quarters && workshop && !WorkshopJobActive);
         }
         /// <summary>Why the ship fit-out is not progressing right now ("" when a builder is fitting it, or no ship job).</summary>
         public string ShipFitWaitText()

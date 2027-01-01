@@ -237,10 +237,15 @@ namespace GameDevTV.RTS.UI
             bool inTerraform = colony != null && colony.TerraformChapterActive;
             if (colony != null && (inPrologue || inTerraform) && !colony.ContractCancelled
                 && !MainGameSpectate.IsActive && !PauseMenuUI.IsOpen && !MainMenuUI.IsOpen && !MainGameMilestoneCutsceneUI.IsOpen
+                && !MainGameHUD.UpgradeScreenOpen
                 && !(MainGameHUD.Instance != null && MainGameHUD.Instance.BriefingBlocksClicks && !MainGamePlanetMapUI.IsShowing)
                 && !MainGameDecisionWindowUI.IsOpen
-                && !GameOverUI.AnyVisible)
+                && !ShipHudDeclutter.Active
+                && !MainGameShipView3D.IsOpen
+                && !GameOverUI.AnyVisible
+                && !MainGameCrewDeployUI.IsOpen) // HGW-425: no guide callouts or highlights over the Crew Select / QRF modal
             {
+                colony.TickPrologueOnboardingComms(MainGamePlanetMapUI.IsShowing);
                 var t = inPrologue ? (MainGamePrologueGlobe.Active ? ChoosePrologueGlobe(colony) : ChoosePrologue(colony)) : Choose(colony);
                 if (!inPrologue && !string.IsNullOrEmpty(forcedHandCard) && Time.unscaledTime < forcedHandCardUntil
                     && !MainGamePlanetMapUI.IsShowing && !PlayerInput.PlacementGhostActive)
@@ -314,6 +319,7 @@ namespace GameDevTV.RTS.UI
                 bool campJob = t.Kind == Kind.HandCard && !surveyCard || t.Kind == Kind.WorldBuilding;
                 if (ui.EventBannerVisible)
                 {
+                    if (ui.EventKind == MainGameGeoscapeEventKind.ResearchComplete) return Globe(GEvent, "Pick Next Research");
                     // HGW-407 pass 4: a finished scan only sends the player to camp when the next step is there.
                     if (campJob || (ui.EventKind == MainGameGeoscapeEventKind.ScanComplete && !surveyCard && !wait)) return Globe(GEvent, "Return to Camp");
                     if (surveyCard && !searching) return Globe(GResume, "Find the next ?");
@@ -323,19 +329,19 @@ namespace GameDevTV.RTS.UI
                 if (searching && !wait) return Globe(GClose, "Return to Camp (M)");
                 if (survey != MainGamePrologueGlobe.Survey.None && !searching)
                 {
-                    if (!ui.RegionViewOpen) return Globe(GRegion, "Click Landing Basin to zoom in");
+                    if (!ui.RegionViewOpen) return Globe(GRegion, "Zoom Landing Basin");
                     return ui.PrologueSurveySelected ? Globe(GAction, "Press SCAN") : Globe(GPin, "Click a ?");
                 }
-                if (searching) return Globe(GAction, "Continue the scan");
+                if (searching) return Globe(GAction, "Continue Scan");
                 if (wait || MainGamePrologueGlobe.WorkPending(c)) return Globe(GAction, "Advance Time");
                 return Globe(GClose, "Return to Camp (M)");
             }
             if (surveyCard)
-                return Globe(GOpen, c.MainGameStep == 0 ? "Open the Globe (M) to scan for ice" : "Open the Globe (M) to scan");
+                return Globe(GOpen, "Open Globe (M)");
             if (wait)
             {
-                if (MainGamePrologueGlobe.ShortWait(c)) return IsTimePaused() ? Globe(GRun, "Resume time (1x)") : default;
-                return Globe(GOpen, searching ? "Open the Globe to finish the scan" : "Open the Globe to advance time");
+                if (MainGamePrologueGlobe.ShortWait(c)) return IsTimePaused() ? Globe(GRun, "Resume Time") : default;
+                return Globe(GOpen, "Open Globe (M)");
             }
             return t;
         }
@@ -440,12 +446,12 @@ namespace GameDevTV.RTS.UI
             switch (c.MainGameStep)
             {
                 case 0:
-                    return Card("Survey Team", "Play Survey Team");
+                    return Card("Survey Team", "Send Survey Team");
 
                 case 1:
                     if (HasSite(c, MainGameBuildingId.Aquifer))
-                        return Wait("Hold bar to build Aquifer");
-                    return Card("Water Ice Aquifer", "Build Ice Aquifer");
+                        return Wait("Advance Time");
+                    return Card("Water Ice Aquifer", "Build Ice Drill");
 
                 case 2:
                     if (!BuiltOrQueued(c, MainGameBuildingId.Oxygen))
@@ -687,6 +693,11 @@ namespace GameDevTV.RTS.UI
             {
                 if (MainGamePlanetMapUI.IsShowing && MainGamePlanetMapUI.Instance.IsGeoscapeScanning) return default;
                 if (!string.IsNullOrEmpty(sh.CardKey)) return Card(sh.CardKey, sh.Button);
+                // Fix Camp <-> Globe ping-pong: if the fix (new power, food, etc.) is already under construction, spotlight Advance Time on the Globe.
+                bool fixUnderway = (sh.Kind == MainGameColony.GeoscapeShortageKind.Power && c.PowerFixAlreadyUnderway())
+                    || (!string.IsNullOrEmpty(sh.Fix) && (sh.Fix.Contains("on the way") || sh.Fix.Contains("being built")));
+                if (fixUnderway)
+                    return MainGamePlanetMapUI.IsShowing ? Globe(GAction, "Advance Time") : default;
                 return MainGamePlanetMapUI.IsShowing ? Globe(GClose, "Return to Camp (M)") : default;
             }
             if (MainGameObjectiveBoxUI.CrisisInBox(c) && !MainGameObjectiveBoxUI.ShowsTrouble && c.TryGetAgeOneCrisis(out var box))
@@ -731,6 +742,14 @@ namespace GameDevTV.RTS.UI
             bool map = MainGamePlanetMapUI.IsShowing;
             var pm = MainGamePlanetMapUI.Instance;
             bool running = map && pm != null && pm.IsGeoscapeScanning;
+            // HGW-412 Beat 4: right after starting Graphene disk loft, highlight ADVANCE TIME directly on the Globe.
+            if (c.WantsPrologueBeat4AdvanceTime && !MainGameResearchPickerUI.IsOpen)
+            {
+                if (!map) return Globe(GOpen, "Open Globe (M)");
+                if (running) return default;
+                if (pm != null && pm.EventBannerVisible) return Globe(GResume, "Keep Advancing");
+                return Globe(GAction, "Advance Time");
+            }
             if (MainGameResearchPickerUI.IsOpen && g.Act != MainGameMissionAct.Research) return default;
             switch (g.Act)
             {
@@ -754,18 +773,18 @@ namespace GameDevTV.RTS.UI
                     if (r.Active == MainGameResearchId.None)
                         return MainGameResearchPickerUI.IsOpen ? new Target { Kind = Kind.ResearchNode, Node = next } : new Target { Kind = Kind.ResearchCard, CardKey = "Research" };
                     if (r.Active == next && !running)
-                        return new Target { Kind = Kind.AdvanceGlobe, CustomCue = $"Advance time on the Globe while {MainGameResearch.DisplayName(next)} is researched", CardKey = "Research" };
+                        return new Target { Kind = Kind.AdvanceGlobe, CustomCue = map ? "Advance Time" : "Open Globe (M)", CardKey = "Research" };
                     return default;
                 }
                 case MainGameMissionAct.Wait:
                     if (running) return default;
                     if (g.Speed > 0)
                     {
-                        string ff = "Fast-forward on the Globe at " + MainGameLongStepData.FastSpeeds[g.Speed - 1].label;
+                        string ff = map ? "Fast-Forward (" + MainGameLongStepData.FastSpeeds[g.Speed - 1].label + ")" : "Open Globe (M)";
                         if (map && MainGameObjectiveBoxUI.Compute(c, map).Button == "Fast-forward") return Globe(GObjective, ff);
                         return new Target { Kind = Kind.AdvanceGlobe, CardKey = g.StepId, CustomCue = ff };
                     }
-                    return new Target { Kind = Kind.AdvanceGlobe, CardKey = g.StepId, CustomCue = "Advance time on the Globe" };
+                    return new Target { Kind = Kind.AdvanceGlobe, CardKey = g.StepId, CustomCue = map ? "Advance Time" : "Open Globe (M)" };
                 case MainGameMissionAct.Materials:
                     return running ? default : MaterialsGuide(c, g.CardKey, g.Cost);
                 case MainGameMissionAct.Rover:
@@ -799,9 +818,15 @@ namespace GameDevTV.RTS.UI
                     return new Target { Kind = Kind.MapSector, Sector = g.Sector, CustomCue = "Pick " + name };
                 }
                 case MainGameMissionAct.Project:
-                    if (!map) return new Target { Kind = Kind.PlanetMapButton };
+                {
+                    if (!map) return new Target { Kind = Kind.PlanetMapButton, CustomCue = "Open Globe (M)" };
                     if (running) return default;
-                    return new Target { Kind = Kind.PrologueGlobe, Sector = GProject, CardKey = ((int)g.Project).ToString(), CustomCue = g.Project == MainGamePlanetProject.BakeSoilCo2 ? "Start Bake CO2" : "Start " + MainGameWorksData.Def(g.Project).Name };
+                    bool drawerOpen = pm != null && pm.IsProjectsDrawerOpen;
+                    string projCue = !drawerOpen ? "Open Projects"
+                        : g.Project == MainGamePlanetProject.BakeSoilCo2 ? "Start Bake CO2"
+                        : "Start " + MainGameWorksData.Def(g.Project).Name;
+                    return new Target { Kind = Kind.PrologueGlobe, Sector = GProject, CardKey = ((int)g.Project).ToString(), CustomCue = projCue };
+                }
                 case MainGameMissionAct.Visit:
                 case MainGameMissionAct.Repair:
                 case MainGameMissionAct.Cable:
@@ -1547,6 +1572,22 @@ namespace GameDevTV.RTS.UI
                 {
                     if (pr.xMax + 14f + w + 34f <= sw) pos.x = pr.xMax + 14f + w * 0.5f;
                     else pos.y = pr.yMax + 14f + h * 0.5f;
+                }
+            }
+
+            // HGW-419 (Brian 2026-12-30): keep the callout off the top-centre battery readout (e.g. OUTPOST BATTERY).
+            var batt = MainGameHUD.Instance != null ? MainGameHUD.Instance.GuideBatteryRect : null;
+            if (batt != null)
+            {
+                Rect br = ScreenRectOf(batt);
+                br = new Rect(br.xMin - 8f, br.yMin - 8f, br.width + 16f, br.height + 16f);
+                Rect pill = new Rect(pos.x - w * 0.5f - 14f, pos.y - h * 0.5f, w + 40f, h); // include pointer + mute button
+                if (pill.Overlaps(br))
+                {
+                    float below = br.yMin - 10f - h * 0.5f;
+                    if (below - h * 0.5f > sh * 0.35f) { pos.y = below; side = 0; }
+                    else if (br.xMax + 12f + w * 0.5f + 40f < sw) { pos.x = br.xMax + 12f + w * 0.5f + 14f; side = 3; }
+                    else { pos.x = br.xMin - 12f - w * 0.5f; side = 2; }
                 }
             }
 

@@ -47,7 +47,7 @@ namespace GameDevTV.RTS.MainGame
         public const float PadSnapRadius = 3.25f;
         public const float PadHoldRadius = 4.35f;
         const int MaxVisiblePads = 14;
-        const int MaxRingExtent = 24;
+        const int MaxRingExtent = 34;
         const float PadLift = 0.36f;
         const float BorderWidth = 0.16f;
         const float BracketLength = 0.85f;
@@ -89,6 +89,9 @@ namespace GameDevTV.RTS.MainGame
             MainGameBuildingId.ScienceLab => PlacementZone.LivingCivic,
             MainGameBuildingId.WasteRecycler => PlacementZone.LivingCivic,
             MainGameBuildingId.OutdoorFarm => PlacementZone.LivingCivic,
+            MainGameBuildingId.Hydroponics => PlacementZone.LivingCivic,
+            MainGameBuildingId.QrfStation => PlacementZone.LivingCivic,
+            MainGameBuildingId.Foundry => PlacementZone.IndustryTerraforming,
 
             MainGameBuildingId.Solar => PlacementZone.PowerWind,
             MainGameBuildingId.WindTurbine => PlacementZone.PowerWind,
@@ -216,6 +219,12 @@ namespace GameDevTV.RTS.MainGame
                 var s = colony.Board.Sites[i];
                 if (s.Id == MainGameBuildingId.PowerCable) continue;
                 if (ctrl.TryGetCell(s.Tile, out Vector2Int c))
+                    occupiedCells.Add(c);
+            }
+            // Approved 2026-12-31 5:01 PM ET: hexes under a multi-hex building's true footprint count as occupied.
+            for (int i = 0; i < colony.Board.Tiles.Count; i++)
+            {
+                if (colony.IsFootprintClaimed(i) && ctrl.TryGetCell(i, out Vector2Int c))
                     occupiedCells.Add(c);
             }
         }
@@ -415,6 +424,23 @@ namespace GameDevTV.RTS.MainGame
                     if (ar < minR) continue;
                     TryAddCandidatePad(ctrl, colony, id, zone, homeCell, homeTile,
                         c0 + signC * ac, r0 + signR * ar);
+                }
+            }
+
+            // HGW-423: if the Living & Civic primary quadrant is crowded or blocked by reactor rings, search adjacent clear quadrants.
+            if (zone == PlacementZone.LivingCivic && cachedPads.Count == 0 && fallbackPads.Count == 0)
+            {
+                (int sc, int sr)[] extraQuads = { (-1, -1), (+1, +1), (+1, -1) };
+                foreach (var (sc, sr) in extraQuads)
+                {
+                    for (int ring = 0; ring <= MaxRingExtent && cachedPads.Count < MaxVisiblePads; ring += 2)
+                        for (int ac = 2; ac <= 2 + ring; ac += 2)
+                        {
+                            int ar = 2 + ring - (ac - 2);
+                            if (ar < 2) continue;
+                            TryAddCandidatePad(ctrl, colony, id, zone, homeCell, homeTile, c0 + sc * ac, r0 + sr * ar);
+                        }
+                    if (cachedPads.Count > 0) break;
                 }
             }
 
@@ -674,6 +700,8 @@ namespace GameDevTV.RTS.MainGame
         static void EnsureOverlay()
         {
             if (overlayGo != null) return;
+            // Scene reload (save load) destroys the old overlay and its pad outlines; drop the stale pool.
+            visualPool.Clear();
             overlayGo = new GameObject("Zoned Placement Pads Overlay");
             var shader = Shader.Find("Sprites/Default") ?? Shader.Find("HDRP/Unlit");
             lineMat = new Material(shader) { name = "ZonedPadLineMat" };

@@ -156,6 +156,9 @@ namespace GameDevTV.RTS.MainGame
             // PK 42D v3: sit and lie-down poses on the Starship furniture (visual only).
             public bool SeatValid;
             public StarshipSeat Seat;
+            // HGW-413 Pass 3: ambient indoor patrol timer so awake idle colonists walk between rooms/consoles instead of freezing.
+            public float NextIndoorRoamAt;
+            public int IndoorRoamStep;
             public SeatPose PoseWant, PoseShown;   // wanted now / the one still drawn while it blends out
             public float PoseW;                    // 0 standing / walking .. 1 fully seated or lying
             public ColonistPoseMath.Pose PoseVals;
@@ -174,6 +177,7 @@ namespace GameDevTV.RTS.MainGame
 
         // ── PK 42A (Brian t495u-t507u): the upper airlock hatch and the crew lift are the only way off and back onto the ship. ──
         readonly StarshipCrewLift lift = new();
+        float airlockDoorOpen;
         /// <summary>The crew lift state machine (cage height and the ride queue).</summary>
         public StarshipCrewLift CrewLift => lift;
         int liftQueueNext;
@@ -215,6 +219,7 @@ namespace GameDevTV.RTS.MainGame
         float nextCpLook;
         Transform dotsRoot;
         int lastWeek = int.MinValue;
+        int lastDotCamp = int.MinValue; // HGW-419
         MainGameColony lastColony;
         float nextTargetRefresh;
         Transform commandPostVisual;
@@ -406,6 +411,13 @@ namespace GameDevTV.RTS.MainGame
                 dotsRoot.gameObject.SetActive(show);
             if (colony == null) return;
 
+            // HGW-419: switching camps re-places every dot, so outpost crew walk out of the hub instead of appearing mid-field.
+            if (colony.ActiveCampIndex != lastDotCamp)
+            {
+                if (lastDotCamp != int.MinValue)
+                    foreach (var d in dots.Values) d.Placed = false;
+                lastDotCamp = colony.ActiveCampIndex;
+            }
             if (!ReferenceEquals(colony, lastColony) || colony.Week < lastWeek)
             {
                 // New run or new board: tile positions may have moved.
@@ -583,6 +595,39 @@ namespace GameDevTV.RTS.MainGame
                         d.ShipPos = StarshipInteriorDeck.Clamp(d.ShipPos + d.Seat.Facing * 0.55f, far);
                     StarshipInteriorDeck.PathTo(d.ShipPos, AssignSeat(d, want, slot, far), far, d.ShipPath);
                     d.ShipFaced = false;
+                }
+                // HGW-413 Pass 3: ambient indoor movement for awake, healthy idle colonists aboard the Starship.
+                if (open && dt > 0f && d.ShipPath.Count == 0 && d.State != ColonistState.Sick && d.ChatWith < 0)
+                {
+                    var clk = MainGameTimeLapse.Instance;
+                    bool sleeping = clk != null && (clk.HourOfDay < MainGameWorkday.StartHour || clk.HourOfDay >= 21f) && d.ShipRoom == StarshipRoom.Bunks;
+                    if (!sleeping)
+                    {
+                        float now = Time.unscaledTime;
+                        if (d.NextIndoorRoamAt <= 0f)
+                            d.NextIndoorRoamAt = now + 5f + (Mathf.Abs(d.ColonistId * 7 + 3) % 8);
+                        else if (now >= d.NextIndoorRoamAt)
+                        {
+                            d.NextIndoorRoamAt = now + 8f + (Mathf.Abs(d.ColonistId * 11 + d.IndoorRoamStep * 5) % 9);
+                            d.IndoorRoamStep++;
+                            var roamRooms = new[] { StarshipRoom.Lounge, StarshipRoom.Galley, StarshipRoom.Hydroponics, StarshipRoom.Bunks, StarshipRoom.Airlock };
+                            var destRoom = (d.IndoorRoamStep % 2 == 1)
+                                ? roamRooms[Mathf.Abs(d.ColonistId + d.IndoorRoamStep) % roamRooms.Length]
+                                : want;
+                            int destSlot = destRoom == want ? slot : (Mathf.Abs(d.ColonistId + d.IndoorRoamStep) % 3);
+                            if (d.SeatValid && d.Seat.Pose == SeatPose.Sit)
+                                d.ShipPos = StarshipInteriorDeck.Clamp(d.ShipPos + d.Seat.Facing * 0.55f, far);
+                            Vector3 dest = AssignSeat(d, destRoom, destSlot, far);
+                            // HGW-419: the step out of the seat is 0.55 m (0.30 sq), so the old 0.35 threshold skipped the walk back
+                            // and left seated crew sitting 0.55 m forward, inside the mess table. Walk back whenever not at the seat.
+                            if ((dest - d.ShipPos).sqrMagnitude > 0.01f)
+                            {
+                                d.ShipRoom = destRoom;
+                                StarshipInteriorDeck.PathTo(d.ShipPos, dest, far, d.ShipPath);
+                                d.ShipFaced = false;
+                            }
+                        }
+                    }
                 }
                 if (d.ShipPath.Count > 0 && dt > 0f)
                 {
@@ -1127,9 +1172,11 @@ namespace GameDevTV.RTS.MainGame
                     var r = footprintRendererScratch[ri];
                     if (r == null || (!r.enabled && !building)) continue;
                     var rb = r.bounds;
-                    if (rb.min.y > baseY + 1.2f) continue; // floating labels, markers
                     string rn = r.gameObject.name;
-                    if (rn.IndexOf("label", System.StringComparison.OrdinalIgnoreCase) >= 0
+                    bool moundPart = rn == MainGameRegolithBurialVisuals.MoundName;
+                    if (!moundPart && rb.min.y > baseY + 1.2f) continue; // floating labels, markers
+                    // HGW-417: an active regolith burial mound is solid ground colonists walk round, whatever its height.
+                    if (!moundPart && rn.IndexOf("label", System.StringComparison.OrdinalIgnoreCase) >= 0
                         || rn.IndexOf("canvas", System.StringComparison.OrdinalIgnoreCase) >= 0
                         || rn.IndexOf("marker", System.StringComparison.OrdinalIgnoreCase) >= 0
                         || rn.IndexOf("cable", System.StringComparison.OrdinalIgnoreCase) >= 0
@@ -1139,9 +1186,146 @@ namespace GameDevTV.RTS.MainGame
                     if (!any) { b = rb; any = true; } else b.Encapsulate(rb);
                 }
                 if (!any) continue;
+                EncapsulateBurialMound(bb.transform, ref b);
                 // PK 56: the whole building footprint (was clamped to 2.4 half-extents, 4.8 x 4.8). Walkers keep their body
                 // radius clear of it, and a goal inside it (the building's own door / work spot) may still enter.
                 footprints.Add(new WalkFootprint(b.center, b.extents.x, b.extents.z));
+            }
+            // HGW-417: the Starship's full-coverage burial mound (and its airlock tunnel) is an obstacle too.
+            if (cp != null)
+            {
+                var sm = FindBurialMound(cp);
+                if (sm != null && TryRendererBounds(sm, out Bounds sb))
+                    footprints.Add(new WalkFootprint(sb.center, sb.extents.x, sb.extents.z));
+            }
+        }
+
+        static Transform FindBurialMound(Transform root)
+        {
+            if (root == null) return null;
+            for (int i = 0; i < root.childCount; i++)
+            {
+                var c = root.GetChild(i);
+                if (c.name == MainGameRegolithBurialVisuals.MoundName && c.gameObject.activeInHierarchy) return c;
+            }
+            return null;
+        }
+
+        static bool TryRendererBounds(Transform t, out Bounds b)
+        {
+            b = default;
+            bool any = false;
+            footprintRendererScratch.Clear();
+            t.GetComponentsInChildren(false, footprintRendererScratch);
+            for (int i = 0; i < footprintRendererScratch.Count; i++)
+            {
+                var r = footprintRendererScratch[i];
+                if (r == null || !r.enabled || r is ParticleSystemRenderer) continue;
+                if (!any) { b = r.bounds; any = true; } else b.Encapsulate(r.bounds);
+            }
+            return any;
+        }
+
+        static void EncapsulateBurialMound(Transform root, ref Bounds b)
+        {
+            var m = FindBurialMound(root);
+            if (m != null && TryRendererBounds(m, out Bounds mb)) b.Encapsulate(mb);
+        }
+
+        // ── HGW-417 (Brian 2026-12-30): operating colonists stood inside building walls (Kenji Sato in the Atmosphere
+        // Processor). Outdoor standing spots are pushed out past the building's real XZ bounds, including its active
+        // regolith burial mound, with clear space around the colonist. ──
+
+        /// <summary>Clearance from a building / mound edge to the colonist's centre (~0.75 m).</summary>
+        const float StandClearUnits = 0.30f;
+
+        bool InsideSolid(Vector3 p, float clear)
+        {
+            for (int i = 0; i < footprints.Count; i++)
+                if (footprints[i].Contains(p, clear)) return true;
+            return steerCp != null && GameDevTV.RTS.Units.StarshipCommandPostMesh.InsideVisualFootprint(steerCp, p, clear);
+        }
+
+        Vector3 PushOutsideSolids(Vector3 p)
+        {
+            float g = StandClearUnits;
+            if (!InsideSolid(p, g)) return p;
+            // Neighbouring buildings can overlap once clearance is added (Atmosphere Processor beside a Habitat), so
+            // pushing out of one footprint can land inside the next. Pick the nearest candidate exit (a side of any
+            // nearby footprint, or a ring sample) that is clear of every solid.
+            Vector3 best = p;
+            float bestD = float.MaxValue;
+            bool found = false;
+            const float eps = 0.02f;
+            for (int i = 0; i < footprints.Count; i++)
+            {
+                var f = footprints[i];
+                if (!f.Contains(p, g + 3f)) continue;
+                for (int side = 0; side < 4; side++)
+                {
+                    Vector3 c = p;
+                    if (side == 0) c.x = f.MinX - g - eps;
+                    else if (side == 1) c.x = f.MaxX + g + eps;
+                    else if (side == 2) c.z = f.MinZ - g - eps;
+                    else c.z = f.MaxZ + g + eps;
+                    ConsiderExit(p, c, g, ref best, ref bestD, ref found);
+                }
+            }
+            if (steerCp != null)
+            {
+                Vector3 dir = p - steerCp.position;
+                dir.y = 0f;
+                dir = dir.sqrMagnitude > 1e-4f ? dir.normalized : Vector3.forward;
+                Vector3 c = p;
+                for (int k = 0; k < 80 && InsideSolid(c, g); k++) c += dir * 0.1f;
+                ConsiderExit(p, c, g, ref best, ref bestD, ref found);
+            }
+            for (float r = 0.25f; r <= 6f && (!found || r < bestD); r += 0.25f)
+            {
+                for (int k = 0; k < 24; k++)
+                {
+                    float a = k * Mathf.PI * 2f / 24f;
+                    Vector3 c = p + new Vector3(Mathf.Cos(a) * r, 0f, Mathf.Sin(a) * r);
+                    ConsiderExit(p, c, g, ref best, ref bestD, ref found);
+                }
+            }
+            return found ? best : p;
+        }
+
+        void ConsiderExit(Vector3 from, Vector3 c, float g, ref Vector3 best, ref float bestD, ref bool found)
+        {
+            if (InsideSolid(c, g)) return;
+            float dx = c.x - from.x, dz = c.z - from.z;
+            float d = dx * dx + dz * dz;
+            if (d < bestD) { bestD = d; best = c; found = true; }
+        }
+
+        void RefreshSolidsForStanding()
+        {
+            var cp = CpVisual();
+            steerCp = cp != null && GameDevTV.RTS.Units.StarshipCommandPostMesh.UseStarship ? cp : null;
+            if (Time.unscaledTime >= nextFootprintRefresh || footprints.Count == 0)
+            {
+                nextFootprintRefresh = Time.unscaledTime + FootprintRefreshSeconds;
+                RefreshFootprints(cp);
+            }
+        }
+
+        /// <summary>Settled outdoor colonists (placed by a snap / load, or left inside when a mound grew) step out of solids.</summary>
+        void PushSettledOutOfSolids()
+        {
+            if (footprints.Count == 0 && steerCp == null) return;
+            foreach (var d in dots.Values)
+            {
+                if (d.T == null || !d.Placed || d.Indoor || d.Progress < 1f || d.LiftWay >= 0 || d.PendingEnter || d.Elevated) continue;
+                if (d.ColonistId == ControlledId) continue;
+                if (d.R != null && !d.R.enabled) continue;
+                Vector3 p = d.T.position;
+                if (!InsideSolid(p, StandClearUnits * 0.5f)) continue;
+                Vector3 q = PushOutsideSolids(p);
+                q.y = PadGround(q, ColonyTileGrid.SampleGroundY(q)) + DotLift;
+                d.T.position = q;
+                d.From = d.To = q;
             }
         }
 
@@ -1770,6 +1954,7 @@ namespace GameDevTV.RTS.MainGame
             bool offDuty = MainGameWorkday.OffDuty; // break, evening, night: outdoor crew go back aboard
             slotCounter.Clear();
             alive.Clear();
+            RefreshSolidsForStanding(); // HGW-417
             colony.SyncColonistLocations(); // Brian t1389u: CurrentLocation follows the roster each colonist is on
             foreach (var c in colony.Roster)
             {
@@ -1801,6 +1986,8 @@ namespace GameDevTV.RTS.MainGame
                     ApplyStateLook(d, c.State);
                 }
                 if (c.Id == ControlledId) continue; // item 28 (d): the player is walking this one
+                if (c.State == ColonistState.Deployed) { if (d.T != null && d.T.gameObject.activeSelf) d.T.gameObject.SetActive(false); continue; }
+                if (d.T != null && !d.T.gameObject.activeSelf) d.T.gameObject.SetActive(true);
                 if (surveyOut && c.State == ColonistState.Surveying) continue; // PK 31: placed by SyncSurveyTeam
                 if (c.State != ColonistState.Surveying) d.SurveyExitDone = false;
                 // PK item 49: a cargo pod hauler already out of the ship is walked by UpdatePodCrew.
@@ -1836,6 +2023,16 @@ namespace GameDevTV.RTS.MainGame
                 {
                     target = center + SlotOffset(slot) + Vector3.up * DotLift;
                 }
+                if (!indoor && !isCp)
+                {
+                    // HGW-417: never stand inside a building wall / door or its burial mound.
+                    Vector3 pushed = PushOutsideSolids(target);
+                    if ((pushed - target).sqrMagnitude > 1e-6f)
+                    {
+                        pushed.y = PadGround(pushed, ColonyTileGrid.SampleGroundY(pushed)) + DotLift;
+                        target = pushed;
+                    }
+                }
                 bool wasCp = d.Tile == cpTile;
                 bool wasIndoor = d.Indoor;
                 bool tileChanged = d.Tile != tile;
@@ -1847,6 +2044,23 @@ namespace GameDevTV.RTS.MainGame
                 if (!d.Placed || (snap && !colony.IsBuilderEnRoute(c)))
                 {
                     if (!d.T.gameObject.activeSelf) d.T.gameObject.SetActive(true);
+                    // HGW-419 (Brian 2026-12-30): at an outpost a newly shown outdoor colonist / builder walks out from the
+                    // Landing Pad (or Command Center) / parked rover instead of popping in at the work site.
+                    Vector3 emerge;
+                    if (!d.Placed && outdoors && TryOutpostEmergeSpot(target, out emerge))
+                    {
+                        d.T.position = emerge;
+                        d.From = emerge;
+                        d.To = target;
+                        d.Progress = 0f;
+                        d.Duration = Mathf.Max(0.8f, Vector3.Distance(emerge, target) / VisualWalkSpeed);
+                        d.Placed = true;
+                        d.SpawnAboard = false;
+                        CancelLift(d);
+                        SetDotShown(d, true);
+                        StopWork(d);
+                        continue;
+                    }
                     d.T.position = target;
                     d.From = d.To = target;
                     d.Progress = 1f;
@@ -1911,6 +2125,7 @@ namespace GameDevTV.RTS.MainGame
                 d.Duration = tileChanged ? Mathf.Max(0.4f, span / VisualWalkSpeed) : 0.3f;
             }
 
+            PushSettledOutOfSolids(); // HGW-417
             removeScratch.Clear();
             foreach (var id in dots.Keys)
                 if (!alive.Contains(id)) removeScratch.Add(id);
@@ -2004,6 +2219,39 @@ namespace GameDevTV.RTS.MainGame
             if (cp == null || !GameDevTV.RTS.Units.StarshipCommandPostMesh.UseStarship) return p;
             if (MainGameOutpostHub.IsOutpost) return p; // Fix #6: no hidden Starship hull to clear at an outpost
             return GameDevTV.RTS.Units.StarshipCommandPostMesh.PushOutForSurvey(cp, p, toward, SurveyClearWorld);
+        }
+
+        /// <summary>HGW-419: start point beside the outpost hub (Landing Pad / Command Center), preferring the parked pressurized rover's side.</summary>
+        bool TryOutpostEmergeSpot(Vector3 target, out Vector3 spot)
+        {
+            spot = default;
+            if (!MainGameOutpostHub.IsOutpost) return false;
+            if (!MainGameOutpostHub.TryGetHubFootprint(out Vector3 hubC, out float hubY, out float hubR)) return false;
+            Vector3 dir = target - hubC;
+            dir.y = 0f;
+            if (dir.magnitude < hubR + 2.0f) return false; // already beside the hub
+            dir.Normalize();
+            var cp = GameDevTV.RTS.Units.StarshipCommandPostMesh.FindCommandPost();
+            var hubT = cp != null ? cp.Find("OutpostHubVisual") : null;
+            Transform rover = hubT != null ? hubT.Find(MainGamePressurizedRoverMesh.ParkedName) : null;
+            if (rover != null && rover.gameObject.activeInHierarchy)
+            {
+                Vector3 rd = rover.position - hubC;
+                rd.y = 0f;
+                if (rd.sqrMagnitude > 0.04f)
+                {
+                    // Step off beside the rover, on the side facing the job, so the walk clearly starts at the rover.
+                    Vector3 side = rd.normalized;
+                    if (Vector3.Dot(side, dir) < 0.2f) side = (side + dir).normalized;
+                    if (side.sqrMagnitude < 1e-4f) side = dir;
+                    dir = side;
+                }
+            }
+            spot = hubC + dir * (hubR + 1.0f);
+            float g = ColonyTileGrid.SampleTerrainY(spot);
+            if (float.IsNaN(g)) g = hubY;
+            spot.y = Mathf.Max(g, hubY) + DotLift;
+            return true;
         }
 
         /// <summary>PK 31: where the Survey Team leaves from and comes back to (the Command Post door / airlock stair).</summary>
@@ -2174,6 +2422,17 @@ namespace GameDevTV.RTS.MainGame
             if (ok && (cp != lastCageCp || Mathf.Abs(lift.Pos - lastCageT) > 1e-4f))
             {
                 GameDevTV.RTS.Units.StarshipCommandPostMesh.SetCrewLiftHeight(cp, lift.Pos);
+            // HGW-423: slide upper airlock door open whenever a colonist is walking through the hatch/bridge.
+            bool doorWanted = false;
+            foreach (var kv in dots)
+            {
+                if (kv.Value == null || !lift.TryGet(kv.Key, out var w, out var lg, out float uu, out _)) continue;
+                if ((w == StarshipCrewLift.Way.Exit && lg == StarshipCrewLift.Leg.ToCage && uu < 0.65f)
+                    || (w == StarshipCrewLift.Way.Enter && lg == StarshipCrewLift.Leg.OffCage && uu > 0.35f))
+                { doorWanted = true; break; }
+            }
+            airlockDoorOpen = Mathf.MoveTowards(airlockDoorOpen, doorWanted ? 1f : 0f, dt * 3.5f);
+            GameDevTV.RTS.Units.StarshipCommandPostMesh.SetUpperAirlockDoorOpen(cp, airlockDoorOpen);
                 lastCageT = lift.Pos;
                 lastCageCp = cp;
             }

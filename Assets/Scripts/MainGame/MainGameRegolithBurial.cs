@@ -15,28 +15,34 @@ namespace GameDevTV.RTS.MainGame
         public static float RadiationSafeAtmosphereAtm => MainGameRealisticPlanetData.Enabled ? (float)(MainGameRealisticPlanetData.RadiationSafePa / MainGameRealisticPlanetData.PaPerAtm) : 0.5f;
         /// <summary>Burial crew: colonists assigned to the regolith burial detail (crew-hours per work hour).</summary>
         public const float BurialCrewSize = 3f;
-        /// <summary>Exposed colony-days of dose before one more colonist falls sick with cosmic-ray exposure sickness.</summary>
-        public const float CosmicSickDoseDays = 30f;
-        /// <summary>Days of unburied exposure (after the terraform chapter starts) before colonists raise the burial complaint.</summary>
-        public const float BurialComplaintAfterDays = 12f;
+        /// <summary>Exposed colony-days of dose before one more colonist falls sick with cosmic-ray exposure sickness (adjusted for realistic multi-week burials).</summary>
+        public const float CosmicSickDoseDays = 60f;
+        /// <summary>Days of unburied exposure (after the terraform chapter starts) before colonists raise the early burial warning.</summary>
+        public const float BurialComplaintAfterDays = 7f;
         public const float BurialPromiseDays = 20f;
         public const float BurialDeferDays = 30f;
+
+        public const float CosmicPopupCooldownMinDays = 14f;
 
         float cosmicDoseDays;
         float burialExposedDays;
         float burialComplaintDelayDays;
         int burialComplaints;
         int cosmicSickTotal;
+        bool cosmicPopupPending;
+        float cosmicPopupCooldownDays;
+        string cosmicPopupVictimName = "";
 
         public float CosmicDoseDays => cosmicDoseDays;
         public int CosmicSickTotal => cosmicSickTotal;
         public int BurialComplaints => burialComplaints;
+        public string CosmicPopupVictimName => cosmicPopupVictimName ?? "";
 
         /// <summary>Starship / Command Post and every building where colonists stay, sleep or work indoors.</summary>
         public static bool IsColonistOccupiedBuilding(MainGameBuildingId id) =>
             id == MainGameBuildingId.CommandPost || id == MainGameBuildingId.Habitat
-            || id == MainGameBuildingId.Greenhouse || id == MainGameBuildingId.Commons
-            || id == MainGameBuildingId.ScienceLab;
+            || id == MainGameBuildingId.Greenhouse || id == MainGameBuildingId.Hydroponics
+            || id == MainGameBuildingId.Commons || id == MainGameBuildingId.ScienceLab;
 
         public static int BurialMaterialsCost(MainGameBuildingId id) => id switch
         {
@@ -93,6 +99,8 @@ namespace GameDevTV.RTS.MainGame
             if (!BurialTileValid(tile, out var t)) return 0f;
             if (t.RegolithBuried) return 1f;
             if (!t.BurialOrdered) return 0f;
+            var job = FindActiveCivilJobForTile(tile, QrfCivilJobKind.RegolithBurial);
+            if (job != null) return job.Progress;
             return Math.Clamp(t.BurialHoursDone / BurialCrewHoursTotal(t.Building), 0f, 1f);
         }
 
@@ -124,8 +132,12 @@ namespace GameDevTV.RTS.MainGame
             TrySpendStock(MainGameResourceId.Minerals, cost);
             t.BurialOrdered = true;
             t.BurialHoursDone = 0f;
-            float days = BurialCrewHoursTotal(t.Building) / (BurialCrewSize * 8f);
-            message = $"Regolith burial crew ordered to {BurialBuildingName(tile)} (-{cost} Materials). About {Math.Ceiling(days)} work days to pile and compact the cover.";
+            var job = CreateBurialCivilJob(tile, t.Building, cost);
+            var qrfTeam = !string.IsNullOrEmpty(job.assignedTeamId) ? FindQrfTeam(job.assignedTeamId) : null;
+            float rate = QrfExcavationRateFor(qrfTeam);
+            int days = (int)Math.Ceiling(job.workTotal / rate);
+            string who = qrfTeam != null ? qrfTeam.name : "Regular burial detail";
+            message = $"{who} ordered to bury {BurialBuildingName(tile)} (-{cost} Materials). About {days} days to excavate and compact {(int)Math.Round(job.workTotal)} m³ of regolith.";
             return true;
         }
 
@@ -148,6 +160,16 @@ namespace GameDevTV.RTS.MainGame
             if (t.RegolithBuried) return $"Buried under regolith: shielded from cosmic rays.\n<size=85%>{rad}</size>";
             if (t.BurialOrdered)
             {
+                var job = FindActiveCivilJobForTile(tile, QrfCivilJobKind.RegolithBurial);
+                if (job != null)
+                {
+                    var qrfTeam = !string.IsNullOrEmpty(job.assignedTeamId) ? FindQrfTeam(job.assignedTeamId) : null;
+                    float rate = QrfExcavationRateFor(qrfTeam);
+                    int daysLeft = Math.Max(1, (int)Math.Ceiling(Math.Max(0f, job.workTotal - job.workDone) / rate));
+                    string who = qrfTeam != null ? qrfTeam.name : "Regular crew";
+                    string pause = job.pausedForEmergency ? " (QRF diverted to emergency)" : OutdoorWorkPaused ? " (sheltering)" : "";
+                    return $"{who} burying: {(int)Math.Round(job.Progress * 100f)}% ({daysLeft} d left){pause}.\n<size=85%>{rad}</size>";
+                }
                 float left = Math.Max(0f, BurialCrewHoursTotal(t.Building) - t.BurialHoursDone);
                 float days = left / (BurialCrewSize * 8f);
                 string wait = OutdoorWorkPaused ? " (crew sheltering)" : !ColonistsWorking ? " (crew stopped)" : "";
@@ -187,6 +209,7 @@ namespace GameDevTV.RTS.MainGame
             foreach (var t in Board.Tiles)
             {
                 if (!t.BurialOrdered || t.RegolithBuried) continue;
+                if (FindActiveCivilJobForTile(t.Index, QrfCivilJobKind.RegolithBurial) != null) continue; // HGW-431: advanced by QRF CivilWork
                 if (t.Building == MainGameBuildingId.None || !IsColonistOccupiedBuilding(t.Building)) { t.BurialOrdered = false; t.BurialHoursDone = 0f; continue; }
                 t.BurialHoursDone += rate;
                 if (t.BurialHoursDone + 1e-3f < BurialCrewHoursTotal(t.Building)) continue;
@@ -215,18 +238,24 @@ namespace GameDevTV.RTS.MainGame
                 cosmicDoseDays = Math.Max(0f, cosmicDoseDays - 0.5f);
                 return;
             }
+            cosmicPopupCooldownDays = Math.Max(0f, cosmicPopupCooldownDays - 1f);
             float frac = unburied.Count / (float)total;
             burialExposedDays += 1f;
-            cosmicDoseDays += MainGameRealisticPlanetData.Enabled && MagneticShieldOnline ? frac * 0.5f : frac;
+            float baseDose = MainGameRealisticPlanetData.Enabled && MagneticShieldOnline ? frac * 0.5f : frac;
+            cosmicDoseDays += baseDose * MedicalCosmicDoseMultiplier();
             while (cosmicDoseDays >= CosmicSickDoseDays)
             {
                 cosmicDoseDays -= CosmicSickDoseDays;
+                if (MedicalPreventsMajorOutbreaks) break;
                 var pick = PickCosmicSickColonist();
-                if (pick == null) break;
+                if (pick == null || IsSicknessSuppressedAt(ActiveCampIndex)) break;
                 if (pick.TrySetState(ColonistState.Sick, Week))
                 {
-                    pick.SickWeeksLeft = Math.Max(pick.SickWeeksLeft, CycleCount(1) * 2);
+                    pick.SickWeeksLeft = Math.Max(pick.SickWeeksLeft, ApplyMedicalSicknessDuration(CycleCount(1) * 2));
                     cosmicSickTotal++;
+                    cosmicPopupVictimName = pick.FirstName ?? "";
+                    if (HasUnburiedUnorderedShelter() && cosmicPopupCooldownDays <= 0f)
+                        cosmicPopupPending = true;
                     Satisfaction = Math.Clamp(Satisfaction - 2, 0, 100);
                     log?.Add($"{pick.FirstName} has cosmic-ray exposure sickness — living and working in unburied structures ({unburied.Count} still unburied). Bury them under regolith.");
                 }
@@ -269,6 +298,7 @@ namespace GameDevTV.RTS.MainGame
             burialDayFrac = Math.Max(0.0, burialDayFrac - days);
             for (int d = 0; d < days; d++) TickRegolithBurialDay(log);
             burialComplaintDelayDays = Math.Max(0f, burialComplaintDelayDays - days);
+            cosmicPopupCooldownDays = Math.Max(0f, cosmicPopupCooldownDays - days);
         }
 
         // ── Frostpunk 2-style burial complaint situation card ──
@@ -345,14 +375,101 @@ namespace GameDevTV.RTS.MainGame
             cosmicDoseDays += CosmicSickDoseDays * 0.5f;
             var sick = PickCosmicSickColonist();
             string sickText = "";
-            if (sick != null && sick.TrySetState(ColonistState.Sick, Week))
+            if (sick != null && !MedicalPreventsMajorOutbreaks && sick.TrySetState(ColonistState.Sick, Week))
             {
-                sick.SickWeeksLeft = Math.Max(sick.SickWeeksLeft, CycleCount(1) * 2);
+                sick.SickWeeksLeft = Math.Max(sick.SickWeeksLeft, ApplyMedicalSicknessDuration(CycleCount(1) * 2));
                 cosmicSickTotal++;
                 sickText = $" {sick.FirstName} reports radiation sickness.";
             }
             outcome = $"You deferred the regolith burial procedure. Colonists feel ignored (-6 Satisfaction).{sickText}";
             return true;
+        }
+
+        // ── HGW-421: Cosmic Radiation Exposure Situation Popup ──
+
+        public int UnburiedUnorderedCount()
+        {
+            int n = 0;
+            foreach (int tile in UnburiedOccupiedTiles())
+                if (!Board.At(tile).BurialOrdered) n++;
+            return n;
+        }
+
+        public bool HasUnburiedUnorderedShelter() => UnburiedUnorderedCount() > 0;
+
+        public bool CosmicRadiationExposureDue()
+        {
+            if (!TerraformChapterActive || ContractCancelled || !CosmicRadiationHazardous) return false;
+            if (cosmicPopupCooldownDays > 0f) return false;
+            if (!HasUnburiedUnorderedShelter()) return false;
+            if (cosmicPopupPending) return true;
+            return CountState(ColonistState.Sick) > 0 && IsRadiationDrivenSickness();
+        }
+
+        /// <summary>0 = Order regolith burial on unburied shelters, 1 = Run Emergency Outbreak Protocol, 2 = Defer for now.</summary>
+        public bool ResolveCosmicRadiationExposure(int choice, out string outcome)
+        {
+            outcome = "";
+            cosmicPopupPending = false;
+            cosmicPopupCooldownDays = CosmicPopupCooldownMinDays;
+
+            if (choice == 0)
+            {
+                int started = 0, cost = 0;
+                var un = UnburiedOccupiedTiles();
+                un.Sort((a, b) => (Board.At(a).Building == MainGameBuildingId.CommandPost ? 0 : 1) - (Board.At(b).Building == MainGameBuildingId.CommandPost ? 0 : 1));
+                foreach (int tile in un)
+                {
+                    if (Board.At(tile).BurialOrdered) continue;
+                    if (!TryOrderRegolithBurial(tile, out _)) break;
+                    started++;
+                    cost += BurialMaterialsCost(Board.At(tile).Building);
+                }
+                string medNote = "";
+                if (ActiveSickCount() > 0 && TryStartOutbreakProtocol(ActiveCampIndex, out _))
+                    medNote = " Emergency Outbreak Protocol also started for sick crew.";
+                Satisfaction = Math.Clamp(Satisfaction + (started > 0 ? 2 : -1), 0, 100);
+                outcome = started > 0
+                    ? $"Regolith burial ordered on {started} unburied shelter{(started == 1 ? "" : "s")} (-{cost} Materials). Cosmic-ray sickness will stop once cover is compacted.{medNote}"
+                    : "Not enough Materials to start regolith burial yet. Gather Materials and right-click unburied shelters to bury them.";
+                return true;
+            }
+
+            if (choice == 1)
+            {
+                if (TryStartOutbreakProtocol(ActiveCampIndex, out string msg))
+                {
+                    outcome = msg + " Remember to bury unburied shelters under regolith or cosmic rays will cause new cases.";
+                }
+                else
+                {
+                    int treated = 0;
+                    foreach (var c in Roster)
+                    {
+                        if (c.State != ColonistState.Sick && c.SickWeeksLeft <= 0) continue;
+                        c.SickWeeksLeft = Math.Max(1, c.SickWeeksLeft / 2);
+                        treated++;
+                    }
+                    outbreakImmunityHours[ActiveCampIndex] = Math.Max(
+                        outbreakImmunityHours.TryGetValue(ActiveCampIndex, out float cur) ? cur : 0f, 72f);
+                    outcome = treated > 0
+                        ? $"Field medics treated {treated} sick colonist{(treated == 1 ? "" : "s")} and suppressed new cases briefly. Bury unburied shelters to stop cosmic-ray exposure."
+                        : "Medical triage on standby — bury unburied shelters under regolith to prevent cosmic-ray sickness.";
+                }
+                return true;
+            }
+
+            int left = UnburiedUnorderedCount();
+            outcome = $"Deferred shielding for now. Cosmic-ray sickness will keep recurring while {left} shelter{(left == 1 ? "" : "s")} remain unburied.";
+            return true;
+        }
+
+        public void DebugForceCosmicRadiationPopup()
+        {
+            cosmicPopupPending = true;
+            cosmicPopupCooldownDays = 0f;
+            if (string.IsNullOrEmpty(cosmicPopupVictimName) && Roster.Count > 0)
+                cosmicPopupVictimName = Roster[0].FirstName ?? "Crew";
         }
 
         internal void CaptureRegolithBurial(MainGameColonySnapshot s)
@@ -362,6 +479,9 @@ namespace GameDevTV.RTS.MainGame
             s.burialComplaintDelayDays = burialComplaintDelayDays;
             s.burialComplaints = burialComplaints;
             s.cosmicSickTotal = cosmicSickTotal;
+            s.cosmicPopupPending = cosmicPopupPending;
+            s.cosmicPopupCooldownDays = cosmicPopupCooldownDays;
+            s.cosmicPopupVictimName = cosmicPopupVictimName ?? "";
         }
 
         internal void RestoreRegolithBurial(MainGameColonySnapshot s)
@@ -371,6 +491,9 @@ namespace GameDevTV.RTS.MainGame
             burialComplaintDelayDays = Math.Max(0f, s.burialComplaintDelayDays);
             burialComplaints = Math.Max(0, s.burialComplaints);
             cosmicSickTotal = Math.Max(0, s.cosmicSickTotal);
+            cosmicPopupPending = s.cosmicPopupPending;
+            cosmicPopupCooldownDays = Math.Max(0f, s.cosmicPopupCooldownDays);
+            cosmicPopupVictimName = s.cosmicPopupVictimName ?? "";
         }
 
         /// <summary>Demolish: a new building on this tile starts unburied.</summary>

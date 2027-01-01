@@ -24,7 +24,7 @@ namespace GameDevTV.RTS.MainGame
             var canvasGo = new GameObject("MainGamePause_Canvas");
             var canvas = canvasGo.AddComponent<Canvas>();
             canvas.renderMode = RenderMode.ScreenSpaceOverlay;
-            canvas.sortingOrder = 1400;
+            canvas.sortingOrder = 6050; // HGW-413: above all modals, ObjectiveBox (1400), Research (5000), Upgrade (5400), Cutscenes (5500)
             var scaler = canvasGo.AddComponent<CanvasScaler>();
             scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
             scaler.referenceResolution = new Vector2(1920f, 1080f);
@@ -44,16 +44,19 @@ namespace GameDevTV.RTS.MainGame
             contentRt.anchorMax = Vector2.one;
             contentRt.offsetMin = contentRt.offsetMax = Vector2.zero;
             var dim = content.GetComponent<Image>();
-            dim.color = new Color(0f, 0f, 0f, 0.55f);
+            dim.color = new Color(0.01f, 0.03f, 0.07f, 0.80f);
             dim.raycastTarget = true;
 
             var box = new GameObject("Menu Panel", typeof(RectTransform), typeof(Image));
             box.transform.SetParent(content.transform, false);
             var boxRt = box.GetComponent<RectTransform>();
             boxRt.anchorMin = boxRt.anchorMax = boxRt.pivot = new Vector2(0.5f, 0.5f);
-            boxRt.sizeDelta = new Vector2(300f, 400f);
+            boxRt.sizeDelta = new Vector2(360f, 450f);
             boxRt.anchoredPosition = Vector2.zero;
-            box.GetComponent<Image>().color = new Color(0.05f, 0.07f, 0.1f, 0.96f);
+            box.GetComponent<Image>().color = new Color32(0x0B, 0x1E, 0x3F, 250);
+            var boxOutline = box.AddComponent<Outline>();
+            boxOutline.effectColor = new Color32(0xFF, 0xB7, 0x03, 235);
+            boxOutline.effectDistance = new Vector2(2f, -2f);
 
             var title = MakeLabel(box.transform, "Title", "PAUSED", 30f);
             var resume = MakeButton(box.transform, "Resume Button", "Resume",

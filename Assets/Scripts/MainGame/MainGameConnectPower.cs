@@ -325,6 +325,7 @@ namespace GameDevTV.RTS.MainGame
             if (tile < 0 || tile >= Board.Tiles.Count) return false;
             var t = Board.At(tile);
             if (t.Building != MainGameBuildingId.None || SiteOnTile(tile) || IsCableRouteTile(tile)) return false;
+            if (IsFootprintClaimed(tile)) return false;
             // Fix #4 (2026-12-19): an outpost has no Starship hull (hidden behind the landing pad / Command Center), but the
             // hidden hull's tiles were still blocked for cables, so runs near the hub failed or detoured.
             if (HullBlocked != null && HullBlocked(tile) && !MainGameOutpostHub.IsOutpost) return false;
@@ -573,7 +574,7 @@ namespace GameDevTV.RTS.MainGame
         void LayCableOn(int tile)
         {
             var t = Board.At(tile);
-            if (t.Building != MainGameBuildingId.None || SiteOnTile(tile)) return;
+            if (t.Building != MainGameBuildingId.None || SiteOnTile(tile) || IsFootprintClaimed(tile)) return;
             t.Building = MainGameBuildingId.PowerCable;
             CableLaid?.Invoke(tile);
         }
@@ -857,15 +858,22 @@ namespace GameDevTV.RTS.MainGame
         readonly HashSet<int> autoCableRecoverSeen = new();
         int autoCableRecoverPolls;
 
+        readonly HashSet<int> autoCableSiteTiles = new();
+
         void RecoverMissedAutoCables()
         {
             if (++autoCableRecoverPolls < 6) return; // the builder-site poll runs about twice a second
             autoCableRecoverPolls = 0;
+            autoCableSiteTiles.Clear();
+            foreach (var site in Board.Sites) autoCableSiteTiles.Add(site.Tile);
+            BeginPowerSolvePin();
+            try
+            {
             for (int i = 0; i < Board.Tiles.Count; i++)
             {
                 var t = Board.At(i);
                 if (t.Building == MainGameBuildingId.None || t.Building == MainGameBuildingId.CommandPost
-                    || t.Building == MainGameBuildingId.PowerCable || t.Broken || SiteOnTile(i) || IsUnplugged(i))
+                    || t.Building == MainGameBuildingId.PowerCable || t.Broken || autoCableSiteTiles.Contains(i) || IsUnplugged(i))
                 { autoCableRecoverSeen.Remove(i); continue; }
                 EnsurePowerSolved();
                 bool isGen = IsGeneratorTile(t) && GeneratorOffShipGrid(i);
@@ -876,7 +884,10 @@ namespace GameDevTV.RTS.MainGame
                 // failed (pad blocking the route, cords short, crew pulled away) is cabled once that clears.
                 bool again = !autoCableRecoverSeen.Add(i);
                 TryAutoCableOnFinished(i, null, again);
+                if (cableJob != null) { MarkPowerDirty(); break; }
             }
+            }
+            finally { EndPowerSolvePin(); }
         }
 
         void DrainAutoCableQueue()

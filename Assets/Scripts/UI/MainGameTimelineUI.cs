@@ -122,6 +122,13 @@ namespace GameDevTV.RTS.UI
             go.transform.SetParent(hudRoot, false);
             var ui = go.AddComponent<MainGameTimelineUI>();
             ui.BuildInternal();
+            // HGW-413: Colony bottom time bar removed completely (Pause toggle moved to top clock; OPEN GLOBE stays bottom-right).
+            CurrentVisualHeight = 0f;
+            BuildBarOverhang = 0f;
+            MinimalActive = false;
+            var hz = hudRoot.Find("TimelineHoverZone");
+            if (hz != null) hz.gameObject.SetActive(false);
+            go.SetActive(false);
             return ui;
         }
 
@@ -475,17 +482,11 @@ namespace GameDevTV.RTS.UI
                 ("Next Event", 0f, true, 76f),
             };
             bool longRow = MainGameLongStepData.Enabled;
-            if (longRow)
+            cap.text = "MISSION";
+            specs = new (string label, float yrs, bool nextEvent, float w)[]
             {
-                cap.text = "YRS";
-                specs = new (string label, float yrs, bool nextEvent, float w)[]
-                {
-                    ("+10", 10f, false, 50f),
-                    ("+100", 100f, false, 50f),
-                    ("+1,000", 1000f, false, 56f),
-                    ("Next Event", 0f, true, 76f),
-                };
-            }
+                ("Next Mission Event", 0f, true, 226f),
+            };
             float x = 48f;
             timeSkipButtons.Clear();
             foreach (var sp in specs)
@@ -547,7 +548,7 @@ namespace GameDevTV.RTS.UI
         {
             var col = MainGameController.Instance != null ? MainGameController.Instance.Colony : null;
             if (col == null) return;
-            bool ok = nextEvent ? col.TrySkipToNextEvent(out string summary) : col.TryAdvanceTimeSkip(years, out summary);
+            bool ok = nextEvent ? col.AdvanceToNextMissionEvent(out string summary) : col.TryAdvanceTimeSkip(years, out summary);
             MainGameHUD.Instance?.ShowNote(new List<string> { summary });
             if (jobLabel != null)
             {
@@ -583,7 +584,7 @@ namespace GameDevTV.RTS.UI
                 MainGameTimeLapse.Instance?.ManualPause();
                 RefreshColonyClockButtons();
             }, out buildModePauseLabel);
-            buildModeRunImg = MakeColonyClockButton("Colony 1x Button", "\u25B6  1x", 142f, 96f, () =>
+            buildModeRunImg = MakeColonyClockButton("Colony 1x Button", ">  1x", 142f, 96f, () =>
             {
                 var clk = MainGameTimeLapse.Instance;
                 if (clk != null && clk.IsPaused) clk.SetSpeed(MainGameTimeLapse.Speed.Normal);
@@ -1103,12 +1104,12 @@ namespace GameDevTV.RTS.UI
                 var textGo = new GameObject("Label");
                 textGo.transform.SetParent(go.transform, false);
                 var tmp = textGo.AddComponent<TextMeshProUGUI>();
+                if (TMP_Settings.defaultFontAsset != null) tmp.font = TMP_Settings.defaultFontAsset;
                 tmp.fontSize = 16f; // readability (t769u); 2026-12-18 bigger
                 tmp.fontStyle = FontStyles.Bold;
                 tmp.alignment = TextAlignmentOptions.Center;
                 tmp.color = Color.white;
-                tmp.outlineWidth = 0.2f;
-                tmp.outlineColor = new Color(0f, 0.02f, 0.05f, 1f);
+                // HGW-416: avoid TMP outlineWidth/CreateMaterialInstance NRE when jobRow is inactive during save restore.
                 tmp.raycastTarget = false;
                 tmp.textWrappingMode = TextWrappingModes.NoWrap;
                 tmp.overflowMode = TextOverflowModes.Ellipsis;
@@ -1301,7 +1302,7 @@ namespace GameDevTV.RTS.UI
         void OnDisable()
         {
             BuildBarOverhang = 0f;
-            CurrentVisualHeight = MainGameUiLayout.TimelineStripHeight;
+            CurrentVisualHeight = 0f;
         }
 
         void ApplyMinimal(bool on)

@@ -77,14 +77,24 @@ namespace GameDevTV.RTS.MainGame
 
         /// <summary>One game hour of mines, Regolith Processors, CO2 Collectors, Sabatier Plants and the energy pool.
         /// Shared by the colony clock and Globe time; the caller sets SettleScale.</summary>
+        readonly List<(MainGameResourceId type, Func<int, int> take)> mineHourSnapshot = new();
+        readonly Dictionary<MainGameResourceId, string> mineSliceKeys = new();
+
         void SettleIndustryHour()
         {
             if (ColonistsWorking)
             {
-                foreach (var (type, take) in mineSources.ToArray())
+                mineHourSnapshot.Clear();
+                mineHourSnapshot.AddRange(mineSources);
+                foreach (var (type, take) in mineHourSnapshot)
                 {
                     if (take == null) continue;
-                    int want = Slice("mine:" + type, MineHarvestWanted(type));
+                    if (!mineSliceKeys.TryGetValue(type, out string mineKey))
+                    {
+                        mineKey = "mine:" + type;
+                        mineSliceKeys[type] = mineKey;
+                    }
+                    int want = Slice(mineKey, MineHarvestWanted(type));
                     if (want <= 0) continue;
                     int gained = take(want);
                     if (gained <= 0) continue;
@@ -97,7 +107,7 @@ namespace GameDevTV.RTS.MainGame
                 SettleSabatierPlants(null);
             }
             // The colony energy pool fills toward its output, a 168th an hour, instead of refilling at week end.
-            int gen = EnergyGeneration();
+            int gen = lifeHourCacheActive ? lifeHourEnergyGen : EnergyGeneration();
             if (Energy < gen) Energy = Math.Min(gen, Energy + Math.Max(0, Slice("energy", gen)));
             else if (Energy > gen) Energy = gen;
         }
@@ -106,12 +116,17 @@ namespace GameDevTV.RTS.MainGame
         public void SettleDay() => SettleDayCore(false);
 
         /// <summary>HGW-407: on Globe time (<paramref name="geoscape"/>) the systems Globe time already runs are skipped.</summary>
+        readonly List<string> settleDayLogScratch = new();
+        readonly Dictionary<int, int> settleCumulativeScratch = new();
+
         void SettleDayCore(bool geoscape)
         {
             if (!RealtimeClock || ContractCancelled) return;
             if (MainGameStep >= MainGameData.MainGameSteps && !TerraformChapterActive) return;
-            var log = new List<string>();
+            settleDayLogScratch.Clear();
+            var log = settleDayLogScratch;
             SettleScale = 1f / DaysPerOldWeek;
+            BeginPowerSolvePin();
             try
             {
                 bool crewWorking = ColonistsWorking;
@@ -131,6 +146,7 @@ namespace GameDevTV.RTS.MainGame
                     SettleRepairs(log, false);
                     TickHydroRack(log, advance: false);
                     TickCrewQuarters(log, advance: false);
+                    TickWorkshop(log, advance: false);
                     SettleReactors(log, crewWorking);
                 }
 
@@ -139,7 +155,7 @@ namespace GameDevTV.RTS.MainGame
                 rtOverWasteForWeek = Math.Max(0, rtDaysOverWaste - lastDayOverWaste);
                 lastDayWaste = rtWasteProcessed;
                 lastDayOverWaste = rtDaysOverWaste;
-                var cumulative = new Dictionary<int, int>();
+                settleCumulativeScratch.Clear(); var cumulative = settleCumulativeScratch;
                 foreach (var c in Roster)
                 {
                     cumulative[c.Id] = c.HungryDaysThisWeek;
@@ -212,7 +228,7 @@ namespace GameDevTV.RTS.MainGame
                 }
                 if (ContractCancelled) log.Add(ContractMessage);
             }
-            finally { SettleScale = 1f; }
+            finally { SettleScale = 1f; EndPowerSolvePin(); }
 
             // The 7-day report gets each event once; production totals are added when the report is written.
             foreach (var line in log)

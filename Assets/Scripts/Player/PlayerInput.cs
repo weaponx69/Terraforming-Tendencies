@@ -2007,6 +2007,7 @@ namespace GameDevTV.RTS.Player
                 ghostInstance.transform.rotation = Quaternion.Euler(0f, zonedFacingYaw, 0f);
             GameDevTV.RTS.Utilities.ReservedSiteBuildUtility.SeatVisualsOnGround(ghostInstance, 0.04f);
             UpdateTileFootprint(snapTarget, cardTilePlace, joinCount);
+            UpdateMultiHexFootprintPreview(snapTarget, cardTilePlace);
 
             bool allRestrictionsPass;
             if (cardTilePlace && activeCommand is BuildBuildingCommand restrictBbc)
@@ -2125,7 +2126,34 @@ namespace GameDevTV.RTS.Player
                     if (!onLitZonedPad)
                     {
                         allRestrictionsPass = false;
-                        placementCaption = $"Click a lit {zoneLabel} pad to build.";
+                        var validPads = MainGameZonedPlacementPads.GetValidPads(prologueBbc.Building);
+                        if (validPads == null || validPads.Count == 0)
+                        {
+                            if (MainGameCardMap.TryGetMainGameId(prologueBbc.Building, out var zid)
+                                && MainGameController.Instance.TryGetTileIndex(snapTarget, out int ztile)
+                                && !colony.Preview(ztile, zid, out string zReason)
+                                && !string.IsNullOrEmpty(zReason))
+                                placementCaption = zReason;
+                            else if (activeZonedPadZone == PlacementZone.LivingCivic)
+                                placementCaption = $"No free {zoneLabel} pads — open another District (OPEN DISTRICT) or clear space outside reactor rings.";
+                            else
+                                placementCaption = $"No free {zoneLabel} pads available here.";
+                        }
+                        else
+                        {
+                            placementCaption = $"Click a lit {zoneLabel} pad to build.";
+                            // Approved 2026-12-31 5:01 PM ET: a multi-hex building refused for its footprint says why.
+                            if (MainGameCardMap.TryGetMainGameId(prologueBbc.Building, out var fid)
+                                && MainGameColony.IsMultiHexBuilding(fid)
+                                && MainGameController.Instance.TryGetTileIndex(snapTarget, out int ftile)
+                                && !colony.Preview(ftile, fid, out string fReason)
+                                && !string.IsNullOrEmpty(fReason)
+                                )
+                                placementCaption = fReason;
+                            else if (MainGameController.Instance.TryGetTileIndex(snapTarget, out int ctile)
+                                && colony.IsFootprintClaimed(ctile))
+                                placementCaption = "That ground is under another building's footprint.";
+                        }
                     }
                     else if (allRestrictionsPass)
                     {
@@ -2336,6 +2364,75 @@ namespace GameDevTV.RTS.Player
             if (TryRaycastGroundUnderCursor(out Vector3 ground))
                 return ground;
             return null;
+        }
+
+
+        // Approved 2026-12-31 5:01 PM ET: the ghost of a multi-hex building shows every hex its true footprint claims.
+        readonly System.Collections.Generic.List<GameObject> multiHexFootprintQuads = new();
+        readonly System.Collections.Generic.List<int> multiHexFootprintTiles = new();
+        Material multiHexFootprintMaterial;
+
+        void UpdateMultiHexFootprintPreview(Vector3 snapTarget, bool show)
+        {
+            var ctrl = MainGameController.Instance;
+            bool wanted = false;
+            MainGameBuildingId id = MainGameBuildingId.None;
+            int tile = -1;
+            if (show && MainGameController.IsActive && ctrl != null && ctrl.Colony != null
+                && activeCommand is BuildBuildingCommand bbc && bbc.Building != null
+                && MainGameCardMap.TryGetMainGameId(bbc.Building, out id)
+                && MainGameColony.IsMultiHexBuilding(id)
+                && ctrl.TryGetTileIndex(snapTarget, out tile))
+                wanted = true;
+
+            if (!wanted)
+            {
+                for (int i = 0; i < multiHexFootprintQuads.Count; i++)
+                    if (multiHexFootprintQuads[i] != null) multiHexFootprintQuads[i].SetActive(false);
+                return;
+            }
+
+            float yaw = ctrl.Colony.FootprintYawFor(tile, id);
+            ctrl.Colony.GetFootprintTiles(tile, id, yaw, multiHexFootprintTiles);
+            bool ok = ctrl.Colony.Preview(tile, id, out _);
+
+            if (multiHexFootprintMaterial == null)
+            {
+                var shader = Shader.Find("HDRP/Unlit") ?? Shader.Find("Unlit/Color") ?? Shader.Find("Sprites/Default");
+                multiHexFootprintMaterial = new Material(shader);
+            }
+            Color c = ok ? new Color(0.2f, 0.85f, 1f, 0.42f) : new Color(1f, 0.28f, 0.18f, 0.48f);
+            if (multiHexFootprintMaterial.HasProperty("_UnlitColor")) multiHexFootprintMaterial.SetColor("_UnlitColor", c);
+            else if (multiHexFootprintMaterial.HasProperty("_BaseColor")) multiHexFootprintMaterial.SetColor("_BaseColor", c);
+            else multiHexFootprintMaterial.color = c;
+
+            Vector2 half = ColonyTileGrid.CellHalfExtents;
+            while (multiHexFootprintQuads.Count < multiHexFootprintTiles.Count)
+            {
+                var go = GameObject.CreatePrimitive(PrimitiveType.Quad);
+                go.name = "MultiHexFootprint";
+                Object.Destroy(go.GetComponent<Collider>());
+                var mr = go.GetComponent<MeshRenderer>();
+                mr.sharedMaterial = multiHexFootprintMaterial;
+                mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                mr.receiveShadows = false;
+                multiHexFootprintQuads.Add(go);
+            }
+            for (int i = 0; i < multiHexFootprintQuads.Count; i++)
+            {
+                var go = multiHexFootprintQuads[i];
+                if (go == null) continue;
+                if (i >= multiHexFootprintTiles.Count || !ctrl.TryGetCell(multiHexFootprintTiles[i], out var cell))
+                {
+                    go.SetActive(false);
+                    continue;
+                }
+                Vector3 w = ColonyTileGrid.CellToWorldOnHighestGround(cell);
+                go.SetActive(true);
+                go.transform.position = w + Vector3.up * 0.14f;
+                go.transform.rotation = Quaternion.Euler(90f, 0f, 0f);
+                go.transform.localScale = new Vector3(half.x * 1.85f, half.y * 1.85f, 1f);
+            }
         }
 
         private void UpdateTileFootprint(Vector3 center, bool show, int joinCount)
@@ -2746,10 +2843,16 @@ namespace GameDevTV.RTS.Player
             comboSummaryWorldPos = snapPos + Vector3.up * 5.5f;
             if (MainGameController.IsActive && !string.IsNullOrEmpty(placementCaption))
             {
+                // Never overlap placement tooltips on top of any open modal or full-screen overlay.
+                bool modalBlocking = GameDevTV.RTS.UI.MainGameDecisionWindowUI.IsOpen
+                    || GameDevTV.RTS.UI.PauseMenuUI.IsOpen
+                    || GameDevTV.RTS.UI.MainGameHUD.UpgradeScreenOpen
+                    || GameDevTV.RTS.UI.MainGameResearchPickerUI.IsOpen
+                    || GameDevTV.RTS.UI.MainGamePlanetMapUI.IsShowing;
                 // HGW-407: while the guide already says "Click a lit pad", don't stack a second "Click a lit ... pad" banner on it.
                 bool guideSaysLitPad = GameDevTV.RTS.UI.MainGameGuideSpotlight.CurrentCalloutCue == "Click a lit pad";
                 comboSummaryLabel.text = placementCaption;
-                if (guideSaysLitPad && placementCaption.StartsWith("Click a lit ", System.StringComparison.Ordinal))
+                if (modalBlocking || (guideSaysLitPad && placementCaption.StartsWith("Click a lit ", System.StringComparison.Ordinal)))
                 {
                     comboSummaryLabel.text = "";
                     comboSummaryLabel.gameObject.SetActive(false);
@@ -3495,7 +3598,7 @@ namespace GameDevTV.RTS.Player
             return allAvailableCommands;
         }
 
-        static bool IsMainGameStarship(BaseBuilding building)
+        internal static bool IsMainGameStarship(BaseBuilding building)
         {
             if (!MainGameController.IsActive || building == null) return false;
             if (BuildingSiteRegistry.IsCommandPostBuilding(building.ResolvedBuildingSO)) return true;
@@ -4749,6 +4852,21 @@ namespace GameDevTV.RTS.Player
                     var b = candidates[best];
                     if (c.Cable != b.Cable) { if (!c.Cable) best = i; continue; }
                     if (c.Priority != b.Priority && (c.Priority == 0 || b.Priority == 0)) { if (c.Priority < b.Priority) best = i; continue; }
+                    // HGW-413 Pass 3: Starship click priority — the 50m Starship hull's pivot can be far from its
+                    // nose/tail, so when the exact ray directly hits the Starship hull, compare by RayDist (with a
+                    // slight Starship preference) instead of letting an adjacent building/pad steal the click via CenterDist.
+                    if (c.Direct && b.Direct)
+                    {
+                        bool cShip = c.Target is BaseBuilding cb && PlayerInput.IsMainGameStarship(cb);
+                        bool bShip = b.Target is BaseBuilding bb && PlayerInput.IsMainGameStarship(bb);
+                        if (cShip != bShip)
+                        {
+                            float cEff = cShip ? c.RayDist - 1.25f : c.RayDist;
+                            float bEff = bShip ? b.RayDist - 1.25f : b.RayDist;
+                            if (cEff < bEff) best = i;
+                            continue;
+                        }
+                    }
                     if (c.CenterDist < b.CenterDist - 0.5f) { best = i; continue; }
                     if (Mathf.Abs(c.CenterDist - b.CenterDist) <= 0.5f && c.RayDist < b.RayDist) best = i;
                 }

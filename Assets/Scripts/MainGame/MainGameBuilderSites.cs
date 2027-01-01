@@ -415,33 +415,53 @@ namespace GameDevTV.RTS.MainGame
         static Rect Shifted(Rect r, Vector2 d) => new Rect(r.x + d.x, r.y + d.y, r.width, r.height);
 
         /// <summary>Smallest screen move that puts the label fully on screen and off every HUD panel. Zero if it already fits.</summary>
+        static float[] shiftXs = new float[64];
+        static float[] shiftYs = new float[64];
+
+        static void EnsureShiftCapacity(ref float[] arr, int need)
+        {
+            if (arr.Length < need) arr = new float[Mathf.NextPowerOfTwo(need)];
+        }
+
+        /// <summary>Smallest screen move that puts the label fully on screen and off every HUD panel. Zero if it already fits.</summary>
         static Vector2 FindShift(Rect r)
         {
             if (Fits(r)) return Vector2.zero;
             Vector2 best = Vector2.zero;
             float bestCost = float.MaxValue;
-            // Candidate moves: straight left/right/down/up, plus lining the label up just beside or below each panel.
-            var xs = new List<float> { 0f };
-            var ys = new List<float> { 0f };
-            xs.Add(ScreenPad - r.xMin);
-            xs.Add(Screen.width - ScreenPad - r.xMax);
-            ys.Add(ScreenPad - r.yMin);
-            ys.Add(Screen.height - ScreenPad - r.yMax);
-            foreach (var b in blockers)
+            // Same candidate order as before: straight moves, then lining the label up beside or below each panel.
+            int nx = 0, ny = 0;
+            EnsureShiftCapacity(ref shiftXs, blockers.Count * 2 + 8);
+            EnsureShiftCapacity(ref shiftYs, blockers.Count * 2 + 8);
+            shiftXs[nx++] = 0f;
+            shiftYs[ny++] = 0f;
+            shiftXs[nx++] = ScreenPad - r.xMin;
+            shiftXs[nx++] = Screen.width - ScreenPad - r.xMax;
+            shiftYs[ny++] = ScreenPad - r.yMin;
+            shiftYs[ny++] = Screen.height - ScreenPad - r.yMax;
+            for (int bi = 0; bi < blockers.Count; bi++)
             {
-                xs.Add(b.xMin - 6f - r.xMax);
-                xs.Add(b.xMax + 6f - r.xMin);
-                ys.Add(b.yMin - 6f - r.yMax);
-                ys.Add(b.yMax + 6f - r.yMin);
+                var b = blockers[bi];
+                shiftXs[nx++] = b.xMin - 6f - r.xMax;
+                shiftXs[nx++] = b.xMax + 6f - r.xMin;
+                shiftYs[ny++] = b.yMin - 6f - r.yMax;
+                shiftYs[ny++] = b.yMax + 6f - r.yMin;
             }
-            foreach (float dx in xs)
-            foreach (float dy in ys)
+            for (int ix = 0; ix < nx; ix++)
             {
-                var d = new Vector2(dx, dy);
-                if (d == Vector2.zero) continue;
-                if (!Fits(Shifted(r, d))) continue;
-                float cost = d.magnitude;
-                if (cost < bestCost) { bestCost = cost; best = d; }
+                float dx = shiftXs[ix];
+                for (int iy = 0; iy < ny; iy++)
+                {
+                    float dy = shiftYs[iy];
+                    if (dx == 0f && dy == 0f) continue;
+                    float cost = Mathf.Sqrt(dx * dx + dy * dy);
+                    // A farther candidate cannot beat the best fitting move, and equal cost keeps the earlier one.
+                    if (cost >= bestCost) continue;
+                    var d = new Vector2(dx, dy);
+                    if (!Fits(Shifted(r, d))) continue;
+                    bestCost = cost;
+                    best = d;
+                }
             }
             if (bestCost < float.MaxValue) return best;
 
@@ -451,13 +471,14 @@ namespace GameDevTV.RTS.MainGame
             for (int iy = -20; iy <= 20; iy++)
             {
                 var d = new Vector2(ix * 12f, iy * 12f);
-                var s = Shifted(r, d);
-                if (s.xMin < ScreenPad || s.yMin < ScreenPad || s.xMax > Screen.width - ScreenPad || s.yMax > Screen.height - ScreenPad) continue;
+                var sft = Shifted(r, d);
+                if (sft.xMin < ScreenPad || sft.yMin < ScreenPad || sft.xMax > Screen.width - ScreenPad || sft.yMax > Screen.height - ScreenPad) continue;
                 float overlap = 0f;
-                foreach (var b in blockers)
+                for (int bi = 0; bi < blockers.Count; bi++)
                 {
-                    float ox = Mathf.Min(s.xMax, b.xMax) - Mathf.Max(s.xMin, b.xMin);
-                    float oy = Mathf.Min(s.yMax, b.yMax) - Mathf.Max(s.yMin, b.yMin);
+                    var b = blockers[bi];
+                    float ox = Mathf.Min(sft.xMax, b.xMax) - Mathf.Max(sft.xMin, b.xMin);
+                    float oy = Mathf.Min(sft.yMax, b.yMax) - Mathf.Max(sft.yMin, b.yMin);
                     if (ox > 0f && oy > 0f) overlap += ox * oy;
                 }
                 float penalty = overlap * 1000f + d.magnitude;
@@ -465,5 +486,6 @@ namespace GameDevTV.RTS.MainGame
             }
             return best;
         }
+
     }
 }

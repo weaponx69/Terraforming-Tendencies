@@ -60,6 +60,20 @@ namespace GameDevTV.RTS.MainGame
             _ => "vehicle"
         };
 
+        /// <summary>
+        /// Brian 2026-12-30: a polar sector normally wants the Hopper, but a colony that has a Pressurized Rover and no Hopper
+        /// can still send the rover there (slower). Never hard-block with "Needs a hopper" when the rover is available.
+        /// </summary>
+        public MainGameVehicle TripVehicle(int index)
+        {
+            var v = VehicleFor(index);
+            if (v == MainGameVehicle.Hopper && !HasHopper) return MainGameVehicle.PressurizedRover;
+            return v;
+        }
+
+        /// <summary>Polar trip driven overland by the Pressurized Rover because no Hopper is built.</summary>
+        public bool RoverPolarTrip(int index) => VehicleFor(index) == MainGameVehicle.Hopper && TripVehicle(index) == MainGameVehicle.PressurizedRover;
+
         /// <summary>PK 26: the hopper reaches the polar caps; a pressurized rover reaches every other neighboring sector.</summary>
         public static MainGameVehicle VehicleFor(int index)
         {
@@ -96,7 +110,7 @@ namespace GameDevTV.RTS.MainGame
             {
                 methane = 0; oxygen = 0; return;
             }
-            bool hop = VehicleFor(index) == MainGameVehicle.Hopper;
+            bool hop = TripVehicle(index) == MainGameVehicle.Hopper;
             methane = supplyRun ? (hop ? MainGameMobilityData.HopperSupplyMethane : MainGameMobilityData.RoverSupplyMethane)
                                 : (hop ? MainGameMobilityData.HopperTripMethane : MainGameMobilityData.RoverTripMethane);
             oxygen = supplyRun ? (hop ? MainGameMobilityData.HopperSupplyOxygen : MainGameMobilityData.RoverSupplyOxygen)
@@ -107,7 +121,8 @@ namespace GameDevTV.RTS.MainGame
         /// <summary>Shifts a founding crew spends on the way. Roads and pads take one off.</summary>
         public int TravelShifts(int index)
         {
-            int n = VehicleFor(index) == MainGameVehicle.Hopper ? MainGameMobilityData.HopperTravelShifts : MainGameMobilityData.RoverTravelShifts;
+            int n = TripVehicle(index) == MainGameVehicle.Hopper ? MainGameMobilityData.HopperTravelShifts : MainGameMobilityData.RoverTravelShifts;
+            if (RoverPolarTrip(index)) n += MainGameMobilityData.RoverTravelShifts + 1; // overland polar drive is slower than a hop
             if (HasRoads) n--;
             return Math.Max(0, n);
         }
@@ -117,7 +132,7 @@ namespace GameDevTV.RTS.MainGame
         {
             // PR B Tier 4 Mars Rail: zero-fuel electric supply runs between rail-linked camps.
             if (supplyRun && HasRailLink(ActiveCampIndex, index)) return "";
-            var v = VehicleFor(index);
+            var v = TripVehicle(index);
             if (!HasVehicle(v))
             {
                 // PR B Tier 1: unmanned electric Flatbed Rover can still run supply convoys without a crewed Rover/Hopper.
@@ -169,6 +184,7 @@ namespace GameDevTV.RTS.MainGame
         {
             if (v == MainGameVehicle.None) return "No vehicle.";
             if (HasVehicle(v)) return $"You already have a {VehicleName(v)}.";
+            if (HasPendingVehiclePrint(v)) return $"{VehicleName(v)} is already printing at your Workshop/Foundry.";
             var node = NodeForVehicle(v);
             if (Research == null || !Research.IsUnlocked(node)) return VehicleResearchHowTo(v);
             VehicleCost(v, out int iron, out int mats);
@@ -185,6 +201,14 @@ namespace GameDevTV.RTS.MainGame
             VehicleCost(v, out int iron, out int mats);
             TrySpendStock(MainGameResourceId.Iron, iron);
             TrySpendStock(MainGameResourceId.Minerals, mats);
+            if (LocalPrintingMandatory)
+            {
+                var ord = EnqueueVehiclePrintOrder(v, mats, iron);
+                int days = (int)Math.Ceiling(ord.hoursTotal / 24f);
+                LastPlanetNote = $"Queued {VehicleName(v)} for local 3D printing ({days} days, {FabricationTierName(ord.Tier)}).";
+                log?.Add(LastPlanetNote);
+                return true;
+            }
             if (v == MainGameVehicle.AutonomousFlatbed) HasFlatbed = true;
             else if (v == MainGameVehicle.Hopper) HasHopper = true;
             else HasRover = true;
@@ -237,7 +261,7 @@ namespace GameDevTV.RTS.MainGame
                 {
                     s.AutoMode = true; // HGW-342: trade routes stay a player decision
                 }
-                log?.Add($"The {VehicleName(VehicleFor(s.Index))} arrived: the {s.Def.Name} camp is founded.");
+                log?.Add($"The {VehicleName(TripVehicle(s.Index))} arrived: the {s.Def.Name} camp is founded.");
                 SyncColonistLocations(); // founding crew arrived: now on that camp's roster
                 QueueOutpostFoundedCutscene(s.Def.Name, FormatSpecialtyLabel(s.Def.Specialty));
             }

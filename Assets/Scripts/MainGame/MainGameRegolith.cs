@@ -35,7 +35,8 @@ namespace GameDevTV.RTS.MainGame
         {
             double matsF = 0, ironF = 0;
             int mats = 0, iron = 0, dark = 0, idle = 0;
-            foreach (var t in Board.Tiles)
+            var regList = lifeHourCacheActive ? lifeHourRegolith : Board.Tiles;
+            foreach (var t in regList)
             {
                 if (t.Building != MainGameBuildingId.RegolithProcessor || t.Broken) continue;
                 if (!IsPowered(t.Index)) { dark++; continue; }

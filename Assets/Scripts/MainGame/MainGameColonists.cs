@@ -29,7 +29,10 @@ namespace GameDevTV.RTS.MainGame
         Researching,
         Resting,
         Sick,
-        SuitingUp
+        SuitingUp,
+        Deployed,
+        /// <summary>HGW-425: standing QRF team member on standby at the station (off normal camp work).</summary>
+        QrfStandby
     }
 
     /// <summary>
@@ -178,6 +181,10 @@ namespace GameDevTV.RTS.MainGame
                     return to == ColonistState.Idle || to == ColonistState.Sick;
                 case ColonistState.Sick:
                     return to == ColonistState.Idle;
+                case ColonistState.Deployed:
+                    return to == ColonistState.Idle || to == ColonistState.Sick;
+                case ColonistState.QrfStandby:
+                    return to == ColonistState.Idle || to == ColonistState.Deployed || to == ColonistState.Sick;
             }
             return false;
         }
@@ -194,6 +201,14 @@ namespace GameDevTV.RTS.MainGame
         }
 
         /// <summary>Save load (PK item 16): put back the saved state and job as they were, no transition rules.</summary>
+        /// <summary>HGW-424: marks colonist as deployed on a Mars Globe mission (absent from home camp).</summary>
+        internal void SetDeployedState(int week)
+        {
+            State = ColonistState.Deployed;
+            JobTile = -1;
+            WalkSecondsLeft = 0f;
+        }
+
         internal void RestoreStateFromSave(ColonistState state, int jobTile)
         {
             State = state;
@@ -576,6 +591,7 @@ namespace GameDevTV.RTS.MainGame
         {
             MainGameBuildingId.Greenhouse => true,  // food
             MainGameBuildingId.OutdoorFarm => true, // food (HGW-340)
+            MainGameBuildingId.Hydroponics => true, // food (HGW-423)
             MainGameBuildingId.Aquifer => true,     // water
             MainGameBuildingId.Solar => true,       // power
             MainGameBuildingId.WindTurbine => true, // power
@@ -594,6 +610,7 @@ namespace GameDevTV.RTS.MainGame
             MainGameBuildingId.Oxygen => ColonistTrait.Engineer,
             MainGameBuildingId.Greenhouse => ColonistTrait.Grower | ColonistTrait.Generalist,
             MainGameBuildingId.OutdoorFarm => ColonistTrait.Grower | ColonistTrait.Generalist,
+            MainGameBuildingId.Hydroponics => ColonistTrait.Grower | ColonistTrait.Generalist,
             MainGameBuildingId.RegolithProcessor => RegolithOperator,
             MainGameBuildingId.Co2Collector => Co2Operator,
             MainGameBuildingId.ScienceLab => LabOperator,
@@ -846,6 +863,7 @@ namespace GameDevTV.RTS.MainGame
             StaffOperators(MainGameBuildingId.Oxygen);
             StaffOperators(MainGameBuildingId.Greenhouse);
             StaffOperators(MainGameBuildingId.OutdoorFarm);
+            StaffOperators(MainGameBuildingId.Hydroponics);
             StaffOperators(MainGameBuildingId.WaterPump);
             StaffHydroRack();
             TryCrewHydroFit(log);
@@ -1165,7 +1183,7 @@ namespace GameDevTV.RTS.MainGame
                     continue;
                 }
                 if (!crewWorking) continue;
-                made += SliceF("gh:" + t.Index, GreenhouseYieldFor(op, t.UpgradeTier) * GreenhouseCoverSpeed(op, t.Index) * BypassOutputFactor(t) * EraOutputMultiplier(t)); // jury-rigged: half
+                made += SliceF("gh:" + t.Index, GreenhouseYieldFor(op, t.UpgradeTier) * GreenhouseCoverSpeed(op, t.Index) * BypassOutputFactor(t) * EraOutputMultiplier(t) * ColdCampOutputFactor(t.Index)); // jury-rigged: half; HGW-423 cold freeze
             }
             if (made > 0)
             {
@@ -1194,6 +1212,27 @@ namespace GameDevTV.RTS.MainGame
                 Rations += farmMade;
                 RationsMadeThisWeek += farmMade;
                 log.Add($"+{farmMade} rations from the Outdoor Farm.");
+            }
+            // HGW-423: Standalone Hydroponics building harvest (recirculating LED bays; needs power, water, Grower).
+            StaffOperators(MainGameBuildingId.Hydroponics);
+            int hydroBldgMade = 0;
+            foreach (var t in Board.Tiles)
+            {
+                if (t.Building != MainGameBuildingId.Hydroponics || t.Broken) continue;
+                if (!IsPowered(t.Index)) { log.Add("Hydroponics unpowered — Connect Power to it."); continue; }
+                var op = FirstCrew(t.Index, ColonistState.Operating);
+                if (op == null) { log.Add("Hydroponics idle — no Grower on shift."); continue; }
+                if (!crewWorking) continue;
+                int wNeed = Slice("hydrob:w:" + t.Index, MainGameData.HydroponicsWaterPerWeek);
+                if (wNeed > 0 && Water < wNeed) { log.Add("Hydroponics stalled — no water."); continue; }
+                if (wNeed > 0) Water -= wNeed;
+                hydroBldgMade += SliceF("hydrob:" + t.Index, HydroponicsBuildingYieldFor(op, t.UpgradeTier) * GreenhouseCoverSpeed(op, t.Index) * BypassOutputFactor(t) * EraOutputMultiplier(t) * ColdCampOutputFactor(t.Index));
+            }
+            if (hydroBldgMade > 0)
+            {
+                Rations += hydroBldgMade;
+                RationsMadeThisWeek += hydroBldgMade;
+                log.Add($"+{hydroBldgMade} rations from Hydroponics.");
             }
             HarvestHydroRack(log, crewWorking);
 
@@ -1294,8 +1333,8 @@ namespace GameDevTV.RTS.MainGame
                         break;
                     case ColonistState.Sick:
                         if (geoscapeSettling) break; // AdvanceGeoscapeSickness already counts sick recovery on Globe time
-                        c.SickWeeksLeft--;
-                        if (c.SickWeeksLeft <= 0) c.TrySetState(ColonistState.Idle, Week);
+                        c.SickWeeksLeft -= 1 + MedicalAutoHealBonusCycles();
+                        if (c.SickWeeksLeft <= 0) { c.SickWeeksLeft = 0; c.TrySetState(ColonistState.Idle, Week); }
                         break;
                     case ColonistState.Idle:
                         if (!c.HadDayOff) c.Fatigue -= Slice("fat:" + c.Id, MainGameData.IdleFatigueRecoveryPerWeek);
@@ -1314,8 +1353,12 @@ namespace GameDevTV.RTS.MainGame
             }
 
             int sickThreshold = CycleCount(MainGameData.WasteSickWeeks);
-            bool sickDue = wasteWeeksOver >= sickThreshold
-                && (!RealtimeClock || (wasteWeeksOver - sickThreshold) % DaysPerOldWeek == 0);
+            int wasteCycleStep = MedicalTechTier() >= 1 ? DaysPerOldWeek * 2 : DaysPerOldWeek;
+            bool sickDue = !MedicalPreventsMajorOutbreaks
+                && wasteWeeksOver >= sickThreshold
+                && (!RealtimeClock || (wasteWeeksOver - sickThreshold) % wasteCycleStep == 0)
+                && !IsSicknessSuppressedAt(ActiveCampIndex)
+                && !(TerraformChapterActive && (IsWanderingMonsterPeaceActive || IsTransientPowerDipProtected() || CountSitesOf(MainGameBuildingId.WasteRecycler) > 0));
             if (sickDue)
             {
                 MainGameColonist pick = null;
@@ -1333,7 +1376,7 @@ namespace GameDevTV.RTS.MainGame
                 }
                 if (pick != null && pick.TrySetState(ColonistState.Sick, Week))
                 {
-                    pick.SickWeeksLeft = CycleCount(1);
+                    pick.SickWeeksLeft = ApplyMedicalSicknessDuration(CycleCount(1));
                     log.Add($"{pick.FirstName} is sick — waste piled up for {CycleDays(wasteWeeksOver)} days.");
                 }
             }
@@ -1662,6 +1705,8 @@ namespace GameDevTV.RTS.MainGame
             if (sick.Count > 0)
                 Add(list, "sick", 1, $"{NameList(sick)} {IsAre(sick)} sick — off all jobs while they recover.");
 
+            AppendFabricationForecastAlerts(list);
+            AppendQrfCivilForecastAlerts(list);
             list.Sort((a, b) => b.Severity.CompareTo(a.Severity));
             return list;
         }
@@ -1716,6 +1761,17 @@ namespace GameDevTV.RTS.MainGame
 
         public static int OutdoorFarmYieldFor(MainGameColonist c, int tier = 0) =>
             c == null ? 0 : OutdoorFarmYieldForTrait(c.Traits, c.Skill, tier);
+
+        public static int HydroponicsBuildingYieldForTrait(ColonistTrait trait, int skill, int tier = 0)
+        {
+            int s = Math.Clamp(skill, MainGameData.ColonistSkillRookie, MainGameData.ColonistSkillExpert);
+            int grower = (MainGameData.HydroponicsRationsPerWeek + MainGameData.HydroponicsUpgradeMeals * Math.Max(0, tier)) * s / 2;
+            if ((trait & ColonistTrait.Grower) != 0) return grower;
+            return grower / 2;
+        }
+
+        public static int HydroponicsBuildingYieldFor(MainGameColonist c, int tier = 0) =>
+            c == null ? 0 : HydroponicsBuildingYieldForTrait(c.Traits, c.Skill, tier);
 
         int ForecastOutdoorFarmYield()
         {
@@ -1818,10 +1874,10 @@ namespace GameDevTV.RTS.MainGame
         {
             if (!Unlocked.Contains(MainGameBuildingId.Greenhouse)) return false;
             foreach (var t in Board.Tiles)
-                if (t.Building == MainGameBuildingId.Greenhouse || t.Building == MainGameBuildingId.OutdoorFarm)
+                if (t.Building == MainGameBuildingId.Greenhouse || t.Building == MainGameBuildingId.OutdoorFarm || t.Building == MainGameBuildingId.Hydroponics)
                     return false;
             foreach (var s in Board.Sites)
-                if (s.Id == MainGameBuildingId.Greenhouse || s.Id == MainGameBuildingId.OutdoorFarm)
+                if (s.Id == MainGameBuildingId.Greenhouse || s.Id == MainGameBuildingId.OutdoorFarm || s.Id == MainGameBuildingId.Hydroponics)
                     return false;
             int need = Math.Max(1, Roster.Count * MainGameData.RationsPerColonistPerDay * (int)MainGameColonyTime.DaysPerWeek);
             bool hungry = false;
@@ -2012,6 +2068,8 @@ namespace GameDevTV.RTS.MainGame
                     return "Operating " + (tile != null ? MainGameData.Get(tile.Building).DisplayName : "a building");
                 }
                 case ColonistState.Surveying: return "Surveying";
+                case ColonistState.Deployed: return "Deployed";
+                case ColonistState.QrfStandby: return "QRF standby";
                 case ColonistState.SuitingUp: return "Suiting up for the survey";
                 case ColonistState.Researching: return "Researching";
                 case ColonistState.Resting: return "Resting";

@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using GameDevTV.RTS.Player;
 using GameDevTV.RTS.Units;
 using UnityEngine;
+using UnityEngine.Rendering.HighDefinition;
 using UnityEngine.Rendering;
 
 namespace GameDevTV.RTS.MainGame
@@ -768,6 +769,7 @@ namespace GameDevTV.RTS.MainGame
             {
                 m.EnableKeyword("_EMISSION");
                 m.SetColor("_EmissiveColor", emission);
+                if (m.HasProperty("_EmissiveExposureWeight")) m.SetFloat("_EmissiveExposureWeight", 0f);
                 m.globalIlluminationFlags = MaterialGlobalIlluminationFlags.None;
             }
             else
@@ -1367,8 +1369,8 @@ namespace GameDevTV.RTS.MainGame
                     b.Box(MWhite, cx, y + 0.74f, 0.35f, 3.2f, 0.07f, 0.75f);
                     b.Box(MNavy, cx - 1.2f, y + 0.36f, 0.35f, 0.12f, 0.72f, 0.12f);
                     b.Box(MNavy, cx + 1.2f, y + 0.36f, 0.35f, 0.12f, 0.72f, 0.12f);
-                    b.Box(MCushion, cx, y + 0.23f, StarshipFurniture.GalleyBenchFarZ, 3.2f, 0.12f, 0.35f);   // benches
-                    b.Box(MCushion, cx, y + 0.23f, StarshipFurniture.GalleyBenchNearZ, 3.2f, 0.12f, 0.35f);
+                    b.Box(MCushion, cx, y + 0.40f, StarshipFurniture.GalleyBenchFarZ, 3.2f, 0.46f, 0.35f);   // benches raised so seated torsos clear the table
+                    b.Box(MCushion, cx, y + 0.40f, StarshipFurniture.GalleyBenchNearZ, 3.2f, 0.46f, 0.35f);
                     break;
                 case StarshipRoom.Lounge:
                 {
@@ -1523,23 +1525,102 @@ namespace GameDevTV.RTS.MainGame
             }
         }
 
+        static Material ceilingStripMat;
+
+        static Material CeilingStripMat()
+        {
+            if (ceilingStripMat != null) return ceilingStripMat;
+            var sh = Shader.Find("HDRP/Lit") ?? Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
+            ceilingStripMat = new Material(sh) { name = "StarshipCeilingLightStrip", enableInstancing = true };
+            var warm = new Color(1f, 0.88f, 0.70f);
+            if (ceilingStripMat.HasProperty("_BaseColor")) ceilingStripMat.SetColor("_BaseColor", warm);
+            if (ceilingStripMat.HasProperty("_Color")) ceilingStripMat.SetColor("_Color", warm);
+            ceilingStripMat.EnableKeyword("_EMISSION");
+            // HGW-416: subtle warm cabin fixture glow without blinding daytime white bloom in HDRP.
+            if (ceilingStripMat.HasProperty("_EmissiveColor")) ceilingStripMat.SetColor("_EmissiveColor", warm * 2.4f);
+            if (ceilingStripMat.HasProperty("_EmissiveExposureWeight")) ceilingStripMat.SetFloat("_EmissiveExposureWeight", 0.92f);
+            ceilingStripMat.globalIlluminationFlags = MaterialGlobalIlluminationFlags.None;
+            return ceilingStripMat;
+        }
+
         void AddLight(StarshipInteriorDeck.RoomSpec spec, bool near = false)
         {
             if (spec.Room == StarshipRoom.StairHall) return;
             if (near && spec.Room == StarshipRoom.Cockpit) return;
+            var parent = near ? (spec.Deck == 1 ? nearUpper.transform : nearLower.transform) : spec.Deck == 1 ? upperGeo.transform : geo.transform;
             var go = new GameObject((near ? "LightNear_" : "Light_") + spec.Room);
             // HGW-184: near-side lights live with the near-side rooms (first person only), so the cutaway lighting is unchanged.
-            go.transform.SetParent(near ? (spec.Deck == 1 ? nearUpper.transform : nearLower.transform) : spec.Deck == 1 ? upperGeo.transform : geo.transform, false);
+            go.transform.SetParent(parent, false);
             float cx = spec.Room == StarshipRoom.Lounge ? (near ? StarshipFurniture.LoungeNearSofaX : -1f) : spec.Room == StarshipRoom.Cockpit ? 7.1f : (spec.X0 + spec.X1) * 0.5f;
             float y = StarshipInteriorDeck.DeckY(spec.Deck);
-            go.transform.localPosition = new Vector3(cx, y + 2.1f, (near ? -0.6f : 0.6f) * Far);
+            float z = (near ? -0.6f : 0.6f) * Far;
+            go.transform.localPosition = new Vector3(cx, y + 2.15f, z);
             var l = go.AddComponent<Light>();
             l.type = LightType.Point;
-            l.color = spec.Room == StarshipRoom.Hydroponics ? new Color(1f, 0.75f, 0.95f)
-                : spec.Room == StarshipRoom.Cockpit ? new Color(0.75f, 0.88f, 1f) : new Color(1f, 0.82f, 0.62f);
-            l.range = (spec.Room == StarshipRoom.Lounge ? 9f : 6.5f) * StarshipCommandPostMesh.WorldPerMeter;
-            l.intensity = 2.0f;
+            l.color = spec.Room == StarshipRoom.Hydroponics ? new Color(1f, 0.78f, 0.94f)
+                : spec.Room == StarshipRoom.Cockpit ? new Color(0.80f, 0.90f, 1f) : new Color(1f, 0.85f, 0.65f);
+            l.range = (spec.Room == StarshipRoom.Lounge ? 11.5f : 9.0f) * StarshipCommandPostMesh.WorldPerMeter;
+            // HGW-416: soft warm cabin illumination at night, dimmed in daytime so Med Bay / Hydroponics never blow out white.
+            float nightIntensity = spec.Room == StarshipRoom.Lounge ? 4200f : 3000f;
+            l.intensity = nightIntensity * 0.25f;
             l.shadows = LightShadows.None;
+            var hd = go.AddComponent<HDAdditionalLightData>();
+            hd.EnableShadows(false);
+            var dimmer = go.AddComponent<StarshipCabinLightDimmer>();
+            dimmer.Configure(l, nightIntensity);
+
+            // Warm emissive ceiling fixture strip so cabin lighting reads visually at night.
+            var strip = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            strip.name = (near ? "CeilingStripNear_" : "CeilingStrip_") + spec.Room;
+            var col = strip.GetComponent<Collider>();
+            if (col != null) Object.Destroy(col);
+            strip.transform.SetParent(parent, false);
+            float span = Mathf.Clamp((spec.X1 - spec.X0) * 0.45f, 0.9f, 2.8f);
+            strip.transform.localPosition = new Vector3(cx, y + 2.34f, z);
+            strip.transform.localScale = new Vector3(span, 0.045f, 0.16f);
+            var mr = strip.GetComponent<MeshRenderer>();
+            if (mr != null)
+            {
+                mr.sharedMaterial = CeilingStripMat();
+                mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            }
+        }
+    }
+
+    /// <summary>HGW-416: smoothly dims Starship cabin point lights during daylight so interiors never bloom white.</summary>
+    public sealed class StarshipCabinLightDimmer : MonoBehaviour
+    {
+        Light target;
+        float nightIntensity = 3000f;
+        float nextUpdate;
+
+        public void Configure(Light light, float nightLm)
+        {
+            target = light;
+            nightIntensity = nightLm;
+            Apply();
+        }
+
+        void Update()
+        {
+            if (Time.unscaledTime < nextUpdate) return;
+            nextUpdate = Time.unscaledTime + 0.5f;
+            Apply();
+        }
+
+        void Apply()
+        {
+            if (target == null) return;
+            float hour = 10f;
+            var clk = MainGameTimeLapse.Instance;
+            if (clk != null) hour = clk.HourOfDay;
+            // Daytime (07:00-17:00): soft 0.18x fill; Night (19:30-04:30): cozy 1.0x warm cabin glow.
+            float nightFactor;
+            if (hour >= 7.5f && hour <= 16.5f) nightFactor = 0.18f;
+            else if (hour >= 19.5f || hour <= 4.5f) nightFactor = 1.0f;
+            else if (hour > 16.5f && hour < 19.5f) nightFactor = Mathf.Lerp(0.18f, 1.0f, (hour - 16.5f) / 3f);
+            else nightFactor = Mathf.Lerp(1.0f, 0.18f, (hour - 4.5f) / 3f);
+            target.intensity = nightIntensity * nightFactor;
         }
     }
 }

@@ -331,6 +331,8 @@ namespace GameDevTV.RTS.UI
             foreach (var c in choices)
             {
                 if (c.Interactable && c.OnClick != null) { kept.Add(c); continue; }
+                // Show unaffordable narrative choices as disabled buttons with the Material shortfall.
+                if (c.KeepDisabledVisible) { kept.Add(c); continue; }
                 hidden.Add(c.Label + (string.IsNullOrEmpty(c.Caption) ? "" : " (" + c.Caption + ")"));
                 if (c.IsPrimary) primaryLost = true;
                 if (!unblockAdded)
@@ -401,6 +403,8 @@ namespace GameDevTV.RTS.UI
             if (list.Count == 0) return;
             int p = -1;
             for (int i = 0; i < list.Count; i++) if (list[i].IsPrimary) { p = i; break; }
+            if (p < 0 && list.Exists(x => x.KeepDisabledVisible))
+                for (int i = 0; i < list.Count; i++) if (list[i].Interactable && !IsDismissChoice(list[i])) { p = i; break; }
             if (p < 0) for (int i = 0; i < list.Count; i++) if (!IsDismissChoice(list[i])) { p = i; break; }
             if (p < 0) p = 0;
             for (int i = 0; i < list.Count; i++)

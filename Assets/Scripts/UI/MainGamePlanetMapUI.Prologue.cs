@@ -30,9 +30,21 @@ namespace GameDevTV.RTS.UI
         public RectTransform GuideEventResume => EventBannerVisible && eventResumeBtn != null ? (RectTransform)eventResumeBtn.transform : null;
         public MainGameGeoscapeEventKind EventKind => activeGeoscapeEvent.Kind;
 
+        bool lastOvernightBoost;
+
+        static bool IsOvernightRest(MainGameColony c)
+        {
+            if (c == null) return false;
+            var clk = MainGameTimeLapse.Instance;
+            return !c.ColonistsWorking || (clk != null && !MainGameWorkday.IsWorkHour(clk.HourOfDay));
+        }
+
         void ShowPrologue(MainGameColony c)
         {
             prologueMode = true;
+            lastOvernightBoost = false;
+            // HGW-413 Pass 3: default Prologue Advance Time to snappy mid-high speed so multi-day waits feel responsive.
+            if (geoscapeSpeedIdx < 1) geoscapeSpeedIdx = 1;
             GameDevTV.RTS.UI.Containers.BuildingContextMenuUI.Instance?.Hide();
             if (GameDevTV.RTS.Player.PlayerInput.PlacementGhostActive) GameDevTV.RTS.Player.PlayerInput.CancelActivePlacement();
             var scan = MainGameDroneScan.Instance;
@@ -87,11 +99,14 @@ namespace GameDevTV.RTS.UI
 
         MainGameTimeLapse.Speed PrologueSpeed()
         {
-            var s = PrologueSpeeds[geoscapeSpeedIdx];
-            // The walking Survey Team runs at the Prologue's 1000x survey pace unless the player picks the top speed.
+            // HGW-413 Pass 3: auto-boost overnight rest hours during an active Globe scan so crew sleep zips straight to morning shift,
+            // and keep multi-day Prologue waits snappy (Warp / Hyper).
             if (Colony != null && MainGamePrologueGlobe.Scanning(Colony))
-                s = geoscapeSpeedIdx == 2 ? MainGameTimeLapse.Speed.Warp : MainGameTimeLapse.Speed.Fastest;
-            return s;
+            {
+                if (IsOvernightRest(Colony)) return MainGameTimeLapse.Speed.Hyper;
+                return geoscapeSpeedIdx == 2 ? MainGameTimeLapse.Speed.Warp : MainGameTimeLapse.Speed.Fastest;
+            }
+            return geoscapeSpeedIdx == 0 ? MainGameTimeLapse.Speed.Warp : MainGameTimeLapse.Speed.Hyper;
         }
 
         void StartPrologueTime()
@@ -143,6 +158,7 @@ namespace GameDevTV.RTS.UI
 
         void RunPrologueClock(MainGameColony c)
         {
+            if (MainGamePrologueGlobe.Searching) c?.OnPrologueGlobeScanStarted();
             surveyLaunching = false;
             SnapshotPrologue(c);
             geoscapeScanning = true;
@@ -376,10 +392,18 @@ namespace GameDevTV.RTS.UI
             float prog = MainGamePrologueGlobe.Progress01();
             geoscapeClockText.text = MainGameUiText.SanitizeForTmp($"{MainGamePrologueGlobe.ClockText(c)}  ·  {c.GetStock(MainGameResourceId.Minerals)} MAT");
             geoscapeClockText.color = geoscapeScanning ? new Color(0.45f, 1f, 0.75f, 1f) : GGold;
+            bool waitingMorning = searching && prog < 0.01f && IsOvernightRest(c);
             if (geoscapeScanning)
             {
+                bool wantBoost = searching && IsOvernightRest(c);
+                if (wantBoost != lastOvernightBoost)
+                {
+                    lastOvernightBoost = wantBoost;
+                    MainGameTimeLapse.Instance?.StartGlobeRun(PrologueSpeed());
+                }
                 double eta = MainGamePrologueGlobe.NextJobIn(c, out string job);
-                string sub = searching ? $"Scanning {Mathf.RoundToInt(prog * 100f)}%"
+                string sub = waitingMorning ? "Waiting for morning shift"
+                    : searching ? $"Scanning {Mathf.RoundToInt(prog * 100f)}%"
                     : eta > 0 ? $"{job} in {MainGameColony.SpanText(eta / 3600.0)}" : "Time is running";
                 geoscapeScanBtnLabel.text = MainGameUiText.SanitizeForTmp($"PAUSE\n<size=55%>{sub}</size>");
                 geoscapeScanBtnImg.color = new Color(0.80f, 0.42f, 0.10f, 1f);
@@ -411,7 +435,8 @@ namespace GameDevTV.RTS.UI
                 anomalyTitleText.text = MainGamePrologueGlobe.Title(kind);
                 anomalyDetailText.text = MainGameUiText.SanitizeForTmp(searching ? MainGameSurveyMission.Instance.ProgressLine() : MainGamePrologueGlobe.Detail(kind));
                 anomalyProgressFillRt.anchorMax = new Vector2(prog, 1f);
-                anomalyProgressText.text = searching ? $"Scanning {Mathf.RoundToInt(prog * 100f)}%" : "Not scanned yet";
+                anomalyProgressText.text = waitingMorning ? "Waiting for morning shift"
+                    : searching ? $"Scanning {Mathf.RoundToInt(prog * 100f)}%" : "Not scanned yet";
                 anomalyActionBtnLabel.text = geoscapeScanning ? "PAUSE SCAN" : searching ? "CONTINUE SCAN" : "SCAN";
                 anomalyActionBtnImg.color = geoscapeScanning ? new Color(0.76f, 0.46f, 0.12f, 1f) : new Color(0.14f, 0.48f, 0.70f, 1f);
                 anomalyCard.transform.SetAsLastSibling();

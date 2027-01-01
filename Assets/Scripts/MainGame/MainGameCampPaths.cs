@@ -61,6 +61,7 @@ namespace GameDevTV.RTS.MainGame
             var t = Board.At(tile);
             if (t.CampPath) { why = "A camp path is already built here."; return false; }
             if (t.CampPathOrdered) { why = "The path crew is already grading this tile."; return false; }
+            if (IsFootprintClaimed(tile)) { why = "That ground is under a building's footprint."; return false; }
             int have = GetStock(MainGameResourceId.Minerals);
             if (have < CampPathMaterialsCost) { why = $"Needs {CampPathMaterialsCost} Materials (have {have})."; return false; }
             return true;

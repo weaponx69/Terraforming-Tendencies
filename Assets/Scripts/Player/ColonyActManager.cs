@@ -230,6 +230,8 @@ namespace GameDevTV.RTS.Player
             BeginRun();
         }
 
+        internal bool ClimateListenerActive => started;
+
         private void HandleClimateChanged(Owner owner, float _)
         {
             if (owner != Owner.Player1) return;

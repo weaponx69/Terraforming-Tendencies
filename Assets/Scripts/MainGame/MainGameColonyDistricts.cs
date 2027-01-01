@@ -38,9 +38,9 @@ namespace GameDevTV.RTS.MainGame
             get
             {
                 if (!TerraformChapterActive || ContractCancelled) return false;
+                // HGW-419 (Brian 2026-12-30): every founded site shows its district plots; no per-site population / era hide gate.
                 var s = ActiveDistrictSector();
-                if (s == null) return false;
-                return CurrentEra >= MarsEra.IndustrialOutposts || s.SettlementPopulation >= 60 || (!AgeEventsOn && Year >= 2194);
+                return s != null && s.Founded;
             }
         }
 
@@ -128,6 +128,26 @@ namespace GameDevTV.RTS.MainGame
             }
         }
 
+        public bool IsDistrictPlotOpen(int plot)
+        {
+            var s = ActiveDistrictSector();
+            if (s == null || plot < 0) return false;
+            if (s.OpenedDistrictPlots.Count > 0) return s.OpenedDistrictPlots.Contains(plot);
+            return plot < s.OpenedDistricts;
+        }
+
+        public IReadOnlyList<int> OpenedDistrictPlotsHere
+        {
+            get
+            {
+                var s = ActiveDistrictSector();
+                if (s == null) return Array.Empty<int>();
+                if (s.OpenedDistrictPlots.Count == 0 && s.OpenedDistricts > 0)
+                    for (int i = 0; i < s.OpenedDistricts; i++) s.OpenedDistrictPlots.Add(i);
+                return s.OpenedDistrictPlots;
+            }
+        }
+
         public bool CanOpenDistrictPlot(int plot, out string why)
         {
             why = null;
@@ -135,7 +155,7 @@ namespace GameDevTV.RTS.MainGame
             if (s == null) { why = "No founded camp here."; return false; }
             if (!DistrictExpansionUnlocked) { why = "District expansion opens once the camp grows past the starter stage."; return false; }
             int opened = OpenedDistrictsHere;
-            if (plot < opened) { why = "That district is already open."; return false; }
+            if (plot < 0 || IsDistrictPlotOpen(plot)) { why = "That district is already open."; return false; }
             if (plot >= DistrictPlotsAvailableCount) { why = "That plot is not surveyed for expansion yet."; return false; }
             if (opened >= MaxOpenableDistricts) { why = "Every district plot around this camp is open."; return false; }
             int cost = DistrictOpenCost;
@@ -143,25 +163,33 @@ namespace GameDevTV.RTS.MainGame
             return true;
         }
 
-        /// <summary>Open the next perimeter district plot (plots open outward in order).</summary>
+        /// <summary>HGW-423: Open the exact clicked perimeter district plot.</summary>
         public bool TryOpenDistrictPlot(int plot, out string msg)
         {
             EnsureDistrictPlotsInitialized();
             if (!CanOpenDistrictPlot(plot, out msg)) return false;
             var s = ActiveDistrictSector();
+            if (s.OpenedDistrictPlots.Count == 0 && s.OpenedDistricts > 0)
+                for (int i = 0; i < s.OpenedDistricts; i++) s.OpenedDistrictPlots.Add(i);
             int cost = DistrictOpenCost;
             if (!TrySpendStock(MainGameResourceId.Minerals, cost)) { msg = $"Opening a district needs {cost} Materials."; return false; }
-            s.OpenedDistricts = Math.Min(MaxOpenableDistricts, s.OpenedDistricts + 1);
+            if (!s.OpenedDistrictPlots.Contains(plot)) s.OpenedDistrictPlots.Add(plot);
+            s.OpenedDistricts = Math.Min(MaxOpenableDistricts, s.OpenedDistrictPlots.Count);
             s.CivicDistricts = Math.Max(s.CivicDistricts, s.OpenedDistricts);
             s.DistrictPlotsSaved = true;
-            msg = $"District {s.OpenedDistricts} opened ({cost} Materials). Housing {MainGameEraData.FormatPopulation(DistrictPopulationHere)} / {MainGameEraData.FormatPopulation(DistrictHousingHere)}.";
+            msg = $"District {s.OpenedDistricts} opened on plot #{plot + 1} ({cost} Materials). Housing {MainGameEraData.FormatPopulation(DistrictPopulationHere)} / {MainGameEraData.FormatPopulation(DistrictHousingHere)}.";
             if (DistrictCrowdingLevel == 0) districtWarnLevelAnnounced = 0;
-            RecordChronicle("Colony", $"District {s.OpenedDistricts} opened", $"Year {Year}: the colony designated a new residential & civic district on the camp perimeter.");
+            RecordChronicle("Colony", $"District {s.OpenedDistricts} opened", $"Year {Year}: the colony designated a new residential & civic district on perimeter plot #{plot + 1}.");
             MainGameOrganicDistrictVisuals.RebuildNow();
             return true;
         }
 
-        public bool TryOpenNextDistrict(out string msg) => TryOpenDistrictPlot(OpenedDistrictsHere, out msg);
+        public bool TryOpenNextDistrict(out string msg)
+        {
+            for (int i = 0; i < DistrictPlotsAvailableCount; i++)
+                if (!IsDistrictPlotOpen(i)) return TryOpenDistrictPlot(i, out msg);
+            return TryOpenDistrictPlot(OpenedDistrictsHere, out msg);
+        }
 
         /// <summary>
         /// Backward compatibility: a sector from an older save (or newly founded) starts with enough opened districts to
@@ -175,7 +203,7 @@ namespace GameDevTV.RTS.MainGame
                 if (s == null || !s.Founded || s.DistrictPlotsSaved) continue;
                 long pop = Math.Max(s.SettlementPopulation, s.Crew?.Count ?? 0);
                 int visual = MainGameOrganicDistrictVisuals.LegacyVisualDistrictCount(s);
-                s.OpenedDistricts = Math.Clamp(Math.Max(Math.Max(s.CivicDistricts, visual), DistrictsNeededFor(pop)), 0, MaxOpenableDistricts);
+                s.OpenedDistricts = Math.Clamp(Math.Max(s.OpenedDistricts, Math.Max(Math.Max(s.CivicDistricts, visual), DistrictsNeededFor(pop))), 0, MaxOpenableDistricts);
                 s.DistrictPlotsSaved = true;
             }
         }
@@ -394,7 +422,12 @@ namespace GameDevTV.RTS.MainGame
                 return;
             }
             col.EnsureDistrictPlotsInitialized();
-            bool unlocked = col.DistrictExpansionUnlocked;
+            bool hideForOverlay = GameDevTV.RTS.UI.MainGameShipView3D.IsOpen
+                || GameDevTV.RTS.UI.BuildingInteriorView.IsOpen
+                || GameDevTV.RTS.UI.MainGamePlanetMapUI.IsShowing
+                || GameDevTV.RTS.UI.MainMenuUI.IsOpen
+                || GameDevTV.RTS.UI.PauseMenuUI.IsOpen;
+            bool unlocked = col.DistrictExpansionUnlocked && !hideForOverlay;
             if (panel.activeSelf != unlocked) panel.SetActive(unlocked);
 
             if (unlocked)
@@ -450,7 +483,7 @@ namespace GameDevTV.RTS.MainGame
         public int PlotUnderCursor(Camera cam, Vector2 cursor)
         {
             Ray ray = cam.ScreenPointToRay(cursor);
-            var hits = Physics.RaycastAll(ray, 5000f, ~0, QueryTriggerInteraction.Collide);
+            var hits = Physics.RaycastAll(ray, 5000f, ~0, QueryTriggerInteraction.Ignore);
             Array.Sort(hits, (a, b) => a.distance.CompareTo(b.distance));
             foreach (var h in hits)
             {
@@ -509,11 +542,23 @@ namespace GameDevTV.RTS.MainGame
 
             EnsureMaterials();
             markerRoot = new GameObject("MainGameDistrictPlotMarkers");
-            for (int i = opened; i < avail && i < centers.Count; i++)
+            for (int i = 0; i < avail && i < centers.Count; i++)
             {
+                if (col.IsDistrictPlotOpen(i)) continue;
                 Vector2 c = centers[i];
                 float y = ColonyTileGrid.SampleTerrainY(new Vector3(c.x, 0f, c.y));
                 if (float.IsNaN(y)) y = 0f;
+                // HGW-419: plots in dips / on slopes sat below the terrain rim between them and the camp camera, so the rings
+                // and stakes were hidden and only the floating label showed. Seat the marker on the highest ground under its footprint.
+                for (int k = 0; k < 16; k++)
+                {
+                    float a = k / 16f * Mathf.PI * 2f;
+                    for (float rr = 3.2f; rr <= 6.4f; rr += 3.2f)
+                    {
+                        float sy = ColonyTileGrid.SampleTerrainY(new Vector3(c.x + Mathf.Cos(a) * rr, 0f, c.y + Mathf.Sin(a) * rr));
+                        if (!float.IsNaN(sy) && sy > y) y = sy;
+                    }
+                }
                 var go = new GameObject($"DistrictPlot_{i}");
                 go.transform.SetParent(markerRoot.transform, false);
                 go.transform.position = new Vector3(c.x, y + 0.12f, c.y);
@@ -535,7 +580,7 @@ namespace GameDevTV.RTS.MainGame
                     float a = k / (float)seg * Mathf.PI * 2f;
                     lr.SetPosition(k, new Vector3(Mathf.Cos(a) * 6.4f, 0f, Mathf.Sin(a) * 6.4f));
                 }
-                lr.startWidth = lr.endWidth = next ? 0.55f : 0.35f;
+                lr.startWidth = lr.endWidth = next ? 1.15f : 0.8f;
                 lr.sharedMaterial = next ? ringMat : ringDimMat;
                 lr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
 
@@ -554,22 +599,22 @@ namespace GameDevTV.RTS.MainGame
                     post.name = "SurveyStake";
                     Object.Destroy(post.GetComponent<Collider>());
                     post.transform.SetParent(go.transform, false);
-                    post.transform.localPosition = new Vector3(Mathf.Cos(a) * 6.4f, 1.9f, Mathf.Sin(a) * 6.4f);
-                    post.transform.localScale = new Vector3(0.32f, 3.8f, 0.32f);
+                    post.transform.localPosition = new Vector3(Mathf.Cos(a) * 6.4f, 4.2f, Mathf.Sin(a) * 6.4f);
+                    post.transform.localScale = new Vector3(0.55f, 8.4f, 0.55f);
                     post.GetComponent<Renderer>().sharedMaterial = postMat;
 
                     var flag = GameObject.CreatePrimitive(PrimitiveType.Cube);
                     flag.name = "SurveyFlag";
                     Object.Destroy(flag.GetComponent<Collider>());
                     flag.transform.SetParent(go.transform, false);
-                    flag.transform.localPosition = new Vector3(Mathf.Cos(a) * 6.4f + 0.75f, 3.3f, Mathf.Sin(a) * 6.4f);
-                    flag.transform.localScale = new Vector3(1.4f, 0.8f, 0.08f);
+                    flag.transform.localPosition = new Vector3(Mathf.Cos(a) * 6.4f + 1.1f, 7.4f, Mathf.Sin(a) * 6.4f);
+                    flag.transform.localScale = new Vector3(2.2f, 1.3f, 0.12f);
                     flag.transform.localRotation = Quaternion.Euler(0f, -a * Mathf.Rad2Deg, 0f);
                     flag.GetComponent<Renderer>().sharedMaterial = next ? ringMat : ringDimMat;
                 }
                 var box = go.AddComponent<BoxCollider>();
-                box.center = new Vector3(0f, 2f, 0f);
-                box.size = new Vector3(13f, 4.5f, 13f);
+                box.center = new Vector3(0f, 1.25f, 0f);
+                box.size = new Vector3(8.5f, 2.5f, 8.5f);
 
                 var labelGo = new GameObject("PlotLabel");
                 labelGo.transform.SetParent(go.transform, false);
@@ -586,6 +631,23 @@ namespace GameDevTV.RTS.MainGame
                 labelGo.SetActive(next); // only the next openable plot carries a label, so neighbouring plot labels never overlap
                 markers.Add(go);
             }
+            FrameDistrictPlots();
+        }
+
+        int framedCamp = -1;
+        /// <summary>
+        /// HGW-419: at the default camp zoom the perimeter district plots sit off the left/right edges or under the top HUD.
+        /// Pull the camera back once per camp so those plots are in the open view, unless the player already moved the camera.
+        /// </summary>
+        void FrameDistrictPlots()
+        {
+            var col = MainGameController.Instance != null ? MainGameController.Instance.Colony : null;
+            if (col == null || markers.Count == 0) return;
+            if (framedCamp == col.ActiveCampIndex) return;
+            var pi = GameDevTV.RTS.Player.PlayerInput.Instance;
+            if (pi == null) return;
+            framedCamp = col.ActiveCampIndex;
+            if (pi.MainGameTargetZoom < 190f) pi.PlaytestSetZoomDistance(210f);
         }
 
         Material plotMat, plotDimMat, ringMat, ringDimMat, postMat;

@@ -301,11 +301,30 @@ namespace GameDevTV.RTS.MainGame
             return capacity < need;
         }
 
-        /// <summary>The generator the player can add next from hand, or None. Never bypasses a research lock.</summary>
+        bool GeneratorAvailableToBuild(MainGameBuildingId id)
+        {
+            if (!Unlocked.Contains(id)) return false;
+            var req = RequiredResearchForBuilding(id);
+            if (req != MainGameResearchId.None && (Research == null || !Research.IsUnlocked(req))) return false;
+            return true;
+        }
+
+        /// <summary>The generator the player can add next from hand, or None. Never bypasses a research lock.
+        /// Prefers higher-output reactors in Age I+ instead of spamming tiny +5 kW Windmills.</summary>
         public MainGameBuildingId NextGeneratorToSuggest()
         {
             if (KilopowerInCargo && Unlocked.Contains(MainGameBuildingId.Kilopower)) return MainGameBuildingId.Kilopower;
-            if (Unlocked.Contains(MainGameBuildingId.WindTurbine)) return MainGameBuildingId.WindTurbine;
+            var sum = GetPowerSummary();
+            int shortKw = sum != null ? Math.Max(sum.ColonyShortKw, sum.SplitGridShortKw) : 0;
+            if (shortKw >= 25 && GeneratorAvailableToBuild(MainGameBuildingId.ColonyReactor))
+                return MainGameBuildingId.ColonyReactor;
+            if ((shortKw >= 10 || (TerraformChapterActive && CountFinished(MainGameBuildingId.WindTurbine) >= 2))
+                && GeneratorAvailableToBuild(MainGameBuildingId.SmallReactor))
+                return MainGameBuildingId.SmallReactor;
+            if (GeneratorAvailableToBuild(MainGameBuildingId.SmallReactor) && TerraformChapterActive)
+                return MainGameBuildingId.SmallReactor;
+            if (GeneratorAvailableToBuild(MainGameBuildingId.WindTurbine)) return MainGameBuildingId.WindTurbine;
+            if (GeneratorAvailableToBuild(MainGameBuildingId.Solar)) return MainGameBuildingId.Solar;
             return MainGameBuildingId.None;
         }
 

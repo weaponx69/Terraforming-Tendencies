@@ -202,6 +202,9 @@ namespace GameDevTV.RTS.MainGame
             ShareOutpostCrisesAcrossCamps(current.colony, c);
             ShareSiteAgeProblemsAcrossCamps(current.colony, c); // HGW-387
             ShareGlobeAnomaliesAcrossCamps(current.colony, c); // HGW-398
+            ShareCrewDeploymentsAcrossCamps(current.colony, c); // HGW-424
+            SharePreventionGamificationAcrossCamps(current.colony, c); // HGW-424
+            ShareQrfTeamsAcrossCamps(current.colony, c); // HGW-425
             // Trade goods that arrived while away (item 18 phase 7).
             if (tgt.InboxMaterials > 0)
             {
@@ -239,12 +242,27 @@ namespace GameDevTV.RTS.MainGame
         {
             if (from == null || to == null) return;
             to.upgradePoints = from.upgradePoints;
+            to.deepCoreUpgradeTier = Math.Max(to.deepCoreUpgradeTier, from.deepCoreUpgradeTier);
+            // Unlocks and known resources belong to the whole colony.
+            foreach (int u in from.unlocked)
+                if (!to.unlocked.Contains(u)) to.unlocked.Add(u);
+            foreach (int kr in from.knownResources)
+                if (!to.knownResources.Contains(kr)) to.knownResources.Add(kr);
+            // Finished AND active research belong to the whole colony so switching camps never erases research progress.
             foreach (int r in from.researchUnlocked)
                 if (!to.researchUnlocked.Contains(r)) to.researchUnlocked.Add(r);
-            if (to.researchActive != 0 && to.researchUnlocked.Contains(to.researchActive))
+            if (from.researchActive != 0 && !to.researchUnlocked.Contains(from.researchActive))
+            {
+                to.researchActive = from.researchActive;
+                to.researchWeeksRemaining = from.researchWeeksRemaining;
+                to.researchLabHours = from.researchLabHours;
+                to.researchCuriosityProgress = from.researchCuriosityProgress;
+            }
+            else if (to.researchActive != 0 && to.researchUnlocked.Contains(to.researchActive))
             {
                 to.researchActive = 0;
                 to.researchWeeksRemaining = 0;
+                to.researchLabHours = 0f;
                 to.researchCuriosityProgress = 0;
             }
             foreach (string j in from.pendingUpgradeJunctures)
@@ -256,6 +274,67 @@ namespace GameDevTV.RTS.MainGame
                     to.upgradePointAwards.Add(new MainGameStringIntPair { key = kv.key, value = kv.value });
             to.ledgerRunId = from.ledgerRunId;
             to.ledgerCrewCapBonus = from.ledgerCrewCapBonus;
+            if (from.ledgerAwarded != null)
+            {
+                to.ledgerAwarded ??= new List<string>();
+                foreach (var la in from.ledgerAwarded)
+                    if (!string.IsNullOrEmpty(la) && !to.ledgerAwarded.Contains(la)) to.ledgerAwarded.Add(la);
+            }
+            // Wandering-monster peace, cutscenes, and Prologue guide state.
+            to.wanderingMonsterPeaceHours = from.wanderingMonsterPeaceHours;
+            to.wanderingEncounterUsedThisLeg = from.wanderingEncounterUsedThisLeg;
+            to.wanderingEncountersThisAge = from.wanderingEncountersThisAge;
+            to.seenCutsceneFlags |= from.seenCutsceneFlags;
+            to.prologueGuideBeatsDone |= from.prologueGuideBeatsDone;
+            to.prologueGuideSpoken |= from.prologueGuideSpoken;
+            // Rival arc & planetary rival claim progress.
+            if (from.rivalArc != null)
+                to.rivalArc = UnityEngine.JsonUtility.FromJson<MainGameRivalArcSave>(UnityEngine.JsonUtility.ToJson(from.rivalArc));
+            if (from.exterminateSliceSaved)
+            {
+                to.exterminateSliceSaved = true;
+                to.rivalWarnedMask |= from.rivalWarnedMask;
+                to.activeRivalContestSector = from.activeRivalContestSector;
+                to.rivalClaimProgress = from.rivalClaimProgress != null ? new List<float>(from.rivalClaimProgress) : new List<float>();
+                to.roundEventRotation = from.roundEventRotation;
+                to.petitionRotation = from.petitionRotation;
+                to.activeRoundEventSite = from.activeRoundEventSite;
+                to.activePetitionSite = from.activePetitionSite;
+                to.roundEventHoursLeft = from.roundEventHoursLeft;
+                to.petitionHoursLeft = from.petitionHoursLeft;
+                to.lastRoundEventId = from.lastRoundEventId;
+                to.lastPetitionId = from.lastPetitionId;
+                to.activeRoundEventId = from.activeRoundEventId;
+                to.activePetitionId = from.activePetitionId;
+                to.activePetitionerName = from.activePetitionerName ?? "";
+            }
+            // Earth dependence contract & supply drop cadence.
+            to.dependenceDeadlineWeek = from.dependenceDeadlineWeek;
+            to.dependenceGraceLeft = from.dependenceGraceLeft;
+            to.dependenceTermMet = from.dependenceTermMet || to.dependenceTermMet;
+            if (from.supplyDropsSaved)
+            {
+                to.supplyDropsSaved = true;
+                to.nextSupplyDropWeek = from.nextSupplyDropWeek;
+                to.lastSupplyDropWeek = from.lastSupplyDropWeek;
+                to.supplyDropsLanded = Math.Max(to.supplyDropsLanded, from.supplyDropsLanded);
+                if (from.earthCargo != null) to.earthCargo = (int[])from.earthCargo.Clone();
+                if (from.lastDropCargo != null) to.lastDropCargo = (int[])from.lastDropCargo.Clone();
+            }
+            // Shared vehicle repairs & trip strain.
+            if (from.hazardsSaved)
+            {
+                to.hazardsSaved = true;
+                to.roverRepairShifts = from.roverRepairShifts;
+                to.hopperRepairShifts = from.hopperRepairShifts;
+                to.hazardPauseShifts = from.hazardPauseShifts;
+                if (from.tripStrain != null)
+                {
+                    to.tripStrain = new List<MainGameStrainSave>();
+                    foreach (var ts in from.tripStrain)
+                        if (ts != null) to.tripStrain.Add(UnityEngine.JsonUtility.FromJson<MainGameStrainSave>(UnityEngine.JsonUtility.ToJson(ts)));
+                }
+            }
             // Played FMV briefings belong to the whole playthrough: carry the camp being left's list into the camp being
             // loaded, so the loaded snapshot itself already knows every briefing seen (once per playthrough, not per camp).
             if (from.fmvBriefingsSaved)
@@ -265,6 +344,28 @@ namespace GameDevTV.RTS.MainGame
                 if (from.fmvBriefingsPlayed != null)
                     foreach (var id in from.fmvBriefingsPlayed)
                         if (!string.IsNullOrEmpty(id) && !to.fmvBriefingsPlayed.Contains(id)) to.fmvBriefingsPlayed.Add(id);
+            }
+            // HGW-420: colony-wide Charter Laws, Narrative Missions / cardFlow, Martian Chronicle, and Side Missions
+            // belong to the whole colony and must travel across camp switches so visiting an outpost never wipes them.
+            to.lawGovernance = from.lawGovernance;
+            to.lawPopulation = from.lawPopulation;
+            to.lawEcology = from.lawEcology;
+            to.lawCulture = from.lawCulture;
+            if (from.cardFlow != null)
+                to.cardFlow = UnityEngine.JsonUtility.FromJson<MainGameCardFlowSave>(UnityEngine.JsonUtility.ToJson(from.cardFlow));
+            if (from.chronicle != null)
+                to.chronicle = UnityEngine.JsonUtility.FromJson<MainGameChronicleSave>(UnityEngine.JsonUtility.ToJson(from.chronicle));
+            if (from.missionsSaved)
+            {
+                to.missionsSaved = true;
+                to.sideMissionQuietDays = from.sideMissionQuietDays;
+                to.missionDeadlineOverride = from.missionDeadlineOverride != null ? new List<int>(from.missionDeadlineOverride) : new List<int>();
+                to.missionWarnMask = from.missionWarnMask != null ? new List<int>(from.missionWarnMask) : new List<int>();
+                to.sideMissions = new List<MainGameSideMissionSave>();
+                if (from.sideMissions != null)
+                    foreach (var sm in from.sideMissions)
+                        if (sm != null)
+                            to.sideMissions.Add(UnityEngine.JsonUtility.FromJson<MainGameSideMissionSave>(UnityEngine.JsonUtility.ToJson(sm)));
             }
         }
 
